@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -133,9 +134,18 @@ public static partial class Game
             {
                 var members = instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray();
                 foreach (var member in members)
-                    await ArenaHazards.Hit(member, blast.SourceId, blast.Monster, blast.Attack,
-                        at => Dist(at, blast.At) <= blast.Radius,
-                        () => CurrentGameWork && ReferenceEquals(member.Instance, blast.Instance));
+                {
+                    try
+                    {
+                        await ArenaHazards.Hit(member, blast.SourceId, blast.Monster, blast.Attack,
+                            at => Dist(at, blast.At) <= blast.Radius,
+                            () => CurrentGameWork && ReferenceEquals(member.Instance, blast.Instance));
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Console.WriteLine($"[monsters] Martyr death explosion 0x{blast.SourceId:x} on {Program.CharacterName(member)} failed: {ServerLog.Describe(ex)}");
+                    }
+                }
             }
         }
 

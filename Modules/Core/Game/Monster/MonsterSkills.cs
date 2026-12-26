@@ -938,6 +938,11 @@ public static partial class MonsterSkills
             await PlayTowerProjectiles(player, id, m, action, a, use.Seconds);
             return;
         }
+        if (AhuatotliBloodMeteors(m.Variety, a.Effect))
+        {
+            await PlayAhuatotliBloodMeteors(player, id, m, action, a, use.Seconds);
+            return;
+        }
         if (TowerLevitation(m.Variety, a.Effect))
         {
             await PlayTowerLevitation(player, id, m, action, a);
@@ -1170,6 +1175,8 @@ public static partial class MonsterSkills
                     else
                         await MonsterContact(player, id, m, action, seq, a with { Range = LandingRadius, Use = null });
                 }
+                // After the strike: each spawn waits for the client (a frame each on a lockstep one).
+                if (a.Effect is int spawner) await SummonLeapSlamZombies(player, id, m, spawner, target);
                 if (a.Effect == MercenaryLeapSlam && a.ComboSteps is [var landingStep])
                     await MonsterCombos.FireComboStepAsync(player, id, m, MercenaryLeapSlam, action, seq,
                         landingStep, target, target, target, facingAngle: 0);
@@ -1473,8 +1480,27 @@ public static partial class MonsterSkills
             : PlaceHostileGround(player, id, ground, new Dictionary<uint, int> { [taken] = damage }, at, radius, duration);
     }
 
+    const int UnstableAberrationCeiling = 30;
+
+    /// <summary>The Unstable Aberrations (MonsterVarieties 1225) that a leap slam with
+    /// <c>leap_slam_spawn_X_zombies_on_impact</c> brings where it lands. The client's tables name no limit on them;
+    /// the ceiling is our own safety value, and past it the oldest make room.</summary>
+    static async Task SummonLeapSlamZombies(Player player, uint id, SpawnedMonster monster, int effect, (int X, int Y) at)
+    {
+        int zombies = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
+            Stat.LeapSlamSpawnXZombiesOnImpact);
+        if (zombies > 0)
+            await MonsterSummon(player, id, monster, new SkillCatalog.MonsterSummonInfo(1225,
+                Math.Min(zombies, UnstableAberrationCeiling), 0, NoRewards: true, 0, 0)
+            {
+                // Our value: buried bodies do not block each other, so without a ring they all stack; 0 is the usual 20 cells.
+                PlacementRadiusPercent = 0,
+                Limit = UnstableAberrationCeiling, DiesWithParent = true, DiesWhenParentDeleted = true,
+            }, at);
+    }
+
     // The damage per minute of a ground that a monster's skill leaves, with the monster's own modifiers.
-    static int MonsterGroundDamage(Player player, SpawnedMonster monster, int perMinute, DamageType type) =>
+    internal static int MonsterGroundDamage(Player player, SpawnedMonster monster, int perMinute, DamageType type) =>
         (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(perMinute, type)
             * SigilEnemyDamageFactor(player, monster, AreaTime(player))), 0, int.MaxValue);
 

@@ -197,6 +197,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (p.Count is < 0 or > 256 || p.Count == 0 && p.LaunchArea is null || !double.IsFinite(p.Speed) || p.Speed <= 0
             || !double.IsFinite(p.Range) || p.Range <= 0 || !double.IsFinite(p.Radius) || p.Radius < 0
             || !double.IsFinite(p.ForkAfterDistance) || p.ForkAfterDistance < 0
+            || !double.IsFinite(p.BounceMaxLegCells) || p.BounceMaxLegCells < 0
+            || !double.IsFinite(p.BounceMaxTotalCells) || p.BounceMaxTotalCells < 0
             || p.Lifetime <= 0 || p.SequentialDelay < 0 || p.ReturnChancePercent is < 0 or > 100
             || !double.IsFinite(p.Acceleration)
             || p.Acceleration < 0 && (p.Returns || p.ReturnChancePercent > 0
@@ -250,6 +252,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             SharedChainTargets = sharedChainTargets ?? continuing?.SharedChainTargets,
             ContinuesFlight = continuing is not null, Distance = initialDistance,
         };
+        // Named by the use and its place in it, never by the runtime's flight counter: a party's copy of the shot is
+        // released in another runtime and must take the same random bounces.
+        p.BounceKey = continuing is null ? BounceHash((uint)use.Seed, index)
+            : BounceHash(continuing.BounceKey, continuing.Continuations++);
         projectiles.Add(p.Id, p);
         p.MoveIndex = moving.Count;
         moving.Add(p);
@@ -270,6 +276,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Fork = previous.Fork; p.Chain = previous.Chain; p.Split = 0;
             p.ContactedForceWall = previous.ContactedForceWall;
             p.Augmentation = previous.Augmentation;
+            // A random bounce's clone keeps the executed bounces (continuation-and-memory.md §9): the count left, and
+            // whether the first is past (then its next one consumes the whole travel).
+            if (p.BounceRandomly)
+            {
+                p.TerrainBounces = previous.TerrainBounces;
+                p.SawFirstBounce = previous.SawFirstBounce;
+            }
             p.Contacts.UnionWith(previous.Contacts); p.Interactions.UnionWith(previous.Interactions);
         }
         if (splitForm is not null)
@@ -845,6 +858,38 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 p.TerrainBounces--;
                 p.TerrainLeg = null;
                 p.SegmentOrigin = p.Position;
+                if (p.BounceRandomly)
+                {
+                    // a random direction in the half-plane away from the wall (the client, with no variance stat, draws
+                    // from the full circle; we keep a leg from starting into the wall). The leg is
+                    // min(per bounce, all bounces - consumed), as Agents/docs/re/projectiles/continuation-and-memory.md
+                    // §9.2 has it: the first bounce consumes nothing; a terrain bounce goes on as a clone without the
+                    // baseline, so from the second one the whole travel since launch is consumed.
+                    var n = c.Normal;
+                    var remaining = p.BounceMaxTotal - (p.SawFirstBounce ? p.Distance : 0);
+                    p.SawFirstBounce = true;
+                    if (remaining <= 0)
+                    {
+                        End(p, c.End.Value, terrainNormal: c.Normal);
+                        return;
+                    }
+                    var budget = Math.Min(p.BounceMaxLeg, remaining);
+                    var perp = new ProjectileVector(-n.Y, n.X);
+                    // Not p.Random: its seed holds the runtime's flight counter. The count left names the bounce.
+                    var a = (BounceHash(p.BounceKey, p.TerrainBounces) >> 11) * (Math.PI / (1UL << 53)) - Math.PI / 2;
+                    var dir = n * Math.Cos(a) + perp * Math.Sin(a);
+                    if (!double.IsFinite(dir.X) || !double.IsFinite(dir.Y) || dir.Length <= 0)
+                        dir = (p.Direction - n * (2 * p.Direction.Dot(n)));
+                    if (!double.IsFinite(dir.X) || !double.IsFinite(dir.Y) || dir.Length <= 0) dir = n;
+                    p.Direction = dir.Unit;
+                    p.Position += n * .001;
+                    p.Remaining = budget;
+                    // The legs were drawn along the launch line: the flight goes on straight, on the bounce's budget.
+                    p.Legs = null;
+                    p.LegLeashed = false;
+                    Publish(ProjectileEventKind.Redirect, p);
+                    return;
+                }
                 p.Direction = (p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal))).Unit;
                 p.Position += c.Normal * .001;
                 Publish(ProjectileEventKind.Redirect, p);
@@ -855,6 +900,15 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             && !p.Profile.CannotSplit && p.Split > 0)
             Split(p, usedSweep ? QueryActorsNear(p.Position, p.Profile.SplitRange ?? p.Profile.ChainRange, search) : actors, p.Split, fill: true);
         else End(p, c.End!.Value);
+    }
+
+    // SplitMix64's finalizer over the key and the next number.
+    static ulong BounceHash(ulong key, int next)
+    {
+        ulong z = unchecked(key * 0x100000001b3UL + (uint)next + 0x9e3779b97f4a7c15UL);
+        z = unchecked((z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL);
+        z = unchecked((z ^ (z >> 27)) * 0x94d049bb133111ebUL);
+        return z ^ (z >> 31);
     }
 
     void ApplyLegTurn(ProjectileEntity p, ProjectileLegTurn turn)

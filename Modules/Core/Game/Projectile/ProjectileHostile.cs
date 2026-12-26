@@ -9,6 +9,8 @@ public static partial class Game
     const int SandSpitterColdBarrage = 626;
     internal const int FungoidArtillery = 3942, FungoidImpact = 7744;
     internal const int IgnaVaalFireball = 3368;
+    internal const int IncaMinionProjectileSpiral = 1242;
+    internal const int IncaMinionProjectileSpiral2 = 1245;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int MercenaryVaalBurningArrow = 3377;
     const string HostileVaalBurningArrowBlast = "Vaal Burning Arrow explosion";
@@ -137,6 +139,21 @@ public static partial class Game
                     new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = damage }, radius, duration / 1000d) };
             }
         }
+        else if (a.Effect == 5127)
+        {
+            var stats = NativeMonsterSkillStats(SkillsFor(player), 5127, m.Level);
+            int Get(uint key) => NativeMonsterStat(stats, key);
+            int variation = Get(Stat.GroundEffectVariation);
+            if (GroundKindOf("Fire", variation) is { ArtCells: > 0 } groundK
+                && Get(Stat.BaseSkillEffectDuration) is > 0 and var duration
+                && Get(Stat.BaseFireDamageToDealPerMinute) is > 0 and var damage)
+            {
+                double radius = SkillArea.Radius((int)Math.Round(groundK.ArtCells), Get, spell: true);
+                a = a with { Ground = new("Fire", variation, new Dictionary<uint, int>
+                    { [Stat.BaseFireDamageTakenPerMinute] = MonsterSkills.MonsterGroundDamage(player, m, damage, DamageType.Fire) },
+                    radius, duration / 1000d) };
+            }
+        }
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         // A shot released from an object of the monster's (its trap) leaves that object, not the monster's hand.
         var from = ProjectileSession.Vector(releasedFrom ?? m.Walk.Position(now));
@@ -158,8 +175,9 @@ public static partial class Game
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
         bool sharpshooter = grantedEffect == MercenaryVaalIceShot && m.Variety?.Row == MercenarySharpshooterVariety;
         bool sandSpitterSweep = grantedEffect == SandSpitterColdBarrage && a.Release?.Clip == "spray";
-        // The sequential barrage already spent its volley budget on individual scheduled releases.
-        bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
+        // The sequential barrage and the blood meteors already spent their volley budget on individual releases.
+        bool singleRelease = sandSpitterSweep || AhuatotliBloodMeteors(m.Variety, grantedEffect)
+            || projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
         int count = sharpshooter || singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar
             ? 1 : IsMercenaryBarrage(grantedEffect) ? Math.Clamp(projectile.Count, 1, 256) : MonsterVolleyCount(m, projectile.Count, skill);
@@ -419,6 +437,15 @@ public static partial class Game
             int fork = EffectStat(Stat.ProjectilesFork) != 0 || EffectStat(Stat.ArrowsFork) != 0 || SkillStat(Stat.ProjectilesFork) != 0
                 ? Math.Clamp(1 + EffectStat(Stat.NumberOfAdditionalForksBase) + SkillStat(Stat.NumberOfAdditionalForksBase), 1, 4)
                 : profile.Fork;
+            // The random terrain bounce (Spectral Sawblade). The client draws the leg's end in grid cells at
+            // min(per bounce, all bounces - consumed) from the two max-travel stats
+            // (Agents/docs/re/projectiles/continuation-and-memory.md §9), so they are cells here as they are.
+            // Only shots with the terrain-only flag and a per-bounce distance take it: the others stay as before.
+            int bounceX = EffectStat(Stat.ProjectilesBounceRandomlyOnCollisionXTimes) + SkillStat(Stat.ProjectilesBounceRandomlyOnCollisionXTimes);
+            int bounceLeg = EffectStat(Stat.ProjectilesBounceMaxTravelDistancePerBounce) + SkillStat(Stat.ProjectilesBounceMaxTravelDistancePerBounce);
+            int bounceAll = EffectStat(Stat.ProjectilesBounceMaxTravelDistanceAllBounces) + SkillStat(Stat.ProjectilesBounceMaxTravelDistanceAllBounces);
+            bool bounceRandomly = bounceX > 0 && bounceLeg > 0
+                && EffectStat(Stat.ProjectilesBounceRandomlyTerrainOnly) + SkillStat(Stat.ProjectilesBounceRandomlyTerrainOnly) != 0;
             profile = profile with
             {
                 Chain = Math.Clamp(EffectStat(Stat.NumberOfChains) + SkillStat(Stat.NumberOfChains), 0, 256),
@@ -428,6 +455,10 @@ public static partial class Game
                     + SkillStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
                 Pierce = pierce,
                 Fork = fork,
+                TerrainBounces = bounceRandomly ? Math.Clamp(bounceX, 0, 256) : profile.TerrainBounces,
+                BounceRandomly = bounceRandomly,
+                BounceMaxLegCells = bounceRandomly ? bounceLeg : 0,
+                BounceMaxTotalCells = bounceRandomly ? Math.Max(0, bounceAll) : 0,
             };
         }
         if (nativeEffect == MercenaryKineticBolt)
@@ -1000,7 +1031,8 @@ public static partial class Game
         || (monster.Variety?.Row, attack.Effect) is (9290, ExpeditionOrbBurst) or (8543, 4514) or (8546, 11204) or (7723, 10688)
             or (10665, FungoidImpact) or (10658, PitWalkerDeathImpact)
             or (7696, 4480) or (7699, ValakoMoltenArrows.Rain) or (7750, RocMortarMarker.Mortar)
-        || SanctusShatterShield.Handles(monster, attack.Effect);
+        || SanctusShatterShield.Handles(monster, attack.Effect)
+        || AhuatotliBloodMeteors(monster.Variety, attack.Effect);
 
     static bool StagedShot(SpawnedMonster monster, MonsterAttack attack) =>
         attack.Effect is LightningReprisal or MercenaryShatteringSteel || IsSandwornFrostBlades(monster.Variety, attack.Effect)
@@ -1014,8 +1046,13 @@ public static partial class Game
             or (7780, 8890 or 1838) or (7783, 1839)
         || attack.Effect == IncursionWaterVortex || DefiledExtractorSawblade.Handles(monster.Variety, attack.Effect)
         || ScoutQuicksand.Handles(monster, attack.Effect)
+        || SpiralShot(attack)
         || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
         || SanctusShatterShield.Handles(monster, attack.Effect);
+
+    // The spiral shots are StagedShot only to be mirrored: once fired they fly and hit even if the caster has died.
+    static bool SpiralShot(MonsterAttack attack) =>
+        attack.Effect is IgnaVaalFireball or IncaMinionProjectileSpiral or IncaMinionProjectileSpiral2;
 
     static bool StagedSourcePresent(Player player, HostileProjectileOffense shot) =>
         shot.Monster.Variety?.Row == 10658 && shot.Attack.Effect == PitWalkerDeathImpact
@@ -1038,7 +1075,8 @@ public static partial class Game
                 continue;
             InArea(peer, _area => _ = AsPlayer(peer, updates, () =>
             {
-                bool Current() => StagedAttack.Eligible(peer, instance) && StagedSourcePresent(peer, shot);
+                bool Current() => StagedAttack.Eligible(peer, instance)
+                    && (SpiralShot(shot.Attack) || StagedSourcePresent(peer, shot));
                 if (!Current()) return Task.CompletedTask;
                 var other = ProjectilesFor(peer);
                 other.ScheduleContact(at, Current, () =>
@@ -1226,25 +1264,19 @@ public static partial class Game
         }
     }
 
-    // Keep solo releases on the projectile clock. In a party the target's session may retire between
-    // contacts. Bind each release to a live view of the original area, preserving aim and sequence.
+    // The target's session may retire between contacts, also when another joined after the cast: the area's clock holds
+    // each release and binds it to a live view of the original area, preserving aim and sequence.
     static void ScheduleStagedShot(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, double due, ushort sequence,
         (int X, int Y)? releasedFrom = null)
     {
-        if (player.Instance is not { } instance || instance.PlayersSnapshot.Length < 2)
-        {
-            LaunchMonsterProjectile(player, id, monster, attack, shot, action, aim, due, sequence, releasedFrom: releasedFrom);
-            return;
-        }
         var area = player.Area;
+        var instance = player.Instance;
         monster.SharedActionGeneration = action;
         StagedAttack.After(player, Math.Max(0, due - AreaTime(player)), () =>
         {
-            bool CanRelease(Player peer) => StagedAttack.Eligible(peer, instance) && ReferenceEquals(peer.Area, area)
-                && MonsterActionCurrent(peer, id, monster, action);
-            var viewer = CanRelease(player) ? player : Array.Find(instance.PlayersSnapshot, CanRelease);
-            if (viewer is not null)
+            if (HeldReleaseViewer(player, instance, area,
+                    peer => MonsterActionCurrent(peer, id, monster, action)) is { } viewer)
                 LaunchMonsterProjectile(viewer, id, monster, attack, shot, action, aim, due, sequence, releasedFrom: releasedFrom);
             return Task.CompletedTask;
         });
@@ -1329,35 +1361,92 @@ public static partial class Game
     static void LaunchMonsterFireballSpiral(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo fireball, int action, (int X, int Y) aim, ushort sequence)
     {
-        var stats = NativeMonsterSkillStats(SkillsFor(player), IgnaVaalFireball, monster.Level);
-        int count = NativeMonsterStat(stats, Stat.BaseNumberOfProjectilesInSpiralNova);
+        // The spiral's stats come from its own effect row (Igna's Vaal fireball, the Fragment bosses' and the
+        // Archaic Construct's spirals).
+        var stats = NativeMonsterSkillStats(SkillsFor(player), attack.Effect ?? IgnaVaalFireball, monster.Level);
+        int basis = NativeMonsterStat(stats, Stat.BaseNumberOfProjectilesInSpiralNova);
         int span = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaTimeMs);
         double sweep = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaAngle) * Math.PI / 180;
+        double startAngle = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaStartingAngleOffset) * Math.PI / 180;
         var session = ProjectilesFor(player);
-        if (!session.Active || count <= 0 || span <= 0) return;
-        session.Advance();
-        long start = session.Runtime.Now;
+        if (!session.Active || basis < 2 || span <= 0) return;
+        // A monster's additional projectiles join the spiral's total: the client counts the spiral's shots after the
+        // first as additional projectiles too (Agents/docs/re/projectiles/count-stat-inputs.md §2).
+        int count = MonsterVolleyCount(monster, basis + fireball.Count - 1, stats);
+        // As the other spirals (SoulrendSpiral, ReleaseVaalSpectralThrow): added projectiles keep the base angle step,
+        // the duration scales with the final count, and it is spread over the gaps between the shots.
+        double step = sweep / (basis - 1);
+        double duration = span / 1000d * count / basis;
+        // Chosen here: every shot keeps the first shot's origin and aim, even if the monster has moved on since, and every
+        // spiral ends with its caster's death. The tables say the latter for 1242 and 1245
+        // (projectile_spiral_end_on_death), not for Igna's 3368.
+        (int X, int Y)? origin = null; // set by the first shot that leaves
         ProjectileUse? captured = null;
+        ProjectileSession? capturedBy = null;
+        ProjectileUse Shot(ProjectileSession by, double turn)
+        {
+            if (captured is null || capturedBy != by)
+            {
+                origin ??= monster.Walk.Position(AreaTime(by.Player));
+                var use = MonsterProjectileUse(by, id, monster, attack, fireball, action, orderedAim: aim,
+                    sequence: sequence, releasedFrom: origin);
+                captured = use with { ProjectileTargets = null,
+                    Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
+                capturedBy = by;
+            }
+            var line = captured.Aim - captured.Origin;
+            var direction = (line.Length > 0 ? line.Unit : new ProjectileVector(1, 0)).Rotate(turn);
+            return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
+        }
+        bool Holds(Player viewer) => MonsterPresent(viewer, id, monster) && monster.Hostile
+            && (origin is not null || MonsterActionCurrent(viewer, id, monster, action));
+        double Delay(int index) => index * duration / Math.Max(1, count - 1);
+
+        // The first shot leaves at once. The area's clock holds each later one and picks who takes it when it is due:
+        // one who joins after the first shot gets the rest when the target leaves.
+        var area = player.Area;
+        var instance = player.Instance;
+        monster.SharedActionGeneration = action;
+        void Release(Player viewer, double turn)
+        {
+            var by = ProjectilesFor(viewer);
+            by.Advance();
+            by.Schedule(by.Runtime.Now, () => by.Active && Holds(viewer), () =>
+            {
+                var use = Shot(by, turn);
+                // One victim for a non-piercing shot, as ArchitectProjectiles.Launch: the mirrored copies share this
+                // path, so the player it reaches first takes it.
+                return instance?.PlayersSnapshot.Length > 1
+                    && use.Profile is { Pierce: 0, Split: 0, Chain: 0, Fork: 0 }
+                    && use.Payload is HostileProjectileOffense offense
+                    ? use with { ProjectilePayloads = [ArchitectProjectiles.Path(offense, by)] } : use;
+            });
+        }
         for (int index = 0; index < count; index++)
         {
-            double fraction = index / (double)count;
-            session.Schedule(start + ProjectileRuntime.Time(fraction * span / 1000d),
-                () => session.Active && MonsterPresent(player, id, monster) && monster.Hostile
-                    && (captured is not null || MonsterActionCurrent(player, id, monster, action)),
-                () =>
+            double turn = startAngle + index * step;
+            if (index == 0 && HeldReleaseViewer(player, instance, area, Holds) == player)
+                Release(player, turn);
+            else
+                StagedAttack.After(player, Delay(index), () =>
                 {
-                    if (captured is null)
-                    {
-                        var use = MonsterProjectileUse(session, id, monster, attack, fireball, action, orderedAim: aim,
-                            sequence: sequence, releasedFrom: monster.Walk.Position(AreaTime(player)));
-                        captured = use with { ProjectileTargets = null,
-                            Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
-                    }
-                    var line = captured.Aim - captured.Origin;
-                    var direction = (line.Length > 0 ? line.Unit : new ProjectileVector(1, 0)).Rotate(fraction * sweep);
-                    return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
+                    if (HeldReleaseViewer(player, instance, area, Holds) is { } viewer) Release(viewer, turn);
+                    return Task.CompletedTask;
                 });
         }
+    }
+
+    // Who takes a release the area's clock held, of those in the area for whom `holds` is true: the player it was aimed
+    // at, else another. With others in the instance the taker must also be able to be hit (StagedAttack.Eligible). Alone,
+    // `holds` decides by itself: one that asks for a current action drops the release of the dead.
+    static Player? HeldReleaseViewer(Player target, InstanceState? instance, GameArea area, Func<Player, bool> holds)
+    {
+        bool Here(Player peer) => ReferenceEquals(peer.Area, area) && holds(peer);
+        if (instance is null) return Here(target) ? target : null;
+        var players = instance.PlayersSnapshot;
+        if (players.Length < 2) return Array.Find(players, Here);
+        bool Can(Player peer) => StagedAttack.Eligible(peer, instance) && Here(peer);
+        return Can(target) ? target : Array.Find(players, Can);
     }
 
     // Called under the XP -> Monsters lock by the runtime. Only the player takes a monster's projectile; a friendly monster in
@@ -1381,7 +1470,8 @@ public static partial class Game
             return ProjectileHitResult.Blocked; // Contact detonates the single area hit.
         if (UsesBreachBatSpines(shot.Monster.Variety, shot.Attack.Effect))
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
-        if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
+        if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack)
+                || !SpiralShot(shot.Attack) && StagedShot(shot.Monster, shot.Attack))
             && (!StagedSourcePresent(player, shot) || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
         if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)

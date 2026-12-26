@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -639,6 +640,11 @@ public static class MonsterKits
                 continue;
             }
 
+            // A delayed spark's cast leaves its daemon's nova (DelayedSparks.cs), so it stays, even when the cast
+            // itself has no hit (the Atlas uber's 7810 has no spell damage). The area shape below keeps it off the
+            // melee path, which returns before that call.
+            bool spark = SparkSummonOf(variety, effect) is not null;
+
             // Shape the skill using BossKits.Shaped (handles traps, totems, summons, projectiles, areas, chains).
             MonsterAttack? shaped;
             if (IsSandwornFrostBlades(variety, effect) || IsOrdinaryMoltenStrike(variety, effect))
@@ -661,13 +667,14 @@ public static class MonsterKits
             else
             {
                 shaped = BossKits.Shaped(player, variety, level, effect, rawAttack);
-                if (shaped is null && rawAttack.Spell && !rawAttack.Damage.IsZero && !catalog.HasType(effect, "ProjectilesFromUser"))
+                if (shaped is null && rawAttack.Spell && (spark || !rawAttack.Damage.IsZero)
+                    && !catalog.HasType(effect, "ProjectilesFromUser"))
                 {
                     // Non-projectile monster spells without an explicit Area tag (e.g. SeaWitchScreech) land as an area hit.
                     shaped = rawAttack with { AreaRadius = 16, Range = Math.Min(variety.AggroRange, 28) };
                 }
             }
-            if (shaped is null || !BossKits.Acts(shaped)) continue;
+            if (shaped is null || !spark && !BossKits.Acts(shaped)) continue;
 
             // Cap unmodified ranged spell reach to on-screen distance (consistent with Monsters.MonsterSpellReach).
             bool selfBurn = SkillCatalog.ActionTypeId(effect) is "RighteousFire" or "InvisibleFire";
@@ -1079,12 +1086,21 @@ public static class MonsterKits
             {
                 double curseRadius = spec.AreaRadius * m.Effects.AreaScaleFactor;
                 var curseStats = MonsterSkills.CursePlayerStats(curse.Stats);
-                double now = AreaTime(player);
                 foreach (var peer in player.Frames.Players())
                 {
-                    if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
-                    if (Dist(at, peer.Walk.Position(now)) <= curseRadius)
-                        await AddPlayerDebuff(peer, curse.BuffRow, id, curseStats, curse.Seconds);
+                    // A reload while an earlier application was awaited retires these rules.
+                    if (!CurrentGameRules) break;
+                    // One who moved on while an earlier application was awaited is left alone.
+                    if (!ReferenceEquals(peer.Instance, instance)
+                        || peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+                    // Where the peer is now, not where it was when the first application of this curse began: an
+                    // awaited application earlier in the loop lets it walk out of the radius.
+                    if (Dist(at, peer.Walk.Position(AreaTime(peer))) > curseRadius) continue;
+                    try { await AddPlayerDebuff(peer, curse.BuffRow, id, curseStats, curse.Seconds); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Console.WriteLine($"[monsters] on-death curse 0x{id:x} on {CharacterName(peer)} failed: {ServerLog.Describe(ex)}");
+                    }
                 }
                 continue;
             }
@@ -1114,7 +1130,13 @@ public static class MonsterKits
                 {
                     foreach (var peer in player.Frames.Players())
                         if (Still() && ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea)
-                            await LeaveSkillGround(peer, id, attack with { Ground = cloud with { Radius = scaledRadius } }, at);
+                        {
+                            try { await LeaveSkillGround(peer, id, attack with { Ground = cloud with { Radius = scaledRadius } }, at); }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                Console.WriteLine($"[monsters] on-death cloud 0x{id:x} for {CharacterName(peer)} failed: {ServerLog.Describe(ex)}");
+                            }
+                        }
                     continue;
                 }
                 await MonsterDetachedAreaHit(player, id, m, attack, at, scaledRadius, seq, Still);

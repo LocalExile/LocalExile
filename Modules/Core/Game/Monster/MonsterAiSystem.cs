@@ -412,7 +412,8 @@ public static partial class Game
     // The pass's upkeep, before its plan as in the AI loop: summons running out, traps, markers, grounds, debuffs.
     static async Task MonsterAiUpkeep(Player player)
     {
-        if (Roster(player.Area).NextExpiry <= AreaTime(player)) await ExpireSummonedMonsters(player);
+        var roster = Roster(player.Area);
+        if (Math.Min(roster.NextExpiry, roster.DormantNextExpiry) <= AreaTime(player)) await ExpireSummonedMonsters(player);
         await TickMercenaryWitheringStep(player);
         if (IsMonsterRunner(player)) TickMercenaryOfferings(player.Area, AreaTime(player));
         MonsterSkills.TickHostileFlameLinks(player);

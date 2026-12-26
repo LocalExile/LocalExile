@@ -13,6 +13,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     internal const int MercenaryDoubleStrike = 9566;
+    internal const int AbyssVendigoComboAttack = 6416; // GrantedEffects.AbyssVendigoComboAttack, the Abyss Vendigo's three-contact combo
     const int MercenaryDoubleVariety = 3617;
     const int DoubleMeleeEffect = 406;
 
@@ -376,9 +377,12 @@ public static partial class Game
         };
     }
 
-    /// <summary>In the area's frame: the summoner's living minions of a variety beyond its limit, oldest (lowest
-    /// object id) first, to make room for <paramref name="incoming"/> more.</summary>
-    /// <summary>How many of a summon's monsters its summoner has standing. In the area's frame.</summary>
+    // Whether a body is one of a summon's living monsters. The risen ones and those buried waiting to rise both count.
+    static bool LivingSummonOf(SpawnedMonster m, uint summoner, SkillCatalog.MonsterSummonInfo summon) =>
+        m.SummonerId == summoner && !m.Dead && m.Life > 0 && IsSummonedVariety(m, summon);
+
+    /// <summary>How many of a summon's monsters its summoner has alive, the buried ones included. In the area's
+    /// frame.</summary>
     public static int LivingSummonsLocked(Player player, uint summoner, SkillCatalog.MonsterSummonInfo summon) =>
         LivingSummonsLocked(player, summoner, summon, cachedAreaLists: false);
 
@@ -388,18 +392,19 @@ public static partial class Game
         var summons = player.Area.LivingSummons;
         int count = 0;
         for (int i = 0; i < summons.Count; i++)
-        {
-            var m = summons[i].Monster;
-            if (m.SummonerId == summoner && !m.Dead && m.Life > 0 && IsSummonedVariety(m, summon)) count++;
-        }
+            if (LivingSummonOf(summons[i].Monster, summoner, summon)) count++;
+        foreach (var (_, buried) in player.Area.DormantRoster)
+            if (LivingSummonOf(buried, summoner, summon)) count++;
         return count;
     }
 
+    /// <summary>In the area's frame: the summoner's living minions of a variety beyond its limit, oldest (lowest
+    /// object id) first, to make room for <paramref name="incoming"/> more.</summary>
     static List<uint> SurplusMinionsLocked(Player player, uint summoner, SkillCatalog.MonsterSummonInfo summon, int incoming)
     {
         if (summon.Limit <= 0) return [];
-        var living = player.Area.Monsters.Where(p => p.Value.SummonerId == summoner && !p.Value.Dead && p.Value.Life > 0
-            && IsSummonedVariety(p.Value, summon)).Select(p => p.Key).Order().ToList();
+        var living = player.Area.Monsters.Concat(player.Area.DormantRoster)
+            .Where(p => LivingSummonOf(p.Value, summoner, summon)).Select(p => p.Key).Order().ToList();
         int surplus = living.Count + Math.Min(incoming, summon.Limit) - summon.Limit;
         return surplus > 0 ? living.GetRange(0, Math.Min(surplus, living.Count)) : [];
     }
@@ -413,8 +418,9 @@ public static partial class Game
     {
         List<uint> gone = [];
         foreach (uint id in ids)
-            if (area.Monsters.Remove(id, out var m))
+            if (area.Monsters.Remove(id, out var m) || area.DormantRoster.Remove(id, out m))
             {
+                m.LifeShare = null;   // taken away, not killed: its summoner pays nothing
                 m.Dead = true; m.Life = 0; m.ActionGeneration++;
                 (instance ?? player.Instance)?.World.MonsterOrigins.TryRemove(id, out _);
                 gone.Add(id);
@@ -438,10 +444,19 @@ public static partial class Game
     /// <summary>The summoned monsters whose duration has run out leave (MonsterSummonInfo.Lifetime).</summary>
     static Task ExpireSummonedMonsters(Player player)
     {
-        uint[] expired;
         double now = AreaTime(player);
-        expired = [.. player.Area.Monsters.Where(p => p.Value.ExpiresAt <= now && !p.Value.Dead).Select(p => p.Key)];
-        return expired.Length == 0 ? Task.CompletedTask
+        // Made only when something runs out: an AI pass calls this.
+        List<uint>? expired = null;
+        foreach (var (id, m) in player.Area.Monsters)
+            if (m.ExpiresAt <= now && !m.Dead) (expired ??= []).Add(id);
+        // A buried one's time runs while it waits to rise.
+        double next = double.PositiveInfinity;
+        foreach (var (id, m) in player.Area.DormantRoster)
+            if (m.Dead) continue;
+            else if (m.ExpiresAt <= now) (expired ??= []).Add(id);
+            else next = Math.Min(next, m.ExpiresAt);
+        Roster(player.Area).DormantNextExpiry = next;
+        return expired is null ? Task.CompletedTask
             : RetireSummonedMonsters(player, expired, "expires");
     }
 }

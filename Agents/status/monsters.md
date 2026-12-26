@@ -258,6 +258,16 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
+- Colossal Leap brings up to 30 Unstable Aberrations (our safety limit; the client names none), with no Caustic
+  Ground. They are put on the usual ring of 20 cells around the landing (our choice).
+- Spectral Sawblade bounces off terrain at random.
+  Docs: [terrain bounces](../docs/re/projectiles/continuation-and-memory.md) §9.
+- Plated Spider, Vaal lightning champion and lightning Architect spark novas fire and take monster modifiers.
+- The pirate bosses' alchemist orb leaves burning ground.
+- Igna, Fragment and Archaic Construct spiral novas fire as spirals and reach the whole party.
+  Docs: [projectile counts](../docs/re/projectiles/count-stat-inputs.md) §2.
+- The Abyss Vendigo's combo hits at its three contacts.
+- Ahuatotli releases its blood meteors, with our own spread and landing size.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
@@ -664,7 +674,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   hostile, giving no experience or items when the skill says so, and not kept in the instance; the summoner plays its
   actor's `SpellAreaOfEffect` clip (0x1d1), as the skill's own action plays nothing on the client.
   Built for the Crematorium trial: its Immolators' skeletons checked live (2026-11-01), their opening being checked.
-  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSummon`), Gateway.
+  A dead minion costs its summoner the life its `remove_parent_life_on_death_permyriad` names, which can kill it.
+  A summoner that cannot be damaged pays nothing.
+  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSummon`),
+  `Modules/Core/Game/Monster/MonsterSummons.cs` (`TickMonsterLifeShares`), Gateway.
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md) ("Monsters").
 - Monster flee: a player hit with a chance to cause monsters to flee (Surfcaster's small nodes, Chance to Flee Support)
   makes a living monster walk to a floor cell 5 m away from the player and not attack until that walk ends.
