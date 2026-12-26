@@ -131,9 +131,9 @@ public interface IOperationsHost
     /// <summary>Fast check whether account+league shared row 87 or 88 currently holds any items.</summary>
     bool HasSharedInventoryItems(string account, string league, byte row);
 
-    /// <summary>Atomically mutates account+league shared row 87 or 88 under the town lock. When an entry of the row cannot
-    /// be read (its item type unknown to the game data), <paramref name="mutate"/> is not called, nothing is written and
-    /// the result is <c>default</c>: callers treat that as nothing having changed.</summary>
+    /// <summary>Atomically mutates account+league shared row 87 or 88 under the town lock. When an entry of the row
+    /// cannot be read (its item type unknown to the game data), <paramref name="mutate"/> is not called, nothing is
+    /// written and the result is <c>default</c>: callers treat that as nothing having changed.</summary>
     T MutateSharedInventory<T>(
         string account,
         string league,
@@ -535,7 +535,10 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         var snap = ReadSnapshot(account, league);
         if (snap is null) return [];
         var (_, dis, map) = VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson);
-        return VillageSharedInventories.DeserializeList(row == VillageSharedInventories.DisenchantRow ? dis : map, catalog);
+        var saved = row == VillageSharedInventories.DisenchantRow ? dis : map;
+        var items = VillageSharedInventories.DeserializeList(saved, catalog);
+        VillageSharedInventories.RowReadWhole(account, league, row, saved.Count - items.Count);
+        return items;
     }
 
     public bool HasSharedInventoryItems(string account, string league, byte row)
@@ -561,11 +564,8 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             var targetSaved = row == VillageSharedInventories.DisenchantRow ? dis : map;
             var items = VillageSharedInventories.DeserializeList(targetSaved, catalog);
             // Writing back only what was read would drop an entry the game data cannot read: leave the row as it is.
-            if (items.Count < targetSaved.Count)
-            {
-                VillageSharedInventories.LogUnreadRow(row, targetSaved.Count - items.Count);
+            if (!VillageSharedInventories.RowReadWhole(account, league, row, targetSaved.Count - items.Count))
                 return (null, default!);
-            }
             var (changed, result) = mutate(items, () => nextId++);
             if (!changed) return (null, result);
 
@@ -861,8 +861,8 @@ public static class OperationsSubsystem
         // Flush any funded offline catch-up / arrived ships / map runs / disenchants on area enter.
         await TickOperationsAsync(player, 0.0);
 
-        // SyncFullAsync already cleared the previous area's reward notice. The check goes through the world output, behind
-        // the state the catch-up published.
+        // SyncFullAsync already cleared the previous area's reward notice. The check goes through the world output,
+        // behind the state the catch-up published.
         if (IsVillageArea(player))
             await VillageRewardsService.SendRewardIconCheckAsync(player);
     }

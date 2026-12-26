@@ -65,19 +65,21 @@ public sealed class VillageRewardsService(IOperationsHost host)
     public int AddRewards(string account, string league, byte sourceKind, int sourceIndex, IReadOnlyList<Item> items, ModCatalog? mods)
     {
         if (items.Count == 0) return 0;
-        return host.MutateSnapshot(account, league, snap =>
-        {
-            var existing = snap.RewardItems.ToList();
-            long rowId = ReserveRowIds(existing.Count == 0 ? 0 : existing.Max(r => r.Id), items.Count);
-            int added = 0;
-            foreach (var item in items)
-            {
-                string json = OperationsData.SerializeItem(item, mods);
-                existing.Add(new VillageStore.RewardItemRow(++rowId, sourceKind, sourceIndex, 0, 0, json));
-                added++;
-            }
-            return (snap with { RewardItems = existing }, added);
-        }, persistNow: true);
+        return host.MutateSnapshot(account, league,
+            snap => (WithRewards(snap, sourceKind, sourceIndex, items, mods), items.Count), persistNow: true);
+    }
+
+    /// <summary>The snapshot with the reward items appended, for a mutation that saves them with what earned
+    /// them.</summary>
+    internal VillageStore.TownSnapshot WithRewards(VillageStore.TownSnapshot snap, byte sourceKind, int sourceIndex,
+        IReadOnlyList<Item> items, ModCatalog? mods)
+    {
+        if (items.Count == 0) return snap;
+        var rows = snap.RewardItems.ToList();
+        long rowId = ReserveRowIds(rows.Count == 0 ? 0 : rows.Max(r => r.Id), items.Count);
+        foreach (var item in items)
+            rows.Add(new(++rowId, sourceKind, sourceIndex, 0, 0, OperationsData.SerializeItem(item, mods)));
+        return snap with { RewardItems = rows };
     }
 
     public bool HasAnyRewards(string account, string league, byte? sourceKind = null, int? sourceIndex = null)
@@ -107,24 +109,26 @@ public sealed class VillageRewardsService(IOperationsHost host)
             lock (open.Gate) hasLeft = open.ByItemId.Count > 0;
             if (hasLeft) notice = (byte)(open.SlotIndex + 1);
         }
-        // The client re-reads its village state on check_reward_icon_visibility (0x14176ad90: a map device's icon shows while
-        // its completed-map count is not 0, the harbour's while a ship's timer is done). The state goes out through the world
-        // output (VillageTownService.PublishStateAsync), so these go the same way, after it: sent directly they overtook the
-        // state that emptied the slot, and the icon stayed on until the next check.
+        // The client re-reads its village state on check_reward_icon_visibility (0x14176ad90: a map device's icon shows
+        // while its completed-map count is not 0, the harbour's while a ship's timer is done). The state goes out
+        // through the world output (VillageTownService.PublishStateAsync), so these go the same way, after it: sent
+        // directly they overtook the state that emptied the slot, and the icon stayed on until the next check.
         if (!player.Connection.Connected) return;
         await global::Game.SendWorldBatch(player, [], _ => new OutputBatch(
-            OutputRecord.Immediate(InstanceVillage.ActiveRewardNotice(notice), $"0x02c9 village ActiveRewardNotice({notice})"),
+            OutputRecord.Immediate(InstanceVillage.ActiveRewardNotice(notice),
+                $"0x02c9 village ActiveRewardNotice({notice})"),
             OutputRecord.Immediate(InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility),
                 "0x001e village check_reward_icon_visibility")));
     }
 
-    /// <summary>Sends <c>check_reward_icon_visibility</c> alone, through the world output like <see cref="SyncRewardVisibilityAsync"/>,
-    /// so it follows any state published before it.</summary>
+    /// <summary>Sends <c>check_reward_icon_visibility</c> alone, through the world output like
+    /// <see cref="SyncRewardVisibilityAsync"/>, so it follows any state published before it.</summary>
     public static async Task SendRewardIconCheckAsync(Player player)
     {
         if (!player.Connection.Connected) return;
         await global::Game.SendWorldBatch(player, [], _ => new OutputBatch(OutputRecord.Immediate(
-            InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility), "0x001e village check_reward_icon_visibility")));
+            InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility),
+            "0x001e village check_reward_icon_visibility")));
     }
 
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x12</c>: OpenRewardInventory(sourceKind, slotIdx).</summary>

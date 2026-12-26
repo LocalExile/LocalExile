@@ -374,7 +374,9 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
         lock (state.Gate)
         {
             var source = row == VillageSharedInventories.DisenchantRow ? state.DisenchantItems : state.MappingItems;
-            return VillageSharedInventories.DeserializeList(source, catalog);
+            var items = VillageSharedInventories.DeserializeList(source, catalog);
+            VillageSharedInventories.RowReadWhole(account, league, row, source.Count - items.Count);
+            return items;
         }
     }
 
@@ -403,11 +405,8 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             uint beforeNextId = state.NextSharedItemId;
             var items = VillageSharedInventories.DeserializeList(savedList, catalog);
             // Writing back only what was read would drop an entry the game data cannot read: leave the row as it is.
-            if (items.Count < savedList.Count)
-            {
-                VillageSharedInventories.LogUnreadRow(row, savedList.Count - items.Count);
+            if (!VillageSharedInventories.RowReadWhole(account, league, row, savedList.Count - items.Count))
                 return default!;
-            }
             uint nextId = Math.Max(VillageSharedInventories.FirstSharedItemId, state.NextSharedItemId);
             foreach (var it in items) if (it.Id >= nextId) nextId = it.Id + 1;
 

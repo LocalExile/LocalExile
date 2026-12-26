@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameServer.Core.Protocol.Instance;
@@ -51,9 +52,29 @@ public static class VillageSharedInventories
         return list;
     }
 
-    /// <summary>Logs a shared row left unchanged because <paramref name="unread"/> of its saved items could not be read.</summary>
-    internal static void LogUnreadRow(byte row, int unread) =>
-        Console.WriteLine($"[settlers] shared village row {row} left unchanged: {unread} saved item(s) the game data cannot read");
+    // The unread items last logged for a town's row. A row that cannot be read is retried every second.
+    static readonly ConcurrentDictionary<(TownScope Town, byte Row), int> UnreadLogged = new();
+
+    /// <summary>
+    /// Whether every saved item of a shared row was read. Logs a row with <paramref name="unread"/> items the game data
+    /// cannot read when that count changes, and again after the row was read whole in between.
+    /// </summary>
+    internal static bool RowReadWhole(string account, string league, byte row, int unread)
+    {
+        if (unread == 0 && UnreadLogged.IsEmpty) return true;
+        var key = (TownScope.Of(account, league), row);
+        if (unread == 0)
+        {
+            UnreadLogged.TryRemove(key, out _);
+            return true;
+        }
+        bool logged = UnreadLogged.TryGetValue(key, out int before) && before == unread;
+        UnreadLogged[key] = unread;
+        if (!logged)
+            Console.WriteLine($"[settlers] shared village row {row}: the game data cannot read {unread} saved item(s); "
+                + "the row is not rewritten until it can");
+        return false;
+    }
 
     public static List<SavedSharedItem> SerializeList(IReadOnlyList<InventoryItem> items, ModCatalog? mods)
     {
@@ -175,7 +196,8 @@ public static class VillageSharedInventories
         {
             var items = host.GetSharedInventoryItems(account, league, row, catalog);
             if (items.Count == 0) continue;
-            if (row == MappingRow) items = VillageMappingService.MarkRunningMaps(items, host.ReadSnapshot(account, league));
+            if (row == MappingRow) items = VillageMappingService.MarkRunningMaps(items,
+                    host.ReadSnapshot(account, league));
             uint invId = PlayerInventories.InventoryId(row);
             yield return (
                 $"0x00bf shared village row {row} ({items.Count} item(s))",
@@ -207,30 +229,47 @@ public static class VillageSharedInventories
         foreach (var peer in VillageTownService.OnlinePlayersInScope(TownScope.Of(account, league)))
             if (sent.Add(peer)) await TrySendAsync(peer);
 
-        async Task TrySendAsync(Player to)
+        Task TrySendAsync(Player to) => TryOutputAsync(to, label, () =>
+            Send(to, InstanceItems.InventoryChange(invId, ItemsOf(to).NextRevision(row),
+                removedIds, addedItems), label));
+    }
+
+    /// <summary>Sends what a saved change needs to show. A client that is gone is logged: the change stands, and the
+    /// other clients and the caller's next step go on.</summary>
+    internal static async Task TryOutputAsync(Player to, string label, Func<Task> send)
+    {
+        try { await send(); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+            or InvalidOperationException or OperationCanceledException)
         {
-            try
-            {
-                await Send(to, InstanceItems.InventoryChange(invId, ItemsOf(to).NextRevision(row), removedIds, addedItems), label);
-            }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
-            {
-                Console.WriteLine($"[settlers] {label} not sent to {CharacterName(to)}: {ex.Message}");
-            }
+            Console.WriteLine($"[settlers] {label} not sent to {CharacterName(to)}: {ex.Message}");
         }
     }
 
     // Settle the old queue before changing the grid. Save the new queue and inventory together,
-    // before any network sends allow another character to tick or move the same item.
-    static void ChangeSharedRow(Player player, byte row, IOperationsHost host, VillageDisenchantingService disenchanting, Action change)
+    // before any network sends allow another character to tick or move the same item. A map's change takes a turn in
+    // the town's output, behind the run that last gave the map its id; the caller awaits and disposes it.
+    static TownOutputOrder.Turn? ChangeSharedRow(Player player, byte row, IOperationsHost host,
+        VillageDisenchantingService disenchanting, Action change)
     {
         var (account, league) = VillageStore.ScopeOf(player);
-        host.WithTownTransaction(account, league, () =>
+        TownOutputOrder.Turn? turn = null;
+        try
         {
-            if (row == DisenchantRow) host.SimulateToNow(account, league);
-            change();
-            if (row == DisenchantRow) disenchanting.ReconcileQueue(player);
-        });
+            host.WithTownTransaction(account, league, () =>
+            {
+                if (row == DisenchantRow) host.SimulateToNow(account, league);
+                change();
+                if (row == DisenchantRow) disenchanting.ReconcileQueue(player);
+                else turn = TownOutputOrder.Take(account, league);
+            });
+        }
+        catch
+        {
+            turn?.Dispose();
+            throw;
+        }
+        return turn;
     }
 
     /// <summary>Handles C→S <c>0x0028</c> PickUpItem on shared rows 87/88 atomically between account+league storage and the player's cursor.</summary>
@@ -252,7 +291,7 @@ public static class VillageSharedInventories
         var catalog = ItemsFor(player);
         InventoryItem? picked = null;
 
-        ChangeSharedRow(player, row, host, disenchanting, () =>
+        using var turn = ChangeSharedRow(player, row, host, disenchanting, () =>
         {
             if (inv.Items(PlayerInventories.Cursor).Count > 0) return;
             picked = host.MutateSharedInventory<InventoryItem?>(account, league, row, catalog, (items, _) =>
@@ -274,6 +313,7 @@ public static class VillageSharedInventories
 
         if (picked is null) return true;
 
+        if (turn is not null) await turn.Ready;
         await BroadcastRowChangeAsync(player, account, league, row, [picked.Id], [],
             $"0x00bf shared village row {row}: remove item {picked.Id} (picked up)");
         await Send(player, InstanceItems.InventoryChange(
@@ -363,7 +403,7 @@ public static class VillageSharedInventories
             if (row == MappingRow && device + ih > hMax) return true;
             InventoryItem? placed = null;
 
-            ChangeSharedRow(player, row, host, disenchanting, () =>
+            using var turn = ChangeSharedRow(player, row, host, disenchanting, () =>
             {
                 placed = host.MutateSharedInventory<InventoryItem?>(account, league, row, catalog, (items, nextId) =>
                 {
@@ -381,6 +421,7 @@ public static class VillageSharedInventories
             });
 
             if (placed is null) return true;
+            if (turn is not null) await turn.Ready;
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(from), inv.NextRevision(from), [itemId], []),
                 $"0x00bf row {from}: remove item {itemId} (quick-moved into shared village row {row})");
             await BroadcastRowChangeAsync(player, account, league, row, [], [placed],
@@ -395,7 +436,7 @@ public static class VillageSharedInventories
             var prefetched = host.GetSharedInventoryItems(account, league, row, catalog).FirstOrDefault(i => i.Id == itemId);
             (int Limit, int FullLimit)? prefetchLimits = prefetched is null ? null : PlayerInventories.ResolveStackLimits(prefetched.Item, ShapeOf);
 
-            ChangeSharedRow(player, row, host, disenchanting, () =>
+            using var turn = ChangeSharedRow(player, row, host, disenchanting, () =>
             {
                 stacked = host.MutateSharedInventory<IReadOnlyDictionary<byte, PlayerInventories.Stacking>?>(account, league, row, catalog, (items, _) =>
                 {
@@ -417,6 +458,7 @@ public static class VillageSharedInventories
             });
 
             if (stacked is null) return true;
+            if (turn is not null) await turn.Ready;
             await BroadcastRowChangeAsync(player, account, league, row, [itemId], [],
                 $"0x00bf shared village row {row}: remove item {itemId} (quick-move)");
             foreach (var (to, st) in stacked)
@@ -473,7 +515,7 @@ public static class VillageSharedInventories
         InventoryItem? placed = null;
         InventoryItem? displaced = null;
 
-        ChangeSharedRow(player, row, host, disenchanting, () =>
+        using var turn = ChangeSharedRow(player, row, host, disenchanting, () =>
         {
             var cursor = inv.Items(PlayerInventories.Cursor);
             if (cursor.Count == 0) return;
@@ -521,6 +563,7 @@ public static class VillageSharedInventories
 
         if (placed is null || heldBefore is null) return;
 
+        if (turn is not null) await turn.Ready;
         uint[] removedFromRow = displaced is not null ? [displaced.Id] : [];
         await BroadcastRowChangeAsync(player, account, league, row, removedFromRow, [placed],
             $"0x00bf shared village row {row}: add item {placed.Id} at ({placed.X}, {placed.Y})"
@@ -600,25 +643,36 @@ public static class VillageSharedInventories
         return (nextId, dis, map);
     }
 
+    /// <summary>The id saved for cell (<paramref name="x"/>, <paramref name="y"/>) of the mapping row, readable or
+    /// not.</summary>
+    internal static uint? SavedMapId(VillageStore.TownSnapshot snap, int x, int y)
+    {
+        foreach (var saved in ReadFromStateJson(snap.Town.StateJson).Mapping)
+            if (saved.X == x && saved.Y == y) return saved.Id;
+        return null;
+    }
+
     /// <summary>
-    /// For a snapshot mutation: gives the saved item in (<paramref name="x"/>, <paramref name="y"/>) of
-    /// <paramref name="row"/> the next shared id, so the client takes a remove + add as that item being replaced. Only that
-    /// record's id changes: every other saved entry, one the game data cannot read included, is written back as it was.
-    /// Null (nothing changed) when the cell holds no item, another item than <paramref name="expectedId"/>, or one that
-    /// cannot be read.
+    /// For a snapshot mutation: gives the saved map in (<paramref name="x"/>, <paramref name="y"/>) the next shared id,
+    /// so the client takes a remove + add as that map being replaced, and moves it to <paramref name="toX"/> when
+    /// given. Only that record changes: every other saved entry, one the game data cannot read included, is written
+    /// back as it was. Null (nothing changed) when the cell holds no map, another than <paramref name="expectedId"/> or
+    /// one that cannot be read, or when any saved entry already holds the target cell.
     /// </summary>
-    internal static (VillageStore.TownSnapshot Next, uint OldId, InventoryItem Renamed)? RenameSavedItem(
-        VillageStore.TownSnapshot snap, byte row, int x, int y, ItemCatalog catalog, uint? expectedId = null)
+    internal static (VillageStore.TownSnapshot Next, uint OldId, InventoryItem Renamed)? RenameSavedMap(
+        VillageStore.TownSnapshot snap, int x, int y, ItemCatalog catalog, uint? expectedId = null, int? toX = null)
     {
         var (nextId, dis, map) = ReadFromStateJson(snap.Town.StateJson);
-        var saved = row == DisenchantRow ? dis : map;
-        int idx = saved.FindIndex(i => i.X == x && i.Y == y);
-        if (idx < 0 || expectedId is uint id && saved[idx].Id != id) return null;
-        if (OperationsData.DeserializeItem(saved[idx].ItemJson, catalog) is not { } item) return null;
-        var old = saved[idx];
-        saved[idx] = old with { Id = nextId++ };
+        int idx = map.FindIndex(i => i.X == x && i.Y == y);
+        if (idx < 0 || expectedId is uint id && map[idx].Id != id) return null;
+        int cellX = toX ?? x;
+        if (cellX != x && map.Exists(i => i.X == cellX && i.Y == y)) return null;
+        if (OperationsData.DeserializeItem(map[idx].ItemJson, catalog) is not { } item) return null;
+        uint oldId = map[idx].Id;
+        map[idx] = map[idx] with { Id = nextId++, X = (byte)cellX };
         string json = WriteIntoStateJson(snap.Town.StateJson, nextId, dis, map);
-        return (snap with { Town = snap.Town with { StateJson = json } }, old.Id, new InventoryItem(saved[idx].Id, old.X, old.Y, item));
+        return (snap with { Town = snap.Town with { StateJson = json } }, oldId,
+            new InventoryItem(map[idx].Id, map[idx].X, map[idx].Y, item));
     }
 
     internal static string WriteIntoStateJson(string stateJson, uint nextId, List<SavedSharedItem> dis, List<SavedSharedItem> map)
