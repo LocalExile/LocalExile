@@ -550,8 +550,36 @@ public static class MavenWitnessing
         state.Active = true;
         state.FirstWitness |= firstWitness;
         await EnsureMavenSpectatorSpawned(player, state);
-        await PlayMavenDialog(player, IsVoidWitnessArea(player.Layout.Hash)
-            ? "MavenOffAtlasBossEncounter" : "MavenBossFightEncounter", state.SpectatorId);
+        ushort here = player.Layout.Hash;
+        string encounter = !IsVoidWitnessArea(here) ? BossComment(here) ?? "MavenBossFightEncounter"
+            : FirstOffAtlasWitness(player, WorldOf(PlayerOf(player)).AccountData) ? "MavenFirstOffAtlassBossEncounter"
+            : BossComment(here) ?? "MavenOffAtlasBossEncounter";
+        await PlayMavenDialog(player, encounter, state.SpectatorId);
+    }
+
+    /// <summary>Her comment on the map's boss in place of the plain encounter line. Estimated (only the line names say
+    /// where they belong): Sirus, The Elder, The Shaper, Kitava and Merveil by their varieties, "Three." for three
+    /// different bosses, "Many!" for more than one; none for anything else.</summary>
+    static string? BossComment(ushort areaHash)
+    {
+        if (!_worldAreasByHash.TryGetValue(areaHash, out var info)) return null;
+        var bosses = info.FinalBosses.Distinct().ToList();
+        static bool Is(string id, string prefix) => id.Split('/')[^1].StartsWith(prefix, StringComparison.Ordinal);
+        if (bosses.Any(b => Is(b, "AtlasExile5"))) return "MavenSirusComment";
+        if (bosses.Any(b => Is(b, "TheElder"))) return "MavenElderComment";
+        if (bosses.Any(b => Is(b, "TheShaper"))) return "MavenShaperComment";
+        if (bosses.Any(b => Is(b, "Kitava"))) return "MavenKitavaComment";
+        if (bosses.Count <= 2 && bosses.Any(b => b.Contains("Merveil", StringComparison.Ordinal))) return "MavenMerveilFightComment";
+        return bosses.Count == 3 ? "MavenTrioFightComment" : bosses.Count > 1 ? "MavenGroupBossFightComment" : null;
+    }
+
+    /// <summary>Whether this would be the first boss she witnesses off the Atlas. Estimated: no off-Atlas witness is
+    /// saved and no off-Atlas invitation (Void1..6) was ever won.</summary>
+    static bool FirstOffAtlasWitness(Player player, ISavedData data)
+    {
+        var lqfs = player.Character.LeagueQuestFlags;
+        return !WitnessedAreas(data).Any(IsVoidWitnessArea)
+            && MapBossFights.Current?.Invitations.Any(f => f.IsVoid && lqfs.Contains(f.CompleteLeagueFlag)) != true;
     }
 
     static async Task EnsureMavenSpectatorSpawned(Player player, MapWitnessState state)
@@ -754,6 +782,7 @@ public static class MavenWitnessing
 
         var data = WorldOf(PlayerOf(peer)).AccountData;
         ushort areaHash = WitnessKeyOf(killer.Layout.Hash);
+        bool firstOffAtlas = IsVoidWitnessArea(areaHash) && FirstOffAtlasWitness(peer, data);
         bool added = AddWitnessedArea(data, areaHash);
         state.Completed = true;
         if (!added) return false;
@@ -800,8 +829,8 @@ public static class MavenWitnessing
         }
         else
         {
-            await PlayMavenDialog(peer, IsVoidWitnessArea(areaHash)
-                ? "MavenOffAtlasBossVictory" : "MavenBossVictory", state.SpectatorId);
+            await PlayMavenDialog(peer, firstOffAtlas ? "MavenFirstOffAtlasBossVictory"
+                : IsVoidWitnessArea(areaHash) ? "MavenOffAtlasBossVictory" : "MavenBossVictory", state.SpectatorId);
         }
         return true;
     }
@@ -971,7 +1000,8 @@ public static class MavenWitnessing
         bool releaseAll = mods?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0 || mods?.Get(Stat.MavenFightLayoutOverride) > 0;
         int initial = releaseAll ? count : count >= 5 ? 3 : 2;
         state.NextReleaseAt = global::Game.AreaTime(player) + CrucibleReleaseSeconds;
-        await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: true);
+        await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: !releaseAll);
+        if (releaseAll) await PlayMavenDialog(player, "MavenKeystoneSummonBosses");
     }
 
     /// <summary>The bosses of the list the server can build. A boss it cannot is left out of the fight with a log line:
@@ -1238,7 +1268,8 @@ public static class MavenWitnessing
                 await FlushQuestFlags(peer, "Maven Crucible complete");
                 await AtlasFeature.SyncTreeFlags(peer);
                 await AtlasFeature.Refresh(peer);
-                await PlayMavenDialog(peer, "MavenAllBossesDead");
+                // "We've won! The Atlas is ours." only ends The Atlas (Atlas5); every other arena ends on her outro.
+                await PlayMavenDialog(peer, fight?.Id == "Atlas5" ? "MavenAllBossesDead" : "MavenOutroMultiBossArena");
                 if (anyFirstClear)
                     await PlayerOf(peer).Tell("The Maven's Crucible is complete — interact with the central beacon to claim your Atlas Passive reward.");
             }
@@ -1435,6 +1466,8 @@ public static class MavenWitnessing
             return;
         }
 
+        await OnWitnessedPhaseKill(player, monster);
+
         // Off-Atlas Void1..6 witnessable areas (e.g. Shaper, Elder, Uber Atziri, Chayula, Guardians) have no AtlasNode
         // handled by AtlasModule.CompleteMapOnBossKill — record their Maven witness here when their final boss dies.
         if (IsVoidWitnessArea(player.Layout.Hash) && AtlasProgress.OfArea(player.Layout.Id) is null
@@ -1446,6 +1479,32 @@ public static class MavenWitnessing
                     await AtlasFeature.Refresh(peer);
             }
         }
+    }
+
+    /// <summary>A watched map boss changes phase: the last of a phased fight's first wave dies (the same rule that forms
+    /// the last boss, <see cref="MapBossFights.FormsAfter"/>), and she says so.</summary>
+    static async Task OnWitnessedPhaseKill(Player player, MonsterInfo monster)
+    {
+        if (player.Instance is not { } instance || !MapStates.TryGetValue(instance, out var state)
+            || !state.Active || state.Completed
+            || MapBossFights.Current?.PhaseOf(player.Layout.Id) is not { } phase || !phase.First.Contains(monster.VarietyId))
+            return;
+        if (player.Area.Monsters.Values.Any(m => m.Variety?.Id is { } id && phase.First.Contains(id) && global::Game.MonsterLiving(m)))
+            return;
+        foreach (var peer in InstancePeers(player))
+            await PlayMavenDialog(peer, "MavenWitnessPhaseTransition", state.SpectatorId);
+    }
+
+    /// <summary>Every player in the Crucible is dead while bosses are still up.</summary>
+    internal static async Task OnPlayerDied(Player player)
+    {
+        if (player.Layout.Id != MavenHubAreaId || player.Instance is null
+            || !CrucibleStates.TryGetValue(player.Instance, out var state) || !state.Started || state.Completed)
+            return;
+        var peers = InstancePeers(player);
+        if (peers.Any(p => p.PlayerLife > 0)) return;
+        foreach (var peer in peers)
+            await PlayMavenDialog(peer, "MavenAllPlayersDead");
     }
 
     // 0x1407af500 tests the Writ (0x99d41959) against Player +0x1d0 bit 0x432 before Activate.
