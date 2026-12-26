@@ -9,6 +9,9 @@ public static partial class Game
     const string FrostWallType = "Metadata/Effects/Spells/frostwall/FrostWall";
     const int FrostWallBlocker = 3; // Positioned.object_size 4, minus one for the walker.
     const int FrostWallSectionWidth = 2 * FrostWallBlocker + 1;
+    // Local choice, a bound on one ring's objects: +500% area needs about 43 sections, 128 closes a radius of 142
+    // (about +5000%). A wider ring stops growing there instead of opening gaps.
+    const int PlayerFrostRingMaxSections = 128;
 
     static bool IsFrostWall(string? effect) => effect is "FrostWall" or "FrostWallAltX";
     static readonly RuleTable<GameArea, List<FrostWall>> FrostWallsByArea = new();
@@ -268,9 +271,12 @@ public static partial class Game
         public void ReleaseFrostWallRing(uint actor, (int X, int Y) centre, double radius, double seconds,
             byte team, Func<bool> current)
         {
-            if (seconds <= 0 || radius < FrostWallBlocker + 4 || !Active || !current()) return;
-            double ringRadius = Math.Clamp(radius, 11, 22);
-            int count = Math.Clamp((int)Math.Round(Math.Tau * ringRadius / FrostWallSectionWidth), 8, 18);
+            if (!(seconds > 0 && radius >= FrostWallBlocker + 4) || !Active || !current()) return;
+            // The player's ring (team 0) grows with area of effect, with as many sections as it needs to stay shut.
+            double ringRadius = Math.Clamp(radius, 11,
+                team == 0 ? PlayerFrostRingMaxSections * FrostWallSectionWidth / Math.Tau : 22);
+            int count = Math.Clamp((int)Math.Round(Math.Tau * ringRadius / FrostWallSectionWidth), 8,
+                team == 0 ? PlayerFrostRingMaxSections : 18);
             double halfChord = Math.Max(2.0, Math.PI * ringRadius / count);
             var area = Player.Area;
             var wall = new FrostWall(area, actor, Runtime.Now + ProjectileRuntime.Time(seconds));
@@ -316,7 +322,7 @@ public static partial class Game
                 Player.TrackProjectileObject(id);
                 Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(FrostWallType), TemporaryWallBlob(at.X, at.Y, rotation, blocking: true)),
-                    wake: true, log: "Vaal Glacial Hammer ice wall section");
+                    wake: true, log: wall.Sections.Count == 1 ? "Vaal Glacial Hammer ice wall" : null);
             }
             if (wall.Sections.Count == 0) EndFrostWall(wall);
             else Runtime.Schedule(wall.End, () => EndFrostWall(wall));

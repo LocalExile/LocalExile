@@ -18,6 +18,10 @@ public static class HeistCacheTables
     /// positioned_blocking true].</summary>
     public const int BoxSize = 2;
 
+    /// <summary>When the loot drops after the cache opens: the drop_loot event of its model's "open" animation
+    /// [data: CoinCache_01_Rusty.ao, 0.621 s].</summary>
+    public const double DropSeconds = 0.621;
+
     /// <summary>The least distance in cells between two caches: the Strongboxes' own number, reused. The arrival and
     /// transition clearance are <c>AreaPopulation.EncounterSpot</c>'s own.</summary>
     public const int PlaceApart = 60;

@@ -110,9 +110,72 @@ public static partial class Game
     /// <c>SnipeTotem</c> (12, <c>Channel</c>) / <c>ShotgunTotem</c> (18, <c>Projectile</c> and not <c>projectiles_rain</c>)
     /// / <c>MortarTotem</c> (19) for ballistas, with <c>totem_art_variation</c> skin fallback to 0.</summary>
     public static MonsterCatalog.Variety? TotemVariety(Player player, int effect) =>
-        TotemVariety(player, effect, null);
+        TotemVarietyWithSkin(player, effect, null, skinOverride: null);
 
-    public static MonsterCatalog.Variety? TotemVariety(Player player, int effect, IReadOnlyDictionary<uint, int>? stats)
+    public static MonsterCatalog.Variety? TotemVariety(Player player, int effect, IReadOnlyDictionary<uint,
+        int>? stats) =>
+        TotemVarietyWithSkin(player, effect, stats, skinOverride: null);
+
+    public static MonsterCatalog.Variety? TotemVariety(Player player, ushort skillId, int effect,
+        IReadOnlyDictionary<uint, int>? stats) =>
+        TotemVarietyWithSkin(player, effect, stats, ResolveTotemArtVariation(player, skillId, stats));
+
+    static int? ResolveTotemArtVariation(Player player, ushort skillId, IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (stats is not null && GolemStat(stats, Stat.TotemArtVariation) is int explicitSkin and not 0)
+            return explicitSkin;
+        string character = CharacterName(player);
+        var skillCosmetics = CharacterSaves.SkillCosmetics(string.IsNullOrEmpty(character) ? "Exile" : character);
+        if (skillCosmetics.Count == 0) return null;
+        uint activeGem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId).Gem;
+        if (activeGem != 0)
+        {
+            foreach (var (key, worn) in skillCosmetics)
+                if (CharacterSaves.SkillCosmeticGem(key) == activeGem
+                    && Mtx.Resolve(worn) is { } record
+                    && SavedSkillEffect(player, activeGem, key, record.MtxTypeHash) is { } fx)
+                    foreach (var (k, v) in fx.Stats)
+                        if (k == Stat.TotemArtVariation && v != 0)
+                            return v;
+        }
+        int supportSkin = LinkedTotemCosmeticStats(player, SupportedSkill(player, skillId), skillCosmetics).TotemArt;
+        return supportSkin != 0 ? supportSkin : null;
+    }
+
+    static (int TotemArt, int SkillEffectArt) LinkedTotemCosmeticStats(Player player, SupportedGem supported,
+        IReadOnlyDictionary<string, CharacterSaves.SavedCosmetic> skillCosmetics)
+    {
+        if (skillCosmetics.Count == 0 || supported.Host == 0 || supported.Supports.Count == 0) return (0, 0);
+        var sockets = ItemsOf(player).SocketHost(supported.Host)?.Sockets;
+        if (sockets is null) return (0, 0);
+        foreach (var support in supported.Supports)
+        {
+            if (support.Gem.ItemModifierId is not null || (uint)support.Gem.Socket >= (uint)sockets.Count) continue;
+            var entry = sockets[support.Gem.Socket];
+            if (entry.Colour is SocketColour.Abyss or SocketColour.Delve
+                || entry.Gem is not { TypeHash: > 0 } supportGem)
+                continue;
+            uint supportHash = supportGem.TypeHash;
+            foreach (var (key, worn) in skillCosmetics)
+                if (CharacterSaves.SkillCosmeticGem(key) == supportHash
+                    && Mtx.Resolve(worn) is { } record
+                    && SavedSkillEffect(player, supportHash, key, record.MtxTypeHash) is { } fx)
+                {
+                    int totemArt = 0, skillEffectArt = 0;
+                    foreach (var (k, v) in fx.Stats)
+                    {
+                        if (v == 0) continue;
+                        if (k == Stat.TotemArtVariation && totemArt == 0) totemArt = v;
+                        else if (k == Stat.SkillEffectArtVariationFromTotem && skillEffectArt == 0) skillEffectArt = v;
+                    }
+                    if (totemArt != 0) return (totemArt, skillEffectArt);
+                }
+        }
+        return (0, 0);
+    }
+
+    static MonsterCatalog.Variety? TotemVarietyWithSkin(Player player, int effect, IReadOnlyDictionary<uint,
+        int>? stats, int? skinOverride)
     {
         var catalog = SkillsFor(player);
         bool dedicated = catalog.HasType(effect, TotemSkillType)
@@ -151,7 +214,7 @@ public static partial class Game
                 ? MortarBallistaTotemId : skillTotemId;
         }
 
-        int skin = stats is not null ? GolemStat(stats, Stat.TotemArtVariation) : 0;
+        int skin = skinOverride ?? (stats is not null ? GolemStat(stats, Stat.TotemArtVariation) : 0);
         if (!TotemVarieties.Skins.TryGetValue((resolvedKey, skin), out int varietyRow)
             && (skin == 0 || !TotemVarieties.Skins.TryGetValue((resolvedKey, 0), out varietyRow)))
             return null;

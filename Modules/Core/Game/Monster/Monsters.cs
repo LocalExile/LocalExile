@@ -271,6 +271,7 @@ public static partial class Game
     internal static int MonsterRadiusPercent(SkillCatalog catalog, int effect, int level, MonsterModEffects? effects)
     {
         int final = effect is MonsterPulse.Viper or ArchitectBloodExplosion
+            or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain
             ? GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)
             : 0;
         return (100 + GeometryRadiusPercent(effects ?? MonsterModEffects.None)) * (100 + final) / 100 - 100;
@@ -306,7 +307,10 @@ public static partial class Game
             var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
-        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect == ArchitectBloodExplosion)
+        // The client sizes a Bladefall's volley rectangle by this stat (0x14193efd0).
+        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect)
+            || effect is ArchitectBloodExplosion
+                or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain || IsMonsterBladefall(effect))
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
@@ -329,6 +333,11 @@ public static partial class Game
         IReadOnlyList<(uint, int)> Art(IReadOnlyList<(uint, int)> stats) =>
             catalog.ArtVariation(effect) is int art and > 0 && Stat.SkillArtVariation is var key
                 && stats.All(s => s.Item1 != key) ? [.. stats, (key, art)] : stats;
+        // Maligaro's cascade is cast as a spell (RottingCoreSoulsEncounter passes forceSpell), so its record needs the
+        // cast time too: the client scales the clip to virtual_base_spell_cast_time_ms (0x1419ea070), and a clip of
+        // length 0 mostly skips the contact event that starts the cascade.
+        if (effect == RottingCoreSoulsEncounter.MaligaroCascade)
+            attack = attack with { Spell = true, Seconds = catalog.CastTimeMs(effect) / 1000d };
         if (effect == TempleScholarIncinerate)
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
@@ -373,6 +382,16 @@ public static partial class Game
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
         var raw = catalog.EffectStats(effect, level);
+        // The client runs a trigger cascade from the skill record alone: without the cascade's stats it reads every
+        // cascade stat as 0 and places no spike.
+        // The effect number is enough: the only records holding one are those whose spikes the server builds (the
+        // archers' combo and the Rotting Core's bind of Maligaro's soul). A generic kit leaves a bare cascade out, so
+        // KraitynArcher and the other Maligaro varieties that list 8429 / 8481 never send it.
+        if (MonsterCandidateCues.IsArcherCascade(effect) || effect == RottingCoreSoulsEncounter.MaligaroCascade)
+        {
+            var sent = own.Select(s => s.Item1).Concat(MonsterSkillStatsNotSent).ToHashSet();
+            return [.. raw.Where(s => !sent.Contains(s.Item1)), .. own];
+        }
         // The client receives final stats without running the Nova targeting calculator.
         if (attack.Spell && !attack.AreaAtSelf && catalog.IsNova(effect)
             && raw.Any(s => s.Item1 == Stat.NovaSpellsCastAtTargetLocation && s.Item2 != 0))
@@ -1773,7 +1792,7 @@ public static partial class Game
         if (owned is null && damagedLife < life)
             await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, damagedLife.Value), !log ? null : $"0x01b1 monster 0x{id:x} life {damagedLife}/{life}");
         if (!friendly && QuestKillCommitOutput is null)
-            await BrineKing.EnsureArenaMiddleAsync(player, variety, x, y);
+            await BrineKing.EnsureArenaMiddleAsync(player, variety);
         if (!friendly && MonsterControllers.For(variety) is { } controller
             && player.Area.Monsters.TryGetValue(id, out var boundMonster))
             await controller.Bind(player, id, boundMonster);
@@ -3191,12 +3210,29 @@ public static partial class Game
     // A walker on frames is stopped here, in the frame the client gets the 0x1d1 in, not where the hit was committed
     // (HitReaction.TryFlinch): a projectile's output goes out after its commit, often a frame later, and the client walks
     // until then.
+    sealed class PublishedFlinchState
+    {
+        public int Generation = -1;
+        public double Until = double.NegativeInfinity;
+    }
+    static readonly RuleTable<SpawnedMonster, PublishedFlinchState> PublishedFlinchGenerations = new();
+
+    static int PublishedFlinchGeneration(SpawnedMonster monster) =>
+        PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Generation : -1;
+
+    static double PublishedFlinchUntil(SpawnedMonster monster) =>
+        PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Until : double.NegativeInfinity;
+
     public static byte[] TakeHitPacket(Player player, uint id, SpawnedMonster m, double until, double now)
     {
         float seconds = (float)(until - now);
         if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        double publishedUntil = until;
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && m.FlinchUntil == until)
-            m.FlinchUntil = LockstepRecoveryEnds(frame, seconds);
+            m.FlinchUntil = publishedUntil = LockstepRecoveryEnds(frame, seconds);
+        var published = PublishedFlinchGenerations.GetOrCreateValue(m);
+        published.Generation = m.ActionGeneration;
+        published.Until = Math.Max(published.Until, publishedUntil);
         return InstanceProtocol.ActorAnimation(id, seconds, PlayerHitRecovery.TakeHitAnimation);
     }
 
@@ -3769,6 +3805,16 @@ public static partial class Game
             double delay = .4 * seconds;
             double release = player.Connection.LockstepClient ? LockstepShotAt(startedAt, delay) : startedAt + delay;
             LaunchMonsterProjectile(player, id, m, a, cloneArrow, action, projectileAim, release, seq);
+            return false;
+        }
+        if (IsMonsterBladefall(a.Effect))
+        {
+            int effect = a.Effect!.Value;
+            ShowMonsterBladefall(player, id, m, effect);
+            // Wait for the client's own start point: an interruption before it cancels the volleys, not one after it.
+            double start = startedAt + seconds * MonsterBladefallStart(effect);
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, start)))
+                ReleaseMonsterBladefall(player, id, m, a, beamOrigin, areaAim, seq, effect, startedAt, seconds);
             return false;
         }
         if (a.Effect == MercenaryBladefallEffect)
@@ -6257,8 +6303,16 @@ public static partial class Game
 
     // A caller that tested a circle, cone or beam already knows this even when the skill has no radius.
     public static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
-        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit)
+        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit) =>
+        CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange, sequence, areaHit, out _);
+
+    // hitRolled: the hit was decided, by the player's avoidance, by attacks_never_hit_you (no roll) or by the hit's own
+    // rolls; false for a hit refused before that (a retired producer, a friendly cast's shield, a chain hook, out of
+    // range, immunity to what is this far away).
+    static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit, out bool hitRolled)
     {
+        hitRolled = false;
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
         if (!CurrentGameWork || !m.CanFight(player)) return null;
         if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
@@ -6278,10 +6332,15 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} missed: the player is {Dist(here, from):0.0} away");
             return null;
         }
-        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player) || attackHit && StatOf(Stat.AttacksNeverHitYou) != 0) return null;
+        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player) || attackHit && StatOf(Stat.AttacksNeverHitYou) != 0)
+        {
+            hitRolled = true;
+            return null;
+        }
         if (StatOf(Stat.CannotBeDamagedByThingsOutsideRadius) is > 0 and var shieldRadius
             && Dist(here, m.Walk.Position(now)) > shieldRadius)
             return null;
+        hitRolled = true;
         // The monster's accuracy comes from DefaultMonsterStats at its level. Evasion uses PoE's shared entropy
         // counter: every attack adds its hit chance, and reaching 100 consumes 100 and hits (evasion cannot streak
         // indefinitely). A new counter starts after 3.33 s without an attack.

@@ -250,11 +250,11 @@ public static partial class Game
         }
     }
 
-    static void ExpireMinionChargesLocked(Player owner, GolemState.Golem fighter, double now)
+    static bool ExpireMinionChargesLocked(Player owner, GolemState.Golem fighter, double now)
     {
-        if (fighter.CombatCharges is not { } charges) return;
+        if (fighter.CombatCharges is not { } charges) return false;
         bool Due(ChargeType type) => charges.Held(type) > 0 && now >= charges.ExpiresAt(type);
-        if (!Due(ChargeType.Endurance) && !Due(ChargeType.Frenzy) && !Due(ChargeType.Power)) return;
+        if (!Due(ChargeType.Endurance) && !Due(ChargeType.Frenzy) && !Due(ChargeType.Power)) return false;
         int Lost(ChargeType type)
         {
             if (!Due(type) || fighter.ChargesFollowOwner) return 0;
@@ -264,12 +264,17 @@ public static partial class Game
             return charges.Effective(type, limits) - limits.Minimum;
         }
         int endurance = Lost(ChargeType.Endurance), power = Lost(ChargeType.Power);
+        bool anyExpired = false;
         foreach (var expired in charges.Expire(now))
+        {
+            anyExpired = true;
             PublishMinionChargeLocked(owner, fighter, expired, 0, 0, now);
+        }
         MinionChargeLossLocked(owner, fighter, ChargeType.Endurance, endurance, now);
         MinionChargeLossLocked(owner, fighter, ChargeType.Power, power, now);
         if (charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0 && charges.Held(ChargeType.Power) == 0)
             fighter.CombatCharges = null;
+        return anyExpired;
     }
 
     static void PublishMinionChargeLocked(Player player, GolemState.Golem fighter, ChargeType type,

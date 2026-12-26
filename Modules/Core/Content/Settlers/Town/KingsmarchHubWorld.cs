@@ -275,7 +275,9 @@ public static class KingsmarchHubWorld
 
     public static async Task<bool> OnObjectUseAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (!use.InitialPress || !IsKingsmarch(player)) return false;
+        if (!use.InitialPress) return false;
+        if (!IsKingsmarch(player))
+            return await TryUseHideoutRecombinatorAsync(player, use, requestedAt);
         if (!TryGetOrRebuildVisuals(player, out var visuals)) return false;
 
         InteractableEntry? entry;
@@ -297,6 +299,98 @@ public static class KingsmarchHubWorld
         await Program.Send(player, InstanceWaypoints.OpenUi(entry.ScreenKind, entry.Param1),
             $"0x007b kingsmarch open {entry.Label} (kind=0x{entry.ScreenKind:x2}, p1={entry.Param1})",
             still: () => G.PlayerActionCurrent(player, action));
+        return true;
+    }
+
+    static async Task<bool> TryUseHideoutRecombinatorAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (use.SkillId != 0x266 || HideoutCatalog.ByArea(player.Layout.Hash) is null) return false;
+
+        HideoutCatalog.Doodad? doodad;
+        lock (player.HideoutDoodads)
+            doodad = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+        if (doodad?.Type != TypeRecombinatingBench) return false;
+
+        if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
+            || player.PlayerLife == 0
+            || player.Trade is not null
+            || !G.OwnHideout(player)
+            || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
+            return true;
+
+        int reach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
+        if (!G.TryBeginObjectWalk(player, requestedAt, doodad.X, doodad.Y, reach, out var walk))
+            return true;
+
+        var (action, now, _, _, arrive) = walk;
+        if (arrive > now) await G.AreaDelay(player, arrive - now);
+        // Movement speed changes (e.g. a flask expiring mid-walk) or frame rounding can extend ArrivesAt without cancelling action.
+        while (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PendingTransfer is null
+            && player.Trade is null && G.PlayerActionCurrent(player, action))
+        {
+            double t = G.AreaTime(player);
+            double remaining = player.Walk.ArrivesAt - t;
+            if (remaining <= 1e-6) break;
+            await G.AreaDelay(player, remaining);
+            if (G.AreaTime(player) <= t) break;
+        }
+
+        bool Current(bool checkOwnership)
+        {
+            if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
+                || player.PlayerLife == 0
+                || player.Trade is not null
+                || (checkOwnership && !G.OwnHideout(player))
+                || !G.PlayerActionCurrent(player, action)
+                || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
+                return false;
+
+            HideoutCatalog.Doodad? live;
+            lock (player.HideoutDoodads)
+                live = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+            if (live is null || live.Type != TypeRecombinatingBench) return false;
+
+            var here = player.Walk.Position(G.AreaTime(player));
+            int liveReach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
+            return GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (live.X, live.Y), liveReach);
+        }
+
+        if (!Current(checkOwnership: true)) return true;
+
+        await VillageTownService.TickPlayerAsync(player);
+        await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
+        await VillageTownService.SyncStateAsync(player);
+        if (!Current(checkOwnership: true)) return true;
+
+        await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator");
+        if (!Current(checkOwnership: true)) return true;
+
+        bool admitted = false;
+        await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
+            $"0x007b hideout open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
+            still: () =>
+            {
+                if (!Current(checkOwnership: false)) return false;
+                lock (player.Npcs)
+                {
+                    if (player.Sale is not null || player.Shop is not null || player.TalkingTo != 0
+                        || player.InNpcTalk || player.NpcWindowOpen || player.NpcListReturn is not null
+                        || player.NpcRewardOffer is not null || player.NpcTalkScript is not null)
+                        return false;
+                }
+                admitted = true;
+                player.StashOpen = false;
+                player.GuildStashOpen = false;
+                player.TradeStashOpen = false;
+                player.BenchOpen = false;
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+                return true;
+            });
+        if (admitted)
+            await G.RefreshBenchBalance(player, clear: true,
+                still: () => !player.Closed && !player.LeavingArea && !player.RageRetired
+                    && player.PendingTransfer is null && !player.BenchOpen);
         return true;
     }
 
