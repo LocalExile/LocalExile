@@ -825,6 +825,10 @@ public static class DeliriumVolatiles
 
         try
         {
+            // Built before any await: the runner may be somewhere else afterwards.
+            (MonsterAttack Attack, double Radius)? blast = cm.Variety is { } variety
+                ? BuildVolatileAttack(player, variety, cm.Level) : null;
+
             await SendWorldRecords(player, core.Id,
                 () => [
                     InstanceProtocol.ActionEnded(core.Id),
@@ -833,16 +837,19 @@ public static class DeliriumVolatiles
                 ],
                 $"0x01b1 AfflictionVolatile 0x{core.Id:x} detonates");
 
-            // Only the fuse and movement clocks cross a reload. Resolve the attack from the surviving actor.
-            if (cm.Variety is { } variety)
+            // Only the fuse and movement clocks cross a reload. The blast stays with the area the core stood in.
+            if (blast is { } b)
             {
-                var (attack, radius) = BuildVolatileAttack(player, variety, cm.Level);
-                foreach (var member in AliveClients(player).ToArray())
+                var members = InGame.Keys.Where(c => c.HasClient
+                    && ReferenceEquals(c.Area, area) && ReferenceEquals(c.Instance, instance)
+                    && Current(c) && c.PlayerLife > 0 && !InGracePeriod(c)).ToArray();
+                foreach (var member in members)
                 {
                     try
                     {
-                        await MonsterDetachedAreaHit(member, core.Id, cm, attack, at, radius, cm.NextSequence(),
-                            () => CurrentGameWork && ReferenceEquals(member.Instance, instance)
+                        await MonsterDetachedAreaHit(member, core.Id, cm, b.Attack, at, b.Radius, cm.NextSequence(),
+                            () => CurrentGameWork && ReferenceEquals(member.Area, area)
+                                && ReferenceEquals(member.Instance, instance)
                                 && !member.Closed && !member.LeavingArea);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
@@ -857,13 +864,22 @@ public static class DeliriumVolatiles
         {
             try
             {
-                if (ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance))
+                // The server's records go whether or not the runner stayed; the clients need one player who did.
+                bool Here(Player c) => Current(c) && ReferenceEquals(c.Area, area)
+                    && ReferenceEquals(c.Instance, instance);
+                var viewer = Here(player) ? player : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c));
+                if (area.Monsters.TryGetValue(core.Id, out var held) && ReferenceEquals(held, cm))
                 {
-                    if (area.Monsters.TryGetValue(core.Id, out var held) && ReferenceEquals(held, cm))
-                        RemoveEntity(player, core.Id);
-                    RemoveAfterDelay(player, core.Id, 0.75,
-                        $"0x02bd AfflictionVolatile 0x{core.Id:x} removed after detonation");
+                    if (viewer is not null) RemoveEntity(viewer, core.Id);
+                    else
+                    {
+                        area.Monsters.Remove(core.Id, out _);
+                        instance.World.MonsterOrigins.TryRemove(core.Id, out _);
+                    }
                 }
+                if (viewer is not null)
+                    RemoveAfterDelay(viewer, core.Id, 0.75,
+                        $"0x02bd AfflictionVolatile 0x{core.Id:x} removed after detonation");
             }
             finally
             {

@@ -143,7 +143,29 @@ internal static class ArchitectProjectiles
     // later hit. Each copy still traces the terrain and moving players.
     internal static ObjectProjectileOffense Path(HostileProjectileOffense shot, ProjectileSession visible)
     {
-        ProjectileDamage? earliest = null;
+        // Every contact of the flight stays a candidate until one of them is really hit.
+        var contacts = new List<(ProjectileSession Session, ProjectileDamage Contact)>();
+        bool taken = false;
+        void Resolve(ProjectileSession session, ProjectileDamage contact, int waits)
+        {
+            if (taken) return;
+            // An earlier candidate goes first. A disconnected one no longer counts, and the wait is bounded (8
+            // ticks, about a quarter second) so that a session that stops stepping cannot swallow the hit.
+            if (waits > 0 && contacts.Any(c => c.Session != session && c.Session.Active
+                && (c.Contact.At < contact.At
+                    || c.Contact.At == contact.At && c.Contact.Target.Id < contact.Target.Id)))
+            {
+                session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.TickQuanta, () => !taken,
+                    () => Resolve(session, contact, waits - 1));
+                return;
+            }
+            contacts.Remove((session, contact));
+            if (HostileHit(session, contact, shot) == ProjectileHitResult.Miss) return;
+            taken = true;
+            if (visible != session && visible.Active)
+                visible.ScheduleContact(visible.Runtime.Now, () => true, () =>
+                    visible.Runtime.Discard(u => ReferenceEquals(u.Payload, contact.Projectile.Use.Payload)));
+        }
         ProjectileHitResult Contact(ProjectileSession session, ProjectileDamage contact)
         {
             var player = session.Player;
@@ -151,18 +173,9 @@ internal static class ArchitectProjectiles
                 return HostileHit(session, contact, shot);
             // A paused or immune player is passed through, not counted as the flight's one victim.
             if (InGracePeriod(player) || player.Paused || player.Immune) return ProjectileHitResult.Miss;
-            if (earliest is null || contact.At < earliest.At || contact.At == earliest.At && player.Id < earliest.Target.Id)
-            {
-                earliest = contact;
-                long afterFrame = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))) + 1;
-                session.ScheduleContact(afterFrame, () => ReferenceEquals(earliest, contact), () =>
-                {
-                    HostileHit(session, contact, shot);
-                    if (visible != session && visible.Active)
-                        visible.ScheduleContact(visible.Runtime.Now, () => true, () =>
-                            visible.Runtime.Discard(u => ReferenceEquals(u.Payload, contact.Projectile.Use.Payload)));
-                });
-            }
+            contacts.Add((session, contact));
+            long afterFrame = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))) + 1;
+            session.ScheduleContact(afterFrame, () => !taken, () => Resolve(session, contact, 8));
             return ProjectileHitResult.Blocked;
         }
         return new(shot.Label, Contact) { Presentation = shot.Presentation };
