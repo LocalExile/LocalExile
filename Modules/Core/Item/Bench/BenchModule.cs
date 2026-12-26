@@ -298,6 +298,7 @@ static class BenchFeature
         if (objects.Count == 0) return;
 
         var layout = player.Layout;
+        var instance = player.Instance;
         var map = PlayerPlaques.GetOrCreateValue(player);
         map.Clear();
 
@@ -357,8 +358,10 @@ static class BenchFeature
                     MinimapIconIndex = minimapIconIndex,
                     Unlocked = unlocked,
                 };
-                if (player.Instance is { } instance)
-                    instance.ContentState[PlaqueKey(player)] = System.Text.Json.JsonSerializer.Serialize(map, PlaqueJson);
+                if (instance is not null && ReferenceEquals(player.Instance, instance)
+                    && !player.Closed && !player.LeavingArea)
+                    instance.ContentState[PlaqueKey(player)] =
+                        System.Text.Json.JsonSerializer.Serialize(map, PlaqueJson);
             }
         }
         finally

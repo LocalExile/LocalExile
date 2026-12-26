@@ -1291,14 +1291,16 @@ public static partial class Game
                         if (target.Length > 0) await WarpToPlayerHideout(player, target, "/hideout <name>");
                         // The HUD's Leave Hideout button sends the same untargeted command.
                         // A visitor without a home must be able to leave without creating one.
-                        else if (HideoutCatalog.ByArea(player.Layout.Hash) is not null && !OwnHideout(player)
+                        else if (HideoutCatalog.ByArea(player.Layout.Hash) is not null
+                            && (IsGuildHideoutInstance(player) || !OwnHideout(player))
                             && !HasPersonalHideout(player) && CanTravel(player))
                         {
                             ushort town = player.Character.LastTown;
                             if (town == 0 || !IsReturnableWorldArea(player, town))
                                 town = AreaLayouts.LioneyesWatch;
                             await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true)
-                                { TransitionType = InstanceTransfer.TransitionWaypoint }, "Leave Hideout: return to town");
+                                { TransitionType = InstanceTransfer.TransitionWaypoint },
+                                "Leave Hideout: return to town");
                         }
                         else await WarpToHideout(player, "/hideout");
                     }

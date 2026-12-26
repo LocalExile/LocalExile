@@ -170,14 +170,15 @@ public static partial class Game
         if (CampaignTransitionRuntimes.TryGetValue(player, out var runtime)
             && runtime.Area == player.Layout.Id && runtime.PendingStates.Count > 0)
             return true;
-        if (player.Layout.Id == "1_4_7" && CampaignTransitionRuntimeOf(player).CheckLever && HasQuestObjectsModule(player)) return true;
+        if (player.Layout.Id == "1_4_7" && player.Instance is { } instance
+            && instance.ContentState.TryGetValue(ResonatorKey(player), out var spin)
+            && NeedsLeverRecovery(spin) && HasQuestObjectsModule(player)) return true;
         if (NeedsReloadedTalk534Reconciliation(player)) return true;
         return HasCommittedUnsyncedCampaignTransition(player);
     }
 
     sealed class CampaignTransitionRuntime
     {
-        public bool CheckLever = true;
         public string Area = "";
         public readonly Dictionary<uint, byte> DeliveredStates = [];
         public readonly Dictionary<uint, (byte State, string Why)> PendingStates = [];
@@ -268,7 +269,6 @@ public static partial class Game
     {
         if (player.Layout.AreaTransitions.Length == 0) return;
         var runtime = CampaignTransitionRuntimeOf(player);
-        runtime.CheckLever = false;
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
             if (!KeepsCampaignTransitionableType(CampaignTransitionType(transition))
@@ -450,18 +450,9 @@ public static partial class Game
         await ReconcileStalePendingTalk534(player);
         var runtime = CampaignTransitionRuntimeOf(player);
         bool hasQuestObjects = HasQuestObjectsModule(player);
-        // On hot reload the previous spin-up task may have been discarded.
-        if (player.Layout.Id == "1_4_7" && runtime.CheckLever && hasQuestObjects)
-        {
-            runtime.CheckLever = false;
-            if (!ResonatorAttempts.TryGetValue(player, out _))
-            {
-                uint lever;
-                lock (player.QuestObjects)
-                    lever = player.QuestObjects.FirstOrDefault(pair => pair.Value.Rule.ObjectType == ResonatorLeverType).Key;
-                if (lever != 0) await RestoreResonatorLever(player, lever);
-            }
-        }
+        if (hasQuestObjects && player.Layout.Id == "1_4_7" && player.Instance is { } area
+            && area.ContentState.TryGetValue(ResonatorKey(player), out var spin) && NeedsLeverRecovery(spin))
+            await RestoreResonatorLever(player, area, spin);
         foreach (var (id, transition) in player.Layout.AreaTransitions.ToArray())
         {
             var spec = FindCampaignTransitionSpec(CampaignTransitionType(transition), player.Layout.Id);
@@ -571,53 +562,64 @@ public static partial class Game
     const string ResonatorDeviceType = "Metadata/Terrain/Act4/Area7/Objects/PortalDevice";
     const string ResonatorLeverType = ResonatorDeviceType + "Lever";
 
-    // The lever disables targeting on transition. Only a fresh untransitioned
-    // object restores its paused animation, targeting and minimap icon.
-    static async Task RestoreResonatorLever(Player player, uint lever)
+    // AreaDelay drops its continuation on reload. Only a pull owned by an old module
+    // or a cancelled pull needs recovery. A completing pull keeps exclusive ownership.
+    static readonly string SpinOwner = Guid.NewGuid().ToString("N");
+    static string ResonatorKey(Player player) => $"Ascent/Spin/{player.VitalsSessionId:N}";
+    static bool NeedsLeverRecovery(string spin) =>
+        spin != SpinOwner && spin is not ("finishing" or "restoring");
+
+    static async Task RestoreResonatorLever(Player player, InstanceState instance, string spin)
     {
-        if (player.Closed || player.LeavingArea || player.Layout.Id != "1_4_7"
-            || ClientHasQuestFlag(player, "a5q1-UsedResonator")) return;
-        await Private(player, async () =>
+        var state = instance.ContentState;
+        string key = ResonatorKey(player);
+        if (!state.TryUpdate(key, "restoring", spin)) return;
+        bool Current() => !player.Closed && !player.LeavingArea && player.Layout.Id == "1_4_7"
+            && ReferenceEquals(player.Instance, instance) && !ClientHasQuestFlag(player, "a5q1-UsedResonator");
+        bool restored = false;
+        try
         {
-            (Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info) entry;
-            uint next;
-            lock (player.QuestObjects)
+            if (!Current()) return;
+            await Private(player, async () =>
             {
-                if (!player.QuestObjects.TryGetValue(lever, out entry) || entry.Rule.ObjectType != ResonatorLeverType) return;
-                next = player.TakeObjectId();
-                player.QuestObjects.Remove(lever);
-                player.QuestObjects[next] = entry;
-            }
-            var (rule, at, info) = entry;
-            await HideQuestObjectMinimapIcon(player, lever, rule.ObjectType);
-            await SendWorldRemoval(player, lever, $"0x02bd PortalDeviceLever 0x{lever:x} reset");
-            await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
-                $"0x02bb PortalDeviceLever 0x{next:x} restored at ({at.X}, {at.Y})", wake: true, awaitBirth: false);
-        });
-    }
-
-    sealed class ResonatorAttemptState
-    {
-        public InstanceState? Instance;
-        public long Generation;
-    }
-
-    static readonly RuleTable<Player, ResonatorAttemptState> ResonatorAttempts = new();
-
-    static long NextResonatorAttempt(Player player, InstanceState instance, out ResonatorAttemptState attemptState)
-    {
-        attemptState = ResonatorAttempts.GetOrCreateValue(player);
-        lock (attemptState)
-        {
-            attemptState.Instance = instance;
-            return ++attemptState.Generation;
+                uint lever, device;
+                (Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info) entry;
+                lock (player.QuestObjects)
+                {
+                    uint Find(string type) =>
+                        player.QuestObjects.FirstOrDefault(p => p.Value.Rule.ObjectType == type).Key;
+                    lever = Find(ResonatorLeverType);
+                    device = Find(ResonatorDeviceType);
+                    if (device == 0 || !player.QuestObjects.TryGetValue(lever, out entry)) return;
+                }
+                var (rule, at, info) = entry;
+                int tr = AreaTransitionCatalog.ComponentIndex(ResonatorDeviceType, "Transitionable");
+                if (tr >= 0)
+                    await SendWorldRecord(player, device, InstanceEntities.TransitionableUpdate(device, (byte)tr, 1),
+                        $"0x02bc PortalDevice 0x{device:x} Transitionable → 1 (cancelled)");
+                if (!Current()) return;
+                await HideQuestObjectMinimapIcon(player, lever, rule.ObjectType);
+                if (!Current()) return;
+                await SendWorldRemoval(player, lever, $"0x02bd PortalDeviceLever 0x{lever:x} reset");
+                if (!Current()) return;
+                uint next = player.TakeObjectId();
+                if (!await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next,
+                    InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
+                    $"0x02bb PortalDeviceLever 0x{next:x} restored at ({at.X}, {at.Y})",
+                    wake: true, awaitBirth: false) || !Current()) return;
+                lock (player.QuestObjects)
+                {
+                    if (!player.QuestObjects.Remove(lever)) return;
+                    player.QuestObjects[next] = entry;
+                    restored = true;
+                }
+            });
         }
-    }
-
-    static bool IsCurrentResonatorAttempt(ResonatorAttemptState attemptState, InstanceState instance, long token)
-    {
-        lock (attemptState)
-            return ReferenceEquals(attemptState.Instance, instance) && attemptState.Generation == token;
+        finally
+        {
+            if (restored || !Current()) state.TryRemove(key, out _);
+            else state.TryUpdate(key, "retry", "restoring");
+        }
     }
 
     /// <summary>The Ascent's Resonator lever (3.5): pulling it immediately transitions PortalDeviceLever (comp 3
@@ -660,8 +662,10 @@ public static partial class Game
             int leverIa = AreaTransitionCatalog.ComponentIndex(ResonatorLeverType, "InteractionAction");
             int leverTr = AreaTransitionCatalog.ComponentIndex(ResonatorLeverType, "Transitionable");
             int deviceTr = AreaTransitionCatalog.ComponentIndex(ResonatorDeviceType, "Transitionable");
-            long attemptToken = NextResonatorAttempt(player, instance, out var attemptState);
-            bool startedSpinUp = false;
+            string key = ResonatorKey(player);
+            var state = instance.ContentState;
+            if (!state.TryAdd(key, SpinOwner)) return;
+            string owner = SpinOwner;
             bool committed = false;
             try
             {
@@ -669,20 +673,17 @@ public static partial class Game
                 {
                     if (leverIa >= 0)
                     {
-                        startedSpinUp = true;
                         await Private(player, () => SendWorldRecord(player, lever, InstanceEntities.ComponentUpdate(lever, (byte)leverIa, [0]),
                             $"0x02bc PortalDeviceLever 0x{lever:x} InteractionAction → 0"));
                     }
                     if (leverTr >= 0)
                     {
-                        startedSpinUp = true;
                         await Private(player, () => SendWorldRecord(player, lever, InstanceEntities.TransitionableUpdate(lever, (byte)leverTr, 2),
                             $"0x02bc PortalDeviceLever 0x{lever:x} Transitionable → 2"));
                     }
                 }
                 if (deviceId is uint device && deviceTr >= 0)
                 {
-                    startedSpinUp = true;
                     await Private(player, () => SendWorldRecord(player, device, InstanceEntities.TransitionableUpdate(device, (byte)deviceTr, 2),
                         $"0x02bc PortalDevice 0x{device:x} Transitionable → 2"));
                 }
@@ -690,26 +691,19 @@ public static partial class Game
                 // Once pulled, the device runs independently of the player's next action.
                 await AreaDelay(player, 2.6);
                 if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)
-                    || player.RageRetired || player.PlayerLife <= 0 || player.PendingTransfer is not null || player.Layout.Id != "1_4_7"
-                    || !IsCurrentResonatorAttempt(attemptState, instance, attemptToken)) return;
+                    || player.RageRetired || player.PlayerLife <= 0 || player.PendingTransfer is not null
+                    || player.Layout.Id != "1_4_7" || !state.TryUpdate(key, "finishing", owner)) return;
+                owner = "finishing";
                 await SetQuestFlags(player, ["a5q1-UsedResonator"]);
                 await SyncCampaignTransitionsForFlags(player, ["a5q1-UsedResonator"]);
                 committed = true;
             }
             finally
             {
-                if (startedSpinUp && !committed && !player.Closed && !player.LeavingArea
-                    && ReferenceEquals(player.Instance, instance) && player.Layout.Id == "1_4_7"
-                    && IsCurrentResonatorAttempt(attemptState, instance, attemptToken)
-                    && !ClientHasQuestFlag(player, "a5q1-UsedResonator"))
-                {
-                    if (leverId is uint lever) await RestoreResonatorLever(player, lever);
-                    if (deviceId is uint device && deviceTr >= 0)
-                    {
-                        await Private(player, () => SendWorldRecord(player, device, InstanceEntities.TransitionableUpdate(device, (byte)deviceTr, 1),
-                            $"0x02bc PortalDevice 0x{device:x} Transitionable → 1 (cancelled)"));
-                    }
-                }
+                if (committed || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance))
+                    state.TryRemove(new KeyValuePair<string, string>(key, owner));
+                else
+                    await RestoreResonatorLever(player, instance, owner);
             }
         }
         finally

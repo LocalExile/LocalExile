@@ -925,10 +925,14 @@ public static partial class Game
     static async Task UpdateQuestChestStates(Player player, IReadOnlyCollection<string>? effective)
     {
         List<(uint Id, Quests.ChestRule Rule, GlyphQuest.Placement At)> chests;
-        lock (player.QuestChests) chests = [.. player.QuestChests.Where(c => c.Value.Rule.OpensWith is { } f && (effective is null || effective.Contains(f))).Select(c => (c.Key, c.Value.Rule, c.Value.At))];
+        lock (player.QuestChests)
+            chests = [.. player.QuestChests
+                .Where(c => c.Value.Rule.OpensWith is { } f && (effective is null || effective.Contains(f)))
+                .Select(c => (c.Key, c.Value.Rule, c.Value.At))];
         foreach (var (id, rule, at) in chests)
             if ((effective is not null || QuestChestReady(player, rule))
-                && QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int index and >= 0
+                && QuestObjectTypes.Find(rule.ChestType) is { } info
+                && QuestObject.TransitionableIndex(info.Components) is int index and >= 0
                 && !player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player)) && !PersonalChestComplete(player, rule))
                 await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, QuestChestState(player, rule, info, false)),
                     $"0x02bc quest chest 0x{id:x} {rule.ChestType.Split('/')[^1]} Transitionable → {QuestChestState(player, rule, info, false)}"));

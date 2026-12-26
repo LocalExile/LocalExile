@@ -92,15 +92,22 @@ public sealed class PortalsModule : IModule
         GameEvents.AreaTick.Add(module.Manifest.Id, player =>
         {
             if (player.Layout.Id != MapDevice.CampaignDeviceArea) return null;
-            bool checkedDevice = false;
+            bool checkedDevice = false, inFlight = false;
             return async (p, _) =>
             {
-                if (checkedDevice || !p.Connection.PlayerSent || p.Closed || p.LeavingArea
+                if (checkedDevice || inFlight || stopping.IsCancellationRequested
+                    || !p.Connection.PlayerSent || p.Closed || p.LeavingArea
                     || MapDeviceHere(p) is not { Campaign: true }) return;
-                checkedDevice = true;
-                if (MapDevice.AtEntrance(p.Layout.Hash, p.InstanceNumber) is not
-                    { PortalsLeft: > 0, Area.Id: MapDevice.CampaignMapArea } run || p.MapPortalRun?.Run == run.Run) return;
-                await global::Game.Private(p, () => RestoreMapPortals(p, run, stopping));
+                inFlight = true;
+                try
+                {
+                    if (MapDevice.AtEntrance(p.Layout.Hash, p.InstanceNumber) is
+                        { PortalsLeft: > 0, Area.Id: MapDevice.CampaignMapArea } run
+                        && p.MapPortalRun?.Run != run.Run)
+                        await global::Game.Private(p, () => RestoreMapPortals(p, run, stopping));
+                    checkedDevice = !stopping.IsCancellationRequested;
+                }
+                finally { inFlight = false; }
             };
         });
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
