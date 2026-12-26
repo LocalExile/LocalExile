@@ -6296,14 +6296,7 @@ public static partial class Game
             foreach (var (id, item, log) in drops) RecordSharedDrop(area, ground, id, item, log);
         }
 
-        if (CombatLifetime is not { IsActive: true } source) { Publish(); return; }
-        area.Timers.Add(new AreaTimer
-        {
-            EndFrame = area.Frame + AreaDelayFrames(seconds),
-            Source = source,
-            OnEnd = _ => Publish(),
-            OnCancel = Publish,
-        }, area.Frame);
+        CommitAfter(area, seconds, _ => Publish());
     }
 
     static async Task PresentSharedDrop(Player viewer, uint id, WorldItemObject item, string log, bool framed)
