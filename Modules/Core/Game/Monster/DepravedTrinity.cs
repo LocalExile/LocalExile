@@ -20,9 +20,8 @@ public static class DepravedTrinity
     sealed class Routes { public readonly Dictionary<AreaTransitionObject, (int Soul, bool Return)> Gates = []; }
     static readonly Store<Player, Routes> Routing = new();
     // A body can leave the area (consumed or destroyed) as soon as it dies, whoever or whatever killed it: hold on to
-    // each
-    // tracked monster to read the death off it, and put that death on the instance, which outlives a reload of this
-    // module.
+    // each tracked monster to read the death off it, and put that death on the instance, which outlives a reload of
+    // this module.
     static readonly Store<InstanceState, ConcurrentDictionary<string, (uint Id, SpawnedMonster Monster)>> Seen = new();
     static readonly Dictionary<string, string> DeathStates = Souls.Append(Boss)
         .ToDictionary(variety => variety,
@@ -55,9 +54,7 @@ public static class DepravedTrinity
     public static bool Died(Player c, string variety) => c.Instance.HasState(DeathStates[variety]);
     static bool SoulDead(Player c, int n) => Died(c, Souls[n]);
     // A held body can be on neither list Game.ReleaseMonsterRunnerLocked walks (the area's monsters and dormant
-    // roster):
-    //
-    // drop on it the targets that release drops on those monsters, and on a dead one its LastHitBy and walk.
+    // roster): drop on it the targets that release drops on those monsters, and on a dead one its LastHitBy and walk.
     internal static void ReleaseHeldBodies(InstanceState instance, Player left, double now)
     {
         if (!Seen.TryGetValue(instance, out var seen)) return;
