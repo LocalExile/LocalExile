@@ -479,7 +479,7 @@ public static partial class Game
 
     static bool TryReleaseStoredItemSpell(Player player, ProjectileSession session, SocketedItemTriggerSpell source,
         (int X, int Y) aim, string label, uint targetId = 0, bool announce = false,
-        TriggerSourceFamily family = TriggerSourceFamily.ItemGrant)
+        TriggerSourceFamily family = TriggerSourceFamily.ItemGrant, bool poetWarpArt = false)
     {
         using (ProjectileMutation(player, advance: false))
         {
@@ -499,6 +499,7 @@ public static partial class Game
                 options: new()
                 {
                     ActionToken = actionToken,
+                    WarpArtSource = poetWarpArt ? WarpTrigger.PoetsPen : null,
                     FrostblinkRecovery = bonus =>
                     {
                         if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, spell.Skill, use, bonus);
@@ -548,7 +549,7 @@ public static partial class Game
             {
                 int index = (next + i) % spells.Length;
                 if (!TryReleaseStoredItemSpell(player, session, spells[index], aim, label,
-                    family: sourceFamily)) continue;
+                    family: sourceFamily, poetWarpArt: family == PoetsPenFamily)) continue;
                 rotation[key] = (linked, (index + 1) % spells.Length);
                 session.Enqueue(() => SendNativeCooldownRefresh(player));
                 return;
