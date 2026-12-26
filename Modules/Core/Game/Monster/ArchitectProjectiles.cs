@@ -169,10 +169,18 @@ internal static class ArchitectProjectiles
         ProjectileHitResult Contact(ProjectileSession session, ProjectileDamage contact)
         {
             var player = session.Player;
-            if (contact.Target.Id != player.Id || contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true)
+            // A piercing shot keeps each copy's own flight; once one copy has taken the victim the rest miss.
+            if (contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true)
+                return taken ? ProjectileHitResult.Miss : HostileHit(session, contact, shot);
+            if (contact.Target.Id == player.Id)
+            {
+                // A paused or immune player is passed through, not counted as the flight's one victim.
+                if (InGracePeriod(player) || player.Paused || player.Immune) return ProjectileHitResult.Miss;
+            }
+            // FlightIntercepts (a Game partial in DelayedSparks) tests the four interceptors HostileHit uses:
+            // OwnedFighter golems, the live Companion, DarkEffigyBodies and the player's Totems.
+            else if (!FlightIntercepts(player, contact.Target.Id))
                 return HostileHit(session, contact, shot);
-            // A paused or immune player is passed through, not counted as the flight's one victim.
-            if (InGracePeriod(player) || player.Paused || player.Immune) return ProjectileHitResult.Miss;
             contacts.Add((session, contact));
             long afterFrame = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))) + 1;
             session.ScheduleContact(afterFrame, () => !taken, () => Resolve(session, contact, 8));

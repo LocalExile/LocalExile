@@ -24,6 +24,19 @@ public static partial class Game
         return false;
     }
 
+    // The targets HostileHit intercepts for a session that is not its player, mirrored from ProjectileHostile:
+    // the player's golems (OwnedFighter), the live Companion, a DarkEffigy body and the player's Totems.
+    internal static bool FlightIntercepts(Player player, uint id)
+    {
+        if (OwnedFighter(player, id) is not null) return true;
+        if (player.Companion is { } comp && comp.EntityId == id && CompanionAliveInArea(player, comp)) return true;
+        if (player.Area.Monsters.TryGetValue(id, out var body) && DarkEffigyBodies.TryGetValue(body, out _))
+            return true;
+        foreach (var totem in player.Totems.All)
+            if (totem.Id == id) return true;
+        return false;
+    }
+
     // The summon a variety's delayed spark sets off, or null when it grants none.
     internal static int? SparkSummonOf(MonsterCatalog.Variety? variety, int delayed)
     {
@@ -51,8 +64,8 @@ public static partial class Game
             double delay = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
             if (delay <= 0) return;
 
-            // As the spirals: the area's clock holds the contact and another view of the area places it if the toucher
-            // has left by then, also one who joined after the cast.
+            // As the spirals: the area's clock holds the contact and another view of the area places it if the player
+            // the cast was aimed at has left by then, also one who joined after the cast.
             var area = player.Area;
             var instance = player.Instance;
             monster.SharedActionGeneration = action;
