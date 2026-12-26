@@ -512,16 +512,17 @@ public static partial class Game
         WorldObject? incarnation = null) => Private(player, async () =>
     {
         var output = player.Connection.WorldOutput;
-        bool lockstep = player.Connection.LockstepClient;
-        var target = incarnation ?? (lockstep ? output.ActiveObject(id) : null);
-        bool Obsolete() => lockstep && (target is null || !ReferenceEquals(output.ActiveObject(id), target));
+        var target = incarnation ?? output.ActiveObject(id, allowUntracked: !player.Connection.LockstepClient);
+        // Recheck the original without creating a placeholder on retry. A pending real birth is still valid.
+        bool Obsolete() => target is null || (target.Placeholder
+            ? !target.IsReady : !ReferenceEquals(output.ActiveObject(id), target));
         bool projected = false;
         bool Release()
         {
             projected = true;
             return (tryConsume is null || tryConsume()) && !player.Closed && !player.LeavingArea
                 && !player.QuestRoomObjects.ContainsKey(id) && !Obsolete()
-                && (target is null || QuestKillCommitOutput?.Removing(target) != true);
+                && target is not null && QuestKillCommitOutput?.Removing(target) != true;
         }
 
         // A sibling removal can invalidate the birth before the projection runs. Claim only this stale

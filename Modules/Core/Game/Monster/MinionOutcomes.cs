@@ -423,8 +423,9 @@ public static partial class Game
             foreach (uint id in quest.Removed)
             {
                 // Pin the original create across deferred publication. Predictive creates may be unframed.
-                var target = player.Connection.LockstepClient ? player.Connection.WorldOutput.ActiveObject(id) : null;
-                if (player.Connection.LockstepClient && target is null) continue;
+                var target = player.Connection.WorldOutput.ActiveObject(id,
+                    allowUntracked: !player.Connection.LockstepClient);
+                if (target is null) continue;
                 state.OutputQueue.Add(new PlayerMinions.QuestRoomRelease(id, quest.RemovedFlags?.GetValueOrDefault(id))
                 {
                     Incarnation = target,

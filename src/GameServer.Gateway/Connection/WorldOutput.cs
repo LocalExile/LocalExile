@@ -198,10 +198,18 @@ public sealed class WorldOutput
     }
 
     /// <summary>Look up a live or pending create without inventing a placeholder for a retired object.</summary>
-    public WorldObject? ActiveObject(uint id)
+    public WorldObject? ActiveObject(uint id) => ActiveObject(id, allowUntracked: false);
+
+    /// <summary>For an unframed predictive create, pin a placeholder that a later create will retire.</summary>
+    public WorldObject? ActiveObject(uint id, bool allowUntracked)
     {
-        lock (sync) return !closed && objects.TryGetValue(id, out var target) && !target.Placeholder
-            && target.State != WorldObject.BirthState.Retired && !target.RemovalRequested ? target : null;
+        lock (sync)
+        {
+            if (closed) return null;
+            var target = allowUntracked ? PublishedObject(id) : objects.GetValueOrDefault(id);
+            if (target is null || (!allowUntracked && target.Placeholder)) return null;
+            return target.State != WorldObject.BirthState.Retired && !target.RemovalRequested ? target : null;
+        }
     }
 
     /// <summary>Whether <paramref name="id"/> has a real (non-placeholder) ready incarnation that has not been queued for removal.</summary>
