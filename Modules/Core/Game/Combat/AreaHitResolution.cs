@@ -1136,7 +1136,8 @@ public static partial class Game
                                 if (!m.Invulnerable && flickerCuts.Targets[m] is { Hallowed: false } wound
                                     && (ailmentStats?.GetValueOrDefault(
                                             global::Stat.SupportHallowInflictHallowingFlameOnMeleeHit) > 0
-                                        || ailmentStats?.GetValueOrDefault(global::Stat.LocalInflictHallowingFlameOnHit) > 0
+                                        || ailmentStats?.GetValueOrDefault(
+                                            global::Stat.LocalInflictHallowingFlameOnHit) > 0
                                         || playerStats.GetValueOrDefault(
                                             global::Stat.InflictHallowingFlameOnMeleeHitChancePct) > 0))
                                 {
