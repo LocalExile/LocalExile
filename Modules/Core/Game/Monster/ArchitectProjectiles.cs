@@ -151,7 +151,7 @@ internal static class ArchitectProjectiles
             if (taken) return;
             // An earlier candidate goes first. A disconnected one no longer counts, and the wait is bounded (8
             // ticks, about a quarter second) so that a session that stops stepping cannot swallow the hit.
-            if (waits > 0 && contacts.Any(c => c.Session != session && c.Session.Active
+            if (waits > 0 && contacts.Any(c => c.Session.Active
                 && (c.Contact.At < contact.At
                     || c.Contact.At == contact.At && c.Contact.Target.Id < contact.Target.Id)))
             {
@@ -162,7 +162,7 @@ internal static class ArchitectProjectiles
             contacts.Remove((session, contact));
             if (HostileHit(session, contact, shot) == ProjectileHitResult.Miss) return;
             taken = true;
-            if (visible != session && visible.Active)
+            if (visible.Active)
                 visible.ScheduleContact(visible.Runtime.Now, () => true, () =>
                     visible.Runtime.Discard(u => ReferenceEquals(u.Payload, contact.Projectile.Use.Payload)));
         }
@@ -181,6 +181,8 @@ internal static class ArchitectProjectiles
             // OwnedFighter golems, the live Companion, DarkEffigyBodies and the player's Totems.
             else if (!FlightIntercepts(player, contact.Target.Id))
                 return HostileHit(session, contact, shot);
+            // A candidate met after the victim is taken flies on instead of blocking the copy.
+            if (taken) return ProjectileHitResult.Miss;
             contacts.Add((session, contact));
             long afterFrame = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))) + 1;
             session.ScheduleContact(afterFrame, () => !taken, () => Resolve(session, contact, 8));

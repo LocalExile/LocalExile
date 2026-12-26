@@ -637,9 +637,11 @@ public static class DeliriumVolatiles
             }
         }
 
+        var area = player.Area;
         // 1. Check pod proximity triggers & popped pod removals.
         for (int pi = 0; pi < podsSnapshot.Count; pi++)
         {
+            if (!ReferenceEquals(player.Area, area)) return;
             var pod = podsSnapshot[pi];
             if (!pod.Popped)
             {
@@ -666,6 +668,7 @@ public static class DeliriumVolatiles
         // 1b. Check proximity-vanishing hallucination doodads.
         for (int vi = 0; vi < vanishesSnapshot.Count; vi++)
         {
+            if (!ReferenceEquals(player.Area, area)) return;
             var vanish = vanishesSnapshot[vi];
             if (!vanish.Vanished)
             {
@@ -713,6 +716,7 @@ public static class DeliriumVolatiles
         // 2. Drive chasing AfflictionVolatile cores & detonate on contact or fuse timeout.
         for (int ci = 0; ci < coresSnapshot.Count; ci++)
         {
+            if (!ReferenceEquals(player.Area, area)) return;
             var core = coresSnapshot[ci];
             if (!player.Area.Monsters.TryGetValue(core.Id, out var cm) || cm.Dead || cm.Life == 0)
             {
@@ -767,6 +771,7 @@ public static class DeliriumVolatiles
     static async Task TriggerPod(Player player, DeliriumMirrorEncounter.MirrorState state, PodEntry pod,
         SpawnedMonster pm, byte level, double now, Func<int, int, string, Task>? spawnPackAt)
     {
+        var area = player.Area;
         byte[]? hidePacket = null;
         lock (state)
         {
@@ -789,6 +794,9 @@ public static class DeliriumVolatiles
 
         if (hidePacket is not null)
             await SendWorldRecord(player, pod.Id, hidePacket, null);
+
+        // The runner may have left through a portal during the sends; the pack and cores belong to where the pod stood.
+        if (!ReferenceEquals(player.Area, area)) return;
 
         if (pod.IsPack)
         {
