@@ -87,7 +87,8 @@ public static partial class Game
                         foreach (var existing in queue.Bolts)
                         {
                             var at = current + existing.Offset;
-                            existing.Move?.Invoke((int)Math.Round(at.X), (int)Math.Round(at.Y), distance > 10 ? .01f : .05f);
+                            existing.Move?.Invoke((int)Math.Round(at.X), (int)Math.Round(at.Y),
+                                distance > 10 ? .01f : .05f);
                         }
                         previous = current;
                     }

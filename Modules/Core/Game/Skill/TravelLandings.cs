@@ -89,7 +89,8 @@ public static partial class Game
 
     static bool ScheduleLightningWarp(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        Func<bool> current, SkillCriticalRoll? critical, double vaalDamageMore = 1, bool triggered = false, LightningWarpVolley? volley = null,
+        Func<bool> current, SkillCriticalRoll? critical, double vaalDamageMore = 1, bool triggered = false,
+        LightningWarpVolley? volley = null,
         WarpTrigger? warpArtSource = null)
     {
         var session = ProjectilesFor(player);
@@ -166,8 +167,8 @@ public static partial class Game
                 session.World(player.Id, InstanceEntities.SkillStatsUpdate(player.Id, gem.Id, 0,
                     [(Stat.VirtualSkillEffectDurationPlusPct, increased),
                      (Stat.VirtualSkillEffectDurationPluspercentFinal, finalPct)]));
-                session.World(player.Id, InstanceProtocol.InstantAction(player.Id, gem.Id, landing.X, landing.Y, origin: origin,
-                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true));
+                session.World(player.Id, InstanceProtocol.InstantAction(player.Id, gem.Id, landing.X, landing.Y,
+                    origin: origin, sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true));
             }
             if (firstWarp && volley is not null)
             {
