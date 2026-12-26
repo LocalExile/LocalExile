@@ -318,6 +318,31 @@ public static partial class Game
     public static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch = null) =>
         CommitAcceptedKillLocked(player, victimId, monster, now, playerKill, chargeBatch, killerId: 0);
 
+    // Queues what a kill's quest flag change publishes on the player's minion state: the flag record and the room
+    // releases as outputs, the rest (PublishQuestFlagsAfterRecord, which also sends the stats a quest flag changes)
+    // for PublishMinionOutcomesFor to run under QuestGate once the record is sent. The queues live on the player, not
+    // in a module or a projectile session, so a module reload or an area change that starts and then fails does not
+    // lose them. Minion and projectile kills use it; a direct hit publishes at once (SetQuestFlags).
+    internal static void QueueKillQuestFlagsLocked(Player player, QuestFlagCommit quest)
+    {
+        foreach (string flag in quest.Changed) Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: quest flag {flag} set");
+        if (player.Closed || !player.Connection.PlayerSent) return;
+        var state = player.Minions;
+        state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
+        foreach (uint id in quest.Removed)
+        {
+            // Pin the original create across deferred publication. Predictive creates may be unframed.
+            var target = player.Connection.WorldOutput.ActiveObject(id,
+                allowUntracked: !player.Connection.LockstepClient);
+            if (target is null) continue;
+            state.OutputQueue.Add(new PlayerMinions.QuestRoomRelease(id, quest.RemovedFlags?.GetValueOrDefault(id))
+            {
+                Incarnation = target,
+            });
+        }
+        state.PendingKillQuestFlags.Enqueue(([.. quest.Changed], [.. quest.Effective]));
+    }
+
     internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId, bool destroyCorpse = false, IReadOnlyDictionary<uint, int>? skill = null)
     {
         playerKill = CountsAsPlayerKill(player, monster, playerKill);
@@ -418,25 +443,7 @@ public static partial class Game
         var packets = new List<(byte[] Packet, string? Log)>();
         bool firstBossKill = AnyFirstKill(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
-        {
-            if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
-            foreach (uint id in quest.Removed)
-            {
-                // Pin the original create across deferred publication. Predictive creates may be unframed.
-                var target = player.Connection.WorldOutput.ActiveObject(id,
-                    allowUntracked: !player.Connection.LockstepClient);
-                if (target is null) continue;
-                state.OutputQueue.Add(new PlayerMinions.QuestRoomRelease(id, quest.RemovedFlags?.GetValueOrDefault(id))
-                {
-                    Incarnation = target,
-                });
-            }
-            // PublishMinionOutcomesFor publishes the rest of the change (PublishQuestFlagsAfterRecord, which also
-            // sends the stats a quest flag changes). Until then the lists wait on the player's minion state, not in
-            // this module, so a module reload in between does not lose them.
-            if (player.Connection.PlayerSent)
-                state.PendingKillQuestFlags.Enqueue(([.. quest.Changed], [.. quest.Effective]));
-        }
+            QueueKillQuestFlagsLocked(player, quest);
         var kill = new KillContext(player, monster, variety.Id, at)
         {
             PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind, CommittedOutput = packets,

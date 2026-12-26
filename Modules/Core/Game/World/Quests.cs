@@ -467,8 +467,8 @@ public static partial class Game
 
     // What a quest flag change publishes after the player's flag record: stats, messages, passives, the newly
     // effective flags' world changes, voice lines, achievements, awards and hideout unlocks. PublishQuestFlags runs it,
-    // and so does a minion's kill (MinionOutcomes, under QuestGate), whose own outputs carry the record and remove the
-    // room objects.
+    // and so does a minion's or a projectile's kill (QueueKillQuestFlagsLocked, then PublishMinionOutcomesFor under
+    // QuestGate), whose own outputs carry the record and remove the room objects.
     internal static async Task PublishQuestFlagsAfterRecord(Player player, List<string> changed, List<string> effective,
         bool on = true, IReadOnlyList<uint>? removed = null, IReadOnlyDictionary<uint, string>? removedFlags = null)
     {
