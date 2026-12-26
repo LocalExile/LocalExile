@@ -145,6 +145,8 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   Whakawairua Tuahu picks one of the arena's `BossSpawner` objects for the Tormented Temptress.
   In Olmec's Sanctum each exterior wing door leads to its interior telepad; its return opens after that wing boss dies.
   The fourth wing kill releases Olmec at `LegendsBossSpawner` in the central chamber.
+  Native 3.29.3d verification on 2026-12-26 covered all four wing pairs and an opened return for a late arrival.
+  That run used production base `48530ee95e` with this route fix; the newer main integration was checked offline.
   In The Coward's Trial the final floor's last wave brings the Infector of Dreams at `CowardsTrialBossSpawner`.
   Extra waves count. Olmec and The Coward's Trial keep their usual population path if the dedicated marker is absent.
 

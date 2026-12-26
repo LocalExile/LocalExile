@@ -190,7 +190,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Olmec's wing doors follow their authored pads (live pending; [maps](../docs/game/maps.md#in-this-server-today)).
+- Olmec's four wing doors and late-entry return passed live on production `48530ee95e` with the route fix.
+  The newer main integration is checked offline ([maps](../docs/game/maps.md#in-this-server-today)).
 - Hideout NPCs use HideoutNPCs.dat (Eagon 1493), unified scenes, plaque 0x0018/icon, 0x015f trackers (live pending).
 
 - Delve_Main embeds Hub/Azurite1_Q and real nodes. Dormant defenders still count. The Blood Altar uses native gates,
