@@ -1283,6 +1283,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Damage model: packets, conversion, ailments, penetration and player ES. Player ailments from ordinary hits,
   boss skills, ground and reflection share recent-freeze, automatic-flask and movement notifications.
   Native boss ailment chances and modifiers feed the ordinary hit application, with one avoidance roll per kind.
+  Shield ailment avoidance also applies to boss-rule and self-inflicted ailments.
   Docs: [20](../docs/protocol/20-damage.md),
   [Gambler](../docs/game/gambler.md), [Polytheist](../docs/game/polytheist.md).
 - Continuous life and mana recovery.

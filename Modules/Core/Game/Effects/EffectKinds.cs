@@ -190,7 +190,7 @@ public static partial class Game
             string to = fire.Word("to") ?? "enemy";
             string ailment = fire.Word("ailment") ?? "";
             double seconds = fire.Number("seconds"), amount = fire.Number("amount");
-            var stats = hit?.PlayerStats ?? taken?.PlayerStats ?? StatSourceValues(fire.Conn);
+            var stats = hit?.PlayerStats ?? taken?.PlayerStats ?? PlayerStatValues(fire.Conn);
             if (to == "self")
             {
                 var selfKind = ailment switch
@@ -210,8 +210,7 @@ public static partial class Game
                         PlayerElementalAilments.Kind.Freeze => 100,
                         _ => 1,
                     };
-                    var own = hit?.PlayerStats ?? taken?.PlayerStats ?? WithShieldAilmentAvoidanceLocked(fire.Conn, StatSourceValues(fire.Conn));
-                    Func<uint, int> get = own.GetValueOrDefault;
+                    Func<uint, int> get = stats.GetValueOrDefault;
                     if (k == PlayerElementalAilments.Kind.Ignite)
                         get = DamagingAilmentDefencesAt(fire.Conn, now, get);
                     long shocks = fire.Conn.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);
