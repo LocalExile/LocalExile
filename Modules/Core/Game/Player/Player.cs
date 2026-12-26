@@ -3055,6 +3055,7 @@ public static partial class Game
                 };
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0054 resurrect {(inTown ? "in town" : "at checkpoint")}");
+            if (player.Layout.Id == global::BrineKing.Area) await global::BrineKing.ClearTideOnResurrect(player);
             if (moduleDestination is { } customDest)
             {
                 await Send(player, InstanceProtocol.DeathScreen(0x02), "0x0055 hide the death screen");

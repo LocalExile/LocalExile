@@ -50,6 +50,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check the boss bar for a second player joining during summons, a flood, Tukohama's shield or the rooftop handoff.
   Calibrate Tukohama's ray speed, the rooftop life thresholds, tome lifetimes and Brutus's slam reach,
   the Brine King's attack arcs and flood hazard spacing.
+  Check both arena returns with a party member still fighting while another revives outside.
   Check Greust's beast timing and shared spear trajectories in a party.
   Check the Reef introduction with a mixed-class party and verify whether water orbs persist in the final quarter.
   Verify Maligaro's life bar in live co-op on late entry, after both Sanctum intermissions and after a reload.

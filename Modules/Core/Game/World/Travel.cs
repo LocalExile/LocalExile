@@ -263,7 +263,7 @@ public static partial class Game
         // A gate within the area (a map's boss arena): next to its pair, in the same instance.
         if (transition.TeleportTo is { } pair)
         {
-            var (tx, ty) = GateArrival(player.Layout, transition);
+            var (tx, ty) = DoedreSewers.GateLanding(player, transition, GateArrival(player.Layout, transition));
             using (ProjectileMutation(player))
             {
                 if (!PlayerActionCurrent(player, action)) return;
@@ -792,7 +792,29 @@ public static partial class Game
         bool activated;
         lock (player.Character.Waypoints)
             activated = WaypointCatalog.Areas.Find(player.Layout.Hash) is { } entry && player.Character.Waypoints.Contains(entry.Id);
+        // The Reef uses a generic entrance. Recover its exterior from the paired
+        // return gate even if the in-memory checkpoint was lost on a Game reload.
+        if (!inTown && global::BrineKing.InArena(player))
+        {
+            foreach (var (_, gate) in player.Layout.AreaTransitions)
+            {
+                if (gate.Model?.EndsWith("/BrineKingArena_area_transition.ao", StringComparison.OrdinalIgnoreCase) != true
+                    || gate.TeleportTo is not { } outside) continue;
+                var near = player.Layout.Near(outside);
+                if (VerifiedWalkableCheckpointCell(player.Layout, near, outside, player.Barrier) is { } door)
+                    return (door.X, door.Y, "outside the Brine King arena");
+            }
+        }
         var gateCheckpoint = !inTown ? LocalGateCheckpointOf(player) ?? ShakariEncounter.CheckpointOf(player) : null;
+        // Recover the exterior checkpoint after a reload while dead in the cauldron room.
+        if (!inTown && gateCheckpoint is null && player.Layout.Id == DoedreSewers.Area)
+        {
+            var at = player.Walk.Position(AreaTime(player));
+            foreach (var (_, gate) in player.Layout.AreaTransitions)
+                if (gate.Model?.EndsWith("/doedre_sewer_grate_v01_01_area_transition2.ao", StringComparison.OrdinalIgnoreCase) == true
+                    && gate.TeleportTo is { } outside && Math.Abs(gate.GridX - at.X) < 150 && Math.Abs(gate.GridY - at.Y) < 150)
+                    gateCheckpoint = VerifiedWalkableCheckpointCell(player.Layout, player.Layout.Near(outside), outside, player.Barrier);
+        }
         if (gateCheckpoint is { } checkpoint)
             return (checkpoint.X, checkpoint.Y, "the last local gate");
         var (x, y) = player.Layout.Checkpoint(activated);

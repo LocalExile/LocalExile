@@ -68,6 +68,13 @@ public static class BrineKing
             fight.DropViewer(player);
         return TideAt(player, false, 0);
     }
+    internal static bool InArena(Player player) =>
+        player.Layout.Id == Area && player.Instance is { } instance && Fights.TryGetValue(instance, out var fight)
+        && fight.Contains(player.Walk.Position(AreaTime(player)));
+
+    internal static Task ClearTideOnResurrect(Player player) =>
+        Tides.TryGetValue(player, out var tide) && tide.Active ? TideAt(player, false, 0) : Task.CompletedTask;
+
     static async Task TideAt(Player player, bool active, double rawDps)
     {
         var tide = Tides.GetValue(player, _ => new());
@@ -830,12 +837,22 @@ public static class BrineKing
             if (generation.HasValue) boss.BusyUntil = Math.Max(boss.BusyUntil, now + 0.666 + span);
         }
 
+        // The waypoint shares this instance. Allow for the entrance beyond the
+        // spawner ring, but never treat the whole reef as the outer wall.
+        public bool Contains((int X, int Y) at) => Distance(at, center) <= ArenaExtent;
+        double ArenaExtent => radius * 1.5;
+
+        bool Exposed(Player peer, double distance) =>
+            distance <= ArenaExtent && peer.PlayerLife > 0 && peer.Connection.PlayerSent
+            && !peer.Paused && Awake(peer) && !InGracePeriod(peer);
+
         async Task Hazards(Player player, double now)
         {
             int stage = Phases.Completed + (Phases.Active && now >= floodAt ? 1 : 0);
             if (stage == 0 || (Phases.Active && floodStep == 0)) return;
             // The first storm includes water bolts; the second flood has neither; the last keeps lightning.
-            if ((stage == 3 || stage == 1 && Phases.Active) && now >= nextStorm)
+            bool targetInArena = Exposed(player, Distance(player.Walk.Position(now), center));
+            if (targetInArena && (stage == 3 || stage == 1 && Phases.Active) && now >= nextStorm)
             {
                 nextStorm = now + 3;
                 var strike = Attack(player, boss.Variety!, boss.Level, 6361);
@@ -850,7 +867,7 @@ public static class BrineKing
                 }
             }
             double opening = OpeningRadius(now);
-            if (stage == 1 && now >= nextOrb)
+            if (targetInArena && stage == 1 && now >= nextOrb)
             {
                 nextOrb = now + 3;
                 var path = WavePath(center, player.Walk.Position(now), opening, AreaRng(player).NextDouble() * Math.Tau);
@@ -859,10 +876,12 @@ public static class BrineKing
             if (now >= nextWaveHit)
             {
                 nextWaveHit = now + 0.5;
-                foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0))
+                foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea))
                 {
-                    var at = peer.Walk.Position(now);
-                    await TideAt(peer, Distance(at, center) > opening, wallDps);
+                    double distance = Distance(peer.Walk.Position(now), center);
+                    bool submerged = distance > opening && Exposed(peer, distance);
+                    if (submerged || Tides.TryGetValue(peer, out var tide) && tide.Active)
+                        await TideAt(peer, submerged, wallDps);
                 }
             }
         }
