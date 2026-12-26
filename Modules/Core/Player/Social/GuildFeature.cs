@@ -21,6 +21,18 @@ public static class GuildFeature
     const int MaxMembers = 250;
     const int MaxInvitesPerTarget = 20;
     const int MaxInvitesPerGuild = 50;
+    const string RecombinatorWindowPrefix = "settlers.recombinator:";
+
+    internal static void ClearRecombinatorModuleWindow(Player player)
+    {
+        string? current = Volatile.Read(ref player.ModuleWindow);
+        while (current is not null && current.StartsWith(RecombinatorWindowPrefix, StringComparison.Ordinal))
+        {
+            string? observed = Interlocked.CompareExchange(ref player.ModuleWindow, null, current);
+            if (ReferenceEquals(observed, current)) return;
+            current = observed;
+        }
+    }
 
     sealed record SavedMember(string Account, ulong JoinedAt, byte Rank);
     sealed record SavedGuild(ulong Id, string Name, string Tag, string Status, ulong CreatedAt, string? HideoutArea, List<SavedMember> Members);
@@ -528,6 +540,7 @@ public static class GuildFeature
 
         List<(string Account, ulong JoinedAt, byte Rank)> updates = [];
         List<Player> guildPeers = [];
+        ulong guildId = 0;
         string? error = null;
         var cache = Cache;
         lock (cache.Gate)
@@ -540,37 +553,26 @@ public static class GuildFeature
                 error = "Account is not a member of this guild.";
             else if (string.Equals(actor, targetMember.Account, StringComparison.OrdinalIgnoreCase))
                 error = "You cannot change your own guild rank.";
-            else if (newRank == InstanceGuilds.RankLeader)
+            else
             {
-                if (actorMember.Rank != InstanceGuilds.RankLeader)
-                    error = "You must be the guild leader to perform this action.";
-                else
+                guildId = gid;
+                if (newRank == InstanceGuilds.RankLeader)
                 {
-                    var promoted = targetMember with { Rank = InstanceGuilds.RankLeader };
-                    var demoted = actorMember with { Rank = InstanceGuilds.RankOfficer };
-                    guild.Members[promoted.Account] = promoted;
-                    guild.Members[demoted.Account] = demoted;
-                    PersistLocked(cache);
-                    updates.Add((promoted.Account, promoted.JoinedAt, promoted.Rank));
-                    updates.Add((demoted.Account, demoted.JoinedAt, demoted.Rank));
-                    guildPeers = OnlineMembersLocked(guild);
+                    if (actorMember.Rank != InstanceGuilds.RankLeader)
+                        error = "You must be the guild leader to perform this action.";
+                    else
+                    {
+                        var promoted = targetMember with { Rank = InstanceGuilds.RankLeader };
+                        var demoted = actorMember with { Rank = InstanceGuilds.RankOfficer };
+                        guild.Members[promoted.Account] = promoted;
+                        guild.Members[demoted.Account] = demoted;
+                        PersistLocked(cache);
+                        updates.Add((promoted.Account, promoted.JoinedAt, promoted.Rank));
+                        updates.Add((demoted.Account, demoted.JoinedAt, demoted.Rank));
+                        guildPeers = OnlineMembersLocked(guild);
+                    }
                 }
-            }
-            else if (actorMember.Rank == InstanceGuilds.RankLeader)
-            {
-                var updated = targetMember with { Rank = newRank };
-                guild.Members[updated.Account] = updated;
-                PersistLocked(cache);
-                updates.Add((updated.Account, updated.JoinedAt, updated.Rank));
-                guildPeers = OnlineMembersLocked(guild);
-            }
-            else if (actorMember.Rank == InstanceGuilds.RankOfficer)
-            {
-                bool targetManageable = targetMember.Rank is InstanceGuilds.RankMember or InstanceGuilds.RankInitiate;
-                bool rankAllowed = newRank is InstanceGuilds.RankMember or InstanceGuilds.RankInitiate;
-                if (!targetManageable || !rankAllowed)
-                    error = "You must be the guild leader to perform this action.";
-                else
+                else if (actorMember.Rank == InstanceGuilds.RankLeader)
                 {
                     var updated = targetMember with { Rank = newRank };
                     guild.Members[updated.Account] = updated;
@@ -578,9 +580,35 @@ public static class GuildFeature
                     updates.Add((updated.Account, updated.JoinedAt, updated.Rank));
                     guildPeers = OnlineMembersLocked(guild);
                 }
+                else if (actorMember.Rank == InstanceGuilds.RankOfficer)
+                {
+                    bool targetManageable = targetMember.Rank is InstanceGuilds.RankMember or InstanceGuilds.RankInitiate;
+                    bool rankAllowed = newRank is InstanceGuilds.RankMember or InstanceGuilds.RankInitiate;
+                    if (!targetManageable || !rankAllowed)
+                        error = "You must be the guild leader to perform this action.";
+                    else
+                    {
+                        var updated = targetMember with { Rank = newRank };
+                        guild.Members[updated.Account] = updated;
+                        PersistLocked(cache);
+                        updates.Add((updated.Account, updated.JoinedAt, updated.Rank));
+                        guildPeers = OnlineMembersLocked(guild);
+                    }
+                }
+                else
+                    error = "You must be a guild officer or leader to perform this action.";
             }
-            else
-                error = "You must be a guild officer or leader to perform this action.";
+            if (error is null && guildId != 0 && newRank is not (InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer))
+            {
+                string owner = GuildHideoutOwner(guildId);
+                Interlocked.MemoryBarrier();
+                foreach (var peer in guildPeers)
+                {
+                    if (string.Equals(AccountOf(peer), targetAccount, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(peer.InstanceOwner, owner, StringComparison.OrdinalIgnoreCase))
+                        ClearRecombinatorModuleWindow(peer);
+                }
+            }
         }
         if (error is not null) { await Reply(player, error); return; }
 
@@ -611,6 +639,7 @@ public static class GuildFeature
         List<Player> remainingPeers = [];
         List<(Player Target, ushort InviteIndex)> expiredInvites = [];
         bool wasMember = false;
+        ulong guildId = 0;
         string? error = null;
 
         var cache = Cache;
@@ -624,6 +653,7 @@ public static class GuildFeature
             }
             else if (isSelf)
             {
+                guildId = gid;
                 wasMember = true;
                 removedAccount = actorMember.Account;
                 guild.Members.Remove(removedAccount);
@@ -668,6 +698,7 @@ public static class GuildFeature
                         error = "You must be the guild leader to perform this action.";
                     else
                     {
+                        guildId = gid;
                         wasMember = true;
                         removedAccount = targetMember.Account;
                         guild.Members.Remove(removedAccount);
@@ -690,6 +721,12 @@ public static class GuildFeature
                 {
                     error = "Account is not a member of this guild.";
                 }
+            }
+            if (error is null && wasMember && kickedOnline is not null && guildId != 0
+                && string.Equals(kickedOnline.InstanceOwner, GuildHideoutOwner(guildId), StringComparison.OrdinalIgnoreCase))
+            {
+                Interlocked.MemoryBarrier();
+                ClearRecombinatorModuleWindow(kickedOnline);
             }
         }
         if (error is not null) { await Reply(player, error); return; }

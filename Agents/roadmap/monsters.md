@@ -8,6 +8,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Monsters: beyond `/spawn_mob`
 
+- Check armour on bandit champions and the Frostfire Mage during movement and attacks.
 - Compare mercenary beacon, smoke mine and projectile explosion visuals during party play.
 - Compare the Wild Hellion's burning ground radius with Harvest encounter footage.
 - Check Daresso's Dream cage animations and distant wave targeting with players at opposite gates.

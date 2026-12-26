@@ -379,6 +379,10 @@ public static partial class Game
             // "Area contains no monsters" (Monstrous Treasure; Vaults of Atziri's display_map_no_monsters).
             ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0 && mapMods?.Get(Stat.DisplayMapNoMonsters) is not > 0,
             grounds: layout.Level?.Grounds);
+        // Scatterable only tests pack centres. Filter individual placements before the room adds its
+        // normal guards, preserving the population rolls and positions everywhere outside the camp.
+        if (layout.Id == EarlyActBossPolish.BrokenBridge)
+            EarlyActBossPolish.ReserveKraitynCamp(layout, spawns);
         if (subAreaRecords.Count > 0 && ClientTables.Has("WorldAreas"))
         {
             var worldAreas = ClientTables.Table("WorldAreas");
@@ -499,7 +503,9 @@ public static partial class Game
         // Native room placements are kept separate from the area's random pack and WorldAreas boss selection.
         if ((campaignRoom || specialMapRoom) && mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0)
         {
-            bool banditCampHeld = BanditChoices.In(player) is { } bandit && BanditChoices.Held(player, bandit);
+            // Broken Bridge guards wait in the room under entrance grace, including on a return visit.
+            bool omitBanditGuards = BanditChoices.In(player) is { } bandit && bandit != BanditChoices.Kraityn
+                && BanditChoices.Held(player, bandit);
             var preplacedCandidates = placedRooms.Where(r => !trialRooms.Contains(r))
                 .SelectMany(r => r.Points.Where(p => p.Name.StartsWith("Metadata/Monsters/", StringComparison.Ordinal)).Select(p => (Room: r.Path, Point: p)))
                 .Concat(layoutDirectMonsters.Where(d => !trialSet.Contains(d.Room) && !capturedSet.Contains(d.Room)));
@@ -521,7 +527,7 @@ public static partial class Game
                 }
                 else
                 {
-                    if (!IsAllowedCampaignPreplacedMonster(p.Name, banditCampHeld)) continue;
+                    if (!IsAllowedCampaignPreplacedMonster(p.Name, omitBanditGuards)) continue;
                     rarity = MonsterRarity.Normal;
                 }
                 if (Monsters.Find(p.Name) is not { } v || !v.Id.Equals(p.Name, StringComparison.OrdinalIgnoreCase) || !Spawnable(v.Row)) continue;
@@ -569,6 +575,14 @@ public static partial class Game
         "Metadata/Monsters/Malachai/BeastHeartSubArea",
     };
 
+    // The road runs through the hold radius at the Broken Bridge. Only the room's guards
+    // should wait for Kraityn, even when an ordinary pack stands right outside the gate.
+    internal static bool IsBanditCampGuard(BanditChoices.Bandit bandit, SpawnedMonster monster,
+        (int X, int Y) anchor) =>
+        bandit == BanditChoices.Kraityn
+            ? monster.Variety is { } variety && AllowedBanditCampGuards.Contains(variety.Id)
+            : Dist(monster.SpawnAnchor, anchor) <= BanditChoices.CampHoldRadius;
+
     static readonly HashSet<string> AllowedBanditCampGuards = new(StringComparer.OrdinalIgnoreCase)
     {
         "Metadata/Monsters/Bandits/BanditGuardBow",
@@ -605,9 +619,9 @@ public static partial class Game
         },
     };
 
-    static bool IsAllowedCampaignPreplacedMonster(string id, bool banditCampHeld) =>
+    static bool IsAllowedCampaignPreplacedMonster(string id, bool omitBanditGuards) =>
         AllowedCampaignRoomGuards.Contains(id)
-        || (!banditCampHeld && AllowedBanditCampGuards.Contains(id));
+        || (!omitBanditGuards && AllowedBanditCampGuards.Contains(id));
 
     // Multi-room recipe dungeons without same-area TeleportTo transitions: keep unassigned bosses deep, never at arrival.
     static readonly HashSet<string> MultiRoomRecipeAreas = new(StringComparer.OrdinalIgnoreCase)

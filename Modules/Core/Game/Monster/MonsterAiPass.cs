@@ -103,7 +103,7 @@ public static partial class Game
                         }
                     }
                     else if (banditHeld && banditLeaderAnchor is { } campCenter
-                        && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                        && IsBanditCampGuard(bandit, m, campCenter))
                     {
                         m.EntranceGrace = true;
                         MonsterBrains.SetAggro(m, false);
