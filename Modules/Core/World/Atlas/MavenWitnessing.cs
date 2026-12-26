@@ -125,6 +125,8 @@ public static class MavenWitnessing
         public HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
         public byte AreaLevel = 73;
         public bool SpectatorSpawned;
+        // When the last wipe was announced: the last two deaths of a party can both see nobody alive.
+        public double WipeAnnouncedAt = double.NegativeInfinity;
     }
 
     sealed record SpawnedSpectator(GameArea Area, int Epoch, uint SpectatorId);
@@ -1708,6 +1710,8 @@ public static class MavenWitnessing
     }
 
     /// <summary>Every player in the Crucible is dead while bosses are still up.</summary>
+    const double WipeAnnounceWindowSeconds = 5.0;
+
     internal static async Task OnPlayerDied(Player player)
     {
         if (player.Layout.Id != MavenHubAreaId || player.Instance is null
@@ -1715,6 +1719,13 @@ public static class MavenWitnessing
             return;
         var peers = InstancePeers(player);
         if (peers.Any(p => p.PlayerLife > 0)) return;
+        double now = AreaTime(player);
+        lock (state)
+        {
+            // One wipe, one line: nobody revives and dies again within this window.
+            if (now - state.WipeAnnouncedAt < WipeAnnounceWindowSeconds) return;
+            state.WipeAnnouncedAt = now;
+        }
         foreach (var peer in peers)
             await PlayMavenDialog(peer, "MavenAllPlayersDead");
     }
