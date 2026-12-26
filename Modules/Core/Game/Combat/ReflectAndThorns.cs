@@ -304,6 +304,7 @@ public static partial class Game
         if (blockChance <= 0) return false;
         if (!RollPlayerBlock(player, blockChance, stats, now, spell)) return false;
         player.RecentEvents.Record(StatConditions.Blocked, now);
+        player.RecentEvents.Record(spell ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
         return true;
     }
 
@@ -339,6 +340,7 @@ public static partial class Game
         int blockChance = ReflectBlockChanceLocked(player, monster, stats, null, map, now, spell: false);
         if (!RollPlayerBlock(player, blockChance, stats, now, spell: false)) return 100;
         player.RecentEvents.Record(StatConditions.Blocked, now);
+        player.RecentEvents.Record(StatConditions.BlockedAttack, now);
         return PlayerDamageTaken.BlockedPct(type, stats);
     }
 
