@@ -270,14 +270,22 @@ public static partial class BanditChoices
     {
         if (In(player) is not { } bandit || npc.Npc.Id != bandit.Variety || !CallsVote(talk)) return false;
         if (player.Instance is not { } instance) return true;
-        if (instance.World.Frames.Running && !instance.World.Area.Owned)
-            return await instance.World.Frames.Run(() => OpenVote(player, id, npc, talk));
+        if (instance.World.Area.Owned) return await OpenVoteOnFrame(instance, player, id, bandit, talk);
+        if (!instance.World.Frames.Running) return true;
+        return await instance.World.Frames.Run(() => OpenVoteOnFrame(instance, player, id, bandit, talk));
+    }
 
+    static async Task<bool> OpenVoteOnFrame(InstanceState instance, Player player, uint id,
+        Bandit bandit, NpcCatalog.Talk talk)
+    {
+        // A stopped driver drains queued work off-frame. Never close a dialogue from a later visit.
+        bool Present() => instance.World.Area.Owned && ReferenceEquals(player.Instance, instance)
+            && !player.Closed && !player.LeavingArea;
         bool Eligible() => CanChoose(player, bandit, talk) && talk.Available(Quests.Names(PlayerQuestFlags(player)));
-        if (player.TalkingTo != id || !Eligible()) return true;
+        if (!Present() || player.TalkingTo != id || !Eligible()) return true;
         ClearNpcDialogueState(player);
         await SendTo(player, InstanceNpcs.Talk(0), $"0x0084 close {bandit.Name}'s dialogue");
-        if (player.TalkingTo != 0 || !ReferenceEquals(player.Instance, instance)
+        if (!Present() || player.TalkingTo != 0
             || NearbyLeader(player, bandit, id) is not { } leader || !Eligible()) return true;
 
         var humans = InstanceHumans(instance, include: player);
@@ -614,16 +622,19 @@ public static partial class BanditChoices
         else if (broadcast is not null) await BroadcastVote(broadcast);
     }
 
-    static async Task ResolveVote(InstanceState instance, Player? trigger, Bandit bandit, uint leaderId, bool isSolo,
+    static Task ResolveVote(InstanceState instance, Player? trigger, Bandit bandit, uint leaderId, bool isSolo,
         VoteParticipant[] participants, Player[] recipients)
     {
         // A party change or disconnect in another area can finish this vote. Hand off before taking quest gates.
-        if (instance.World.Frames.Running && !instance.World.Area.Owned)
-        {
-            await instance.World.Frames.Run(() =>
-                ResolveVote(instance, trigger, bandit, leaderId, isSolo, participants, recipients));
-            return;
-        }
+        Task Resolve() => ResolveVoteOnFrame(instance, trigger, bandit, leaderId, isSolo, participants, recipients);
+        if (instance.World.Area.Owned) return Resolve();
+        return instance.World.Frames.Running ? instance.World.Frames.Run(Resolve) : Task.CompletedTask;
+    }
+
+    static async Task ResolveVoteOnFrame(InstanceState instance, Player? trigger, Bandit bandit, uint leaderId,
+        bool isSolo, VoteParticipant[] participants, Player[] recipients)
+    {
+        if (!instance.World.Area.Owned) return;
 
         List<(Player Voter, byte State)> candidates = [];
         foreach (var p in participants)
@@ -650,6 +661,7 @@ public static partial class BanditChoices
             {
                 await gate.WaitAsync();
                 acquired++;
+                if (!instance.World.Area.Owned) return;
             }
 
             List<(Player Voter, QuestFlagCommit? Clear, QuestFlagCommit? Set)> commits = [];
@@ -714,10 +726,13 @@ public static partial class BanditChoices
                 gates[i].Release();
 
             // Notify observers after releasing all quest gates, even if publishing a voter's flags failed.
-            if (fight is not null)
-                await PublishFight(instance, bandit, leaderId, recipients, fight, closeVote: true);
-            else
-                await CloseVoteForAll(recipients, bandit);
+            if (instance.World.Area.Owned)
+            {
+                if (fight is not null)
+                    await PublishFight(instance, bandit, leaderId, recipients, fight, closeVote: true);
+                else
+                    await CloseVoteForAll(recipients, bandit);
+            }
         }
     }
 
