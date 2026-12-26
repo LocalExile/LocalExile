@@ -240,7 +240,10 @@ public static class MavenWitnessing
                     voidHashes.UnionWith(inv.WitnessAreaHashes);
         }
         _voidWitnessAreaHashes = voidHashes;
-        _standInWitnessByArea = StandInWitnessAreas(voidHashes, areasByHash, areaLevels, out _standInWitnessByBoss);
+        // Built whole, then swapped in: an out parameter on the field would show readers a half-filled table.
+        var standInByArea = StandInWitnessAreas(voidHashes, areasByHash, areaLevels, out var standInByBoss);
+        _standInWitnessByBoss = standInByBoss;
+        _standInWitnessByArea = standInByArea;
         global::Game.IsMavenWitnessableSpecialArea = IsVoidWitnessArea;
     }
 
