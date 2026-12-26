@@ -291,6 +291,11 @@ public static class MavenWitnessing
             && global::Game.Monsters.Find(copy) is { Supported: true } ? copy : bossId;
     }
 
+    // The Feared stands the Synthete Nightmare's arena copy (LifeMultiplier 2430) for Venarius, not his own
+    // ...Standalone row (400): kept from main (aa4e8a7167).
+    const string VenariusBoss = "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss";
+    const string FearedVenariusCopy = "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2Standalone";
+
     static string ArenaKey(string varietyId) => varietyId.Replace("_", "", StringComparison.Ordinal).ToLowerInvariant();
 
     public static bool IsVoidWitnessArea(ushort areaHash16) =>
@@ -1265,7 +1270,7 @@ public static class MavenWitnessing
         if (fight is { IsVoid: true })
         {
             foreach (string boss in MapBossFights.Current.CrucibleWitnesses(fight.ItemRow))
-                bosses.Add(ArenaCopyOf(boss));
+                bosses.Add(fight.Id == "Void5" && boss == VenariusBoss ? FearedVenariusCopy : ArenaCopyOf(boss));
             return bosses;
         }
 
