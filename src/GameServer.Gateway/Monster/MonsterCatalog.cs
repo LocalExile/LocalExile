@@ -1254,9 +1254,14 @@ public sealed class MonsterCatalog
                         : sm.Contains("/boots/", StringComparison.OrdinalIgnoreCase) ? ((byte)6, bootsType)
                         : null;
                     if (target is not { } t || (usedSlots & (1 << t.Slot)) != 0) continue;
-                    if (!bySmFile.TryGetValue(sm, out ushort hash)
-                        && (ArmourFolderKey(sm) is not string folder || !byArmourFolder.TryGetValue(folder, out hash)))
-                        continue;
+                    if (!bySmFile.TryGetValue(sm, out ushort hash))
+                    {
+                        // A bandit's mesh shares a folder with player armour whose bone indices refer to
+                        // different joints. Try the next variant instead of attaching it to the bandit rig.
+                        if (sm.EndsWith("Bandit.sm", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (ArmourFolderKey(sm) is not string folder || !byArmourFolder.TryGetValue(folder, out hash))
+                            continue;
+                    }
                     usedSlots |= 1 << t.Slot;
                     pieces.Add(new(t.Slot, hash, noStance, t.Type));
                     break;
