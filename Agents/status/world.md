@@ -31,6 +31,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: Gateway.
   Docs: [03](../docs/protocol/03-area-and-world.md).
 - Player object (0x2bb) with its component blob; the character's name and class model.
+  Object base-data ints go out as type 8, verified live by the independent Kingsmarch reward icons (map_device_index);
+  floats go out as type 9, checked at the byte level only.
   Code: `InstanceEntities.cs`.
   Docs: [04](../docs/protocol/04-player-entity.md).
 - Inventories and passive slots the UI needs (empty).

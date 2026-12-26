@@ -887,7 +887,7 @@ public static class KingsmarchHubWorld
             {
                 if (pos >= blob.Length) return false;
                 byte valType = blob[pos++];
-                // QuestObject IntVariables (9), FloatVariables (8), EntityVariables (1) are 4 bytes per value.
+                // QuestObject wire tags (EntityVariableTypes.WireTag): int 8, float 9, entity 1, each 4 bytes per value.
                 if (valType is not (1 or 8 or 9)) return false;
                 pos += valCount * 4;
             }
