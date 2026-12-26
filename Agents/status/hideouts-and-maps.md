@@ -841,7 +841,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Fumes adds mine guards and a native enrage visual with +50% item quantity on affected monsters; its radius,
     guard placement and exact official combat tuning remain server approximations.
     Entry sends a full snapshot without a zero-gain event; chart opening refreshes its gauge with 0x226.
-    Two unchanged-value updates settle the paused chart and invalidate its label position; the number follows the fill edge.
+    Two updates for an unchanged saved balance settle the paused chart; its number follows the fill edge.
     A third update suppresses the native invalidation. Both the fill and label were verified without client changes.
   - The native HUD gauge is permanent in mine areas (type 27). Niko maps now keep its transient display visible
     with resource refreshes at the real saved balance, without gain popups. Native checks confirmed visibility
