@@ -20,6 +20,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
+- Charge bonuses and displayed counts use the same stat inputs during overlapping party stat updates.
+
 - Party members can rebuild their charge stats concurrently during a Game module reload.
 - An Endurance Charge gain uses the same stat inputs for its maximum roll and Brine conversion.
 - Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
