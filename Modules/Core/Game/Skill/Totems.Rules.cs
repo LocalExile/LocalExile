@@ -1566,7 +1566,7 @@ public static partial class Game
                 hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
-            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, caster, playerId: 0,
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, caster, playerId: player.Id,
                 weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
             if (blockedPct == 0) return;
             var addedPhysical = PoachersAddedPhysical(m, now);

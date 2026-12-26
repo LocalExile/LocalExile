@@ -628,7 +628,7 @@ public static partial class Game
                     int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
                     if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
                     int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats,
-                        playerStats, playerId: 0, weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
+                        playerStats, playerId: player.Id, weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
                     if (blockedPct == 0) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     var priorAilments = elementalHit ? ElementalHitAilmentsOn(m, now) : ElementalHitAilments.None;

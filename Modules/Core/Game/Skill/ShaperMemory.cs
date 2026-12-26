@@ -197,7 +197,7 @@ public static partial class Game
                     if (Dist(at, aim) > radius) continue;
                     byte angle = HitAngle(at.X - aim.X, at.Y - aim.Y);
                     int blockedPct = -1;
-                    if (MonsterBlocks(enemy, random, spell: false, now, own, playerStats, playerId: 0, weapon: weapon))
+                    if (MonsterBlocks(enemy, random, spell: false, now, own, playerStats, playerId: player.Id, weapon: weapon))
                     {
                         session.World(id, InstanceProtocol.ActionHit(id, 0xffff, enemyId,
                             flags: MonsterHitFlags(blocked: true, critical: false), kind: 3, angle: angle));
