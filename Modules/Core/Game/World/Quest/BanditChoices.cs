@@ -236,7 +236,8 @@ public static partial class BanditChoices
         bandit == Kraityn && talk.RequiredFlags.Contains(bandit.Killed) && CallsVote(talk);
 
     static bool CanChoose(Player player, Bandit bandit, NpcCatalog.Talk talk) =>
-        player.Character.HasQuestFlag(bandit.Killed) ? Rematch(bandit, talk) : !Finished(player.Character.HasQuestFlag);
+        Rematch(bandit, talk) ? player.Character.HasQuestFlag(bandit.Killed)
+            : !player.Character.HasQuestFlag(bandit.Killed) && !Finished(player.Character.HasQuestFlag);
 
     // Intercept these rows before the generic NPCTalk engine applies their flags. The amulets and reward
     // must be handled by one inventory transaction, and the vote's temporary flags must not enter the save.
@@ -260,25 +261,24 @@ public static partial class BanditChoices
         player.NpcTalkScript = talk;
         player.NpcFinishFlag = null;
         player.NpcFinishLeagueFlag = null;
-        await SendTo(player, InstanceNpcs.Talk(id, (byte)talk.Index), $"0x0084 {bandit.Name}'s rivals (NPCTalk {talk.Row})");
+        await SendTo(player, InstanceNpcs.Talk(id, (byte)talk.Index),
+            $"0x0084 {bandit.Name}'s rivals (NPCTalk {talk.Row})");
         return true;
     }
 
     public static async Task<bool> OpenVote(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk)
     {
         if (In(player) is not { } bandit || npc.Npc.Id != bandit.Variety || !CallsVote(talk)) return false;
-        var instance = player.Instance;
-        bool rematch = Rematch(bandit, talk);
-        bool allowed = !rematch || player.TalkingTo == id && player.Character.HasQuestFlag(bandit.Killed)
-            && talk.Available(Quests.Names(PlayerQuestFlags(player)));
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
-        player.NpcTalkScript = null;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
+        if (player.Instance is not { } instance) return true;
+        if (instance.World.Frames.Running && !instance.World.Area.Owned)
+            return await instance.World.Frames.Run(() => OpenVote(player, id, npc, talk));
+
+        bool Eligible() => CanChoose(player, bandit, talk) && talk.Available(Quests.Names(PlayerQuestFlags(player)));
+        if (player.TalkingTo != id || !Eligible()) return true;
+        ClearNpcDialogueState(player);
         await SendTo(player, InstanceNpcs.Talk(0), $"0x0084 close {bandit.Name}'s dialogue");
-        if (!allowed || instance is null || !ReferenceEquals(player.Instance, instance)
-            || NearbyLeader(player, bandit, id) is not { } leader || !CanChoose(player, bandit, talk)) return true;
+        if (player.TalkingTo != 0 || !ReferenceEquals(player.Instance, instance)
+            || NearbyLeader(player, bandit, id) is not { } leader || !Eligible()) return true;
 
         var humans = InstanceHumans(instance, include: player);
         var eligibleHumans = humans.Select(h => (Player: h, Eligible: CanVote(h, bandit))).ToList();
@@ -324,7 +324,7 @@ public static partial class BanditChoices
                     ActiveVotes.AddOrUpdate(instance, session);
                     broadcast = SnapshotBroadcastLocked(session, instance, include: player);
                 }
-                else if (rematch)
+                else if (Rematch(bandit, talk))
                 {
                     // Continue starts combat only if nobody in the party still needs the original vote.
                     startFight = instance.SetState(Fight);
@@ -333,7 +333,11 @@ public static partial class BanditChoices
         }
 
         if (startFight)
-            await StartFight(instance, bandit, id, leader, [.. humans], closeVote: false);
+        {
+            var recipients = humans.ToArray();
+            var fight = StartFight(instance, bandit, id, leader, recipients);
+            await PublishFight(instance, bandit, id, recipients, fight, closeVote: false);
+        }
         else if (broadcast is not null)
             await BroadcastVote(broadcast);
         return true;
@@ -613,6 +617,14 @@ public static partial class BanditChoices
     static async Task ResolveVote(InstanceState instance, Player? trigger, Bandit bandit, uint leaderId, bool isSolo,
         VoteParticipant[] participants, Player[] recipients)
     {
+        // A party change or disconnect in another area can finish this vote. Hand off before taking quest gates.
+        if (instance.World.Frames.Running && !instance.World.Area.Owned)
+        {
+            await instance.World.Frames.Run(() =>
+                ResolveVote(instance, trigger, bandit, leaderId, isSolo, participants, recipients));
+            return;
+        }
+
         List<(Player Voter, byte State)> candidates = [];
         foreach (var p in participants)
         {
@@ -630,6 +642,7 @@ public static partial class BanditChoices
             if (!gates.Any(g => ReferenceEquals(g, voter.Character.QuestGate)))
                 gates.Add(voter.Character.QuestGate);
 
+        FightUpdate? fight = null;
         int acquired = 0;
         try
         {
@@ -640,8 +653,6 @@ public static partial class BanditChoices
             }
 
             List<(Player Voter, QuestFlagCommit? Clear, QuestFlagCommit? Set)> commits = [];
-            bool startFight = false;
-
             var leader = instance.World.Area.Monsters.GetValueOrDefault(leaderId);
             bool validLeader = isSolo && trigger is not null
                 ? NearbyLeader(trigger, bandit, leaderId) is not null && !Finished(trigger.Character.HasQuestFlag)
@@ -684,14 +695,10 @@ public static partial class BanditChoices
                         }
                     });
 
-                    if (anyKill) startFight = instance.SetState(Fight);
+                    if (anyKill && instance.SetState(Fight))
+                        fight = StartFight(instance, bandit, leaderId, leader!, recipients);
                 }
             }
-
-            if (startFight)
-                await StartFight(instance, bandit, leaderId, leader!, recipients, closeVote: true);
-            else
-                await CloseVoteForAll(recipients, bandit);
 
             foreach (var (voter, clear, set) in commits)
             {
@@ -705,11 +712,20 @@ public static partial class BanditChoices
         {
             for (int i = acquired - 1; i >= 0; i--)
                 gates[i].Release();
+
+            // Notify observers after releasing all quest gates, even if publishing a voter's flags failed.
+            if (fight is not null)
+                await PublishFight(instance, bandit, leaderId, recipients, fight, closeVote: true);
+            else
+                await CloseVoteForAll(recipients, bandit);
         }
     }
 
-    static async Task StartFight(InstanceState instance, Bandit bandit, uint leaderId, SpawnedMonster leader,
-        Player[] recipients, bool closeVote)
+    sealed record FightUpdate(bool DrawWeapons, int DialogueComponent, List<Player> CloseDialogue);
+
+    // Both vote paths own the target area here. Release the whole camp before the first await after SetState.
+    static FightUpdate StartFight(InstanceState instance, Bandit bandit, uint leaderId, SpawnedMonster leader,
+        Player[] recipients)
     {
         bool drawWeapons = bandit == Kraityn && leader.ActorStance == KraitynRelaxed;
         if (drawWeapons) leader.ActorStance = 0;
@@ -725,33 +741,47 @@ public static partial class BanditChoices
         if (instance.World.MonsterOrigins.TryGetValue(leaderId, out var origin))
         {
             dialogueComponent = origin.Object.Components.ToList().IndexOf("NPC");
-            var fighting = origin.Object with { HasDialogue = false, ActorStance = drawWeapons ? (byte)0 : origin.Object.ActorStance };
+            var fighting = origin.Object with
+            {
+                HasDialogue = false,
+                ActorStance = drawWeapons ? (byte)0 : origin.Object.ActorStance,
+            };
             instance.World.MonsterOrigins[leaderId] = origin with { Object = fighting };
         }
 
+        List<Player> closeDialogue = [];
         foreach (var recipient in recipients)
         {
             if (!ReferenceEquals(recipient.Instance, instance)) continue;
             lock (recipient.Npcs) recipient.Npcs.Remove(leaderId);
             if (recipient.TalkingTo != leaderId) continue;
             ClearNpcDialogueState(recipient);
-            await SendTo(recipient, InstanceNpcs.Talk(0), $"0x0084 close {bandit.Name}'s dialogue");
+            closeDialogue.Add(recipient);
         }
+        return new(drawWeapons, dialogueComponent, closeDialogue);
+    }
+
+    static async Task PublishFight(InstanceState instance, Bandit bandit, uint leaderId, Player[] recipients,
+        FightUpdate fight, bool closeVote)
+    {
+        foreach (var recipient in fight.CloseDialogue)
+            if (!recipient.LeavingArea && recipient.TalkingTo == 0 && ReferenceEquals(recipient.Instance, instance))
+                await SendTo(recipient, InstanceNpcs.Talk(0), $"0x0084 close {bandit.Name}'s dialogue");
         if (closeVote) await CloseVoteForAll(recipients, bandit);
 
         // One area record reaches every observer in the frame. Outside it, send a fresh record per connection.
-        var areaSender = recipients.FirstOrDefault(r => !r.Closed && !r.LeavingArea && ReferenceEquals(r.Instance, instance)
-            && r.Area.Owned && r.Connection.WorldOutput.Started);
+        var areaSender = recipients.FirstOrDefault(r => !r.Closed && !r.LeavingArea
+            && ReferenceEquals(r.Instance, instance) && r.Area.Owned && r.Connection.WorldOutput.Started);
         async Task ShowFight(Player recipient)
         {
             Task Publish(byte[] bytes, string log) => areaSender is not null || recipient.Connection.Connected
                 ? SendWorldRecord(recipient, leaderId, bytes, log) : SendTo(recipient, bytes, log);
 
-            if (drawWeapons)
+            if (fight.DrawWeapons)
                 await Publish(InstanceProtocol.SetStance(leaderId, 0, InstanceProtocol.WorldOrderKey(leaderId), 0xa001),
                     "0x01b5 Kraityn leaves his relaxed stance");
-            if (dialogueComponent >= 0)
-                await Publish(InstanceNpcs.DialogueAvailability(leaderId, (byte)dialogueComponent, false),
+            if (fight.DialogueComponent >= 0)
+                await Publish(InstanceNpcs.DialogueAvailability(leaderId, (byte)fight.DialogueComponent, false),
                     $"0x02bc {bandit.Name} stops talking and fights");
         }
 
