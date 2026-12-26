@@ -83,13 +83,6 @@ public static class BrineKing
     // (AreaFrames): the only one that adds or removes a monster (MonsterTable), so the walk needs no lock.
     static bool LivingBossIn(GameArea area) =>
         area.Monsters.Any(p => IsBoss(p.Value.Variety) && !p.Value.Dead && p.Value.Life > 0);
-    /// <summary>A locked arena pad shows disabled on the client (the model stays; no label, click or map icon), as in
-    /// retail; Game.TransitionDisabled.</summary>
-    static async Task ArenaGateChanged(Player runner, string why)
-    {
-        foreach (var p in CampaignBossHelpers.ActivePlayers(runner))
-            await UpdateDisabledTransitions(p, IsArenaPad, why);
-    }
     static bool IsArenaPad(AreaTransitionObject transition) =>
         transition.TeleportTo is not null
             && transition.Model?.EndsWith(ArenaExitModel, StringComparison.OrdinalIgnoreCase) == true;
@@ -292,6 +285,9 @@ public static class BrineKing
             // boss sleeps for a viewer (dead, out of the wake zone) never reaches it, and its client keeps the old
             // stance after waking.
             public bool? Stance;
+            // The arena pad's state its client was last sent (true = locked), null before any. A send skipped while
+            // it was leaving (an area change that then failed) leaves no record, so Bind sends it again.
+            public bool? PadLocked;
         }
         readonly Dictionary<Player, Viewer> viewers = [];
         // The record to write a field to. A closed or leaving player's is not kept: Leaving (DropViewer) runs outside
@@ -367,6 +363,22 @@ public static class BrineKing
             Console.WriteLine($"[gateway] Brine King controller: arena {center}, radius {radius:0.0}, {spawners.Count} minion markers, completed phases {Phases.Completed}");
         }
 
+        /// <summary>A locked arena pad shows disabled on the client (the model stays; no label, click or map icon), as
+        /// in retail; Game.TransitionDisabled. Sends a viewer the pad's state when it differs from the last one sent.
+        /// </summary>
+        async Task SyncPad(Player player, string why)
+        {
+            bool locked = Holds && player.Instance is { } instance && CampaignBossHelpers.IsStarted(instance, PhaseKey);
+            bool? sent;
+            lock (viewers) sent = viewers.TryGetValue(player, out var viewer) ? viewer.PadLocked : null;
+            if (sent == locked) return;
+            await UpdateDisabledTransitions(player, IsArenaPad, why);
+            lock (viewers) ViewerOf(player).PadLocked = locked;
+        }
+        async Task ArenaGateChanged(Player runner, string why)
+        {
+            foreach (var p in CampaignBossHelpers.ActivePlayers(runner)) await SyncPad(p, why);
+        }
 
         public void DropViewer(Player player)
         {
@@ -396,12 +408,10 @@ public static class BrineKing
         {
             if (!ReferenceEquals(area, player.Area)) area = player.Area;
             players.RemoveAll(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
-            bool joined = !players.Contains(player);
-            if (joined) players.Add(player);
+            if (!players.Contains(player)) players.Add(player);
             // The pad's disabled flag in this client's create (SendPlayer) was read before PlayerSent: a fight that
-            // started in between sent its lock to everyone else (ArenaGateChanged), so send this client the pad's state
-            // once.
-            if (joined) await UpdateDisabledTransitions(player, IsArenaPad, "joining the Brine King's area");
+            // started in between sent its lock to everyone else (ArenaGateChanged), so send this client the pad's state.
+            await SyncPad(player, "joining the Brine King's area");
             // The client looks up ArenaMiddle during Upheaval even though its placement is server-only.
             if (middleId == 0 && !boss.Dead && Awake(player))
             {
