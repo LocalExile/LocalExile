@@ -74,20 +74,50 @@ public static class ErebixDarkness
     static bool IsLivingErebix(SpawnedMonster monster) =>
         monster.Hostile && monster.Variety?.Row == VarietyRow && !monster.Dead && monster.Life > 0;
 
-    static (uint Id, SpawnedMonster Monster)? FindLivingErebix(GameArea area, AreaState areaState)
+    /// <summary>Selects the nearest living Erebix within <see cref="ArenaRadius"/> of <paramref name="playerPos"/>.</summary>
+    public static uint? SelectNearestInArena(IEnumerable<(uint Id, (int X, int Y) Pos)> candidates, (int X, int Y) playerPos)
     {
-        if (areaState.BossId != 0
-            && area.Monsters.TryGetValue(areaState.BossId, out var cached)
-            && IsLivingErebix(cached))
-            return (areaState.BossId, cached);
+        uint? bestId = null;
+        double bestDistSq = ArenaRadius * ArenaRadius;
+        foreach (var (id, pos) in candidates)
+        {
+            double dx = playerPos.X - pos.X;
+            double dy = playerPos.Y - pos.Y;
+            double distSq = dx * dx + dy * dy;
+            if (distSq > bestDistSq) continue;
+            bestDistSq = distSq;
+            bestId = id;
+        }
+        return bestId;
+    }
 
+    static bool HasLivingErebix(GameArea area, uint excludeId = 0)
+    {
+        foreach (var (id, monster) in area.Monsters)
+        {
+            if (id != excludeId && IsLivingErebix(monster)) return true;
+        }
+        return false;
+    }
+
+    static (uint Id, SpawnedMonster Monster)? FindNearestArenaErebix(GameArea area, (int X, int Y) playerPos, double now)
+    {
+        uint? bestId = null;
+        SpawnedMonster? bestMonster = null;
+        double bestDistSq = ArenaRadius * ArenaRadius;
         foreach (var (id, monster) in area.Monsters)
         {
             if (!IsLivingErebix(monster)) continue;
-            areaState.BossId = id;
-            return (id, monster);
+            var pos = monster.Walk.Position(now);
+            double dx = playerPos.X - pos.X;
+            double dy = playerPos.Y - pos.Y;
+            double distSq = dx * dx + dy * dy;
+            if (distSq > bestDistSq) continue;
+            bestDistSq = distSq;
+            bestId = id;
+            bestMonster = monster;
         }
-        return null;
+        return bestId is { } idFound && bestMonster is not null ? (idFound, bestMonster) : null;
     }
 
     /// <summary>GameEvents.AreaTick hook: updates Erebix darkness buff and clears on death/leave.</summary>
@@ -95,22 +125,23 @@ public static class ErebixDarkness
     {
         if (player.Closed || player.LeavingArea) return;
         var area = player.Area;
-        bool hasPlayerState = Players.TryGetValue(player, out var state) && state.Stacks > 0;
+        bool hasPlayerState = Players.TryGetValue(player, out _) && StacksOf(player) > 0;
         bool hasAreaState = Areas.TryGetValue(area, out var areaState) && areaState.BossSeen;
         if (!IsCemeteryArea(player.Layout?.Id) && !hasPlayerState && !hasAreaState) return;
 
         areaState ??= Areas.GetValue(area, _ => new());
-        var found = FindLivingErebix(area, areaState);
-        if (found is { } boss)
+        if (HasLivingErebix(area))
         {
             areaState.BossSeen = true;
             areaState.Cleared = false;
-            if (player.PlayerLife > 0 && IsInArena(player.Walk.Position(now), boss.Monster.Walk.Position(now)))
+            if (player.PlayerLife > 0
+                && FindNearestArenaErebix(area, player.Walk.Position(now), now) is { } boss)
             {
+                areaState.BossId = boss.Id;
                 int stacks = StacksForLife(boss.Monster.Life, boss.Monster.MaxLife);
                 await ApplyStacks(player, area, boss.Id, stacks);
             }
-            else
+            else if (hasPlayerState)
             {
                 await ClearPlayer(player);
             }
@@ -127,16 +158,28 @@ public static class ErebixDarkness
     {
         var player = kill.Player;
         var area = player.Area;
-        if (!area.Monsters.TryGetValue(kill.Monster.ObjectId, out var monster)
+        uint killedId = kill.Monster.ObjectId;
+        if (!area.Monsters.TryGetValue(killedId, out var monster)
             || monster.Variety?.Row != VarietyRow)
         {
             // Check cached area boss id in case the monster entry was already removed from the dictionary.
-            if (!Areas.TryGetValue(area, out var existing) || existing.BossId != kill.Monster.ObjectId)
+            if (!Areas.TryGetValue(area, out var existing) || existing.BossId != killedId)
                 return;
         }
 
         var areaState = Areas.GetValue(area, _ => new());
         areaState.BossSeen = true;
+        if (HasLivingErebix(area, excludeId: killedId))
+        {
+            // Another Erebix is still alive in the area (e.g. /spawn_mob duplicate); only clear players bound to the killed one.
+            foreach (var peer in player.Frames.Players())
+            {
+                if (Players.TryGetValue(peer, out var peerState) && peerState.BossId == killedId)
+                    await ClearPlayer(peer);
+            }
+            if (areaState.BossId == killedId) areaState.BossId = 0;
+            return;
+        }
         if (areaState.Cleared) return;
         await CompleteEncounter(player, area, areaState);
     }
@@ -165,6 +208,8 @@ public static class ErebixDarkness
         if (sameTarget) return;
 
         bool statsChanged = state.Stacks != stacks;
+        if (state.BossId != 0 && state.BossId != bossId && state.Area is not null)
+            state.Area.Buffs.ClearRow(player.Id, DespairBuffRow);
         state.Stacks = stacks;
         state.BossId = bossId;
         state.Area = area;
