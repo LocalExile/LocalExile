@@ -256,13 +256,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ralakesh's Oak and Alira archers rain arrows by trigger cascade; falling arrows unseen (`MonsterCascades.cs`).
 - Inti of the Blood Moon's blood shots leave Vassals, and the corpses he eats leech him life (`BossSummons.cs`; the
   leech in `MonsterSkills.cs`).
-- Monsters whose mods give Burning or Caustic Ground on death leave it (`ExecuteDeathSkills`), Caustic Ground also when
-  the killing blow destroys or consumes the corpse. Burning Ground does not then, and monsters that give no rewards or
-  experience leave neither. The `BeyondDemon1-1` rows share one duration with their Tar mod, so theirs lasts 9 s; no
-  source gives the real game's value.
-- Monsters whose mods give Burning or Caustic Ground on death leave it; Burning needs an intact corpse.
-- Monsters whose mods give Burning or Caustic Ground on death leave it; Burning skips consumed corpses.
-- Monster mods leave Burning or Caustic Ground on death. No-reward types leave none; Burning skips destroyed or consumed corpses.
 - Monster mods leave Burning/Caustic Ground on death; not on no-reward types, nor Burning on a consumed corpse.
   Docs: [14](../docs/protocol/14-monster-packs.md).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
@@ -720,8 +713,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Checked live on 3.29.3d (`d68d54dcdc`, 2026-12-25: Brutus kit vs skeletons, Sentinel of Purity `SentinelHolySlam`,
   clean aggro handoff back to player; taunt-cooldown expiry edge verified by code/metadata audit).
   Code: `GolemDamage.cs`, `Luminary.cs`, `MinionTactics.cs`.
-- Burtok hits stack Bone Roil and Inflicts Grasping Vines rares put on Thorned Vines, not yet seen on the client.
-- Burtok hits stack Bone Roil and Inflicts Grasping Vines rares put on Thorned Vines; the client shows both icons and counts.
 - Burtok hits put on Bone Roil, Grasping Vines rares put on Thorned Vines; the client shows both icons.
 
 ## Not working yet
