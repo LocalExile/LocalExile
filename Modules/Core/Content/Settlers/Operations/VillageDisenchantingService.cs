@@ -84,7 +84,8 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
         return Math.Max(1L, (long)Math.Round(retailDust * Math.Max(0.0, dustYieldMultiplier)));
     }
 
-    /// <summary>The dust formula's item level multiplier (<c>0x1424c6af0</c>): 50 below 46, then up to 100 at 68 and 500.</summary>
+    /// <summary>The dust formula's item level multiplier (<c>0x1424c6af0</c>): 50 below 46, then up to 100 at 68 and
+    /// 500.</summary>
     static int ItemLevelMultiplier(int ilvl) => ilvl < 46 ? 50
         : ilvl < 68 ? ((ilvl * 50 - 2300) / 22) + 50
         : Math.Min(500, ((ilvl * 100 - 6800) / 4) + 100);
@@ -94,32 +95,36 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
     // A rank-5 power of 0 (missing table) counts as 1, so no duration divides by 0.
     static double WorkPerStoredSecond => Math.Max(1, VillageData.WorkerPower(5)) * 100.0;
 
-    /// <summary>A row with a finite, positive duration and finite progress. Other rows are settled as done (<see cref="TickAsync"/>)
-    /// and never timed.</summary>
+    /// <summary>A row with a finite, positive duration and finite progress. Other rows are settled as done
+    /// (<see cref="TickAsync"/>) and never timed.</summary>
     static bool IsValid(VillageStore.DisenchantQueueRow row) =>
         double.IsFinite(row.DurationSeconds) && row.DurationSeconds > 0 && double.IsFinite(row.ElapsedSeconds);
 
     /// <summary>A valid row whose work is done: its dust waits for <see cref="TickAsync"/>.</summary>
-    static bool IsCompleted(VillageStore.DisenchantQueueRow row) => IsValid(row) && row.ElapsedSeconds >= row.DurationSeconds;
+    static bool IsCompleted(VillageStore.DisenchantQueueRow row) =>
+        IsValid(row) && row.ElapsedSeconds >= row.DurationSeconds;
 
     /// <summary>A row still being worked: the only rows the client's timer and cell describe.</summary>
-    static bool IsPending(VillageStore.DisenchantQueueRow row) => IsValid(row) && row.ElapsedSeconds < row.DurationSeconds;
+    static bool IsPending(VillageStore.DisenchantQueueRow row) =>
+        IsValid(row) && row.ElapsedSeconds < row.DurationSeconds;
 
     /// <summary>
     /// The work an item takes, as the client counts it for the item being disenchanted (0x141769310, its time left; the
-    /// total's 0x141769650 divides the state's timer the same way): (100 + 100 for a unique, else 25 per explicit modifier)
-    /// * 240 * the item level multiplier of the dust formula (50 below 46, then up to 100 at 68 and 500).
+    /// total's 0x141769650 divides the state's timer the same way): (100 + 100 for a unique, else 25 per explicit
+    /// modifier) * 240 * the item level multiplier of the dust formula (50 below 46, then up to 100 at 68 and 500).
     /// </summary>
     public static double RetailWork(Item item)
     {
-        int bonus = item.Rarity == ItemRarity.Unique ? 100 : 25 * item.Mods.Count(m => m.Section == ModSection.Explicit);
+        int bonus = item.Rarity == ItemRarity.Unique ? 100
+            : 25 * item.Mods.Count(m => m.Section == ModSection.Explicit);
         return (100 + bonus) * 24000 / 100 * (double)ItemLevelMultiplier(item.ItemLevel);
     }
 
     /// <summary>
     /// The state's two bytes after the disenchant timer: the cell of the item being disenchanted, x then y. The client
-    /// packs them into one byte (0x1424c8190: x &amp; 0xf | y &lt;&lt; 4, the village's +0x29e) and the window times the item in
-    /// that cell (0x141769310). Left at 0 it timed whatever lay at the top left, and nothing once that item was done.
+    /// packs them into one byte (0x1424c8190: x &amp; 0xf | y &lt;&lt; 4, the village's +0x29e) and the window times
+    /// the item in that cell (0x141769310). Left at 0 it timed whatever lay at the top left, and nothing once that item
+    /// was done.
     /// </summary>
     public static (byte X, byte Y) CurrentItemCell(IReadOnlyList<VillageStore.DisenchantQueueRow> queue,
         IEnumerable<VillageSharedInventories.SavedSharedItem> items)
@@ -186,6 +191,7 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
 
     // An old save can have only the active row. Retain its identity and any paid progress, then
     // append missing items in grid order. Moving a new item into an earlier hole cannot pre-empt it.
+    // A row whose saved item the game data cannot read keeps its place and paid progress until it can.
     internal bool ReconcileQueue(Player player)
     {
         var (account, league) = VillageStore.ScopeOf(player);
@@ -195,9 +201,12 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
         {
             var items = host.GetSharedInventoryItems(account, league, VillageSharedInventories.DisenchantRow, catalog);
             var byId = items.ToDictionary(i => (long)i.Id);
+            var unread = VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson).Disenchant
+                .Select(i => (long)i.Id).Where(id => !byId.ContainsKey(id)).ToHashSet();
             var queue = new List<VillageStore.DisenchantQueueRow>(items.Count);
             foreach (var row in snap.DisenchantQueue)
-                if (byId.Remove(row.ItemId, out var held))
+                if (unread.Remove(row.ItemId)) queue.Add(row with { SlotIndex = queue.Count });
+                else if (byId.Remove(row.ItemId, out var held))
                 {
                     // Rows queued under the old estimate take the client's work for their item (their progress kept).
                     // A finished row stays finished, so its dust is still credited, once, without more work or wages.
@@ -271,7 +280,8 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
             if (completedCount == 0) return;
             long dust = 0;
             // False only when the grid cannot be read whole (the host refuses): the rows then wait with their items.
-            bool read = host.MutateSharedInventory(account, league, VillageSharedInventories.DisenchantRow, catalog, (items, _) =>
+            bool read = host.MutateSharedInventory(account, league,
+                VillageSharedInventories.DisenchantRow, catalog, (items, _) =>
             {
                 items.RemoveAll(item =>
                 {
