@@ -6327,8 +6327,10 @@ public static partial class Game
         if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
         if (MercenaryChainHookContact(player, id, m, a, here, now, sequence)) return null;
         bool spellHit = a.Spell && !a.Secondary, attackHit = !a.Spell && !a.Secondary;
-        bool projectile = a.Projectile is not null;
-        bool meleeHit = attackHit && !a.Ranged && !projectile;
+        bool projectile = a.ProjectileContact;
+        bool isProjectileArea = !a.ProjectileContact && a.Projectile is not null
+            && (areaHit || a.AreaRadius > 0 || a.Projectile.AreaRadius > 0 || a.Projectile.Lobbed);
+        bool meleeHit = attackHit && !a.Ranged && !projectile && !isProjectileArea;
         int priorContacts = player.RecentEnemyHits.Count(now);
         using var defenceTime = FortificationOf(player).Capture(now);
         // Resolve lazy final defences here, never at AI collection or before a queued echo/pause wait.
@@ -6609,7 +6611,7 @@ public static partial class Game
                     value = Math.Max(0, value + perBark * barkStacks);
             }
             if (type == DamageType.Physical)
-                value = WardBreakEffects.RangedPhysical(value, attackHit && (a.Ranged || projectile || a.Projectile is not null), StatOf);
+                value = WardBreakEffects.RangedPhysical(value, attackHit && (a.Ranged || projectile), StatOf);
             int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct : 0);
             double prideFactor = type == DamageType.Physical && value > 0 ? MonsterPrideTakenFactorLocked(player, here, now) : 1;
             double unblockedRaw = value * prideFactor * PlayerAilmentDamageTakenFactor(player, now,
