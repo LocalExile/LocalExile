@@ -754,7 +754,7 @@ public static partial class Game
                         hitSet.Add(bestId);
                         int blockedPct = 0;
                         if (MonsterBlocks(bestMonster, rng, spell: false, now, gem.Stats, playerStats,
-                            playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: local))
+                            projectile: true, playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: local))
                         {
                             QueueMonsterTempestShieldLocked(player, bestMonster, now);
                             blockedPct = MonsterBlockedDamagePct(bestMonster);
