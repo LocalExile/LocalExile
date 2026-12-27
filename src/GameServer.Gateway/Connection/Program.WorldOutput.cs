@@ -121,6 +121,7 @@ public partial class Program
             if (record.Kind == OutputRecord.RecordKind.Create)
             {
                 target.AreaSequence = target.Sequence;
+                player.Area.Delta.RegisterPrivate(target.Id, player, target.Sequence);
                 if (!framed) player.Connection.NoteAreaCreate(target.Id, target.Sequence);
             }
             return;
@@ -294,7 +295,9 @@ public partial class Program
                     player.Connection.WorldOutput.RemovedDirect(id, prior);
                 if (privateView)
                 {
-                    player.Connection.NoteAreaCreate(id, WorldObject.NextSequence());
+                    long created = WorldObject.NextSequence();
+                    area.Delta.RegisterPrivate(id, player, created);
+                    player.Connection.NoteAreaCreate(id, created);
                     return;
                 }
                 area.Objects.RecordDirect(id, Records[0], AreaDelta.Kind.Create, player, log, Registration, null, started);

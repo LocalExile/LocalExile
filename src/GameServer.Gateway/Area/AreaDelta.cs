@@ -93,6 +93,19 @@ public sealed class AreaDelta(GameArea area)
                 ? sequence : null;
     }
 
+    internal void RegisterPrivate(uint id, Player viewer, long sequence)
+    {
+        lock (viewers)
+        {
+            if (!viewers.TryGetValue(id, out var those))
+            {
+                viewers[id] = those = [];
+                Volatile.Write(ref viewerCount, viewers.Count);
+            }
+            if (those.GetValueOrDefault(viewer) < sequence) those[viewer] = sequence;
+        }
+    }
+
     internal void RetirePrivate(uint id, Player viewer, long sequence)
     {
         lock (viewers)
@@ -301,15 +314,7 @@ public sealed class AreaDelta(GameArea area)
             && !area.Monsters.ContainsKey(record.Entity) && !area.DormantRoster.ContainsKey(record.Entity)
             && !area.Objects.Has(record.Entity))
         {
-            lock (viewers)
-            {
-                if (!viewers.TryGetValue(record.Entity, out var those))
-                {
-                    viewers[record.Entity] = those = [];
-                    Volatile.Write(ref viewerCount, viewers.Count);
-                }
-                those[owner] = record.CreateSequence;
-            }
+            RegisterPrivate(record.Entity, owner, record.CreateSequence);
         }
         else if (record.Only is null && record.Entity != 0 && Volatile.Read(ref viewerCount) != 0)
         {
@@ -352,7 +357,11 @@ public sealed class AreaDelta(GameArea area)
         area.Objects.Written(record);
         // Private quest views can share a fixed ID. Only the last removal retires its components.
         if (record.Kind == Kind.Remove && !stillViewed) RemoveComponents(record.Entity);
-        QueueForFrame(record);
+        // A viewer can replace its private object directly before this frame
+        // writes. Keep the whole terminal pair available to that viewer only.
+        if (record.Kind == Kind.Remove && record.Only is not null && record.DirectRemoval is { } privateSequence)
+            area.RouteRemoval(record with { RemovalThrough = privateSequence }, null);
+        else QueueForFrame(record);
     }
 
     void QueueForFrame(Record record)
