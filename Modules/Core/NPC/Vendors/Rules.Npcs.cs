@@ -27,7 +27,7 @@ static partial class VendorsRules
     sealed record RewardWindow(int Offer, uint Speaker, SpawnedNpc Npc, uint Revision, Dictionary<uint, Item> Items)
     {
         public static RewardWindow? ReadLocked(Player player) =>
-            ActiveNpcReward(player) is int offer && player.NpcRewardItems.Count > 0
+            ActiveNpcReward(player) is int offer
             && player.Npcs.GetValueOrDefault(player.TalkingTo) is { } npc
                 ? new(offer, player.TalkingTo, npc, player.NpcDialogueRevision, player.NpcRewardItems) : null;
 

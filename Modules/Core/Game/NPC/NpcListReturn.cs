@@ -48,7 +48,8 @@ public static partial class Game
     internal static int? ActiveNpcReward(Player player)
     {
         lock (player.Npcs)
-            return player.NpcRewardOffer is int offer && !player.InNpcTalk && CanShowNpcReward(player) ? offer : null;
+            return player.NpcRewardOffer is int offer && player.NpcRewardItems.Count > 0
+                && !player.InNpcTalk && CanShowNpcReward(player) ? offer : null;
     }
 
     // An NPC leaving the area must not end a conversation with its replacement.

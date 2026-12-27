@@ -697,23 +697,34 @@ public static partial class Game
     {
         var player = dialogue.Player;
         var arranged = QuestRewardCatalog.Arrange(choices, ItemsFor(player));
-        var choicesById = arranged.ToDictionary(c => c.Id, c => c.Item);
+        // Reserve the row so the conversation does not fall back to its list while the
+        // packets are queued. Only an admitted reward window has claimable choices.
+        Dictionary<uint, Item> pending = [];
         lock (player.Npcs)
         {
             if (!dialogue.Current() || !CanShowNpcReward(player)) return;
             player.InNpcTalk = false;
             player.NpcRewardOffer = offer;
-            player.NpcRewardItems = choicesById;
+            player.NpcRewardItems = pending;
         }
-        bool Current()
+        bool Current(bool open)
         {
             lock (player.Npcs)
-                return dialogue.Current() && ActiveNpcReward(player) == offer && player.NpcRewardItems == choicesById;
+            {
+                if (player.NpcRewardOffer != offer || player.NpcRewardItems != pending) return false;
+                if (!dialogue.Current() || player.InNpcTalk || !CanShowNpcReward(player))
+                {
+                    player.NpcRewardOffer = null;
+                    return false;
+                }
+                if (open) player.NpcRewardItems = arranged.ToDictionary(c => c.Id, c => c.Item);
+                return true;
+            }
         }
         await Send(player, InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager, arranged),
-            $"0x00c0 quest reward inventory: offer {offer}, {arranged.Count} choices", still: Current);
+            $"0x00c0 quest reward inventory: offer {offer}, {arranged.Count} choices", still: () => Current(open: false));
         await Send(player, InstanceNpcs.OpenQuestReward(0x600, checked((ushort)offer)),
-            $"0x0087 reward inventory 0x600: quest reward offer {offer}", still: Current);
+            $"0x0087 reward inventory 0x600: quest reward offer {offer}", still: () => Current(open: true));
     }
 
     static ushort? SoundEffectRow(string id)
