@@ -1111,7 +1111,7 @@ public static partial class Game
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
         double seconds = WitherRoll(get, random);
         if (get(Stat.WitheredOnHitFor2SecondsIfEnemyHas5OrLessWitheredChancePct) is > 0 and var chance
-            && ReadWithered(m, now).Count <= 5 && RandomRolls.Chance(chance, 100, random))
+            && ReadWithered(m, WitherApplicationTime(m, now)).Count <= 5 && RandomRolls.Chance(chance, 100, random))
             seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
         if (get(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) is > 0 and var poisonMin
             && m.Poisons.Stacks(now) >= poisonMin)
@@ -1173,6 +1173,11 @@ public static partial class Game
     static double ActiveWitherExpiryFloor(SpawnedMonster m, double now) =>
         WitherExpiryFloors.TryGetValue(m, out var floor) && floor.Until > now && m.Ignites.IgnitedAt(now) ? floor.Until : 0;
 
+    // Wither and ignite from the same hit can arrive in either order. Keep stacks held up to this
+    // instant available to the hit's stack checks and cap. Ordinary reads still expire at the deadline.
+    static double WitherApplicationTime(SpawnedMonster m, double now) =>
+        WitherExpiryFloors.TryGetValue(m, out var floor) && floor.Until == now ? Math.BitDecrement(now) : now;
+
     static void ExtendWitherThroughIgniteLocked(SpawnedMonster m, double now, double until)
     {
         if (until <= ActiveWitherExpiryFloor(m, now)) return;
@@ -1188,7 +1193,7 @@ public static partial class Game
             TimedWitherResistances.Remove(m);
             return;
         }
-        if (ActiveWitherExpiryFloor(m, now) != 0) return;
+        if (ActiveWitherExpiryFloor(m, WitherApplicationTime(m, now)) != 0) return;
         if (CurrentWitherResistances(m) is { } resistances)
         {
             resistances.RemoveAll(wither => wither.Stack.Until <= now);
