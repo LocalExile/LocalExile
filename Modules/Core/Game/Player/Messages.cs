@@ -544,7 +544,8 @@ public static partial class Game
                 if (player.PendingTransfer is { } leaving) _ = AreaFrames.Start(() => RunTransfer(player, leaving));
                 continue;
             }
-            if (id is InstanceProtocol.UseSkillAtLocationId or InstanceTransfer.UseSkillOnObjectId) WalkOffNpcList(player);
+            if (id is InstanceProtocol.UseSkillAtLocationId or InstanceTransfer.UseSkillOnObjectId)
+                await WalkOffNpcList(player);
             if (!replayed && !player.Connection.LockstepClient
                 && id is InstanceProtocol.ChannelEndId or InstanceProtocol.RetargetActionId
                 && HoldGraceStates.TryGetValue(player, out var channelSlot)

@@ -190,7 +190,7 @@ public static partial class Game
             bool move = SkillsFor(player).ActionName(click.SkillId) == "Move";
             if (move && (click.Flags & InstanceTransfer.InitialPressFlag) == 0 && player.LockstepInteractionTarget is uint used
                 && LockstepInteractionActive(player, used)) return false;
-            WalkOffNpcList(player);
+            _ = WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             (int X, int Y) aim = (here.X + click.Dx, here.Y + click.Dy);
             player.LockstepUse = null;
@@ -310,7 +310,7 @@ public static partial class Game
                     }
                 }
             }
-            WalkOffNpcList(player);
+            _ = WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             ClearFreshLockstepMovePress(player);
             player.LockstepHold.Clear();

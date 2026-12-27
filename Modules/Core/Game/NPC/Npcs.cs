@@ -427,7 +427,7 @@ public static partial class Game
         bool hasList;
         lock (player.Npcs)
         {
-            if (NpcListReturning(player)) return;   // the same window's second close: its list is on the way
+            if (DuplicateNpcClose(player)) return;
             CancelPendingNpcPage(player);
             hasList = player.Sale is null && NpcWindowHasList(player);
             id = player.TalkingTo;

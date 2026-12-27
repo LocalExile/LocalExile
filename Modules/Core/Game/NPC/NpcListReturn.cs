@@ -11,7 +11,11 @@ public static partial class Game
     // A module reload drops the timer: after this, another 0x85 is answered as usual.
     const double NpcListReturnExpirySeconds = 1;
     // Recent walk or object click while an NPC window was open (covers moves arriving just before 0x85/0xb1).
-    sealed class NpcWalkOffMark { public double At; }
+    sealed class NpcWalkOffMark
+    {
+        public double At;
+        public uint? ClosedRevision;
+    }
     static readonly Store<Player, NpcWalkOffMark> NpcWalkOffAt = new();
 
     // A single volatile flag can be sampled on its own. Publish related fields and inspect the
@@ -173,20 +177,28 @@ public static partial class Game
             if (id == 0 || player.InNpcTalk || player.Closed || player.LeavingArea || player.PlayerLife == 0) return false;
             if (HasCompetingPanelForNpcList(player, includeModuleWindow: false)) return false;
             if (player.NpcRewardOffer is null && !(player.NpcWindowOpen && player.NpcOptionPicked)) return false;
-            if (NpcWalkOffAt.TryGetValue(player, out var walked)
-                && AreaTime(player) - Volatile.Read(ref walked.At) is >= 0 and < NpcSaleCloseSeconds)
-                return false;
+            if (WalkedOffWindow(player)) return false;
             return player.Npcs.GetValueOrDefault(id) is { } npc && npc.Npc.Id != TutorialObjects.Exile;
         }
     }
 
-    static bool NpcListReturning(Player player)
+    static bool WalkedOffWindow(Player player) => NpcWalkOffAt.TryGetValue(player, out var walked)
+        && AreaTime(player) - walked.At is >= 0 and < NpcSaleCloseSeconds;
+
+    static bool DuplicateNpcClose(Player player)
     {
         lock (player.Npcs)
         {
+            // Movement may already have sent the terminal response for this same window.
+            if (player.TalkingTo == 0 && NpcWalkOffAt.TryGetValue(player, out var walk)
+                && walk.ClosedRevision == player.NpcDialogueRevision && WalkedOffWindow(player)) return true;
             if (player.NpcListReturn is not { ListShown: false } pending) return false;
-            if (pending.Npc == player.TalkingTo && AreaTime(player) - pending.At < NpcListReturnExpirySeconds)
+            if (!pending.WalkedOff && pending.Npc == player.TalkingTo
+                && AreaTime(player) - pending.At < NpcListReturnExpirySeconds)
+            {
+                pending.CloseRequested = true;
                 return true;
+            }
             player.NpcListReturn = null;
         }
         return false;
@@ -219,9 +231,11 @@ public static partial class Game
                     player.NpcListReturn = null;
                     return;
                 }
-                if (pending.WalkedOff || !player.Npcs.ContainsKey(id) || player.PlayerLife == 0
+                if (pending.WalkedOff) closed = CloseWalkedOffWindow(player);
+                else if (!player.Npcs.ContainsKey(id) || player.PlayerLife == 0
                     || HasCompetingPanelForNpcList(player, includeModuleWindow: true))
                     closed = NpcDialogue.Close(player);
+                else pending.CloseRequested = true;
             }
             if (closed is not null)
             {
@@ -239,15 +253,33 @@ public static partial class Game
 
     internal static void ReturnToNpcListAfterSale(NpcDialogue dialogue) => ReturnToNpcList(dialogue, NpcSaleCloseSeconds);
 
-    // A walk or a click on an object: the window was closed by walking off, so the dialogue ends.
-    static void WalkOffNpcList(Player player)
+    static NpcDialogue CloseWalkedOffWindow(Player player)
     {
+        var closed = NpcDialogue.Close(player);
+        var mark = NpcWalkOffAt.GetOrCreateValue(player);
+        mark.At = AreaTime(player);
+        mark.ClosedRevision = closed.Revision;
+        return closed;
+    }
+
+    // Once the window timer has queued a list, the walk itself must retire it. A claimed
+    // reward still needs its list to hide the old grid unless a close came with the walk.
+    static Task WalkOffNpcList(Player player)
+    {
+        NpcDialogue? closed = null;
         lock (player.Npcs)
         {
-            if (player.NpcListReturn is { } pending) pending.WalkedOff = true;
+            if (player.NpcListReturn is { } pending)
+            {
+                pending.WalkedOff = true;
+                if (!pending.ListShown && pending.CloseRequested && pending.Npc == player.TalkingTo
+                    && !player.InNpcTalk && player.Trade is null)
+                    closed = CloseWalkedOffWindow(player);
+            }
             if (player.NpcWindowOpen || player.NpcRewardOffer is not null)
-                Volatile.Write(ref NpcWalkOffAt.GetOrCreateValue(player).At, AreaTime(player));
+                NpcWalkOffAt.GetOrCreateValue(player).At = AreaTime(player);
         }
+        return closed?.SendClose("0x0084 object 0: npc window closed by walking off") ?? Task.CompletedTask;
     }
 
     /// <summary>After a claimed quest reward: the NPC's option list, then its next pending talk or reward, as after a talk.</summary>
@@ -270,7 +302,16 @@ public static partial class Game
             if (npc is null || npc.Npc.Id == TutorialObjects.Exile || player.Closed || player.LeavingArea
                 || player.PlayerLife == 0 || player.Trade is not null)
                 closed = NpcDialogue.Close(player);
-            else player.NpcListReturn = pending;
+            else
+            {
+                if (player.NpcListReturn is { ListShown: false } previous && previous.Npc == id)
+                {
+                    pending.WalkedOff = previous.WalkedOff;
+                    pending.CloseRequested = previous.CloseRequested;
+                }
+                if (afterReward && WalkedOffWindow(player)) pending.WalkedOff = true;
+                player.NpcListReturn = pending;
+            }
         }
         if (closed is not null)
         {
