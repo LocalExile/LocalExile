@@ -228,8 +228,9 @@ public static class DepravedTrinity
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;
     static ushort Skill(int effect) => (ushort)(0x4000 + Array.IndexOf(Effects, effect));
-    static SpawnedMonster? Soul(Player c, int n) => c.Area.Monsters.Values
-        .FirstOrDefault(m => m.Variety?.Id == Souls[n])
+    // Off the area frame (Use) only the held body answers: the monster table is not enumerated there.
+    static SpawnedMonster? Soul(Player c, int n) =>
+        (c.Area.Driven && !c.Area.Owned ? null : c.Area.Monsters.Values.FirstOrDefault(m => m.Variety?.Id == Souls[n]))
         ?? (Seen.TryGetValue(c.Instance, out var seen) && seen.TryGetValue(Souls[n], out var held)
             ? held.Monster : null);
     static bool Dead(SpawnedMonster? m) => m is not null && (m.Dead || m.Life == 0);
