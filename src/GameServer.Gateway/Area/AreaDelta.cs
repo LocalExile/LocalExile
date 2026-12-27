@@ -263,7 +263,7 @@ public sealed class AreaDelta(GameArea area)
         // Complete the discarded copies even if this driver keeps running.
         void Discard(List<Record> queue)
         {
-            area.TookDelta(queue);
+            area.TookDelta(queue, discarded: true);
             foreach (var record in queue)
                 if (record.Kind == Kind.Create) record.Only?.Connection.TakeView(record.Entity);
         }

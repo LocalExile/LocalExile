@@ -338,7 +338,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (deferred) return pendingRemovals.TryGetValue(sequence, out var record) ? record : null;
     }
 
-    internal void TookDelta(List<AreaDelta.Record> records)
+    internal void TookDelta(List<AreaDelta.Record> records, bool discarded = false)
     {
         lock (deferred)
         {
@@ -348,7 +348,10 @@ public sealed class GameArea(ulong seed) : IHasComponents
             foreach (var record in records)
                 if (record.DirectRemoval is { } sequence && pendingRemovals.TryGetValue(sequence, out var original)
                     && (record.Only is not null || ReferenceEquals(record.Except, original.Except)))
-                    takenRemovals.Add(sequence);
+                {
+                    if (discarded) pendingRemovals.Remove(sequence);
+                    else takenRemovals.Add(sequence);
+                }
         }
     }
 
