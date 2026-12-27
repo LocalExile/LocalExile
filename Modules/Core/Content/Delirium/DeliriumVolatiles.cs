@@ -907,11 +907,13 @@ public static class DeliriumVolatiles
                     }
                 }
                 // Booked on a player still in the area: the delay runs on the clock of the area that player is in.
-                var booker = Here(player, area, instance) ? player : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c, area, instance));
+                var booker = Here(player, area, instance) ? player
+                    : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c, area, instance));
                 if (booker is not null)
                     StagedAttack.After(booker, 0.75, async () =>
                     {
-                        var viewer = Here(booker, area, instance) ? booker : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c, area, instance));
+                        var viewer = Here(booker, area, instance) ? booker
+                            : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c, area, instance));
                         if (viewer is null) return;
                         try
                         {
