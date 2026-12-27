@@ -63,7 +63,8 @@ public static partial class Game
         try
         {
             bool framedSent = false;
-            foreach (var peer in viewers)
+            // Publish the framed lifetime first. Direct copies can then join it in either viewer order.
+            foreach (var peer in viewers.OrderByDescending(InAreaFrame))
             {
                 if (peer.Closed || peer.LeavingArea) continue;
                 bool framed = InAreaFrame(peer);
