@@ -2919,7 +2919,7 @@ public static partial class Game
         // Built at the send gate, as every full stat and Actor refresh is (SendPlayerStatSnapshot): the packet that is
         // written last is then the one built last, the own-aura records it depends on go with it, and a lockstep client
         // gets it as a world record of the player.
-        await SendPlayerStatSnapshot(player, () =>
+        await SendSkillSnapshot(player, () =>
         {
             var skills = PlayerSkills(player);
             if (player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)) && DeferMomentumChannelSkills(player))

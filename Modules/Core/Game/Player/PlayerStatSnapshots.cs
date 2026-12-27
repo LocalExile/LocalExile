@@ -158,6 +158,15 @@ public static partial class Game
             return WithOwnAuraRecords(player, packets);
         }, label);
 
+    // Both skill publishers use the gate's membership diff for subsequent gameplay work. An unframed
+    // predictive tick normally leaves that callback queued until the entire tick has returned.
+    static async Task SendSkillSnapshot(Player player, Func<byte[][]> packets, string label)
+    {
+        await SendPlayerStatSnapshot(player, packets, label);
+        if (!player.Connection.LockstepClient && QuestKillCommitOutput is null && !InAreaFrame(player))
+            await Program.FlushSendBatch(player);
+    }
+
     // InstanceProtocol.CompactInt, read back: 7, 14, 21 or 28 bits with their sign, or 0xf0 and a u32.
     static int ReadCompactInt(byte[] bytes, ref int at)
     {

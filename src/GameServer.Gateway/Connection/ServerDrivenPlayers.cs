@@ -9,16 +9,16 @@ public sealed record ServerDriven(bool EarnsProgress = false, bool Listed = fals
 
 public partial class Program
 {
-    static readonly ConditionalWeakTable<ConnectionCiphers, Func<byte[], string?, Task>> Unwired = new();
+    static readonly ConditionalWeakTable<ConnectionCiphers, object> Unwired = new();
 
     /// <summary>Whether these are the ciphers of a player with no client: what is written to them goes nowhere.</summary>
     internal static bool HasNoWire(ConnectionCiphers ciphers) => Unwired.TryGetValue(ciphers, out _);
 
-    /// <summary>True only for a server-driven session still using its original sink with no packet observer.</summary>
+    /// <summary>World records use the session ciphers directly. A custom social outbox does not receive them.</summary>
     public static bool HasDroppedOutbox(Player player) =>
         !player.HasClient && Outgoing is null && !GameServer.Core.Diagnostics.ServerTrace.Packets
         && player.Connection.Session is { Stream: null, Ciphers: { } ciphers }
-        && Unwired.TryGetValue(ciphers, out var sink) && ReferenceEquals(player.Connection.Outbox, sink);
+        && HasNoWire(ciphers);
 
     /// <summary>
     /// Makes a player the server drives: one with no client (<see cref="Player.HasClient"/>). It counts as connected, so the
@@ -30,10 +30,9 @@ public partial class Program
     {
         var ciphers = new ConnectionCiphers(new byte[64], isClient: false);
         string remote = $"server:{name}";
-        Func<byte[], string?, Task> sink = (bytes, log) => Send(remote, null!, ciphers, bytes, log);
-        Unwired.Add(ciphers, sink);
+        Unwired.Add(ciphers, new());
         player.Connection.Driven = takesPartIn ?? new();
         player.Connection.Session = new(remote, null!, ciphers);
-        player.Connection.Outbox = sink;
+        player.Connection.Outbox = (bytes, log) => Send(remote, null!, ciphers, bytes, log);
     }
 }

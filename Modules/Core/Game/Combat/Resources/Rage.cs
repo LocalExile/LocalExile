@@ -245,8 +245,11 @@ public static partial class Game
         if (value.Current > 0) player.Area.Buffs.Set(player.Id, new(1060, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, value.Current)));
         else player.Area.Buffs.Clear(player.Id, 1060, player.Id);
         bytes.AddRange(PlayerStatsOffFrames(player));
-        // The skill list prepared before the gate for this very value, else built here (a value that moved meanwhile).
+        // A provider can revoke a grant without changing its registration. Validate the grants of the
+        // prepared list itself. A newer build at the gate may already have replaced its cache entry.
         var skills = prepared is { } p && p.Value == value && p.Inputs?.Matches(player, stats) == true
+            && PlayerSkillsStates.TryGetValue(player, out var state) && ReferenceEquals(player.PlayerSkillsCache, state.Container)
+            && ReferenceEquals(p.Skills, state.Container.Current) && ExtraSkillsMatch(player, state.ExtraSkills)
             ? p.Skills : PlayerSkills(player);
         bytes.AddRange(PlayerSkillsIfChanged(player, skills));
         player.SentRage = value;

@@ -1252,9 +1252,16 @@ public partial class Program
             lock (gate) closed = true;
         }
 
-        public BatchedSend[] Take()
+        public BatchedSend[] Take(bool final = false)
         {
-            lock (gate) return [.. items];
+            lock (gate)
+            {
+                // An async child may retain the batch after its owner abandoned it.
+                if (closed && !final) return [];
+                var pending = items.ToArray();
+                items.Clear();
+                return pending;
+            }
         }
     }
     static readonly AsyncLocal<SendBatch?> CurrentSendBatch = new();
@@ -1278,8 +1285,22 @@ public partial class Program
             CurrentSendBatch.Value = null;
             batch.Close();
         }
-        var items = batch.Take();
-        if (items.Length == 0) return result;
+        await FlushSendBatch(remote, stream, ciphers, batch.Take(final: true));
+        return result;
+    }
+
+    /// <summary>Run queued gate callbacks before their caller uses the results. Flush the entire prefix
+    /// in order, leaving the rest of the tick free to batch again.</summary>
+    public static Task FlushSendBatch(Player player)
+    {
+        var (remote, stream, ciphers) = player.Connection.Session;
+        return CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, ciphers)
+            ? FlushSendBatch(remote, stream, ciphers, batch.Take()) : Task.CompletedTask;
+    }
+
+    static async Task FlushSendBatch(string remote, NetworkStream stream, ConnectionCiphers ciphers, BatchedSend[] items)
+    {
+        if (items.Length == 0) return;
         var gate = SendGates.GetValue(ciphers, _ => new SemaphoreSlim(1, 1));
         var performance = MetricsFor(ciphers);
         long waitingAt = Stopwatch.GetTimestamp();
@@ -1320,7 +1341,6 @@ public partial class Program
             gate.Release();
             performance.Elapsed(LatencyPhase.SendHold, heldAt);
         }
-        return result;
     }
 
     // Temporary lag instrumentation: the async method whose builder published nothing, from its state machine type.

@@ -950,11 +950,13 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired) return;
         bool membershipChanged = false;
-        await SendPlayerStatSnapshot(player, () =>
+        await SendSkillSnapshot(player, () =>
         {
-            // A full refresh ahead of this one at the gate may already have removed a skill.
+            // Another refresh can change membership while this one waits. A stat-only presenter can
+            // also add a skill to the wire that gameplay never acquired and therefore cannot revoke.
             var skills = PlayerSkills(player);
-            if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)))
+            if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id))
+                || !player.SkillListPending && player.PublishedSkillIds is { } sent && !sent.IsSubsetOf(player.ClientSkillIds))
             {
                 membershipChanged = true;
                 return [];
