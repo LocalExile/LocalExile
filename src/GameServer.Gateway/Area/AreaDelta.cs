@@ -301,7 +301,8 @@ public sealed class AreaDelta(GameArea area)
     public bool DiscardMove(byte[] packet)
     {
         area.AssertOwner();
-        if (packet.Length < 2 || (packet[0] << 8 | packet[1]) != GameServer.Core.Protocol.Instance.InstanceProtocol.MoveToId)
+        if (packet.Length < 2
+            || (packet[0] << 8 | packet[1]) != GameServer.Core.Protocol.Instance.InstanceProtocol.MoveToId)
             return false;
         return Discard(records, ref cancelled) || Discard(held, ref cancelledHeld);
 
