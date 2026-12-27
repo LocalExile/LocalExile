@@ -504,8 +504,13 @@ public sealed partial class AccountStash
     public bool RemoveModuleData(string key) =>
         !IsInternalModuleKey(key) && Saves.Atomically(() =>
         {
+            string? previous;
             lock (_lock)
-                if (!_moduleData.Remove(key)) return false;
+                if (!_moduleData.Remove(key, out previous)) return false;
+            Saves.Db.OnRollback(() =>
+            {
+                lock (_lock) _moduleData[key] = previous;
+            });
             Persist();
             return true;
         });

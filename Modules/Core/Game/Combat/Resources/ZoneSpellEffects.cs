@@ -33,6 +33,7 @@ public static partial class Game
     {
         public readonly Player Owner = owner;
         public readonly uint Object = owner.TakeObjectId();
+        public Player.ProjectileRegistration? Registration;
         public readonly GameArea Area = owner.Area;
         public readonly (int X, int Y) Centre = centre;
         public readonly int Radius = radius;
@@ -215,7 +216,8 @@ public static partial class Game
     static void ShowZoneSpell(ZoneSpell zone, string art, int basis)
     {
         var visual = new EffectObject(zone.Centre.X, zone.Centre.Y, art) { Scale = zone.Radius / (float)basis };
-        zone.Owner.TrackProjectileObject(zone.Object);
+        zone.Registration = zone.Owner.RegisterProjectileObject(zone.Object);
+        if (zone.Registration is null) return;
         ProjectilesFor(zone.Owner).Create(zone.Object, () => zone.Ended ? null
             : InstanceEntities.CreateObject(zone.Object, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob()), wake: true);
     }
@@ -315,32 +317,25 @@ public static partial class Game
             }
             shield.Chilled.Clear();
         }
-        zone.Owner.UntrackProjectileObject(zone.Object);
-        var remove = InstanceProtocol.RemoveObject(zone.Object);
-        if (zone.Area.Driven)
+        if (zone.Registration is not { } registration) return;
+        var owner = zone.Owner;
+        if ((!zone.Area.Driven || registration.PublishedThrough is null) && !owner.Closed && !owner.LeavingArea
+            && ReferenceEquals(owner.Area, zone.Area) && CurrentGameWork)
         {
-            if (zone.Area.Owned) zone.Area.Delta.RemoveSharedObject(zone.Object, remove);
-            else zone.Area.Defer(a => a.Delta.RemoveSharedObject(zone.Object, remove));
+            ProjectilesFor(owner).RemoveTrackedObject(zone.Object, registration);
+            return;
         }
-        else if (zone.Owner is { Closed: false, LeavingArea: false } owner && ReferenceEquals(owner.Area, zone.Area))
-        {
-            if (CurrentGameWork)
-                ProjectilesFor(owner).WorldRecords(zone.Object, () => [remove], remove: true);
-            else
-            {
-                owner.RetiredCombatObjects.Add(zone.Object);
-                zone.Area.Objects.RecordDirect(zone.Object, remove, AreaDelta.Kind.Remove, owner);
-            }
-        }
-        else
-        {
-            zone.Area.Objects.RecordDirect(zone.Object, remove, AreaDelta.Kind.Remove, zone.Owner);
-            if (zone.Owner.Instance is { } instance)
-                foreach (var ally in instance.PlayersExcept(zone.Owner.Id))
-                    if (ally is { Closed: false, LeavingArea: false } && ReferenceEquals(ally.Area, zone.Area))
-                        _ = SendWorldRemoval(ally, zone.Object,
-                            still: () => ally is { Closed: false, LeavingArea: false } && ReferenceEquals(ally.Area, zone.Area));
-        }
+        if (!owner.UntrackProjectileObject(zone.Object, registration)) return;
+        long generation = zone.Area.DriverGeneration;
+        if (!registration.TryRetire(zone.Area, generation) || generation != 0) return;
+        if (!owner.Closed && !owner.LeavingArea && ReferenceEquals(owner.Area, zone.Area))
+            owner.RetiredCombatObjects.Add(zone.Object);
+        else if (owner.Instance is { } instance)
+            foreach (var ally in instance.PlayersExcept(owner.Id))
+                if (!ally.Closed && !ally.LeavingArea && ReferenceEquals(ally.Area, zone.Area)
+                    && ally.Connection.IsAreaObjectPublished(zone.Object))
+                    _ = SendWorldRemoval(ally, zone.Object, still: () => !ally.Closed && !ally.LeavingArea
+                        && ReferenceEquals(ally.Area, zone.Area) && !zone.Area.Objects.Has(zone.Object));
     }
 
     static void StepFrostShield(FrostShieldZone zone, double now)

@@ -135,6 +135,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Local tests cover staggered entry, private replacements, replay updates, canceled travel and reload cleanup.
+
 - Chests, breakables, quest containers and strongboxes drop loot the frame after they open (not checked live).
 - Both temple plates unlock one [Twilight's End](../docs/game/campaign/act8.md) reward per character.
 

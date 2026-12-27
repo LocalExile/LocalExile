@@ -633,8 +633,7 @@ public static class DeepwaterFairgraves
         if (!blocked)
         {
             player.RemoveBlocker(state.BarrierId);
-            bool removed = player.DoorBarriers.Remove(state.BarrierId);
-            removed |= player.SightDoorBarriers.Remove(state.BarrierId);
+            bool removed = player.RemoveDoorBarrier(state.BarrierId);
             if (removed) player.UpdateBarrier();
             return;
         }
@@ -645,11 +644,8 @@ public static class DeepwaterFairgraves
             if (hull.Count > 0)
             {
                 player.RemoveBlocker(state.BarrierId);
-                player.DoorBarriers[state.BarrierId] = hull;
-                if (ServerLevels.HasModelHull(model))
-                    player.SightDoorBarriers[state.BarrierId] = ServerLevels.ModelSightCells(model, state.BarrierX, state.BarrierY, state.BarrierRotation, state.BarrierScale);
-                else
-                    player.SightDoorBarriers.Remove(state.BarrierId);
+                player.SetDoorBarrier(state.BarrierId, hull, ServerLevels.HasModelHull(model)
+                    ? ServerLevels.ModelSightCells(model, state.BarrierX, state.BarrierY, state.BarrierRotation, state.BarrierScale) : null);
                 player.UpdateBarrier();
                 return;
             }

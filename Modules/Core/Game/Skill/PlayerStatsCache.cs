@@ -958,7 +958,8 @@ public static partial class Game
         wholeList = false;
         if (SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas)
         {
-            RecordSkillDeltas(player, skills, detonate);
+            if (deltas.Length == 0 || !Program.AfterWireBatchProjection(player, () => RecordSkillDeltas(player, skills, detonate)))
+                RecordSkillDeltas(player, skills, detonate);
             // Unlike SendSkills, stat-only callers have no separate cooldown send after this batch.
             foreach (var state in player.SingleUseCooldowns.Values)
                 if (state.NativeRefreshDue(player.Connection.ServerFrame))
@@ -973,8 +974,14 @@ public static partial class Game
             if (sent.Bytes is { } last ? last.AsSpan().SequenceEqual(flat)
                 : ReferenceEquals(sent.Skills, skills) && sent.Detonate == detonate) return [];
             if (player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)) && DeferMomentumChannelSkills(player)) return [];
-            (sent.Bytes, sent.Skills, sent.Detonate) = (flat, skills, detonate);
+            if (!Program.AfterWireBatchProjection(player, Commit)) Commit();
         }
+
+        void Commit()
+        {
+            lock (sent) (sent.Bytes, sent.Skills, sent.Detonate) = (flat, skills, detonate);
+        }
+
         wholeList = true;
         // Any 0x02bc Actor skill-list update can reset client-side skill bar bindings; schedule a coalesced 0x0053 restore.
         // A skill really joining or leaving can empty a bound slot, so that restore goes out even when the bar reads the
