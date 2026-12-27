@@ -9,6 +9,7 @@ public static partial class Game
     {
         public GameArea Area { get; } = area;
         public uint Owner { get; } = owner;
+        public AreaTimer? Expiry;
         public double Until;
         public int Minimum, Maximum;
     }
@@ -31,14 +32,12 @@ public static partial class Game
         if (seconds <= 0 || maximum <= 0) return;
 
         var area = player.Area;
-        bool active = InnervationBuffs.TryGetValue(player, out var state) && ReferenceEquals(state.Area, area);
-        if (!active)
+        if (!InnervationBuffs.TryGetValue(player, out var state) || !ReferenceEquals(state.Area, area))
         {
             state = new(area, player.Id);
             InnervationBuffs.AddOrUpdate(player, state);
         }
-        bool schedule = !active || area.Time + seconds < state!.Until;
-        state!.Until = area.Time + seconds;
+        state.Until = area.Time + seconds;
         if (minimum != state.Minimum || maximum != state.Maximum)
         {
             state.Minimum = minimum;
@@ -52,21 +51,37 @@ public static partial class Game
 
         area.Buffs.Set(player.Id, new(InnervationBuffRow, player.Id,
             Values: [(uint)minimum, (uint)maximum], U68: Buff.Seconds(seconds)));
-        if (schedule) AfterSeconds(player, seconds, Expire);
+        // A shorter refresh moves the same timer forward, even while installation is pending.
+        if (state.Expiry is { } expiry) expiry.EndFrame = area.Frame + AreaDelayFrames(seconds);
+        else ScheduleInnervationExpiry(player, state, seconds);
+    }
 
-        void Expire()
+    static void ScheduleInnervationExpiry(Player player, Innervation state, double seconds)
+    {
+        var owner = player.Registration.Entity;
+        var area = state.Area;
+        var timer = state.Expiry = new AreaTimer
         {
-            if (!ReferenceEquals(player.Area, area) || !InnervationBuffs.TryGetValue(player, out var current)
-                || !ReferenceEquals(current, state)) return;
-            double remaining = state.Until - area.Time;
-            if (remaining > 0) AfterSeconds(player, remaining, Expire);
-            else ClearInnervation(player);
-        }
+            EndFrame = area.Frame + AreaDelayFrames(seconds),
+            Owner = new(player.Id),
+            Source = CombatLifetime,
+            OnEnd = _ =>
+            {
+                if (player.Closed || !CurrentGameWork || player.Registration.Entity != owner
+                    || !ReferenceEquals(player.Area, area) || !InnervationBuffs.TryGetValue(player, out var current)
+                    || current != state) return;
+                double remaining = state.Until - area.Time;
+                if (remaining > 0) ScheduleInnervationExpiry(player, state, remaining);
+                else ClearInnervation(player);
+            },
+        };
+        InArea(player, a => a.AddPlayerTimer(owner, timer), owner);
     }
 
     static void ClearInnervation(Player player)
     {
         if (!InnervationBuffs.TryGetValue(player, out var state) || !InnervationBuffs.Remove(player)) return;
+        state.Expiry?.Cancel();
         state.Area.RemoveStatBuff(new EntityId(state.Owner), state);
         state.Area.Buffs.Clear(state.Owner, InnervationBuffRow, state.Owner);
     }
