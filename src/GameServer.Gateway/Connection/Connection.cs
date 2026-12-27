@@ -107,13 +107,15 @@ public sealed partial class Connection(Player player)
         lock (areaPublishedGate) return areaPublishedObjects?.TryGetValue(id, out long sequence) == true ? sequence : null;
     }
 
-    internal void NoteAreaCreate(uint id, long sequence)
+    internal void NoteAreaCreate(uint id, long sequence, bool direct = true)
     {
         lock (areaPublishedGate)
         {
             hiddenObjects?.Remove(id);
             (areaPublishedObjects ??= [])[id] = sequence;
-            SkipQueuedCreates(id, sequence, withdraw: false);
+            // A direct write also supersedes a queued join of this very lifetime.
+            // A frame publishing its own copy only supersedes older deliveries.
+            SkipQueuedCreates(id, 0, direct ? sequence : sequence - 1);
             if (ownedCreates?.TryGetValue(id, out long owned) == true && owned < sequence) ownedCreates.Remove(id);
             if (cancelledCreates?.GetValueOrDefault(id) < sequence) cancelledCreates.Remove(id);
         }
@@ -128,6 +130,7 @@ public sealed partial class Connection(Player player)
             {
                 areaPublishedObjects.Remove(id);
                 hiddenObjects?.Remove(id);
+                SkipQueuedCreates(id, seen, seen);
             }
         }
     }
@@ -147,21 +150,21 @@ public sealed partial class Connection(Player player)
         lock (areaPublishedGate)
         {
             if (ownedCreates?.GetValueOrDefault(id) == sequence) ownedCreates.Remove(id);
-            SkipQueuedCreates(id, sequence, withdraw: true);
+            SkipQueuedCreates(id, sequence, sequence);
         }
     }
 
-    void SkipQueuedCreates(uint id, long sequence, bool withdraw)
+    void SkipQueuedCreates(uint id, long from, long through)
     {
         if (!Program.ReplayableEntity(id)) return;
-        player.Area.Delta.SkipQueued(player, id, sequence, withdraw);
+        player.Area.Delta.SkipQueued(player, id, from, through);
         // Copies deferred behind a local birth now belong to this send gate alone.
         if (DeferredAreaRecords is not { } delayed) return;
         for (int i = delayed.Count - 1; i >= 0; i--)
         {
             var record = delayed[i];
             if (record.Kind == AreaDelta.Kind.Create && record.Entity == id
-                && (withdraw ? record.CreateSequence == sequence : record.CreateSequence < sequence))
+                && record.CreateSequence >= from && record.CreateSequence <= through)
                 delayed.RemoveAt(i);
         }
     }
@@ -190,7 +193,7 @@ public sealed partial class Connection(Player player)
             foreach (var (id, view) in frameViews)
             {
                 if (view.Retired is { } through) ForgetAreaCreate(id, through);
-                if (view.Sequence is { } sequence) NoteAreaCreate(id, sequence);
+                if (view.Sequence is { } sequence) NoteAreaCreate(id, sequence, direct: false);
                 if (view.Hidden) (hiddenObjects ??= []).Add(id);
             }
             frameViews.Clear();

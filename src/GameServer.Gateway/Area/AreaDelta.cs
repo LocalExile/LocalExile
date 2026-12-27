@@ -66,17 +66,17 @@ public sealed class AreaDelta(GameArea area)
             queue.Add(copy);
         }
         if (record.Only is { } viewer && viewer.Connection.AreaCreateOf(copy.Id) > copy.Sequence)
-            SkipQueued(viewer, copy.Id, copy.Sequence, withdraw: true);
+            SkipQueued(viewer, copy.Id, copy.Sequence, copy.Sequence);
         return record with { Delivery = copy };
     }
 
-    internal void SkipQueued(Player viewer, uint id, long sequence, bool withdraw)
+    internal void SkipQueued(Player viewer, uint id, long from, long through)
     {
         lock (deliveries)
         {
             if (!deliveries.TryGetValue(id, out var queue)) return;
             foreach (var copy in queue)
-                if ((withdraw ? copy.Sequence == sequence : copy.Sequence < sequence)
+                if (copy.Sequence >= from && copy.Sequence <= through
                     && copy.Except != viewer && (copy.Only is null || copy.Only == viewer))
                     (copy.Skipped ??= []).Add(viewer);
         }
