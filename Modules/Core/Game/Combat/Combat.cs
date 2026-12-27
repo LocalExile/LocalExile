@@ -1917,7 +1917,15 @@ public static partial class Game
             Interlocked.Exchange(ref startCharge, null)?.Invoke();
             // A peer resolving the monster again can reverse the dash after it crosses the player.
             // Only the action echo uses ground aim. Combat still owns the original target.
-            var echo = predictiveWhirl ? WhirlingBladesPeerAim(player, gem.Effect, stand, aim) : aim;
+            var echo = aim;
+            if (predictiveWhirl)
+            {
+                // If terrain rules out every equivalent ground ray, place peers at the actual landing.
+                if (WhirlingBladesPeerAim(player, use.SkillId, use.Sequence, gem.Effect, stand, aim) is not { } point)
+                    return [InstanceProtocol.ActionEnded(player.Id),
+                        InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ)];
+                echo = point;
+            }
             var started = InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, echo.X, echo.Y,
                 use.SkillId, use.Sequence, use.Flags, targetObjectId: predictiveWhirl ? null : use.TargetId);
             if (flickers)

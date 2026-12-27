@@ -53,21 +53,39 @@ public static partial class Game
 
     const int WhirlingGroundRange = 120;
 
-    static (int X, int Y) WhirlingBladesPeerAim(Player player, int effect, (int X, int Y) from, (int X, int Y) aim)
+    static (int X, int Y)? WhirlingBladesPeerAim(Player player, ushort skill, ushort sequence, int effect,
+        (int X, int Y) from, (int X, int Y) aim)
     {
         long dx = aim.X - from.X, dy = aim.Y - from.Y;
         if (dx * dx + dy * dy <= WhirlingGroundRange * WhirlingGroundRange) return aim;
-        // Object aims have no ground range limit. Echo twice the unclipped offset (at most 55 cells),
-        // adjusting for integer rounding so the observer traces the very same line through terrain.
+
+        // The start check follows the raw aim, while the slide follows the rounded offset.
+        // Two aims with identical landings can pass on opposite sides of a nearby wall.
+        long reach = WhirlingBladesStartReach(player, skill, sequence, effect);
         int variation = SkillsFor(player).BehaviourVariation(effect);
         var offset = WhirlingBladesOffset(variation, (int)dx, (int)dy);
-        int x = 2 * offset.X, y = 2 * offset.Y;
-        if (WhirlingBladesOffset(variation, x, y) == offset) return (from.X + x, from.Y + y);
-        for (int i = -1; i <= 1; i++)
-            for (int j = -1; j <= 1; j++)
-                if (WhirlingBladesOffset(variation, x + i, y + j) == offset)
-                    return (from.X + x + i, from.Y + y + j);
-        return (from.X + x, from.Y + y);
+        (int X, int Y)? TryAim(int x, int y)
+        {
+            if (x * x + y * y > WhirlingGroundRange * WhirlingGroundRange
+                || WhirlingBladesOffset(variation, x, y) != offset) return null;
+            var point = (from.X + x, from.Y + y);
+            return WhirlingBladesPathOpen(player, from, point, reach) ? point : null;
+        }
+        if (TryAim(2 * offset.X, 2 * offset.Y) is { } twice) return twice;
+
+        // Search only rays through the offset's rounding cell (each axis within half a cell).
+        // For a fixed major coordinate, the two opposite corners bound the minor coordinate.
+        bool steep = Math.Abs(dy) > Math.Abs(dx);
+        int major = Math.Abs(steep ? offset.Y : offset.X), minor = Math.Abs(steep ? offset.X : offset.Y);
+        for (int i = WhirlingGroundRange; i > 0; i--)
+        {
+            int low = Math.Max(0, i * (2 * minor - 1) / (2 * major + 1));
+            int high = i * (2 * minor + 1) / (2 * major - 1);
+            for (int j = low; j <= high; j++)
+                if (TryAim(Math.Sign(dx) * (steep ? j : i), Math.Sign(dy) * (steep ? i : j)) is { } point)
+                    return point;
+        }
+        return null;
     }
 
     // Whether the client starts a Whirling Blades use; it discards one it refuses (keep +0x240 is false). Its start check
@@ -81,8 +99,17 @@ public static partial class Game
     {
         long dx = aim.X - from.X, dy = aim.Y - from.Y;
         if (!atObject && dx * dx + dy * dy > WhirlingGroundRange * WhirlingGroundRange) return false;
+        return WhirlingBladesPathOpen(player, from, aim, WhirlingBladesStartReach(player, skill, sequence, effect));
+    }
+
+    static long WhirlingBladesStartReach(Player player, ushort skill, ushort sequence, int effect)
+    {
         var weapon = HandWeapon(player, AttackHandFor(player, skill, sequence));
-        long reach = MeleeSkillReach(player, weapon, effect, SupportedSkill(player, skill).Stats) + LivingCollision.PlayerSize;
+        return MeleeSkillReach(player, weapon, effect, SupportedSkill(player, skill).Stats) + LivingCollision.PlayerSize;
+    }
+
+    static bool WhirlingBladesPathOpen(Player player, (int X, int Y) from, (int X, int Y) aim, long reach)
+    {
         var layout = player.Layout;
         bool hasGrid = layout.GridW > 0 && layout.GridH > 0;
         foreach (var cell in ClientPathfinder.Line(from, aim))

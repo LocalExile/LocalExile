@@ -242,7 +242,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Predictive desync:** Shield Charge's first step and the map device walk need tracing. Two monsters can
   swap places when racing for one cell ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
   Live checks on 3.29.3d still need to cover held Leap Slam after skipped startup and a rejected leap mid-walk.
-  Compare owner and peer Whirling Blades directions in mixed modes on crossing targets and at 125 cells.
+  Mixed-mode Whirling Blades needs owner and peer traces on crossing targets and long diagonals beside walls.
 - **Lockstep network mode:** the server decides every action and the client plays it back by server frames, each
   action start putting the client on the server's cell, which ends the parted copies of a crowd.
   It is the default way of playing (a client is served in it until it sends predictive messages); network parity is not verified
