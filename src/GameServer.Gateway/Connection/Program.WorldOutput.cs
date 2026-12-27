@@ -87,7 +87,9 @@ public partial class Program
                     void Record(int i, long? started = null)
                     {
                         if (terminals?.TryGetValue(i, out var prefix) == true && prefix is null) return;
-                        RecordDirectAreaObject(player, accepted[i], privateView, framed, terminals?.GetValueOrDefault(i), started);
+                        var record = accepted[i];
+                        bool initial = record.Kind == OutputRecord.RecordKind.AfterBirth && admission.Births.Contains(record.Object!);
+                        RecordDirectAreaObject(player, record, privateView, framed, terminals?.GetValueOrDefault(i), started, initial);
                     }
                     long? BeginWrite(WorldOutput.Packet packet) =>
                         packet.Creates is { } birth && !privateView && ReplayableEntity(birth.Id)
@@ -169,7 +171,7 @@ public partial class Program
     }
 
     static void RecordDirectAreaObject(Player player, OutputRecord record, bool privateView, bool framed,
-        WorldOutput.Packet[]? updates, long? started)
+        WorldOutput.Packet[]? updates, long? started, bool initial)
     {
         if (record.Kind == OutputRecord.RecordKind.Immediate || record.Object is not { } target) return;
         var privateSequence = player.Area.Delta.PrivateCreationOf(target.Id, player);
@@ -211,7 +213,7 @@ public partial class Program
         }
         else
             player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log, target.Registration,
-                target, started, initial: record.Kind == OutputRecord.RecordKind.AfterBirth);
+                target, started, initial: initial);
     }
 
     static void RecordDirectAreaObject(Player player, uint entity, byte[] bytes, string? log)
