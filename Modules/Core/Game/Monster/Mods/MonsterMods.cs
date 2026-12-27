@@ -259,16 +259,19 @@ public static partial class Game
 
     /// <summary>Overload allowing an area/cell to grant additional modifiers to magic monsters
     /// (<c>map_magic_monster_num_additional_modifiers</c>).</summary>
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
         MonsterModSet? kept, bool alone, int extraMagicMods) =>
         MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods: 0);
 
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
         MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods) =>
         MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods, spawnTag: null);
 
     /// <summary>Overload for a spawn that adds a tag to the monster's tags, such as an essence's monster.</summary>
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
         MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods, string? spawnTag)
     {
         if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
@@ -292,7 +295,8 @@ public static partial class Game
             return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
         if (magicExtra == 0)
         {
-            if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
+            if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone,
+                count: null, forced: null, spawnTag);
             var shared = MagicModsOf.GetValue(player.Instance, _ => []);
             lock (shared) return rolls.SharedMagic(shared, variety, level, AreaRng(player), spawnTag);
         }
@@ -308,7 +312,8 @@ public static partial class Game
             if (sharedExtra.TryGetValue(key, out var existing) && Fits(existing)) return existing;
             string scopedKey = key + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
             if (!sharedExtra.TryGetValue(scopedKey, out existing))
-                sharedExtra[scopedKey] = existing = RollMagicWithExtra(rolls, variety, level, want, alone: false, AreaRng(player), spawnTag);
+                sharedExtra[scopedKey] = existing = RollMagicWithExtra(rolls, variety, level, want,
+                    alone: false, AreaRng(player), spawnTag);
             sharedExtra.TryAdd(key, existing);
             return existing;
         }
@@ -318,14 +323,16 @@ public static partial class Game
 
     /// <summary>The tag an area or encounter adds to its monsters' spawn tags: a LegionMonsterVarieties monster is a
     /// legion_monster (the Faridun soldiers' rows lack the tag), every monster of the Azurite Mine a delve_monster,
-    /// every Abyss monster an abyss_monster. An imprisoned essence monster's essence_monster is passed by its caller.</summary>
+    /// every Abyss monster an abyss_monster. An imprisoned essence monster's essence_monster is passed by
+    /// its caller.</summary>
     internal static string? MonsterSpawnTag(Player player, MonsterCatalog.Variety variety) =>
         LegionVarietyRows.Contains(variety.Row) ? "legion_monster"
         : player.Layout.Id == "Delve_Main" ? "delve_monster"
         : variety.BaseType.StartsWith("Metadata/Monsters/LeagueAbyss", StringComparison.Ordinal) ? "abyss_monster"
         : null;
 
-    static MonsterModSet RollMagicWithExtra(MonsterModCatalog rolls, MonsterCatalog.Variety variety, int level, int want, bool alone,
+    static MonsterModSet RollMagicWithExtra(MonsterModCatalog rolls, MonsterCatalog.Variety variety, int level,
+        int want, bool alone,
         Random rng, string? spawnTag = null)
     {
         var set = rolls.Roll(variety, level, MonsterRarity.Magic, rng, alone, count: want, forced: null, spawnTag);

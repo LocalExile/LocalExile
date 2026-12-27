@@ -255,7 +255,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Inti of the Blood Moon's blood shots leave Vassals, and the corpses he eats leech him life (`BossSummons.cs`; the
   leech in `MonsterSkills.cs`).
 - Species Vulnerability and Enfeeble on hit apply at the mod level; their Flammability on hit does nothing yet.
-- Rare monsters can roll of Fleeing (flight behind Frost Walls), but not on essence, Legion, mine or Abyss ones ([14](../docs/protocol/14-monster-packs.md)).
+- Rare monsters can roll of Fleeing (flight behind Frost Walls), but not on essence, Legion, mine or Abyss ones
+  ([14](../docs/protocol/14-monster-packs.md)).
 - The Sanguine Siren's screech applies Temporal Chains on hit (headless checks only).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
@@ -285,7 +286,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
 - A hostile animated two-hand sword deals its skill's 20% less Melee Splash damage (hit damage verified live).
   Its splash onto nearby targets is not implemented.
-- Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions; several summon none yet (headless check).
+- Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions;
+  several summon none yet (headless check).
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -699,7 +701,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless checks).
 
 - Benevolent rares give allies within 50 five seconds of damage immunity every six seconds (not seen on the client).
-- A Marketplace statue, Marceus the Emperor Radiant statue or a Perandus guard under Tempest Shield lashes back with lightning on a block (headless only).
+- A Marketplace statue, Marceus the Emperor Radiant statue or a Perandus guard under Tempest Shield lashes back
+  with lightning on a block (headless only).
 
 ## Not working yet
 

@@ -1464,13 +1464,15 @@ public sealed class MonsterModCatalog
     /// tags, or above its level: The Coast's small Savage Crabs can be Blurred, the large one cannot); then the ones of
     /// its name and tags, rolled once. Call under a lock on <paramref name="shared"/>.
     /// </summary>
-    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety, int level, Random rng) =>
+    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety,
+        int level, Random rng) =>
         SharedMagic(shared, variety, level, rng, spawnTag: null);
 
     /// <summary><see cref="SharedMagic"/> for a spawn that adds <paramref name="spawnTag"/>: the shared sets are keyed
     /// per tag, so a set rolled without the tag is never handed to a tagged monster of the same name, and the fits
     /// check weighs the tag's own zero-weight affixes out.</summary>
-    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety, int level,
+    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety,
+        int level,
         Random rng, string? spawnTag)
     {
         var tables = CurrentTables();
@@ -1496,7 +1498,8 @@ public sealed class MonsterModCatalog
         var tags = TagsOf(variety, MonsterRarity.Magic, alone: false);
         if (spawnTag is { } tag) tags.Add(tag);
         string key = nameKey + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
-        if (!shared.TryGetValue(key, out set)) shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng, spawnTag: spawnTag);
+        if (!shared.TryGetValue(key, out set))
+            shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng, spawnTag: spawnTag);
         shared.TryAdd(nameKey, set);
         return set;
     }
