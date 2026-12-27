@@ -140,8 +140,8 @@ public partial class Program
         var rules = GameLogicOrNull as IWorldAdmissionRules;
         if (!wire.Connected || InSendCallback(wire.Ciphers) || rules is { WorldAdmissionActive: false }) return false;
         bool ready = target.Placeholder ? output.IsReady(target) : output.IsPresented(target);
-        if (ready && CurrentWireBatch.Value is { } batch && batch.IsActiveFor(wire.Ciphers, wire.Stream))
-            return QueueWorldRecord(batch, player, target, bytes, log, rules);
+        if (ready && CurrentWireBatch.Value is { } batch && batch.IsActiveFor(wire.Ciphers, wire.Stream)
+            && QueueWorldRecord(batch, player, target, bytes, log, rules) is { } queued) return queued;
 
         using var pause = await PauseForDirectSend(wire.Ciphers, wire.Stream).ConfigureAwait(false);
         if (!ready && !await output.AwaitBirths([target]).ConfigureAwait(false)) return false;
@@ -175,20 +175,22 @@ public partial class Program
     static bool ReplayableEntity(uint entity) =>
         (entity & 0xF8000000) != 0x08000000 && (entity & 0xF0000000) != 0x20000000;
 
-    static bool QueueWorldRecord(WireBatch batch, Player player, WorldObject target, byte[] bytes, string? log,
+    static bool? QueueWorldRecord(WireBatch batch, Player player, WorldObject target, byte[] bytes, string? log,
         IWorldAdmissionRules? rules)
     {
-        long version = batch.Version;
+        long? version = ProjectileOutputGuard.Value is null ? null : batch.Version;
         var wire = player.Connection.Session;
-        if (InSendCallback(wire.Ciphers) || !batch.IsActiveFor(wire.Ciphers, wire.Stream)) return false;
+        if (InSendCallback(wire.Ciphers)) return false;
+        if (!batch.IsActiveFor(wire.Ciphers, wire.Stream)) return null;
         if (ProjectileOutputGuard.Value is { } guard && !guard()) return false;
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Connection.Session, wire)) return false;
         if (rules is not null && (!ReferenceEquals(GameLogicOrNull, rules) || !rules.WorldAdmissionActive)) return false;
         var order = new WorldOrder(BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
             BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
         OutputRecord.ValidateWorld(target, order, bytes);
-        if (!target.Owner.TryAdmitSingle(target)
-            || !batch.TryQueue(wire.Remote, bytes, log, version, player, target.Id)) return false;
+        if (!target.Owner.TryAdmitSingle(target)) return false;
+        if (!batch.TryQueue(wire.Remote, bytes, log, version, player, target.Id))
+            return version is null ? null : false;
         RecordBatchedSend(wire.Ciphers, bytes);
         target.Owner.Written([], [], frameEnded: false);
         return true;

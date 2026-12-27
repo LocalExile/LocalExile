@@ -985,7 +985,8 @@ public partial class Program
         // Inside an unframed wire batch this flow already holds the send gate and buffers the packet for one write.
         if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(ciphers, stream))
         {
-            long version = wireBatch.Version;
+            long? version = still is null && atGate is null && ProjectileOutputGuard.Value is null && sync is null
+                ? null : wireBatch.Version;
             if (ProjectileOutputGuard.Value is { } projectileGuard && !projectileGuard()) return Task.CompletedTask;
             if (still is not null && !still()) return Task.CompletedTask;
             if (atGate is not null)
@@ -999,6 +1000,7 @@ public partial class Program
                 if (sync is not null) MetricsFor(ciphers).SyncPublished(sync);
                 RecordBatchedSend(ciphers, bytes);
             }
+            else if (version is null) return SendAsync(remote, stream, ciphers, bytes, log, null, null, null);
             return Task.CompletedTask;
         }
         return SendAsync(remote, stream, ciphers, bytes, log, still, atGate, sync);
@@ -1540,7 +1542,24 @@ public partial class Program
         {
             if (InSendCallback(Ciphers)) throw new InvalidOperationException("Reentrant wire batch pause.");
             bool held;
-            lock (sync) { held = active; active = false; version++; }
+            lock (sync)
+            {
+                resumeAfterSends = false;
+                held = PauseLocked();
+            }
+            await ReleaseAfterFlush(held).ConfigureAwait(false);
+        }
+
+        bool PauseLocked()
+        {
+            bool held = active;
+            active = false;
+            version++;
+            return held;
+        }
+
+        async Task ReleaseAfterFlush(bool held)
+        {
             try { await FlushAsync().ConfigureAwait(false); }
             finally { if (held) sendGate.Release(); }
         }
@@ -1553,14 +1572,18 @@ public partial class Program
         internal async ValueTask<IDisposable?> PauseForSend(ConnectionCiphers ciphers, NetworkStream target, bool resume)
         {
             if (!ReferenceEquals(Ciphers, ciphers) || !ReferenceEquals(stream, target)) return null;
+            if (InSendCallback(Ciphers)) throw new InvalidOperationException("Reentrant wire batch pause.");
+            bool held;
             lock (sync)
             {
                 if (disposed) return null;
+                held = PauseLocked();
+                // A frame-dependent sender or an explicit pause vetoes automatic resume for the entire overlap.
+                resumeAfterSends = resume && (directSends == 0 ? held : resumeAfterSends);
                 directSends++;
-                resumeAfterSends |= resume && active;
             }
             var scope = new DirectSend(this);
-            try { await PauseAsync().ConfigureAwait(false); }
+            try { await ReleaseAfterFlush(held).ConfigureAwait(false); }
             catch { scope.Dispose(); throw; }
             return scope;
         }
@@ -1573,18 +1596,17 @@ public partial class Program
                 {
                     if (--batch.directSends != 0 || !batch.resumeAfterSends) return;
                     batch.resumeAfterSends = false;
+                    batch.Resume();
                 }
-                batch.Resume();
             }
         }
 
         public bool Resume()
         {
-            lock (sync) { if (active) return true; if (disposed || directSends != 0) return false; }
-            if (!sendGate.Wait(0)) return false;
             lock (sync)
             {
-                if (disposed || directSends != 0) { sendGate.Release(); return false; }
+                if (active) return true;
+                if (disposed || directSends != 0 || !sendGate.Wait(0)) return false;
                 active = true;
                 version++;
             }
@@ -1619,12 +1641,13 @@ public partial class Program
         var wireBatch = CurrentWireBatch.Value;
         if (wireBatch is null || !wireBatch.IsActiveFor(wire.Ciphers, wire.Stream)) return null;
         if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, wire.Ciphers)) return null;
-        long version = wireBatch.Version;
+        long? version = ProjectileOutputGuard.Value is null ? null : wireBatch.Version;
         if (InSendCallback(wire.Ciphers) || bytes.Length == 0) return Task.CompletedTask;
         if (ProjectileOutputGuard.Value is { } guard && !guard()) return Task.CompletedTask;
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Connection.Session, wire)) return Task.CompletedTask;
-        if (wireBatch.TryQueue(wire.Remote, bytes, log, version, player, id))
-            RecordBatchedSend(wire.Ciphers, bytes);
+        if (!wireBatch.TryQueue(wire.Remote, bytes, log, version, player, id))
+            return version is null ? null : Task.CompletedTask;
+        RecordBatchedSend(wire.Ciphers, bytes);
         return Task.CompletedTask;
     }
 
@@ -1637,8 +1660,10 @@ public partial class Program
         if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, wire.Ciphers)) return null;
         var output = player.Connection.WorldOutput;
         if (!output.TryGetDirectPublished(id, out var target)) return null;
-        return QueueWorldRecord(wireBatch, player, target, bytes, log, GameLogicOrNull as IWorldAdmissionRules)
-            ? Admitted : NotAdmitted;
+        return QueueWorldRecord(wireBatch, player, target, bytes, log, GameLogicOrNull as IWorldAdmissionRules) switch
+        {
+            true => Admitted, false => NotAdmitted, null => null,
+        };
     }
 
     /// <summary>Starts buffering this unframed connection's direct sends into one write, or returns null when the
