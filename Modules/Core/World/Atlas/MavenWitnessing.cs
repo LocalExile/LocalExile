@@ -251,7 +251,8 @@ public static class MavenWitnessing
         var standInByArea = StandInWitnessAreas(voidHashes, areasByHash, areaLevels, out var standInByBoss);
         _standInWitnessByBoss = standInByBoss;
         _standInWitnessByArea = standInByArea;
-        global::Game.IsMavenWitnessableSpecialArea = WitnessHook;
+        // Published with a release write, as the unload clears it with an atomic compare: readers see the tables whole.
+        Volatile.Write(ref global::Game.IsMavenWitnessableSpecialArea, WitnessHook);
     }
 
     /// <summary>Earlier forms whose last form goes by another name, so the names do not show that they are one boss:
