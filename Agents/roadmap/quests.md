@@ -22,5 +22,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Power": [pantheon](../docs/game/campaign/pantheon.md) §1). Wire campaign league introductions and
   encounters (Vaal Side Areas, Bestiary/Einhar, Blight/Cassia, Delirium Mirrors) once their league modules land.
   Check the Strand gate when a party member who already killed Hillock joins one who has yet to kill him.
+  Check Kraityn's rematch with a first-time voter and after a party wipe.
+  Check a party member joining a Broken Bridge ambush between tent exits.
   The a1q4 waterfall animation (§4) is low priority.
 - **Done when:** the campaign's quests can be played through, with their world changes, logs and rewards.

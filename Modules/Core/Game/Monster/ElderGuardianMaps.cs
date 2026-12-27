@@ -399,6 +399,8 @@ public static partial class Game
             {
                 Atlas = false,
                 DirectEntry = true,
+                // The guardian dies in here, so the Maven watches here when Kirac's option asked her to (1).
+                BossOption = parentRun?.BossOption == 1 ? (byte)1 : (byte)0,
                 ContentData = new Dictionary<string, string> { [ElderArenaContentKey] = "1" },
             };
             var portalOptions = new PortalOptions(NewInstance: true, SpawnReturnPortal: true, Owner: arenaRun.Owner);

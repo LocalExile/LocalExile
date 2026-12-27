@@ -477,7 +477,7 @@ public static class DaressoKaomEncounters
 
     // ---- Daresso's Dream Pit Enclosures (1_4_5_1) ----
 
-    const int PitWaves = 3, PitLink = 130, MaxPitSpawnRetries = 5;
+    const int PitWaves = 3, PitLink = 130, MaxPitSpawnRetries = 5, PitGateReach = 40;
 
     /// <summary>Whether a way through a pit gate (PitGateTransition) is shut: its pit's fight is on.</summary>
     public static bool PitGateLocked(Player player, AreaTransitionObject transition) =>
@@ -759,9 +759,20 @@ public static class DaressoKaomEncounters
                 }
                 if (pit.Wave == 0)
                 {
-                    if (pit.IsFinal && pit.Gates.Any(g => g.Locked)
-                        && livingPlayers.Any(p => Distance(p.Walk.Position(now), pit.Center) <= 70))
-                        await SetPitGates(runner, pit, false);
+                    // A gate can stand 70 cells or more from the centre, so a player outside it may not get within 70.
+                    // With a player already inside, the wave starts now and the gates stay shut.
+                    if (pit.IsFinal && !playerInside && pit.Gates.Any(g => g.Locked))
+                    {
+                        foreach (var p in livingPlayers)
+                        {
+                            var at = p.Walk.Position(now);
+                            bool near = Distance(at, pit.Center) <= 70;
+                            foreach (var g in pit.Gates) near |= Distance(at, (g.X, g.Y)) <= PitGateReach;
+                            if (!near) continue;
+                            await SetPitGates(runner, pit, false);
+                            break;
+                        }
+                    }
                     if (!playerInside) continue;
                     if (!pitIntroStarted && introId != 0)
                     {
