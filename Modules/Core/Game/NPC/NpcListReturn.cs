@@ -123,7 +123,7 @@ public static partial class Game
             {
                 // A service can close its dialogue before loading its screen. An unrelated
                 // panel also supersedes that pending continuation when no speaker remains.
-                return new(player, 0, ++player.NpcDialogueRevision, action);
+                return AdvanceNpcDialogue(player, 0, action);
             }
             // Once the grids start closing, a short walk can cancel the incoming panel but
             // cannot undo the close. Only a replacement dialogue or option may supersede it.
@@ -146,7 +146,7 @@ public static partial class Game
             if (sale?.ClosedDialogueRevision == player.NpcClosedRevision
                 && player.NpcDialogueRevision == player.NpcClosedRevision && !HasActiveNpcPanel(player))
             {
-                var closed = new NpcDialogue(player, 0, ++player.NpcDialogueRevision, action);
+                var closed = AdvanceNpcDialogue(player, 0, action);
                 if (closing?.CloseRequested == true || !closed.Current()) return null;
                 MarkAnsweredNpcDeparture(player, closed);
                 return closed;
@@ -163,12 +163,11 @@ public static partial class Game
             // A trailing close cancels the incoming panel, but the speaker still needs Talk(0).
             // Trade can also supersede the station while that terminal response waits for output.
             terminal = NpcDialogue.Close(player);
-            successor = closing?.CloseRequested == true ? null : new(player, 0, ++player.NpcDialogueRevision, action);
+            successor = closing?.CloseRequested == true ? null : AdvanceNpcDialogue(player, 0, action);
             if (successor is not null) MarkAnsweredNpcDeparture(player, successor);
         }
         await terminal.SendClose(log);
         if (successor is { } pending && pending.Current()) return pending;
-        if (successor is not null) RetireAnsweredNpcDeparture(player, successor.Revision);
         return null;
 
         // An option can replace the original window without starting another walk or changing speakers.
@@ -206,10 +205,47 @@ public static partial class Game
         mark.Answered = successor;
     }
 
-    static void RetireAnsweredNpcDeparture(Player player, uint revision)
+    // Under Npcs. Reserves the next dialogue revision; an answered station departure follows its successor.
+    static NpcDialogue AdvanceNpcDialogue(Player player, uint id, int? action)
     {
-        if (NpcWalkOffAt.TryGetValue(player, out var mark) && mark.Answered?.Revision == revision)
-            NpcWalkOffAt.Remove(player);
+        lock (player.Npcs)
+        {
+            uint previous = player.NpcDialogueRevision;
+            var next = new NpcDialogue(player, id, ++player.NpcDialogueRevision, action);
+            if (NpcWalkOffAt.TryGetValue(player, out var mark) && mark.Answered?.Revision == previous)
+                mark.Answered = next;
+            return next;
+        }
+    }
+
+    /// <summary>Cancels a still-closed station successor after its terminal response already went out.</summary>
+    public static void CancelAnsweredNpcDeparture(Player player)
+    {
+        lock (player.Npcs)
+        {
+            uint previous = player.NpcDialogueRevision;
+            uint revision = ++player.NpcDialogueRevision;
+            if (NpcWalkOffAt.TryGetValue(player, out var mark) && mark.Answered?.Revision == previous)
+            {
+                mark.Answered = null;
+                mark.At = AreaTime(player);
+                mark.ClosedRevision = revision;
+            }
+        }
+    }
+
+    // An admitted station keeps the closed-revision guard so a trailing companion 0x85 is still suppressed.
+    static void AdmitAnsweredNpcDeparture(Player player, uint revision)
+    {
+        lock (player.Npcs)
+        {
+            if (NpcWalkOffAt.TryGetValue(player, out var mark) && mark.Answered?.Revision == revision)
+            {
+                mark.Answered = null;
+                mark.At = AreaTime(player);
+                mark.ClosedRevision = revision;
+            }
+        }
     }
 
     // Under Npcs. Movement or a station handoff may already have sent the terminal response for this departure.
@@ -219,15 +255,12 @@ public static partial class Game
         if (player.TalkingTo == 0 && NpcWalkOffAt.TryGetValue(player, out var walk)
             && walk.Answered is { } answered && answered.Revision == player.NpcDialogueRevision)
         {
-            if (!answered.Current()) { walk.Answered = null; }
-            else
-            {
-                // The companion close cancels the pending station without another hook or Talk(0).
-                walk.Answered = null;
-                walk.At = AreaTime(player);
-                walk.ClosedRevision = ++player.NpcDialogueRevision;
-                return true;
-            }
+            // The companion close cancels the pending station without another hook or Talk(0).
+            // The terminal already went out even if the old action is no longer current.
+            walk.Answered = null;
+            walk.At = AreaTime(player);
+            walk.ClosedRevision = ++player.NpcDialogueRevision;
+            return true;
         }
         if (player.NpcListReturn is not { ListShown: false } pending) return false;
         if (!pending.WalkedOff && pending.Npc == player.TalkingTo

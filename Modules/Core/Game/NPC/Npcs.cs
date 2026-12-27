@@ -224,7 +224,7 @@ public static partial class Game
                     || HasCompetingPanelForNpcList(Player, includeModuleWindow: true)
                     || still is not null && !still()) return false;
                 open?.Invoke();
-                if (open is not null) RetireAnsweredNpcDeparture(Player, Revision);
+                if (open is not null) AdmitAnsweredNpcDeparture(Player, Revision);
                 return true;
             }
         }

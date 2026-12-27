@@ -87,7 +87,7 @@ public static partial class Game
                 if (!dialogue.Current() || !PlayerActionCurrent(player, action) || player.PendingTransfer is not null
                     || HasActiveNpcPanel(player) || still is not null && !still()) return;
                 // A station can take over while a service that already closed its speaker is loading.
-                dialogue = new(player, 0, ++player.NpcDialogueRevision, action);
+                dialogue = AdvanceNpcDialogue(player, 0, action);
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
@@ -97,7 +97,7 @@ public static partial class Game
                 setOpen?.Invoke(false);
                 if (player.Trade is not null)
                 {
-                    ++player.NpcDialogueRevision;
+                    CancelAnsweredNpcDeparture(player);
                     return;
                 }
             }
@@ -111,7 +111,7 @@ public static partial class Game
                 {
                     if (dialogue.TryOpenPanel(still, Open)) return true;
                     // A refused reopen is no longer pending even if eligibility returns before the next tick.
-                    if (player.NpcDialogueRevision == dialogue.Revision) ++player.NpcDialogueRevision;
+                    if (player.NpcDialogueRevision == dialogue.Revision) CancelAnsweredNpcDeparture(player);
                     return false;
                 }
             }

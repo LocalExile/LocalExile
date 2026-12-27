@@ -425,7 +425,7 @@ static class SocialFeature
                 // A station reserves a new revision after closing the speaker. Retire
                 // that request through trade cancellation, preserving a terminal close.
                 if (!c.InNpcTalk && (c.TalkingTo != 0 || c.NpcDialogueRevision != c.NpcClosedRevision))
-                    ++c.NpcDialogueRevision;
+                    CancelAnsweredNpcDeparture(c);
                 return null;
             }
             var first = player.Id < other.Id ? player : other;
