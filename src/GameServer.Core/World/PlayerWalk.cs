@@ -217,9 +217,19 @@ public sealed class PlayerWalk
     /// Any other order or a teleport ends it.</summary>
     public bool Slides { get; private set; }
 
+    private (int? Owner, bool Stopped) _displacement;
+
     /// <summary>The action that owns this displacement. A speed change or a restored snapshot keeps it.
     /// A stop or a new order, even another slide to the same cell, drops it.</summary>
-    public int? DisplacementAction { get; set; }
+    public int? DisplacementAction
+    {
+        get => _displacement.Stopped ? null : _displacement.Owner;
+        set => _displacement = (value, false);
+    }
+
+    /// <summary>A stop can retain steps for earlier frames. They still belong to the same order
+    /// until a placement or another path replaces them.</summary>
+    public int? DisplacementHistoryOwner => _displacement.Owner;
 
     /// <summary>The steps of the current walk after <paramref name="from"/> up to <paramref name="to"/>: when each cell is
     /// entered, in order, as <see cref="Position"/> reports them. A hold delays them.</summary>
@@ -258,7 +268,7 @@ public sealed class PlayerWalk
     /// 0x141e82310). The steps before stay, so a position asked for an earlier time is still the walked cell.</summary>
     public void StopAt(double at)
     {
-        DisplacementAction = null;
+        _displacement.Stopped = true;
         var segments = _segments;
         double before = at - 1e-9;
         var here = At(segments, before, out _);
@@ -304,7 +314,7 @@ public sealed class PlayerWalk
     /// there, does not go on into the next piece, and keeps nothing of the step time (<see cref="WaypointIn"/>).</summary>
     public void StopAfter(double until, double? from = null)
     {
-        DisplacementAction = null;
+        _displacement.Stopped = true;
         var segments = _segments;
         bool atWaypoint = false;
         if (from is { } tick && WaypointIn(segments, tick, until) is { } waypoint)
@@ -363,7 +373,7 @@ public sealed class PlayerWalk
     /// (<see cref="StopAfter"/>); without frames it stands where it is. Returns where it stands.</summary>
     public (int X, int Y) Cancel(double now)
     {
-        DisplacementAction = null;
+        _displacement.Stopped = true;
         bool displacement = Slides || ChargesThrough;
         ChargesThrough = false;
         _orderSpeedScale = 1.0;
@@ -567,12 +577,12 @@ public sealed class PlayerWalk
         readonly Func<IReadOnlyList<ClientPathfinder.Blocker>>? _orderBodies;
         readonly (double, double) _kept;
         readonly int _maxRange, _tolerance, _precision;
-        readonly int? _displacementAction;
+        readonly (int? Owner, bool Stopped) _displacement;
         readonly bool _explicitFacing, _reached, _goalReached, _walksThrough, _chargesThrough, _slides, _onGround;
 
         internal Snapshot(PlayerWalk w)
         {
-            _displacementAction = w.DisplacementAction;
+            _displacement = w._displacement;
             _travel = w._travel;
             _distance = w._distance;
             _skillTravelCells = w._skillTravelCells;
@@ -594,7 +604,7 @@ public sealed class PlayerWalk
             (w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision) =
                 (_rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision);
             (w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides) = (_reached, _goalReached, _walksThrough, _chargesThrough, _slides);
-            w.DisplacementAction = _displacementAction;
+            w._displacement = _displacement;
             w._travel = _travel;
             w._distance = _distance;
             w._skillTravelCells = _skillTravelCells;

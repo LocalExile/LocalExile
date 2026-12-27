@@ -1826,7 +1826,7 @@ public static partial class MonsterSkills
                 || !ReferenceEquals(current, this)) return;
             EndTravel(now, leaving: false);
             Release(now);
-            if (m.Walk.DisplacementAction != Action && m.BusyUntil != until)
+            if (m.Walk.DisplacementHistoryOwner != Action && m.BusyUntil != until)
             {
                 Unsubscribe();
                 Travels.Remove(Binding);
@@ -1840,17 +1840,17 @@ public static partial class MonsterSkills
 
         void EndTravel(double now, bool leaving)
         {
-            bool ownsPath = m.Walk.DisplacementAction == Action;
             bool newerSwing = m.SwingGeneration is { } swing && swing != Action;
             // An invalidated contact can wake before detach. Only a pending flinch or death
             // packet still owns a stop frame. A completed action keeps its ordinary recovery.
-            if (!leaving && (!ownsPath || newerSwing || m.ActionGeneration == Action || m.Dead || now < m.FlinchUntil)) return;
+            if (!leaving && (m.Walk.DisplacementAction != Action || newerSwing || m.ActionGeneration == Action
+                || m.Dead || now < m.FlinchUntil)) return;
             // A runner can replace the walker during recovery. Conversely, a newer stationary
             // swing can leave the old path intact. Retire each only while we still own it.
             if (!newerSwing && m.BusyUntil == until) m.BusyUntil = otherUntil > now ? otherUntil : 0;
             if (m.SwingGeneration == Action) m.SwingGeneration = null;
             if (m.QueuedActionGeneration == Action) m.QueuedActionGeneration = null;
-            if (!ownsPath) return;
+            if (m.Walk.DisplacementHistoryOwner != Action) return;
             var at = GroundedMonsterCell(m, m.Walk.Position(now));
             m.Walk.Place(at.X, at.Y, 0);
         }
