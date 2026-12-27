@@ -740,13 +740,19 @@ public sealed partial class DelveModule : IModule
             }
             if (state.Generator != 0 && use.TargetId == state.Generator)
             {
-                if (await world.WalkUpTo(state.GeneratorCell.X, state.GeneratorCell.Y, ObjectReach, at))
+                var generatorCell = state.GeneratorCell;
+                var instance = player.Instance;
+                bool SameGenerator() => module.Lifetime.IsActive && Current(player)
+                    && ReferenceEquals(instance, player.Instance)
+                    && _states.TryGetValue(PlayerOf(player), out var current) && ReferenceEquals(current, state)
+                    && state.Generator == use.TargetId && state.GeneratorCell == generatorCell;
+                if (await world.WalkUpTo(generatorCell.X, generatorCell.Y, ObjectReach, at) && SameGenerator())
                 {
                     await ModuleWorld.OpenWindow(player, GeneratorWindowOwner,
                         InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades",
-                        anchor: state.GeneratorCell,
+                        anchor: generatorCell,
                         prepare: () => PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources"),
-                        setOpen: open => state.GeneratorOpen = open);
+                        setOpen: open => state.GeneratorOpen = open, still: SameGenerator);
                 }
                 return true;
             }
