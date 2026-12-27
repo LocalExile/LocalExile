@@ -2933,7 +2933,8 @@ public static partial class Game
             // Only the private Actor encoding can be omitted for a peer without a receiving client.
             if (SkipPrivateSkillList(player))
             {
-                VaalSoulChanges(player);
+                // Reconcile the sources without advancing the client's last-sent soul balances.
+                RefreshVaalSouls(player);
                 return [];
             }
             // Only stat values changed and nothing else needs the list: the changed skills as 0x1b4 (SkillStatDeltas), the

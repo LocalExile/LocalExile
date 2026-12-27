@@ -500,16 +500,17 @@ public static partial class Game
             || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;
         // A transfer can invalidate that roster. Use the same area as PlayerStatSnapshotCurrent, never a
         // foreign area's clock or Life component. Timed marks are still consumed only by the Stats phase.
-        var area = player.Frames.Area;
-        if (currentArea is not null && !ReferenceEquals(currentArea, area)) return;
+        if (currentArea is not null && !ReferenceEquals(currentArea, player.Frames.Area)) return;
+        var frame = FrameStatsOf.GetValue(player, static _ => new());
+        frame.Unframed = currentArea is not null;
         StepOwnAuras(player);
-        var frame = FrameStatsOf.GetValue(player, _ => new());
         double clock = AreaTime(player);
         frame.Clock = clock;
         var graph = frame.Graph ??= PlayerStatGraph(player, frame);
         CheckMomentumPresentation(player, clock);
         RefreshDoubleStrikeMomentum(player, clock);
-        frame.Unframed = currentArea is not null;
+        var area = player.Frames.Area;
+        if (currentArea is not null && !ReferenceEquals(currentArea, area)) return;
         if (!ReferenceEquals(frame.Area, area))
         {
             if (frame.Area is not null)
@@ -676,12 +677,12 @@ public static partial class Game
         // Presenters also drive buffs, quests, minions and flask triggers. Only the discarded private bytes
         // are optional. Check again in their gated builders, where the sink may have changed since this step.
         RunStatPresentations(player);
-        bool resync = frame.SkippedSkills && !DropPrivateStatOutput(player, frame);
+        bool dropPrivate = DropPrivateStatOutput(player, frame);
         PlayerStatChange? why;
         bool renewedAura;
         lock (frame)
         {
-            if (resync) frame.Publish ??= PlayerStatChange.Sources;
+            if (frame.SkippedSkills && !dropPrivate) frame.Publish ??= PlayerStatChange.Sources;
             if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsDynamicChanged)
                 frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
@@ -689,8 +690,7 @@ public static partial class Game
             why = renewedAura ? PlayerStatChange.Auras : frame.Publish;
             frame.Publish = null;
             frame.RenewedAura = frame.PublishValues = false;
-            if (resync) frame.SkippedSkills = false;
-            if (!DropPrivateStatOutput(player, frame)) frame.Published++;
+            if (!dropPrivate) frame.Published++;
         }
         frame.Publishing = AsPlayer(player, updates, () => why is { } asked
             ? PublishCharacterStats(player, asked, renewedAura)
@@ -953,8 +953,9 @@ public static partial class Game
 
     // ---- the skill list ----
 
+    // An unframed peer defaults to lockstep too. Only started world output shares these records with viewers.
     static bool DropPrivateStatOutput(Player player, FrameStats frame) =>
-        frame.Unframed && !player.Connection.WorldOutput.Started && !player.Connection.LockstepClient
+        frame.Unframed && !player.Connection.WorldOutput.Started
         && !VerifyPresentations && QuestKillCommitOutput is null && Program.ViewOf.Value is null
         && Program.HasDroppedOutbox(player);
 
@@ -1051,6 +1052,7 @@ public static partial class Game
         byte[] flat = batches.Length == 1 ? batches[0] : [.. batches.SelectMany(p => p)];
         var sent = SentSkillLists.GetOrCreateValue(player);
         lock (sent) (sent.Bytes, sent.Skills, sent.Detonate) = (flat, skills, CanDetonateMines(player));
+        if (FrameStatsOf.TryGetValue(player, out var frame)) frame.SkippedSkills = false;
     }
 
     /// <summary>A stat of the skill as the client last received it in the skill list (0 when the skill went without it),
