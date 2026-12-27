@@ -185,16 +185,16 @@ public sealed partial class Connection(Player player)
         }
     }
 
-    internal bool TakeAreaRecord(AreaDelta.Record record)
+    internal bool TakeAreaRecord(AreaDelta.Record record, bool afterLocalCreate = false)
     {
         if (!record.For(player)) return false;
         uint id = record.Entity;
         if (record.Kind is AreaDelta.Kind.World or AreaDelta.Kind.Hide && record.CreateSequence != 0
-            && FrameCreateOf(id) != record.CreateSequence) return false;
+            && !afterLocalCreate && FrameCreateOf(id) != record.CreateSequence) return false;
         if (cancelledCreates is not null)
             lock (areaPublishedGate)
                 if (cancelledCreates.TryGetValue(id, out long through)
-                    && (record.Kind == AreaDelta.Kind.Create ? record.CreateSequence : FrameCreateOf(id) ?? 0) <= through)
+                    && (record.Kind == AreaDelta.Kind.Create || afterLocalCreate ? record.CreateSequence : FrameCreateOf(id) ?? 0) <= through)
                     return false;
         if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
         if (record.Kind == AreaDelta.Kind.Create)
@@ -202,7 +202,7 @@ public sealed partial class Connection(Player player)
             (frameViews ??= [])[id] = new(record.CreateSequence, false);
             return true;
         }
-        bool hidden = FrameHidden(id);
+        bool hidden = !afterLocalCreate && FrameHidden(id);
         if (record.Kind == AreaDelta.Kind.Hide)
             (frameViews ??= [])[id] = new(FrameCreateOf(id), true);
         else if (record.Kind == AreaDelta.Kind.Remove)

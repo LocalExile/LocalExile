@@ -804,6 +804,7 @@ public partial class Program
             // An unsent snapshot cannot overwrite a newer direct birth. Its held
             // presentations carry its sequence and are filtered by TakeAreaRecord.
             if (record.Kind == AreaDelta.Kind.Create && connection.SkipAreaCreate(id, record.CreateSequence)) continue;
+            bool afterLocalCreate = false;
             if (fenced is not null && fenced.TryGetValue(id, out long birth))
             {
                 if (record.Kind == AreaDelta.Kind.Create && record.CreateSequence <= birth) continue;
@@ -817,13 +818,16 @@ public partial class Program
                     (connection.DeferredAreaRecords ??= []).Add(record);
                     continue;
                 }
+                // End-phase ties follow our create in this same write. Make the
+                // identity available to this record without publishing it early.
+                afterLocalCreate = record.Kind == AreaDelta.Kind.World && record.CreateSequence == birth;
             }
-            Deliver(record);
+            Deliver(record, afterLocalCreate);
             if (i < earlier && record.Kind == AreaDelta.Kind.Create)
                 (fenced ??= [])[id] = record.CreateSequence;
         }
 
-        void Deliver(AreaDelta.Record record)
+        void Deliver(AreaDelta.Record record, bool afterLocalCreate = false)
         {
             if (record.Kind == AreaDelta.Kind.Create
                 && PendingRemoval(player, record.Entity) is { } old && old.DirectRemoval != record.CreateSequence)
@@ -832,7 +836,7 @@ public partial class Program
             if (record.Kind == AreaDelta.Kind.Remove
                 && !connection.WorldOutput.PrepareAreaRemoval(record, connection.FrameCreateOf(record.Entity),
                     ref removals, out beforeLocalCreate)) return;
-            if (!connection.TakeAreaRecord(record) || !connection.TakeHitRecord(record, shared)) return;
+            if (!connection.TakeAreaRecord(record, afterLocalCreate) || !connection.TakeHitRecord(record, shared)) return;
             if (record.Kind == AreaDelta.Kind.Create)
                 connection.WorldOutput.PrepareAreaCreate(record.Entity, record.CreateSequence, ref births, ref removals);
             // Local packets win equal-order ties in the merge below. Splice the entire
