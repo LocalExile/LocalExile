@@ -365,10 +365,9 @@ public sealed class AreaDelta(GameArea area)
         }
         // An off-frame replacement can reach a viewer before even a regular frame removal.
         if (record.Kind == Kind.Remove && record.Only is null && area.Objects.RetireForFrame(record)) return;
-        // A join replay's presentations can outlive its create when an immediate replacement
-        // wins the viewer's gate. Carry the same identity through the one-frame hold.
-        if (record.Kind == Kind.World && record.CreateSequence == 0
-            && (created.Contains(record.Entity) || createdFor.ContainsKey(record.Entity))
+        // Area components can be held behind another viewer's local birth even
+        // when this object's create was in an earlier frame. Bind them at admission.
+        if (record.Kind == Kind.World && record.CreateSequence == 0 && Program.ReplayableEntity(record.Entity)
             && area.Objects.CreationOf(record.Entity) is { } sequence)
             record = record with { CreateSequence = sequence };
         if (record.Kind == Kind.Create) record.Only?.Connection.QueueView(record.Entity);
