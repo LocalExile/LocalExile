@@ -4175,7 +4175,7 @@ public static partial class Game
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
                 using (ProjectileMutation(player))
                     if (MonsterActionCurrent(player, id, m, action))
-                        ProjectilesFor(player).ReleaseExileFrostWall(id, m, beamOrigin, areaAim);
+                        EncounterProjectiles(player).ReleaseExileFrostWall(id, m, beamOrigin, areaAim);
             return false;
         }
         if (ThornmaulWall(m.Variety, a.Effect))
