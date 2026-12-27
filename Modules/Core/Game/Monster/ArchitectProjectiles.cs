@@ -132,7 +132,7 @@ internal static class ArchitectProjectiles
                 if (shape is not null) use = shape(use);
                 if (peers.Length == 1 || use.Profile is not { Pierce: 0, Split: 0, Chain: 0, Fork: 0 }
                     || use.Payload is not HostileProjectileOffense offense) return use;
-                paths ??= Enumerable.Range(0, use.Profile.Count).Select(_ => Path(offense, visible)).ToArray();
+                paths ??= VolleyPaths(offense, visible, use.Profile.Count);
                 return use with { ProjectilePayloads = paths };
             });
         }
@@ -141,11 +141,28 @@ internal static class ArchitectProjectiles
     // Non-piercing flights in a party have one victim. Compare actual contact
     // times after the area frame so the first session stepped cannot win a
     // later hit. Each copy still traces the terrain and moving players.
-    internal static ObjectProjectileOffense Path(HostileProjectileOffense shot, ProjectileSession visible)
+    // One volley hits a minion or totem once: every projectile of the volley shares
+    // one set of struck victims, so a later copy cannot hit the same one twice.
+    internal static ObjectProjectileOffense[] VolleyPaths(HostileProjectileOffense shot, ProjectileSession visible,
+        int count)
+    {
+        var struck = new HashSet<uint>();
+        return Enumerable.Range(0, count).Select(_ => Path(shot, visible, struck)).ToArray();
+    }
+
+    internal static ObjectProjectileOffense Path(HostileProjectileOffense shot, ProjectileSession visible,
+        HashSet<uint>? struck = null)
     {
         // Every contact of the flight stays a candidate until one of them is really hit.
+        struck ??= new HashSet<uint>();
         var contacts = new List<(ProjectileSession Session, ProjectileDamage Contact)>();
         bool taken = false;
+        void DiscardCopy(ProjectileDamage contact)
+        {
+            if (visible.Active)
+                visible.ScheduleContact(visible.Runtime.Now, () => true, () =>
+                    visible.Runtime.Discard(u => ReferenceEquals(u.Payload, contact.Projectile.Use.Payload)));
+        }
         void Resolve(ProjectileSession session, ProjectileDamage contact, int waits)
         {
             if (taken) return;
@@ -160,11 +177,17 @@ internal static class ArchitectProjectiles
                 return;
             }
             contacts.Remove((session, contact));
+            // A minion or totem an earlier projectile of this volley already struck: no second hit.
+            if (contact.Target.Id != session.Player.Id && struck.Contains(contact.Target.Id))
+            {
+                taken = true;
+                DiscardCopy(contact);
+                return;
+            }
             if (HostileHit(session, contact, shot) == ProjectileHitResult.Miss) return;
+            if (contact.Target.Id != session.Player.Id) struck.Add(contact.Target.Id);
             taken = true;
-            if (visible.Active)
-                visible.ScheduleContact(visible.Runtime.Now, () => true, () =>
-                    visible.Runtime.Discard(u => ReferenceEquals(u.Payload, contact.Projectile.Use.Payload)));
+            DiscardCopy(contact);
         }
         ProjectileHitResult Contact(ProjectileSession session, ProjectileDamage contact)
         {
@@ -181,6 +204,9 @@ internal static class ArchitectProjectiles
             // OwnedFighter golems, the live Companion, DarkEffigyBodies and the player's Totems.
             else if (!FlightIntercepts(player, contact.Target.Id))
                 return HostileHit(session, contact, shot);
+            // A minion or totem this volley already struck: the ledger blocks the copy, no second hit.
+            if (contact.Target.Id != player.Id && struck.Contains(contact.Target.Id))
+                return ProjectileHitResult.Blocked;
             // A candidate met after the victim is taken flies on instead of blocking the copy.
             if (taken) return ProjectileHitResult.Miss;
             contacts.Add((session, contact));
