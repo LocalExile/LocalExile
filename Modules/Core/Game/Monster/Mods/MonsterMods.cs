@@ -1297,6 +1297,7 @@ public static partial class Game
         if (!(from < until)) return null;
         List<double>? cuts = null;
         if (MaimDotTaken.TryGetValue(m, out var maim)) maim.CollectChanges(from, until, ref cuts);
+        if (FleshrendDebuffs.TryGetValue(m, out var rend)) rend.CollectChanges(from, until, ref cuts);
         if (m.MaledictedUntil > from)
         {
             if (MinionMalediction.TryGetValue(m, out var intervals))

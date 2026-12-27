@@ -22,6 +22,10 @@ public static partial class Game
         internal int ShownStacks;
         internal PendingDotDamage Damage;
         double at = cursor;
+        // Other damage streams can trail the projectile clock. Each accrued interval
+        // has a constant total across the stacks, even if a pulse replaces one later.
+        TimedEnemyModifier? past;
+        internal bool Retired;
 
         internal void Accrue(SpawnedMonster monster, double now)
         {
@@ -38,7 +42,15 @@ public static partial class Game
                     caster = stack.Cast.Caster;
                 }
                 if (end > at)
+                {
                     Damage.Accrue(monster, at, end, DamageType.Physical, total, caster);
+                    if (IncreasedTaken(at) is > 0 and var taken)
+                    {
+                        past ??= new();
+                        past.ForgetEnded(end - 10);
+                        past.Add(at, end, taken);
+                    }
+                }
                 at = Math.Max(at, end);
                 for (int i = Stacks.Count - 1; i >= 0; i--)
                     if (Stacks[i].Ends <= at) Stacks.RemoveAt(i);
@@ -48,6 +60,7 @@ public static partial class Game
 
         internal void Refresh(ProjectileEntity flight, FleshrendCast cast, double now, double recipientRate)
         {
+            Retired = false;
             int replace = -1, oldest = 0;
             for (int i = 0; i < Stacks.Count; i++)
             {
@@ -63,10 +76,19 @@ public static partial class Game
         internal int IncreasedTaken(double now)
         {
             if (double.IsNaN(now)) now = at;
+            if (now < at) return past?.Strongest(now) ?? 0;
             int total = 0;
             foreach (var stack in Stacks)
                 if (stack.Ends > now) total += stack.Cast.Taken;
             return total;
+        }
+
+        internal void CollectChanges(double from, double until, ref List<double>? cuts)
+        {
+            if (from < at) past?.CollectChanges(from, until, ref cuts);
+            if (from < at && at < until && Stacks.Count > 0) (cuts ??= []).Add(at);
+            foreach (var stack in Stacks)
+                if (stack.Cast.Taken != 0 && from < stack.Ends && stack.Ends < until) (cuts ??= []).Add(stack.Ends);
         }
 
         internal void Retime(SpawnedMonster monster, double now, double oldRate, double rate)

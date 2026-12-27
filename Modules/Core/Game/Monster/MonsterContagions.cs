@@ -418,7 +418,7 @@ static partial class Game
             if (FleshrendMonsters.TryGetValue(player.Area, out var fleshrend))
                 foreach (var (id, m) in fleshrend)
                 {
-                    if (!FleshrendDebuffs.TryGetValue(m, out var state) || player.Area.Monsters.GetValueOrDefault(id) != m)
+                    if (!FleshrendDebuffs.TryGetValue(m, out var state) || state.Retired || player.Area.Monsters.GetValueOrDefault(id) != m)
                     {
                         FleshrendDebuffs.Remove(m);
                         fleshrend.Remove(id);
@@ -431,9 +431,12 @@ static partial class Game
                     }
                     if (m.Dead || m.Life == 0) state.Stacks.Clear();
                     PresentFleshrend(player.Area, id, state);
-                    if (state.Stacks.Count != 0) continue;
-                    FleshrendDebuffs.Remove(m);
-                    fleshrend.Remove(id);
+                    if (state.Stacks.Count == 0)
+                    {
+                        // Keep only the damage-taken history through this pass.
+                        state.Damage = default;
+                        state.Retired = true;
+                    }
                 }
 
             if (BloodSpellMonsters.TryGetValue(player.Area, out var bloodMonsters))
