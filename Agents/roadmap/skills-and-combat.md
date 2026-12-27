@@ -134,9 +134,9 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
-- Check Clarity on both clients when a server-driven player is replaced during entry or after a Game reload.
-  Check that repeated departures before the first Stats pass leave no buff observers behind.
-  Check Soul Eater beams on co-op entry and Vaal soul removals when an observer returns after a kill.
+- Check own and received Clarity on both clients during player replacement, failed transfers and Game reloads.
+  Check for lingering buff observers after aborted entries and verify Soul Eater beams on co-op entry.
+  Check that returning observers see Vaal soul gains and removals without regaining revoked skills.
   Compare stats CPU and area frame pauses during dense poison fights with combat tracing off and on.
 - Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
   Omniscience gear swaps on both client builds. Check combat stat CPU time with the same equipment before and after.

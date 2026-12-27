@@ -286,24 +286,39 @@ public sealed class AreaBuffs(GameArea area)
 
     public void Set(uint entity, Buff buff) => TrySet(entity, buff);
 
-    /// <summary>Stages a buff only if an instance is available for it on this entity.</summary>
-    public bool TrySet(uint entity, Buff buff)
+    /// <summary>A deferred player update can outlive its registration. Prepare outside the lock, then
+    /// check the owner under the same lock as the write and observer replacement.</summary>
+    public void SetForPlayer(Player player, Buff buff, bool keep = false) =>
+        StageBuff(player.Id, buff, keep, player);
+
+    bool CanPublishHere(Player player) => ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea;
+
+    bool StageBuff(uint entity, Buff buff, bool keep, Player? owner)
     {
         if (Prepare(buff) is not { } entry) return false;
-        lock (gate) return Stage(KeyOf(entity, buff), entry);
+        var key = KeyOf(entity, buff);
+        lock (gate)
+        {
+            if (owner is not null && !CanPublishHere(owner)) return false;
+            if (keep && Current(key) is { } current && current.Snapshot.SameBesidesDuration(entry.Snapshot)) return true;
+            return Stage(key, entry);
+        }
     }
+
+    public void ClearForPlayer(Player player, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
+    {
+        lock (gate)
+            if (CanPublishHere(player)) Stage(new(player.Id, row, source, auraSource, tag), null);
+    }
+
+    /// <summary>Stages a buff only if an instance is available for it on this entity.</summary>
+    public bool TrySet(uint entity, Buff buff) => StageBuff(entity, buff, keep: false, null);
 
     static Key KeyOf(uint entity, Buff buff) => new(entity, buff.Row, buff.Source, buff.AuraSource, buff.Tag);
 
     /// <summary>The entity has this buff: unless it has it already, its countdown aside (a system that states its buffs
     /// every pass, with the remaining time it computes then). An end that moved is a <see cref="Set"/>.</summary>
-    public void Keep(uint entity, Buff buff)
-    {
-        if (Prepare(buff) is not { } entry) return;
-        var key = KeyOf(entity, buff);
-        lock (gate)
-            if (Current(key) is not { } current || !current.Snapshot.SameBesidesDuration(entry.Snapshot)) Stage(key, entry);
-    }
+    public void Keep(uint entity, Buff buff) => StageBuff(entity, buff, keep: true, null);
 
     public void Clear(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
     {
@@ -474,7 +489,7 @@ public sealed class AreaBuffs(GameArea area)
 
         lock (gate)
         {
-            if (requiredOwner is not null && !requiredOwner.Instance.Presence.CanPublish(entity, requiredOwner)) return;
+            if (requiredOwner is not null && (requiredOwner.Id != entity || !CanPublishHere(requiredOwner))) return;
             // The predicate may have changed this entity, including replacing a buff under the same key.
             int count = 0;
             foreach (var (key, buff) in LiveLocked(entity))
@@ -502,10 +517,14 @@ public sealed class AreaBuffs(GameArea area)
     /// again.</summary>
     public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true, bumpClearRevision: true);
 
-    void ClearEntityWhere(uint entity, Func<Key, bool> which, bool bumpClearRevision = false)
+    internal void ClearForRetirement(Player player) =>
+        ClearEntityWhere(player.Id, static _ => true, bumpClearRevision: true, retiring: player);
+
+    void ClearEntityWhere(uint entity, Func<Key, bool> which, bool bumpClearRevision = false, Player? retiring = null)
     {
         lock (gate)
         {
+            if (retiring?.Instance?.Presence.IsReplaced(retiring, area) == true) return;
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
                 foreach (var key in wKeys)
                     if (which(key)) Stage(key, null);
@@ -518,10 +537,16 @@ public sealed class AreaBuffs(GameArea area)
     }
 
     /// <summary>An entity left the area: its buffs went with its object.</summary>
-    public void Removed(uint entity)
+    public void Removed(uint entity) => Remove(entity, null);
+
+    /// <summary>A new player object starts without buffs. Reject an obsolete create before resetting its id.</summary>
+    public bool TryResetForCreation(Player player) => Remove(player.Id, player);
+
+    bool Remove(uint entity, Player? creating)
     {
         lock (gate)
         {
+            if (creating is not null && !CanPublishHere(creating)) return false;
             if (rowObservers?.Remove(entity, out var weak) == true && weak.TryGetTarget(out var changes))
                 Invalidate(changes);
             if (writtenByEntity.Remove(entity, out var wKeys))
@@ -531,6 +556,7 @@ public sealed class AreaBuffs(GameArea area)
             }
             if (pendingByEntity.Remove(entity, out var pKeys))
                 foreach (var key in pKeys) pending.Remove(key);
+            return true;
         }
     }
 

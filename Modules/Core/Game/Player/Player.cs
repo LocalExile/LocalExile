@@ -3200,7 +3200,7 @@ public static partial class Game
         var statList = stats.Select(kv => (kv.Key, kv.Value)).ToList();
         var weaponStats = WeaponStats(player, weapon, stats);
         // The new player object starts with exactly these (PlayerStatsWithCleared clears from here).
-        player.Area.Stats.Created(player.Id, [.. statList, .. weaponStats]);
+        if (player.CanPublishToArea) player.Area.Stats.Created(player.Id, [.. statList, .. weaponStats]);
         int reservedMana = ReservedMana(player);
         _ = ReservedLife(player); // Reconcile the usable cap before snapshotting current life.
         var lifeWire = ReservedLifeWire(player);
@@ -3453,20 +3453,19 @@ public static partial class Game
             foreach (var (label, bytes) in messages)
                 if (label == creationLabel)
                 {
-                    await SendWorldCreate(player, player.Id, () =>
+                    bool createdPlayer = await SendWorldCreate(player, player.Id, () =>
                     {
-                        if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+                        if (!player.CanPublishToArea || player.RageRetired) return null;
                         ReconcileOwnAuras(player, validateSkills: true);
                         var raw = PlayerForCreation(player);
                         var (fitted, overflow) = raw.FitSkillList(out byte[] fittedBlob);
+                        if (!player.Area.Buffs.TryResetForCreation(player)) return null;
                         overflowSkills = overflow;
                         player.PeerTemplate = fitted;
                         player.ClientSkillIds = [.. raw.Skills!.Select(s => s.Id)];
                         player.SentVaalSouls.Clear();
                         foreach (var budget in fitted.Souls ?? [])
                             player.SentVaalSouls.Add(budget.ActiveSkillsRow, budget);
-                        // A new player object has no buffs: every system's are written again.
-                        player.Area.Buffs.Removed(player.Id);
                         PresentCarriedEnduringCry(player);
                         PresentCooldownTriggersLocked(player);
                         player.LeechDisplay.Clear();
@@ -3478,6 +3477,7 @@ public static partial class Game
                         RecordPlayerSkills(player, raw.Skills!);
                         return InstanceEntities.CreateObject(player.Id, player.PeerType, fittedBlob);
                     }, label);
+                    if (!createdPlayer) return;
                     if (overflowSkills.Count > 0)
                         await SendWorldRecords(player, player.Id,
                             () => InstanceEntities.PlayerSkillsChangeBatches(player.Id, overflowSkills, [],

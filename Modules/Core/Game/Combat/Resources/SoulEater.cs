@@ -188,7 +188,7 @@ public static partial class Game
 
     static OutputBatch? SoulEaterRecords(Player player, WorldRecordBuilder bytes)
     {
-        if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+        if (!player.CanPublishToArea || player.RageRetired) return null;
         // Refresh the source before deciding what to publish. Recovery flasks can start/end without a soul gain.
         var currentStats = PlayerStatValues(player);
         double now = AreaTime(player);
@@ -231,8 +231,8 @@ public static partial class Game
         }
         if (auraChanged)
         {
-            if (!active) player.Area.Buffs.Clear(player.Id, SoulEaterAuraRow, player.Id, auraSource: true);
-            else player.Area.Buffs.Set(player.Id, new(SoulEaterAuraRow, player.Id, AuraSource: true, DisplayState: 0)
+            if (!active) player.Area.Buffs.ClearForPlayer(player, SoulEaterAuraRow, player.Id, auraSource: true);
+            else player.Area.Buffs.SetForPlayer(player, new(SoulEaterAuraRow, player.Id, AuraSource: true, DisplayState: 0)
             {
                 AuraRadius = (byte)SoulEaterRadius,
                 AuraFilter = 0x00004004u,
@@ -241,8 +241,8 @@ public static partial class Game
         }
         if (stacks != player.SoulEater.SentStacks)
         {
-            if (stacks == 0) player.Area.Buffs.Clear(player.Id, SoulEaterBuffRow, player.Id);
-            else player.Area.Buffs.Set(player.Id, new(SoulEaterBuffRow, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, stacks)));
+            if (stacks == 0) player.Area.Buffs.ClearForPlayer(player, SoulEaterBuffRow, player.Id);
+            else player.Area.Buffs.SetForPlayer(player, new(SoulEaterBuffRow, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, stacks)));
         }
         if (statsChanged)
         {

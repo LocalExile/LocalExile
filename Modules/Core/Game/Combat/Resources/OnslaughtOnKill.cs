@@ -304,7 +304,7 @@ public static partial class Game
     // skills it changes. A running Silver Flask or Mageblood's shows its own Onslaught buff, so this one hides meanwhile.
     public static byte[]? KillOnslaughtPresentation(Player player)
     {
-        if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+        if (!player.CanPublishToArea || player.RageRetired) return null;
         var o = KillOnslaughtOf(player);
         var onslaught = ItemsFor(player).Onslaught;
         bool hidden = onslaught is null || player.UtilityFlaskEffects.ShowsOnslaught
@@ -312,11 +312,11 @@ public static partial class Game
         if (o.Present(AreaTime(player), player.PlayerLife > 0, hidden) is not var (removed, seconds, stats))
             return null;
         var bytes = new List<byte>();
-        if (removed != 0 && onslaught is not null) player.Area.Buffs.Clear(player.Id, onslaught.BuffRow, player.Id);
+        if (removed != 0 && onslaught is not null) player.Area.Buffs.ClearForPlayer(player, onslaught.BuffRow, player.Id);
         if (seconds is double left)
         {
             o.Buff = 1;
-            player.Area.Buffs.Set(player.Id, new(onslaught!.BuffRow, player.Id, U68: Buff.Seconds(left),
+            player.Area.Buffs.SetForPlayer(player, new(onslaught!.BuffRow, player.Id, U68: Buff.Seconds(left),
                 Visual: BuffArtVisual(player, "onslaught_buff", Stat.VirtualOnslaughtArtVariation)));
         }
         if (stats)

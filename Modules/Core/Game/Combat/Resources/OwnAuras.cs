@@ -460,6 +460,9 @@ public static partial class Game
         public int FleshAreaPct;
         public AuraCatalog.Aura[] Auras = [];
         public bool Valid;
+
+        public bool RowsCurrent(GameArea area) => Valid && ReferenceEquals(Area, area)
+            && BuffRows is { } rows && rows.ClearVersion == BuffClearVersion;
     }
     static readonly RuleTable<Player, AuraBuffPublishCache> AuraBuffPublishCaches = new();
 
@@ -584,6 +587,7 @@ public static partial class Game
         // older scope across its await; resolve each supported skill once for this snapshot.
         using var skillScope = new PlayerStatScope(player, fresh: true);
         bool mutated = ReconcileOwnAurasCore(player, validateSkills: replay);
+        if (roster is not null && !roster.CanPublish(player.Id, player)) return [];
         // Reconciliation can replace pools, remove a source or switch stance. The packet must see
         // the resulting state, not supported gems or character stats captured before that mutation.
         using PlayerStatScope? packetScope = mutated || replay ? new PlayerStatScope(player, fresh: true) : null;
@@ -591,7 +595,9 @@ public static partial class Game
         // in particular never prefix a creation snapshot with buffs, Stats, Actor or Life updates.
         if (!player.Connection.PlayerObjectCreated && !player.Connection.PlayerSent) return snapshot();
         var packets = new List<byte[]>();
-        var receivedRecords = ReconcileReceivedAuraRecordsLocked(player);
+        var buffPub = AuraBuffPublishCaches.GetOrCreateValue(player);
+        var receivedRecords = ReconcileReceivedAuraRecordsLocked(player,
+            restore: player.ReceivedAuras.Count > 0 && !buffPub.RowsCurrent(player.Area));
         if (receivedRecords.Length > 0) packets.AddRange(receivedRecords);
         ClampReservedResources(player);
         // The player's own aura buffs are its auras now (both buffs of each, Generosity's too: its received one only has
@@ -612,13 +618,8 @@ public static partial class Game
             }
         }
         FlushTemporaryAuraRenewalsLocked(player);
-        var buffPub = AuraBuffPublishCaches.GetOrCreateValue(player);
         bool buffsMatch = !mutated && !replay && !player.AuraStatsDirty && receivedRecords.Length == 0
-            && !hasTempDue
-            && buffPub.Valid
-            && ReferenceEquals(buffPub.Area, player.Area)
-            && buffPub.BuffRows is { } cachedRows
-            && cachedRows.ClearVersion == buffPub.BuffClearVersion
+            && !hasTempDue && buffPub.RowsCurrent(player.Area)
             && buffPub.AuraAreaPct == auraAreaPct
             && buffPub.FleshAreaPct == fleshAreaPct
             && buffPub.Auras.Length == player.Auras.Count;
@@ -657,6 +658,7 @@ public static partial class Game
             buffPub.FleshAreaPct = fleshAreaPct;
             buffPub.Auras = player.Auras.Count == 0 ? [] : [.. player.Auras.Values];
         }
+        if (roster is not null && !roster.CanPublish(player.Id, player)) return [];
         PresentAvianPhaseLocked(player);
         PresentCrabLocked(player);
         PresentSelfVulnerabilityLocked(player);
@@ -679,9 +681,9 @@ public static partial class Game
         }
         var petrified = player.PetrifiedBlood;
         if (petrified.Active)
-            player.Area.Buffs.Keep(player.Id, new(PetrifiedBlood.BuffRow, player.Id, petrified.SkillId,
-                ActiveSkill: SkillsFor(player).ActionHash(petrified.Effect) is ushort hash ? (petrified.SkillId, hash) : null));
-        else player.Area.Buffs.Clear(player.Id, PetrifiedBlood.BuffRow, player.Id);
+            player.Area.Buffs.SetForPlayer(player, new(PetrifiedBlood.BuffRow, player.Id, petrified.SkillId,
+                ActiveSkill: SkillsFor(player).ActionHash(petrified.Effect) is ushort hash ? (petrified.SkillId, hash) : null), keep: true);
+        else player.Area.Buffs.ClearForPlayer(player, PetrifiedBlood.BuffRow, player.Id);
         if (Lifetap.PresentationRecords(player) is { } lifetap) packets.AddRange(lifetap);
         buffPub.Valid = true;
         packets.AddRange(snapshot());

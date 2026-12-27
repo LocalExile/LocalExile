@@ -610,7 +610,7 @@ public partial class Program
                     // What follows must run whatever the rules do, or the player stays in the instance.
                     try { if (!left.BuildFinalized) Logic.Left(left); }
                     catch (Exception e) { Console.WriteLine($"[gateway] {remote} leaving failed: {ServerLog.Describe(e)}"); }
-                    left.Instance.RemovePlayer(left.Id);
+                    left.Instance.Presence.RemovePlayerIfCurrent(left);
                     left.Instance.Ground.ReleaseOwner(left);
                 }
                 if (attached is not null) await attached.Run(Leave); else Leave();

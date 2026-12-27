@@ -274,7 +274,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Unframed server-driven players keep auras on entry and recover missed skill and Vaal soul changes across reloads.
+- Replacement players keep their own and received auras, and returning observers see current skills and Vaal souls.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
 - Vaal Power Siphon and Lightning Arrow totems fire once.

@@ -49,7 +49,7 @@ public static partial class Game
     // the shared utility-source combiner still takes the strongest effect once.
     public static byte[]? ChargeOnslaughtPresentation(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired) return null;
+        if (!CurrentGameWork || !player.CanPublishToArea || player.RageRetired) return null;
         EnsureConditionalItemPools(player);
         bool active = ChargeOnslaughtActive(player);
         if (!active && !ChargeOnslaughtVisuals.TryGetValue(player, out _)) return null;
@@ -59,8 +59,8 @@ public static partial class Game
         var bytes = new List<byte>();
         if (ItemsFor(player).Onslaught is { } onslaught)
         {
-            if (show) player.Area.Buffs.Keep(player.Id, new(onslaught.BuffRow, player.Id, Tag: (ushort)BuffTag.ChargeOnslaught));
-            else player.Area.Buffs.Clear(player.Id, onslaught.BuffRow, player.Id, tag: (ushort)BuffTag.ChargeOnslaught);
+            if (show) player.Area.Buffs.SetForPlayer(player, new(onslaught.BuffRow, player.Id, Tag: (ushort)BuffTag.ChargeOnslaught), keep: true);
+            else player.Area.Buffs.ClearForPlayer(player, onslaught.BuffRow, player.Id, tag: (ushort)BuffTag.ChargeOnslaught);
         }
         visual.Active = active;
         if (changed)

@@ -648,12 +648,15 @@ public static partial class Game
         if (!player.Area.Owned) return;
         var remove = InstanceProtocol.RemoveObject(player.Id);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
-        player.Area.Delta.Add(player.Id, remove, $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area", AreaDelta.Kind.Remove, except: player);
+        // A Remove also drops the entity's buffs, stats and life. A successor may already own them.
+        if (!player.Instance.Presence.IsReplaced(player, player.Area))
+            player.Area.Delta.Add(player.Id, remove, $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area", AreaDelta.Kind.Remove, except: player);
         // An SSF town's other solo worlds, in their own frames: they were shown the player when it came, so they take it away.
         foreach (var other in OtherWorlds(player))
             _ = other.Frames.Run(() =>
             {
                 if (other.Closed || other.LeavingArea || !other.Area.Owned) return;
+                if (player.Instance.Presence.IsReplaced(player)) return;
                 other.Area.Delta.Add(player.Id, remove,
                     $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area", AreaDelta.Kind.Remove, only: other);
             });
@@ -678,8 +681,7 @@ public static partial class Game
     /// frame, after the player is no longer leaving.</summary>
     public static void ReturnToArea(Player player)
     {
-        if (player.Instance is null || player.Closed || player.LeavingArea || !player.Area.Owned) return;
-        player.Instance.AddPlayer(player);
+        if (player.Instance is null || !player.Area.Owned || !player.Instance.Presence.TryJoin(player)) return;
         double now = AreaTime(player);
         ShowPlayer(player, now, $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) again after a failed area change");
         foreach (uint id in player.MinionOrigins.Keys)

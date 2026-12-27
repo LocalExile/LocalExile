@@ -23,29 +23,49 @@ public sealed class InstancePresence
     readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _transferring = new();
     readonly System.Threading.Lock _snapshotGate = new();
     Player[] _playerSnapshot = [];
-    public void AddPlayer(Player player)
+    // Only an explicit AddPlayer may replace an existing registration. Entry and transfer callbacks
+    // can finish after another connection has already taken the id.
+    public void AddPlayer(Player player) => Register(player, replace: true);
+    public bool TryJoin(Player player) => Register(player, replace: false);
+
+    bool Register(Player player, bool replace)
     {
         lock (_snapshotGate)
         {
-            _transferring.TryRemove(player.Id, out _);
             _players.TryGetValue(player.Id, out var previous);
-            if (ReferenceEquals(previous, player)) return;
+            if (!replace && (player.Closed || player.LeavingArea
+                || previous is not null && !ReferenceEquals(previous, player))) return false;
+            _transferring.TryRemove(player.Id, out _);
+            if (ReferenceEquals(previous, player)) return true;
             _players[player.Id] = player;
             player.HasJoinedInstance = true;
             RegistrationChanged(previous);
+            return true;
         }
     }
-    public void RemovePlayer(uint id)
+
+    public void RemovePlayer(uint id) => Remove(id, null);
+    public void RemovePlayerIfCurrent(Player player) => Remove(player.Id, player);
+
+    void Remove(uint id, Player? owner)
     {
         lock (_snapshotGate)
         {
+            if (owner is not null && IsReplaced(owner)) return;
             if (_players.TryRemove(id, out var removed) && !removed.Closed && removed.LeavingArea)
                 _transferring[id] = removed;
-            else if (_transferring.TryGetValue(id, out var existing) && (existing.Closed || !existing.LeavingArea))
+            else if (_transferring.TryGetValue(id, out var existing) && (owner is null || ReferenceEquals(existing, owner))
+                && (existing.Closed || !existing.LeavingArea))
                 _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
             if (removed is not null) RegistrationChanged(removed);
         }
     }
+
+    // Teardown may run after removal. It can still clean up the old id until a new owner takes it.
+    public bool IsReplaced(Player player, GameArea? area = null) =>
+        _players.TryGetValue(player.Id, out var current) && !ReferenceEquals(current, player)
+        && (area is null || ReferenceEquals(current.Frames.Area, area));
+
     // An entry snapshot can subscribe before the first area step. Detach only the displaced owner, in its own
     // world, while registration changes are serialized so a rejoin cannot lose its new subscription.
     void RegistrationChanged(Player? departed)
@@ -53,6 +73,7 @@ public sealed class InstancePresence
         Volatile.Write(ref _playerSnapshot, _players.IsEmpty ? [] : [.. _players.Values]);
         departed?.Frames.Area?.Buffs.StopObservingRows(departed.Id, departed);
     }
+    // Registration takes the buff lock to detach. Readers under that lock must not acquire _snapshotGate.
     /// <summary>Initial snapshots can precede registration. Once the player joins, even before PlayerSent,
     /// only the current owner of the id can publish for it.</summary>
     public bool CanPublish(uint id, object? owner)
@@ -343,6 +364,7 @@ public sealed partial class Player
     public uint Id { get; init; } = unchecked((uint)Interlocked.Increment(ref _nextPeerId));
     /// <summary>Remains true after removal, distinguishing a departed player from one still entering.</summary>
     public bool HasJoinedInstance { get => Volatile.Read(ref field); internal set => Volatile.Write(ref field, value); }
+    public bool CanPublishToArea => Instance?.Presence.CanPublish(Id, this) ?? (!Closed && !LeavingArea);
     public PlayerObject? PeerTemplate;
     /// <summary>The auras this player shares with its allies, set when its stats change (RefreshPeerScale).</summary>
     public IReadOnlyList<SharedAura> SharedAuras = [];

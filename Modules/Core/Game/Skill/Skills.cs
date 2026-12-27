@@ -575,6 +575,7 @@ public static partial class Game
             if (index < 0) stats.Add((flag, 1));
             else if (stats[index].Item2 == 0) stats[index] = (flag, 1);
         }
+        if (!player.CanPublishToArea) return [];
         player.Area.Stats.SetAll(player.Id, stats);
         RefreshPeerScale(player, stats.Single(s => s.Item1 == ActorScale.Final).Item2);
         // The ground around a stationary player follows the stats the client was told (the stat presentations).

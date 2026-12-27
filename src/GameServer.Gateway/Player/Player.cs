@@ -1789,7 +1789,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 ? runtime.NowTicks / 120000d : Clock.Elapsed.TotalSeconds;
             ResourceEffectsState?.Freeze(RampageTransferAt.Value);
             LeavingArea = true;
-            Instance.RemovePlayer(Id);
+            Instance.Presence.RemovePlayerIfCurrent(this);
             PlayerSkillsCache = null;
             RetireOwnedCombat();
             InvalidateIncomingHits(clear: false);
@@ -1806,7 +1806,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         LeavingArea = false;
         // TryBeginAreaChange took the player out of the instance's presence; the move did not happen, so it is still
         // playing here and must be in it again, or nobody in the instance can see it any more.
-        Instance?.AddPlayer(this);
+        Instance?.Presence.TryJoin(this);
     }
 
     // Successful transfers retire all source-area workers independently of any particular carried mechanic.

@@ -862,6 +862,10 @@ public static partial class Game
 
     internal static void ReleaseFrameStats(Player player)
     {
+        // Creation can subscribe before the player has a registration or a Stats frame.
+        var area = player.Frames.Area;
+        area?.Buffs.StopObservingRows(player.Id, player);
+        AuraBuffPublishCaches.Remove(player);
         if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
         if (frame.ItemsChangedHandler is { } handler && ItemsOfUnread(player) is { } items
             && ReferenceEquals(items.Changed, handler))
@@ -871,7 +875,7 @@ public static partial class Game
             && ReferenceEquals(player.RuleAilments.Changed, ruleHandler))
             player.RuleAilments.Changed = null;
         frame.RuleAilmentsChangedHandler = null;
-        frame.Area?.Buffs.StopObservingRows(player.Id, player);
+        if (!ReferenceEquals(frame.Area, area)) frame.Area?.Buffs.StopObservingRows(player.Id, player);
         frame.Items = null;
         Volatile.Write(ref frame.Outputs.SourcesState, null);
         frame.RecentReads = null;
