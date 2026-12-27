@@ -271,7 +271,24 @@ public partial class Program
     public static async Task SendDepartureRemovals(Player player, GameArea area, long generation,
         IReadOnlyList<Player.DepartureObject> objects)
     {
-        if (objects.Count == 0) return;
+        try
+        {
+            await CancelActionHits(player).ConfigureAwait(false);
+            if (objects.Count != 0) await RemoveCapturedObjects(player, area, generation, objects).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Even a failed hit write or batch flush must not strand replay in a persistent area.
+            foreach (var item in objects)
+                if (item.Registration?.PublishedThrough is { } sequence)
+                    area.Objects.RetireShared(item.Id, player, generation, "departed object", sequence);
+            throw;
+        }
+    }
+
+    static async Task RemoveCapturedObjects(Player player, GameArea area, long generation,
+        IReadOnlyList<Player.DepartureObject> objects)
+    {
         var connection = player.Connection;
         var output = connection.WorldOutput;
         var wire = connection.Session;
@@ -281,25 +298,29 @@ public partial class Program
         try
         {
             List<WorldObject> removed = [];
+            HashSet<WorldObject> discard = [];
             List<byte> bytes = [];
             foreach (var item in objects)
             {
-                if (area.Objects.CreationOf(item.Id) > item.Through || connection.NewerAreaCreate(item.Id, item.Through)
-                    || player.ProjectileRegistrationFor(item.Id) is not null) continue;
-                area.Objects.RetireShared(item.Id, player, generation, "departed object", item.Through);
+                if (item.Registration?.PublishedThrough is { } sequence)
+                    area.Objects.RetireShared(item.Id, player, generation, "departed object", sequence);
                 if (player.Closed || output.Closed || !ReferenceEquals(player.Area, area)
-                    || !ReferenceEquals(connection.Session, wire))
-                    continue;
-                if (!output.PrepareDeparture(item, out var target)) continue;
-                if (target is not null) removed.Add(target);
-                if (target is { Direct: false, Placeholder: false } && !connection.IsAreaObjectPublished(item.Id))
-                {
+                    || !ReferenceEquals(connection.Session, wire) || connection.NewerAreaCreate(item.Id, item.Through)
+                    || player.ProjectileRegistrationFor(item.Id) is not null) continue;
+                bool written = output.PrepareDeparture(item, discard, out var target);
+                if (!written && target is not { State: WorldObject.BirthState.Retired }) continue;
+                bool published = connection.IsAreaObjectPublished(item.Id);
+                // A shared create or a held presentation may still be waiting for the next frame.
+                // Cancel its tail even for a published create if the transfer later fails.
+                if (target is { Direct: false, Placeholder: false } || published)
                     connection.CancelAreaCreate(item.Id, item.Through);
-                    continue;
-                }
-                connection.ForgetAreaCreate(item.Id);
-                bytes.AddRange(InstanceProtocol.RemoveObject(item.Id, uint.MaxValue, 0));
+                connection.ForgetAreaCreate(item.Id, item.Through);
+                if (!written) continue;
+                if (target is not null) removed.Add(target);
+                if (published || target is { Direct: true })
+                    bytes.AddRange(InstanceProtocol.RemoveObject(item.Id, uint.MaxValue, 0));
             }
+            output.DiscardDepartureRecords(discard);
             if (bytes.Count != 0 && wire.Connected)
                 await WritePacketDirect(wire.Remote, wire.Stream, wire.Ciphers, [.. bytes],
                     "0x02bd remove departing objects", null, ownedBytes: true).ConfigureAwait(false);

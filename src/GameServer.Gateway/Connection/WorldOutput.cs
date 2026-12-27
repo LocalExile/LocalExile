@@ -668,16 +668,13 @@ public sealed class WorldOutput
 
     // Departure owns the send gate. A create still in the queue never reached the client, so
     // cancel it and its presentations together. An already written object needs a real removal.
-    internal bool PrepareDeparture(Player.DepartureObject item, out WorldObject? target)
+    internal bool PrepareDeparture(Player.DepartureObject item, HashSet<WorldObject> discard, out WorldObject? target)
     {
         lock (sync)
         {
             if (!objects.TryGetValue(item.Id, out target)) return true;
             if (target.Sequence > item.Through && !target.Placeholder || target.RemovalRequested) return false;
-            var original = target;
-            frame.RemoveAll(packet => ReferenceEquals(packet.Target, original));
-            prepared.RemoveAll(record => ReferenceEquals(record.Object, original));
-            Volatile.Write(ref preparedCount, prepared.Count);
+            discard.Add(target);
             if (target.State is WorldObject.BirthState.Reserved or WorldObject.BirthState.Admitted)
             {
                 objects.Remove(item.Id);
@@ -690,6 +687,17 @@ public sealed class WorldOutput
             target.RemovalRequested = true;
             target.Invalidated.TrySetResult(false);
             return true;
+        }
+    }
+
+    internal void DiscardDepartureRecords(HashSet<WorldObject> discard)
+    {
+        if (discard.Count == 0) return;
+        lock (sync)
+        {
+            frame.RemoveAll(packet => packet.Target is { } target && discard.Contains(target));
+            prepared.RemoveAll(record => record.Object is { } target && discard.Contains(target));
+            Volatile.Write(ref preparedCount, prepared.Count);
         }
     }
 

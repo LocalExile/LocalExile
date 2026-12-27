@@ -1552,7 +1552,6 @@ public static partial class Game
             t.Done?.Invoke(new() { Ok = false, Error = "area change refused" });
             return;
         }
-        await Program.CancelActionHits(player);
         await Program.SendDepartureRemovals(player, origin, generation, projectiles);
         await GameEvents.RunPlayerLeaving(player, "left the area");
         if (player.Closed || player.Character.HardcoreDeathRecorded || !ReferenceEquals(player.PendingTransfer, t)) return;
