@@ -41,6 +41,8 @@ public sealed class PlayerWalk
         }
     }
 
+    /// <summary>Last opportunity to sample the current path before a new order, speed, hold or placement replaces it.</summary>
+    public event Action<double>? PathEnding;
     public event Action? PathChanged;
     public bool HasPath => _segments_.Count != 0;
     public bool SettledSince(double at)
@@ -736,6 +738,7 @@ public sealed class PlayerWalk
 
     private void SettleDistance(double now)
     {
+        if (HasPath) PathEnding?.Invoke(now);
         _facing = PathFacing(now);
         if (!TrackDistance || now <= _distance.At) return;
         _distance = (now, _distance.Cells + PathDistance(_distance.At, now));

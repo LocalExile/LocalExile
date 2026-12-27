@@ -920,8 +920,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     volatile AreaBinding? binding;
     internal void Bind(AreaBinding? next)
     {
-        if (binding is null && next is not null) { Walk.Placed += Placed; Walk.PathChanged += TrackPath; }
-        if (binding is not null && next is null) { Walk.Placed -= Placed; Walk.PathChanged -= TrackPath; }
+        if (binding is null && next is not null) WatchWalk(Walk);
+        if (binding is not null && next is null) UnwatchWalk(Walk);
         binding = next;
         if (next is not null && Walk.HasPath) TrackPath();
     }
@@ -1335,10 +1335,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (ReferenceEquals(field, value)) return;
             if (binding is { } current)
             {
-                field.Placed -= Placed;
-                field.PathChanged -= TrackPath;
-                value.Placed += Placed;
-                value.PathChanged += TrackPath;
+                if (field.HasPath) PathEnding(current.Area.Time);
+                UnwatchWalk(field);
+                WatchWalk(value);
                 current.Area.MonsterMotionRevision++;
                 if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
                 field = value;
@@ -1347,6 +1346,26 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             else field = value;
         }
     } = walk;
+
+    void WatchWalk(PlayerWalk walk)
+    {
+        walk.Placed += Placed;
+        walk.PathChanged += TrackPath;
+        walk.PathEnding += PathEnding;
+    }
+
+    void UnwatchWalk(PlayerWalk walk)
+    {
+        walk.Placed -= Placed;
+        walk.PathChanged -= TrackPath;
+        walk.PathEnding -= PathEnding;
+    }
+
+    void PathEnding(double at)
+    {
+        if (life == 0 || binding is null) return;
+        Program.GameLogicOrNull?.BeforeMonsterPathChange(this, at);
+    }
 
     void TrackPath()
     {

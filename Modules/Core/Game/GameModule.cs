@@ -718,6 +718,12 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     }
 
     public IModuleLifetime? Lifetime { get; }
+    public void BeforeMonsterPathChange(SpawnedMonster monster, double at)
+    {
+        if (monster.Bleeds.Burning && monster.Bleeds.AccruedThrough < at && !monster.NonTargetable)
+            Rules.SettleBleeding(monster, at);
+    }
+
     public int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) =>
         kind == PlayerElementalAilments.Kind.Shock
             ? (int)Math.Clamp((long)limit + get(Stat.ShockMaximumMagnitudePlusPctOnSelf), 0, int.MaxValue)
