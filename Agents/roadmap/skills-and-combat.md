@@ -138,7 +138,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   Check for lingering buff observers after aborted entries and verify Soul Eater beams on co-op entry.
   Check life recovery and Reave decay across a roster gap, then overlapping Shaper's Presence on a replacement ally.
   Check Cyclone stages, Pact boons, Innervation and Smoke Mine expiry after a player returns under a reused id.
-  Compare Steel Ward block and stack count on both clients when one ward expires during a transfer.
+  Compare Steel Ward block, Smoke Mine speed and remaining buff durations on both clients after a refused transfer.
+  Check Righteous Fire damage to the caster and nearby enemies across repeated roster gaps.
   Check Petrification Statue cooldowns and Vaal Righteous Fire marks after caster replacement or rapid reentry.
   Check timed buffs at creation and after two rules reloads, including Smoke Mine speed and Steel Ward block.
   Keep an ally still while replacing a Clarity caster and check the ally's stats and buff row.
