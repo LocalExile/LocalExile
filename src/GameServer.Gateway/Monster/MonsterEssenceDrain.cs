@@ -23,7 +23,9 @@ public sealed class MonsterEssenceDrain
     }
 
     // Each hit's instance counts from Start (when it landed) to Until.
-    readonly record struct Application(Cast Cast, double Start, EffectDeadline Expiry)
+    // A delayed death can compare equal-strength hits across live and retired lists.
+    long sequence;
+    readonly record struct Application(Cast Cast, double Start, EffectDeadline Expiry, long Order)
     {
         public double Until => Expiry.Until;
     }
@@ -89,7 +91,7 @@ public sealed class MonsterEssenceDrain
         }
         // A hit timed before the last advance starts counting from that advance (that time is already paid).
         double start = Math.Max(now, last);
-        instances.Add(new(cast, start, new(start + cast.Seconds / expiryRate, expiryRate)));
+        instances.Add(new(cast, start, new(start + cast.Seconds / expiryRate, expiryRate), ++sequence));
     }
 
     public void SetExpiryRate(double now, double rate)
@@ -252,7 +254,7 @@ public sealed class MonsterEssenceDrain
                 if (i.Start > t || i.Until <= t || spreadOnly && !i.Cast.CanSpread
                     || remainingAt is double at && i.Expiry.Remaining(at, t) <= 0) continue;
                 double dps = i.Cast.DamagePerSecond * (casterFactor?.Invoke(i.Cast) ?? 1);
-                if (dps <= bestDps) continue;
+                if (dps < bestDps || dps == bestDps && best is { } first && first.Order < i.Order) continue;
                 best = i;
                 bestDps = dps;
             }
