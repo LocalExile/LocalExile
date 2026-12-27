@@ -424,7 +424,6 @@ public static partial class Game
             for (double at = target.Bleeds.AccruedThrough; at < now;)
             {
                 double next = Math.Min(target.Ignites.NextChangeAt(at), target.Ailments.NextChangeAt(at));
-                next = Math.Min(next, target.RuleAilments.NextChangeAt(at, IsAlternateElementalAilment));
                 if (next >= now) break;
                 SettleBleedingUntil(target, next);
                 at = next;

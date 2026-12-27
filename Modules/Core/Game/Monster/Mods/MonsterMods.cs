@@ -1362,6 +1362,9 @@ public static partial class Game
         m.Ailments.SettleEndedHolds(until);
         for (double at = m.Ailments.NextChangeAt(from); at < until; at = m.Ailments.NextChangeAt(at))
             (cuts ??= []).Add(at);
+        for (double at = m.RuleAilments.NextChangeAt(from, IsAlternateElementalAilment); at < until;
+            at = m.RuleAilments.NextChangeAt(at, IsAlternateElementalAilment))
+            (cuts ??= []).Add(at);
         SpreadChill.CollectChanges(m, from, until, ref cuts);
         if (m.HasSourceValues || m.HasPriorSourceValues)
         {

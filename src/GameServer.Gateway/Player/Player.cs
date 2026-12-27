@@ -1033,7 +1033,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The chill, freeze and shock the player's hits have put on it (MonsterElementalAilments); kept on the corpse.
     public readonly MonsterElementalAilments Ailments = new();
     // The ailments of kinds the rules define (RuleAilments); kept on the corpse.
-    public readonly RuleAilments RuleAilments = new();
+    public readonly RuleAilments RuleAilments = new() { TrackElapsed = true };
     // All outgoing attacks share this defender's sequence, in the area's frame. A new spawn starts fresh.
     public readonly GameServer.Core.World.EvasionEntropy AttackEvasion = GameServer.Core.World.EvasionEntropy.ForMonster();
     // While a swing runs (Clock seconds) the monster neither chases nor swings again.

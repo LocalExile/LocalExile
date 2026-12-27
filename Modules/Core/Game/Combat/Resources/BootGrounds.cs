@@ -10,7 +10,7 @@ public static partial class Game
         if (CompanionScorchContacts.TryGetValue(companion, out var previous))
         {
             int kind = (int)AlternateKind.Scorch;
-            foreach (var monster in previous) monster.RuleAilments.Release(kind, companion.EntityId);
+            foreach (var monster in previous) monster.RuleAilments.Release(kind, companion.EntityId, monster.ActiveArea?.Time ?? double.NaN);
             CompanionScorchContacts.Remove(companion);
         }
         CompanionBootTrails.Remove(companion);
@@ -22,7 +22,7 @@ public static partial class Game
         if (GuardianScorchContacts.TryGetValue(guardian, out var previous))
         {
             int kind = (int)AlternateKind.Scorch;
-            foreach (var monster in previous) monster.RuleAilments.Release(kind, guardian.Id);
+            foreach (var monster in previous) monster.RuleAilments.Release(kind, guardian.Id, monster.ActiveArea?.Time ?? double.NaN);
             GuardianScorchContacts.Remove(guardian);
         }
         GuardianBootTrails.Remove(guardian);
@@ -82,7 +82,7 @@ public static partial class Game
         }
         if (previous is not null)
             foreach (var monster in previous)
-                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, source);
+                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, source, now);
         return nearby;
     }
 
@@ -109,7 +109,7 @@ public static partial class Game
 
         public void Release(SpawnedMonster monster, double now)
         {
-            if (Ailment is { } ailment) monster.RuleAilments.Release((int)ailment.Kind, Object);
+            if (Ailment is { } ailment) monster.RuleAilments.Release((int)ailment.Kind, Object, now);
             else monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, AuraSource, now);
         }
     }
@@ -156,7 +156,7 @@ public static partial class Game
         }
         if (previous is not null)
             foreach (var monster in previous)
-                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, player.Id);
+                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, player.Id, now);
         if (nearby.Count == 0) NearbyScorchContacts.Remove(player);
         else NearbyScorchContacts.AddOrUpdate(player, nearby);
     }
