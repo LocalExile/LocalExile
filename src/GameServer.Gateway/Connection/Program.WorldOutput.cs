@@ -384,6 +384,11 @@ public partial class Program
             var current = predecessor?.AreaSequence ?? copy?.Sequence
                 ?? (privateView ? area.Delta.PrivateCreationOf(id, player) : area.Objects.CreationOf(id));
             sequence ??= current;
+            if (removal.HasValue && !privateView && predecessor is not null && predecessor.ViewerSequence == 0)
+                // A shared lifetime's removal reaches newer viewer reconstructions of the same sequence;
+                // a different lifetime still withdraws as unpublished through observedCopy.
+                return sequence == current && (copy is { } currentCopy && currentCopy.Sequence == sequence
+                    || observedCopy is null || observedCopy == copy?.Viewer);
             return sequence == current && (observedCopy is null || observedCopy == copy?.Viewer);
         }
 
