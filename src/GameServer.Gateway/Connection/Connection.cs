@@ -87,6 +87,11 @@ public sealed partial class Connection(Player player)
     // A producer can disconnect before its first frame, or later see another producer's
     // replacement. Departure needs its own admission even after WorldOutput.Close.
     Dictionary<uint, long>? ownedCreates;
+    // Direct deliveries supersede a join snapshot queued for the same entity and key.
+    Dictionary<uint, Dictionary<(ushort Message, uint Key), long>>? directVersions;
+    long directVersionSeed;
+    // Initial presentations a viewer already received with its direct create.
+    Dictionary<uint, long>? initialPresented;
 
     // A direct copy can be visible before this connection is due. Its peers can
     // finish the broadcast (or the driver can stop) before the first frame.
@@ -138,6 +143,87 @@ public sealed partial class Connection(Player player)
         lock (areaPublishedGate) return ownedCreates?.TryGetValue(id, out long sequence) == true ? sequence : null;
     }
 
+    internal void ReleaseOwnedAreaCreate(uint id, long sequence)
+    {
+        lock (areaPublishedGate)
+            if (ownedCreates?.TryGetValue(id, out long owned) == true && owned == sequence) ownedCreates.Remove(id);
+    }
+
+    internal long DirectKeyVersion(uint entity, ushort message, uint key)
+    {
+        lock (areaPublishedGate)
+            return directVersions?.TryGetValue(entity, out var keys) == true
+                && keys.TryGetValue((message, key), out long version) ? version : 0;
+    }
+
+    internal void NoteDirectKey(uint entity, ushort message, uint key)
+    {
+        lock (areaPublishedGate)
+        {
+            directVersions ??= [];
+            if (!directVersions.TryGetValue(entity, out var keys)) directVersions[entity] = keys = [];
+            keys[(message, key)] = ++directVersionSeed;
+        }
+    }
+
+    internal void NoteInitialPresented(uint id, long sequence)
+    {
+        if (sequence == 0) return;
+        lock (areaPublishedGate)
+        {
+            initialPresented ??= [];
+            initialPresented[id] = sequence;
+        }
+    }
+
+    internal bool InitialPresented(uint id, long sequence)
+    {
+        lock (areaPublishedGate)
+            return sequence != 0 && initialPresented?.GetValueOrDefault(id) == sequence;
+    }
+
+    // Revalidate a queued join snapshot against direct deliveries that completed while the frame waited at this gate.
+    internal bool CatchupCurrent(uint entity, ref AreaDelta.Record record)
+    {
+        if (record.Catchup is not { } catchup) return true;
+        if (catchup.Message == InstanceEntities.StatsUpdateId)
+        {
+            if (record.Bytes.Length <= 12
+                || !AreaObjectRecords.TryReadStatsUpdate(record.Bytes.AsSpan(12), out var pairs)) return false;
+            List<(uint Key, int Value)>? kept = null;
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                long expected = 0;
+                bool matched = false;
+                foreach (var key in catchup.Keys)
+                    if (key.Key == pairs[i].Stat)
+                    {
+                        expected = key.Version;
+                        matched = true;
+                        break;
+                    }
+                if (!matched || DirectKeyVersion(entity, catchup.Message, pairs[i].Stat) != expected)
+                {
+                    kept ??= [.. pairs.Take(i)];
+                    continue;
+                }
+                kept?.Add(pairs[i]);
+            }
+            if (kept is null) return true;
+            if (kept.Count == 0) return false;
+            record = record with
+            {
+                Bytes = InstanceEntities.StatsUpdate(entity, kept),
+                Extra = new AreaDelta.CatchupRecord(catchup.Message,
+                    [.. kept.Select(pair => (pair.Key, DirectKeyVersion(entity, catchup.Message, pair.Key)))])
+            };
+            return true;
+        }
+        foreach (var key in catchup.Keys)
+            if (DirectKeyVersion(entity, catchup.Message, key.Key) != key.Version) return false;
+        return true;
+    }
+
     /// <summary>Whether this connection has delivered a shared-area create for <paramref name="id"/> that has not
     /// been hidden for this viewer or removed.</summary>
     public bool IsAreaObjectPublished(uint id)
@@ -172,6 +258,8 @@ public sealed partial class Connection(Player player)
             SkipQueuedCreates(id, 0, direct ? sequence : sequence - 1, viewerThrough);
             if (ownedCreates?.TryGetValue(id, out long owned) == true && owned < sequence) ownedCreates.Remove(id);
             if (cancelledCreates?.GetValueOrDefault(id) < sequence) cancelledCreates.Remove(id);
+            if (initialPresented?.TryGetValue(id, out long presented) == true && presented < sequence)
+                initialPresented.Remove(id);
         }
     }
 
@@ -182,13 +270,14 @@ public sealed partial class Connection(Player player)
     {
         lock (areaPublishedGate)
         {
-            if (ownedCreates?.TryGetValue(id, out long owned) == true && owned <= through) ownedCreates.Remove(id);
             if (areaPublishedObjects?.TryGetValue(id, out var seen) == true
                 && (exact ? seen.Sequence == through : seen.Sequence <= through))
             {
                 areaPublishedObjects.Remove(id);
                 entryRemovals?.Remove(seen.Sequence);
                 hiddenObjects?.Remove(id);
+                directVersions?.Remove(id);
+                if (initialPresented?.GetValueOrDefault(id) == seen.Sequence) initialPresented.Remove(id);
                 SkipQueuedCreates(id, seen.Sequence, seen.Sequence, Math.Max(seen.Viewer, viewerThrough));
             }
         }
@@ -204,13 +293,9 @@ public sealed partial class Connection(Player player)
 
     // The sender can withdraw B while A is still visible. Suppress only that queued
     // create, without forgetting A or blocking its terminal presentation.
-    internal void WithdrawAreaCreate(uint id, long sequence)
+    internal void WithdrawAreaCreate(uint id, long sequence, long viewerThrough = long.MaxValue)
     {
-        lock (areaPublishedGate)
-        {
-            if (ownedCreates?.GetValueOrDefault(id) == sequence) ownedCreates.Remove(id);
-            SkipQueuedCreates(id, sequence, sequence);
-        }
+        lock (areaPublishedGate) SkipQueuedCreates(id, sequence, sequence, viewerThrough);
     }
 
     void SkipQueuedCreates(uint id, long from, long through, long viewerThrough = long.MaxValue)

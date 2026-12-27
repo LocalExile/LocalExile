@@ -824,6 +824,24 @@ public sealed class WorldOutput
             return objects.GetValueOrDefault(id) is { State: not WorldObject.BirthState.Reserved } prior ? prior : null;
     }
 
+    // A newer direct copy suppressed this admitted area birth before it reached the wire.
+    // Retire only that exact incarnation and complete its birth unsuccessfully.
+    internal bool RetireSkippedAreaCreate(uint id, long areaSequence, long viewerSequence)
+    {
+        lock (sync)
+        {
+            if (closed || !objects.TryGetValue(id, out var target)) return false;
+            if (target.State != WorldObject.BirthState.Admitted || target.Direct || target.Placeholder)
+                return false;
+            if (target.AreaSequence != areaSequence || target.ViewerSequence != viewerSequence) return false;
+            target.RemovalRequested = true;
+            target.Invalidated.TrySetResult(false);
+            if (frame.Count != 0 || prepared.Count != 0) DiscardRecords([target]);
+            Written([], [target], frameEnded: false);
+            return true;
+        }
+    }
+
     // A predictive write can finish a shared incarnation without another frame for its sender.
     internal void RemovedDirect(uint id, long sequence, WorldObject expected)
     {

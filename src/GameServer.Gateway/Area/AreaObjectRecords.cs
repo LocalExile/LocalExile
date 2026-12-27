@@ -43,6 +43,7 @@ public sealed class AreaObjectRecords(GameArea area)
     }
 
     readonly Dictionary<uint, Replay> objects = [];
+    readonly Dictionary<uint, Player> ownedBy = [];
     // Summoned bodies use ordinary object IDs, but join from the live roster.
     // Retain just their sequence until the removal, which can follow roster eviction.
     readonly Dictionary<uint, long> rosterCreates = [];
@@ -114,7 +115,8 @@ public sealed class AreaObjectRecords(GameArea area)
     void InstallLocked(AreaDelta.Record create, Player? recipient = null)
     {
         uint id = create.Entity;
-        if (rosterCreates.Remove(id) || objects.ContainsKey(id)) area.Delta.DeferComponentRemoval(id);
+        bool replace = rosterCreates.Remove(id) || objects.ContainsKey(id);
+        area.Delta.InstallShared(id, replace);
         NotePublicationLocked(id, create.CreateSequence, create.Bytes);
         objects[id] = [create];
         if (recipient is null || !recipient.Connection.CanReceiveArea) directRecipients.Remove(id);
@@ -174,7 +176,31 @@ public sealed class AreaObjectRecords(GameArea area)
         records.Add(record);
     }
 
-    static bool TryReadStatsUpdate(ReadOnlySpan<byte> payload, out List<(uint Stat, int Value)> pairs)
+    static void BumpDirectKeys(Player recipient, uint entity, byte[] bytes)
+    {
+        if (bytes.Length < 14) return;
+        ushort message = BinaryPrimitives.ReadUInt16BigEndian(bytes);
+        switch (message)
+        {
+            case InstanceProtocol.LifeUpdateId when bytes.Length > 20:
+                recipient.Connection.NoteDirectKey(entity, message, bytes[20]);
+                break;
+            case InstanceEntities.ComponentUpdateId when bytes.Length > 14:
+                recipient.Connection.NoteDirectKey(entity, message, bytes[14]);
+                break;
+            case InstanceEntities.AddBuffId:
+            case InstanceEntities.RemoveBuffId:
+                recipient.Connection.NoteDirectKey(entity, message,
+                    BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(12)));
+                break;
+            case InstanceEntities.StatsUpdateId when bytes.Length > 12
+                && TryReadStatsUpdate(bytes.AsSpan(12), out var pairs):
+                foreach (var (stat, _) in pairs) recipient.Connection.NoteDirectKey(entity, message, stat);
+                break;
+        }
+    }
+
+    internal static bool TryReadStatsUpdate(ReadOnlySpan<byte> payload, out List<(uint Stat, int Value)> pairs)
     {
         pairs = [];
         int pos = 0;
@@ -284,7 +310,12 @@ public sealed class AreaObjectRecords(GameArea area)
             {
                 // A replay purge can precede a framed destroy or run in its finally. Only the
                 // connection writing that removal can forget what its viewer has seen.
-                if (objects.Remove(entity)) area.Delta.DeferComponentRemoval(entity);
+                long? owned = objects.TryGetValue(entity, out var removed) ? removed[0].CreateSequence : null;
+                if (objects.Remove(entity))
+                {
+                    if (owned is { } sequence) ReleaseOwnerLocked(entity, sequence);
+                    area.Delta.RetireShared(entity, scheduleDeferred: true);
+                }
                 directRecipients.Remove(entity);
                 ClearSnapshotsLocked(entity);
                 return;
@@ -336,8 +367,15 @@ public sealed class AreaObjectRecords(GameArea area)
                     AddRecipientLocked(entity, recipient);
                     Published(existing[0].CreateSequence);
                     if (birthRecords is not null)
+                    {
                         for (int i = 1; i < birthRecords.Length; i++)
+                        {
                             RememberLocked(recipient, existing[0].CreateSequence, birthRecords[i]);
+                            BumpDirectKeys(recipient, entity, birthRecords[i]);
+                        }
+                        if (birthRecords.Length > 1)
+                            recipient.Connection.NoteInitialPresented(entity, existing[0].CreateSequence);
+                    }
                     return;
                 }
                 if (attempt?.Successor is not null)
@@ -352,12 +390,18 @@ public sealed class AreaObjectRecords(GameArea area)
                 // Only the first publication initializes replay. Keep the predictive
                 // packet together so a later update cannot slip between its records.
                 if (birthRecords is not null)
+                {
                     for (int i = 1; i < birthRecords.Length; i++)
                         RecordDirect(entity, birthRecords[i], AreaDelta.Kind.World, recipient);
+                    if (birthRecords.Length > 1)
+                        recipient.Connection.NoteInitialPresented(entity, sequence);
+                }
                 return;
             }
             if (!objects.TryGetValue(entity, out var records)) return;
             RememberLocked(recipient, records[0].CreateSequence, copy);
+            BumpDirectKeys(recipient, entity, copy);
+            if (initial) recipient.Connection.NoteInitialPresented(entity, records[0].CreateSequence);
             if (initial && records.Initializer != target?.Sequence) return;
             StoreLocked(records, record, fromAreaDelta: false, initial);
             AddRecipientLocked(entity, recipient);
@@ -377,10 +421,32 @@ public sealed class AreaObjectRecords(GameArea area)
                 entrySnapshots.GetValueOrDefault(recipient)?.Remove(sequence);
             }
             if (target is not null) target.AreaSequence = sequence;
-            if (!obsolete) recipient.Connection.OwnAreaCreate(entity, sequence);
+            if (!obsolete)
+            {
+                recipient.Connection.OwnAreaCreate(entity, sequence);
+                ownedBy[entity] = recipient;
+            }
             if (target?.CreationFrame is null)
                 recipient.Connection.NoteDirectCreate(entity, sequence, started ?? target?.Sequence ?? sequence);
             (target?.Registration ?? registration)?.Published(sequence, obsolete ? recipient : null);
+        }
+    }
+
+    internal void RecordOwner(uint id, Player owner, long sequence)
+    {
+        lock (objects)
+        {
+            owner.Connection.OwnAreaCreate(id, sequence);
+            ownedBy[id] = owner;
+        }
+    }
+
+    void ReleaseOwnerLocked(uint id, long sequence)
+    {
+        if (ownedBy.TryGetValue(id, out var owner) && owner.Connection.OwnedAreaCreate(id) == sequence)
+        {
+            owner.Connection.ReleaseOwnedAreaCreate(id, sequence);
+            ownedBy.Remove(id);
         }
     }
 
@@ -621,8 +687,9 @@ public sealed class AreaObjectRecords(GameArea area)
                 objects.Remove(entity);
                 directRecipients.Remove(entity);
                 ClearSnapshotsLocked(entity);
+                ReleaseOwnerLocked(entity, original);
                 // Mark the old input before another writer can observe the vacant ID.
-                area.Delta.DeferComponentRemoval(entity);
+                area.Delta.RetireShared(entity, scheduleDeferred: !area.Owned);
             }
             // A retained create can be replayed by a later driver. Only an explicit lifetime
             // can follow it there, including when a newer object already left replay too.
@@ -698,6 +765,44 @@ public sealed class AreaObjectRecords(GameArea area)
         }
     }
 
+    static AreaDelta.CatchupRecord? CatchupFor(Player player, uint entity, byte[] bytes)
+    {
+        if (bytes.Length < 14) return null;
+        ushort message = BinaryPrimitives.ReadUInt16BigEndian(bytes);
+        switch (message)
+        {
+            case InstanceProtocol.LifeUpdateId when bytes.Length > 20:
+                return OneCatchup(player, entity, message, bytes[20]);
+            case InstanceEntities.ComponentUpdateId when bytes.Length > 14:
+                return OneCatchup(player, entity, message, bytes[14]);
+            case InstanceEntities.AddBuffId:
+            case InstanceEntities.RemoveBuffId:
+                return OneCatchup(player, entity, message,
+                    BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(12)));
+            case InstanceEntities.StatsUpdateId when bytes.Length > 12
+                && TryReadStatsUpdate(bytes.AsSpan(12), out var pairs):
+                if (pairs.Count == 0) return null;
+                var keys = new (uint Key, long Version)[pairs.Count];
+                for (int i = 0; i < pairs.Count; i++)
+                    keys[i] = (pairs[i].Stat, player.Connection.DirectKeyVersion(entity, message, pairs[i].Stat));
+                return new(message, keys);
+            default:
+                return null;
+        }
+    }
+
+    static AreaDelta.CatchupRecord OneCatchup(Player player, uint entity, ushort message, uint key) =>
+        new(message, [(key, player.Connection.DirectKeyVersion(entity, message, key))]);
+
+    static AreaDelta.CatchupRecord StatsCatchup(Player player, uint entity, List<(uint Stat, int Value)> changes)
+    {
+        var keys = new (uint Key, long Version)[changes.Count];
+        for (int i = 0; i < changes.Count; i++)
+            keys[i] = (changes[i].Stat,
+                player.Connection.DirectKeyVersion(entity, InstanceEntities.StatsUpdateId, changes[i].Stat));
+        return new(InstanceEntities.StatsUpdateId, keys);
+    }
+
     internal void FinishEntry(Player player)
     {
         lock (objects)
@@ -753,7 +858,8 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         area.AssertOwner();
         area.Delta.DrainRetiredComponents();
-        List<(uint Id, long Sequence, List<(uint Stat, int Value)> Stats)>? replayStats = null;
+        List<(uint Id, long Sequence, List<(uint Stat, int Value)> Stats,
+            AreaDelta.CatchupRecord? Catchup)>? replayStats = null;
         List<(uint Id, ushort Instance, AreaDelta.Record Record)>? replayBuffs = null;
         List<AreaDelta.Record>? replayLife = null;
         lock (objects)
@@ -762,7 +868,7 @@ public sealed class AreaObjectRecords(GameArea area)
             bool entrant = entering.Contains(player);
             var output = player.Connection.WorldOutput;
             if (entrant)
-                foreach (var pending in area.Delta.PendingSharedWorld())
+                foreach (var pending in area.Delta.PendingSharedWorld(player))
                     if (output.HasEntryCopy(pending.Entity, pending.CreateSequence))
                         RememberLocked(player, pending.CreateSequence, pending.Bytes);
             foreach (var (id, records) in objects)
@@ -788,7 +894,8 @@ public sealed class AreaObjectRecords(GameArea area)
                     }
                     var replay = record with { CreateSequence = sequence };
                     if (held && record.Kind == AreaDelta.Kind.Create) replay = replay with { Bytes = GameEvents.ReplayAllocatedGroundItem(player, id, record.Bytes) };
-                    area.Delta.Add(replay with { Only = player, Except = null });
+                    var catchup = CatchupFor(player, id, replay.Bytes);
+                    area.Delta.Add(replay with { Only = player, Except = null, Extra = catchup });
                 }
                 if (directStats.TryGetValue(id, out var stats) && stats.Count > 0)
                 {
@@ -796,27 +903,42 @@ public sealed class AreaObjectRecords(GameArea area)
                     foreach (var (key, value) in stats)
                         if (seen?.Stats?.TryGetValue(key, out int prior) != true || prior != value)
                             (changes ??= []).Add((key, value));
-                    if (changes is not null) (replayStats ??= []).Add((id, sequence, changes));
+                    if (changes is not null)
+                        (replayStats ??= []).Add((id, sequence, changes, StatsCatchup(player, id, changes)));
                 }
                 if (directBuffs.TryGetValue(id, out var buffs) && buffs.Count > 0)
                     foreach (var (instance, buffRecord) in buffs)
                         if (!buffRecord.Bytes.AsSpan().SequenceEqual(seen?.Buffs?.GetValueOrDefault(instance)))
-                            (replayBuffs ??= []).Add((id, instance, buffRecord with { CreateSequence = sequence }));
+                        {
+                            var replayBuff = buffRecord with { CreateSequence = sequence };
+                            (replayBuffs ??= []).Add((id, instance,
+                                replayBuff with { Extra = CatchupFor(player, id, replayBuff.Bytes) }));
+                        }
                 if (seen?.Buffs is { } previous)
                     foreach (ushort instance in previous.Keys)
                         if (buffs?.ContainsKey(instance) != true)
-                            (replayBuffs ??= []).Add((id, instance, new AreaDelta.Record(id,
+                        {
+                            var removeBuff = new AreaDelta.Record(id,
                                 InstanceEntities.RemoveBuff(id, instance), null, WorldOrder.First, AreaDelta.Kind.World)
-                                { CreateSequence = sequence }));
+                                { CreateSequence = sequence };
+                            (replayBuffs ??= []).Add((id, instance,
+                                removeBuff with { Extra = CatchupFor(player, id, removeBuff.Bytes) }));
+                        }
                 if (lifeSnapshots.TryGetValue(id, out var pools) && pools.Count > 0)
                     foreach (var (pool, lifeRecord) in pools)
                         if (!lifeRecord.Bytes.AsSpan().SequenceEqual(seen?.Life?.GetValueOrDefault(pool)))
-                            (replayLife ??= []).Add(lifeRecord with { CreateSequence = sequence });
+                        {
+                            var replayLifeRecord = lifeRecord with { CreateSequence = sequence };
+                            (replayLife ??= []).Add(replayLifeRecord with
+                            {
+                                Extra = CatchupFor(player, id, replayLifeRecord.Bytes)
+                            });
+                        }
             }
         }
         if (replayStats is not null)
         {
-            foreach (var (id, sequence, stats) in replayStats)
+            foreach (var (id, sequence, stats, catchup) in replayStats)
             {
                 List<(uint Stat, int Value)>? filtered = null;
                 foreach (var pair in stats)
@@ -824,7 +946,7 @@ public sealed class AreaObjectRecords(GameArea area)
                         (filtered ??= []).Add(pair);
                 if (filtered is not null)
                     area.Delta.Add(new(id, InstanceEntities.StatsUpdate(id, filtered), null, WorldOrder.First,
-                        AreaDelta.Kind.World, Only: player) { CreateSequence = sequence });
+                        AreaDelta.Kind.World, Only: player) { CreateSequence = sequence, Extra = catchup });
             }
         }
         if (replayBuffs is not null)

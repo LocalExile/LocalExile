@@ -40,7 +40,11 @@ public sealed class AreaDelta(GameArea area)
         internal WorldOutput.Packet[]? FinalUpdates { get; init; }
         internal long CreateSequence { get; init; }
         internal long ViewerSequence { get; init; }
-        internal QueuedCreate? Delivery { get; init; }
+        // World records use this slot for a queued create, a join catch-up stamp or an initial presentation marker.
+        internal object? Extra { get; init; }
+        internal bool InitialPresentation => ReferenceEquals(Extra, InitialPresentationMark);
+        internal CatchupRecord? Catchup => Extra as CatchupRecord;
+        internal QueuedCreate? Delivery => Extra as QueuedCreate;
         internal ViewerRemoval? LocalRemoval { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player))
             && LocalRemoval?.Consumed != true;
@@ -55,6 +59,15 @@ public sealed class AreaDelta(GameArea area)
         internal readonly long Through = through;
         internal volatile bool Consumed;
     }
+
+    // A join snapshot queued for one connection; direct deliveries after the snapshot supersede just their own keys.
+    internal sealed class CatchupRecord(ushort message, (uint Key, long Version)[] keys)
+    {
+        internal readonly ushort Message = message;
+        internal readonly (uint Key, long Version)[] Keys = keys;
+    }
+
+    internal static readonly object InitialPresentationMark = new();
 
     List<Record> records = [], held = [];
     readonly HashSet<uint> created = [];
@@ -89,7 +102,7 @@ public sealed class AreaDelta(GameArea area)
         }
         if (record.Only is { } viewer && viewer.Connection.AreaCreateOf(copy.Id) > copy.Sequence)
             SkipQueued(viewer, copy.Id, copy.Sequence, copy.Sequence, long.MaxValue);
-        return record with { Delivery = copy };
+        return record with { Extra = copy };
     }
 
     internal void SkipQueued(Player viewer, uint id, long from, long through, long viewerThrough)
@@ -151,7 +164,9 @@ public sealed class AreaDelta(GameArea area)
     }
     // Entities created for players alone (each one's quest view, a private ground item; a quest object with a fixed id may
     // be in several players' views): every record about them is their viewers' only.
-    readonly Dictionary<uint, Dictionary<Player, long>> viewers = [];
+    internal readonly record struct PrivateView(long Sequence, long Viewer);
+    readonly Dictionary<uint, Dictionary<Player, PrivateView>> viewers = [];
+    readonly HashSet<uint> sharedLifetimes = [];
     int viewerCount;
 
     /// <summary>The player a record about a private entity goes to when <paramref name="sender"/> made it: the sender when
@@ -162,11 +177,11 @@ public sealed class AreaDelta(GameArea area)
     {
         if (Volatile.Read(ref viewerCount) == 0) return null;
         lock (viewers)
-            return viewers.TryGetValue(id, out var those) && those.TryGetValue(viewer, out long sequence)
-                ? sequence : null;
+            return viewers.TryGetValue(id, out var those) && those.TryGetValue(viewer, out var copy)
+                ? copy.Sequence : null;
     }
 
-    internal void RegisterPrivate(uint id, Player viewer, long sequence)
+    internal void RegisterPrivate(uint id, Player viewer, long sequence, long viewerSequence)
     {
         // A viewer-specific reconstruction of a shared body never makes its updates private.
         if (!Program.ReplayableEntity(id) || area.Objects.CreationOf(id).HasValue
@@ -179,12 +194,12 @@ public sealed class AreaDelta(GameArea area)
                 viewers[id] = those = [];
                 Volatile.Write(ref viewerCount, viewers.Count);
             }
-            long previous = those.GetValueOrDefault(viewer);
-            if (previous >= sequence) return;
+            var previous = those.GetValueOrDefault(viewer);
+            if (previous.Sequence >= sequence) return;
             // Private quest views share component stores until their last copy is gone.
             // A direct overwrite can replace that last copy without a separate removal.
-            if (previous != 0 && those.Count == 1) RetireComponentsLocked(id);
-            those[viewer] = sequence;
+            if (previous.Sequence != 0 && those.Count == 1) RetirePrivateComponentsLocked(id);
+            those[viewer] = new(sequence, viewerSequence);
         }
     }
 
@@ -192,12 +207,12 @@ public sealed class AreaDelta(GameArea area)
     {
         lock (viewers)
         {
-            if (!viewers.TryGetValue(id, out var those) || those.GetValueOrDefault(viewer) != sequence) return;
+            if (!viewers.TryGetValue(id, out var those) || those.GetValueOrDefault(viewer).Sequence != sequence) return;
             those.Remove(viewer);
             if (those.Count != 0) return;
             viewers.Remove(id);
             Volatile.Write(ref viewerCount, viewers.Count);
-            RetireComponentsLocked(id);
+            RetirePrivateComponentsLocked(id);
         }
     }
 
@@ -209,7 +224,11 @@ public sealed class AreaDelta(GameArea area)
         sequence = Program.ReplayableEntity(entity) ? area.Objects.CreationOf(entity) ?? 0 : 0;
         lock (viewers)
         {
-            if (viewers.TryGetValue(entity, out var those) && !those.TryGetValue(player, out sequence)) return false;
+            if (viewers.TryGetValue(entity, out var those))
+            {
+                if (!those.TryGetValue(player, out var copy)) return false;
+                sequence = copy.Sequence;
+            }
             return !retiredComponents.Contains(entity);
         }
     }
@@ -233,7 +252,7 @@ public sealed class AreaDelta(GameArea area)
             if (viewers.TryGetValue(entity, out var those))
             {
                 foreach (var (viewer, original) in those)
-                    QueueForFrame(record with { Only = viewer, CreateSequence = original });
+                    QueueForFrame(record with { Only = viewer, CreateSequence = original.Sequence });
                 return true;
             }
         }
@@ -248,11 +267,17 @@ public sealed class AreaDelta(GameArea area)
 
     public int Count => records.Count - cancelled;
 
-    internal IEnumerable<Record> PendingSharedWorld()
+    internal IEnumerable<Record> PendingSharedWorld(Player player)
     {
         foreach (var record in records)
-            if (record.Kind == Kind.World && record.Only is null && record.Except is null
-                && record.CreateSequence != 0) yield return record;
+            if (record.Kind == Kind.World && record.CreateSequence != 0 && record.For(player)) yield return record;
+        foreach (var record in held)
+            if (record.Kind == Kind.World && record.CreateSequence != 0 && record.For(player)) yield return record;
+        if (replacements is not null)
+            foreach (var queue in replacements.Values)
+                foreach (var record in queue)
+                    if (record.Kind == Kind.World && record.CreateSequence != 0 && record.For(player))
+                        yield return record;
     }
 
     /// <summary>Whether this frame's undrained records already contain a create for <paramref name="entity"/>
@@ -278,6 +303,7 @@ public sealed class AreaDelta(GameArea area)
     // life, so finish that part before it publishes any replacement's queued values.
     readonly HashSet<uint> retiredComponents = [];
     volatile bool retirementPending;
+    bool retirementScheduled;
     internal bool RetirementPending => retirementPending;
 
     // Values staged after a racing replacement belong to the next publication.
@@ -294,40 +320,110 @@ public sealed class AreaDelta(GameArea area)
         }
     }
 
-    internal void DeferComponentRemoval(uint entity)
+    internal void DeferComponentRemoval(uint entity, bool scheduleDeferred = true)
     {
         lock (viewers)
         {
-            if (!viewers.ContainsKey(entity)) RetireComponentsLocked(entity);
+            if (!viewers.ContainsKey(entity)) RetireComponentsLocked(entity, scheduleDeferred);
         }
     }
 
-    void RetireComponentsLocked(uint entity)
+    internal void InstallShared(uint entity, bool replace)
+    {
+        lock (viewers)
+        {
+            if (viewers.ContainsKey(entity) || replace) RetireComponentsLocked(entity);
+            sharedLifetimes.Add(entity);
+        }
+    }
+
+    internal void RetireShared(uint entity, bool scheduleDeferred)
+    {
+        lock (viewers)
+        {
+            sharedLifetimes.Remove(entity);
+            if (!viewers.ContainsKey(entity)) RetireComponentsLocked(entity, scheduleDeferred);
+        }
+    }
+
+    void RetirePrivateComponentsLocked(uint entity, bool scheduleDeferred = true)
+    {
+        if (sharedLifetimes.Contains(entity)) return;
+        RetireComponentsLocked(entity, scheduleDeferred);
+    }
+
+    void RetireComponentsLocked(uint entity, bool scheduleDeferred = true)
     {
         area.Stats.RemovePending(entity);
         area.Life.RemovePending(entity);
         area.Buffs.Retire(entity);
         retiredComponents.Add(entity);
-        if (retirementPending) return;
         retirementPending = true;
-        area.Defer(static a => a.Delta.DrainRetiredComponents());
+        if (!scheduleDeferred || retirementScheduled) return;
+        retirementScheduled = true;
+        area.Defer(static a => a.Delta.DrainScheduledRetiredComponents());
+    }
+
+    void DrainScheduledRetiredComponents()
+    {
+        lock (viewers) retirementScheduled = false;
+        DrainRetiredComponents();
+    }
+
+    void RemoveRetiredComponents(uint id)
+    {
+        area.Stats.RemoveWritten(id);
+        area.Life.RemoveWritten(id);
+        area.Buffs.RemoveRetired(id);
     }
 
     internal void DrainRetiredComponents()
     {
         if (!retirementPending) return;
-        uint[] ids;
+        uint single = 0;
+        uint[]? ids = null;
+        int count = 0;
+        bool one = false;
         lock (viewers)
         {
-            ids = [.. retiredComponents];
-            retiredComponents.Clear();
+            if (retiredComponents.Count == 0)
+            {
+                retirementPending = false;
+                return;
+            }
+            if (retiredComponents.Count == 1)
+            {
+                foreach (uint id in retiredComponents)
+                {
+                    single = id;
+                    break;
+                }
+                retiredComponents.Clear();
+                one = true;
+            }
+            else
+            {
+                count = retiredComponents.Count;
+                ids = System.Buffers.ArrayPool<uint>.Shared.Rent(count);
+                int i = 0;
+                foreach (uint id in retiredComponents) ids[i++] = id;
+                retiredComponents.Clear();
+            }
             retirementPending = false;
         }
-        foreach (uint id in ids)
+        if (one)
         {
-            area.Stats.RemoveWritten(id);
-            area.Life.RemoveWritten(id);
-            area.Buffs.RemoveRetired(id);
+            RemoveRetiredComponents(single);
+            return;
+        }
+        if (ids is null) return;
+        try
+        {
+            for (int i = 0; i < count; i++) RemoveRetiredComponents(ids[i]);
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<uint>.Shared.Return(ids);
         }
     }
 
@@ -369,7 +465,7 @@ public sealed class AreaDelta(GameArea area)
                 foreach (uint entity in empty)
                 {
                     viewers.Remove(entity);
-                    RetireComponentsLocked(entity);
+                    RetirePrivateComponentsLocked(entity, scheduleDeferred: false);
                 }
                 Volatile.Write(ref viewerCount, viewers.Count);
             }
@@ -480,7 +576,7 @@ public sealed class AreaDelta(GameArea area)
         // dormant monsters, area objects) must never register that joiner as the entity's sole private viewer.
         if (record.Kind == Kind.Create && record.Only is { } owner && record.Except is null)
         {
-            RegisterPrivate(record.Entity, owner, record.CreateSequence);
+            RegisterPrivate(record.Entity, owner, record.CreateSequence, record.ViewerSequence);
         }
         else if (record.Only is null && record.Entity != 0 && Volatile.Read(ref viewerCount) != 0)
         {
@@ -502,17 +598,17 @@ public sealed class AreaDelta(GameArea area)
             lock (viewers)
                 if (viewers.TryGetValue(record.Entity, out var left))
                 {
-                    if (left.TryGetValue(gone, out var originalSequence))
+                    if (left.TryGetValue(gone, out var copy))
                     {
-                        if (record.DirectRemoval is { } requested && requested != originalSequence) return;
-                        record = record with { DirectRemoval = originalSequence };
+                        if (record.DirectRemoval is { } requested && requested != copy.Sequence) return;
+                        record = record with { DirectRemoval = copy.Sequence, ViewerSequence = copy.Viewer };
                         left.Remove(gone);
                     }
                     if (left.Count == 0)
                     {
                         viewers.Remove(record.Entity);
                         Volatile.Write(ref viewerCount, viewers.Count);
-                        RetireComponentsLocked(record.Entity);
+                        RetirePrivateComponentsLocked(record.Entity, scheduleDeferred: false);
                         retiredPrivate = true;
                     }
                 }
