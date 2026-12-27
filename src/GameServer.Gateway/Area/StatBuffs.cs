@@ -134,15 +134,18 @@ public static class AreaStatBuffs
         Buffs(area).TryGet(entity, out var buffs) ? buffs.GetValueOrDefault(owner) : null;
 
     /// <summary>Combined value of one area-buff stat without building the full combined dictionary.</summary>
-    public static int StatBuffValue(this GameArea area, EntityId entity, uint stat) =>
-        Value(Buffs(area).Get(entity), stat);
-
-    public static int PlayerStatBuffValue(this GameArea area, Player player, uint stat) =>
-        Value(PlayerGrants(area, player), stat);
-
-    static int Value(Grants? buffs, uint stat)
+    public static int StatBuffValue(this GameArea area, EntityId entity, uint stat)
     {
-        if (buffs is null) return 0;
+        if (!Buffs(area).TryGet(entity, out var buffs)) return 0;
+        return Value(buffs, stat);
+    }
+
+    /// <summary>A conditional player stat must use the same grants as the full creation snapshot.</summary>
+    public static int PlayerStatBuffValue(this GameArea area, Player player, uint stat) =>
+        PlayerGrants(area, player) is { } buffs ? Value(buffs, stat) : 0;
+
+    static int Value(Grants buffs, uint stat)
+    {
         int value = 0;
         foreach (var stats in buffs.Values)
             value = (int)Math.Clamp((long)value + stats.GetValueOrDefault(stat), int.MinValue, int.MaxValue);
