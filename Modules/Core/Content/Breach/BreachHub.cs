@@ -765,7 +765,9 @@ public static class BreachHub
     // The Coast tutorial awaits quest flags and actor functions before the line can start.
     static Task StartCoastDialogue(Player player, uint speaker, uint revision, NpcCatalog.Talk talk, string? finishFlag)
     {
-        bool Current() => player.TalkingTo == speaker && player.NpcDialogueRevision == revision;
+        var option = GameEvents.NpcOptionGuard(player);
+        bool Current() => player.TalkingTo == speaker && player.NpcDialogueRevision == revision
+            && (option is null || option());
 
         string name;
         lock (player.Npcs)
