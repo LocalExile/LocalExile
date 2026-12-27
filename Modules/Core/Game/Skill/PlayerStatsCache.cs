@@ -678,7 +678,7 @@ public static partial class Game
         // Presenters also drive buffs, quests, minions and flask triggers. Only the discarded private bytes
         // are optional. Check again in their gated builders, where the sink may have changed since this step.
         RunStatPresentations(player);
-        bool dropPrivate = PrivateStatOutputUnobserved(player, frame);
+        bool dropPrivate = PrivateStatOutputUnobserved(player);
         // Momentum requests a refresh on release. Keep the missing list pending without forcing a panel
         // each frame or queuing a second refresh while the first waits at the send gate.
         bool restoreSkills = !dropPrivate && frame.Publishing.IsCompleted && player.SkillListPending
@@ -958,19 +958,17 @@ public static partial class Game
 
     // ---- the skill list ----
 
-    // A reload can leave a pending list before the new module's first Stats phase.
-    static bool PrivateStatOutputUnobserved(Player player, FrameStats? frame) =>
-        (frame?.Unframed ?? player.SkillListPending) && !player.Connection.WorldOutput.Started
-        && Program.HasDroppedOutbox(player);
+    // World output starts before a player joins the frames. Both it and the outbox survive a Game
+    // reload, so the first hidden refresh can be recognized even before the new Stats phase runs.
+    static bool PrivateStatOutputUnobserved(Player player) =>
+        !player.Connection.WorldOutput.Started && Program.HasDroppedOutbox(player);
 
     // A scoped builder may need records even when the ordinary outbox drops them.
     enum StatOutput { Discard, Scoped, Publish }
 
     static StatOutput StatOutputAtGate(Player player)
     {
-        if (player.HasClient) return StatOutput.Publish;
-        FrameStatsOf.TryGetValue(player, out var frame);
-        if (!PrivateStatOutputUnobserved(player, frame)) return StatOutput.Publish;
+        if (!PrivateStatOutputUnobserved(player)) return StatOutput.Publish;
         return VerifyPresentations || QuestKillCommitOutput is not null || Program.ViewOf.Value is not null
             ? StatOutput.Scoped : StatOutput.Discard;
     }
