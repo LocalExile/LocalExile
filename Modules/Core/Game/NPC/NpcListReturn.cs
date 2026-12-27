@@ -61,6 +61,7 @@ public static partial class Game
             bool talking = player.TalkingTo != 0;
             player.TalkingTo = 0;
             player.PendingNpcPage = null;
+            player.NpcListReturn = null;
             player.InNpcTalk = false;
             return talking;
         }
@@ -249,7 +250,9 @@ public static partial class Game
     public static Task ContinueAfterNpcReward(Player player) =>
         ContinueAfterNpcReward(NpcDialogue.Capture(player, player.TalkingTo));
 
-    internal static async Task ContinueAfterNpcReward(NpcDialogue dialogue)
+    internal static Task ContinueAfterNpcReward(NpcDialogue dialogue) => ReturnToOptions(dialogue, afterReward: true);
+
+    static async Task ReturnToOptions(NpcDialogue dialogue, bool afterReward)
     {
         var player = dialogue.Player;
         uint id = dialogue.Id;
@@ -260,19 +263,21 @@ public static partial class Game
             if (!dialogue.Current() || player.InNpcTalk || player.NpcRewardOffer is not null
                 || player.NpcWindowOpen || player.Shop is not null || player.Sale is not null) return;
             var npc = player.Npcs.GetValueOrDefault(id);
-            if (npc is null || npc.Npc.Id == TutorialObjects.Exile || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+            if (npc is null || npc.Npc.Id == TutorialObjects.Exile || player.Closed || player.LeavingArea
+                || player.PlayerLife == 0 || player.Trade is not null)
                 closed = NpcDialogue.Close(player);
             else player.NpcListReturn = pending;
         }
         if (closed is not null)
         {
             if (!player.Closed && !player.LeavingArea)
-                await closed.SendClose("0x0084 quest reward claimed: dialogue ended");
+                await closed.SendClose("0x0084 object 0: npc dialogue ended instead of returning to options");
             return;
         }
         // First the list, always: it hides the reward window, which still listens to the old inventory 0x600. Another
         // reward's 0xc0 replaces that inventory.
-        await SendReturningList(dialogue, pending, "quest reward claimed", afterReward: true);
+        await SendReturningList(dialogue, pending, afterReward ? "quest reward claimed" : "0x85 after a talk",
+            afterReward);
     }
 
     // Trade acceptance must still close the dialogue after the delay expires but before

@@ -236,6 +236,7 @@ public static partial class Game
                 Player.NpcFinishFlag = null;
                 Player.NpcFinishLeagueFlag = null;
                 Player.NpcTalkScript = null;
+                Player.NpcListReturn = null;
                 Player.PendingNpcPage = page;
                 Player.InNpcTalk = true;
             }
@@ -466,13 +467,7 @@ public static partial class Game
                 if (speaker is not null && await EndTalkScript(dialogue, speaker, script)) return;
             }
             if (!dialogue.Current() || await ContinueQuestConversation(dialogue, onClick: false)) return;
-            NpcListReturn pending;
-            lock (player.Npcs)
-            {
-                if (!dialogue.CanList()) return;
-                player.NpcListReturn = pending = new(id, AreaTime(player), listShown: false);
-            }
-            await SendReturningList(dialogue, pending, "0x85 after a talk");
+            await ReturnToOptions(dialogue, afterReward: false);
             return;
         }
         await FlushPendingNpcFinishFlags(dialogue);
@@ -797,6 +792,7 @@ public static partial class Game
         {
             if (!dialogue.Current() || !CanShowNpcReward(player)) return;
             player.InNpcTalk = false;
+            player.NpcListReturn = null;
             player.NpcRewardOffer = offer;
             player.NpcRewardItems = pending;
         }

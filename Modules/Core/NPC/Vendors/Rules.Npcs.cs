@@ -50,6 +50,8 @@ static partial class VendorsRules
             {
                 if (!CurrentLocked(player) || player.NpcRewardOffer != Offer) return false;
                 ids = [.. Items.Keys];
+                // The client still needs the list or a close while the inventory and flags go out.
+                player.NpcListReturn = new(Speaker, AreaTime(player), listShown: false);
                 player.NpcRewardOffer = null;
                 Items.Clear();
                 player.InNpcTalk = false;
