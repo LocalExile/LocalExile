@@ -36,6 +36,8 @@ public static partial class Game
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, WatchedAction> ConduitActions = new();
 
+    static readonly RuleTable<TotemState.Totem, WatchedAction> ConduitTotemActions = new();
+
     public static int BumpPlayerAction(Player player)
     {
         int action = Interlocked.Increment(ref player.ActionCount);
@@ -56,14 +58,27 @@ public static partial class Game
         readonly int epoch = player.ProjectileEpoch;
         readonly Dictionary<uint, MonsterElementalAilments> recipients = [];
         WatchedAction? watched;
+        TotemState.Totem? castingTotem;
         Zone? zone;
         double disposedAt = double.PositiveInfinity;
         double lastValidAt = double.NegativeInfinity;
+
+        public void WatchTotem(TotemState.Totem totem)
+        {
+            castingTotem = totem;
+            if (!ConduitTotemActions.TryGetValue(totem, out watched) || watched.Action != totem.CastInterruption)
+                ConduitTotemActions.AddOrUpdate(totem, watched = new(totem.CastInterruption));
+        }
 
         double Deadline()
         {
             double end = Volatile.Read(ref disposedAt);
             if (watched is not null) end = Math.Min(end, Volatile.Read(ref watched.Until));
+            if (castingTotem is { } totem)
+            {
+                if (totem.DiedAt is double death) end = Math.Min(end, death);
+                if (totem.Until <= AreaTime(player)) end = Math.Min(end, totem.Until);
+            }
             if (player.PlayerLife == 0 && player.LastLifeEndedAt is double died) end = Math.Min(end, died);
             return end;
         }
@@ -155,9 +170,10 @@ public static partial class Game
     }
 
     static ConduitCast HoldConduitShocks(Player player, (int X, int Y) centre, int radius, double seconds, Func<bool> current,
-        int? expectedAction = null)
+        int? expectedAction = null, TotemState.Totem? totem = null)
     {
         var cast = new ConduitCast(player, centre, radius, current, expectedAction);
+        if (totem is not null) cast.WatchTotem(totem);
         InArea(player, _ => cast.Begin(seconds));
         return cast;
     }
