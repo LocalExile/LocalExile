@@ -492,7 +492,8 @@ public sealed class AreaBuffs(GameArea area)
             double now = area.Time;
             foreach (var (key, (instance, entry, ends)) in written)
             {
-                if (ends <= now || !area.Delta.CanReplay(key.Entity, player)) continue;
+                if (ends <= now || entry.PlayerOwner is { } owner && !owner.Current(area)
+                    || !area.Delta.CanReplay(key.Entity, player)) continue;
                 var buff = entry.Snapshot;
                 var current = double.IsFinite(ends) ? buff with { U68 = Buff.Seconds((ends - now) * CountdownRate(buff)) } : buff;
                 area.Delta.Add(key.Entity, current.Add(key.Entity, instance), null, only: player);

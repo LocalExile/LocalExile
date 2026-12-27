@@ -107,9 +107,9 @@ public static partial class Game
     {
         InArea(player, area =>
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+            if (!CurrentGameWork || !player.CanPublishToArea || player.PlayerLife == 0) return;
             var counter = ReaveCounters.GetValue(player, _ => new(area));
-            if (!ReferenceEquals(counter.Area, area))
+            if (!ReferenceEquals(counter.Area, area) || counter.Timer is { Cancelled: true })
             {
                 ClearReaveStages(player);
                 ReaveCounters.Add(player, counter = new(area));
@@ -125,7 +125,8 @@ public static partial class Game
             long Frames(double seconds) => (long)Math.Ceiling(seconds / FrameSeconds);
             AreaTimer Schedule(double seconds) =>
                 area.Timers.After(area.Frame, Frames(seconds), Decay, new EntityId(player.Id), CombatLifetime);
-            void Present() => area.Buffs.Keep(player.Id, new(ReaveCounterRow, player.Id, Stacks: (ushort)counter.Stages));
+            void Present() => area.Buffs.SetForPlayer(player,
+                new(ReaveCounterRow, player.Id, Stacks: (ushort)counter.Stages), keep: true);
             void Decay(AreaTimer _)
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
@@ -144,7 +145,7 @@ public static partial class Game
     {
         if (!ReaveCounters.TryGetValue(player, out var counter)) return;
         counter.Timer?.Cancel();
-        counter.Area.Buffs.Clear(player.Id, ReaveCounterRow, player.Id);
+        counter.Area.Buffs.ClearForPlayer(player, ReaveCounterRow, player.Id);
         ReaveCounters.Remove(player);
     }
 
