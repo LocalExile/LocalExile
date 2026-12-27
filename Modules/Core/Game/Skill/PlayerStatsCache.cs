@@ -496,11 +496,15 @@ public static partial class Game
     /// <summary>For an unframed peer the caller supplies the area whose roster it just read.</summary>
     internal static void StepPlayerStats(Player player, GameArea? currentArea)
     {
-        if (!CurrentGameWork || !player.CanPublishToArea || !player.Connection.PlayerSent
-            || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;
+        if (!CurrentGameWork || !player.CanPublishToArea || !player.Connection.PlayerSent) return;
         // A transfer can invalidate that roster. Use the same area as PlayerStatSnapshotCurrent, never a
         // foreign area's clock or Life component. Timed marks are still consumed only by the Stats phase.
         if (currentArea is not null && !ReferenceEquals(currentArea, player.Frames.Area)) return;
+        if (player.PlayerUpdatesState is null && !player.HasClient
+            && InterruptedUpdates.TryGetValue(player.Registration.Entity, out _))
+            EnsurePlayerUpdates(player);
+        if (player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates))
+            return;
         var frame = FrameStatsOf.GetValue(player, static _ => new());
         StepOwnAuras(player);
         double clock = AreaTime(player);

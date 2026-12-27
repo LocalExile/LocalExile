@@ -50,6 +50,10 @@ public static partial class Game
         && ReferenceEquals(player.PlayerUpdatesState, state) && ReferenceEquals(CombatLifetime, state.Rules)
         && player.PlayerUpdatesWorker.Current(state.Rules, null, state, state.Generation);
 
+    // Only a previously running, unframed worker can resume after a plain roster gap.
+    // The weak key outlives a stay, but neither displacement nor a module unload.
+    static readonly RuleTable<Player.AreaRegistration, object> InterruptedUpdates = new();
+
     public static void EnsurePlayerUpdates(Player player)
     {
         if (!CurrentGameRules || player.Closed || player.RageRetired || !player.Connection.PlayerSent
@@ -60,6 +64,7 @@ public static partial class Game
             // Tests swap in a schedule of their own; the game's runs on the connection's frames.
             state = new(CombatLifetime!, PlayerUpdatesSchedule is PlayerUpdateSchedule ? new PlayerUpdateSchedule(player) : PlayerUpdatesSchedule);
             state.Entity = player.Registration.Entity;
+            InterruptedUpdates.Remove(state.Entity);
             player.PlayerUpdatesState = state;
             state.PendingStages = [.. player.Area.Monsters.Where(p => p.Value.StageRunning).Select(p => (p.Key, p.Value))];
         }

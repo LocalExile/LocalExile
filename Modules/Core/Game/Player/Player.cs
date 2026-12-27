@@ -1436,7 +1436,17 @@ public static partial class Game
     {
         var content = new GameEvents.AreaTickRunner(player);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, state), _ => content.Run(FrameSeconds),
-            needsWork: () => content.NeedsTick, stopped: state.Clear);
+            needsWork: () => content.NeedsTick, stopped: () =>
+            {
+                if (!player.HasClient && !player.LeavingArea && !player.CanPublishToArea
+                    && PlayerUpdatesCurrent(player, state) && state.Entity is { } owner)
+                {
+                    // Release the worker's lifetime lease even if this bot never returns.
+                    InterruptedUpdates.GetOrCreateValue(owner);
+                    player.RetirePlayerUpdates();
+                }
+                else state.Clear();
+            });
         EveryAsPlayer(player, PlayerTickMs, () => PlayerUpdatesCurrent(player, state), async player =>
         {
             // Elemental Overload's diamond: the client does not expire the invisible indicator buff itself, so remove it
