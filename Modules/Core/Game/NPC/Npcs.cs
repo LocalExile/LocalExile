@@ -343,6 +343,14 @@ public static partial class Game
             still: dialogue.CanList);
     }
 
+    // Under Npcs. A close before the page arrives cannot mean Continue for that page.
+    static void CancelPendingNpcPage(Player player)
+    {
+        if (player.PendingNpcPage is null) return;
+        player.PendingNpcPage = null;
+        player.InNpcTalk = false;
+    }
+
     // C→S 0x85: the dialogue window was closed or, while a talk plays, Continue was pressed. The client stays in its dialogue
     // state (and the player cannot move) until the server answers: back to the option list (0x84 0xff) after a talk or a
     // window picked from that list, else 0x84 with object 0, which ends the dialogue.
@@ -355,6 +363,7 @@ public static partial class Game
         lock (player.Npcs)
         {
             if (NpcListReturning(player)) return;   // the same window's second close: its list is on the way
+            CancelPendingNpcPage(player);
             hasList = player.Sale is null && NpcWindowHasList(player);
             id = player.TalkingTo;
             dialogue = new(player, id, player.NpcDialogueRevision);
@@ -492,6 +501,7 @@ public static partial class Game
         {
             if (!dialogue.Current()) return;
             // Picking another option can replace a pending callback without changing the speaker.
+            CancelPendingNpcPage(player);
             dialogue = new(player, id, ++player.NpcDialogueRevision);
             replacing = player.NpcWindowOpen || player.Shop is not null || player.Sale is not null
                 || player.NpcRewardOffer is not null;

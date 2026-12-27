@@ -60,6 +60,7 @@ public static partial class Game
             if (speaker is not null && player.TalkingTo != speaker) return false;
             bool talking = player.TalkingTo != 0;
             player.TalkingTo = 0;
+            player.PendingNpcPage = null;
             player.InNpcTalk = false;
             return talking;
         }
@@ -74,6 +75,7 @@ public static partial class Game
             player.NpcClosedRevision = ++player.NpcDialogueRevision;
             player.Shop = null;
             player.TalkingTo = 0;
+            player.PendingNpcPage = null;
             player.InNpcTalk = false;
             player.NpcWindowOpen = false;
             player.NpcOptionPicked = false;

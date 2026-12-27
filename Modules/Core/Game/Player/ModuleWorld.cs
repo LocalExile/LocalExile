@@ -306,6 +306,7 @@ public static partial class Game
         {
             var dialogue = NpcDialogue.ForOption(player);
             uint id = dialogue.Id;
+            var page = InstanceNpcs.Talk(id, (byte)index);
             (string? Flag, int? LeagueFlag, NpcCatalog.Talk? Script) finish;
             lock (player.Npcs)
             {
@@ -316,15 +317,18 @@ public static partial class Game
                 player.NpcFinishFlag = null;
                 player.NpcFinishLeagueFlag = null;
                 player.NpcTalkScript = null;
+                player.PendingNpcPage = page;
                 player.InNpcTalk = true;
             }
-            return Program.SendTalk(player, InstanceNpcs.Talk(id, (byte)index),
+            return Program.SendTalk(player, page,
                 $"0x0084 npc 0x{id:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})", Admit);
 
             bool Admit()
             {
                 lock (player.Npcs)
                 {
+                    if (player.PendingNpcPage != page) return false;
+                    player.PendingNpcPage = null;
                     if (player.TalkingTo != id || player.NpcDialogueRevision != dialogue.Revision || !player.InNpcTalk)
                         return false;
                     if (!dialogue.Current())
@@ -342,7 +346,11 @@ public static partial class Game
         public void NpcEndTalk()
         {
             lock (player.Npcs)
-                if (NpcDialogue.ForOption(player).Current()) player.InNpcTalk = false;
+                if (NpcDialogue.ForOption(player).Current())
+                {
+                    player.PendingNpcPage = null;
+                    player.InNpcTalk = false;
+                }
         }
 
         public Task NpcClose(string log)

@@ -2628,8 +2628,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public uint NpcDialogueRevision;
     // A replacement panel can supersede a follow-up screen while the client still needs the close.
     public uint NpcClosedRevision;
-    // Whether the open dialogue shows an NPCTalk row's talk (0x84 with its index) rather than the option list.
+    // A page reserves the dialogue until delivery. Only a delivered page can be advanced by Continue.
     public volatile bool InNpcTalk;
+    public byte[]? PendingNpcPage;
     public uint TutorialSceneId, TutorialChestId;
     public int TutorialChestOpening;   // 1 once this connection opened the support gem chest (OpenTutorialChestCore)
     // a1q4 in The Mud Flats (GlyphQuest): the captured layout, the nests by object id (guarded by itself), the wall and the waterfall.
