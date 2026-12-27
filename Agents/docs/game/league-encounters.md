@@ -103,6 +103,9 @@ Escalating Monster Speed adds five percent per second alive, capped at fifty, us
 Waves and refills spawn anywhere in the trial's radius that can be walked to from the altar, evenly over the area.
 The guards notice players from 105 cells or more (`MinAgroRange`), so one at the edge still joins the fight.
 
+The guard types go to each client with S→C 0x20 as it enters, with a preload count that loads all of them at once.
+Named at their first spawn, up to nine models loaded in the middle of the first wave.
+
 Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
 half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
 through module reload. The HUD bar adds the seconds held in every circle. The native CaptureRune has

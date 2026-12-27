@@ -712,6 +712,8 @@ public sealed partial class UltimatumModule : IModule
         {
             await ReconcilePendingWithdrawals(p, live);
             await Pause(p, live);
+            if (p.Layout.Id != BossArena && live.Run.Current is not (UltimatumRun.Stage.Complete
+                or UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed)) await AnnounceGuards(p, live);
             await ShowObjectives(p, live);
             if (live.PendingPayout.Count > 0) await ReleaseHeldLoot(p, live);
             bool ended = false;
@@ -763,6 +765,32 @@ public sealed partial class UltimatumModule : IModule
             return true;
         }
         finally { live.Gate.Release(); }
+    }
+
+    /// <summary>S→C 0x20 for every guard the trial can spawn, all of them loaded at once, while the client is still
+    /// entering the area. The first wave otherwise names up to nine types in the frame that creates their monsters, and
+    /// the client loads the models during the fight.</summary>
+    static async Task AnnounceGuards(Player p, Live live)
+    {
+        var types = new List<(ushort Row, byte Level)>();
+        lock (p.Area.MonsterTypes)
+            foreach (var guard in UltimatumTables.AllMonstersFor(live.Encounter))
+                if (p.Area.MonsterTypes.Add((guard.Row, live.Level))) types.Add(((ushort)guard.Row, live.Level));
+        if (types.Count == 0) return;
+        var bytes = InstanceEntities.MonsterTypes(types, preload: (ushort)types.Count);
+        string log = $"0x0020 Ultimatum guards ({types.Count}, level {live.Level})";
+        // As for a type named at its first spawn: a client outside the area's frames is told directly, from a copy,
+        // because the writer encrypts in place.
+        bool direct = !p.Connection.WorldOutput.Started;
+        if (p.Area.Owned) p.Area.Delta.Add(0, bytes, log, AreaDelta.Kind.Message, except: direct ? p : null);
+        Player[] told = !p.Area.Owned
+            ? [p, .. p.Frames.Players().Where(peer => !ReferenceEquals(peer, p) && !peer.Closed && !peer.LeavingArea)]
+            : direct ? [p] : [];
+        foreach (var peer in told)
+        {
+            foreach (var type in types) peer.Connection.SentMonsterTypes.TryAdd(type, 0);
+            await Send(peer, bytes.ToArray(), log);
+        }
     }
 
     static async Task EnsureRuleMode3Entry(Player p, View view)
@@ -1126,6 +1154,8 @@ public sealed partial class UltimatumModule : IModule
             ? ruin.ToDictionary(pair => pair.Guard.Id.Replace("Ruin", "", StringComparison.Ordinal)) : null;
         int radius = Radius(p, live);
         var reached = live.Run.BossRound ? null : ReachedInside(p.Layout, (live.X, live.Y), radius);
+        // A kit costs several milliseconds and is the same for every guard of a type in this wave.
+        var kits = new Dictionary<int, IReadOnlyList<MonsterKitSkill>>();
         for (int i = 0; i < count && !stopped; i++)
         {
             // Spawning yields between monsters. The driver can leave while its departure handler
@@ -1150,9 +1180,10 @@ public sealed partial class UltimatumModule : IModule
             var rareMods = rarity == MonsterRarity.Rare
                 && live.Run.Active.Any(h => UltimatumTables.Find(h)?.Id == "MonsterExtraRareModifiers")
                 ? LethalRareModifiers(variety, live.Level, rng.Next(), S(p, "map_rare_monster_num_additional_modifiers")) : null;
-            var controlledKit = live.Run.BossRound ? TrialmasterKit(p, variety, live.Level)
-                : special.Kit ?? (kind == UltimatumObjective.Kind.Defense
-                    ? GuardKit(p, variety, live.Level, mods.Effects) : null);
+            var controlledKit = live.Run.BossRound ? TrialmasterKit(p, variety, live.Level) : special.Kit;
+            if (controlledKit is null && kind == UltimatumObjective.Kind.Defense
+                && !kits.TryGetValue(variety.Row, out controlledKit))
+                kits[variety.Row] = controlledKit = GuardKit(p, variety, live.Level, mods.Effects);
             uint id = await SpawnMonster(p, variety, live.Level, rarity,
                 at.Item1, at.Item2, mods: rareMods, extraMods: mods, instanceOwned: true,
                 scripted: live.Run.BossRound || kind == UltimatumObjective.Kind.Defense, extraKit: controlledKit,

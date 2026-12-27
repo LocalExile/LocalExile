@@ -78,6 +78,11 @@ public static partial class UltimatumTables
         return row is not null && UsesGolems(row) ? GolemMonsters : Monsters;
     }
 
+    /// <summary>Every monster the encounter's waves can hold, including the guards of a Ruin modifier.</summary>
+    public static IEnumerable<MonsterCatalog.Variety> AllMonstersFor(byte encounter) =>
+        Encounters.FirstOrDefault(e => e.Row == encounter) is { } row && UsesGuards(row)
+            ? Monsters.Concat(RuinGuards) : MonstersFor(encounter);
+
     /// <summary>Supported Vaal Guard and Golem encounter rows use their own populations.
     /// Ruinous Wager excludes row 12 (TimedSurvivalWavesGolems) until elemental Ruin Golems are supported.</summary>
     public static Encounter? PickEncounter(Random rng, Func<string, int> stat)
