@@ -181,6 +181,8 @@ public static partial class Game
         DegenLootSource? expiring = null)
     {
         double sample = Math.BitDecrement(damageEnd);
+        monster.Poisons.RememberDotDeath(damageEnd);
+        monster.BleedSourcesAtDeath = monster.Bleeds.InflictersAt(sample);
         CaptureLootAilmentsAtDeath(monster, sample);
         monster.WitherStacksAtDeath = ReadWithered(monster, sample).Count;
         RecordDegenLoot(area, monster, sample, expiring);

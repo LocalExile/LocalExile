@@ -275,6 +275,24 @@ public sealed class MonsterIgnites
         return false;
     }
 
+    /// <summary>Distinct inflicters, including effects removed after the sampled instant.
+    /// A proxy that only grants its owner kill credit contributes no inflicter.</summary>
+    public IReadOnlyList<uint> InflictersAt(double at)
+    {
+        List<uint>? sources = null;
+        foreach (var effect in active)
+            if (!effect.KillCreditOnly && effect.From <= at && at < effect.Until) Include(effect.SpreadOwner?.Id);
+        if (at < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed)
+                if (effect.From <= at && at < effect.Until) Include(effect.Source);
+        return sources ?? (IReadOnlyList<uint>)Array.Empty<uint>();
+
+        void Include(uint? source)
+        {
+            if (source is uint id && !(sources ??= []).Contains(id)) sources.Add(id);
+        }
+    }
+
     long nextId;
     // The spreading ignites it had when it died: a corpse goes on spreading them until they end (wiki Ignite
     // Proliferation Support: the aura continues through death on intact corpses). They deal no damage.
