@@ -154,13 +154,9 @@ public static partial class Game
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
-            var registration = player.ProjectileRegistrationFor(id);
-            bool sent = false;
-            var viewer = Program.ViewOf.Value;
-            await SendImmediate(player, [], log, still, atGate: () =>
+            return await Program.TrySendDirectCreate(player, id, () =>
             {
-                if (create() is not { } bytes) return null;
-                sent = true;
+                if (create() is not { Length: > 0 } bytes) return null;
                 // A copy: the writer encrypts its buffer in place, and a producer that hands in the same array again would
                 // send ciphertext as a header (live 2026-11-17: a monster created twice sent 244 bytes of noise whose id
                 // read as 0xed68, and the client crashed).
@@ -171,35 +167,9 @@ public static partial class Game
                 if (wakeInBlob) created[18] |= 0x02;
                 byte[]? wakeBytes = wake && !wakeInBlob ? InstanceProtocol.EnterWakeZone(id) : null;
                 var after = afterCreation?.Invoke();
-                if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                {
-                    player.Area.Objects.RecordDirect(id, created, AreaDelta.Kind.Create, player, log, registration);
-                    if (wakeBytes is not null) player.Area.Objects.RecordDirect(id, wakeBytes, AreaDelta.Kind.World, player);
-                    if (after is not null)
-                        for (int i = 0; i < after.Count; i++)
-                            if (after[i] is { Length: > 0 } record)
-                                player.Area.Objects.RecordDirect(id, record, AreaDelta.Kind.World, player);
-                }
-                // The common flight has a create and a glide. Size the wire buffer once without
-                // enumerating every byte through SelectMany or changing the retained records.
-                int length = created.Length + (wakeBytes?.Length ?? 0);
-                if (after is not null)
-                    for (int i = 0; i < after.Count; i++) length = checked(length + after[i].Length);
-                if (length == created.Length) return created;
-                var packet = new byte[length];
-                created.CopyTo(packet, 0);
-                wakeBytes?.CopyTo(packet, created.Length);
-                int offset = created.Length + (wakeBytes?.Length ?? 0);
-                if (after is not null)
-                    for (int i = 0; i < after.Count; i++)
-                    {
-                        var record = after[i];
-                        record.CopyTo(packet, offset);
-                        offset += record.Length;
-                    }
-                return packet;
-            });
-            return sent;
+                if (after is not { Count: > 0 }) return wakeBytes is null ? [created] : [created, wakeBytes];
+                return wakeBytes is null ? [created, .. after] : [created, wakeBytes, .. after];
+            }, log, still);
         }
         // Reserve before any mutation exposes the actor to concurrent action producers.
         WorldObject? birth = QuestKillCommitOutput is null ? player.Connection.WorldOutput.NewObject(id) : null;

@@ -181,6 +181,8 @@ public partial class Program
     internal sealed class DirectReplay(Player player, GameArea area, uint id, long sequence, string? log, long? removal)
     {
         public byte[][] Records = [];
+        public bool CreatesObject;
+        public Player.ProjectileRegistration? Registration;
 
         public static DirectReplay? Capture(Player player, uint id, string? log, bool remove = false)
         {
@@ -200,13 +202,51 @@ public partial class Program
 
         public void Commit()
         {
-            if (removal is { } generation)
+            if (CreatesObject)
+            {
+                area.Objects.RecordDirect(id, Records[0], AreaDelta.Kind.Create, player, log, Registration);
+                for (int i = 1; i < Records.Length; i++)
+                    area.Objects.RecordDirect(id, Records[i], AreaDelta.Kind.World, player);
+            }
+            else if (removal is { } generation)
             {
                 player.Connection.ForgetAreaCreate(id, sequence);
                 area.Objects.RetireShared(id, player, generation, log, sequence);
             }
             else foreach (var record in Records) area.Objects.RecordUpdate(id, sequence, record, player, log);
         }
+    }
+
+    // The first record is the create, followed by any wake and initial updates. Keep the
+    // original registration even if departure captures it while the write is in progress.
+    public static Task<bool> TrySendDirectCreate(Player player, uint id, Func<byte[][]?> project,
+        string? log, Func<bool>? still)
+    {
+        var wire = player.Connection.Session;
+        if (!wire.Connected || wire.Stream is null && !HasNoWire(wire.Ciphers) || InSendCallback(wire.Ciphers))
+            return NotAdmitted;
+        var area = player.Area;
+        var replay = ViewOf.Value is null && ReplayableEntity(id) && area.Delta.ViewerOf(id, player) is null
+            ? new DirectReplay(player, area, id, 0, log, null) { CreatesObject = true, Registration = player.ProjectileRegistrationFor(id) }
+            : null;
+        bool Current() => ReferenceEquals(wire, player.Connection.Session) && !player.Closed
+            && !player.Connection.WorldOutput.Closed && ReferenceEquals(area, player.Area);
+        return SendAsync(wire.Remote, wire.Stream!, wire.Ciphers, [], log, still, () =>
+        {
+            if (project() is not { Length: > 0 } records || records[0].Length == 0) return null;
+            if (replay is not null) replay.Records = records;
+            if (records.Length == 1) return records[0];
+            int length = 0;
+            foreach (var record in records) length = checked(length + record.Length);
+            var packet = new byte[length];
+            int offset = 0;
+            foreach (var record in records)
+            {
+                record.CopyTo(packet, offset);
+                offset += record.Length;
+            }
+            return packet;
+        }, null, Current, replay);
     }
 
     /// <summary>Predictive updates preserve their record boundaries through either kind of send batch.</summary>
