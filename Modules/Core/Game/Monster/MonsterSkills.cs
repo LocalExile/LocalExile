@@ -1778,7 +1778,12 @@ public static partial class MonsterSkills
 
     internal static void RemoveMonsterTravelOnUnload()
     {
-        foreach (var (_, motion) in Travels) motion.Unsubscribe();
+        foreach (var (binding, motion) in Travels)
+        {
+            var area = binding.Area;
+            if (area.Driven && !area.Owned) area.Defer(motion.OnUnload);
+            else motion.OnUnload(area);
+        }
     }
 
     abstract class TravelMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding)
@@ -1797,7 +1802,16 @@ public static partial class MonsterSkills
             m.Walk.DisplacementAction = Action;
         }
 
-        public void Unsubscribe() => Binding.Ended -= OnLeave;
+        void Unsubscribe() => Binding.Ended -= OnLeave;
+
+        // Once this module is gone there is no listener to retire the old path on transfer.
+        public void OnUnload(GameArea area)
+        {
+            Unsubscribe();
+            if (!ReferenceEquals(m.Binding, Binding)) return;
+            EndTravel(area.Time, leaving: true);
+            Release(area.Time);
+        }
 
         void OnLeave(bool replaced)
         {
