@@ -994,8 +994,11 @@ public static partial class MonsterSkills
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
         (uint Id, SpawnedMonster Monster)? recipient = null;
-        SpawnedMonster.AreaBinding? leapBinding = null;
-        double? leapContact = null;
+        bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
+        bool timedLeap = use.Shape == MonsterSkillShape.Travel && !isDash && !corpseWarp && a.Effect is int leapEffect
+            && SkillCatalog.ActionTypeId(leapEffect) is "LeapSlam" or "DashToTarget" or "WhirlingLeap";
+        using var leapMotion = timedLeap && m.Binding is { } visit ? new LeapMotion(m, action, visit) : null;
+        if (timedLeap && leapMotion is null) return;
         double Contact() => CustomAnimationContact(player, m, a, seq)
             ?? (string.IsNullOrEmpty(a.AnimationKey)
                 ? blackguardStrike && m.Variety is { } blackguard
@@ -1010,7 +1013,7 @@ public static partial class MonsterSkills
             double now = AreaTime(player);
             if (a.Effect is int allyEffect && TargetsMonsterAlly(allyEffect) && (recipient = BuffRecipient(player, id, m, allyEffect, now)) is null)
                 return null;
-            bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
+            if (leapMotion is not null && !ReferenceEquals(m.Binding, leapMotion.Binding)) return null;
             (int X, int Y) preTarget = default;
             if (use.Shape == MonsterSkillShape.Travel)
             {
@@ -1044,8 +1047,6 @@ public static partial class MonsterSkills
                 if (delayedWarp && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
             }
             // The AI selected this leap as its ordinary attack. Use the same action speed as the planner.
-            bool timedLeap = use.Shape == MonsterSkillShape.Travel && !isDash && !corpseWarp && a.Effect is int leap
-                && SkillCatalog.ActionTypeId(leap) is "LeapSlam" or "DashToTarget" or "WhirlingLeap";
             bool nativeLeap = !lyciaSlam && (timedLeap || landingHit is not null) && ReferenceEquals(a, m.Attack);
             if (MonsterSwingOrderLocked(player, m, a, action, nativeLeap, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
@@ -1069,16 +1070,12 @@ public static partial class MonsterSkills
                 m.ClientActionWalkStop = null;
                 m.Walk.Slide(target.X, target.Y, seconds, startedAt);
             }
-            else if (timedLeap)
+            else if (leapMotion is not null)
             {
                 var clip = m.Variety is { } leaper ? SkillsFor(player).MonsterContact(leaper.Id,
                     string.IsNullOrEmpty(a.AnimationKey) ? "LeapSlam" : a.AnimationKey, seq, "LeapSlam") : null;
                 var (leave, land) = LeapCues(clip, Contact());
-                leapContact = land;
-                leapBinding = m.Binding;
-                m.SharedActionGeneration = action;
-                m.ClientActionWalkStop = null;
-                m.Walk.SlideAfter(target.X, target.Y, seconds * leave, seconds * (land - leave), startedAt);
+                leapMotion.Begin(target, startedAt, seconds, leave, land);
             }
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             if (use.Shape == MonsterSkillShape.Travel && a.Effect == MercenaryWhirlingBlades)
@@ -1133,11 +1130,11 @@ public static partial class MonsterSkills
             await TravelSpin(player, id, m, action, a, startedAt, seconds, seq, target);
             return;
         }
-        if (leapContact is double landAt)
+        if (leapMotion is not null)
         {
             // The slide and its landing belong to the area even when the original target leaves.
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action,
-                startedAt + seconds * landAt, leapBinding))) return;
+                leapMotion.LandsAt, leapMotion.Binding))) return;
         }
         else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * Contact() + warpDelay)) return;
         switch (use.Shape)
@@ -1751,6 +1748,44 @@ public static partial class MonsterSkills
     /// <summary>How much later than its order a lockstep client's monster starts its charge (seconds, measured).</summary>
     internal const double ChargeStartDelay = .085;
 
+    // A runner handoff replaces the walker within the same visit. On detach, discard even
+    // its completed steps so a new grid cannot replay them against a different area clock.
+    static void RetireTravel(SpawnedMonster m, int action, double now, double until, double otherUntil = 0)
+    {
+        if (m.BusyUntil == until) m.BusyUntil = Math.Max(now, otherUntil);
+        if (m.SwingGeneration == action) m.SwingGeneration = null;
+        if (m.QueuedActionGeneration == action) m.QueuedActionGeneration = null;
+        var at = GroundedMonsterCell(m, m.Walk.Position(now));
+        m.Walk.Place(at.X, at.Y, now);
+    }
+
+    sealed class LeapMotion(SpawnedMonster m, int action, SpawnedMonster.AreaBinding binding) : IDisposable
+    {
+        public SpawnedMonster.AreaBinding Binding => binding;
+        public double LandsAt { get; private set; }
+        double until;
+
+        public void Begin((int X, int Y) target, double startedAt, double seconds, double leave, double land)
+        {
+            LandsAt = startedAt + seconds * land;
+            until = m.BusyUntil;
+            m.SharedActionGeneration = action;
+            m.ClientActionWalkStop = null;
+            binding.Ended += OnLeave;
+            m.Walk.SlideAfter(target.X, target.Y, seconds * leave, seconds * (land - leave), startedAt);
+        }
+
+        void OnLeave(bool _)
+        {
+            if (m.SharedActionGeneration != action || m.ActionGeneration != action
+                || m.SwingGeneration is { } swing && swing != action || !m.Walk.Slides) return;
+            m.SharedActionGeneration = null;
+            RetireTravel(m, action, binding.Area.Time, until);
+        }
+
+        public void Dispose() => binding.Ended -= OnLeave;
+    }
+
     // The movement stat and the walk use the same charge multiplier when a slow changes mid-run.
     sealed class ChargeMotion(int action, double scale, double tail, int ownPct)
     {
@@ -1775,17 +1810,12 @@ public static partial class MonsterSkills
             m.BusyUntil = lastUntil = Math.Max(Math.Max(swingUntil, otherUntil), arrival + tail);
         }
 
-        public void Release(SpawnedMonster m, SpawnedMonster.AreaBinding binding, double now, bool leaving)
+        public void Release(SpawnedMonster m, SpawnedMonster.AreaBinding binding, double now, bool leaving, bool replaced = false)
         {
             if (m.SharedActionGeneration != Action || m.SwingGeneration is { } swing && swing != Action) return;
             m.SharedActionGeneration = null;
-            if (leaving && m.ActionGeneration == Action)
-            {
-                if (m.BusyUntil == lastUntil) m.BusyUntil = Math.Max(now, otherUntil);
-                if (m.SwingGeneration == Action) m.SwingGeneration = null;
-                if (m.QueuedActionGeneration == Action) m.QueuedActionGeneration = null;
-                m.Walk.StopAt(now);
-            }
+            if (leaving && m.ActionGeneration == Action && m.Walk.ChargesThrough)
+                RetireTravel(m, Action, now, lastUntil, otherUntil);
             else if (m.ActionGeneration != Action)
             {
                 if (m.BusyUntil == lastUntil) m.BusyUntil = Math.Max(swingUntil, otherUntil);
@@ -1799,7 +1829,7 @@ public static partial class MonsterSkills
                 m.Walk.SetSpeed(Baseline * m.Ailments.WalkFactor, now);
             else m.WalkSpeedAtZeroFactor = Baseline;
             m.Walk.ChargesThrough = false;
-            if (!m.Dead && (!leaving || !binding.Area.Monsters.ContainsKey(binding.Id)))
+            if (!m.Dead && !replaced)
                 binding.Area.Stats.Set(binding.Id, Stat.MovementVelocityPlusPct,
                     m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct);
         }
@@ -1881,7 +1911,7 @@ public static partial class MonsterSkills
             Charges.AddOrUpdate(binding, motion);
             arrives = Math.Max(m.Walk.ArrivesAt, runsFrom);
             motion.Begin(m, arrives);
-            m.LeftArea += OnLeave;
+            binding.Ended += OnLeave;
             NotifyEnemyTravelLocked(player, m, from, runsFrom);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }
@@ -1908,20 +1938,13 @@ public static partial class MonsterSkills
         }
         finally
         {
-            m.LeftArea -= OnLeave;
+            binding.Ended -= OnLeave;
             if (Charges.TryGetValue(binding, out var current) && ReferenceEquals(current, motion)) Charges.Remove(binding);
             if (motion.Baseline > 0 && ReferenceEquals(m.Binding, binding))
                 motion.Release(m, binding, AreaTime(player), leaving: false);
         }
 
-        // Detach runs before a removed body can rejoin under the same id. Retire the old run
-        // here so its continuation cannot change movement or stats belonging to the new visit.
-        void OnLeave(GameArea area, uint entity)
-        {
-            if (!ReferenceEquals(area, binding.Area) || entity != id) return;
-            m.LeftArea -= OnLeave;
-            if (m.Binding is null) motion.Release(m, binding, area.Time, leaving: true);
-        }
+        void OnLeave(bool replaced) => motion.Release(m, binding, binding.Area.Time, leaving: true, replaced: replaced);
 
         if (!a.Damage.IsZero && ReferenceEquals(m.Binding, binding) && MonsterActionCurrent(player, id, m, action))
         {

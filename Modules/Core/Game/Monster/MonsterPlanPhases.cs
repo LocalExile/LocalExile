@@ -824,7 +824,7 @@ public static partial class Game
     }
 
     // An interrupted leap can be above a gap. Follow the remaining line to its first legal landing.
-    static (int X, int Y) GroundedMonsterCell(SpawnedMonster m, (int X, int Y) at,
+    internal static (int X, int Y) GroundedMonsterCell(SpawnedMonster m, (int X, int Y) at,
         (int X, int Y)? landing = null)
     {
         if (!landing.HasValue && !m.Walk.Slides || m.Walk.Floor(at.X, at.Y)) return at;

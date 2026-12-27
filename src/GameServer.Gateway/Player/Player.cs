@@ -916,14 +916,35 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         public GameArea Area { get; } = area;
         public uint Id { get; } = id;
+
+        // Before the next grid samples this body, even if it joins before the old table removes it.
+        // The argument is true when a different body is taking over this id in the same table.
+        public event Action<bool>? Ended;
+        internal void End(bool replaced)
+        {
+            foreach (var action in Delegate.EnumerateInvocationList(Ended))
+            {
+                try { action(replaced); }
+                catch (Exception ex) { Console.Error.WriteLine($"[monster] AreaBinding.Ended failed: {ex.GetType().FullName}"); }
+            }
+            Ended = null;
+        }
     }
     volatile AreaBinding? binding;
-    internal void Bind(AreaBinding? next)
+    internal void Bind(AreaBinding? next, bool replaced = false)
     {
-        if (binding is null && next is not null) { Walk.Placed += Placed; Walk.PathChanged += TrackPath; }
-        if (binding is not null && next is null) { Walk.Placed -= Placed; Walk.PathChanged -= TrackPath; }
+        if (binding is { } previous)
+        {
+            Walk.Placed -= Placed;
+            Walk.PathChanged -= TrackPath;
+            binding = null;
+            previous.End(replaced);
+        }
+        if (next is null) return;
+        Walk.Placed += Placed;
+        Walk.PathChanged += TrackPath;
         binding = next;
-        if (next is not null && Walk.HasPath) TrackPath();
+        if (Walk.HasPath) TrackPath();
     }
     public AreaBinding? Binding => binding;
     public GameArea? ActiveArea => binding?.Area;
