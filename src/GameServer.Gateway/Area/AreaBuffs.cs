@@ -584,8 +584,12 @@ public sealed class AreaBuffs(GameArea area)
             {
                 var row = written[key];
                 if (row.Entry.PlayerOwner?.Entity != owner) continue;
-                if (row.Ends > area.Time && !pending.ContainsKey(key))
-                    StageValidated(key, row.Entry with { Deadline = row.Ends });
+                if (row.Ends <= area.Time)
+                {
+                    // Removing it here also invalidates the expiry queue entry.
+                    if (Observer(player.Id) is { } changes) Interlocked.Increment(ref changes.Revision);
+                }
+                else if (!pending.ContainsKey(key)) StageValidated(key, row.Entry with { Deadline = row.Ends });
                 RemoveWrittenLocked(key);
             }
             CompactExpiriesLocked();
