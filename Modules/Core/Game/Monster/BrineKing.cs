@@ -1292,7 +1292,7 @@ public static class BrineKing
         {
             return MonsterShown(player, id) && !MonsterAsleep(player, id);
         }
-        // Whether the send passed its gate.
+        // Whether the send was admitted: written or queued for its sender, not only past its still check.
         async Task<bool> All(uint target, byte[] bytes, bool monster = false, bool create = false, bool remove = false)
         {
             if (stopped) return false;
@@ -1303,10 +1303,8 @@ public static class BrineKing
             bool Current() => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player));
             if (create) return await SendWorldCreate(player, target, [.. bytes], still: Current);
             if (remove) return await TrySendWorldRemoval(player, target, still: Current);
-            // The gate's last answer: the same send as before, which reports no result of its own.
-            bool admitted = false;
-            await SendWorldRecord(player, target, [.. bytes], null, still: () => admitted = Current());
-            return admitted;
+            // The record overload that reports admission (the byte[] one returns no result).
+            return await SendWorldRecord(player, target, () => [.. bytes], null, still: Current);
         }
         public void Stop()
         {
