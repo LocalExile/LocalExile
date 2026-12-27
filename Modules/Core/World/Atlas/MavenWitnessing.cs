@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -36,9 +37,8 @@ public static class MavenWitnessing
     /// <summary>S→C 0x001e ruleset string event opcode (<c>0x1421a44a0</c>).</summary>
     public const ushort RulesetEventId = 0x001e;
 
-    /// <summary>BuffDefinitions rows for Maven map boss witnessing (<c>maven_boss_buff</c>, <c>maven_boss_heal</c>).</summary>
-    public const ushort MavenBossBuffRow = 1753;
-    public const ushort MavenBossHealBuffRow = 1772;
+    /// <summary>BuffDefinitions rows of her help (<c>maven_boss_heal</c>, <c>maven_quick_guard</c>).</summary>
+    public const ushort MavenBossHealBuffRow = 1772, MavenQuickGuardBuffRow = 1789;
 
     public const int LqfAtlasReady = 1019;
     public const int LqfCompletedAnyMavenFight = 374;
@@ -78,18 +78,44 @@ public static class MavenWitnessing
 
     static Dictionary<string, int?[]> _mavenDialogs = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)> _worldAreasByHash = [];
+    static Dictionary<string, (string[] Counted, string[] Won)> _invitationAchievements = [];
     static HashSet<ushort> _voidWitnessAreaHashes = [];
+    static Dictionary<ushort, ushort> _standInWitnessByArea = [];
+    static Dictionary<string, ushort> _standInWitnessByBoss = [];
+    static Dictionary<string, string> _arenaIdByKey = new(StringComparer.Ordinal);
+
+    /// <summary>One of her heals or guards on a boss, until it ends. <see cref="Shown"/> is set, under the map
+    /// state's lock, when its <c>0x01c1</c> passes a carrier's send gate: only a shown buff gets a <c>0x01c2</c>, and
+    /// a buff whose entry is gone before then is never sent.</summary>
+    sealed class HelpEffect(double until, uint target, SpawnedMonster monster, ushort buffInstance, string statsKey)
+    {
+        public readonly double Until = until;
+        public readonly uint Target = target;
+        public readonly SpawnedMonster Monster = monster;
+        public readonly ushort BuffInstance = buffInstance;
+        public readonly string StatsKey = statsKey;
+        public bool Shown;
+    }
 
     sealed class MapWitnessState
     {
-        public bool Active;
         public bool FirstWitness;
         public bool SpectatorSpawned;
         public uint SpectatorId;
+        // Whose death earns a witness: the map's own boss, and its citadel's Conqueror (his stand-in area, 0 for none).
+        public bool WitnessesMap;
+        public ushort ConquerorWitness;
+        public bool Active => WitnessesMap || ConquerorWitness != 0;
         public uint BossId;
         public int BossSearchVersion = -1;
-        public bool BossBuffed;
-        public bool BossHealed;
+        public int BossPhase;
+        // Her help to the watched boss: when she may act next, each skill's next ready time, her heals on that boss
+        // so far and the effects still running.
+        public double NextHelpAt = double.NegativeInfinity;
+        public readonly Dictionary<string, double> HelpReadyAt = new(StringComparer.Ordinal);
+        public int HealCasts;
+        public uint HealTarget;
+        public readonly List<HelpEffect> HelpEffects = [];
         public bool ExtraBossesSpawned;
         public bool Completed;
     }
@@ -110,10 +136,11 @@ public static class MavenWitnessing
         public bool Planned;
         public int NextBossIndex;
         public double NextReleaseAt = double.PositiveInfinity;
-        public List<ushort> UsedWitnessHashes = [];
         public HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
         public byte AreaLevel = 73;
         public bool SpectatorSpawned;
+        // When the last wipe was announced: the last two deaths of a party can both see nobody alive.
+        public double WipeAnnouncedAt = double.NegativeInfinity;
     }
 
     sealed record SpawnedSpectator(GameArea Area, int Epoch, uint SpectatorId);
@@ -121,15 +148,38 @@ public static class MavenWitnessing
     static readonly ConditionalWeakTable<InstanceState, CrucibleState> CrucibleStates = new();
     static readonly ConditionalWeakTable<Player, SpawnedSpectator> SpawnedSpectators = new();
 
-    /// <summary>Empties per-player spectator state when the Atlas module unloads.</summary>
-    public static void ClearTables() => SpawnedSpectators.Clear();
+    // Set when the module unloads: an area tick may still run until its handlers go, and must not help a boss then.
+    static volatile bool _unloaded;
+    // One delegate per load: the hook clear compares by reference.
+    static readonly Func<ushort, bool> WitnessHook = IsVoidWitnessArea;
+
+    /// <summary>When the Atlas module unloads: drops its witness hook, empties per-player spectator state and ends
+    /// her help to every boss.</summary>
+    public static void ClearTables()
+    {
+        _unloaded = true;
+        // The Game module outlives this one: its hook would keep this load's assembly alive. Only this load's own hook
+        // goes, in case the next load already set its own (one atomic compare, so a hook set in between stays).
+        Interlocked.CompareExchange(ref global::Game.IsMavenWitnessableSpecialArea, null, WitnessHook);
+        SpawnedSpectators.Clear();
+        // Her heal and guard live on Gateway monsters, which outlast this module: take them off before the tables go.
+        foreach (var (_, state) in MapStates)
+            lock (state)
+            {
+                foreach (var effect in state.HelpEffects) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
+                state.HelpEffects.Clear();
+            }
+    }
 
     internal static CrucibleState? CrucibleStateOf(Player player) =>
         player.Instance is { } instance && CrucibleStates.TryGetValue(instance, out var state) ? state : null;
 
-    /// <summary>Loads <c>MavenDialog</c>, <c>WorldAreas</c> boss mappings, and <c>Void1..6</c> witness hashes.</summary>
+    /// <summary>Loads <c>MavenDialog</c>, the arena copies of bosses, <c>WorldAreas</c> boss mappings (a boss with
+    /// several forms once), the <c>MavenFights</c> achievements, and the <c>Void1..6</c> witness hashes with the real
+    /// areas that stand in for them.</summary>
     public static void LoadData()
     {
+        _unloaded = false;
         var environment = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.Text("Id") == "MavenBossFight");
         fightEnvironment = environment.Table is not null ? checked((ushort)environment.Index) : null;
         var dialogs = new Dictionary<string, int?[]>(StringComparer.OrdinalIgnoreCase);
@@ -151,15 +201,20 @@ public static class MavenWitnessing
         }
         _mavenDialogs = dialogs;
 
-        var varieties = new Dictionary<int, string>();
+        var varieties = new Dictionary<int, (string Id, string Name)>();
         if (ClientTables.Has("MonsterVarieties"))
         {
             int idx = 0;
             foreach (var v in ClientTables.Table("MonsterVarieties"))
-                varieties[idx++] = v.Text("Id") ?? "";
+                varieties[idx++] = (v.Text("Id") ?? "", v.Text("Name") ?? "");
         }
+        var arenaIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (id, _) in varieties.Values)
+            arenaIds.TryAdd(ArenaKey(id), id);
+        _arenaIdByKey = arenaIds;
 
         var areasByHash = new Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)>();
+        var areaLevels = new Dictionary<ushort, int>();
         if (ClientTables.Has("WorldAreas"))
         {
             foreach (var a in ClientTables.Table("WorldAreas"))
@@ -168,14 +223,34 @@ public static class MavenWitnessing
                 ushort hash = (ushort)hashInt;
                 string areaId = a.Text("Id") ?? "";
                 string name = a.Text("Name") ?? areaId;
-                var bosses = a.Ints("Bosses_MonsterVarietiesKeys")
-                    .Select(b => varieties.GetValueOrDefault(b, ""))
-                    .Where(id => id.Length > 0)
+                var listed = a.Ints("Bosses_MonsterVarietiesKeys")
+                    .Select(b => varieties.GetValueOrDefault(b, (Id: "", Name: "")))
+                    .Where(v => v.Id.Length > 0)
                     .ToList();
-                areasByHash.TryAdd(hash, (areaId, name, bosses));
+                // A boss listed in several forms counts once, as its last form.
+                var bosses = listed
+                    .Where((v, i) => !EarlierBossForms.Contains(v.Id)
+                        && !listed.Skip(i + 1).Any(later => later.Name.Length > 0 && later.Name == v.Name))
+                    .Select(v => v.Id)
+                    .ToList();
+                if (areasByHash.TryAdd(hash, (areaId, name, bosses)))
+                    areaLevels[hash] = a.IntOrNull("AreaLevel") ?? 0;
             }
         }
         _worldAreasByHash = areasByHash;
+
+        // MavenFights.Achievements1 (every fight: 30 invitations completed with at least 5 explicit mods) and
+        // Achievements2 (one per named fight, completed with at least 70% item quantity): see InvitationRolls.
+        var achievementIds = ClientTables.TableOrEmpty("AchievementItems").Select(r => r.Text("Id") ?? "").ToList();
+        var invitationAchievements = new Dictionary<string, (string[] Counted, string[] Won)>(StringComparer.Ordinal);
+        string[] AchievementIds(IEnumerable<int> rows) =>
+            [.. rows.Where(r => r >= 0 && r < achievementIds.Count).Select(r => achievementIds[r])
+                .Where(id => id.Length > 0)];
+        foreach (var row in ClientTables.TableOrEmpty("MavenFights"))
+            if (row.Text("Id") is { Length: > 0 } fightId)
+                invitationAchievements[fightId] =
+                    (AchievementIds(row.Ints("Achievements1")), AchievementIds(row.Ints("Achievements2")));
+        _invitationAchievements = invitationAchievements;
 
         var voidHashes = new HashSet<ushort>();
         if (MapBossFights.Current is { } fights)
@@ -185,24 +260,96 @@ public static class MavenWitnessing
                     voidHashes.UnionWith(inv.WitnessAreaHashes);
         }
         _voidWitnessAreaHashes = voidHashes;
-        global::Game.IsMavenWitnessableSpecialArea = IsVoidWitnessArea;
+        // Built whole, then swapped in: an out parameter on the field would show readers a half-filled table.
+        var standInByArea = StandInWitnessAreas(voidHashes, areasByHash, areaLevels, out var standInByBoss);
+        _standInWitnessByBoss = standInByBoss;
+        _standInWitnessByArea = standInByArea;
+        // Published with a release write, as the unload clears it with an atomic compare: readers see the tables whole.
+        Volatile.Write(ref global::Game.IsMavenWitnessableSpecialArea, WitnessHook);
     }
 
-    public static bool IsVoidWitnessArea(ushort areaHash16) => _voidWitnessAreaHashes.Contains(areaHash16);
-
-    // ---- Witness persistence -----------------------------------------------------------------------------------------
-
-    public static HashSet<ushort> WitnessedAreas(ISavedData data)
+    /// <summary>Earlier forms whose last form goes by another name, so the names do not show that they are one boss:
+    /// God's Chosen (The Hallowed Husk), Barthol, the Pure (the Corruptor), Pileah, Corpse Burner (Burning Corpse).
+    /// </summary>
+    static readonly HashSet<string> EarlierBossForms = new(StringComparer.Ordinal)
     {
-        var set = new HashSet<ushort>();
-        string? raw = data.Get(WitnessedDataKey);
-        if (string.IsNullOrWhiteSpace(raw)) return set;
-        foreach (string part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
-            if (ushort.TryParse(part, System.Globalization.NumberStyles.HexNumber,
-                System.Globalization.CultureInfo.InvariantCulture, out ushort h) && h != 0)
-                set.Add(h);
-        return set;
+        "Metadata/Monsters/Pope/PopeMapBoss2",
+        "Metadata/Monsters/Axis/Cleric/BlackguardClericPureBossMap",
+        "Metadata/Monsters/MotherOfFlames/MotherOfFlamesBossMap",
+    };
+
+    /// <summary>The Twisted and The Elderslayers list stand-in areas nobody stands in (<c>MavenElderGuardian1..4</c>,
+    /// <c>MavenAtlasExile1..4</c>, area level 0), each holding one boss. The areas where that boss is really fought
+    /// (the Elder guardian maps, the Conqueror arenas of level 68 and 83) witness for the stand-in: their last boss is
+    /// the stand-in's boss, or that boss without its <c>Uber</c> suffix. <paramref name="standIns"/> gives the stand-in
+    /// by boss, for a Conqueror fought in the citadel of an ordinary map.</summary>
+    static Dictionary<ushort, ushort> StandInWitnessAreas(HashSet<ushort> witnessHashes,
+        Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)> areas,
+        Dictionary<ushort, int> areaLevels, out Dictionary<string, ushort> standIns)
+    {
+        standIns = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        foreach (ushort hash in witnessHashes)
+        {
+            if (areaLevels.GetValueOrDefault(hash) != 0 || !areas.TryGetValue(hash, out var standIn)
+                || standIn.FinalBosses.Count == 0) continue;
+            string boss = standIn.FinalBosses[^1];
+            standIns.TryAdd(boss, hash);
+            if (boss.EndsWith("Uber", StringComparison.Ordinal))
+                standIns.TryAdd(boss[..^"Uber".Length], hash);
+        }
+        var byArea = new Dictionary<ushort, ushort>();
+        if (standIns.Count == 0) return byArea;
+        foreach (var (hash, area) in areas)
+        {
+            if (areaLevels.GetValueOrDefault(hash) == 0 || witnessHashes.Contains(hash) || area.FinalBosses.Count == 0)
+                continue;
+            if (standIns.TryGetValue(area.FinalBosses[^1], out ushort key))
+                byArea[hash] = key;
+        }
+        return byArea;
     }
+
+    /// <summary>The arena copy the Maven stands in her Crucible: the boss's own <c>...Standalone</c> row, spelled with
+    /// any case and underscores (<c>TheElderStandalone_</c>, <c>FragmentOfAngerSTANDALONE</c>); for a Conqueror's
+    /// <c>...ApparitionUber</c> the <c>...ApparitionStandalone</c> row. A boss with no such row, or one the server
+    /// cannot build yet, stays itself.</summary>
+    static string ArenaCopyOf(string bossId)
+    {
+        string key = ArenaKey(bossId);
+        if (key.EndsWith("uber", StringComparison.Ordinal)) key = key[..^"uber".Length];
+        return _arenaIdByKey.TryGetValue(key + "standalone", out string? copy)
+            && global::Game.Monsters.Find(copy) is { Supported: true } ? copy : bossId;
+    }
+
+    // The Feared stands the Synthete Nightmare's arena copy (LifeMultiplier 2430) for Venarius, not his own
+    // ...Standalone row (400): kept from main (aa4e8a7167).
+    const string VenariusBoss = "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss";
+    const string FearedVenariusCopy = "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2Standalone";
+
+    static string ArenaKey(string varietyId) => varietyId.Replace("_", "", StringComparison.Ordinal).ToLowerInvariant();
+
+    public static bool IsVoidWitnessArea(ushort areaHash16) =>
+        _voidWitnessAreaHashes.Contains(areaHash16) || _standInWitnessByArea.ContainsKey(areaHash16);
+
+    /// <summary>The witness an area saves: the stand-in of an Elder guardian map or Conqueror arena, else itself.
+    /// </summary>
+    static ushort WitnessKeyOf(ushort areaHash16) =>
+        _standInWitnessByArea.GetValueOrDefault(areaHash16, areaHash16);
+
+    /// <summary>Whether this is the Conqueror of the map's citadel, whom she waits for after the map's boss.</summary>
+    internal static bool WatchesConqueror(Player player, string varietyId) =>
+        player.Instance is { } instance && MapStates.TryGetValue(instance, out var state)
+        && state is { Active: true, Completed: false } && IsConqueror(state, varietyId);
+
+    static bool IsConqueror(MapWitnessState state, string varietyId) =>
+        state.ConquerorWitness != 0 && _standInWitnessByBoss.GetValueOrDefault(varietyId) == state.ConquerorWitness;
+
+    // ---- Witness persistence ----------------------------------------------------------------------------------------
+
+    public static HashSet<ushort> WitnessedAreas(ISavedData data) => [.. ParseHashes(data.Get(WitnessedDataKey))];
+
+    /// <summary>The witnessed areas in the order the Maven witnessed them.</summary>
+    static List<ushort> WitnessOrder(ISavedData data) => ParseHashes(data.Get(WitnessedDataKey));
 
     public static IReadOnlyList<ushort> WitnessedAreaHashes(ISavedData data) =>
         [.. WitnessedAreas(data).Order()];
@@ -212,9 +359,10 @@ public static class MavenWitnessing
         if (areaHash16 == 0) return false;
         return data.Change(WitnessedDataKey, old =>
         {
-            var set = ParseHashes(old);
-            if (!set.Add(areaHash16)) return null;
-            return FormatHashes(set);
+            var list = ParseHashes(old);
+            if (list.Contains(areaHash16)) return null;
+            list.Add(areaHash16);
+            return FormatHashes(list);
         });
     }
 
@@ -224,29 +372,27 @@ public static class MavenWitnessing
         if (toRemove.Count == 0) return false;
         return data.Change(WitnessedDataKey, old =>
         {
-            var set = ParseHashes(old);
-            int before = set.Count;
-            set.ExceptWith(toRemove);
-            return set.Count == before ? null : FormatHashes(set);
+            var list = ParseHashes(old);
+            return list.RemoveAll(toRemove.Contains) == 0 ? null : FormatHashes(list);
         });
     }
 
     public static bool ClearWitnessedAreas(ISavedData data) =>
         data.Change(WitnessedDataKey, old => string.IsNullOrEmpty(old) ? null : "");
 
-    static HashSet<ushort> ParseHashes(string? raw)
+    static List<ushort> ParseHashes(string? raw)
     {
-        var set = new HashSet<ushort>();
-        if (string.IsNullOrWhiteSpace(raw)) return set;
+        var list = new List<ushort>();
+        if (string.IsNullOrWhiteSpace(raw)) return list;
         foreach (string part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
             if (ushort.TryParse(part, System.Globalization.NumberStyles.HexNumber,
-                System.Globalization.CultureInfo.InvariantCulture, out ushort h) && h != 0)
-                set.Add(h);
-        return set;
+                System.Globalization.CultureInfo.InvariantCulture, out ushort h) && h != 0 && !list.Contains(h))
+                list.Add(h);
+        return list;
     }
 
-    static string FormatHashes(HashSet<ushort> set) =>
-        string.Join(',', set.Order().Select(h => h.ToString("x4", System.Globalization.CultureInfo.InvariantCulture)));
+    static string FormatHashes(List<ushort> list) =>
+        string.Join(',', list.Select(h => h.ToString("x4", System.Globalization.CultureInfo.InvariantCulture)));
 
     // ---- MavenFights progression helpers -----------------------------------------------------------------------------
 
@@ -379,6 +525,12 @@ public static class MavenWitnessing
         var fight = MapBossFights.Current?.InvitationById(fightId);
         if (fight is null || ItemsFor(player).Row(fight.ItemRow) is not { } type)
             return false;
+        if (!InvitationOpenable(fight, player.Character.LeagueQuestFlags))
+        {
+            Console.WriteLine($"[maven] {player.Connection.Remote} open_maven_invitation {fight.Id}: "
+                + "refused, not ready or not the current step");
+            return true;
+        }
 
         byte slot = (byte)Math.Clamp(fight.Slot, 0, 10);
         var items = ItemsOf(player);
@@ -422,9 +574,9 @@ public static class MavenWitnessing
     static async Task ActivateFirstWitnessInCurrentMap(Player player)
     {
         var state = MapStates.GetOrCreateValue(player.Instance);
-        state.Active = true;
         state.FirstWitness = !player.Character.LeagueQuestFlags.Contains(EnvoyEncounters.LqfMavenBeacon)
             && !ClientHasQuestFlag(player, "HaveMavenMapDeviceAlteration");
+        state.WitnessesMap |= state.FirstWitness;
         await EnsureMavenSpectatorSpawned(player, state);
         await PlayMavenDialog(player, "MavenBossFightEncounter", state.SpectatorId);
     }
@@ -461,11 +613,12 @@ public static class MavenWitnessing
             && !ClientHasQuestFlag(player, "HaveMavenMapDeviceAlteration");
 
         bool regularWitness = false;
+        ushort conquerorWitness = 0;
         if (run.BossOption == 1 && lqfs.Contains(EnvoyEncounters.LqfMavenBeacon))
         {
             var data = WorldOf(PlayerOf(player)).AccountData;
             var witnessed = WitnessedAreas(data);
-            if (!witnessed.Contains(player.Layout.Hash))
+            if (!witnessed.Contains(WitnessKeyOf(player.Layout.Hash)))
             {
                 if (IsVoidWitnessArea(player.Layout.Hash))
                     regularWitness = true;
@@ -476,15 +629,51 @@ public static class MavenWitnessing
                         regularWitness = true;
                 }
             }
+            // A Conqueror of any level counts, whatever his map's tier and witness.
+            if (HunterCitadel.BossOf(player) is { } conqueror
+                && _standInWitnessByBoss.TryGetValue(conqueror, out ushort standIn) && !witnessed.Contains(standIn))
+                conquerorWitness = standIn;
         }
 
-        if (!firstWitness && !regularWitness) return;
+        bool witnessesMap = firstWitness || regularWitness;
+        if (!witnessesMap && conquerorWitness == 0) return;
         var state = MapStates.GetOrCreateValue(player.Instance);
-        state.Active = true;
         state.FirstWitness |= firstWitness;
+        state.WitnessesMap |= witnessesMap;
+        if (conquerorWitness != 0) state.ConquerorWitness = conquerorWitness;
         await EnsureMavenSpectatorSpawned(player, state);
-        await PlayMavenDialog(player, IsVoidWitnessArea(player.Layout.Hash)
-            ? "MavenOffAtlasBossEncounter" : "MavenBossFightEncounter", state.SpectatorId);
+        ushort here = player.Layout.Hash;
+        string? comment = witnessesMap ? BossComment(here) : null;
+        string encounter = witnessesMap && !IsVoidWitnessArea(here) ? comment ?? "MavenBossFightEncounter"
+            : FirstOffAtlasWitness(player, WorldOf(PlayerOf(player)).AccountData) ? "MavenFirstOffAtlassBossEncounter"
+            : comment ?? "MavenOffAtlasBossEncounter";
+        await PlayMavenDialog(player, encounter, state.SpectatorId);
+    }
+
+    /// <summary>Her comment on the map's boss in place of the plain encounter line. Estimated (only the line names say
+    /// where they belong): Sirus, The Elder, The Shaper and Kitava by their varieties, "Three." for three different
+    /// bosses, "Many!" for any other number above one; none for anything else. Her Merveil comment has no moment: no
+    /// area with Merveil can be witnessed.</summary>
+    static string? BossComment(ushort areaHash)
+    {
+        if (!_worldAreasByHash.TryGetValue(areaHash, out var info)) return null;
+        var bosses = info.FinalBosses;
+        static bool Is(string id, string prefix) => id.Split('/')[^1].StartsWith(prefix, StringComparison.Ordinal);
+        if (bosses.Any(b => Is(b, "AtlasExile5"))) return "MavenSirusComment";
+        if (bosses.Any(b => Is(b, "TheElder"))) return "MavenElderComment";
+        if (bosses.Any(b => Is(b, "TheShaper"))) return "MavenShaperComment";
+        if (bosses.Any(b => Is(b, "KitavaFinalMap"))) return "MavenKitavaComment";
+        return bosses.Count == 3 ? "MavenTrioFightComment" : bosses.Count > 1 ? "MavenGroupBossFightComment" : null;
+    }
+
+    /// <summary>Whether this would be the first boss she witnesses off the Atlas. Estimated: no off-Atlas witness is
+    /// saved and no off-Atlas invitation (Void1..6) was ever won, so it can be the first again after a lost
+    /// invitation.</summary>
+    static bool FirstOffAtlasWitness(Player player, ISavedData data)
+    {
+        var lqfs = player.Character.LeagueQuestFlags;
+        return !WitnessedAreas(data).Any(IsVoidWitnessArea)
+            && MapBossFights.Current?.Invitations.Any(f => f.IsVoid && lqfs.Contains(f.CompleteLeagueFlag)) != true;
     }
 
     static async Task EnsureMavenSpectatorSpawned(Player player, MapWitnessState state)
@@ -528,7 +717,8 @@ public static class MavenWitnessing
     public static int DestructivePlayBossCount(int remainingMonsters) =>
         remainingMonsters < 50 ? 3 : remainingMonsters < 120 ? 2 : 1;
 
-    /// <summary>AreaTick binding: releases staggered Maven Crucible waves and applies Maven's Grace buff/heal during witnessing.</summary>
+    /// <summary>AreaTick binding: releases staggered Maven Crucible waves; in a watched map, helps the boss and
+    /// speaks when it changes phase.</summary>
     public static Func<Player, double, Task>? TickBinding(Player player)
     {
         if (player.Layout.Id == MavenHubAreaId)
@@ -553,18 +743,20 @@ public static class MavenWitnessing
         return async (p, _) =>
         {
             if (p.Closed || p.LeavingArea) return;
-            if (!MapStates.TryGetValue(p.Instance, out var state) || !state.Active || state.Completed) return;
+            // One read: the map state and every help record below name this same instance.
+            var instance = p.Instance;
+            if (instance is null || !MapStates.TryGetValue(instance, out var state)) return;
+            // Before the early return: a help still running when the map's boss dies must still end.
+            await ExpireHelpEffects(p, instance, state, AreaTime(p));
+            if (!state.Active || state.Completed) return;
             await EnsureMavenSpectatorSpawned(p, state);
-            bool done;
             uint cachedBossId;
             int cachedSearchVer;
             lock (state)
             {
-                done = state.BossBuffed && state.BossHealed;
                 cachedBossId = state.BossId;
                 cachedSearchVer = state.BossSearchVersion;
             }
-            if (done) return;
 
             uint targetKey = 0;
             SpawnedMonster? boss = null;
@@ -587,7 +779,7 @@ public static class MavenWitnessing
                     {
                         var (id, m) = living[i];
                         if (m.Dead || m.Life == 0 || m.Rarity != MonsterRarity.Unique) continue;
-                        if (node is not null && m.Variety is { } v && !node.FinalBosses.Contains(v.Id)) continue;
+                        if (m.Variety is { } v && !IsWatchedBoss(p, state, node, v.Id)) continue;
                         targetKey = id;
                         boss = m;
                         break;
@@ -600,6 +792,17 @@ public static class MavenWitnessing
                 }
             }
             if (boss is null || boss.MaxLife == 0) return;
+
+            int phase = boss.LifePhases is { } gate ? gate.Completed + (gate.Active ? 1 : 0) : 0;
+            bool newPhase;
+            lock (state)
+            {
+                newPhase = targetKey == cachedBossId && phase > state.BossPhase;
+                state.BossPhase = phase;
+            }
+            if (newPhase)
+                foreach (var peer in InstancePeers(p))
+                    await PlayMavenDialog(peer, "MavenWitnessPhaseTransition", state.SpectatorId);
 
             if (!state.ExtraBossesSpawned && boss.Life < boss.MaxLife)
             {
@@ -628,39 +831,196 @@ public static class MavenWitnessing
                             double angle = 2.0 * Math.PI * i / count;
                             var pos = p.Layout.Near((origin.X + (int)Math.Round(Math.Cos(angle) * 16), origin.Y + (int)Math.Round(Math.Sin(angle) * 16)));
                             uint extraId = await global::Game.SpawnMonster(p, chosen, lvl, MonsterRarity.Unique, pos.X, pos.Y, log: true, alone: false, unrisen: false, bulk: true,
-                                owned: (id, _) => AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, id));
-                            if (extraId != 0) AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, extraId);
+                                owned: (id, _) => AtlasKeystoneMechanics.MarkDestructivePlayBoss(instance, id));
+                            if (extraId != 0) AtlasKeystoneMechanics.MarkDestructivePlayBoss(instance, extraId);
                         }
                         await PlayMavenDialog(p, "MavenReleaseBossIntoArena", state.SpectatorId);
                     }
                 }
             }
 
-            if (!state.BossBuffed && boss.Life < boss.MaxLife * 85L / 100L)
-            {
-                state.BossBuffed = true;
-                ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, targetKey,
-                    InstanceEntities.AddBuff(targetKey, buffInst, MavenBossBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven's Grace buff on boss 0x{targetKey:x}");
-                await PlayMavenDialog(p, "MavenGuardSkill", state.SpectatorId);
-            }
-            else if (!state.BossHealed && boss.Life < boss.MaxLife * 60L / 100L)
-            {
-                state.BossHealed = true;
-                uint heal = Math.Max(1u, boss.MaxLife * 15u / 100u);
-                boss.Life = Math.Min(boss.MaxLife, boss.Life + heal);
-                ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, targetKey,
-                    InstanceEntities.AddBuff(targetKey, buffInst, MavenBossHealBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven boss heal buff on boss 0x{targetKey:x}");
-                await global::Game.SendWorldRecord(p, targetKey,
-                    InstanceProtocol.LifeUpdate(targetKey, boss.Life),
-                    $"0x01b1 Maven heals witnessed boss 0x{targetKey:x} to {boss.Life}/{boss.MaxLife}");
-                await PlayMavenDialog(p, "MavenHealSkill", state.SpectatorId);
-            }
+            if (boss.Life < boss.MaxLife) await HelpWatchedBoss(p, instance, state, targetKey, boss);
         };
     }
+
+    /// <summary>Whether a unique is a boss she watches: the citadel's Conqueror, or a final boss of the map or area
+    /// (only a listed boss's death is witnessed).</summary>
+    static bool IsWatchedBoss(Player player, MapWitnessState state, AtlasProgress.Node? node, string varietyId)
+    {
+        if (IsConqueror(state, varietyId)) return true;
+        if (!state.WitnessesMap) return false;
+        if (node is not null) return node.FinalBosses.Contains(varietyId);
+        return _worldAreasByHash.TryGetValue(player.Layout.Hash, out var area) && area.FinalBosses.Contains(varietyId);
+    }
+
+    // ---- Her help to the boss she watches -------------------------------------------------------------------------
+
+    // The help skills of TheMavenMap (MonsterVarieties 9026) the server can carry out; the guard's cooldown is from
+    // GrantedEffectsPerLevel (GrantedEffects 10617 MavenMapQuickGuardAlly, Cooldown 10000). The tendrils, the decay on
+    // hit, the clone and the four orb skills need monsters, ground effects or on-hit damage the server does not build
+    // yet; they are left out.
+    // Estimated (no source, the user's call 2026-12-26): she casts one random help skill that is ready, one at a time,
+    // once the boss has lost life; her cast time is 2.5 s (GrantedEffects), so she picks again 2.5 s after a cast.
+    const double MavenHelpCastSeconds = 2.5, MavenGuardCooldown = 10.0, MavenGuardSeconds = 3.0, MavenHealSeconds = 2.0;
+    // Estimated: the heal is about 20% of the boss's life over 2 s (the user, 2026-12-26): 600% per minute, given to
+    // its energy shield too, which buff 1772 maven_boss_heal also regenerates. The client lists no cooldown; poewiki
+    // says it grows after every cast, so 10 s after the first heal and 5 s more per heal on the same boss (Estimated,
+    // no number anywhere).
+    const int MavenHealRegenPerMinutePct = 600;
+    const double MavenHealFirstCooldown = 10.0, MavenHealCooldownStep = 5.0;
+    // Estimated: the guard's buff 1789 maven_quick_guard holds additional physical damage reduction and all
+    // resistances; the client's "absorbs 75% of damage for 3 s" is given as 75 to both, without the absorb cap.
+    const int MavenGuardReductionPct = 75;
+    const string MavenHealStats = "maven_boss_heal", MavenGuardStats = "maven_quick_guard";
+
+    static async Task HelpWatchedBoss(Player p, InstanceState instance, MapWitnessState state, uint targetKey,
+        SpawnedMonster boss)
+    {
+        double now = AreaTime(p);
+        string skill;
+        lock (state)
+        {
+            if (now < state.NextHelpAt) return;
+            if (state.HealTarget != targetKey)
+            {
+                state.HealTarget = targetKey;
+                state.HealCasts = 0;
+            }
+            bool healReady = now >= state.HelpReadyAt.GetValueOrDefault(MavenHealStats, double.NegativeInfinity);
+            bool guardReady = now >= state.HelpReadyAt.GetValueOrDefault(MavenGuardStats, double.NegativeInfinity);
+            if (!healReady && !guardReady) return;
+            skill = healReady && guardReady ? (global::Game.AreaRng(p).Next(2) == 0 ? MavenHealStats : MavenGuardStats)
+                : healReady ? MavenHealStats : MavenGuardStats;
+            state.NextHelpAt = now + MavenHelpCastSeconds;
+            state.HelpReadyAt[skill] = now + (skill == MavenHealStats
+                ? MavenHealFirstCooldown + MavenHealCooldownStep * state.HealCasts++
+                : MavenGuardCooldown);
+        }
+        bool heal = skill == MavenHealStats;
+        double seconds = heal ? MavenHealSeconds : MavenGuardSeconds;
+        var effect = new HelpEffect(now + seconds, targetKey, boss, p.NextBuff++, skill);
+        // Listed and set under one lock, so an unload (ClearTables) sees every stat to take off, and none comes after.
+        lock (state)
+        {
+            if (_unloaded) return;
+            state.HelpEffects.Add(effect);
+            boss.SetTemporaryStats(skill, heal
+                ? new Dictionary<uint, int>
+                {
+                    [Stat.LifeRegenerationRatePerMinutePct] = MavenHealRegenPerMinutePct,
+                    [Stat.BaseEnergyShieldRegenerationRatePerMinutePct] = MavenHealRegenPerMinutePct,
+                }
+                : new Dictionary<uint, int>
+                {
+                    [Stat.BaseAdditionalPhysicalDamageReductionPct] = MavenGuardReductionPct,
+                    [Stat.ResistAllPct] = MavenGuardReductionPct,
+                });
+        }
+        // The buff is the area's record, so if this player left meanwhile, or a send fails, another one in the map
+        // carries it. Buff.Add fills the fields the row's client behaviour reads: maven_quick_guard (QuickGuardBuff)
+        // reads one list word, its remaining absorb, and the client crashes without it.
+        byte[] buff = new Buff(heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId,
+            U68: Buff.Seconds(seconds)).Add(targetKey, effect.BuffInstance);
+        // Checked at each carrier's send gate: once the effect ended (expiry, unload) before its buff went out, no
+        // carrier sends it, so no 0x01c1 can follow its end with nothing left to take it off.
+        var carrier = await SendHelpRecord(p, instance, null, targetKey, () =>
+        {
+            lock (state)
+            {
+                if (!state.HelpEffects.Contains(effect)) return null;
+                effect.Shown = true;
+                return buff;
+            }
+        }, $"0x01c1 Maven {(heal ? "heal" : "guard")} on boss 0x{targetKey:x} for {seconds} s");
+        if (carrier is null)
+        {
+            // Nobody left in the map got the buff: her stats come off now instead of at expiry. A buff that passed
+            // a send gate before that send failed stays listed, so its expiry still sends the 0x01c2.
+            lock (state)
+            {
+                if (effect.Shown || !state.HelpEffects.Remove(effect)) return;
+                boss.RemoveTemporaryStats(skill);
+            }
+            return;
+        }
+        Console.WriteLine($"[maven] {p.Character.Name}: Maven casts {(heal ? "her heal" : "her guard")} "
+            + $"on boss 0x{targetKey:x} ({boss.Life}/{boss.MaxLife} life)");
+        // After the send: her line only to a player still in this map, and not once the module unloaded.
+        if (ReferenceEquals(carrier, p) && !_unloaded && !p.Closed && !p.LeavingArea
+            && ReferenceEquals(p.Instance, instance))
+            await PlayMavenDialog(p, heal ? "MavenHealSkill" : "MavenGuardSkill", state.SpectatorId);
+    }
+
+    static async Task ExpireHelpEffects(Player p, InstanceState instance, MapWitnessState state, double now)
+    {
+        List<HelpEffect>? due = null;
+        lock (state)
+        {
+            for (int i = state.HelpEffects.Count - 1; i >= 0; i--)
+                if (now >= state.HelpEffects[i].Until)
+                {
+                    (due ??= []).Add(state.HelpEffects[i]);
+                    state.HelpEffects.RemoveAt(i);
+                }
+        }
+        if (due is null) return;
+        // Every stat comes off before any send, so a send that fails cannot leave one behind.
+        foreach (var effect in due) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
+        // Shared over the removals, so a carrier whose send failed is not picked again for the next one.
+        HashSet<Player> failed = [];
+        // Shown is final now: it is only set under the lock while the effect is listed. A buff never shown gets no
+        // 0x01c2, and its own send finds the effect gone at the gate and is dropped.
+        foreach (var effect in due)
+        {
+            if (!effect.Shown) continue;
+            byte[] removal = InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance);
+            if (await SendHelpRecord(p, instance, failed, effect.Target, () => removal,
+                    $"0x01c2 Maven help buff ended on 0x{effect.Target:x}") is null)
+                return;
+        }
+    }
+
+    /// <summary>Sends one of her help records (a buff or its removal: the area's record) to
+    /// <paramref name="preferred"/> if still live in <paramref name="instance"/>, else to another live player there,
+    /// moving on to the next one when a send throws or is not delivered (closed session, area left, gate refused).
+    /// Every such player joins <paramref name="failed"/> and is skipped from then on, even while its socket still
+    /// looks open. <paramref name="record"/> runs at the send gate; null there withdraws the record and stops. Returns
+    /// the player that got it, or null when it was withdrawn or no player is left.</summary>
+    static async Task<Player?> SendHelpRecord(Player preferred, InstanceState instance, HashSet<Player>? failed,
+        uint target, Func<byte[]?> record, string log)
+    {
+        bool withdrawn = false;
+        byte[]? AtGate() => record() is { } bytes ? bytes : Withdraw();
+        byte[]? Withdraw()
+        {
+            withdrawn = true;
+            return null;
+        }
+        while (HelpCarrier(preferred, instance, failed) is { } carrier)
+        {
+            bool sent;
+            try { sent = await global::Game.SendWorldRecord(carrier, target, AtGate, log); }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            {
+                sent = false;
+            }
+            if (sent) return carrier;
+            if (withdrawn) return null;
+            (failed ??= []).Add(carrier);
+        }
+        return null;
+    }
+
+    static Player? HelpCarrier(Player preferred, InstanceState instance, HashSet<Player>? failed)
+    {
+        if (IsHelpCarrier(preferred, instance, failed)) return preferred;
+        foreach (var peer in instance.PlayersExcept(0))
+            if (IsHelpCarrier(peer, instance, failed)) return peer;
+        return null;
+    }
+
+    static bool IsHelpCarrier(Player peer, InstanceState instance, HashSet<Player>? failed) =>
+        failed?.Contains(peer) != true && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance);
 
     // ---- Map boss kill: first witness Beacon drop OR regular witness recording ---------------------------------------
 
@@ -685,10 +1045,15 @@ public static class MavenWitnessing
         if (!peer.Character.LeagueQuestFlags.Contains(EnvoyEncounters.LqfMavenBeacon))
             return false;
 
+        // A citadel's Conqueror comes after the map's own boss, so that boss does not end her watch there.
+        bool conqueror = IsConqueror(state, monster.VarietyId);
+        if (!conqueror && !state.WitnessesMap) return false;
+
         var data = WorldOf(PlayerOf(peer)).AccountData;
-        ushort areaHash = killer.Layout.Hash;
+        ushort areaHash = conqueror ? state.ConquerorWitness : WitnessKeyOf(killer.Layout.Hash);
+        bool firstOffAtlas = IsVoidWitnessArea(areaHash) && FirstOffAtlasWitness(peer, data);
         bool added = AddWitnessedArea(data, areaHash);
-        state.Completed = true;
+        state.Completed = conqueror || state.ConquerorWitness == 0;
         if (!added) return false;
 
         int extraWitnessChance = global::Game.MapModsOf(peer)?.Get(Stat.MapMavenCollectsAdditionalRandomMapChancePct) ?? 0;
@@ -699,8 +1064,13 @@ public static class MavenWitnessing
             if (rolls > 0)
             {
                 var witnessed = WitnessedAreas(data);
+                int minTier = ActiveAtlasFight(peer.Character.LeagueQuestFlags)?.MinMapTier ?? 0;
+                var atlas = global::Game.MapDevices?.Atlas;
                 var candidates = AtlasProgress.Maps
-                    .Where(n => n.IsWitnessable && n.AreaHashes.FirstOrDefault() is ushort ah && ah != 0 && !witnessed.Contains(ah))
+                    .Where(n => n.IsWitnessable && n.AreaHashes.FirstOrDefault() is ushort ah && ah != 0
+                        && !witnessed.Contains(ah)
+                        && (minTier == 0
+                            || atlas?.ByHash16(ah) is { } layout && MapTierGate.TierOf(peer, layout) >= minTier))
                     .ToList();
                 for (int i = 0; i < rolls && candidates.Count > 0; i++)
                 {
@@ -725,13 +1095,13 @@ public static class MavenWitnessing
         {
             bool isVoid = newlyReady.Any(f => f.IsVoid);
             await PlayMavenDialog(peer, isVoid ? "MavenOffAtlasInvitation" : "MavenInvitationToFight", state.SpectatorId);
-            foreach (var ready in newlyReady)
-                await PlayerOf(peer).Tell($"The Maven's Invitation ({ready.Id}) is ready — speak to Kirac in your Hideout.");
+            Console.WriteLine(
+                $"[maven] {peer.Character.Name}: invitation ready: {string.Join(", ", newlyReady.Select(f => f.Id))}");
         }
         else
         {
-            await PlayMavenDialog(peer, IsVoidWitnessArea(areaHash)
-                ? "MavenOffAtlasBossVictory" : "MavenBossVictory", state.SpectatorId);
+            await PlayMavenDialog(peer, firstOffAtlas ? "MavenFirstOffAtlasBossVictory"
+                : IsVoidWitnessArea(areaHash) ? "MavenOffAtlasBossVictory" : "MavenBossVictory", state.SpectatorId);
         }
         return true;
     }
@@ -781,8 +1151,14 @@ public static class MavenWitnessing
         var run = global::Game.MapRunOf(player);
         if (state.Fight is null)
         {
-            state.Fight = (run is { ItemRow: > 0 } ? MapBossFights.Current.InvitationOf(run.ItemRow) : null)
-                ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
+            if (PlannedFightOf(run?.ContentData) is { } planned)
+            {
+                state.Fight = planned.Fight;
+                state.PendingBosses = [.. planned.Bosses];
+                state.Planned = true;
+            }
+            else
+                state.Fight = InvitationFor(player, run?.ItemRow ?? 0);
             state.AreaLevel = (byte)Math.Clamp(state.Fight?.AreaLevel ?? 73, 68, 85);
             state.Center = FindCrucibleCenter(player);
         }
@@ -856,6 +1232,13 @@ public static class MavenWitnessing
         return true;
     }
 
+    // Estimated (no client value; the user's number, 2026-12-26, and 2021 forum threads 3047862/3041952: "2 at the
+    // start, then more in intervals of a few seconds, kills or not"): the first group is 2 bosses in a fight of 3 or 4
+    // and 3 in a fight of 5 or more, then one more every 7 seconds; with no boss alive the next comes at once.
+    const double CrucibleReleaseSeconds = 7.0;
+    // maven_fight_layout_override: the client shows "releases all Bosses at once" from 10 up (the mods roll 19, 26-28).
+    const int MavenFightLayoutReleaseAll = 10;
+
     internal static async Task StartCrucibleFight(Player player, CrucibleState state)
     {
         await PrepareCrucibleBosses(player, state);
@@ -880,13 +1263,33 @@ public static class MavenWitnessing
         foreach (var peer in peers)
         {
             try { await FlushQuestFlags(peer, "Maven Crucible started"); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
 
-        bool releaseAll = global::Game.MapModsOf(player)?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0;
-        int initial = releaseAll ? count : count >= 6 ? 2 : 1;
-        state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
-        await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: true);
+        // All at once: the Atlas keystone (maven_release_all_bosses_at_once) or an invitation mod "Maven releases all
+        // Bosses at once" (MapMonsterAllBossesAtOnceMaven/...Void/...Feared/...Hidden: maven_fight_layout_override).
+        var mods = global::Game.MapModsOf(player);
+        bool releaseAll = mods?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0
+            || mods?.Get(Stat.MavenFightLayoutOverride) >= MavenFightLayoutReleaseAll;
+        int initial = releaseAll ? count : count >= 5 ? 3 : 2;
+        state.NextReleaseAt = global::Game.AreaTime(player) + CrucibleReleaseSeconds;
+        await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: !releaseAll);
+        if (releaseAll) await PlayMavenDialog(player, "MavenKeystoneSummonBosses");
+    }
+
+    /// <summary>The bosses of the list the server can build. A boss it cannot is left out of the fight with a log line:
+    /// the fight goes on with the rest and is won when they die; with none left it does not start.</summary>
+    static List<string> BuildableBosses(MapBossFights.Invitation? fight, List<string> bosses)
+    {
+        var buildable = new List<string>(bosses.Count);
+        foreach (string id in bosses)
+        {
+            if (global::Game.Monsters.Find(id) is { Supported: true } variety && variety.Id == id) buildable.Add(id);
+            else Console.WriteLine($"[maven] {fight?.Id ?? "Atlas"}: boss {id} left out, the server cannot build it");
+        }
+        if (bosses.Count > 0 && buildable.Count == 0)
+            Console.WriteLine($"[maven] {fight?.Id ?? "Atlas"}: no boss can be built; the fight will not start");
+        return buildable;
     }
 
     static async Task PrepareCrucibleBosses(Player player, CrucibleState state)
@@ -899,7 +1302,7 @@ public static class MavenWitnessing
             if (!Current() || state.Started) return;
             if (!state.Planned)
             {
-                (state.PendingBosses, state.UsedWitnessHashes) = ResolveCrucibleBosses(player, state.Fight);
+                state.PendingBosses = BuildableBosses(state.Fight, ResolveCrucibleBosses(player, state.Fight));
                 state.Planned = true;
             }
             int total = state.PendingBosses.Count;
@@ -958,7 +1361,7 @@ public static class MavenWitnessing
                     CrucibleReleaseArt, now + 1.5);
             }
             if (spawnedCount > 0 || state.NextBossIndex < state.PendingBosses.Count)
-                state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
+                state.NextReleaseAt = global::Game.AreaTime(player) + CrucibleReleaseSeconds;
         }
         finally
         {
@@ -969,52 +1372,45 @@ public static class MavenWitnessing
         return spawnedCount;
     }
 
-    /// <summary>Resolves the boss MonsterVarieties to spawn inside <c>MavenHub</c>: uses the player's actual witnessed
-    /// Atlas areas for <c>Atlas1..5</c> (falling back to <see cref="MapBossFights.CrucibleWitnesses"/> if fewer than
-    /// required), or the fight's <c>WitnessAreas</c> bosses for <c>Void1..6</c>.</summary>
-    public static (List<string> Bosses, List<ushort> UsedWitnessHashes) ResolveCrucibleBosses(
-        Player player, MapBossFights.Invitation? fight)
+    /// <summary>The invitation a <c>MavenHub</c> run stands: the map item's own, else the Atlas fight whose turn it is
+    /// by the quest flags, ready or not.</summary>
+    static MapBossFights.Invitation? InvitationFor(Player player, int itemRow) =>
+        (itemRow > 0 ? MapBossFights.Current.InvitationOf(itemRow) : null)
+        ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
+
+    /// <summary>Resolves the boss MonsterVarieties to spawn inside <c>MavenHub</c>: the bosses of the player's
+    /// witnessed Atlas maps for <c>Atlas1..5</c> (only those witnessed, even if fewer than required), or the fight's
+    /// <c>WitnessAreas</c> bosses for <c>Void1..6</c>.</summary>
+    public static List<string> ResolveCrucibleBosses(Player player, MapBossFights.Invitation? fight)
     {
         var bosses = new List<string>();
-        var usedHashes = new List<ushort>();
-        var data = WorldOf(PlayerOf(player)).AccountData;
-        var witnessed = WitnessedAreas(data);
-        int need = Math.Max(1, fight?.Count ?? 3);
-
         if (fight is { IsVoid: true })
         {
-            usedHashes.AddRange(fight.WitnessAreaHashes);
             foreach (string boss in MapBossFights.Current.CrucibleWitnesses(fight.ItemRow))
-                bosses.Add(fight.Id == "Void5" && boss == "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss"
-                    ? "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2Standalone" : boss);
-            return (bosses, usedHashes);
+                bosses.Add(fight.Id == "Void5" && boss == VenariusBoss ? FearedVenariusCopy : ArenaCopyOf(boss));
+            return bosses;
         }
 
-        foreach (ushort areaHash in witnessed.Order())
+        int usedMaps = 0;
+        var data = WorldOf(PlayerOf(player)).AccountData;
+        int need = Math.Max(1, fight?.Count ?? 3);
+        foreach (ushort areaHash in WitnessOrder(data))
         {
-            if (bosses.Count >= need) break;
+            if (usedMaps >= need) break;
             if (AtlasProgress.FindByAreaHash16(areaHash) is not { IsWitnessable: true }) continue;
-            if (_worldAreasByHash.TryGetValue(areaHash, out var areaInfo) && areaInfo.FinalBosses.Count > 0)
-            {
-                string finalBoss = areaInfo.FinalBosses[^1];
-                if (!bosses.Contains(finalBoss, StringComparer.Ordinal))
-                {
-                    bosses.Add(finalBoss);
-                    usedHashes.Add(areaHash);
-                }
-            }
+            if (!_worldAreasByHash.TryGetValue(areaHash, out var areaInfo) || areaInfo.FinalBosses.Count == 0) continue;
+            usedMaps++;
+            // Estimated (client text ClientStrings 5665: the Maven replicates the witnessed boss encounter in her
+            // realm): every boss of the map's own fight, itself where it has no arena copy (Liantra beside Bazur in the
+            // Tower).
+            foreach (string boss in areaInfo.FinalBosses.Select(ArenaCopyOf))
+                if (!bosses.Contains(boss, StringComparer.Ordinal))
+                    bosses.Add(boss);
         }
-
-        if (bosses.Count < need && fight is not null)
-        {
-            foreach (string fallback in MapBossFights.Current.CrucibleWitnesses(fight.ItemRow))
-            {
-                if (bosses.Count >= need) break;
-                if (!bosses.Contains(fallback, StringComparer.Ordinal))
-                    bosses.Add(fallback);
-            }
-        }
-        return (bosses, usedHashes);
+        if (usedMaps < need)
+            Console.WriteLine($"[maven] {fight?.Id ?? "Atlas"}: {usedMaps} witnessed map(s) for {need} needed; "
+                + "the arena holds only those");
+        return bosses;
     }
 
     static async Task CheckCrucibleCompletion(Player player, MonsterInfo monster)
@@ -1037,7 +1433,7 @@ public static class MavenWitnessing
         if (pending)
         {
             int released = 0;
-            if (livingBosses < 2)
+            if (livingBosses == 0)
                 released = await ReleaseNextCrucibleBosses(player, state, 1, announceDialog: true);
             if (released > 0 || livingBosses > 0) return;
             await state.Gate.WaitAsync();
@@ -1053,37 +1449,88 @@ public static class MavenWitnessing
         await CompleteCrucibleFight(player, state, (monster.X, monster.Y));
     }
 
-    internal static async Task ConsumeFearedWitnesses(Player player, MapDevice.OpenMap map)
+    // The fight an invitation's portals open, fixed when Kirac opens them: the arena stands these bosses however the
+    // witnesses change afterwards. Kept in the map run (MapDevice.Run.ContentData), which outlives a reload of this
+    // module; an invitation whose 6 portals are used is lost with its witnesses.
+    const string PlannedFightKey = "maven.fight", PlannedBossesKey = "maven.bosses";
+
+    /// <summary>The fight and bosses <see cref="PlanInvitation"/> fixed for a run, or null for a run it did not
+    /// plan.</summary>
+    static (MapBossFights.Invitation? Fight, List<string> Bosses)? PlannedFightOf(
+        IReadOnlyDictionary<string, string>? data)
     {
-        if (map.Area.Id != MavenHubAreaId || MapBossFights.Current.InvitationOf(map.ItemRow) is not { Id: "Void5" } fight)
-            return;
-        RemoveWitnessedAreas(WorldOf(PlayerOf(player)).AccountData, fight.WitnessAreaHashes);
-        if (fight.ReadyLeagueFlag > 0 && player.Character.LeagueQuestFlags.Contains(fight.ReadyLeagueFlag))
-            await SetLeagueQuestFlags(player, [fight.ReadyLeagueFlag], on: false);
+        if (data is null || !data.TryGetValue(PlannedBossesKey, out string? bosses)) return null;
+        var fight = data.GetValueOrDefault(PlannedFightKey) is { Length: > 0 } id
+            ? MapBossFights.Current?.InvitationById(id) : null;
+        return (fight, [.. bosses.Split(',', StringSplitOptions.RemoveEmptyEntries)]);
     }
 
-    static async Task ApplyCrucibleBaseCompletion(Player peer, MapBossFights.Invitation? fight)
+    /// <summary>MapOpening: an invitation opens only while it is ready and its step is the current one, so a copy
+    /// lifted out of the receptacle cannot open a second arena after the first used the witnesses up, nor an Atlas
+    /// step already won; and only with a boss the server can build, so an arena that would not start keeps the
+    /// invitation in the device. An opening let through carries its fight and bosses into the run.</summary>
+    internal static void PlanInvitation(MapOpening request)
     {
-        var data = WorldOf(PlayerOf(peer)).AccountData;
-        var lqfs = peer.Character.LeagueQuestFlags;
-
-        // Clear witnessed areas consumed by this fight.
-        if (fight is { IsVoid: true, Id: not "Void5" })
+        if (request.Opening is not { } opening || opening.Area.Id != MavenHubAreaId) return;
+        var player = request.Player;
+        var fight = InvitationFor(player, opening.ItemRow);
+        var flags = player.Character.LeagueQuestFlags;
+        if (!(fight is null ? flags.Contains(LqfAtlasReady) : InvitationOpenable(fight, flags)))
         {
+            Console.WriteLine($"[maven] {player.Connection.Remote} opening {fight?.Id ?? "Atlas"}: "
+                + "refused, the invitation is not ready");
+            request.Opening = null;
+            // Server text: the client's MapDeviceWarningNotEnoughCollectedMapsForMaven only covers too few witnesses.
+            request.Reason = "This Maven invitation is not ready.";
+            return;
+        }
+        var bosses = BuildableBosses(fight, ResolveCrucibleBosses(player, fight));
+        if (bosses.Count == 0)
+        {
+            request.Opening = null;
+            // Server text: no client string covers an arena the server cannot fill.
+            request.Reason = "The Maven cannot stand any boss of this invitation yet.";
+            return;
+        }
+        var data = opening.ContentData is null ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(opening.ContentData, StringComparer.Ordinal);
+        data[PlannedFightKey] = fight?.Id ?? "";
+        data[PlannedBossesKey] = string.Join(',', bosses);
+        request.Opening = opening with { ContentData = data };
+    }
+
+    /// <summary>What Kirac's options ask (NPCTalk 2313-2323): the invitation's ready mark and the step before it. The
+    /// five Atlas steps share one ready mark, and each hides once won, so an Atlas invitation must also be the current
+    /// step (<see cref="ActiveAtlasFight"/>).</summary>
+    static bool InvitationOpenable(MapBossFights.Invitation fight, IReadOnlySet<int> flags) =>
+        (fight.ReadyLeagueFlag <= 0 || flags.Contains(fight.ReadyLeagueFlag))
+        && (fight.PrereqLeagueFlag <= 0 || flags.Contains(fight.PrereqLeagueFlag))
+        && (fight.IsVoid || ActiveAtlasFight(flags) == fight);
+
+    /// <summary>Opening an invitation uses up its witnesses and its ready mark at once, in every invitation (The
+    /// Feared's witnesses are its five fights; an Atlas invitation's are all the Atlas maps witnessed).</summary>
+    internal static async Task ConsumeInvitationWitnesses(Player player, MapDevice.OpenMap map)
+    {
+        if (map.Area.Id != MavenHubAreaId || PlannedFightOf(map.ContentData) is not { } plan) return;
+        var (fight, bosses) = plan;
+        Console.WriteLine($"[maven] {player.Connection.Remote} opened {fight?.Id ?? "Atlas"}: "
+            + $"arena bosses {string.Join(", ", bosses)}");
+        var data = WorldOf(PlayerOf(player)).AccountData;
+        if (fight is { IsVoid: true })
             RemoveWitnessedAreas(data, fight.WitnessAreaHashes);
-            if (fight.ReadyLeagueFlag > 0 && lqfs.Contains(fight.ReadyLeagueFlag))
-                await SetLeagueQuestFlags(peer, [fight.ReadyLeagueFlag], on: false);
-        }
-        else if (fight?.IsVoid != true)
-        {
-            var atlasWitnessed = WitnessedAreas(data)
-                .Where(h => AtlasProgress.FindByAreaHash16(h) is { IsWitnessable: true })
-                .ToList();
-            RemoveWitnessedAreas(data, atlasWitnessed);
-            if (lqfs.Contains(LqfAtlasReady))
-                await SetLeagueQuestFlags(peer, [LqfAtlasReady], on: false);
-        }
+        else
+            RemoveWitnessedAreas(data,
+                [.. WitnessedAreas(data).Where(h => AtlasProgress.FindByAreaHash16(h) is { IsWitnessable: true })]);
+        int ready = fight?.ReadyLeagueFlag ?? LqfAtlasReady;
+        if (ready > 0 && player.Character.LeagueQuestFlags.Contains(ready))
+            await SetLeagueQuestFlags(player, [ready], on: false);
+        await AtlasFeature.Refresh(player);
+    }
 
+    static async Task ApplyCrucibleBaseCompletion(Player peer)
+    {
+        // The witnesses and the ready mark went when the portals opened (ConsumeInvitationWitnesses).
+        var lqfs = peer.Character.LeagueQuestFlags;
         // Advance base progression LQFs immediately; first-clear passive reward waits until beacon interaction (state 2 -> 3).
         var toSet = new List<int>();
         if (!lqfs.Contains(LqfCompletedAnyMavenFight)) toSet.Add(LqfCompletedAnyMavenFight);
@@ -1091,6 +1538,23 @@ public static class MavenWitnessing
         if (!lqfs.Contains(LqfVoidQuestUnlocked)) toSet.Add(LqfVoidQuestUnlocked);
         if (toSet.Count > 0)
             await SetLeagueQuestFlags(peer, toSet);
+    }
+
+    // The achievements' own text (Achievements rows 1735 and 1633): "while they have at least 5 Explicit Modifiers",
+    // "while they have at least 70% item Quantity".
+    const int InvitationAchievementExplicitMods = 5, InvitationAchievementQuantityPct = 70;
+
+    /// <summary>The opened invitation's explicit mod count and item quantity, as its tooltip shows them: the run's
+    /// <see cref="MapMods.ExplicitMods"/> are the invitation's own rolled explicits (MapDeviceRecipes "MavenFight"
+    /// adds no mods of its own), unscaled. A fight opened without an invitation has neither.</summary>
+    static (int ExplicitMods, int Quantity) InvitationRolls(MapMods mods)
+    {
+        int quantity = 0;
+        foreach (var mod in mods.ExplicitMods)
+            quantity += mod.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct)
+                + mod.GetValueOrDefault(Stat.MapImplicitItemDropQuantityPlusPct)
+                + mod.GetValueOrDefault(Stat.MapUnscaledItemDropQuantityPlusPct);
+        return (mods.ExplicitMods.Count, quantity);
     }
 
     internal static async Task CompleteCrucibleFight(Player player, CrucibleState state, (int X, int Y) dropAt)
@@ -1104,7 +1568,9 @@ public static class MavenWitnessing
         }
         finally { state.Gate.Release(); }
         var fight = state.Fight;
-        string? owner = global::Game.MapRunOf(player)?.Owner;
+        var run = global::Game.MapRunOf(player);
+        string? owner = run?.Owner;
+        var (explicitMods, quantity) = InvitationRolls(run?.Mods ?? MapMods.None);
         bool ownerPresent = false;
         bool anyFirstClear = false;
         var peers = InstancePeers(player);
@@ -1120,10 +1586,18 @@ public static class MavenWitnessing
                 bool firstClear = fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag);
                 anyFirstClear |= firstClear;
 
-                await ApplyCrucibleBaseCompletion(peer, fight);
+                await ApplyCrucibleBaseCompletion(peer);
                 if (!string.IsNullOrEmpty(peerName)) state.CompletedPeers.Add(peerName);
+                if (fight is not null && _invitationAchievements.TryGetValue(fight.Id, out var achievements))
+                {
+                    if (quantity >= InvitationAchievementQuantityPct)
+                        foreach (string id in achievements.Won) await global::Game.AwardAchievementItem(peer, id);
+                    if (explicitMods >= InvitationAchievementExplicitMods)
+                        foreach (string id in achievements.Counted)
+                            await global::Game.AdvanceAchievementCounter(peer, id);
+                }
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
         if (fight is { CompleteLeagueFlag: > 0 } && !string.IsNullOrEmpty(owner) && !ownerPresent)
             anyFirstClear = true;
@@ -1146,11 +1620,17 @@ public static class MavenWitnessing
                 await FlushQuestFlags(peer, "Maven Crucible complete");
                 await AtlasFeature.SyncTreeFlags(peer);
                 await AtlasFeature.Refresh(peer);
-                await PlayMavenDialog(peer, "MavenAllBossesDead");
-                if (anyFirstClear)
-                    await PlayerOf(peer).Tell("The Maven's Crucible is complete — interact with the central beacon to claim your Atlas Passive reward.");
+                // Estimated from the lines' words (MavenDialog names no trigger): "We've won! The Atlas is ours." only
+                // ends The Atlas (Atlas5); every other arena ends on her outro, then her prompt to bring more
+                // ("Go get more." .. "Now go retrieve more challengers for the next round!").
+                if (fight?.Id == "Atlas5") await PlayMavenDialog(peer, "MavenAllBossesDead");
+                else
+                {
+                    await PlayMavenDialog(peer, "MavenOutroMultiBossArena");
+                    await PlayMavenDialog(peer, "MavenPostfightPrompt");
+                }
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
 
         await DropCrescentSplinters(player, fight, dropAt);
@@ -1185,7 +1665,7 @@ public static class MavenWitnessing
             {
                 string peerName = CharacterName(peer);
                 if (string.IsNullOrEmpty(peerName) || state.CompletedPeers.Add(peerName))
-                    await ApplyCrucibleBaseCompletion(peer, fight);
+                    await ApplyCrucibleBaseCompletion(peer);
 
                 var lqfs = peer.Character.LeagueQuestFlags;
                 bool firstClear = fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag);
@@ -1202,7 +1682,7 @@ public static class MavenWitnessing
                 if (firstClear)
                     await PlayMavenDialog(peer, "MavenPassivesWon");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
     }
 
@@ -1306,7 +1786,8 @@ public static class MavenWitnessing
         }
     }
 
-    /// <summary>Handles kills inside <c>MavenHub</c>, <c>MavenBoss</c>, and off-Atlas <c>Void1..6</c> boss areas.</summary>
+    /// <summary>Handles kills inside <c>MavenHub</c>, <c>MavenBoss</c>, off-Atlas <c>Void1..6</c> boss areas and maps
+    /// with a Conqueror's citadel.</summary>
     internal static async Task OnMonsterKilled(Player player, MonsterInfo monster)
     {
         if (player.Layout.Id == MavenHubAreaId)
@@ -1345,14 +1826,42 @@ public static class MavenWitnessing
 
         // Off-Atlas Void1..6 witnessable areas (e.g. Shaper, Elder, Uber Atziri, Chayula, Guardians) have no AtlasNode
         // handled by AtlasModule.CompleteMapOnBossKill — record their Maven witness here when their final boss dies.
-        if (IsVoidWitnessArea(player.Layout.Hash) && AtlasProgress.OfArea(player.Layout.Id) is null
-            && IsAreaFinalBossKill(player, monster))
+        // A citadel's Conqueror dies after his map is complete, so he is recorded here too.
+        if (WatchesConqueror(player, monster.VarietyId)
+            || IsVoidWitnessArea(player.Layout.Hash) && AtlasProgress.OfArea(player.Layout.Id) is null
+                && IsAreaFinalBossKill(player, monster))
         {
             foreach (var peer in InstancePeers(player))
             {
                 if (await OnMapBossKilled(player, peer, monster, null))
                     await AtlasFeature.Refresh(peer);
             }
+        }
+    }
+
+    /// <summary>Every player in the Crucible is dead while bosses are still up.</summary>
+    const double WipeAnnounceWindowSeconds = 5.0;
+
+    internal static async Task OnPlayerDied(Player player)
+    {
+        if (player.Layout.Id != MavenHubAreaId || player.Instance is null
+            || !CrucibleStates.TryGetValue(player.Instance, out var state) || !state.Started || state.Completed)
+            return;
+        var peers = InstancePeers(player);
+        if (peers.Any(p => p.PlayerLife > 0)) return;
+        double now = AreaTime(player);
+        lock (state)
+        {
+            // One wipe, one line: nobody revives and dies again within this window.
+            if (now - state.WipeAnnouncedAt < WipeAnnounceWindowSeconds) return;
+            state.WipeAnnouncedAt = now;
+        }
+        // One peer's lost connection must not keep the line from the others: the window above blocks a retry.
+        foreach (var peer in peers)
+        {
+            if (peer.Closed || peer.LeavingArea) continue;
+            try { await PlayMavenDialog(peer, "MavenAllPlayersDead"); }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
     }
 
