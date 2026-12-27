@@ -1110,16 +1110,24 @@ public static partial class Game
         if (m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
         double seconds = WitherRoll(get, random);
-        if (get(Stat.WitheredOnHitFor2SecondsIfEnemyHas5OrLessWitheredChancePct) is > 0 and var chance
-            && ReadWithered(m, WitherApplicationTime(m, now)).Count <= 5 && RandomRolls.Chance(chance, 100, random))
-            seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
         if (get(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) is > 0 and var poisonMin
             && m.Poisons.Stacks(now) >= poisonMin)
             seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
-        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random, applyResistances, reflectTo);
+        double unconditional = seconds;
+        if (get(Stat.WitheredOnHitFor2SecondsIfEnemyHas5OrLessWitheredChancePct) is > 0 and var chance
+            && ReadWithered(m, now).Count <= 5 && RandomRolls.Chance(chance, 100, random))
+            seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
+        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random, applyResistances, reflectTo,
+            unconditionalSeconds: unconditional);
     }
 
-    sealed record WitherExpiryFloor(double Until);
+    sealed record WitherExpiryFloor(double Until)
+    {
+        // Only needed if Wither arrives first at this exact deadline. A qualifying ignite arriving
+        // next in the same hit keeps the old stacks and changes the hit's count and cap checks.
+        public List<WitherResistance>? IfRenewed;
+        public bool Renewed;
+    }
     static readonly RuleTable<SpawnedMonster, WitherExpiryFloor> WitherExpiryFloors = new();
 
     // Keep the original public tuple list. A parallel list is needed only for resistance-bearing stacks.
@@ -1173,33 +1181,49 @@ public static partial class Game
     static double ActiveWitherExpiryFloor(SpawnedMonster m, double now) =>
         WitherExpiryFloors.TryGetValue(m, out var floor) && floor.Until > now && m.Ignites.IgnitedAt(now) ? floor.Until : 0;
 
-    // Wither and ignite from the same hit can arrive in either order. Keep stacks held up to this
-    // instant available to the hit's stack checks and cap. Ordinary reads still expire at the deadline.
-    static double WitherApplicationTime(SpawnedMonster m, double now) =>
-        WitherExpiryFloors.TryGetValue(m, out var floor) && floor.Until == now ? Math.BitDecrement(now) : now;
-
     static void ExtendWitherThroughIgniteLocked(SpawnedMonster m, double now, double until)
     {
         if (until <= ActiveWitherExpiryFloor(m, now)) return;
-        PruneTimedWitherLocked(m, now);
+        if (PruneTimedWitherLocked(m, now) is { IfRenewed: { } renewed } floor)
+        {
+            floor.Renewed = true;
+            m.Withered.Clear();
+            foreach (var entry in renewed) m.Withered.Add(entry.Stack);
+            if (renewed.Exists(static entry => entry.Percent < 0)) TimedWitherResistances.AddOrUpdate(m, renewed);
+            else TimedWitherResistances.Remove(m);
+        }
         WitherExpiryFloors.AddOrUpdate(m, new(until));
         if (m.Withered.Count > 0) m.PresentationChanged?.Invoke();
     }
 
-    static void PruneTimedWitherLocked(SpawnedMonster m, double now)
+    static WitherExpiryFloor? PruneTimedWitherLocked(SpawnedMonster m, double now)
     {
+        if (ActiveWitherExpiryFloor(m, now) != 0) return null;
+        WitherExpiryFloors.TryGetValue(m, out var floor);
+        if (floor is not null && floor.Until < now)
+        {
+            WitherExpiryFloors.Remove(m);
+            floor = null;
+        }
         if (m.Withered.Count == 0)
         {
             TimedWitherResistances.Remove(m);
-            return;
+            return floor;
         }
-        if (ActiveWitherExpiryFloor(m, WitherApplicationTime(m, now)) != 0) return;
-        if (CurrentWitherResistances(m) is { } resistances)
+        var resistances = CurrentWitherResistances(m);
+        if (floor is not null && floor.Until == now && floor.IfRenewed is null
+            && m.Ignites.IgnitedAt(Math.BitDecrement(now)) && m.Withered.Exists(s => s.Until <= now))
+        {
+            floor.IfRenewed = resistances is not null ? [.. resistances]
+                : m.Withered.ConvertAll(static stack => new WitherResistance(stack, 0));
+        }
+        if (resistances is not null)
         {
             resistances.RemoveAll(wither => wither.Stack.Until <= now);
             if (!resistances.Exists(static wither => wither.Percent < 0)) TimedWitherResistances.Remove(m);
         }
         m.Withered.RemoveAll(s => s.Until <= now);
+        return floor;
     }
 
     // Adds <paramref name="stacks"/> Withered stacks with already-scaled duration <paramref name="seconds"/>
@@ -1215,18 +1239,33 @@ public static partial class Game
             applyResistances: source is not null);
 
     internal static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now,
-        uint? source, Random? random, bool applyResistances, Player? reflectTo = null)
+        uint? source, Random? random, bool applyResistances, Player? reflectTo = null, double? unconditionalSeconds = null)
     {
         if (stacks <= 0 || seconds <= 0 || m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
         double reflectedSeconds = seconds; // The player's own duration modifier is applied on receipt.
-        seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d) / m.RecipientDebuffRate;
+        double scale = Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d) / m.RecipientDebuffRate;
+        seconds *= scale;
         if (seconds <= 0) return;
         double pct = WitheredStackTaken(get(Stat.WitheredEffectPlusPct));
         int resistances = applyResistances ? Math.Min(0, get(Stat.EnemiesYouWitherHaveAllResistancesPct)) : 0;
-        PruneTimedWitherLocked(m, now);
-        if (random is not null && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random))
-            stacks = Math.Max(stacks, WitheredMaxStacks - m.Withered.Count);
+        var floor = PruneTimedWitherLocked(m, now);
+        bool maximum = random is not null
+            && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random);
+        int renewedCount = stacks;
+        double renewedSeconds = reflectedSeconds;
+        if (floor?.IfRenewed is { } renewed)
+        {
+            int pods = AnyToxicVines ? ReadWithered(m, now).Count - m.Withered.Count : 0;
+            if (renewed.Count + pods > 5 && unconditionalSeconds is double ordinary) renewedSeconds = ordinary;
+            if (maximum) renewedCount = Math.Max(stacks, WitheredMaxStacks - renewed.Count);
+            for (int i = 0; renewedSeconds > 0 && i < renewedCount; i++)
+            {
+                if (renewed.Count >= WitheredMaxStacks) renewed.Remove(renewed.MinBy(s => s.Stack.Until));
+                renewed.Add(new((now + renewedSeconds * scale, pct, source), resistances));
+            }
+        }
+        if (maximum) stacks = Math.Max(stacks, WitheredMaxStacks - m.Withered.Count);
         var timedResistances = CurrentWitherResistances(m);
         if (timedResistances is null && resistances < 0)
         {
@@ -1249,13 +1288,18 @@ public static partial class Game
             && get(Stat.ImmuneToWither) == 0 && reflectedSeconds > 0)
         {
             var debuff = new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = (int)Math.Round(pct) };
-            int count = Math.Min(stacks, WitheredMaxStacks);
             var area = reflectTo.Area;
             int epoch = reflectTo.ProjectileEpoch;
-            _ = AreaFrames.Start(() => CurrentGameWork && !reflectTo.Closed && !reflectTo.LeavingArea
-                && reflectTo.PlayerLife > 0 && ReferenceEquals(reflectTo.Area, area) && reflectTo.ProjectileEpoch == epoch
-                ? AddPlayerDebuffStacks(reflectTo, WitheredBuffRow, reflectTo.Id, debuff, reflectedSeconds, count, endsOnDeath: true)
-                : Task.CompletedTask);
+            _ = AreaFrames.Start(() =>
+            {
+                // The frame runs this after the hit, when both of its ailments have been applied.
+                var (duration, count) = floor?.Renewed == true ? (renewedSeconds, renewedCount) : (reflectedSeconds, stacks);
+                return duration > 0 && CurrentGameWork && !reflectTo.Closed && !reflectTo.LeavingArea
+                    && reflectTo.PlayerLife > 0 && ReferenceEquals(reflectTo.Area, area) && reflectTo.ProjectileEpoch == epoch
+                    ? AddPlayerDebuffStacks(reflectTo, WitheredBuffRow, reflectTo.Id, debuff, duration,
+                        Math.Min(count, WitheredMaxStacks), endsOnDeath: true)
+                    : Task.CompletedTask;
+            });
         }
         if (timedResistances is not null && !timedResistances.Exists(static wither => wither.Percent < 0))
             TimedWitherResistances.Remove(m);
