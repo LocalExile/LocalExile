@@ -10,6 +10,7 @@ public static partial class Game
         public GameArea Area { get; } = area;
         public uint Owner { get; } = owner;
         public AreaTimer? Expiry;
+        public Buff? Display;
         public double Until;
         public int Minimum, Maximum;
     }
@@ -49,8 +50,9 @@ public static partial class Game
             });
         }
 
-        area.Buffs.Set(player.Id, new(InnervationBuffRow, player.Id,
-            Values: [(uint)minimum, (uint)maximum], U68: Buff.Seconds(seconds)));
+        var display = new Buff(InnervationBuffRow, player.Id,
+            Values: [(uint)minimum, (uint)maximum], U68: Buff.Seconds(seconds));
+        if (area.Buffs.TrySetForEntity(player, display, player.Registration.Entity)) state.Display = display;
         // A shorter refresh moves the same timer forward, even while installation is pending.
         if (state.Expiry is { } expiry) expiry.EndFrame = area.Frame + AreaDelayFrames(seconds);
         else ScheduleInnervationExpiry(player, state, seconds);
@@ -83,6 +85,6 @@ public static partial class Game
         if (!InnervationBuffs.TryGetValue(player, out var state) || !InnervationBuffs.Remove(player)) return;
         state.Expiry?.Cancel();
         state.Area.RemoveStatBuff(new EntityId(state.Owner), state);
-        state.Area.Buffs.Clear(state.Owner, InnervationBuffRow, state.Owner);
+        if (state.Display is { } display) state.Area.Buffs.ClearIfCurrent(state.Owner, display);
     }
 }
