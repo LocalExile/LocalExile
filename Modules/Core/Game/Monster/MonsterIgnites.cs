@@ -737,14 +737,11 @@ public static partial class Game
                 if (!m.EntranceGrace) m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
-                    if (owner is null) CaptureLootAilmentsAtDeath(m, now);
                     if (spreadOwner is not null) m.LastHitBy = owner;
-                    m.Dead = true;
-                    CleanupDeadMonsterLocked(player.Area, id, m);
+                    CommitDotDeathLocked(player.Area, id, m, set.DamageLootAt, set.DamageLoot);
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     else CollectPartyVaalSoulsAtDeathLocked(player, m, spreadOwner);
                     EndDotBuffLocked(player, id, set);
-                    RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : Math.BitDecrement(set.DamageLootAt), set.DamageLoot);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);

@@ -463,14 +463,12 @@ public static partial class Game
                     m.Aggro = m.Life > 0;
                     if (m.Life == 0)
                     {
-                        if (credited is null) CaptureLootAilmentsAtDeath(m, now);
-                        m.Dead = true;
-                        CleanupDeadMonsterLocked(player.Area, id, m);
+                        double damageEnd = dots.DeathLootAt ?? now;
+                        CommitDotDeathLocked(player.Area, id, m, damageEnd, dots.DeathLoot);
                         if (source is not null) m.LastHitBy = credited;
                         if (credited is not null) CollectVaalSoulAtDeathLocked(credited, m);
                         else CollectPartyVaalSoulsAtDeathLocked(player, m, source);
                         dots.ClearAtDeath(now, poisonDeath: !leechReflection);
-                        RecordDegenLoot(player.Area, m, dots.DeathLootAt is { } at ? Math.BitDecrement(at) : now, dots.DeathLoot);
                         TryProliferateIgniteOnDotKillLocked(player, credited, m, now);
                     }
                     ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);

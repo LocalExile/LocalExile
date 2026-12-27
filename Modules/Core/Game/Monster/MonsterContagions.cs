@@ -449,7 +449,7 @@ static partial class Game
                         continue;
                     }
                     TickBloodSpell(id, m, effects.Tendrils, "Exsanguinate");
-                    TickBloodSpell(id, m, effects.Reap, "Reap", reap: true);
+                    TickBloodSpell(id, m, effects.Reap, "Reap");
                     if (!effects.Idle) continue;
                     BloodSpellDebuffs.Remove(m);
                     bloodMonsters.Remove(id);
@@ -514,20 +514,19 @@ static partial class Game
                 pending.Clear();
             }
 
-            void CommitPending(uint id, SpawnedMonster m, ref PendingDotDamage pending, string by, DamageType type,
-                bool reap = false)
+            void CommitPending(uint id, SpawnedMonster m, ref PendingDotDamage pending, string by, DamageType type)
             {
                 int damage = pending.Take(m, type, out var caster, out double at);
-                Commit(id, m, damage, caster, by, type, Math.BitDecrement(at), reap ? at : null);
+                Commit(id, m, damage, caster, by, type, at);
             }
 
-            void TickBloodSpell(uint id, SpawnedMonster m, BloodSpellDamage dot, string by, bool reap = false)
+            void TickBloodSpell(uint id, SpawnedMonster m, BloodSpellDamage dot, string by)
             {
                 if (!m.Dead && m.Life > 0)
                 {
                     dot.Accrue(m, now);
-                    CommitPending(id, m, ref dot.Damage, by, DamageType.Physical, reap);
-                    dot.ExpiredMarks?.Clear();
+                    CommitPending(id, m, ref dot.Damage, by, DamageType.Physical);
+                    dot.FinishPayment(now);
                 }
                 if (m.Dead || m.Life == 0) dot.Active.Clear();
                 dot.Present(player.Area, id, now);
@@ -560,9 +559,9 @@ static partial class Game
                         cuts, ChaosDamageToKill(m), out var winner, out double damageAt);
                     if (damage > 0)
                     {
-                        double lootAt = Math.BitDecrement(damageAt);
-                        Commit(id, m, damage, winner?.Caster, by, DamageType.Chaos, lootAt: lootAt, loot: dot.EarliestLootAt(lootAt));
-                        if (m.Life == 0) dot.Clear(damageAt);
+                        Commit(id, m, damage, winner?.Caster, by, DamageType.Chaos, damageAt,
+                            dot.EarliestLootAt(Math.BitDecrement(damageAt)));
+                        if (m.Life == 0 && !ReferenceEquals(dot, m.Contagion)) dot.Clear(damageAt);
                     }
                 }
                 if (row == PestilentStrikeDamageRow)
@@ -597,7 +596,7 @@ static partial class Game
             }
 
             void Commit(uint id, SpawnedMonster m, int damage, Player? caster, string effect, DamageType type,
-                double lootAt, double? reapDamageEnd = null, DegenLootSource? loot = null)
+                double damageEnd, DegenLootSource? loot = null)
             {
                 if (damage <= 0 || m.NonTargetable) return;
                 var owner = DotOwner(player, caster);
@@ -611,10 +610,7 @@ static partial class Game
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
-                    if (owner is null) CaptureLootAilmentsAtDeath(m, now);
-                    RecordDegenLoot(player.Area, m, lootAt, loot);
-                    m.Dead = true;
-                    CleanupDeadMonsterLocked(player.Area, id, m, reapDamageEnd: reapDamageEnd);
+                    CommitDotDeathLocked(player.Area, id, m, damageEnd, loot);
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     else CollectPartyVaalSoulsAtDeathLocked(player, m, caster);

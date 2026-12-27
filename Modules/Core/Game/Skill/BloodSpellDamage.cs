@@ -48,7 +48,18 @@ public static partial class Game
         internal readonly List<Application> Active = [];
         internal PendingDotDamage Damage;
         internal List<Application>? ExpiredMarks;
-        internal bool Idle => Active.Count == 0;
+        internal bool Idle => Active.Count == 0 && ExpiredMarks is not { Count: > 0 };
+
+        // Ray, Blight and Essence Drain can still kill inside this payment interval.
+        // Keep its marks for the rest of the pass, even when the last Reap expired.
+        double paidThrough = at;
+        internal void FinishPayment(double now)
+        {
+            if (ExpiredMarks is { } marks)
+                for (int i = marks.Count - 1; i >= 0; i--)
+                    if (marks[i].Ends <= paidThrough) marks.RemoveAt(i);
+            paidThrough = now;
+        }
         internal bool HasBurningAt(double now)
         {
             foreach (var application in Active)
@@ -302,9 +313,12 @@ public static partial class Game
         double? reapDamageEnd)
     {
         if (!BloodSpellDebuffs.TryGetValue(monster, out var effects)) return;
-        // Reap's own last partial tick can kill after the mark has reached its deadline.
         var marks = effects.Reap.Active;
-        if (reapDamageEnd.HasValue && effects.Reap.ExpiredMarks is { } expired) marks.AddRange(expired);
+        if (effects.Reap.ExpiredMarks is { } expired)
+        {
+            if (reapDamageEnd.HasValue) marks.AddRange(expired);
+            expired.Clear();
+        }
         // Charge loss is once per marked caster, even when someone else deals the killing blow.
         while (marks.Count > 0)
         {

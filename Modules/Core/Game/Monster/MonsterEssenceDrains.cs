@@ -485,11 +485,7 @@ static partial class Game
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
-                    if (owner is null) CaptureLootAilmentsAtDeath(m, now);
-                    var loot = m.EssenceDrain.DamageLoot;
-                    RecordDegenLoot(player.Area, m, Math.BitDecrement(m.EssenceDrain.DamageLootAt), loot);
-                    m.Dead = true;
-                    CleanupDeadMonsterLocked(player.Area, id, m);
+                    CommitDotDeathLocked(player.Area, id, m, m.EssenceDrain.DamageLootAt, m.EssenceDrain.DamageLoot);
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     else CollectPartyVaalSoulsAtDeathLocked(player, m, winner?.Caster);

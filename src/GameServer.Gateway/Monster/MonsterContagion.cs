@@ -207,14 +207,19 @@ public sealed class MonsterContagion
 
     /// <summary>Ends the debuff (the monster died or left). What it was affected by at the last advance is kept for the spread
     /// on death, with the time it had left then.</summary>
-    public void Clear() => Clear(last);
+    public void Clear() => Clear(last, last);
 
     /// <summary>Retain the death-spreading application at a fraction of the last advance's elapsed time.</summary>
     public void Died(double fraction = 1) => Clear(previous + Math.Clamp(fraction, 0, 1) * (last - previous));
 
-    public void Clear(double at)
+    // A delayed lethal tick belongs to the interval ending at this instant.
+    // Its remaining duration is still measured from the exact crossing.
+    public void Clear(double at) => Clear(at, Math.BitDecrement(at));
+
+    void Clear(double at, double sample)
     {
-        var strongest = Strongest(instances.Concat(ended), at, spreadsOnHit: false);
+        if (instances.Count == 0 && ended.Count == 0) return;
+        var strongest = Strongest(instances.Concat(ended), sample, spreadsOnHit: false);
         if (strongest is { } s && s.Until > at) diedWith = s.Cast with { Seconds = (s.Until - at) * expiryRate };
         instances.Clear();
         ended.Clear();
