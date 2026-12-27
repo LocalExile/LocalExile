@@ -31,6 +31,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Check converted hits and overlapping damage over time in a party with hired allies, minions and totems.
   Compare delayed Mirage Warrior hits from both clients when the summoner leaves the area.
   Extend General's Cry Autoexertion checks to variants, prolonged party combat and the full lifecycle matrix.
+  Trigger General's Cry with The Eternal Apple before moving in both Lockstep and Predictive. Check cost and cooldown.
+  Compare Vaal counters when the killer lacks a gem or has full souls. Verify who gets credit when a mixed ignite
+  kills through energy shield, and check Shock expiry when Lightning Conduit is interrupted.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
