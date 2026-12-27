@@ -1332,6 +1332,7 @@ public static partial class Game
         if (m.HasSourceValues || m.HasPriorSourceValues)
         {
             m.CollectSourceMarkChanges(from, until, ref cuts);
+            SpreadChill.CollectChanges(m, from, until, ref cuts);
             SpreadShock.CollectChanges(m, from, until, ref cuts);
             SpreadFreeze.CollectChanges(m, from, until, ref cuts);
             // Poison also affects chaos resistance independently of increased damage per ailment.
