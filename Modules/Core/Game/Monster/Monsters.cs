@@ -4541,7 +4541,7 @@ public static partial class Game
         {
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
-                    ProjectilesFor(player).ReleaseMercenaryMeteorUpheaval(id, m, a, beamOrigin, beamAim, seq);
+                    EncounterProjectiles(player).ReleaseMercenaryMeteorUpheaval(id, m, a, beamOrigin, beamAim, seq);
             return false;
         }
         if (a.Effect == MercenaryChaosCascadeEffect)
@@ -4592,7 +4592,7 @@ public static partial class Game
         {
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
-                    ProjectilesFor(player).ReleaseMercenaryTornado(id, m, a, seq, beamOrigin, areaAim);
+                    EncounterProjectiles(player).ReleaseMercenaryTornado(id, m, a, seq, beamOrigin, areaAim);
             return false;
         }
         if (a.Effect == MercenaryArtilleryBallista && a.Proxy)
