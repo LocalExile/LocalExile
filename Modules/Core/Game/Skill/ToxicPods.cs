@@ -281,6 +281,9 @@ public static partial class Game
                     if (visit is null) continue;
                     if (monster.Dead || monster.Life == 0 || monster.NonTargetable || !monster.Hostile)
                     {
+                        // The area can have admitted this victim after the pulse time.
+                        // UpdatePodVisit leaves that newer visit untouched.
+                        if (visit.Since.HasValue) LeavePod(pod, monster, Math.Max(visit.ChangedAt, AreaTime(Player)));
                         victims.Remove(monster);
                         continue;
                     }
