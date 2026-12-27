@@ -258,6 +258,8 @@ public static partial class Game
     // This player's frame: the shares of the host's kills.
     public static async Task ApplyKillShares(Player player)
     {
+        // A party soul is already in this player's budget. The revision coalesces pack kills and survives reload.
+        if (VaalSoulsUnpresented(player)) await SendVaalSouls(player);
         while (player.KillShares.TryDequeue(out var share)) await share(player);
     }
 }

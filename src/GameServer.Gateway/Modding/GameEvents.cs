@@ -1794,6 +1794,14 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, IReadOnlyList<Player>>> GuildPeers = new();
     /// <summary>The player's party members (the Social module's roster), for a caller that must not know the module.</summary>
     public static readonly GameEvent<Func<Player, IReadOnlyList<Player>>> PartyMembers = new();
+    /// <summary>Read-only, allocation-free party membership lookup owned by the roster provider.</summary>
+    public interface IPartyRosterSnapshot
+    {
+        uint PartyOf(Player player);
+    }
+
+    /// <summary>An atomic read-only party membership lookup from the roster provider, or null without one.</summary>
+    public static readonly GameEvent<Func<Player, IPartyRosterSnapshot>> PartySnapshot = new();
     /// <summary>The player selected a guild hideout template row via C→S 0x254 (bit 15 set); true when handled.</summary>
     public static readonly GameEvent<Func<Player, int, Task<bool>>> GuildHideoutSelected = new();
     /// <summary>The Hideouts.dat HASH16 of the player's guild hideout, or null when none is selected.</summary>
@@ -2953,6 +2961,18 @@ public static class GameEvents
                 return answer;
         }
         return [];
+    }
+
+    public static IPartyRosterSnapshot? ResolvePartySnapshot(Player player)
+    {
+        var subs = PartySnapshot.SubscribersArray(player);
+        for (int i = 0; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
+            try { return run(player); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(PartySnapshot), ex); }
+        }
+        return null;
     }
 
     public static async Task<bool> RunGuildHideoutSelected(Player player, int row)

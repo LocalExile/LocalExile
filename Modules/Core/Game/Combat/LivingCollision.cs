@@ -68,7 +68,7 @@ public static partial class Game
 
         }, needsWork: () =>
         {
-            if (ServerTrace.Sync || !player.KillShares.IsEmpty) return true;
+            if (ServerTrace.Sync || VaalSoulsUnpresented(player) || !player.KillShares.IsEmpty) return true;
             if (player.Paused)
                 return IsMonsterRunner(player)
                     && (player.Instance.World.HeldBackMonsters.Count > 0 || MonsterEmerge.Unwatched(player));

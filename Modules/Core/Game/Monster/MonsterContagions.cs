@@ -363,7 +363,7 @@ static partial class Game
                     if (!m.Dead && m.Life > 0)
                     {
                         state.Accrue(m, now);
-                        Commit(id, m, state.Damage(), DotOwner(player, state.DamagingCaster), "Fleshrend", DamageType.Physical);
+                        Commit(id, m, state.Damage(), state.DamagingCaster, "Fleshrend", DamageType.Physical);
                     }
                     if (m.Dead || m.Life == 0) state.Stacks.Clear();
                     PresentFleshrend(player.Area, id, state);
@@ -408,7 +408,7 @@ static partial class Game
                         state.Accrue(m, now);
                         int damage = (int)Math.Clamp(state.Carry, 0, int.MaxValue);
                         state.Carry -= damage;
-                        Commit(id, m, damage, DotOwner(player, state.DamagingCaster), "Blight", DamageType.Chaos);
+                        Commit(id, m, damage, state.DamagingCaster, "Blight", DamageType.Chaos);
                     }
                     bool living = !m.Dead && m.Life > 0;
                     PresentBlight(player.Area, id, state, living);
@@ -440,7 +440,7 @@ static partial class Game
                         burn.Accrue(m, now);
                         int damage = (int)Math.Clamp(burn.Carry, 0, int.MaxValue);
                         burn.Carry -= damage;
-                        Commit(id, m, damage, DotOwner(player, burn.DamageOwner), "Scorching Ray", DamageType.Fire);
+                        Commit(id, m, damage, burn.DamageOwner, "Scorching Ray", DamageType.Fire);
                     }
                     bool living = !m.Dead && m.Life > 0;
                     PresentScorchingRay(player.Area, id, burn, now, living);
@@ -456,7 +456,7 @@ static partial class Game
                 if (!m.Dead && m.Life > 0)
                 {
                     dot.Accrue(m, now);
-                    Commit(id, m, dot.TakeDamage(), DotOwner(player, dot.Owner), by, DamageType.Physical, dot.LastReapDamageEnd);
+                    Commit(id, m, dot.TakeDamage(), dot.Owner, by, DamageType.Physical, dot.LastReapDamageEnd);
                     dot.ExpiredMarks?.Clear();
                     dot.LastReapDamageEnd = null;
                 }
@@ -493,12 +493,11 @@ static partial class Game
                 if (damage > 0)
                 {
                     double fraction = Math.Min(1.0, (double)m.Life / damage);
-                    // The kill and its owner-only gains (Rampage, Vaal soul, the kill itself) go to the owner of the
+                    // The kill and its owner-only gains (Rampage, the kill itself) go to the owner of the
                     // application whose damage landed it, never to this connection for running the world.
                     var winner = dot.WinnerAt(fraction);
-                    var owner = DotOwner(player, winner?.Caster);
                     double lootAt = Math.BitDecrement(dot.SampleTime(fraction));
-                    Commit(id, m, damage, owner, by, DamageType.Chaos, lootAt: lootAt, loot: dot.EarliestLootAt(lootAt));
+                    Commit(id, m, damage, winner?.Caster, by, DamageType.Chaos, lootAt: lootAt, loot: dot.EarliestLootAt(lootAt));
                     // Its own damage killed it partway through the tick: what affected it then spreads, with the
                     // time it had left then (also when this tick ended it).
                     if (m.Life == 0) dot.Died(fraction);
@@ -534,10 +533,11 @@ static partial class Game
                 }
             }
 
-            void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, DamageType type,
+            void Commit(uint id, SpawnedMonster m, int damage, Player? caster, string effect, DamageType type,
                 double? reapDamageEnd = null, double? lootAt = null, DegenLootSource? loot = null)
             {
                 if (damage <= 0 || m.NonTargetable) return;
+                var owner = DotOwner(player, caster);
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, type == DamageType.Chaos, AreaTime(player));
@@ -554,6 +554,7 @@ static partial class Game
                     CleanupDeadMonsterLocked(player.Area, id, m, reapDamageEnd: reapDamageEnd);
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
+                    else CollectPartyVaalSoulsAtDeathLocked(player, m, caster);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now);
                 }
                 ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now);

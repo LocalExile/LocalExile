@@ -500,6 +500,7 @@ static partial class Game
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
+                    else CollectPartyVaalSoulsAtDeathLocked(player, m, winner?.Caster);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now);
                     m.EssenceDrain.Clear();
                     ShowEssenceDrain(player, id, m);

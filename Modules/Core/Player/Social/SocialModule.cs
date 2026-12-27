@@ -131,6 +131,7 @@ public sealed class SocialModule : IModule
         GameEvents.GuildStorageKey.Add(module.Manifest.Id, GuildFeature.StorageKeyOf);
         GameEvents.GuildPeers.Add(module.Manifest.Id, GuildFeature.PeersOf);
         GameEvents.PartyMembers.Add(module.Manifest.Id, player => PartyRoster.Players(PartyRoster.PartyOf(player)));
+        GameEvents.PartySnapshot.Add(module.Manifest.Id, PartyRoster.SnapshotFor);
         GameEvents.GuildHideoutSelected.Add(module.Manifest.Id, GuildFeature.SelectGuildHideout);
         GameEvents.GuildHideoutHash.Add(module.Manifest.Id, GuildFeature.HideoutHashOf);
         GameEvents.GuildTagQuery.Add(module.Manifest.Id, GuildFeature.TagOf);
