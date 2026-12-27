@@ -44,7 +44,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check Reap charges and loot when Bane, Fleshrend or a Toxic Rain pod expires before a delayed kill settles.
   Compare Contagion, Essence Drain and Berek's Respite spreads when a curse changes expiry after lethal damage.
   Check Yoke and Snowforged when a second player replaces a spreading Chill or pulls a target out of Conduit.
-  Check Withered recovery, bleed and ignite kills across a change of path before a pod's first or last pulse.
+  Check spread when the strongest effect expires at death and Yoke when the player spreading Chill leaves.
+  Check Withered recovery, bleed, poison and ignite kills across a change of path before a pod's first or last pulse.
+  Compare Pestilent Strike after a cleanse and Toxic Rain slows after Conversion Trap.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
