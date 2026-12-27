@@ -862,8 +862,9 @@ public static partial class Game
                     // the walk in progress first, and its own path starts a frame later (RepathLockstepCyclone).
                     if (inPlace && chargeBonus == 0)
                     {
-                        if (lockstep) player.Walk.Cancel(actionAt);
-                        else if (!movingChannelCast) player.Walk.Order(px, py, at);
+                        // A default swing stops the walk at the frame that actually carries its start below.
+                        if (lockstep && cast) player.Walk.Cancel(actionAt);
+                        else if (!lockstep && !movingChannelCast) player.Walk.Order(px, py, at);
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
@@ -1034,6 +1035,26 @@ public static partial class Game
                         await SendWorldRecords(player, player.Id, () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
+                            if (player.Connection.LockstepClient && !cast && inPlace)
+                            {
+                                using (ProjectileMutation(player, phase: "send"))
+                                {
+                                    if (!PlayerActionCurrent(player, action)) return null;
+                                    double gateAt = player.Connection.LockstepFrame?.Start ?? delayActionAt;
+                                    StepWalkers(player, gateAt);
+                                    (px, py) = player.Walk.Position(gateAt);
+                                    player.Walk.Cancel(gateAt);
+                                    double start = LockstepScheduledAt(player, gateAt);
+                                    double slip = start - player.LockstepActionScheduledAt;
+                                    if (slip > 0 && player.LockstepActionScheduledAt >= delayActionAt)
+                                    {
+                                        player.LockstepBusyUntil += slip;
+                                        player.NextAttackAt += slip;
+                                        player.LockstepActionScheduledAt = start;
+                                    }
+                                    player.LockstepActionStartedAt = start;
+                                }
+                            }
                             // A Leap Slam aimed beyond its range is sent with the in-range point it lands toward (LeapSlam.Target,
                             // the client's own clamp): a lockstep client did not play the action at the far aim a zoomed-out
                             // camera allows, and stood still while the server landed it (live 2026-12-01, aim 128 cells away).

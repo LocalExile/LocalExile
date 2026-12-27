@@ -965,6 +965,7 @@ public static partial class Game
     // swing, while an estimate that walked up went 11 cells on and its next order put the client's player there.
     public static ((int X, int Y) Here, (int X, int Y) Aim) PlaceLockstepAttack(Player player, LockstepAttack attack, double at)
     {
+        if (player.Connection.LockstepClient) player.LockstepActionStartedAt = at;
         var aim = attack.AimAt(at);
         if (attack.InPlace)
         {
@@ -1128,7 +1129,7 @@ public static partial class Game
                     return InstanceProtocol.ActionStarted(player.Id, placed.Here.X, placed.Here.Y, aim.X, aim.Y,
                         skill, sequence, flags);
                 }
-            });
+            }, still: () => PlayerActionCurrent(player, action));
             if (!attack.Open) attack.Fails();
             var swung = await attack.Decided;
             if (swung is not { } decided) return;
