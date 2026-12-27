@@ -71,7 +71,7 @@ public static partial class Game
 
         internal static async Task OpenWindow(Player player, string owner, byte[] packet, string log,
             NpcDialogue? request = null, (int X, int Y)? anchor = null, Func<Task>? prepare = null,
-            Action<bool>? setOpen = null)
+            Action<bool>? setOpen = null, Func<bool>? still = null)
         {
             var dialogue = request ?? NpcDialogue.ForOption(player);
             int action = dialogue.Action ?? player.ActionCount;
@@ -85,49 +85,25 @@ public static partial class Game
             lock (player.Npcs)
             {
                 if (!dialogue.Current() || !PlayerActionCurrent(player, action) || player.PendingTransfer is not null
-                    || HasActiveNpcPanel(player)) return;
+                    || HasActiveNpcPanel(player) || still is not null && !still()) return;
                 // A station can take over while a service that already closed its speaker is loading.
                 dialogue = new(player, 0, ++player.NpcDialogueRevision, action);
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
                 player.BenchOpen = false;
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
                 setOpen?.Invoke(false);
-                player.ModuleWindow = owner;
+            }
+            if (prepare is not null) await prepare();
+            await RefreshBenchBalance(player, clear: true, still: () => dialogue.TryOpenPanel(still));
+            await Program.Send(player, packet, log, still: () => dialogue.TryOpenPanel(still, () =>
+            {
                 player.ModuleWindowAnchor = (owner, here.X, here.Y);
-            }
-            bool Current()
-            {
-                lock (player.Npcs) return dialogue.Current() && player.ModuleWindow == owner;
-            }
-            // A second click can reopen the same station. Only finish or undo our own request.
-            // A batched OpenUi reaches the send gate after this method has returned.
-            bool FinishOpening(bool send)
-            {
-                lock (player.Npcs)
-                {
-                    if (player.NpcDialogueRevision != dialogue.Revision || player.ModuleWindow != owner) return false;
-                    bool open = send && dialogue.Current();
-                    if (!open)
-                    {
-                        player.ModuleWindow = null;
-                        player.ModuleWindowAnchor = null;
-                    }
-                    setOpen?.Invoke(open);
-                    return open;
-                }
-            }
-            try
-            {
-                if (prepare is not null) await prepare();
-                await RefreshBenchBalance(player, clear: true, still: Current);
-                await Program.Send(player, packet, log, still: () => FinishOpening(send: true));
-            }
-            catch
-            {
-                FinishOpening(send: false);
-                throw;
-            }
+                player.ModuleWindow = owner;
+                setOpen?.Invoke(true);
+            }));
         }
 
         public string? OpenWindowOwner => player.ModuleWindow;

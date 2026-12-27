@@ -190,29 +190,29 @@ public static partial class Game
         {
             // Choosing another NPC option during cancellation need not start a new walk.
             if (!closed.Current() || !Current() || HasActiveNpcPanel(player)) return;
-            player.StashOpen = true;
+            player.StashOpen = false;
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
         }
-        bool Open()
-        {
-            lock (player.Npcs) return closed.Current() && Current() && player.StashOpen && !HasActiveNpcPanel(player);
-        }
-        var stash = StashOf(player);
-        // The panel keeps its tab while this connection lasts; only its first open here is moved to the account's last tab.
-        // A second 0x7b while it is open would close it (0x140dc2640 toggles), so the choice is made now.
+        var stash = PersonalStashOf(player);
+        // Only the first admitted open selects the account's last tab. A second 0x7b
+        // while the panel is open would close it (0x140dc2640 toggles).
         if (!player.StashOpened)
         {
-            player.StashOpened = true;
-            player.StashForcedTab = stash.LastTab;
-            player.StashForcedUntil = AreaTime(player) + StashForcedWindow;
+            int tab = stash.LastTab;
             await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, use.TargetId, StashSelectAffinity),
-                $"0x007b open the stash on tab {stash.LastTab} \"{stash.NameOf(stash.LastTab)}\" (affinity {StashSelectAffinity})",
-                still: Open);
+                $"0x007b open the stash on tab {tab} \"{stash.NameOf(tab)}\" (affinity {StashSelectAffinity})",
+                still: () => closed.TryOpenPanel(Current, () =>
+                {
+                    player.StashOpened = true;
+                    player.StashForcedTab = tab;
+                    player.StashForcedUntil = AreaTime(player) + StashForcedWindow;
+                    player.StashOpen = true;
+                }));
             // Clear the temporary selection affinity once the first open has selected the account's last tab.
             var tabs = stash.Records(null, SnapshotTabsSent(player, stash), ItemsFor(player));
             await Send(player, InstanceStash.TabList(tabs, stash.StashKind),
-                "0x0136 stash tab list without the last tab's select bit", still: Open);
+                "0x0136 stash tab list without the last tab's select bit", still: () => closed.Current() && player.StashOpen);
         }
         else
         {
@@ -221,11 +221,12 @@ public static partial class Game
             {
                 var tabs = stash.Records(null, sentSnapshot, ItemsFor(player));
                 if (tabs.Any(t => !t.Loaded && sentSnapshot.Contains(t.Index)))
-                    await Send(player, InstanceStash.TabList(tabs), "0x0136 stash pages before reopen", still: Open);
+                    await Send(player, InstanceStash.TabList(tabs), "0x0136 stash pages before reopen",
+                        still: () => closed.TryOpenPanel(Current));
             }
             await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, use.TargetId,
                 InstanceStash.NoAffinity),
-                "0x007b open the stash on the panel's own tab", still: Open);
+                "0x007b open the stash on the panel's own tab", still: () => closed.TryOpenPanel(Current, () => player.StashOpen = true));
         }
     }
 

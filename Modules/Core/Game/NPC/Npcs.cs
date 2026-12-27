@@ -209,6 +209,20 @@ public static partial class Game
                 return Player.NpcClosedRevision == Revision && !HasActiveNpcPanel(Player);
         });
 
+        // A closed dialogue reserves its successor by revision. Keep inventories inaccessible
+        // during preparation, even when the UI packet waits for a later batch flush.
+        public bool TryOpenPanel(Func<bool>? still, Action? open = null)
+        {
+            lock (Player.Npcs)
+            {
+                if (!Current() || HasActiveNpcPanel(Player)
+                    || HasCompetingPanelForNpcList(Player, includeModuleWindow: true)
+                    || still is not null && !still()) return false;
+                open?.Invoke();
+                return true;
+            }
+        }
+
         public bool CanList()
         {
             lock (Player.Npcs)

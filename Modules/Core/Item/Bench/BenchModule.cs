@@ -115,17 +115,13 @@ static class BenchFeature
             player.StashOpen = false;
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
-            player.BenchOpen = true;
+            player.BenchOpen = false;
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
-        bool Open()
-        {
-            lock (player.Npcs) return closed.Current() && Current() && player.BenchOpen && !HasActiveNpcPanel(player);
-        }
-        await RefreshBenchBalance(player, clear: false, still: Open);
+        await RefreshBenchBalance(player, clear: false, still: () => closed.TryOpenPanel(Current));
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.CraftingBenchUi),
-            "0x007b open the crafting bench window (type 0)", still: Open);
+            "0x007b open the crafting bench window (type 0)", still: () => closed.TryOpenPanel(Current, () => player.BenchOpen = true));
     }
 
     internal static async Task<bool> CloseBench(Player player, (byte Flags, byte UiKind) request)
