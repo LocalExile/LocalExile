@@ -1336,7 +1336,8 @@ public static partial class Game
             // Compute them before writing skill_area_of_effect_+%, or the base increase would count twice.
             if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey) stats[scaleKey] = radiusPercent;
             if (Stat.SkillAreaOfEffectPlusPct is var areaKey) stats[areaKey] = increased;
-            Console.WriteLine($"[gateway] Cyclone area: base {baseRadius}, radius {radius}, increased area {increased}%, radius scale {radiusPercent}%");
+            if (ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] Cyclone area: base {baseRadius}, radius {radius}, increased area {increased}%, radius scale {radiusPercent}%");
         }
         // Molten Strike's client ballistic/explosion builders read 0x1591 (0x14193efd0) for both scatter range and
         // explosion radius; its StatSet omits active_skill_base_area_of_effect_radius, whose base is 9 (0x141b6baa0).
@@ -1860,7 +1861,7 @@ public static partial class Game
             // Per gem, every time a stat rebuild walks the bar: 1264 lines (up to 64 in one second) in a 3-minute
             // fight, ~45 KB/s of log, which the rebuild then waited on. Only under Game_TRACE=skills.
             if (ServerTrace.Skills)
-                Console.WriteLine($"[gateway] gem skill 0x{skill.Id:x4} {name} level {level} quality {quality} (effect {effect}): GEPL {skill.EffectsPerLevelRow}, " +
+                ServerLog.EnqueueDiagnostic($"[gateway] gem skill 0x{skill.Id:x4} {name} level {level} quality {quality} (effect {effect}): GEPL {skill.EffectsPerLevelRow}, " +
                     $"GESSPL {skill.StatSetsPerLevelRow}, " + string.Join(", ", own.Select(kv => $"{Stats.Name(kv.Key)} {kv.Value}")));
             statsOut = stats;
             return skill with { Supports = [.. supported.Supports.Select(s => SkillsFor(player).FindByRow(0, s.Effect.Row, s.Gem.Level))
@@ -2161,7 +2162,7 @@ public static partial class Game
             List<(int Slot, string Entry)> allAdded = seeded.Count > 0 ? [.. seeded, .. added] : added;
             if (allAdded.Count + discarded.Count > 0) CharacterSaves.UpdateSkillBar(character, discarded, allAdded, weaponSet);
             if (allAdded.Count > 0)
-                Console.WriteLine($"[gateway] {character} skill bar (set {weaponSet + 1}): {string.Join(", ", allAdded.Select(a => $"{a.Entry} on slot {a.Slot}"))}");
+                ServerLog.EnqueueDiagnostic($"[gateway] {character} skill bar (set {weaponSet + 1}): {string.Join(", ", allAdded.Select(a => $"{a.Entry} on slot {a.Slot}"))}");
             return allAdded.Count + discarded.Count > 0;
         }
     }

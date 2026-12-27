@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Projectiles;
 using GameServer.Core.World;
 using System.Net.Sockets;
@@ -72,8 +73,9 @@ public static partial class Game
                 };
             player.FlaskGrounds.Add(ground);
             PresentNearby(player);
-            Console.WriteLine($"[gateway] flask ground {ground.Kind} at ({at.X}, {at.Y}) radius {radius} for {seconds:0.##} s" +
-                (ground.EnemyDamageTakenPct > 0 ? $", enemies on it take {ground.EnemyDamageTakenPct}% increased damage" : ""));
+            if (ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] flask ground {ground.Kind} at ({at.X}, {at.Y}) radius {radius} for {seconds:0.##} s" +
+                    (ground.EnemyDamageTakenPct > 0 ? $", enemies on it take {ground.EnemyDamageTakenPct}% increased damage" : ""));
         }
     }
 
