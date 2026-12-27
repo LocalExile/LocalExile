@@ -357,6 +357,7 @@ public sealed class PlayerWalk
     /// (<see cref="StopAfter"/>); without frames it stands where it is. Returns where it stands.</summary>
     public (int X, int Y) Cancel(double now)
     {
+        bool displacement = Slides || ChargesThrough;
         ChargesThrough = false;
         _orderSpeedScale = 1.0;
         if (FrameOf?.Invoke(now) is { } frame)
@@ -364,7 +365,7 @@ public sealed class PlayerWalk
             // A walker already standing has no step time for the stop to act on (0x141e38420 does nothing then): the
             // time an earlier stop left it stays for its next walk.
             if (Moving(frame.Start)) StopAfter(frame.End, frame.Start);
-            else if (Slides && frame.Start < ArrivesAt)
+            else if (displacement && frame.Start < ArrivesAt)
             {
                 var at = At(frame.Start, out _);
                 Place(at.X, at.Y, frame.Start);
@@ -887,7 +888,15 @@ public sealed class PlayerWalk
     public (int X, int Y) Charge(int targetX, int targetY, int range, double now) =>
         Charge(targetX, targetY, range, now, extraDistance: 0, minDistance: 0, out _);
 
-    public (int X, int Y) Charge(int targetX, int targetY, int range, double now, int extraDistance, int minDistance, out bool charged)
+    public (int X, int Y) Charge(int targetX, int targetY, int range, double now, int extraDistance, int minDistance, out bool charged) =>
+        Charge(targetX, targetY, range, now, extraDistance, minDistance, out charged, 0);
+
+    /// <summary>A charge whose windup starts now. The first step waits until after the windup, even on frames.</summary>
+    public (int X, int Y) ChargeAfter(int targetX, int targetY, int range, double now, double delay) =>
+        Charge(targetX, targetY, range, now, 0, 0, out _, delay);
+
+    private (int X, int Y) Charge(int targetX, int targetY, int range, double now, int extraDistance, int minDistance,
+        out bool charged, double delay)
     {
         _orderSpeedScale = 1.0;
         _orderBodies = null;
@@ -936,7 +945,7 @@ public sealed class PlayerWalk
             return here;
         }
         (_target, _maxRange, _tolerance) = (end, 0, -1);
-        Follow([here, end], here, fraction, 0, now);
+        Follow([here, end], here, delay > 0 ? 0 : fraction, 0, now, delay);
         ChargesThrough = true;
         Reached = true;
         _goalReached = true;
@@ -1113,7 +1122,7 @@ public sealed class PlayerWalk
         _segments = segments;
     }
 
-    private void Follow(IReadOnlyList<(int X, int Y)> path, (int X, int Y) here, double fraction, double kept, double now)
+    private void Follow(IReadOnlyList<(int X, int Y)> path, (int X, int Y) here, double fraction, double kept, double now, double delay = 0)
     {
         Slides = false;
         ChargesThrough = false;
@@ -1128,7 +1137,7 @@ public sealed class PlayerWalk
         Volatile.Write(ref _explicitFacing, false);
         bool standing = !Moving(now);
         var walk = new List<Segment>(path.Count - 1);
-        double t = now;
+        double t = now + delay;
         for (int i = 1; i < path.Count; i++)
         {
             var cells = ClientPathfinder.LineRest(path[i - 1], path[i]);

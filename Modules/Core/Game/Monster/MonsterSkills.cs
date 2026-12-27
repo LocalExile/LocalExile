@@ -1775,9 +1775,14 @@ public static partial class MonsterSkills
             SetStats(player, id, [(Stat.MovementVelocityPlusPct, ownPct + bonusPct)]);
             // A lockstep client starts the run later than the order (ten charges, sync trace 2026-11-17: it left its cell
             // and arrived 85 ms after the server's walk on average, 12-169 ms), so the walk and the impact wait for it.
-            double runsFrom = startedAt + (player.Connection.LockstepClient ? ChargeStartDelay : 0);
-            m.Walk.SetSpeed(chargeSpeed, runsFrom);
-            m.Walk.Charge(target.X, target.Y, ChargeDistance, runsFrom);
+            double delay = player.Connection.LockstepClient ? ChargeStartDelay : 0;
+            if (player.Connection.LockstepClient && m.Variety is { } charger
+                && SkillsFor(player).MonsterContact(charger.Id, "ChargeStart", seq) is { LengthMs: > 0 } clip)
+                delay = clip.LengthMs / 1000d / Math.Max(.01, MonsterActionFactor(m, startedAt));
+            double runsFrom = startedAt + delay;
+            m.ClientActionWalkStop = null;
+            m.Walk.SetSpeed(chargeSpeed, startedAt);
+            m.Walk.ChargeAfter(target.X, target.Y, ChargeDistance, startedAt, delay);
             // The client runs a monster's charge past other bodies; terrain still ends it (sync traces 2026-11-17, Jonah
             // Unchained: with walk body checks 22 of 23 charges ended 2-25 cells from the client's, run through 15 of 19
             // matched and the rest were within 4 cells but one).
