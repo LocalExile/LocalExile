@@ -138,7 +138,7 @@ public static partial class Game
         (int X, int Y) from, ushort sequence)
     {
         bool Current(Player target) => MonsterAreaAlive(area, source, monster)
-            && target.PlayerLife > 0 && !target.Closed && !target.LeavingArea
+            && target.PlayerLife > 0 && !target.Closed && !target.LeavingArea && !target.RageRetired
             && ReferenceEquals(target.Instance, instance) && ReferenceEquals(target.Area, area)
             && monster.CanFight(target);
         if (targetId != owner.Id)
