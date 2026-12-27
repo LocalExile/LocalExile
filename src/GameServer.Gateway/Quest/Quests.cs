@@ -355,12 +355,14 @@ public static partial class Quests
     }
 
     // The registered acts, by who gave them (a module's id), changed and read under RegistryGate; the joined quests and
-    // rules are rebuilt on each change and read without a lock.
+    // rules are rebuilt on each change into one published view, read without a lock.
     static readonly Lock RegistryGate = new();
     static readonly Dictionary<string, IReadOnlyList<Act>> Registered = new(StringComparer.Ordinal);
-    static volatile RuleSet _everything = RuleSet.Empty;
-    static volatile string[] _sourceList = [];
-    static System.Collections.Concurrent.ConcurrentDictionary<string, RuleSet> _bySources = new(StringComparer.Ordinal);
+    static volatile View _view = new([], RuleSet.Empty, new(StringComparer.Ordinal));
+
+    // One registry state: its sources in order, every table, and the sets of some of the sources built from it.
+    sealed record View(string[] Sources, RuleSet Everything,
+        System.Collections.Concurrent.ConcurrentDictionary<string, RuleSet> BySources);
 
     /// <summary>Gives the engine these acts' tables, replacing what <paramref name="source"/> gave before (a module's reload);
     /// disposing the result takes them away again (the module unloads). Every connection asks the same tables.</summary>
@@ -386,9 +388,9 @@ public static partial class Quests
 
     static void Rebuild()
     {
-        _sourceList = [.. Registered.Where(r => r.Value.Count > 0).Select(r => r.Key).Order(StringComparer.Ordinal)];
-        _bySources = new(StringComparer.Ordinal);
-        _everything = Build(_sourceList);
+        string[] sources =
+            [.. Registered.Where(r => r.Value.Count > 0).Select(r => r.Key).Order(StringComparer.Ordinal)];
+        _view = new(sources, Build(sources), new(StringComparer.Ordinal));
     }
 
     // The tables of these sources, act by act in the game's order, each rule knowing its source.
@@ -711,21 +713,31 @@ public static partial class Quests
     }
 
     /// <summary>Every registered table.</summary>
-    public static RuleSet Everything => _everything;
+    public static RuleSet Everything => _view.Everything;
 
     /// <summary>The tables that run for a league with these modules: those of the modules it lists that registered some
     /// (each source on its own: a league runs a module's tables only when it lists that module).</summary>
     public static RuleSet For(IReadOnlySet<string> modules)
     {
-        var everything = _everything;
-        var sources = _sourceList.Where(modules.Contains).ToArray();
+        if (Known(_view, modules, out _, out _) is { } known) return known;
+        // A miss builds under the registry's gate, from the view published then: Build reads Registered, which Register
+        // and its disposal change only under the gate, so the sources, the key and the cache all match what it reads.
+        lock (RegistryGate)
+        {
+            var view = _view;
+            return Known(view, modules, out var sources, out string key)
+                ?? view.BySources.GetOrAdd(key, _ => Build(sources));
+        }
+    }
+
+    // The set of one view for these modules when it needs no build: none, every table, or one already built.
+    static RuleSet? Known(View view, IReadOnlySet<string> modules, out string[] sources, out string key)
+    {
+        sources = view.Sources.Where(modules.Contains).ToArray();
+        key = string.Join(',', sources);
         if (sources.Length == 0) return RuleSet.Empty;
-        if (sources.Length == _sourceList.Length) return everything;
-        string key = string.Join(',', sources);
-        if (_bySources.TryGetValue(key, out var cached)) return cached;
-        // A miss builds under the registry's gate: Build reads Registered, which Register and its disposal change, and
-        // the set goes into the cache of the registry it was built from.
-        lock (RegistryGate) return _bySources.GetOrAdd(key, _ => Build(sources));
+        if (sources.Length == view.Sources.Length) return view.Everything;
+        return view.BySources.GetValueOrDefault(key);
     }
 
     // The registry's static queries: every registered table (Everything).
