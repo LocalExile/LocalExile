@@ -7407,7 +7407,7 @@ public static partial class Game
         }, wither));
         if (maim) list.Add(new(MaimedBuffRow, MonsterHitMaimStats, MaimSeconds));
         if (hinder) list.Add(new(HinderedBuffRow, HinderAuraPlayerStats, HinderSeconds));
-        if (temporalChains && !list.Exists(x => x.Row == MonsterHitRandomHexes[0].Buff))
+        if (temporalChains && !list.Exists(x => x.Row == CurseCatalog.All["TemporalChains"].Buff))
         {
             var curse = ItemCurseStats(SkillsFor(player), "TemporalChains", 1);
             if (curse.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var duration)
