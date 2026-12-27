@@ -52,7 +52,8 @@ all original items. Socketed equipment cannot enter the sale until its gems have
 - Three flask bases -> next flask base and life + mana + Fusing -> hybrid flask.
 - Loreweave from 60 unique rings, Kingmaker from Soul Taker, Heartbreaker and one Orb of Fusing, The Retch from
   Feastbind, Faminebind and one Orb of Fusing, and The Taming from Berek's Grip, Berek's Pass and Berek's Respite.
-  Kingmaker, The Retch and The Taming carry uniform Shaper or Elder influence. Kingmaker, The Retch and the
+  Kingmaker, The Retch and The Taming keep a Shaper or Elder influence that all their materials share.
+  Kingmaker, The Retch and the
   five-matching-bases recipe refuse corrupted inputs; Breach Rings, Thief's Trinkets, Talismans and corrupted maps stay
   allowed, as their bases are corrupted by nature.
 - Combat Focus from an uncorrupted Prismatic-tagged gem (by its variant, the support gem included) at 20% quality and

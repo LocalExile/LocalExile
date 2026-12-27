@@ -18,19 +18,31 @@ public static partial class Game
         var stats = GolemData.Skill(SkillsFor(player), BreachExpandingNovaEffect, monster.Level).Stats;
         var clip = monster.Variety is { } variety
             ? SkillsFor(player).MonsterContact(variety.Id, "SpellAreaOfEffectLightning", sequence) : null;
-        double[] contacts = clip is { Contacts: { } frames, LengthMs: > 0 }
+        double[] contacts = clip is { Contacts: { Count: > 0 } frames, LengthMs: > 0 }
             ? [.. frames.Select(frame => (double)frame.Ms / clip.LengthMs)] : [clip?.ContactFraction ?? .5];
         bool Current() => MonsterActionRunning(area, id, monster, action);
-        var centre = monster.Walk.Position(AreaTime(player));
+        async Task PeerHit(Player peer, (int X, int Y) centre, double radius, MonsterAttack hit)
+        {
+            try
+            {
+                await MonsterPeerAreaHit(peer, area, id, monster, hit, centre, radius, sequence,
+                    current: Current);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[monster] Breach expanding nova hit on {peer.Id} failed: {ex}");
+            }
+        }
         for (int contact = 0; contact < contacts.Length; contact++)
         {
             double due = startedAt + seconds * contacts[contact];
             if (!ContinueMonsterAction(ref player,
                 await WaitSharedMonsterAction(player, id, monster, action, due))) return;
+            var centre = monster.Walk.Position(AreaTime(player));
             double radius = ExpandingNovaRadius(stats.GetValueOrDefault, contact) * monster.Effects.AreaScaleFactor;
             var hit = attack with { AreaRadius = radius, Projectile = null, Release = null };
-            await Task.WhenAll(AreaPlayers(player).ToArray().Select(peer => MonsterPeerAreaHit(
-                peer, area, id, monster, hit, centre, radius, sequence, current: Current)));
+            await Task.WhenAll(AreaPlayers(player).ToArray().Select(peer => PeerHit(peer, centre, radius, hit)));
         }
     }
 }
