@@ -1084,7 +1084,10 @@ public static partial class Game
             // removes missing IDs. Keep one-shot removals and soul changes out of the cached list.
             if (player.SkillListPending)
             {
-                var removals = player.PublishedSkillIds!.Except(skills.Select(s => s.Id)).Order().ToList();
+                // Gameplay may already have applied a hidden change. A held guard
+                // needs the restore when the observer's membership changes too.
+                forceRestore |= !player.PublishedSkillIds!.SetEquals(skills.Select(s => s.Id));
+                var removals = player.PublishedSkillIds.Except(skills.Select(s => s.Id)).Order().ToList();
                 batches = PlayerSkillsBatchesWithVaalSouls(player, skills, removals);
                 player.PublishedSkillIds = membershipChanged ? [.. skills.Select(s => s.Id)] : null;
                 player.SkillListPending = false;
