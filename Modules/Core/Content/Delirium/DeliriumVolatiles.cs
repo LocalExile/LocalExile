@@ -681,7 +681,7 @@ public static class DeliriumVolatiles
         // 1b. Check proximity-vanishing hallucination doodads.
         for (int vi = 0; vi < vanishesSnapshot.Count; vi++)
         {
-            if (!Current(player)) return;
+            if (!Here(player, area, instance)) return;
             var vanish = vanishesSnapshot[vi];
             if (!vanish.Vanished)
             {
