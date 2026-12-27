@@ -306,14 +306,37 @@ public static partial class Game
         {
             var dialogue = NpcDialogue.ForOption(player);
             uint id = dialogue.Id;
+            (string? Flag, int? LeagueFlag, NpcCatalog.Talk? Script) finish;
             lock (player.Npcs)
             {
                 if (id == 0 || !dialogue.Current()) return Task.CompletedTask;
+                // Reserve the page so a queued talk does not fall through to the option list.
+                // Its finish effects belong only to a page the player actually receives.
+                finish = (player.NpcFinishFlag, player.NpcFinishLeagueFlag, player.NpcTalkScript);
+                player.NpcFinishFlag = null;
+                player.NpcFinishLeagueFlag = null;
+                player.NpcTalkScript = null;
                 player.InNpcTalk = true;
             }
-            return Program.Send(player, InstanceNpcs.Talk(id, (byte)index),
-                $"0x0084 npc 0x{id:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})",
-                still: () => dialogue.Current() && player.InNpcTalk);
+            return Program.SendTalk(player, InstanceNpcs.Talk(id, (byte)index),
+                $"0x0084 npc 0x{id:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})", Admit);
+
+            bool Admit()
+            {
+                lock (player.Npcs)
+                {
+                    if (player.TalkingTo != id || player.NpcDialogueRevision != dialogue.Revision || !player.InNpcTalk)
+                        return false;
+                    if (!dialogue.Current())
+                    {
+                        player.InNpcTalk = false;
+                        if (row == 534) ClearPendingTalk534(player);
+                        return false;
+                    }
+                    (player.NpcFinishFlag, player.NpcFinishLeagueFlag, player.NpcTalkScript) = finish;
+                    return true;
+                }
+            }
         }
 
         public void NpcEndTalk()
