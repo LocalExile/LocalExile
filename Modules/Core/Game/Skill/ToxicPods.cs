@@ -22,10 +22,12 @@ public static partial class Game
     }
     readonly record struct PodVisit(ToxicPod Pod, double From, double Until)
     {
-        // A displacement replaces the walk. Earlier visits have already recorded
-        // coverage on the old path and cannot be tested against the new position.
+        public bool Closed { get; init; }
+
+        // A completed visit already accounts for every crossing, including when
+        // the pod expired around a stationary target. Only a live visit can move.
         public bool Covers(SpawnedMonster monster, double at) =>
-            From <= at && at < Until && (Until < Pod.Until || at < monster.Walk.LastDisplacementAt || Pod.Covers(monster, at));
+            From <= at && at < Until && (Closed || at < monster.Walk.LastDisplacementAt || Pod.Covers(monster, at));
     }
 
     sealed class ToxicVineSet
@@ -53,13 +55,13 @@ public static partial class Game
         {
             if (visits is null || index < offset) return;
             int i = index - offset;
-            if (now < visits[i].Until) visits[i] = visits[i] with { Until = now };
+            visits[i] = visits[i] with { Until = Math.Min(now, visits[i].Until), Closed = true };
         }
 
         public void Leave(ToxicPod pod, double now)
         {
             if (!Pods.Remove(pod, out int index) || visits is null) return;
-            if (now < pod.Until) CloseVisit(index, now);
+            CloseVisit(index, now);
             while (firstLive < visits.Count && visits[firstLive].Until <= now)
                 retiredThrough = Math.Max(retiredThrough, visits[firstLive++].Until);
             int stale = 0;
@@ -143,8 +145,8 @@ public static partial class Game
         void MoveAcrossPods(SpawnedMonster monster, double now)
         {
             foreach (var (pod, victims) in podVictims)
-                if (pod.From <= now && now < pod.Until)
-                    UpdatePodVisit(pod, victims, monster, now);
+                if (now >= pod.Until) FinishPodVisit(pod, victims, monster, now);
+                else if (pod.From <= now) UpdatePodVisit(pod, victims, monster, now);
         }
 
         readonly List<(double At, (int X, int Y) Cell)> podSteps = [];
@@ -156,7 +158,19 @@ public static partial class Game
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.NonTargetable) return;
             foreach (var (pod, victims) in podVictims)
                 if (pod.PaidThrough < now)
+                {
                     WalkAcrossPod(pod, victims, monster, Math.Min(now, pod.Until));
+                    if (now > pod.Until) FinishPodVisit(pod, victims, monster, now);
+                }
+        }
+
+        // The area can replace the path after expiry but before the last projectile
+        // pulse. Seal both a completed visit and a move into an already expired pod.
+        static void FinishPodVisit(ToxicPod pod, Dictionary<SpawnedMonster, PodExposure> victims,
+            SpawnedMonster monster, double now)
+        {
+            if (victims.TryGetValue(monster, out var visit) || pod.Covers(monster, now))
+                SetPodCoverage(pod, victims, monster, pod.Until, visit, inside: false);
         }
 
         void WalkAcrossPod(ToxicPod pod, Dictionary<SpawnedMonster, PodExposure> victims, SpawnedMonster monster, double now)
@@ -179,7 +193,7 @@ public static partial class Game
             bool eligible = monster.Hostile && !monster.Dead && monster.Life > 0 && !monster.NonTargetable;
             if (eligible && monster.Walk.HasPath) WalkAcrossPod(pod, victims, monster, now);
             victims.TryGetValue(monster, out var visit);
-            if (visit is not null && now < visit.ChangedAt) return visit;
+            if (visit is not null && (now < visit.ChangedAt || visit.ChangedAt >= pod.Until)) return visit;
             bool inside = eligible && pod.Covers(monster, now);
             if (inside == (visit?.Since is not null)) return visit;
             return SetPodCoverage(pod, victims, monster, now, visit, inside);
