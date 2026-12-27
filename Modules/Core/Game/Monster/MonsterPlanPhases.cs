@@ -832,7 +832,8 @@ public static partial class Game
     /// target and stands outside its notice range.</summary>
     static void EndExpiredTricksterFlight(SpawnedMonster m, double now)
     {
-        if (TricksterCycles.TryGetValue(m, out var cycle) && cycle.FleeUntil > 0 && now >= cycle.FleeUntil)
+        if (TricksterCycles.TryGetValue(m, out var cycle) && cycle.FleeUntil > 0
+            && (!m.Hostile || now >= cycle.FleeUntil))
             EndTricksterFlight(m, cycle, now);
     }
 
