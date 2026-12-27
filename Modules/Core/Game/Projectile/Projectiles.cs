@@ -1160,6 +1160,9 @@ public static partial class Game
                         if (!removed.ClaimRemoval()) return null;
                         claimed = true;
                     }
+                    // Expiry still releases this skill's state, but its wire target may now
+                    // be a different producer's object. Retire only our old sequence below.
+                    if (remove && registration?.MatchesOutput(Player) == false) return null;
                     if (create || remove) return records;
                     List<byte[]>? kept = null;
                     for (int i = 0; i < records.Length; i++)
@@ -1183,7 +1186,14 @@ public static partial class Game
                     try { sent = await SendWorldRecordsEndingInRemoval(Player, id, Project, log); }
                     finally
                     {
-                        if (!sent && claimed) RemoveFromArea(removed!);
+                        if (!sent && !completed && !paused && registration?.MatchesOutput(Player) == false)
+                        {
+                            // A replacement can also invalidate the handle while this send waits
+                            // at the gate, in which case the projection never ran.
+                            if (Player.UntrackProjectileObject(id, registration)) registration.Retire(area, generation, log);
+                            if (removed is not null) unremoved.TryRemove(new(id, removed));
+                        }
+                        else if (!sent && claimed) RemoveFromArea(removed!);
                         else if (!sent && completed && origin is null && registration?.PublishedThrough is { } sequence
                             && Player.ProjectileRegistrationFor(id) is null)
                             area.Objects.RetireShared(id, null, generation, log, sequence);

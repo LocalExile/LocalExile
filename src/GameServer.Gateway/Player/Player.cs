@@ -1760,6 +1760,10 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         public uint Id { get; }
         long publishedThrough;
         public long? PublishedThrough => Volatile.Read(ref publishedThrough) is > 0 and var value ? value : null;
+        /// <summary>Whether this registration still names the viewer's current or queued object.</summary>
+        public bool MatchesOutput(Player player) => PublishedThrough is not { } sequence
+            || (player.Connection.WorldOutput.CreationOf(Id) ?? player.Connection.AreaCreateOf(Id)) == sequence;
+
         sealed record Retirement(GameArea Area, long Generation, string? Log, byte[]? FinalUpdate, Player? Except);
         Retirement? pending;
 
