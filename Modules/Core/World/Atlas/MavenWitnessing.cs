@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -932,7 +933,7 @@ public static class MavenWitnessing
                     InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
                     $"0x01c2 Maven help buff ended on 0x{effect.Target:x}");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
     }
 
@@ -1177,7 +1178,7 @@ public static class MavenWitnessing
         foreach (var peer in peers)
         {
             try { await FlushQuestFlags(peer, "Maven Crucible started"); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
 
         // All at once: the Atlas keystone (maven_release_all_bosses_at_once) or an invitation mod "Maven releases all
@@ -1489,7 +1490,7 @@ public static class MavenWitnessing
                     foreach (string id in achievements.Counted) await global::Game.AdvanceAchievementCounter(peer, id);
                 }
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
         if (fight is { CompleteLeagueFlag: > 0 } && !string.IsNullOrEmpty(owner) && !ownerPresent)
             anyFirstClear = true;
@@ -1522,7 +1523,7 @@ public static class MavenWitnessing
                     await PlayMavenDialog(peer, "MavenPostfightPrompt");
                 }
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
 
         await DropCrescentSplinters(player, fight, dropAt);
@@ -1574,7 +1575,7 @@ public static class MavenWitnessing
                 if (firstClear)
                     await PlayMavenDialog(peer, "MavenPassivesWon");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
     }
 
