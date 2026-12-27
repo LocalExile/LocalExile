@@ -703,7 +703,8 @@ public static partial class Game
         void RemoveFromArea(Visual visual, string? log = null)
         {
             var area = visual.Area;
-            area.Objects.RetireShared(visual.Id, null, visual.Generation, log, visual.Registration?.PublishedThrough);
+            area.Objects.RetireShared(visual.Id, null, visual.Generation, log, visual.Registration?.PublishedThrough,
+                visual.GroundEffect ? InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f) : null);
         }
 
         async Task SendOwnCreate(uint id, Player.ProjectileRegistration? registration, Func<byte[]?> create,

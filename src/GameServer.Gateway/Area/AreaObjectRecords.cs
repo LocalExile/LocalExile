@@ -273,7 +273,11 @@ public sealed class AreaObjectRecords(GameArea area)
     }
 
     /// <summary>Retire replay immediately, then notify the other viewers on the originating driver.</summary>
-    public bool RetireShared(uint entity, Player? except, long generation, string? log = null, long? through = null)
+    public bool RetireShared(uint entity, Player? except, long generation, string? log = null, long? through = null) =>
+        RetireShared(entity, except, generation, log, through, null);
+
+    /// <summary>A final order-zero presentation travels with the removal through each viewer's birth fence.</summary>
+    public bool RetireShared(uint entity, Player? except, long generation, string? log, long? through, byte[]? finalUpdate)
     {
         long limit = through ?? WorldObject.LatestSequence;
         long original;
@@ -285,8 +289,8 @@ public sealed class AreaObjectRecords(GameArea area)
             directRecipients.Remove(entity);
             ClearSnapshotsLocked(entity);
         }
-        if (area.Owned && generation == area.DriverGeneration) area.Delta.RemoveDirect(entity, except, original, limit, log);
-        else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, original, limit, log), generation);
+        if (area.Owned && generation == area.DriverGeneration) area.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate);
+        else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate), generation);
         return true;
     }
 

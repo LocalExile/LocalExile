@@ -517,7 +517,10 @@ public partial class Program
                 && (!player.Connection.AcceptsRemoval(record, out bool published)
                     || !player.Connection.WorldOutput.PrepareAreaRemoval(record, published, ref removals))) continue;
             if (player.Connection.TakeAreaRecord(record) && player.Connection.TakeHitRecord(record, shared))
+            {
+                if (record.FinalUpdate is { } update) shared.Add(new(update, null, WorldOrder.First, SharedView: true));
                 shared.Add(new(record.Bytes, record.Log, record.Order, IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true));
+            }
         }
         if (removals is not null)
             frame = frame with { Removals = [.. frame.Removals, .. removals] };

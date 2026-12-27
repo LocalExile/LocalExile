@@ -295,7 +295,9 @@ public static partial class Game
         {
             if (brineGroundArea is { } area && BrineAreas.TryGetValue(area, out var ground))
             {
-                if (area.Owned || !area.TryDeferIfDriven(RemovePatches)) RemovePatches(area);
+                // Undo the zone and its temporary stats even if the area parks before the next step.
+                if (area.Driven && !area.Owned) area.Defer(RemovePatches);
+                else RemovePatches(area);
 
                 void RemovePatches(GameArea a)
                 {

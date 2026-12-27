@@ -272,12 +272,15 @@ public static partial class Game
             if (damageGroundArea is not { } area) return;
             damageGroundArea = null;
             groundFallbackScheduled = false;
-            if (area.Owned || !area.TryDeferIfDriven(RemoveDamageGrounds)) RemoveDamageGrounds(area);
+            // Chills and siphoning links survive a parked driver. Capture the old state before
+            // a rules reload empties its table. Visual retirement has its own driver check.
+            if (!DamageGroundsByArea.TryGetValue(area, out var state)) return;
+            if (area.Driven && !area.Owned) area.Defer(a => RemoveDamageGrounds(a, state));
+            else RemoveDamageGrounds(area, state);
         }
 
-        void RemoveDamageGrounds(GameArea area)
+        void RemoveDamageGrounds(GameArea area, AreaDamageGrounds state)
         {
-            if (!DamageGroundsByArea.TryGetValue(area, out var state)) return;
             for (int i = state.Grounds.Count - 1; i >= 0; i--)
             {
                 var ground = state.Grounds[i];
@@ -315,8 +318,8 @@ public static partial class Game
                     if (!visual.ClaimRemoval()) return;
                     if (visual.Creating) { visual.RemoveAfterCreate = true; return; }
                 }
-                if (visual.GroundEffect) area.Delta.Add(visual.Id, InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f));
-                area.Delta.RemoveSharedObject(visual.Id, InstanceProtocol.RemoveObject(visual.Id));
+                area.Objects.RetireShared(visual.Id, null, area.DriverGeneration, null, visual.Registration?.PublishedThrough,
+                    visual.GroundEffect ? InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f) : null);
                 return;
             }
             source.RemoveVisual(visual, () =>

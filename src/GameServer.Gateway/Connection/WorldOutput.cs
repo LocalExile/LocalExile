@@ -711,6 +711,7 @@ public sealed class WorldOutput
                 var bytes = record.Bytes.ToArray();
                 BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
                 BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(10), 0);
+                if (record.FinalUpdate is { } update) prepared.Add(OutputRecord.AfterBirth(target, WorldOrder.First, update));
                 prepared.Add(OutputRecord.Remove(target, WorldOrder.Last, bytes, record.Log));
                 Volatile.Write(ref preparedCount, prepared.Count);
                 return false;
