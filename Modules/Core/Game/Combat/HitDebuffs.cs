@@ -1250,8 +1250,9 @@ public static partial class Game
         }
         if (AnyToxicVines && ToxicVines.TryGetValue(m, out var vines))
             lock (vines.Pods)
-                foreach (var (_, start, end) in vines.Withering(from))
+                foreach (var (pod, start, end) in vines.Visits(from))
                 {
+                    if (pod.Withered is null) continue;
                     if (start > from && start < until) (cuts ??= []).Add(start);
                     if (end > from && end < until) (cuts ??= []).Add(end);
                 }
@@ -1440,14 +1441,15 @@ public static partial class Game
         var (count, taken, latest, own, resistances) = TimedWitherAt(m, now, source);
         if (AnyToxicVines && count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var vines) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
             lock (vines.Pods)
-                foreach (var (pod, start, end) in vines.Withering(now))
+                foreach (var visit in vines.Visits(now))
                 {
-                    if (end <= now || start > now || !pod.Covers(m, now)) continue;
+                    var pod = visit.Pod;
+                    if (pod.Withered is not double increase || !visit.Covers(m, now)) continue;
                     count++;
                     if (source is uint id && pod.Source == id) own++;
                     if (pod.WitheredResistances < resistances) resistances = pod.WitheredResistances;
-                    taken += pod.Withered.GetValueOrDefault();
-                    latest = Math.Max(latest, end);
+                    taken += increase;
+                    latest = Math.Max(latest, visit.Until);
                     if (count == WitheredMaxStacks) break;
                 }
         if (count > 0)

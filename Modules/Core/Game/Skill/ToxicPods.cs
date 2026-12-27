@@ -19,6 +19,14 @@ public static partial class Game
         public bool Covers(SpawnedMonster monster, double at) =>
             (ProjectileSession.Vector(monster.Walk.Position(at)) - centre).Length <= radius;
     }
+    readonly record struct PodVisit(ToxicPod Pod, double From, double Until)
+    {
+        // A displacement replaces the walk. Earlier visits have already recorded
+        // coverage on the old path and cannot be tested against the new position.
+        public bool Covers(SpawnedMonster monster, double at) =>
+            From <= at && at < Until && (at < monster.Walk.LastDisplacementAt || Pod.Covers(monster, at));
+    }
+
     sealed class ToxicVineSet
     {
         public readonly Dictionary<ToxicPod, double> Pods = new(ReferenceEqualityComparer.Instance);
@@ -26,28 +34,44 @@ public static partial class Game
 
         // The projectile clock can retire a pod before a damage pass samples it. Keep the
         // visits in application order for the stack cap, separate from the live movement slow.
-        List<(ToxicPod Pod, double From, double Until)>? visits;
+        List<PodVisit>? visits;
         int firstLive;
         double retiredThrough = double.NegativeInfinity;
 
         public void Enter(ToxicPod pod, double from)
         {
-            if (!Pods.TryAdd(pod, from) || pod.Withered is null) return;
-            (visits ??= []).Add((pod, from, pod.Until));
+            if (!Pods.TryAdd(pod, from) || pod.Withered is null && pod.Loot is null) return;
+            (visits ??= []).Add(new(pod, from, pod.Until));
             if (pod.WitheredResistances < 0)
                 Volatile.Write(ref ResistanceUntil, Math.Max(ResistanceUntil, pod.Until));
         }
 
+        // A target can leave and re-enter between two projectile pulses.
+        public void Displaced(SpawnedMonster monster, double now)
+        {
+            if (visits is null) return;
+            foreach (var pod in Pods.Keys)
+                if (now < pod.Until)
+                    UpdateVisit(pod, now, pod.Covers(monster, now));
+        }
+
+        void UpdateVisit(ToxicPod pod, double now, bool inside)
+        {
+            if (visits is null) return;
+            for (int i = visits.Count - 1; i >= 0; i--)
+            {
+                var visit = visits[i];
+                if (visit.Pod != pod) continue;
+                if (!inside && now < visit.Until) visits[i] = visit with { Until = now };
+                else if (inside && now >= visit.Until) visits.Add(new(pod, now, pod.Until));
+                break;
+            }
+        }
+
         public void Leave(ToxicPod pod, double now)
         {
-            if (!Pods.Remove(pod) || pod.Withered is null || visits is null) return;
-            if (now < pod.Until)
-                for (int i = visits.Count - 1; i >= 0; i--)
-                    if (visits[i].Pod == pod)
-                    {
-                        visits[i] = (pod, visits[i].From, now);
-                        break;
-                    }
+            if (!Pods.Remove(pod) || visits is null) return;
+            if (now < pod.Until) UpdateVisit(pod, now, inside: false);
             while (firstLive < visits.Count && visits[firstLive].Until <= now)
                 retiredThrough = Math.Max(retiredThrough, visits[firstLive++].Until);
             int stale = 0;
@@ -57,7 +81,7 @@ public static partial class Game
             firstLive -= stale;
         }
 
-        public ReadOnlySpan<(ToxicPod Pod, double From, double Until)> Withering(double from)
+        public ReadOnlySpan<PodVisit> Visits(double from)
         {
             var all = CollectionsMarshal.AsSpan(visits);
             return from >= retiredThrough ? all[firstLive..] : all;
@@ -74,9 +98,9 @@ public static partial class Game
         if (!ToxicVines.TryGetValue(monster, out var vines)) return null;
         DegenLootSource? earliest = null;
         lock (vines.Pods)
-            foreach (var (pod, start) in vines.Pods)
-                if (pod.Loot is { } loot && start <= at && at < pod.Until && pod.Covers(monster, at))
-                    earliest = DegenLootSource.Earliest(earliest, new(start, loot));
+            foreach (var visit in vines.Visits(at))
+                if (visit.Pod.Loot is { } loot && visit.Covers(monster, at))
+                    earliest = DegenLootSource.Earliest(earliest, new(visit.From, loot));
         return earliest;
     }
 
