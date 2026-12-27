@@ -225,8 +225,10 @@ public static partial class Game
 
     internal static void ObserveBuffRows(Player player, bool needed)
     {
-        if (runningFrame is not { } frame) return;
-        frame.BuffRows = needed ? player.Area.Buffs.ObserveRows(player.Id) : null;
+        // A rule may build a different player's stats while the outer frame is running.
+        if (runningFrame is not { } frame || !FrameStatsOf.TryGetValue(player, out var own)
+            || !ReferenceEquals(frame, own)) return;
+        frame.BuffRows = needed ? player.Area.Buffs.ObserveRows(player.Id, player, out _) : null;
         frame.BuffRowVersion = frame.BuffRows?.Version ?? 0;
     }
 
@@ -467,7 +469,12 @@ public static partial class Game
         var area = currentArea ?? player.Frames.Area;
         if (!ReferenceEquals(frame.Area, area))
         {
-            if (frame.Area is not null) PlayerStatBuffsChanged(player);
+            if (frame.Area is not null)
+            {
+                frame.Area.Buffs.StopObservingRows(player.Id, player);
+                if (frame.BuffRows is not null) graph.MarkRule((int)PlayerStatStep.Recovery);
+                PlayerStatBuffsChanged(player);
+            }
             frame.Area = area;
         }
         lock (frame.Timed)
@@ -781,7 +788,12 @@ public static partial class Game
             SkillDynamic.MarkChanged(player, AuraDynamicKeys);
         };
         var items = ItemsOf(player);
-        Action onItemsChanged = () => PresentStats(player);
+        // Inventories are cached by character name and can outlive a discarded player.
+        static Action OnItemsChanged(WeakReference<Player> owner) => () =>
+        {
+            if (owner.TryGetTarget(out var current)) PresentStats(current);
+        };
+        Action onItemsChanged = OnItemsChanged(new(player));
         frame.ItemsChangedHandler = onItemsChanged;
         items.Changed = onItemsChanged;
         On(PlayerStatChangeReaders[(int)PlayerStatChange.IncomingAilments],
@@ -821,6 +833,7 @@ public static partial class Game
             && ReferenceEquals(player.RuleAilments.Changed, ruleHandler))
             player.RuleAilments.Changed = null;
         frame.RuleAilmentsChangedHandler = null;
+        frame.Area?.Buffs.StopObservingRows(player.Id, player);
         frame.Items = null;
         Volatile.Write(ref frame.Outputs.SourcesState, null);
         frame.RecentReads = null;

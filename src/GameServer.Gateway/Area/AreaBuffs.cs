@@ -83,11 +83,14 @@ public sealed class AreaBuffs(GameArea area)
     readonly Dictionary<uint, HashSet<Key>> pendingByEntity = [];
     readonly Lock gate = new();
     volatile bool publishing;
-    Dictionary<uint, RowChanges>? rowObservers;
+    // Only readers keep a subscription alive. Some server-driven entities disappear without a Remove record.
+    Dictionary<uint, WeakReference<RowChanges>>? rowObservers;
+    int observerCollection;
 
     /// <summary>Changes to an observed entity's active buff rows, including countdown expiry.</summary>
     public sealed class RowChanges
     {
+        internal WeakReference<object>? Owner;
         internal long Revision;
         internal long ClearRevision;
         public long Version => Volatile.Read(ref Revision);
@@ -98,16 +101,61 @@ public sealed class AreaBuffs(GameArea area)
 
     public RowChanges ObserveRows(uint entity) => ObserveRows(entity, out _);
 
-    public RowChanges ObserveRows(uint entity, out long clearVersion)
+    public RowChanges ObserveRows(uint entity, out long clearVersion) => ObserveRows(entity, null, out clearVersion);
+
+    /// <summary>The same subscription for all readers of one entity. A new owner of the same id invalidates
+    /// the old readers without removing any buffs belonging to the replacement.</summary>
+    public RowChanges ObserveRows(uint entity, object? owner, out long clearVersion)
     {
         lock (gate)
         {
             rowObservers ??= [];
-            if (!rowObservers.TryGetValue(entity, out var changes))
-                rowObservers[entity] = changes = new();
-            clearVersion = Volatile.Read(ref changes.ClearRevision);
+            PruneObservers();
+            var changes = Observer(entity);
+            if (changes?.Owner is { } weak && owner is not null
+                && (!weak.TryGetTarget(out var previous) || !ReferenceEquals(previous, owner)))
+            {
+                Invalidate(changes);
+                changes = null;
+            }
+            if (changes is null) rowObservers[entity] = new(changes = new());
+            if (owner is not null) changes.Owner ??= new(owner);
+            clearVersion = changes.ClearVersion;
             return changes;
         }
+    }
+
+    /// <summary>Ends a departing owner's subscription even if another reader still holds its handle.</summary>
+    public void StopObservingRows(uint entity, object owner)
+    {
+        lock (gate)
+            if (Observer(entity) is { Owner: { } weak } changes
+                && weak.TryGetTarget(out var current) && ReferenceEquals(current, owner))
+            {
+                rowObservers!.Remove(entity);
+                Invalidate(changes);
+            }
+    }
+
+    RowChanges? Observer(uint entity) =>
+        rowObservers is not null && rowObservers.TryGetValue(entity, out var weak)
+            && weak.TryGetTarget(out var changes) ? changes : null;
+
+    static void Invalidate(RowChanges changes)
+    {
+        Interlocked.Increment(ref changes.Revision);
+        Interlocked.Increment(ref changes.ClearRevision);
+    }
+
+    // Under gate, once after a collection even if no further buff changes arrive.
+    void PruneObservers()
+    {
+        if (rowObservers is not { Count: > 0 }) return;
+        int collection = GC.CollectionCount(0);
+        if (observerCollection == collection) return;
+        observerCollection = collection;
+        foreach (var (entity, weak) in rowObservers)
+            if (!weak.TryGetTarget(out _)) rowObservers.Remove(entity);
     }
 
     const int Capacity = MonsterElementalAilments.FirstInstance - 1;
@@ -172,7 +220,7 @@ public sealed class AreaBuffs(GameArea area)
 
     void StageValidated(Key key, Entry? buff)
     {
-        if (rowObservers is not null && rowObservers.TryGetValue(key.Entity, out var changes)
+        if (Observer(key.Entity) is { } changes
             && (Current(key) is null) != (buff is null))
             Interlocked.Increment(ref changes.Revision);
         pending[key] = buff;
@@ -453,7 +501,7 @@ public sealed class AreaBuffs(GameArea area)
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
                     if (which(key)) Stage(key, null);
-            if (bumpClearRevision && rowObservers?.TryGetValue(entity, out var changes) == true)
+            if (bumpClearRevision && Observer(entity) is { } changes)
                 Interlocked.Increment(ref changes.ClearRevision);
         }
     }
@@ -463,11 +511,8 @@ public sealed class AreaBuffs(GameArea area)
     {
         lock (gate)
         {
-            if (rowObservers?.Remove(entity, out var changes) == true)
-            {
-                Interlocked.Increment(ref changes.Revision);
-                Interlocked.Increment(ref changes.ClearRevision);
-            }
+            if (rowObservers?.Remove(entity, out var weak) == true && weak.TryGetTarget(out var changes))
+                Invalidate(changes);
             if (writtenByEntity.Remove(entity, out var wKeys))
             {
                 foreach (var key in wKeys) RemoveWrittenLocked(key);
@@ -494,6 +539,7 @@ public sealed class AreaBuffs(GameArea area)
         area.AssertOwner();
         lock (gate)
         {
+            PruneObservers();
             if (pending.Count == 0 && expiries.Count == 0) return;
             publishing = true;
             try
@@ -506,7 +552,7 @@ public sealed class AreaBuffs(GameArea area)
                     if (!written.TryGetValue(expired.Key, out var current)
                         || current.Instance != expired.Instance || current.Ends != deadline) continue;
                     RemoveWrittenLocked(expired.Key);
-                    if (rowObservers?.TryGetValue(expired.Key.Entity, out var changes) == true)
+                    if (Observer(expired.Key.Entity) is { } changes)
                         Interlocked.Increment(ref changes.Revision);
                     area.Delta.Add(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
                 }
@@ -515,7 +561,7 @@ public sealed class AreaBuffs(GameArea area)
                 {
                     if (staged?.Snapshot is { } buff && buff.Row != 0 && BuffRows.Of(buff.Row) is null)
                     {
-                        if (rowObservers?.TryGetValue(key.Entity, out var changes) == true)
+                        if (Observer(key.Entity) is { } changes)
                             Interlocked.Increment(ref changes.Revision);
                         pending[key] = null;
                     }
