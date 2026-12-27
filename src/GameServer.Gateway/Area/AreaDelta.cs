@@ -39,9 +39,11 @@ public sealed class AreaDelta(GameArea area)
 
     // A direct reconstruction can consume this viewer's removal and reuse the
     // shared sequence before the queued copy reaches the same send gate.
-    internal sealed class ViewerRemoval(Player viewer)
+    internal sealed class ViewerRemoval(Player viewer, long through)
     {
         internal readonly Player Viewer = viewer;
+        // Two private incarnations can both borrow one shared create sequence.
+        internal readonly long Through = through;
         internal volatile bool Consumed;
     }
 
@@ -470,7 +472,7 @@ public sealed class AreaDelta(GameArea area)
         if (record.Kind == Kind.Create)
         {
             if ((created.Contains(record.Entity) || createdFor.ContainsKey(record.Entity))
-                && HasHeldRemoval(record.Entity))
+                && HasHeldRemoval(record.Entity, record.Only))
             {
                 (replacements ??= [])[record.Entity] = [record];
                 return;
@@ -491,14 +493,16 @@ public sealed class AreaDelta(GameArea area)
         Enqueue(records, record);
     }
 
-    bool HasHeldRemoval(uint entity)
+    bool HasHeldRemoval(uint entity, Player? only)
     {
         foreach (var record in held)
-            if (record.Entity == entity && record.Kind is Kind.Remove or Kind.Hide) return true;
+            if (record.Entity == entity && record.Kind is Kind.Remove or Kind.Hide
+                && (only is null || record.For(only))) return true;
         // A retirement on another thread can precede its deferred delta.
         foreach (var record in records)
             if (record.Entity == entity && record.Kind == Kind.Create
-                && area.PendingRemoval(record.CreateSequence, record.Only) is not null) return true;
+                && (only is null || record.For(only))
+                && area.PendingRemoval(record.CreateSequence, only ?? record.Only) is not null) return true;
         return false;
     }
 

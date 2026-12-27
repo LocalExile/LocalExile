@@ -818,6 +818,13 @@ public sealed class WorldOutput
         lock (sync)
         {
             objects.TryGetValue(record.Entity, out var target);
+            if (record.LocalRemoval is { } local && target is { Placeholder: false } && target.Sequence > local.Through)
+            {
+                // Only the wire copy precedes this viewer's removal. Leave a new
+                // reconstruction of the same shared object admitted for its birth.
+                beforeLocalCreate = target.Direct && target.State == WorldObject.BirthState.Admitted;
+                return seen == record.DirectRemoval;
+            }
             // The broadcast may have been taken when only the peers were due.
             // End the producer's admitted handle without removing an unseen object.
             if (target is { Direct: false, State: WorldObject.BirthState.Admitted }

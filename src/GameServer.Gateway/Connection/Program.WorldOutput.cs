@@ -732,6 +732,8 @@ public partial class Program
                 {
                     CreateSequence = sequence ?? 0,
                     DirectRemoval = record.Kind == OutputRecord.RecordKind.Remove ? sequence : null,
+                    LocalRemoval = record.Kind == OutputRecord.RecordKind.Remove && only is not null && target is not null
+                        ? new(only, target.Sequence) : null,
                     FinalUpdates = terminals?.GetValueOrDefault(i),
                 });
                 if (record.Kind == OutputRecord.RecordKind.Create && target is not null && sequence.HasValue)
@@ -913,7 +915,8 @@ public partial class Program
         {
             if (birth.AreaSequence is not { } sequence) continue;
             if (delta.Count != 0 || delayed is not null) (fenced ??= [])[birth.Id] = sequence;
-            if (PendingRemoval(player, birth.Id) is { } prior && prior.DirectRemoval != sequence)
+            if (PendingRemoval(player, birth.Id) is { } prior
+                && (prior.DirectRemoval != sequence || prior.LocalRemoval?.Through < birth.Sequence))
                 Deliver(prior);
         }
         int earlier = delayed?.Count ?? 0;
@@ -963,7 +966,9 @@ public partial class Program
             if (record.Kind == AreaDelta.Kind.Remove
                 && !connection.WorldOutput.PrepareAreaRemoval(record, connection.FrameCreateOf(record.Entity),
                     ref removals, out beforeLocalCreate)) return;
-            if (!connection.TakeAreaRecord(record, afterLocalCreate) || !connection.TakeHitRecord(record, shared)) return;
+            bool visible = connection.TakeAreaRecord(record, afterLocalCreate);
+            if (record.LocalRemoval is { } local) local.Consumed = true;
+            if (!visible || !connection.TakeHitRecord(record, shared)) return;
             if (record.Kind == AreaDelta.Kind.Create)
                 connection.WorldOutput.PrepareAreaCreate(record.Entity, record.CreateSequence, ref births, ref removals);
             // Local packets win equal-order ties in the merge below. Splice the entire

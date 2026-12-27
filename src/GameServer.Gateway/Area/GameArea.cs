@@ -325,11 +325,15 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (deferred)
         {
             if (expectedGeneration.HasValue && expectedGeneration != (driven ? generation : 0)) return;
-            if (record.Only is { } viewer) record = record with { LocalRemoval = new(viewer) };
+            if (record.Only is { } viewer && record.LocalRemoval is null)
+                record = record with { LocalRemoval = new(viewer, WorldObject.LatestSequence) };
             var key = (record.DirectRemoval!.Value, record.Only);
             if (driven && !pendingRemovals.TryAdd(key, record))
             {
-                if (pendingRemovals[key].LocalRemoval?.Consumed != true) return;
+                // A second private reconstruction can retire before the first
+                // removal drains. Both records stay in their original frame order.
+                if (pendingRemovals[key].LocalRemoval is not { } prior
+                    || !prior.Consumed && prior.Through == record.LocalRemoval?.Through) return;
                 takenRemovals.Remove(key);
                 pendingRemovals[key] = record;
             }
