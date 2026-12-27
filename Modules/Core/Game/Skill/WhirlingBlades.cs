@@ -12,6 +12,19 @@ public static partial class Game
     static double WhirlingBladesDuration(double attackSeconds, (int X, int Y) start, (int X, int Y) landing) =>
         Math.Max(TickSeconds, attackSeconds * (Dist(start, landing) / 55d) * (433d / 1100d));
 
+    // Keep the input-time direction relative to the player, even if both walkers advanced during admission.
+    // Cap the estimate at 250 ms of recent motion. Only the aim can look back, never the movement clock.
+    internal static (int X, int Y) WhirlingBladesAim(PlayerWalk player, PlayerWalk monster, (int X, int Y) from,
+        double now, double? readAt)
+    {
+        if (readAt is not double at || !double.IsFinite(at) || at <= 0 || at >= now)
+            return monster.Position(now);
+        double aimAt = Math.Max(at, now - .25);
+        var origin = player.Position(aimAt);
+        var target = monster.Position(aimAt);
+        return (from.X + (target.X - origin.X), from.Y + (target.Y - origin.Y));
+    }
+
     // Whether the client starts a Whirling Blades use; it discards one it refuses (keep +0x240 is false). Its start check
     // (0x141b5dfe0) walks the line from the player to the aim (0x141b63610): a cell the player cannot stand on refuses
     // the use, until a cell lies beyond the weapon's reach (0x141b58670) plus the player's size (Positioned +0x1e3); that

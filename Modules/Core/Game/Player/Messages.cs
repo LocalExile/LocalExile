@@ -232,14 +232,15 @@ public static partial class Game
         public int Retries;
         public bool Scheduled;
         public bool InFlight;
-        public readonly List<(ushort Id, byte[] Bytes, bool WalkedUp)> Pending = [];
+        public readonly List<(ushort Id, byte[] Bytes, bool WalkedUp, long ReadAt)> Pending = [];
     }
 
     static readonly Store<Player, HoldGraceState> HoldGraceStates = new();
     const int MaxHoldGraceDefers = 3;
     const int MaxHoldGracePending = 16;
 
-    static void EnqueueHoldGrace(Player player, HoldGraceState slot, ushort msgId, byte[] msgBytes, bool msgWalkedUp)
+    static void EnqueueHoldGrace(Player player, HoldGraceState slot, ushort msgId, byte[] msgBytes,
+        bool msgWalkedUp, long msgReadAt)
     {
         if (slot.Pending.Count >= MaxHoldGracePending)
         {
@@ -271,7 +272,7 @@ public static partial class Game
             }
             slot.Pending.RemoveAt(evict >= 0 ? evict : 0);
         }
-        slot.Pending.Add((msgId, msgBytes, msgWalkedUp));
+        slot.Pending.Add((msgId, msgBytes, msgWalkedUp, msgReadAt));
     }
 
     static void ClearHoldGraceDeferral(Player player, bool preserveChannelEnd = false)
@@ -312,7 +313,7 @@ public static partial class Game
         InstanceProtocol.IsChannelUpdate(id)
             || id is InstanceProtocol.ChannelEndId or InstanceProtocol.RetargetActionId;
 
-    static bool HasNonChannelAction(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp)> items)
+    static bool HasNonChannelAction(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp, long ReadAt)> items)
     {
         for (int i = 0; i < items.Length; i++)
             if (!IsHoldGraceFollowUp(items[i].Id)) return true;
@@ -346,7 +347,8 @@ public static partial class Game
 
     static async Task DrainHoldGraceAsync(Player p, HoldGraceState cur, int gen, int epoch, int interruption)
     {
-        void PreserveRemainingChannelEnds(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp)> items, int start)
+        void PreserveRemainingChannelEnds(
+            ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp, long ReadAt)> items, int start)
         {
             if (p.Closed || p.LeavingArea || p.PlayerLife == 0
                 || p.Connection.LockstepClient
@@ -358,7 +360,7 @@ public static partial class Game
             for (int i = start; i < items.Length; i++)
             {
                 if (items[i].Id != InstanceProtocol.ChannelEndId) continue;
-                EnqueueHoldGrace(p, cur, items[i].Id, items[i].Bytes, items[i].WalkedUp);
+                EnqueueHoldGrace(p, cur, items[i].Id, items[i].Bytes, items[i].WalkedUp, items[i].ReadAt);
                 preserved = true;
             }
             if (preserved && !p.Paused)
@@ -384,7 +386,8 @@ public static partial class Game
                         cur.Epoch = epoch;
                         cur.InterruptionGeneration = interruption;
                         for (int ri = 0; ri < batch.Length; ri++)
-                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp);
+                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp,
+                                batch[ri].ReadAt);
                         ScheduleHoldGraceReplay(p, cur, epoch, interruption, again, cur.Retries + 1);
                         return;
                     }
@@ -403,7 +406,7 @@ public static partial class Game
                     for (int k = 0; k < batch.Length; k++)
                     {
                         if (batch[k].Id != InstanceProtocol.ChannelEndId) continue;
-                        await OnClientMessagesCore([(batch[k].Id, batch[k].Bytes)], [], p, 0, batch[k].WalkedUp,
+                        await OnClientMessagesCore([(batch[k].Id, batch[k].Bytes)], [], p, batch[k].ReadAt, batch[k].WalkedUp,
                             MaxHoldGraceDefers, replayed: true);
                         if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                             || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
@@ -435,16 +438,18 @@ public static partial class Game
                         cur.Epoch = epoch;
                         cur.InterruptionGeneration = interruption;
                         for (int ri = qi; ri < batch.Length; ri++)
-                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp);
+                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp,
+                                batch[ri].ReadAt);
                         for (int ni = 0; ni < newer.Length; ni++)
-                            EnqueueHoldGrace(p, cur, newer[ni].Id, newer[ni].Bytes, newer[ni].WalkedUp);
+                            EnqueueHoldGrace(p, cur, newer[ni].Id, newer[ni].Bytes, newer[ni].WalkedUp,
+                                newer[ni].ReadAt);
                         if (HasNonChannelAction(batch.AsSpan(qi)) || HasNonChannelAction(newer))
                             p.HeldMove = null;
                         ScheduleHoldGraceReplay(p, cur, epoch, interruption, reLeft, cur.Retries + 1);
                         return;
                     }
                     var item = batch[qi];
-                    await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, 0, item.WalkedUp, MaxHoldGraceDefers,
+                    await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, item.ReadAt, item.WalkedUp, MaxHoldGraceDefers,
                         replayed: true);
                     if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                         || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
@@ -475,6 +480,9 @@ public static partial class Game
     static async Task OnClientMessagesCore(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
         Player player, long readAt, bool walkedUp, int holdGraceRetries, bool replayed = false)
     {
+        // Replaying after a hold starts the use now, but the aim still belongs to the original socket read.
+        long aimReadAt = readAt;
+        if (replayed) readAt = 0;
         for (int msgIndex = 0; msgIndex < messages.Count; msgIndex++)
         {
             var (id, bytes) = messages[msgIndex];
@@ -555,7 +563,7 @@ public static partial class Game
                 if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
                     && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
                 {
-                    EnqueueHoldGrace(player, channelSlot, id, bytes, walkedUp);
+                    EnqueueHoldGrace(player, channelSlot, id, bytes, walkedUp, aimReadAt);
                     if (!channelSlot.InFlight && HoldEndsWithin(player, HoldEndGraceSeconds) <= 0)
                     {
                         channelSlot.Scheduled = false;
@@ -596,7 +604,7 @@ public static partial class Game
                         }
                         // Defer only hold-grace-subject action/channel messages so flasks, pause, exit, and chat run
                         // immediately.
-                        EnqueueHoldGrace(player, slot, id, bytes, walkedUp);
+                        EnqueueHoldGrace(player, slot, id, bytes, walkedUp, aimReadAt);
                         if (!IsHoldGraceFollowUp(id)) player.HeldMove = null;
                         if (!slot.Scheduled && !slot.InFlight)
                             ScheduleHoldGraceReplay(player, slot, epoch, interruption, left,
@@ -612,7 +620,7 @@ public static partial class Game
                         if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
                             && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
                         {
-                            EnqueueHoldGrace(player, slotToDrain, id, bytes, walkedUp);
+                            EnqueueHoldGrace(player, slotToDrain, id, bytes, walkedUp, aimReadAt);
                             if (!IsHoldGraceFollowUp(id)) player.HeldMove = null;
                             if (!slotToDrain.InFlight)
                             {
@@ -1196,7 +1204,7 @@ public static partial class Game
             {
                 var use = InstanceTransfer.ReadUseSkillOnObject(bytes);
                 // In the background: the player may first walk to the target, and the read loop must keep answering ticks.
-                _ = OnUseObject(player, use, player.ClockAt(readAt));
+                _ = OnUseObject(player, use, player.ClockAt(readAt), player.RawClockAt(aimReadAt));
             }
             else if (id == InstanceProtocol.BindSkillId)
             {

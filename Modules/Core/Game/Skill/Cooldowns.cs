@@ -421,7 +421,7 @@ public static partial class Game
     static bool TryBeginCooldownUseCore(Player player, int effect, SingleUseCooldown? plan, bool instant,
         Action sideEffects, out CooldownUseTicket? ticket, int? actionToken, bool reserve, double? requestedAt,
         ushort? skillId, Func<bool>? admit, bool reserveAttack, bool triggered, bool advanceProjectiles,
-        double? cooldownAt = null, ushort? attackSequence = null)
+        double? cooldownAt = null, ushort? attackSequence = null, double? attackDuration = null)
     {
         using (ProjectileMutation(player, advance: advanceProjectiles && !reserveAttack))
         {
@@ -497,8 +497,8 @@ public static partial class Game
                 if (!reserve || skillId is not ushort attacking || !SkillsFor(player).IsAttack(effect)
                     || IsTotemSkill(player, attacking) || vaal is not null) return false;
                 double at = requestedAt ?? ProjectileWorldTime(player);
-                double seconds = attackSequence is ushort seq
-                    ? SupportedAttackSeconds(player, attacking, seq) : SupportedAttackSeconds(player, attacking);
+                double seconds = attackDuration ?? (attackSequence is ushort seq
+                    ? SupportedAttackSeconds(player, attacking, seq) : SupportedAttackSeconds(player, attacking));
                 if (!AttackReadyAt(player, at, MeleeRepeatAttackDeadline(player, at), seconds)) return false;
                 attack = (attacking, at, seconds);
             }

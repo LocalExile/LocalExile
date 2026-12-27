@@ -1819,13 +1819,19 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         RetireResourceEffects();
     }
 
+    /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past without runtime flooring.</summary>
+    public double RawClockAt(long timestamp)
+    {
+        double now = Clock.Elapsed.TotalSeconds;
+        return timestamp == 0 || Paused ? now
+            : Math.Max(0, now - System.Diagnostics.Stopwatch.GetElapsedTime(timestamp).TotalSeconds);
+    }
+
     /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past (a socket read); now when 0 or paused.</summary>
     public double ClockAt(long timestamp)
     {
-        double now = Clock.Elapsed.TotalSeconds;
-        double at = timestamp == 0 || Paused ? now : Math.Max(0, now - System.Diagnostics.Stopwatch.GetElapsedTime(timestamp).TotalSeconds);
         // A buffered input cannot rewrite motion in history already consumed by projectile collision.
-        return Math.Max(at, ProjectileRuntimeState?.NowTicks / 120000d ?? 0);
+        return Math.Max(RawClockAt(timestamp), ProjectileRuntimeState?.NowTicks / 120000d ?? 0);
     }
     // The server's copy of the client-predicted walk (reported in each 0x1ab): the client's own pathfinder and stepping.
     public PlayerWalk Walk => _walk ??= WithMarks(NewPlayerWalk());

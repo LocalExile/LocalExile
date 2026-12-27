@@ -67,8 +67,12 @@ public static partial class Game
 
     // An area transition click. Plain: change area (0x2b4 now, the move itself once the client acknowledges with 0x2cd).
     // With Ctrl: list the destination's instances (0xae) for the client's instance chooser.
-    public static async Task OnUseObject(Player player,
-        InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    public static Task OnUseObject(Player player,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt) =>
+        OnUseObject(player, use, requestedAt, rawRequestedAt: null);
+
+    internal static async Task OnUseObject(Player player,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt, double? rawRequestedAt)
     {
         if (PlayerActionBlocked(player, requestedAt, AreaTime(player))) return;
         ushort skill = InteractionSkill(player, use.TargetId, use.SkillId);
@@ -111,7 +115,8 @@ public static partial class Game
         }
         if (target is not null)
         {
-            if (use.SkillId != SkillCatalog.FirstSkillId) await CastOn(player, use, target, requestedAt);
+            if (use.SkillId != SkillCatalog.FirstSkillId)
+                await CastOn(player, use, target, requestedAt, walkedUp: false, rawRequestedAt: rawRequestedAt);
             else if (target.Hostile) await Attack(player, use, target, requestedAt);   // not the player's own minion
             return;
         }

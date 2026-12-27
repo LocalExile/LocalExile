@@ -1546,8 +1546,13 @@ public static partial class Game
     // first, so the server walks its estimate too and only echoes the swing — and pays the skill's cost — on arrival. Before
     // 2026-10-25 the attack cast at the click from out of reach: the mana was gone at once and the hit landed around the
     // player, hitting nothing. CastGemSkill pays the cost and runs the skill's effect (projectile, area hit, aura, self-cast).
-    public static async Task CastOn(Player player,
-        InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt, bool walkedUp = false)
+    public static Task CastOn(Player player,
+        InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt, bool walkedUp = false) =>
+        CastOn(player, use, m, requestedAt, walkedUp, rawRequestedAt: null);
+
+    static async Task CastOn(Player player,
+        InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt, bool walkedUp,
+        double? rawRequestedAt)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
         string? effectId = SkillsFor(player).EffectId(gem.Effect);
@@ -1680,24 +1685,11 @@ public static partial class Game
                 || shieldCharge || whirlingBlades || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
         ((int X, int Y) From, (int X, int Y) Aim, (int X, int Y) Landing, double WalkAt)? sampledWhirlingBlades = null;
-        bool ImmediateAttackReady(out double seconds)
-        {
-            if (!player.Connection.LockstepClient && whirlingBlades)
-            {
-                double t = ProjectileWorldTime(player);
-                double wbAt = Math.Max(requestedAt, t);
-                var wbFrom = player.Walk.Position(wbAt);
-                var wbAim = m.Walk.Position(t);
-                var wbLanding = MovementLanding(player, gem.Effect, wbFrom, wbAim, use.SkillId, use.Flags);
-                sampledWhirlingBlades = (wbFrom, wbAim, wbLanding, wbAt);
-                seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), wbFrom,
-                    wbLanding);
-                return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt,
-                    seconds);
-            }
-            return AttackReady(player, use.SkillId, gem.Effect, gem.Level, out seconds, use.Sequence);
-        }
-        if (immediateAttack && !ImmediateAttackReady(out double immediateAttackSeconds))
+        bool moves = gem.Name is not null && !shieldCharge && LandsAtAim(player, gem.Effect)
+            && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
+        bool predictiveWhirl = immediateAttack && moves && whirlingBlades && !player.Connection.LockstepClient;
+        if (immediateAttack && !predictiveWhirl
+            && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double immediateAttackSeconds, use.Sequence))
         {
             if (shieldCharge && QueueChargeAfterBash(player, use.SkillId, target: use)) return;
             ClearShieldChargeFollowUp(player, disable: false);
@@ -1719,8 +1711,6 @@ public static partial class Game
         double castAt = AreaTime(player);
         int castAction = 0;
         (int X, int Y) aim = default, stand = default, landing = default;
-        bool moves = gem.Name is not null && !shieldCharge && LandsAtAim(player, gem.Effect)
-            && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
         if (gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
         {
             (int X, int Y) dashAim;
@@ -1830,6 +1820,27 @@ public static partial class Game
             if (!admitted)
                 await ReconcileRejectedPredictiveLeap(player, gem.Effect, use.Sequence, beforeLeap);
         }
+        else if (predictiveWhirl)
+        {
+            // Sample once under the movement lock. Reserve this slide's duration before StartCast moves the
+            // player, so the cast pipeline never rechecks readiness against a later position in the pack.
+            using (ProjectileMutation(player))
+            {
+                double now = ProjectileWorldTime(player);
+                double walkAt = Math.Max(requestedAt, now);
+                var from = player.Walk.Position(walkAt);
+                var point = WhirlingBladesAim(player.Walk, m.Walk, from, now, rawRequestedAt);
+                var to = MovementLanding(player, gem.Effect, from, point, use.SkillId, use.Flags);
+                travelAt = now;
+                sampledWhirlingBlades = (from, point, to, walkAt);
+                double duration = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), from, to);
+                admitted = TryBeginCooldownUseCore(player, gem.Effect, CooldownForSkill(player, use.SkillId), false,
+                    StartCast, out spellUse, null, true, now, use.SkillId,
+                    () => WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, from, point, atObject: true),
+                    reserveAttack: true, triggered: false, advanceProjectiles: false, attackDuration: duration);
+                if (!admitted) ClearShieldChargeFollowUp(player, disable: false);
+            }
+        }
         else if (resolvedTravel)
             admitted = TryBeginResolvedTravelUse(player, use.SkillId, gem.Effect, use.Flags, requestedAt,
                 t => m.Walk.Position(t),
@@ -1862,9 +1873,6 @@ public static partial class Game
                 }
                 : IsWhirlingBlades(moveEffect) ? () =>
                 {
-                    if (sampledWhirlingBlades is { } wb)
-                        return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, wb.From, wb.Aim,
-                            atObject: true);
                     double t = LockstepFrameStartOr(player, ProjectileWorldTime(player));
                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
                     return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect,
