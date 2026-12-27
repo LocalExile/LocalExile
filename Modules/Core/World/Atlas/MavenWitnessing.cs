@@ -902,11 +902,17 @@ public static class MavenWitnessing
                 });
         }
         // An unload after the lock took her stats off again: no buff for the client then. The buff is the area's
-        // record, so if this player left meanwhile another one in the map carries it.
+        // record, so if this player left meanwhile, or a send fails, another one in the map carries it.
         if (_unloaded) return;
-        if (instance is null || global::Game.LiveAreaPlayer(p, instance) is not { } carrier)
+        // Buff.Add fills the fields the row's client behaviour reads: maven_quick_guard (QuickGuardBuff) reads one
+        // list word, its remaining absorb, and the client crashes without it.
+        var carrier = instance is null ? null : await SendHelpRecord(p, instance, [], targetKey,
+            new Buff(heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId, U68: Buff.Seconds(seconds))
+                .Add(targetKey, buffInst),
+            $"0x01c1 Maven {(heal ? "heal" : "guard")} on boss 0x{targetKey:x} for {seconds} s");
+        if (carrier is null)
         {
-            // Nobody is left in the map to see the buff: her stats come off now instead of at expiry.
+            // Nobody left in the map got the buff: her stats come off now instead of at expiry.
             lock (state)
             {
                 int i = state.HelpEffects.FindIndex(e =>
@@ -917,24 +923,12 @@ public static class MavenWitnessing
             }
             return;
         }
-        try
-        {
-            // Buff.Add fills the fields the row's client behaviour reads: maven_quick_guard (QuickGuardBuff) reads one
-            // list word, its remaining absorb, and the client crashes without it.
-            await global::Game.SendWorldRecord(carrier, targetKey,
-                new Buff(heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId,
-                        U68: Buff.Seconds(seconds))
-                    .Add(targetKey, buffInst),
-                $"0x01c1 Maven {(heal ? "heal" : "guard")} on boss 0x{targetKey:x} for {seconds} s");
-            Console.WriteLine($"[maven] {p.Character.Name}: Maven casts {(heal ? "her heal" : "her guard")} "
-                + $"on boss 0x{targetKey:x} ({boss.Life}/{boss.MaxLife} life)");
-            // After the send: her line only to a player still in this map, and not once the module unloaded.
-            if (ReferenceEquals(carrier, p) && !_unloaded && !p.Closed && !p.LeavingArea
-                && ReferenceEquals(p.Instance, instance))
-                await PlayMavenDialog(p, heal ? "MavenHealSkill" : "MavenGuardSkill", state.SpectatorId);
-        }
-        // A dropped carrier: her stats stay listed and come off at expiry like every other help effect.
-        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+        Console.WriteLine($"[maven] {p.Character.Name}: Maven casts {(heal ? "her heal" : "her guard")} "
+            + $"on boss 0x{targetKey:x} ({boss.Life}/{boss.MaxLife} life)");
+        // After the send: her line only to a player still in this map, and not once the module unloaded.
+        if (ReferenceEquals(carrier, p) && !_unloaded && !p.Closed && !p.LeavingArea
+            && ReferenceEquals(p.Instance, instance))
+            await PlayMavenDialog(p, heal ? "MavenHealSkill" : "MavenGuardSkill", state.SpectatorId);
     }
 
     static async Task ExpireHelpEffects(Player p, MapWitnessState state, double now)
@@ -954,30 +948,39 @@ public static class MavenWitnessing
         // Every stat comes off before any send, so a send that fails cannot leave one behind.
         foreach (var effect in due) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
         if (instance is null) return;
-        // A carrier whose send failed is not picked again, even while its socket still looks open.
-        HashSet<Player>? failed = null;
+        // Shared over the removals, so a carrier whose send failed is not picked again for the next one.
+        HashSet<Player> failed = [];
         foreach (var effect in due)
+            if (await SendHelpRecord(p, instance, failed, effect.Target,
+                    InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
+                    $"0x01c2 Maven help buff ended on 0x{effect.Target:x}") is null)
+                return;
+    }
+
+    /// <summary>Sends one of her help records (a buff or its removal: the area's record) to <paramref name="preferred"/>
+    /// if still live in <paramref name="instance"/>, else to another live player there, moving on to the next one
+    /// when a send fails. Every player whose send failed joins <paramref name="failed"/> and is skipped from then on,
+    /// even while its socket still looks open. Returns the player that got it, or null when none is left.</summary>
+    static async Task<Player?> SendHelpRecord(Player preferred, InstanceState instance, HashSet<Player> failed,
+        uint target, byte[] record, string log)
+    {
+        while (HelpCarrier(preferred, instance, failed) is { } carrier)
         {
-            // The removal is the area's record: if this player left mid-loop, another one in the map carries it.
-            if (HelpCarrier(p, instance, failed) is not { } carrier) return;
             try
             {
-                await global::Game.SendWorldRecord(carrier, effect.Target,
-                    InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
-                    $"0x01c2 Maven help buff ended on 0x{effect.Target:x}");
+                await global::Game.SendWorldRecord(carrier, target, record, log);
+                return carrier;
             }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
             {
-                (failed ??= []).Add(carrier);
+                failed.Add(carrier);
             }
         }
+        return null;
     }
 
-    /// <summary>The player that carries her help records in <paramref name="instance"/>: <paramref name="preferred"/>
-    /// if still live there, else another live one, skipping every player whose send already failed.</summary>
-    static Player? HelpCarrier(Player preferred, InstanceState instance, HashSet<Player>? failed)
+    static Player? HelpCarrier(Player preferred, InstanceState instance, HashSet<Player> failed)
     {
-        if (failed is null) return global::Game.LiveAreaPlayer(preferred, instance);
         foreach (var peer in instance.PlayersExcept(0).Prepend(preferred))
             if (!failed.Contains(peer) && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance))
                 return peer;
