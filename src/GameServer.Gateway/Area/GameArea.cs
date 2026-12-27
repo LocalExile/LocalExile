@@ -343,8 +343,12 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (deferred)
         {
             if (pendingRemovals.Count == 0) return;
+            // A joining viewer can split a broadcast into an immediate Except and a
+            // held Only. Keep the retirement available until the held copy leaves too.
             foreach (var record in records)
-                if (record.DirectRemoval is { } sequence) takenRemovals.Add(sequence);
+                if (record.DirectRemoval is { } sequence && pendingRemovals.TryGetValue(sequence, out var original)
+                    && (record.Only is not null || ReferenceEquals(record.Except, original.Except)))
+                    takenRemovals.Add(sequence);
         }
     }
 

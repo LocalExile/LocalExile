@@ -207,10 +207,16 @@ public sealed class AreaDelta(GameArea area)
         if (empty is not null)
             foreach (uint entity in empty) RemoveComponents(entity);
         Compact();
-        records.RemoveAll(r => ReferenceEquals(r.Only, player));
-        held.RemoveAll(r => ReferenceEquals(r.Only, player));
+        bool Departed(Record record)
+        {
+            if (!ReferenceEquals(record.Only, player)) return false;
+            if (record.DirectRemoval.HasValue) area.TookDelta([record]);
+            return true;
+        }
+        records.RemoveAll(Departed);
+        held.RemoveAll(Departed);
         if (replacements is not null)
-            foreach (var queue in replacements.Values) queue.RemoveAll(r => ReferenceEquals(r.Only, player));
+            foreach (var queue in replacements.Values) queue.RemoveAll(Departed);
         foreach (var (id, list) in createdFor)
             if (list.Remove(player) && list.Count == 0) createdFor.Remove(id);
         Reindex();
@@ -299,6 +305,11 @@ public sealed class AreaDelta(GameArea area)
         }
         // An off-frame replacement can reach a viewer before even a regular frame removal.
         if (record.Kind == Kind.Remove && record.Only is null && area.Objects.RetireForFrame(record)) return;
+        // A join replay's presentations can outlive its create when an immediate replacement
+        // wins the viewer's gate. Carry the same identity through the one-frame hold.
+        if (record.Kind == Kind.World && (created.Contains(record.Entity) || createdFor.ContainsKey(record.Entity))
+            && area.Objects.CreationOf(record.Entity) is { } sequence)
+            record = record with { CreateSequence = sequence };
         area.Objects.Written(record);
         // Private quest views can share a fixed ID. Only the last removal retires its components.
         if (record.Kind == Kind.Remove && !stillViewed) RemoveComponents(record.Entity);
@@ -340,6 +351,10 @@ public sealed class AreaDelta(GameArea area)
     {
         foreach (var record in held)
             if (record.Entity == entity && record.Kind is Kind.Remove or Kind.Hide) return true;
+        // A retirement on another thread can precede its deferred delta.
+        foreach (var record in records)
+            if (record.Entity == entity && record.Kind == Kind.Create
+                && area.PendingRemoval(record.CreateSequence) is not null) return true;
         return false;
     }
 

@@ -1075,6 +1075,7 @@ public partial class Program
             }
             // Nothing to send (a sync with no change): nothing written, nothing in the history.
             if (bytes.Length == 0 || currentSession is not null && !currentSession()) return false;
+            if (replay?.WithdrawUnpublished() == true) return true;
             sentId = (ushort)(bytes[0] << 8 | bytes[1]);
             await WritePacketDirect(remote, stream, ciphers, bytes, log, null, ownedBytes: false).ConfigureAwait(false);
             replay?.Commit();

@@ -702,7 +702,7 @@ public sealed class WorldOutput
         }
     }
 
-    internal void DiscardDepartureRecords(HashSet<WorldObject> discard)
+    internal void DiscardRecords(HashSet<WorldObject> discard)
     {
         if (discard.Count == 0) return;
         lock (sync)
@@ -710,6 +710,20 @@ public sealed class WorldOutput
             frame.RemoveAll(packet => packet.Target is { } target && discard.Contains(target));
             prepared.RemoveAll(record => record.Object is { } target && discard.Contains(target));
             Volatile.Write(ref preparedCount, prepared.Count);
+        }
+    }
+
+    // A predictive write can finish a shared incarnation without another frame for its sender.
+    internal void RemovedDirect(uint id, long sequence)
+    {
+        lock (sync)
+        {
+            if (!objects.TryGetValue(id, out var target) || target.State != WorldObject.BirthState.Ready
+                || target.RemovalRequested || !target.Placeholder && target.AreaSequence != sequence) return;
+            target.RemovalRequested = true;
+            target.Invalidated.TrySetResult(false);
+            if (frame.Count != 0 || prepared.Count != 0) DiscardRecords([target]);
+            Written([], [target], frameEnded: false);
         }
     }
 

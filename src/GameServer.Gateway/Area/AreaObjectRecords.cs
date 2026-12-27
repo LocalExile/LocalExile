@@ -233,6 +233,7 @@ public sealed class AreaObjectRecords(GameArea area)
         void Published(long sequence)
         {
             if (target is not null) target.AreaSequence = sequence;
+            recipient.Connection.OwnAreaCreate(entity, sequence);
             if (target?.CreationFrame is null) recipient.Connection.NoteAreaCreate(entity, sequence);
             registration?.Published(sequence);
         }
@@ -296,7 +297,7 @@ public sealed class AreaObjectRecords(GameArea area)
     /// <summary>Retire the departing owner's copy, including a shared create still waiting for its first frame.</summary>
     public void RetireOwned(uint entity, Player owner, string? log = null)
     {
-        var original = owner.Connection.WorldOutput.CreationOf(entity) ?? owner.Connection.AreaCreateOf(entity);
+        var original = owner.Connection.OwnedAreaCreate(entity);
         if (original.HasValue) RetireShared(entity, null, area.DriverGeneration, log, original);
     }
 

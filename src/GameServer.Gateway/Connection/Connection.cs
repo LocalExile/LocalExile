@@ -79,6 +79,19 @@ public sealed partial class Connection(Player player)
     HashSet<uint>? hiddenObjects;
     readonly Lock areaPublishedGate = new();
     Dictionary<uint, long>? areaPublishedObjects;
+    // A producer can disconnect before its first frame, or later see another producer's
+    // replacement. Departure needs its own admission even after WorldOutput.Close.
+    Dictionary<uint, long>? ownedCreates;
+
+    internal void OwnAreaCreate(uint id, long sequence)
+    {
+        lock (areaPublishedGate) (ownedCreates ??= [])[id] = sequence;
+    }
+
+    internal long? OwnedAreaCreate(uint id)
+    {
+        lock (areaPublishedGate) return ownedCreates?.TryGetValue(id, out long sequence) == true ? sequence : null;
+    }
 
     /// <summary>Whether this connection has delivered a shared-area create for <paramref name="id"/> that has not
     /// been hidden for this viewer or removed.</summary>
@@ -100,6 +113,7 @@ public sealed partial class Connection(Player player)
         {
             hiddenObjects?.Remove(id);
             (areaPublishedObjects ??= [])[id] = sequence;
+            if (ownedCreates?.TryGetValue(id, out long owned) == true && owned < sequence) ownedCreates.Remove(id);
             if (cancelledCreates?.GetValueOrDefault(id) < sequence) cancelledCreates.Remove(id);
         }
     }
@@ -107,11 +121,14 @@ public sealed partial class Connection(Player player)
     internal void ForgetAreaCreate(uint id, long through = long.MaxValue)
     {
         lock (areaPublishedGate)
+        {
+            if (ownedCreates?.TryGetValue(id, out long owned) == true && owned <= through) ownedCreates.Remove(id);
             if (areaPublishedObjects?.TryGetValue(id, out long seen) == true && seen <= through)
             {
                 areaPublishedObjects.Remove(id);
                 hiddenObjects?.Remove(id);
             }
+        }
     }
 
     // A shared create can still be in the area's delta when an immediate departure write wins
@@ -122,9 +139,33 @@ public sealed partial class Connection(Player player)
         lock (areaPublishedGate) (cancelledCreates ??= [])[id] = through;
     }
 
+    // The sender can withdraw B while A is still visible. Suppress only that queued
+    // create, without forgetting A or blocking its terminal presentation.
+    HashSet<long>? withdrawnCreates;
+
+    internal void WithdrawAreaCreate(uint id, long sequence)
+    {
+        lock (areaPublishedGate)
+        {
+            if (ownedCreates?.GetValueOrDefault(id) == sequence) ownedCreates.Remove(id);
+            (withdrawnCreates ??= []).Add(sequence);
+        }
+    }
+
+    internal bool SkipAreaCreate(uint id, long sequence)
+    {
+        lock (areaPublishedGate)
+            return withdrawnCreates?.Remove(sequence) == true || areaPublishedObjects?.GetValueOrDefault(id) > sequence;
+    }
+
+    // Accessed under the send gate. Only this viewer may still have an earlier local birth in its frame.
+    internal List<AreaDelta.Record>? DeferredAreaRecords;
+
     internal bool TakeAreaRecord(AreaDelta.Record record)
     {
         if (!record.For(player)) return false;
+        if (record.Kind == AreaDelta.Kind.World && record.CreateSequence != 0
+            && AreaCreateOf(record.Entity) != record.CreateSequence) return false;
         if (cancelledCreates is not null)
             lock (areaPublishedGate)
                 if (cancelledCreates.TryGetValue(record.Entity, out long through)
@@ -144,8 +185,9 @@ public sealed partial class Connection(Player player)
         {
             lock (areaPublishedGate)
             {
-                areaPublishedObjects?.Remove(record.Entity);
-                return hiddenObjects?.Remove(record.Entity) != true;
+                bool hidden = hiddenObjects?.Remove(record.Entity) == true;
+                ForgetAreaCreate(record.Entity, record.RemovalThrough ?? long.MaxValue);
+                return !hidden;
             }
         }
         return hiddenObjects is not { Count: > 0 } || !hiddenObjects.Contains(record.Entity);
