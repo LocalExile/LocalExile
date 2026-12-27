@@ -36,9 +36,10 @@ public static partial class Game
             {
                 if (!m.Hostile || !LivingCollision.Blocks(m)
                     || (m.Walk.Slides && now < m.Walk.ArrivesAt) || m.Walk.ChargesThrough) continue;
-                // A Positioned correction clears the client's current walk and partial step.
-                // Keep the estimate on that same cell until the next monster order.
-                m.Walk.Teleport(at.X, at.Y, now);
+                // Clear an ordinary walk and partial step with the client. An arrived leap
+                // may still be waiting for contact this frame and has no steps left to clear.
+                if (m.Walk.DisplacementAction is not int action || m.SharedActionGeneration != action)
+                    m.Walk.Teleport(at.X, at.Y, now);
             }
             bytes.AddRange(MonsterPositionCorrection(id, m, at));
         }
