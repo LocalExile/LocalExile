@@ -6,6 +6,26 @@ public static partial class Game
 {
     sealed class AtlasJewelPickupAbortedException(string message, Exception? innerException = null) : Exception(message, innerException);
 
+    // A committed change may wait behind another packet (even the other player's trade close).
+    // Keep independent changes, but never replay a replaced, moved or newly reserved item.
+    internal static Task SendInventoryDelta(Player player, byte row, IReadOnlyList<uint> removed,
+        IReadOnlyList<InventoryItem> added, string log)
+    {
+        var items = ItemsOf(player);
+        return SendPrivateImmediate(player, () =>
+        {
+            var current = items.Items(row);
+            var keep = added.Where(i => current.Contains(i) && !items.IsOffered(i.Id)).ToList();
+            if (keep.Count != added.Count)
+            {
+                var stale = added.Except(keep).Select(i => i.Id).ToHashSet();
+                removed = [.. removed.Where(id => !stale.Contains(id))];
+            }
+            if (removed.Count == 0 && keep.Count == 0) return null;
+            return InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), removed, keep);
+        }, log);
+    }
+
     // Keep the cells reserved until their restore reaches the wire. Otherwise a pickup can
     // remove an item before the delayed restore adds it back with a newer revision.
     internal static async Task RestoreOfferView(Player player, bool vendor)

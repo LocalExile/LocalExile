@@ -898,8 +898,7 @@ static class VendorsFeature
                 List<uint> removedMain = added is { Any: true } ? [.. mainOfferedIds, .. added.RemovedIds] : mainOfferedIds;
                 IReadOnlyList<InventoryItem> addedMain = added is { Any: true } ? added.AddedItems : [];
                 if (removedMain.Count > 0 || addedMain.Count > 0)
-                    await SendImmediate(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                        items.NextRevision(PlayerInventories.MainInventory), removedMain, addedMain),
+                    await SendInventoryDelta(player, PlayerInventories.MainInventory, removedMain, addedMain,
                         $"0x00bf inventory 1: {mainOfferedIds.Count} sold item(s) out, {added?.Changed.Count ?? 0} stack(s) grown, {added?.Added.Count ?? 0} new (the NPC's offer)");
 
                 foreach (var group in offeredInPlace.Where(o => o.Row != PlayerInventories.MainInventory).GroupBy(o => o.Row))

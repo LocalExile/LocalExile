@@ -703,8 +703,7 @@ static class SocialFeature
         try
         {
             if (got is { Any: true })
-                await SendImmediate(c, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                    ItemsOf(c).NextRevision(PlayerInventories.MainInventory), got.RemovedIds, got.AddedItems),
+                await SendInventoryDelta(c, PlayerInventories.MainInventory, got.RemovedIds, got.AddedItems,
                     $"0x00bf inventory 1: traded items in ({got.Added.Count} new, {got.Changed.Count} stack(s) grown)");
             await EndTradeView(c, trade.Other(c), accepted: true);
         }

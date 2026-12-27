@@ -739,15 +739,15 @@ public static partial class Game
         if (mainIdentified.Count > 0)
         {
             uint inventory = PlayerInventories.InventoryId(PlayerInventories.MainInventory);
-            await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(PlayerInventories.MainInventory),
-                [.. mainIdentified.Select(i => i.Id)], mainIdentified),
+            await SendInventoryDelta(player, PlayerInventories.MainInventory,
+                [.. mainIdentified.Select(i => i.Id)], mainIdentified,
                 $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {mainIdentified.Count} item(s)");
         }
         if (expandedIdentified.Count > 0)
         {
             uint inventory = PlayerInventories.InventoryId(PlayerInventories.ExpandedInventory);
-            await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(PlayerInventories.ExpandedInventory),
-                [.. expandedIdentified.Select(i => i.Id)], expandedIdentified),
+            await SendInventoryDelta(player, PlayerInventories.ExpandedInventory,
+                [.. expandedIdentified.Select(i => i.Id)], expandedIdentified,
                 $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {expandedIdentified.Count} expanded item(s)");
         }
         foreach (var i in mainIdentified.Concat(expandedIdentified))

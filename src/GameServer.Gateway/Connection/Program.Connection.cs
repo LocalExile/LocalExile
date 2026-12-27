@@ -839,8 +839,17 @@ public partial class Program
     /// <summary>Like <see cref="Send(Player, byte[], string?, Func{bool}?, Func{byte[]?}?, string?)"/> but bypasses an
     /// active <see cref="SendBatched"/> or <see cref="WireBatch"/> scope so <paramref name="atGate"/> runs against the
     /// real send gate and the caller observes actual admission instead of a queued batch placeholder.</summary>
-    public static async Task SendImmediate(Player player, byte[] bytes, string? log,
-        Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null)
+    public static Task SendImmediate(Player player, byte[] bytes, string? log,
+        Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null) =>
+        SendImmediateCore(player, bytes, log, still, atGate, sync, direct: false);
+
+    /// <summary>A private, non-world packet whose factory must run at the send gate even during an
+    /// area frame. World routing would otherwise need to call the factory early to inspect its opcode.</summary>
+    public static Task SendPrivateImmediate(Player player, Func<byte[]?> atGate, string? log) =>
+        SendImmediateCore(player, [], log, null, atGate, null, direct: true);
+
+    static async Task SendImmediateCore(Player player, byte[] bytes, string? log,
+        Func<bool>? still, Func<byte[]?>? atGate, string? sync, bool direct)
     {
         var session = player.Connection.Session;
         var saved = CurrentSendBatch.Value;
@@ -851,7 +860,12 @@ public partial class Program
             await wireBatch.PauseAsync().ConfigureAwait(false);
             paused = wireBatch;
         }
-        try { await Send(player, bytes, log, still, atGate, sync).ConfigureAwait(false); }
+        try
+        {
+            if (!direct) await Send(player, bytes, log, still, atGate, sync).ConfigureAwait(false);
+            else if (session.Connected)
+                await Send(session.Remote, session.Stream, session.Ciphers, bytes, log, still, atGate, sync).ConfigureAwait(false);
+        }
         finally
         {
             CurrentSendBatch.Value = saved;
