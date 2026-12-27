@@ -2323,7 +2323,9 @@ public static partial class Game
             if (shockConduit && (conduitShock <= 0 || !ConduitTarget(player, id, m))) continue;
             bool checksBlock = arcSplit is not null || shockNova is not null || cascade is not null
                 || ruinSession is not null || spatialSpell || fireTrap;
-            int blockedPct = checksBlock && MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id)
+            int blockedPct = (checksBlock || attack && !secondary)
+                && MonsterBlocks(m, AreaRng(player), spell: !attack, now, placed.Own, owner, player.Id,
+                    weaponClass: offenseSnapshot?.WeaponClass, weaponLocal: offenseSnapshot?.WeaponLocal)
                 ? MonsterBlockedDamagePct(m) : -1;
             if (blockedPct == 0) continue;
             bool blinded = Blinded(player, id, now);
