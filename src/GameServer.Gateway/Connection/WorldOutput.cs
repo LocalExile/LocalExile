@@ -21,8 +21,14 @@ public sealed class WorldObject
     internal static long NextSequence() => Interlocked.Increment(ref nextSequence);
     internal readonly long Sequence = NextSequence();
     internal Player.ProjectileRegistration? Registration;
+    // Nonzero for a private copy, including a reconstruction that borrows a shared sequence.
+    long viewerSequence;
+    internal long ViewerSequence
+    {
+        get => Volatile.Read(ref viewerSequence);
+        set => Volatile.Write(ref viewerSequence, value);
+    }
     // Shared and direct births can both own replay before their first frame reaches the viewer.
-    internal long ViewerSequence;
     long areaSequence;
     internal long? AreaSequence
     {
@@ -281,10 +287,10 @@ public sealed class WorldOutput
             // A record may name an ID whose create is still queued behind it (a pickup racing a drop). Keep a
             // placeholder that the real create retires, so the record can still be admitted without blocking that create.
             var placeholder = new WorldObject(this, id, true, placeholder: true);
-            if (Program.ReplayableEntity(id) && viewer is not null)
+            if (Program.ReplayableEntity(id) && viewer?.Connection.AreaCopyOf(id) is { } copy)
             {
-                placeholder.AreaSequence = viewer.Connection.AreaCreateOf(id);
-                placeholder.ViewerSequence = viewer.Connection.ViewerCreateOf(id);
+                placeholder.AreaSequence = copy.Sequence;
+                placeholder.ViewerSequence = copy.Viewer;
             }
             objects.Add(id, placeholder); return placeholder;
         }

@@ -60,7 +60,6 @@ public sealed class AreaObjectRecords(GameArea area)
 
         internal void Remember(byte[] bytes)
         {
-            if (bytes.Length < 12) return;
             switch (BinaryPrimitives.ReadUInt16BigEndian(bytes))
             {
                 case InstanceEntities.ComponentUpdateId when bytes.Length > 14:
@@ -87,7 +86,10 @@ public sealed class AreaObjectRecords(GameArea area)
 
     void RememberLocked(Player player, long sequence, byte[] bytes)
     {
-        if (!entering.Contains(player) || !player.Connection.CanReceiveArea) return;
+        if (!entering.Contains(player) || !player.Connection.CanReceiveArea || bytes.Length < 12) return;
+        if (BinaryPrimitives.ReadUInt16BigEndian(bytes) is not (InstanceEntities.ComponentUpdateId
+            or InstanceProtocol.LifeUpdateId or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId
+            or InstanceEntities.StatsUpdateId)) return;
         if (!entrySnapshots.TryGetValue(player, out var sent)) entrySnapshots[player] = sent = [];
         if (!sent.TryGetValue(sequence, out var snapshot)) sent[sequence] = snapshot = new();
         snapshot.Remember(bytes);
@@ -572,7 +574,7 @@ public sealed class AreaObjectRecords(GameArea area)
             WorldOrder.Last, AreaDelta.Kind.Remove, Only: viewer)
         {
             DirectRemoval = sequence, RemovalThrough = sequence,
-            ViewerSequence = viewer.Connection.ViewerCreateOf(id),
+            ViewerSequence = viewer.Connection.AreaCopyOf(id)?.Viewer ?? 0,
             FinalUpdates = finalUpdate is null ? null : [new(finalUpdate, null, WorldOrder.First, SharedView: true)],
         };
         viewer.Connection.RetainEntryRemoval(record);
@@ -765,8 +767,8 @@ public sealed class AreaObjectRecords(GameArea area)
             {
                 if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) continue;
                 bool direct = directRecipients.TryGetValue(id, out var sent) && sent.Contains(player);
-                if (direct && (!entrant || player.Connection.AreaCreateOf(id) != records[0].CreateSequence
-                    || player.Connection.ViewerCreateOf(id) != 0)) continue;
+                if (direct && (!entrant || player.Connection.AreaCopyOf(id) is not { Viewer: 0 } visible
+                    || visible.Sequence != records[0].CreateSequence)) continue;
                 if (area.Delta.HasCreateFor(id, player)) continue;
                 // An allocated ground item: its recorded create has the allocation time as it was at the drop, so it is rebuilt.
                 bool held = id >= InstanceGround.FirstItemId && player.Instance?.Ground.AllocationOf(id) is not null;

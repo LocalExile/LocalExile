@@ -82,7 +82,7 @@ public sealed partial class Connection(Player player)
     HashSet<uint>? hiddenObjects;
     readonly Lock areaPublishedGate = new();
     // Private reconstructions have their own wire incarnation even when they borrow the same area lifetime.
-    readonly record struct Copy(long Sequence, long Viewer);
+    internal readonly record struct Copy(long Sequence, long Viewer);
     Dictionary<uint, Copy>? areaPublishedObjects;
     // A producer can disconnect before its first frame, or later see another producer's
     // replacement. Departure needs its own admission even after WorldOutput.Close.
@@ -147,18 +147,17 @@ public sealed partial class Connection(Player player)
     }
 
     // Only the viewer's emitted lifetime. A pending local create lives on its WorldObject.
-    internal long? AreaCreateOf(uint id)
+    internal Copy? AreaCopyOf(uint id)
     {
-        lock (areaPublishedGate) return areaPublishedObjects?.TryGetValue(id, out var copy) == true
-            ? copy.Sequence : null;
+        lock (areaPublishedGate) return areaPublishedObjects?.TryGetValue(id, out var copy) == true ? copy : null;
     }
 
-    internal long ViewerCreateOf(uint id)
-    {
-        lock (areaPublishedGate) return areaPublishedObjects?.GetValueOrDefault(id).Viewer ?? 0;
-    }
+    internal long? AreaCreateOf(uint id) => AreaCopyOf(id)?.Sequence;
 
-    internal void NoteAreaCreate(uint id, long sequence, long viewerSequence = 0, bool direct = true)
+    internal void NoteAreaCreate(uint id, long sequence, bool direct = true) =>
+        NoteAreaCreate(id, sequence, 0, direct);
+
+    internal void NoteAreaCreate(uint id, long sequence, long viewerSequence, bool direct = true)
     {
         lock (areaPublishedGate)
         {
@@ -233,7 +232,7 @@ public sealed partial class Connection(Player player)
         frameViews?.TryGetValue(id, out var view) == true ? view.Sequence : AreaCreateOf(id);
 
     internal long FrameViewerOf(uint id) =>
-        frameViews?.TryGetValue(id, out var view) == true ? view.Viewer : ViewerCreateOf(id);
+        frameViews?.TryGetValue(id, out var view) == true ? view.Viewer : AreaCopyOf(id)?.Viewer ?? 0;
 
     bool FrameHidden(uint id) => frameViews?.TryGetValue(id, out var view) == true
         ? view.Hidden : hiddenObjects?.Contains(id) == true;

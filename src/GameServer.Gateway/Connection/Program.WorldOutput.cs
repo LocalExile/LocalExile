@@ -281,7 +281,7 @@ public partial class Program
     // Only plaintext and the original lifetime are retained until a successful write. Never
     // invoke a producer from the flush, or resolve its target again after releasing the send gate.
     internal sealed class DirectReplay(Player player, GameArea area, uint id, long? sequence, string? log, long? removal,
-        bool privateView)
+        bool privateView, long? observedCopy)
     {
         public byte[][] Records = [];
         public bool CreatesObject;
@@ -290,7 +290,6 @@ public partial class Program
         public Player.ProjectileRegistration? Registration;
 
         long started;
-        readonly long? observedCopy = sequence.HasValue ? player.Connection.ViewerCreateOf(id) : null;
         WorldObject? predecessor;
         public void BeginCreate()
         {
@@ -321,9 +320,10 @@ public partial class Program
             if (!local && !ReplayableEntity(id)) return null;
             var area = player.Area;
             local |= area.Delta.ViewerOf(id, player) is not null;
+            var copy = player.Connection.AreaCopyOf(id);
             var sequence = (remove ? player.Connection.WorldOutput.CreationOf(id) : null)
-                ?? player.Connection.AreaCreateOf(id) ?? (local ? area.Delta.PrivateCreationOf(id, player) : area.Objects.CreationOf(id));
-            return new(player, area, id, sequence, log, remove ? area.DriverGeneration : null, local);
+                ?? copy?.Sequence ?? (local ? area.Delta.PrivateCreationOf(id, player) : area.Objects.CreationOf(id));
+            return new(player, area, id, sequence, log, remove ? area.DriverGeneration : null, local, copy?.Viewer);
         }
 
         public static DirectReplay? Update(Player player, uint id, byte[] bytes, string? log)
@@ -340,11 +340,11 @@ public partial class Program
             if (CreatesObject) return true;
             if (!ReferenceEquals(player.Area, area)) return false;
             if (removal.HasValue) predecessor = player.Connection.WorldOutput.DirectPredecessor(id);
-            var current = (removal.HasValue ? player.Connection.WorldOutput.CreationOf(id) : null)
-                ?? player.Connection.AreaCreateOf(id) ?? (privateView ? area.Delta.PrivateCreationOf(id, player) : area.Objects.CreationOf(id));
+            var copy = player.Connection.AreaCopyOf(id);
+            var current = predecessor?.AreaSequence ?? copy?.Sequence
+                ?? (privateView ? area.Delta.PrivateCreationOf(id, player) : area.Objects.CreationOf(id));
             sequence ??= current;
-            return sequence == current
-                && (observedCopy is null || observedCopy == player.Connection.ViewerCreateOf(id));
+            return sequence == current && (observedCopy is null || observedCopy == copy?.Viewer);
         }
 
         // A predictive owner may withdraw its shared create before the first frame writes.
