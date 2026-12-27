@@ -55,8 +55,8 @@ public static partial class MapHarbinger
         public double HitDelay { get; set; }
         public bool HitFired { get; set; }
         public string? ImpactAo { get; init; }
-        /// <summary>A cascade spike's triggered action (0 for none), sent once <see cref="CastIn"/> elapses so the spikes
-        /// leave the actor on the clock their hits land on, instead of all going out at once.</summary>
+        /// <summary>A cascade spike's triggered action (0 for none), sent once <see cref="CastIn"/> elapses so the
+        /// spikes leave the actor on the clock their hits land on, instead of all going out at once.</summary>
         public ushort CastSkillId { get; init; }
         public (int X, int Y)? CastAt { get; init; }
         public string? CastAo { get; init; }
@@ -64,7 +64,8 @@ public static partial class MapHarbinger
         public double CastIn { get; set; }
         public bool CastFired { get; set; }
         /// <summary>The cascade spike this hazard belongs to (null without a cascade): an Upheaval spike's line is
-        /// several hazards and only the nearest carries the cast, so a spike that is never cast drops its whole line.</summary>
+        /// several hazards and only the nearest carries the cast, so a spike that is never cast drops its whole
+        /// line.</summary>
         public TriggeredCast? Triggered { get; init; }
     }
 
@@ -557,8 +558,8 @@ public static partial class MapHarbinger
                 var (repeats, interval, cascade) = CascadeSpikes(catalog, h.Variety, skill.EffectRow, level);
                 var sent = await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
                 if (sent.Monster is null) (repeats, cascade) = (1, 0);
-                KeepBusyThroughRepeats(area, actorId, skill, repeats, interval);
                 int spikes = Math.Clamp(Raw(Stat.UpheavalNumberOfSpikes), 0, 32);
+                if (spikes > 0) KeepBusyThroughRepeats(area, actorId, skill, repeats, interval);
                 for (int cast = 0; cast < repeats; cast++)
                 {
                     double castOffset = cast * interval;
@@ -688,59 +689,71 @@ public static partial class MapHarbinger
         for (int i = area.Hazards.Count - 1; i >= 0; i--)
         {
             var hazard = area.Hazards[i];
-            if (hazard.Triggered is { Dropped: true })
+            try
             {
-                area.Hazards.RemoveAt(i);
-                continue;
-            }
-            if (hazard.CastSkillId != 0 && !hazard.CastFired)
-            {
-                hazard.CastIn -= dt;
-                if (hazard.CastIn <= 0)
+                if (hazard.Triggered is { Dropped: true })
                 {
-                    hazard.CastFired = true;
-                    // A spike whose cast comes due after its actor died (still in Area.Monsters or already removed) is
-                    // never cast: no action, no marker, no impact and no hit. A spike whose action went out before the
-                    // death lands below as it always did.
-                    if (!(player.Area.Monsters.TryGetValue(hazard.SourceId, out var caster) && !caster.Dead))
-                    {
-                        if (hazard.Triggered is { } dropped) dropped.Dropped = true;
-                        area.Hazards.RemoveAt(i);
-                        continue;
-                    }
-                    // A triggered action runs beside the actor's own action, so it does not cut the cast that is playing.
-                    // No target object: the client would aim it at that object's cell instead of the spike's.
-                    var aim = hazard.CastAt ?? hazard.At;
-                    await SendWorldRecord(player, hazard.SourceId, InstanceProtocol.InstantAction(hazard.SourceId,
-                        hazard.CastSkillId, aim.X, aim.Y, sequence: hazard.Triggered!.Sequence, triggered: true),
-                        GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Ai
-                            ? $"0x01ce harbinger actor 0x{hazard.SourceId:x} triggers skill 0x{hazard.CastSkillId:x} at ({aim.X}, {aim.Y})"
-                            : null);
-                    if (hazard.CastAo is { } marker)
-                        await SpawnEffect(player, area, hazard.At, marker, hazard.CastAoSeconds);
+                    area.Hazards.RemoveAt(i);
+                    continue;
                 }
-            }
-            if (hazard.DelayedHit is { } hit && !hazard.HitFired)
-            {
-                hazard.HitDelay -= dt;
-                if (hazard.HitDelay <= 0)
+                if (hazard.CastSkillId != 0 && !hazard.CastFired)
                 {
-                    hazard.HitFired = true;
-                    if (hazard.ImpactAo is { } ao)
-                        await SpawnEffect(player, area, hazard.At, ao, 0.8);
-                    player.Area.Monsters.TryGetValue(hazard.SourceId, out var source);
-                    if (source is not null)
+                    hazard.CastIn -= dt;
+                    if (hazard.CastIn <= 0)
                     {
-                        foreach (var member in members)
-                            await ArenaHazards.Hit(member, hazard.SourceId, source, hit,
-                                at => Distance(at, hazard.At) <= hazard.Radius, () => !player.Closed && !player.LeavingArea);
+                        hazard.CastFired = true;
+                        // A spike whose cast comes due after its actor died (still in Area.Monsters or already
+                        // removed) is never cast: no action, no marker, no impact and no hit. A spike whose action
+                        // went out before the death lands below as it always did.
+                        if (!(player.Area.Monsters.TryGetValue(hazard.SourceId, out var caster) && !caster.Dead))
+                        {
+                            if (hazard.Triggered is { } dropped) dropped.Dropped = true;
+                            area.Hazards.RemoveAt(i);
+                            continue;
+                        }
+                        // A triggered action runs beside the actor's own action, so it does not cut the cast that is
+                        // playing. No target object: the client would aim it at that object's cell instead of the
+                        // spike's.
+                        var aim = hazard.CastAt ?? hazard.At;
+                        await SendWorldRecord(player, hazard.SourceId, InstanceProtocol.InstantAction(hazard.SourceId,
+                            hazard.CastSkillId, aim.X, aim.Y, sequence: hazard.Triggered!.Sequence, triggered: true),
+                            GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Ai
+                                ? $"0x01ce harbinger actor 0x{hazard.SourceId:x} triggers skill "
+                                    + $"0x{hazard.CastSkillId:x} at ({aim.X}, {aim.Y})"
+                                : null);
+                        if (hazard.CastAo is { } marker)
+                            await SpawnEffect(player, area, hazard.At, marker, hazard.CastAoSeconds);
                     }
                 }
-            }
+                if (hazard.DelayedHit is { } hit && !hazard.HitFired)
+                {
+                    hazard.HitDelay -= dt;
+                    if (hazard.HitDelay <= 0)
+                    {
+                        hazard.HitFired = true;
+                        if (hazard.ImpactAo is { } ao)
+                            await SpawnEffect(player, area, hazard.At, ao, 0.8);
+                        player.Area.Monsters.TryGetValue(hazard.SourceId, out var source);
+                        if (source is not null)
+                        {
+                            foreach (var member in members)
+                                await ArenaHazards.Hit(member, hazard.SourceId, source, hit,
+                                    at => Distance(at, hazard.At) <= hazard.Radius,
+                                    () => !player.Closed && !player.LeavingArea);
+                        }
+                    }
+                }
 
-            hazard.Remaining -= dt;
-            if (hazard.Remaining <= 0)
-                area.Hazards.RemoveAt(i);
+                hazard.Remaining -= dt;
+                if (hazard.Remaining <= 0)
+                    area.Hazards.RemoveAt(i);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[map-content] hazard tick failed for actor 0x{hazard.SourceId:x}: "
+                    + $"{ex.GetType().Name}: {ex.Message}");
+            }
         }
 
         area.HasHazards = area.Hazards.Count > 0;

@@ -285,9 +285,9 @@ public static class HarbingerCatalog
     /// <c>cast_on_trigger_cascade_event</c> and the actor pairs them at cast time -- but MonsterVarieties lists each
     /// pair side by side: every Avatar row grants (6707 AttachedAvatarSkyBeam, 8549 TriggerCascadeMinionFive),
     /// (3356 HarbingerUpheaval, 8551 TriggerCascadeMinionEight2) or (8699 AttachedVaalChargedBlast2,
-    /// 8554 TriggerCascadeMinionVaalFlameblast2) adjacently. Avatar13 and Avatar23 have two such pairs, AvatarBossAtlas,
-    /// AvatarBossAtlasSupporter_ and AvatarSummonedBoss three. Taking only the next row keeps the second pair's cascade
-    /// off the first pair's child.</summary>
+    /// 8554 TriggerCascadeMinionVaalFlameblast2) adjacently. Avatar13 and Avatar23 have two such pairs,
+    /// AvatarBossAtlas, AvatarBossAtlasSupporter_ and AvatarSummonedBoss three. Taking only the next row keeps the
+    /// second pair's cascade off the first pair's child.</summary>
     public static int CascadeRow(string varietyId, int childRow)
     {
         var variety = Game.Monsters.Find(varietyId);

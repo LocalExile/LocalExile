@@ -687,7 +687,7 @@ public sealed partial class BestiaryEncounter
             m.Dead = true;
             // Captured alive in the net: never usable as a corpse and not deleted early before RemoveNetted at 6.8 s.
             m.CorpseConsumed = true;
-            // Nor does it die: no death skills or grounds, though a destroyed corpse alone still leaves Caustic Ground.
+            // Nor does it die: no death skills or grounds.
             m.DeathSkillsTriggered = true;
             m.ActionGeneration++;
             global::Game.CleanupDeadMonsterLocked(area, id, m);

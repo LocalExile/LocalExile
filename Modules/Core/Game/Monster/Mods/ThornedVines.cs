@@ -7,8 +7,9 @@ public static partial class Game
     // AddSpecialBuffToTargetArchnemesisGraspingVines, puts Thorned Vines (BuffDefinitions
     // archnemesis_grasping_vines_buff) on a player every 3 s (the skill's cooldown): the skill's stats give the vines a
     // use puts on, the slow per vine and the chaos damage over time. Vines break by moving, as Grasping Vines here do.
-    // OUR choices, to confirm on a real client: the daemon acts while its rare is aggroed, on players within the daemon's
-    // aggro range; 2 s between two rares' vines on one player (the wiki's global cooldown); the damage is not per vine.
+    // OUR choices, to confirm on a real client: the daemon acts while its rare is aggroed, on players within the
+    // daemon's aggro range; 2 s between two rares' vines on one player (the wiki's global cooldown); the damage is
+    // not per vine.
     const string ThornedVinesModId = "MonsterModGraspingVines";
     const string ThornedVinesDaemon = "Metadata/Monsters/Daemon/Archnemesis/ArchnemesisGraspingVinesDaemon";
     const string ThornedVinesEffect = "AddSpecialBuffToTargetArchnemesisGraspingVines";
@@ -41,18 +42,25 @@ public static partial class Game
 
     static void TickThornedVines(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
+            || !IsMonsterRunner(player)) return;
         var area = player.Area;
         double now = AreaTime(player);
         var scan = ThornedVinesAreas.GetOrCreateValue(area);
         if (now < scan.NextScan) return;
         scan.NextScan = now + ThornedVinesScan;
-        foreach (var (id, monster) in area.Monsters)
+        var daemon = Monsters.Find(ThornedVinesDaemon);
+        if (daemon is null) return;
+        KeyValuePair<uint, SpawnedMonster>[] pairs;
+        lock (area.Monsters)
+            pairs = [.. area.Monsters];
+        foreach (var (id, monster) in pairs)
         {
-            if (monster.Rarity < MonsterRarity.Rare || !monster.Aggro || monster.Asleep || !monster.Hostile || monster.Dead
-                || monster.Life == 0 || !HasThornedVinesMod(monster)) continue;
+            if (monster.Rarity < MonsterRarity.Rare || !monster.Aggro || monster.Asleep
+                || !monster.Hostile || monster.Dead || monster.Life == 0
+                || !HasThornedVinesMod(monster)) continue;
             var cast = ThornedVinesCasters.GetOrCreateValue(monster);
-            if (now < cast.Next || Monsters.Find(ThornedVinesDaemon) is not { } daemon) continue;
+            if (now < cast.Next) continue;
             var catalog = SkillsFor(player);
             int effect = catalog.EffectRow(ThornedVinesEffect);
             if (effect < 0) continue;
@@ -65,7 +73,8 @@ public static partial class Game
             foreach (var peer in AreaPlayers(player))
             {
                 if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || !ReferenceEquals(peer.Area, area)
-                    || InGracePeriod(peer) || Dist(at, peer.Walk.Position(AreaTime(peer))) > daemon.AggroRange) continue;
+                    || InGracePeriod(peer)
+                    || Dist(at, peer.Walk.Position(AreaTime(peer))) > daemon.AggroRange) continue;
                 var state = ThornedVinesOn.GetOrCreateValue(peer);
                 double time = AreaTime(peer);
                 if (ReferenceEquals(state.Area, area) && time < state.NextAllowed) continue;
@@ -79,11 +88,13 @@ public static partial class Game
     }
 
     /// <summary>Thorned Vines on the player: a new use brings the count back up to <paramref name="vines"/>.</summary>
-    static async Task BindThornedVines(Player player, GameArea area, uint source, int vines, int slowPerVine, int chaosPerMinute)
+    static async Task BindThornedVines(Player player, GameArea area, uint source,
+        int vines, int slowPerVine, int chaosPerMinute)
     {
         if (!ReferenceEquals(player.Area, area) || player.PlayerLife == 0) return;
         var state = ThornedVinesOn.GetOrCreateValue(player);
-        (state.Source, state.Initial, state.SlowPerVine, state.ChaosPerMinute) = (source, vines, slowPerVine, chaosPerMinute);
+        (state.Source, state.Initial, state.SlowPerVine, state.ChaosPerMinute) =
+            (source, vines, slowPerVine, chaosPerMinute);
         state.MovedBase = player.Walk.ObserveTravel(AreaTime(player)).Moving;
         if (state.Held) return;
         state.Held = true;
@@ -101,15 +112,16 @@ public static partial class Game
                 && ReferenceEquals(player.Area, area))
             {
                 double moving = Math.Max(0, player.Walk.ObserveTravel(AreaTime(player)).Moving - state.MovedBase);
-                int stacks = Math.Max(0, state.Initial - (int)(moving / GraspingVineBreakSeconds));
+                int stacks = Math.Clamp(state.Initial - (int)(moving / GraspingVineBreakSeconds), 0, ushort.MaxValue);
                 if (stacks == 0) break;
                 if (stacks != shown)
                 {
-                    await HoldStackedPlayerDebuff(player, holder, ThornedVinesBuffRow, state.Source, new Dictionary<uint, int>
-                    {
-                        [Stat.GraspingVinesMovementSpeedPlusPctFinal] = stacks * state.SlowPerVine,
-                        [Stat.BaseChaosDamageTakenPerMinute] = state.ChaosPerMinute,
-                    }, (ushort)stacks);
+                    await HoldStackedPlayerDebuff(player, holder, ThornedVinesBuffRow, state.Source,
+                        new Dictionary<uint, int>
+                        {
+                            [Stat.GraspingVinesMovementSpeedPlusPctFinal] = stacks * state.SlowPerVine,
+                            [Stat.BaseChaosDamageTakenPerMinute] = state.ChaosPerMinute,
+                        }, (ushort)stacks);
                     shown = stacks;
                 }
                 await AreaDelay(player, .05);

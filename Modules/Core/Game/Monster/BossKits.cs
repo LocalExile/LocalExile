@@ -2264,7 +2264,8 @@ public static class BossKits
             ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.Landing)
             // A spit that leaves chilled ground where it ends (the Primal Viper's), for the projectile's own duration.
             : Get(Stat.ProjectilesDropGroundIce) != 0
-                ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.ProjectileEnd, Stat.BaseProjectileGroundEffectDuration)
+                ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.ProjectileEnd,
+                    Stat.BaseProjectileGroundEffectDuration)
                 : null);
         if (variety.Row == 4557 && effect == 4256)
         {
@@ -2331,13 +2332,15 @@ public static class BossKits
             Debuffs = nativeDebuffs.Count > 0 ? nativeDebuffs : SkillDebuffs(catalog, effect, kind, Get, names),
             AlwaysBleedsOnHit = attack.AlwaysBleedsOnHit || Get(Stat.GlobalBleedOnHit) != 0,
         };
-        // Burtok's Bone Roil: a hit of the skill adds one stack of BuffDefinitions talisman_degen for the skill's duration.
+        // Burtok's Bone Roil: a hit of the skill adds one stack of BuffDefinitions talisman_degen
+        // for the skill's duration.
         if (Get(Stat.BasePhysicalDamageTakenPerMinutePerTalismanDegenStack) is > 0 and var boneRoil
             && Get(Stat.BaseSkillEffectDuration) is > 0 and var boneRoilMs)
             attack = attack with
             {
                 HitDebuffs = [.. attack.HitDebuffs, new(BoneRoilBuffRow,
-                    new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = boneRoil }, boneRoilMs / 1000d)],
+                    new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = boneRoil },
+                    boneRoilMs / 1000d)],
             };
 
         string? namedProjectile = effectId switch

@@ -356,7 +356,8 @@ internal sealed class Act6To8SideBossPolish : IEncounter
             var orbStats = Game.GolemData.Skill(Game.SkillsFor(runner), TituciusFireOrbsEffect, boss.Level).Stats;
             if (orbStats.GetValueOrDefault(Stat.CastOnTriggerChargeEventPct) < 100) return;
             int orbCount = Math.Clamp(1 + orbStats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 8);
-            var orbDamage = BossKits.AttackFor(runner, boss.Variety!, boss.Level, TituciusFireOrbsEffect, 0x4000).Damage;
+            var orbDamage = BossKits.AttackFor(runner, boss.Variety!, boss.Level,
+                TituciusFireOrbsEffect, 0x4000).Damage;
             var orbAttack = new MonsterAttack(0x4000, 1.0, 9.5, orbDamage) { Spell = true, Scripted = true };
             HashSet<(int X, int Y)> marked = [];
             for (int i = 0; i < orbCount; i++)

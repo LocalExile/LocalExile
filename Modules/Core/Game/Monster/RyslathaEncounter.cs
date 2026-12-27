@@ -243,7 +243,8 @@ public sealed partial class RyslathaEncounter : IEncounter
                 if (await CastAction(runner, bossId, boss, 2069, aim, 1.1, now, "[Ryslatha] Parasite Spit") is { } gen)
                 {
                     hits.Add(new(now + 0.65, bossId, boss, aim, 9.5,
-                        Infesting(runner, boss, 2069, ElementalSpellAttack(boss, DamageType.Chaos, 0.9, 9.5)), gen, SpitArt, 1.0f));
+                        Infesting(runner, boss, 2069, ElementalSpellAttack(boss, DamageType.Chaos, 0.9, 9.5)),
+                        gen, SpitArt, 1.0f));
                     return;
                 }
             }

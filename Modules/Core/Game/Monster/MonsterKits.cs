@@ -1047,11 +1047,12 @@ public static class MonsterKits
         {
             // A no-reward type leaves no death ground; its death spell is still cast.
             if (BossMods.NoRewards(variety)) return;
-            if (!Still() || m.Effects[rateStat] is not (> 0 and var rate) || m.Effects[radiusStat] is not (> 0 and var radius)
+            if (!Still() || m.Effects[rateStat] is not (> 0 and var rate)
+                || m.Effects[radiusStat] is not (> 0 and var radius)
                 || m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is not (> 0 and var ms)
                 || GroundKindOf(type) is not { } ground || m.Attack is not { } baseAttack)
                 return;
-            int damagePerMinute = (int)Math.Clamp(baseAttack.Damage.MaxTotal * rate / 100, 0, int.MaxValue);
+            int damagePerMinute = (int)Math.Clamp((long)baseAttack.Damage.MaxTotal * rate / 100, 0, int.MaxValue);
             if (damagePerMinute > 0)
                 await PlaceHostileGround(player, id, ground,
                     new Dictionary<uint, int> { [takenStat] = damagePerMinute }, at, radius, ms / 1000d);
