@@ -356,21 +356,7 @@ public static partial class Game
         byte[] destroy = InstanceProtocol.DestroyObject(id, orderKey, checkpoint);
         byte[] remove = InstanceProtocol.RemoveObject(id, InstanceProtocol.WorldOrderEnd, 0);
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
-        {
-            bool sent = false;
-            var viewer = Program.ViewOf.Value;
-            await SendImmediate(player, [], log, still, atGate: () =>
-            {
-                sent = true;
-                if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                {
-                    player.Area.Objects.RecordDirect(id, destroy, AreaDelta.Kind.World, player, null);
-                    player.Area.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, player, log);
-                }
-                return [.. destroy, .. remove];
-            });
-            return sent;
-        }
+            return await Program.TrySendDirectUpdate(player, id, () => [.. destroy, .. remove], log, still, remove: true);
         var target = player.Connection.WorldOutput.PublishedObject(id);
         bool admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
             new([
@@ -396,21 +382,11 @@ public static partial class Game
         bool admitted;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
-            bool sent = false;
-            var viewer = Program.ViewOf.Value;
-            await SendImmediate(player, InstanceProtocol.RemoveObject(id), log, still, atGate: () =>
+            admitted = await Program.TrySendDirectUpdate(player, id, () =>
             {
                 var current = atGate is null ? InstanceProtocol.RemoveObject(id) : atGate();
-                if (current is { Length: > 0 })
-                {
-                    sent = true;
-                    if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                        player.Area.Objects.RecordDirect(id, current, AreaDelta.Kind.Remove, player, log);
-                    if (finalUpdate is not null) return [.. finalUpdate, .. current];
-                }
-                return current;
-            });
-            admitted = sent;
+                return current is { Length: > 0 } && finalUpdate is not null ? [.. finalUpdate, .. current] : current;
+            }, log, still, remove: true);
         }
         else
         {

@@ -877,6 +877,31 @@ public partial class Program
         return false;
     }
 
+    // A projection is synchronous. Its follow-ups belong to this particular send, never
+    // to an observer, a child task, or a different connection's nested projection.
+    [ThreadStatic] static (ConnectionCiphers? Connection, Action? FollowUp) projection;
+
+    public static bool AfterSendProjection(Player player, Action followUp)
+    {
+        if (projection.Connection is null || !ReferenceEquals(projection.Connection, player.Connection.Session.Ciphers))
+            return false;
+        projection.FollowUp += followUp;
+        return true;
+    }
+
+    static byte[]? ProjectSend(ConnectionCiphers ciphers, Func<byte[]?> project, out Action? followUp)
+    {
+        var previous = projection;
+        projection = (ciphers, null);
+        try
+        {
+            var bytes = project();
+            followUp = projection.FollowUp;
+            return bytes;
+        }
+        finally { projection = previous; }
+    }
+
     sealed class SendCallback : IDisposable
     {
         public readonly SendCallback? Previous = CurrentCallback.Value;
@@ -991,11 +1016,13 @@ public partial class Program
         {
             long? version = still is null && atGate is null && ProjectileOutputGuard.Value is null && sync is null
                 ? null : wireBatch.Version;
+            if (replay is not null && !replay.Current()) return Task.CompletedTask;
             if (ProjectileOutputGuard.Value is { } projectileGuard && !projectileGuard()) return Task.CompletedTask;
             if (still is not null && !still()) return Task.CompletedTask;
+            Action? followUp = null;
             if (atGate is not null)
             {
-                if (atGate() is not { } current) return Task.CompletedTask;
+                if (ProjectSend(ciphers, atGate, out followUp) is not { } current) return Task.CompletedTask;
                 bytes = current;
             }
             if (bytes.Length == 0) return Task.CompletedTask;
@@ -1003,6 +1030,7 @@ public partial class Program
             {
                 if (sync is not null) MetricsFor(ciphers).SyncPublished(sync);
                 RecordBatchedSend(ciphers, bytes);
+                followUp?.Invoke();
             }
             else if (version is null) return SendAsync(remote, stream, ciphers, bytes, log, null, null, null);
             return Task.CompletedTask;
@@ -1022,18 +1050,21 @@ public partial class Program
         performance.Elapsed(LatencyPhase.SendWait, waitingAt);
         long heldAt = Stopwatch.GetTimestamp();
         ushort? sentId = null;
+        Action? followUp = null;
         try
         {
+            Action? projected = null;
             using (still is not null || atGate is not null || ProjectileOutputGuard.Value is not null
                 ? new SendCallback(ciphers) : null)
             {
                 if (sync is not null && !performance.SyncReady(sync, SyncPublishMilliseconds)) return false;
                 if (ProjectileOutputGuard.Value is { } projectileGuard && !projectileGuard()) return false;
                 if (currentSession is not null && !currentSession()) return false;
+                if (replay is not null && !replay.Current()) return false;
                 if (still is not null && !still()) return false;
                 if (atGate is not null)
                 {
-                    if (atGate() is not { } current) return false;
+                    if (ProjectSend(ciphers, atGate, out projected) is not { } current) return false;
                     bytes = current;
                 }
             }
@@ -1042,6 +1073,7 @@ public partial class Program
             sentId = (ushort)(bytes[0] << 8 | bytes[1]);
             await WritePacketDirect(remote, stream, ciphers, bytes, log, null, ownedBytes: false).ConfigureAwait(false);
             replay?.Commit();
+            followUp = projected;
             if (sync is not null) performance.SyncPublished(sync);
             return true;
         }
@@ -1067,6 +1099,7 @@ public partial class Program
                     + $"hold={hold.TotalMilliseconds:0} bytes={bytes.Length}"
                     + (log is null ? " at=" + string.Join(" <- ", new StackTrace(1, false).GetFrames()
                         .Take(4).Select(frame => frame.GetMethod()?.Name ?? "?")) : ""));
+            followUp?.Invoke();
         }
     }
 
@@ -1338,6 +1371,7 @@ public partial class Program
         await gate.WaitAsync();
         performance.Elapsed(LatencyPhase.SendWait, waitingAt);
         long heldAt = Stopwatch.GetTimestamp();
+        Action? followUp = null;
         try
         {
             var all = new List<byte>();
@@ -1347,12 +1381,14 @@ public partial class Program
                 using var callback = item.Guard is not null || item.Still is not null || item.AtGate is not null
                     ? new SendCallback(ciphers) : null;
                 if (item.Sync is not null && !performance.SyncReady(item.Sync, SyncPublishMilliseconds)) continue;
+                if (item.Replay is { } target && !target.Current()) continue;
                 if (item.Guard is { } guard && !guard()) continue;
                 if (item.Still is not null && !item.Still()) continue;
                 var bytes = item.Bytes;
+                Action? projected = null;
                 if (item.AtGate is not null)
                 {
-                    if (item.AtGate() is not { } current) continue;
+                    if (ProjectSend(ciphers, item.AtGate, out projected) is not { } current) continue;
                     bytes = current;
                 }
                 if (bytes.Length == 0) continue;
@@ -1367,6 +1403,7 @@ public partial class Program
                 HistoryFor(ciphers).Sent(bytes);
                 NotifyOutgoing(ciphers, bytes);
                 all.AddRange(bytes);
+                followUp += projected;
                 if (item.Replay is { } entry) (replay ??= []).Add(entry);
             }
             if (all.Count > 0) await Write(stream, ciphers, [.. all]).ConfigureAwait(false);
@@ -1377,6 +1414,7 @@ public partial class Program
             gate.Release();
             performance.Elapsed(LatencyPhase.SendHold, heldAt);
         }
+        followUp?.Invoke();
         return result;
     }
 

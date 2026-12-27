@@ -178,7 +178,7 @@ public partial class Program
 
     // Only plaintext and the original lifetime are retained until a successful write. Never
     // invoke a producer from the flush, or resolve its target again after releasing the send gate.
-    internal sealed class DirectReplay(Player player, GameArea area, uint id, long sequence, string? log, long? removal)
+    internal sealed class DirectReplay(Player player, GameArea area, uint id, long? sequence, string? log, long? removal)
     {
         public byte[][] Records = [];
         public bool CreatesObject;
@@ -188,8 +188,8 @@ public partial class Program
         {
             if (ViewOf.Value is not null || !ReplayableEntity(id)) return null;
             var area = player.Area;
-            if (area.Delta.ViewerOf(id, player) is not null
-                || (player.Connection.AreaCreateOf(id) ?? area.Objects.CreationOf(id)) is not { } sequence) return null;
+            if (area.Delta.ViewerOf(id, player) is not null) return null;
+            var sequence = player.Connection.AreaCreateOf(id) ?? area.Objects.CreationOf(id);
             return new(player, area, id, sequence, log, remove ? area.DriverGeneration : null);
         }
 
@@ -200,6 +200,17 @@ public partial class Program
             return replay;
         }
 
+        // A first create may still be waiting for this gate. Bind once, before projection.
+        // An existing viewer stays pinned even if a different peer has replaced the area's copy.
+        public bool Current()
+        {
+            if (CreatesObject) return true;
+            if (!ReferenceEquals(player.Area, area)) return false;
+            var current = player.Connection.AreaCreateOf(id) ?? area.Objects.CreationOf(id);
+            sequence ??= current;
+            return sequence == current;
+        }
+
         public void Commit()
         {
             if (CreatesObject)
@@ -208,12 +219,15 @@ public partial class Program
                 for (int i = 1; i < Records.Length; i++)
                     area.Objects.RecordDirect(id, Records[i], AreaDelta.Kind.World, player);
             }
-            else if (removal is { } generation)
+            else if (sequence is { } original)
             {
-                player.Connection.ForgetAreaCreate(id, sequence);
-                area.Objects.RetireShared(id, player, generation, log, sequence);
+                if (removal is { } generation)
+                {
+                    player.Connection.ForgetAreaCreate(id, original);
+                    area.Objects.RetireShared(id, player, generation, log, original);
+                }
+                else foreach (var record in Records) area.Objects.RecordUpdate(id, original, record, player, log);
             }
-            else foreach (var record in Records) area.Objects.RecordUpdate(id, sequence, record, player, log);
         }
     }
 
@@ -270,7 +284,7 @@ public partial class Program
         Func<bool>? still = null, bool remove = false)
     {
         var wire = player.Connection.Session;
-        if (!wire.Connected || wire.Stream is null && !(remove && HasNoWire(wire.Ciphers))
+        if (!wire.Connected || wire.Stream is null && !HasNoWire(wire.Ciphers)
             || InSendCallback(wire.Ciphers)) return NotAdmitted;
         var area = player.Area;
         var replay = DirectReplay.Capture(player, id, log, remove);
@@ -279,6 +293,9 @@ public partial class Program
         return SendAsync(wire.Remote, wire.Stream!, wire.Ciphers, [], log, still, () =>
         {
             var bytes = project();
+            // Gameplay mutations also run for server-driven sessions. Only terminal cleanup
+            // completes without a physical write.
+            if (wire.Stream is null && !remove) return null;
             if (!remove && replay is not null && bytes is not null) replay.Records = [bytes];
             return bytes;
         }, null, Current, replay);

@@ -1952,7 +1952,7 @@ public static partial class Game
                 else _ = Restore();
             });
         }
-        else return Restore();
+        else if (!Program.AfterSendProjection(player, () => _ = Restore())) return Restore();
         return Task.CompletedTask;
     }
 
