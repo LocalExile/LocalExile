@@ -1892,6 +1892,10 @@ then stops before the first cell the player cannot stand on (setup `0x141b5cc70`
 refuses a use whose line meets such a cell within the weapon's reach plus the player's size, or a ground aim beyond
 120 cells; the client discards a refused use. Live 2026-12-08: the client discarded 9 uses into walls and 7 past 120
 cells, and after both changes all 56 landings of a session matched the server's within 2 cells.
+A Predictive use on a monster gives its ID, so the server estimates the relative aim from both walkers at input
+time, looking back at most 250 ms along their current paths even when a hold deferred the use.
+Replaced paths limit that estimate.
+The attack reservation and movement use one landing on the current simulation clock.
 
 **Leap Slam** (ActionTypes `LeapSlam` 0x9779) resolves its range independently of its damage radius.
 `0x1412fafd0` gives range 60, or 30 for `skill_behaviour_variation` 2 (Groundbreaking, from GrantedEffects.SkillID).
@@ -1913,6 +1917,8 @@ The client never creates that buff. The Gateway grants it for the use's own atta
 (Jatin_GGG, forum thread 2537995): movement skills are instant when first used and have their cast time when used
 consecutively, until a delay that attack or cast speed shortens (`MovementSkillDelay.cs`).
 Played live 2026-12-08 (held and repeated Flame Dash, Leap Slam): no end lag or snap back after a repeat.
+After a startup skip, Predictive Leap Slam uses the remaining clip time for its repeat deadline.
+Lockstep keeps the full swing, and a different attack may start at `hit_ground` in either mode.
 
 Landing occupancy is separate from a successful hit: `0x1419fe0f0` pushes overlapping enemy centers apart by
 source size + target size + 2, even without a hit roll. The server uses that geometry with its existing walkability,

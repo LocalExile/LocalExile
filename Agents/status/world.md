@@ -136,6 +136,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Chests, breakables, quest containers and strongboxes drop loot the frame after they open (not checked live).
+  Chest collision and interaction range use the same client footprint, including Rhoa nests.
 - Both temple plates unlock one [Twilight's End](../docs/game/campaign/act8.md) reward per character.
 
 - A survivor can claim the remaining Voyage lanterns without taking map ownership. The handoff trigger is estimated.
@@ -278,6 +279,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Native-client checks cover a normal zombie, unique Hillock and an injected remote player object.
   Remote player creation, movement, life, departure and skill actions are replicated.
   Predictive Leap Slam acknowledges without the old source-cell echo; the Delve follow-up live check is pending.
+  Lockstep attack origins and monster leap and charge timing await a live check with held Move Only.
   Code: `LivingCollision.cs`, `Player.LivingCollision.cs`, `Modules/Core/Game/Combat/LivingCollision.cs`, `InstancePlayers.cs`.
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md).
 - **Shared instance** (two clients, 2026-11-05): an instance's monsters are its own (`InstanceWorld`), on its clock and

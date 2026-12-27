@@ -558,7 +558,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
   A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
-  Another attack may start at a Leap Slam's landing; a held Leap Slam still repeats at its attack time.
+  Other attacks can start at landing, and Predictive repeats use the remaining clip time after skipping startup.
   Leap Slam and its variants (including Groundbreaking) force landing knockback through
   leap_slam_always_knockback_within_range.
 
@@ -1295,6 +1295,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.
 - Whirling Blades selects targets along its resolved slide and hits them in travel order.
+  Targeted Predictive uses reserve the same slide they travel, pending a live check against moving packs.
 - Suspend in Time records up to three manual non-channelled spell casts and replays them from sand mirages.
 - Flame Dash deals direct spell hits along its departure, travel segment, and landing.
 - Hexblast prioritizes hexed enemies when untargeted/triggered and removes a hex only from the primary target.
