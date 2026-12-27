@@ -800,7 +800,16 @@ public partial class Program
     /// <summary>Sends to the player's client (<see cref="Send(string, NetworkStream, ConnectionCiphers, byte[], string?, Func{bool}?, Func{byte[]?}?, string?)"/>).</summary>
     /// A player made without a connection (Session.None: a tool's, a test's) has nobody to send to.
     public static Task Send(Player player, byte[] bytes, string? log,
-        Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null)
+        Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null) =>
+        SendCore(player, bytes, log, still, atGate, sync);
+
+    /// <summary>For a private NPC page, run the admission callback once at delivery.
+    /// A world frame may check ordinary send guards several times before it takes the page.</summary>
+    public static Task SendTalk(Player player, byte[] bytes, string log, Func<bool> admit) =>
+        SendCore(player, bytes, log, null, null, null, admit);
+
+    static Task SendCore(Player player, byte[] bytes, string? log, Func<bool>? still,
+        Func<byte[]?>? atGate, string? sync, Func<bool>? admitTalk = null)
     {
         if (InSendCallback(player.Connection.Session.Ciphers)) return Task.CompletedTask;
         // In the area's frame a message about an entity goes to every client in the area, the sender's too, at the frame's end.
@@ -817,7 +826,7 @@ public partial class Program
             if (PlayerWorldMessage(bytes) is true)
             {
                 performance?.SyncPublished(sync!);
-                player.Connection.QueueTalk(bytes);
+                player.Connection.QueueTalk(bytes, admitTalk ?? still);
                 player.Area.Delta.Add(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)),
                     bytes, log, AreaDelta.Kind.NpcTalk, only: player);
                 return Task.CompletedTask;
@@ -833,16 +842,27 @@ public partial class Program
         if (!player.Area.Owned && player.Connection.LockstepClient && player.Connection.WorldOutput.Started
             && !player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
             && PlayerWorldMessage(atGate is null ? bytes : null) is not false)
-            return SendFramedTalk(player, bytes, log, still, atGate, sync);
-        return player.Connection.Session.Connected ? Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, still, atGate, sync)
+            return SendFramedTalk(player, bytes, log, still, atGate, sync, admitTalk);
+        var session = player.Connection.Session;
+        return session.Connected
+            ? Send(session.Remote, session.Stream, session.Ciphers, bytes, log, admitTalk ?? still, atGate, sync)
             : Task.CompletedTask;
     }
 
     /// <summary>Like <see cref="Send(Player, byte[], string?, Func{bool}?, Func{byte[]?}?, string?)"/> but bypasses an
     /// active <see cref="SendBatched"/> or <see cref="WireBatch"/> scope so <paramref name="atGate"/> runs against the
     /// real send gate and the caller observes actual admission instead of a queued batch placeholder.</summary>
-    public static async Task SendImmediate(Player player, byte[] bytes, string? log,
-        Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null)
+    public static Task SendImmediate(Player player, byte[] bytes, string? log,
+        Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null) =>
+        SendImmediateCore(player, bytes, log, still, atGate, sync, direct: false);
+
+    /// <summary>A private, non-world packet whose factory must run at the send gate even during an
+    /// area frame. World routing would otherwise need to call the factory early to inspect its opcode.</summary>
+    public static Task SendPrivateImmediate(Player player, Func<byte[]?> atGate, string? log) =>
+        SendImmediateCore(player, [], log, null, atGate, null, direct: true);
+
+    static async Task SendImmediateCore(Player player, byte[] bytes, string? log,
+        Func<bool>? still, Func<byte[]?>? atGate, string? sync, bool direct)
     {
         var session = player.Connection.Session;
         if (InSendCallback(session.Ciphers)) return;
@@ -851,7 +871,9 @@ public partial class Program
         try
         {
             using var pause = await PauseForDirectSend(session.Ciphers, session.Stream);
-            await Send(player, bytes, log, still, atGate, sync).ConfigureAwait(false);
+            if (!direct) await Send(player, bytes, log, still, atGate, sync).ConfigureAwait(false);
+            else if (session.Connected)
+                await Send(session.Remote, session.Stream, session.Ciphers, bytes, log, still, atGate, sync).ConfigureAwait(false);
         }
         finally { CurrentSendBatch.Value = saved; }
     }
@@ -930,7 +952,7 @@ public partial class Program
     }
 
     static async Task SendFramedTalk(Player player, byte[] bytes, string? log,
-        Func<bool>? still, Func<byte[]?>? atGate, string? sync)
+        Func<bool>? still, Func<byte[]?>? atGate, string? sync, Func<bool>? admitTalk)
     {
         if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed) return;
         var performance = sync is not null ? MetricsFor(player.Connection.Session.Ciphers) : null;
@@ -961,7 +983,7 @@ public partial class Program
             {
                 performance?.SyncPublished(sync!);
                 if (player.Connection.LockstepClient)
-                    player.Connection.QueueTalk(bytes);
+                    player.Connection.QueueTalk(bytes, admitTalk ?? still);
                 return new(OutputRecord.World(target, order, bytes, log));
             }, still);
         }

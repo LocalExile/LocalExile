@@ -259,6 +259,16 @@ on those clicks. Ordinary clicks and Continue now execute eligible unstarted int
 the shared quest path, after explicit script continuation/termination. Per-interaction visited rows prevent loops;
 saved start flags prevent replay after reconnect. Eligible reward rows use the existing reward handler at the
 same selection point, preserving its class-filtered inventory, prerequisite checks and atomic claim handling.
+The inventory packet (`0xc0`) alone does not enable a reward claim. The matching window (`0x87`) does.
+A queued talk page (`0x84`) cannot be advanced by Continue. The page carries its finish flags and script
+until delivery, including when it travels in a world frame. Start and heard flags still belong to the choice.
+This also applies to a scripted next page and to the line before a bandit vote.
+Accepting a player trade while a return to the list is pending sends one terminal close, even if the
+list is already queued in a frame. A list already delivered to the player stays open.
+Movement and the accompanying close can arrive in either order. After a reward claim, movement alone
+still lets the list hide the old reward grid and stops the next automatic offer.
+When a station replaces a speaker, accepting a trade can cancel the station while the client still needs
+the speaker's terminal close.
 Native selector `0x141e7d430` (NPCTalk rows laid out as schema `validFor` 1) runs over the NPC's rows in order:
 available (`0x141e7bb90` returns `0x3e`), the `__col32` flag `+0x150` unset, automatic `+0x160` (`__col33`) when its
 fifth argument is set, and pending: QuestFlag4 `+0x54` unset (`0x14015d7e0` counts none as set), else the `__col19`
@@ -388,15 +398,13 @@ Mercenaries' 0x285 marks are such calls (`0x61ad` = `merc_enemyinspect_dialogue`
   S→C 0x84 ends it. Neither Cancel nor Accept sends C→S 0x85 for it (Gateway logs, 2026-12-15), so after 0xb9 the Gateway
   sends 0x84 0xff (the options) for the player's own Cancel of a sale picked from the list, else 0x84 object 0. Verified live 2026-10-19: drops, Ctrl + click (19 items into the first free cells),
   Accept (the NPC's offer lands in the inventory) and Cancel (the items come back), walking afterwards.
-- **Offered items keep their server/save cells but are hidden from the client's inventory.** On offer send manager-0
-  0xbf removing the original item (or cursor item), then manager-1 0xbf adding it to the player's offer. This provides
-  an unambiguous offer-only view without relying on an unreliable native grey imprint. The reserved server cell
-  prevents reuse/collisions and keeps the durable item safe across disconnects and crashes. Taking back or cancelling
-  sends manager-0 additions with the original ids/cells; confirming sends only reward inventory changes, since offered
-  items were already hidden. Closing dialogue or reopening/switching vendor windows cancels the previous sale first.
-  Acceptance persists item removal and payment together; a refused sale leaves the offer open. NPC reward previews
-  are generated UI items, not paid inventory, and are never granted on cancellation. Player-to-player trade is not
-  implemented by this NPC sale path. Live visibility verification pending.
+- **Vendor offers reserve their waiting cells.** Manager 0 replaces the item with a locked copy
+  (`0xbf`, header flag `0x0001`).
+  An item from the cursor first moves into a free waiting cell. Manager 1 shows the item in the offer grid.
+  Cancellation replaces each locked copy with the original item before releasing its cell, even during travel.
+  A refused transfer keeps the old inventory view. Reconnecting releases any remaining reservations.
+  Acceptance saves item removal and payment together. A refused sale leaves the offer open.
+  [Player trade](28-player-trade.md) uses different visibility rules.
 - **Gambling** (`Modules/Core/NPC/Vendors/Gambling.cs`): "Gamble for Items" is an ordinary BuyItems row with no script
   (Bestel, Silk, Maramoa, Tasuni, Vilenta, Faustus). These NPCs' ShopSet is `Village_Gamble`, whose `NPCShop` row has
   column 1 = 10: the window kind 0x8c carries. With 10 the client plays `SettlersLeague_BlackMarketOpen`

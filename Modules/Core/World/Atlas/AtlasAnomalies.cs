@@ -622,20 +622,20 @@ public static partial class AtlasAnomalies
         if (player.Layout.Id is not (NamelessSeerArea or VaalTraderArea) || player.Instance is not { } instance) return false;
         bool corrupted = player.Layout.Id == VaalTraderArea;
         if (option.Row != (corrupted ? 3530 : 3529)) return false;
+        var dialogue = NpcDialogue.ForOption(player);
         lock (player.Npcs)
-            if (player.Npcs.GetValueOrDefault(player.TalkingTo)?.Npc.Id != (corrupted ? VaalUniqueDealerPath : NamelessSeerPath))
+            if (!dialogue.Current() || player.Npcs.GetValueOrDefault(dialogue.Id)?.Npc.Id != (corrupted ? VaalUniqueDealerPath : NamelessSeerPath))
                 return false;
         var state = Instances.GetOrCreateValue(instance);
         if (!state.Cleared && CurrentGiftOwner(player, out int flag) && GameEvents.AllowsLoot(player))
         {
             state.AnomalyLqf = flag;
-            await OpenOfferAsync(player, state, corrupted);
+            await OpenOfferAsync(dialogue, state, corrupted);
         }
         else
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
-            await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue");
+            if (dialogue.TryClose() is { } closed)
+                await closed.SendClose("0x0084 close Anomaly dealer dialogue");
         }
         return true;
     }

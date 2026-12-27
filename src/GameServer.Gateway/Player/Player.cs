@@ -479,6 +479,8 @@ public sealed class NpcSale(SpawnedNpc npc, uint mine, uint theirs)
     public IReadOnlyList<Item> QuotedRewards = [];
     public string? QuoteError;
     public uint MineRevision, TheirsRevision;
+    // Set under Player.Npcs only if this sale also closed its speaker.
+    public uint? ClosedDialogueRevision;
 }
 
 // An open shop tab: the NPC, its inventory id (manager 1), the items left by id and the tab's 0xbf revision.
@@ -494,7 +496,10 @@ public sealed class OpenShop(SpawnedNpc npc, Dictionary<uint, (uint Tab, Invento
     public Dictionary<uint, (uint Tab, InventoryItem Item)> Items { get; } = items;
 
     /// <summary>The next revision of a tab's inventory (S→C 0xbf).</summary>
-    public uint NextRevision(uint tab) => _revisions[tab] = _revisions.GetValueOrDefault(tab) + 1;
+    public uint NextRevision(uint tab)
+    {
+        lock (_revisions) return _revisions[tab] = _revisions.GetValueOrDefault(tab) + 1;
+    }
     readonly Dictionary<uint, uint> _revisions = [];
 }
 
@@ -2927,6 +2932,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public readonly List<BladefallTrarthusState> LingeringBladeSources = [];
     /// <summary>The hands' part of the player model last sent (Program.HandsKey): null until the area's first model.</summary>
     public string? ModelHands;
+    /// <summary>Equipment changed during departure. Survives a rules reload until the area resumes.</summary>
+    public int PendingEquipmentRefresh;
     /// <summary>The flasks recovering life and mana (C→S 0x70), applied by the player tick.</summary>
     public Flasks.Effects FlaskEffects => flaskEffects ??= new() { AnyChanged = () => MarkStatsDirty(StatInput.FlaskEffects) };
     Flasks.Effects? flaskEffects;
@@ -3080,6 +3087,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public HashSet<(int Row, byte Level)> MonsterTypes => Area.MonsterTypes;
     // The open sell window (Sell Items): what the player offered and what the NPC offers back.
     public NpcSale? Sale;
+    // Successive windows reuse the same two inventory ids, even across a module reload.
+    public SemaphoreSlim SaleWindowGate { get; } = new(1, 1);
     // The shop tab opened last (Purchase Items), with what is left in it.
     public OpenShop? Shop;
     // The town's Stash object (0 = none here), and the stash tabs whose inventory this connection has sent (0xc0 + 0xc8).
@@ -3114,8 +3123,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public HashSet<int> AutomaticNpcTalkRows =>
         System.Threading.LazyInitializer.EnsureInitialized(ref automaticNpcTalkRows);
     public volatile uint TalkingTo;
-    // Whether the open dialogue shows an NPCTalk row's talk (0x84 with its index) rather than the option list.
+    // Under Npcs. A full teardown invalidates pending closes, even if the player talks to the same NPC again.
+    public uint NpcDialogueRevision;
+    // A replacement panel can supersede a follow-up screen while the client still needs the close.
+    public uint NpcClosedRevision;
+    // A page reserves the dialogue until delivery. Only a delivered page can be advanced by Continue.
     public volatile bool InNpcTalk;
+    public byte[]? PendingNpcPage;
     public uint TutorialSceneId, TutorialChestId;
     public int TutorialChestOpening;   // 1 once this connection opened the support gem chest (OpenTutorialChestCore)
     // a1q4 in The Mud Flats (GlyphQuest): the captured layout, the nests by object id (guarded by itself), the wall and the waterfall.

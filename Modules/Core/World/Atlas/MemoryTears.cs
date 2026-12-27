@@ -1807,10 +1807,8 @@ public static partial class MemoryTears
     {
         if (state.Completed) return;
         state.Completed = true;
-        if (state.EagonId != 0 && player.TalkingTo == state.EagonId)
+        if (state.EagonId != 0 && EndNpcTalk(player, state.EagonId))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close EagonFragmentedMemory dialogue");
         }
         if (state.EagonId != 0 && global::Game.Npcs.Find(EagonFragmentedMemoryPath) is { Components: { } eagonComponents } eagon)

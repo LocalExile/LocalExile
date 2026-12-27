@@ -429,10 +429,8 @@ public sealed partial class DelveModule
                     if (!ReferenceEquals(client, player))
                         lock (client.Npcs) client.Npcs.Remove(old);
                     client.RemoveBlocker(old);
-                    if (client.TalkingTo == old)
+                    if (EndNpcTalk(client, old))
                     {
-                        client.TalkingTo = 0;
-                        client.InNpcTalk = false;
                         if (!client.Closed && !client.LeavingArea)
                             await Send(client, InstanceNpcs.Talk(0),
                                 $"0x0084 close dialogue for despawning DelveMinerMine 0x{old:x}");

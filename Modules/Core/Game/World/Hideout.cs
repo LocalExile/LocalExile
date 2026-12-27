@@ -60,24 +60,36 @@ public static partial class Game
         bool Current() => PlayerActionCurrent(player, action) && player.GuildStashObject == use.TargetId
             && player.GuildStashAt == at
             && PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
-        if (!Current()) return;
-        player.Shop = null;
-        player.StashOpen = false;
-        player.TradeStashOpen = false;
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
-        await RefreshBenchBalance(player, clear: true);
-        if (!Current() || !Allowed()) return;
-        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash");
-        if (!Current() || !Allowed()) return;
-        player.GuildStashOpen = true;
+        NpcDialogue request;
+        lock (player.Npcs)
+        {
+            if (!Current()) return;
+            request = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
+            player.StashOpen = false;
+            player.TradeStashOpen = false;
+            player.BenchOpen = false;
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
+        if (!Allowed()) return;
+        if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash",
+            action, request) is not { } closed) return;
+        await RefreshBenchBalance(player, clear: true, still: () => closed.Current() && Current());
+        if (!Allowed()) return;
+        lock (player.Npcs)
+        {
+            if (!closed.Current() || !Current() || HasActiveNpcPanel(player)) return;
+            player.GuildStashOpen = false;
+        }
         var guild = GuildStashOf(player);
         var tabs = guild.Records(null, SnapshotTabsSent(player, guild), ItemsFor(player));
-        await Send(player, InstanceStash.TabList(tabs, InstanceStash.Guild), $"0x0136 guild stash tab list: {tabs.Count} tab(s)");
+        await Send(player, InstanceStash.TabList(tabs, InstanceStash.Guild),
+            $"0x0136 guild stash tab list: {tabs.Count} tab(s)",
+            still: () => closed.TryOpenPanel(Current));
         await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenGuildStashUi, use.TargetId,
             InstanceStash.NoAffinity),
-            "0x007b open the guild stash", still: Current);
+            "0x007b open the guild stash",
+            still: () => closed.TryOpenPanel(Current, () => player.GuildStashOpen = true));
     }
 
     // IsCraftingBench also marks lockers and map devices. Match the station families in HideoutDoodads.

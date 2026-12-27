@@ -170,20 +170,24 @@ static partial class QuestobjectsRules
             await ReadTrialMonograph(player, id, npc);
             return true;
         }
+        var dialogue = NpcDialogue.Capture(player, id);
         var flags = Quests.Names(PlayerQuestFlags(player));
         var available = Npcs.TalksOf(npc.Npc).Where(t => t.Available(flags)).ToList();
         if (available.Count == 0)
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
-            await Send(player, InstanceNpcs.Talk(0), $"0x0084 lore {npc.Npc.Id}: no available text");
+            if (dialogue.TryClose() is { } closed)
+                await closed.SendClose($"0x0084 lore {npc.Npc.Id}: no available text");
             return true;
         }
-        var cycles = LoreReadCycles.GetOrCreateValue(player);
-        int cycle = cycles.GetValueOrDefault(npc.Npc.Id, 0);
-        var talk = SelectLoreTalk(available, flags, cycle);
-        if (talk is null) return false;
-        if (available.Count > 1) cycles[npc.Npc.Id] = (available.IndexOf(talk) + 1) % available.Count;
+        NpcCatalog.Talk? talk;
+        lock (player.Npcs)
+        {
+            if (!dialogue.Current()) return true;
+            var cycles = LoreReadCycles.GetOrCreateValue(player);
+            talk = SelectLoreTalk(available, flags, cycles.GetValueOrDefault(npc.Npc.Id, 0));
+            if (talk is null) return false;
+            if (available.Count > 1) cycles[npc.Npc.Id] = (available.IndexOf(talk) + 1) % available.Count;
+        }
         var toSet = LoreFlagsToSet(talk).Where(f => !ClientHasQuestFlag(player, f)).ToList();
         if (LoreAudioFlags.TryGetValue(npc.Npc.Id, out string? audioFlag)
             && !ClientHasQuestFlag(player, audioFlag) && !toSet.Contains(audioFlag))
@@ -198,9 +202,14 @@ static partial class QuestobjectsRules
             if (leagueToSet.Count > 0) await SetLeagueQuestFlags(player, leagueToSet);
         }
         // Leave player.InNpcTalk = false: on C→S 0x85 (Continue / Esc / walk away), CloseNpcDialogue ends dialogue with 0x84 0.
-        player.InNpcTalk = false;
+        lock (player.Npcs)
+        {
+            if (!dialogue.Current()) return true;
+            player.InNpcTalk = false;
+        }
         await Send(player, InstanceNpcs.Talk(id, (byte)talk.Index),
-            $"0x0084 read lore 0x{id:x} {npc.Npc.Id} ({npc.Npc.Name}): NPCTalk row {talk.Row} (index {talk.Index})");
+            $"0x0084 read lore 0x{id:x} {npc.Npc.Id} ({npc.Npc.Name}): NPCTalk row {talk.Row} (index {talk.Index})",
+            still: dialogue.Current);
         return true;
     }
 }
