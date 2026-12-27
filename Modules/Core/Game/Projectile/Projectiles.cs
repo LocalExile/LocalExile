@@ -2402,8 +2402,8 @@ public static partial class Game
                     decay: shot.FromTotem ? new(DecayActor.Totem, contact.Projectile.Use.Emitter.Id)
                         : shot.FromTrapOrMine ? new(shot.FromMine ? DecayActor.Mine : DecayActor.Trap) : default,
                     witherAttacker: shot.MirageAttacker,
-                    weaponWitherChance: (contact.IsArea ? shot.SpiderArea?.Secondary : shot.Spider?.Secondary) ?? shot.Secondary
-                        ? 0 : contactCache.WeaponWitherChance,
+                    weaponWitherChance: (contact.IsArea ? shot.SpiderArea?.Secondary : shot.Spider?.Secondary)
+                        ?? shot.Secondary ? 0 : contactCache.WeaponWitherChance,
                     closeRangeBowKnockback: ownHit && contactCache.CloseRangeBowKnockbackStat && InCloseRange(Player, target, at),
                     weaponAllDamageChills: contactCache.WeaponAllDamageChills,
                     who: who,
