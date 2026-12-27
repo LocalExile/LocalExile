@@ -73,6 +73,7 @@ public static partial class Game
             if (!world.MonsterOrigins.ContainsKey(id)) continue;
             bool completingTravel = MonsterSkills.CarryTravel(m);
             var previous = m.Walk;
+            var stopped = previous.DisplacementAction is null ? MonsterSkills.TravelForFlinch(m) : null;
             var at = previous.Position(now);
             m.Walk = player.NewMonsterWalk(id, at.X, at.Y, m.Walk.Speed, Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127),
                 m.Rarity == MonsterRarity.Unique, m.Movement.ThroughBodies);
@@ -81,6 +82,9 @@ public static partial class Game
             if (previous.OrderBodies is null && (completingTravel
                 || (previous.Slides || previous.ChargesThrough) && !previous.SettledSince(now)))
                 m.Walk.Restore(previous.Save());
+            // A collision can settle before the shooter's output. Carry only the stopped
+            // order while that recovery is pending, without replaying its checked steps.
+            else if (stopped is not null) m.Walk.RememberStoppedDisplacement(stopped.Action);
             (m.Aggro, m.Leg, m.LastTarget) = (m.TemporarilyAllied, null, null);
             if (MonsterBrains.Find(m) is { } brain) brain.Aggro = m.TemporarilyAllied;
             count++;
