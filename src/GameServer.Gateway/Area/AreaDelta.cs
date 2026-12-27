@@ -245,6 +245,12 @@ public sealed class AreaDelta(GameArea area)
     /// replayed cleanly via Join on re-entry instead of delivering stale departure records to the next entrant.</summary>
     public void DiscardPending()
     {
+        // A new entrant can already be attached while no framed viewer remains.
+        // Complete the discarded copies even if this driver keeps running.
+        area.TookDelta(records);
+        area.TookDelta(held);
+        if (replacements is not null)
+            foreach (var queue in replacements.Values) area.TookDelta(queue);
         actions.Clear();
         cancelled = cancelledHeld = 0;
         records.Clear();
