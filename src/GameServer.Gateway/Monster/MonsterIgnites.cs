@@ -1003,6 +1003,23 @@ public sealed class MonsterIgnites
         return true;
     }
 
+    // Equal DPS is resolved in application order. A support change splits the loot
+    // interval in place so it cannot move this effect behind a competing burn.
+    void RefreshSupport(int index, double now, double until, KillLootSupport loot)
+    {
+        var current = active[index];
+        if (current.Loot != loot)
+        {
+            if (current.From < now)
+            {
+                active.Insert(index, current with { Until = now });
+                index++;
+            }
+            current = current with { From = now, Loot = loot };
+        }
+        active[index] = current with { Until = until };
+    }
+
     /// <summary>Renews a strongest-only damage effect while its source still reaches this actor.</summary>
     public void Renew(double now, double perSecond, double seconds, ulong source) =>
         Renew(now, perSecond, seconds, source, default);
@@ -1018,9 +1035,9 @@ public sealed class MonsterIgnites
         if (index >= 0)
         {
             var current = active[index];
-            if (current.DamagePerSecond == perSecond && current.Loot == loot && ReferenceEquals(current.SpreadOwner, owner))
+            if (current.DamagePerSecond == perSecond && ReferenceEquals(current.SpreadOwner, owner))
             {
-                active[index] = current with { Until = end };
+                RefreshSupport(index, now, end, loot);
                 return;
             }
             active[index] = current with { Until = now };
@@ -1346,12 +1363,15 @@ public sealed class MonsterIgnites
         {
             var current = active[at];
             if (source is { } same && radius == current.Spread && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
-                && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
+                && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
                 && same.KillCreditOnly == current.KillCreditOnly && same.OwnAilment == current.OwnAilment
                 && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
                 && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry
                 && (radius <= 0 || ReferenceEquals(same.Holder, current.Holder)))
+            {
+                if (same.Loot != current.Loot) RefreshSupport(at, now, same.Until, same.Loot);
                 return false;
+            }
             active[at] = current with { Until = now };
         }
         carried = null;

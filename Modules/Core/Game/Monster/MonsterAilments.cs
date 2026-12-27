@@ -1,6 +1,7 @@
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using Kind = MonsterElementalAilments.Kind;
+using IgniteSpread = (uint From, MonsterIgnites.SpreadingIgnite Ignite, int Conversion);
 
 // The player's chill, freeze and shock on monsters (MonsterElementalAilments, Agents/docs/protocol/20-damage.md §3):
 // inflicted by every outgoing hit, shock as increased damage taken, chill and freeze in the monster AI, and their buffs.
@@ -1137,14 +1138,24 @@ public static partial class Game
         first.Add(ailment);
     }
 
-    // Use the same tie-break on the first hop and when reconstructing a chained copy.
-    static int CompareIgniteSpread(MonsterIgnites.SpreadingIgnite a, MonsterIgnites.SpreadingIgnite b)
+    // On both hops, tied ignites contribute their best loot support without changing
+    // which holder, owner or combat modifiers the copy carries.
+    static IgniteSpread SelectIgniteSpread(IgniteSpread first, IgniteSpread other)
     {
-        int byStrength = (a.DamagePerSecond, a.Until, a.Radius, a.DamageTakenPct, a.Malediction, !a.TakenAsChaos)
+        var a = first.Ignite;
+        var b = other.Ignite;
+        int strength = (a.DamagePerSecond, a.Until, a.Radius, a.DamageTakenPct, a.Malediction, !a.TakenAsChaos)
             .CompareTo((b.DamagePerSecond, b.Until, b.Radius, b.DamageTakenPct, b.Malediction, !b.TakenAsChaos));
-        return byStrength != 0 ? byStrength
-            : (a.PreventsWitherExpiry, a.OwnAilment, !a.KillCreditOnly, a.Loot.Quantity, a.Loot.Rarity, a.Owner?.Id)
-                .CompareTo((b.PreventsWitherExpiry, b.OwnAilment, !b.KillCreditOnly, b.Loot.Quantity, b.Loot.Rarity, b.Owner?.Id));
+        if (strength == 0)
+            strength = (a.PreventsWitherExpiry, a.OwnAilment, !a.KillCreditOnly)
+                .CompareTo((b.PreventsWitherExpiry, b.OwnAilment, !b.KillCreditOnly));
+        if (strength != 0) return strength > 0 ? first : other;
+
+        var best = (a.Owner?.Id, first.Conversion, first.From).CompareTo((b.Owner?.Id, other.Conversion, other.From)) >= 0
+            ? first : other;
+        if (a.Loot != b.Loot)
+            best.Ignite = best.Ignite with { Loot = a.Loot.Precedes(b.Loot) ? a.Loot : b.Loot };
+        return best;
     }
 
     // Which of a holder's ailments a copy is of: the strongest no stronger than it, else the weakest; of equal ones the
@@ -1201,12 +1212,13 @@ public static partial class Game
                     }
                     var own = first[range.Start];
                     for (int i = range.Start + 1; i < range.Start + range.Count; i++)
-                        if (CloserToCopy((first[i].Ignite.DamagePerSecond, first[i].Ignite.Radius, first[i].Ignite.Until),
-                            (own.Ignite.DamagePerSecond, own.Ignite.Radius, own.Ignite.Until), (copy.DamagePerSecond, copy.Radius))
-                            || first[i].Ignite.DamagePerSecond == own.Ignite.DamagePerSecond
-                                && first[i].Ignite.Radius == own.Ignite.Radius && first[i].Ignite.Until == own.Ignite.Until
-                                && (CompareIgniteSpread(first[i].Ignite, own.Ignite), first[i].Conversion)
-                                    .CompareTo((0, own.Conversion)) > 0) own = first[i];
+                    {
+                        var next = first[i].Ignite;
+                        var candidate = (next.DamagePerSecond, next.Radius, next.Until);
+                        var current = (own.Ignite.DamagePerSecond, own.Ignite.Radius, own.Ignite.Until);
+                        if (candidate == current) own = SelectIgniteSpread(own, first[i]);
+                        else if (CloserToCopy(candidate, current, (copy.DamagePerSecond, copy.Radius))) own = first[i];
+                    }
                     Spread(sourceId, source, own.From, own.Ignite, own.Conversion);
                 }
         area.HasProliferatedIgnites = choices.Count != 0;
@@ -1228,9 +1240,8 @@ public static partial class Game
                     || target.Dead || target.Life == 0 || !target.Hostile || target.Invulnerable || target.NonTargetable
                     || Dist(at, target.Walk.Position(now)) > ignite.Radius || CannotBeIgnited(target.Effects)) continue;
                 affected.Add(id);
-                if (!choices.TryGetValue(id, out var old)
-                    || (CompareIgniteSpread(ignite, old.Ignite), physical, from).CompareTo((0, old.Conversion, old.From)) > 0)
-                    choices[id] = (from, ignite, physical);
+                ref var choice = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(choices, id, out bool known);
+                choice = known ? SelectIgniteSpread(choice, (from, ignite, physical)) : (from, ignite, physical);
             }
         }
     }
