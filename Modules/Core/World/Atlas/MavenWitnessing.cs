@@ -858,6 +858,7 @@ public static class MavenWitnessing
 
     static async Task HelpWatchedBoss(Player p, MapWitnessState state, uint targetKey, SpawnedMonster boss)
     {
+        var instance = p.Instance;
         double now = AreaTime(p);
         string skill;
         lock (state)
@@ -898,16 +899,20 @@ public static class MavenWitnessing
                     [Stat.ResistAllPct] = MavenGuardReductionPct,
                 });
         }
+        // An unload after the lock took her stats off again: no buff for the client then. The buff is the area's
+        // record, so if this player left meanwhile another one in the map carries it.
+        if (_unloaded || instance is null || global::Game.LiveAreaPlayer(p, instance) is not { } carrier) return;
         // Buff.Add fills the fields the row's client behaviour reads: maven_quick_guard (QuickGuardBuff) reads one list
         // word, its remaining absorb, and the client crashes without it.
-        await global::Game.SendWorldRecord(p, targetKey,
+        await global::Game.SendWorldRecord(carrier, targetKey,
             new Buff(heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId,
                     U68: Buff.Seconds(seconds))
                 .Add(targetKey, buffInst),
             $"0x01c1 Maven {(heal ? "heal" : "guard")} on boss 0x{targetKey:x} for {seconds} s");
         Console.WriteLine($"[maven] {p.Character.Name}: Maven casts {(heal ? "her heal" : "her guard")} "
             + $"on boss 0x{targetKey:x} ({boss.Life}/{boss.MaxLife} life)");
-        await PlayMavenDialog(p, heal ? "MavenHealSkill" : "MavenGuardSkill", state.SpectatorId);
+        if (ReferenceEquals(carrier, p))
+            await PlayMavenDialog(p, heal ? "MavenHealSkill" : "MavenGuardSkill", state.SpectatorId);
     }
 
     static async Task ExpireHelpEffects(Player p, MapWitnessState state, double now)
@@ -923,13 +928,16 @@ public static class MavenWitnessing
                 }
         }
         if (due is null) return;
+        var instance = p.Instance;
         // Every stat comes off before any send, so a send that fails cannot leave one behind.
         foreach (var effect in due) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
         foreach (var effect in due)
         {
+            // The removal is the area's record: if this player left mid-loop, another one in the map carries it.
+            if (instance is null || global::Game.LiveAreaPlayer(p, instance) is not { } carrier) return;
             try
             {
-                await global::Game.SendWorldRecord(p, effect.Target,
+                await global::Game.SendWorldRecord(carrier, effect.Target,
                     InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
                     $"0x01c2 Maven help buff ended on 0x{effect.Target:x}");
             }
