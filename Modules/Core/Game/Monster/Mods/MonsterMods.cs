@@ -629,7 +629,8 @@ public static partial class Game
         if (type == DamageType.Chaos)
         {
             if (derived.ChaosResLowLife != 0 && MonsterOnLowLife(m)) conditional += derived.ChaosResLowLife;
-            if (derived.ChaosResStationary != 0 && !m.Walk.Moving(now)) conditional += derived.ChaosResStationary;
+            if (derived.ChaosResStationary != 0 && !(overTime ? MovingDuringDot(m, now) : m.Walk.Moving(now)))
+                conditional += derived.ChaosResStationary;
             if (overTime) conditional += derived.ChaosResOverTime;
         }
         int tyrant = 0;
@@ -746,12 +747,9 @@ public static partial class Game
         long flat = derived.PdrBase + derived.PdrNoPlayer;
         if (hit) flat += derived.PdrHits;
         if (derived.PdrLowLife != 0 && MonsterOnLowLife(m)) flat += derived.PdrLowLife;
-        if (m.Walk.Moving(now)) flat += derived.PdrMoving;
-        else
-        {
-            flat += derived.PdrStationary;
-            if (minion) flat += derived.PdrMinionStationary;
-        }
+        long stationary = (long)derived.PdrStationary + (minion ? derived.PdrMinionStationary : 0);
+        flat += derived.PdrMoving == stationary || (hit ? m.Walk.Moving(now) : MovingDuringDot(m, now))
+            ? derived.PdrMoving : stationary;
         return ActorScale.Saturate(Math.Max(0, flat) - CrushReduction(m, now));
     }
 
@@ -1292,13 +1290,48 @@ public static partial class Game
         return (damage, total >= int.MaxValue ? 0 : total - damage);
     }
 
+    // A poison, beam or ground effect can pay after several path changes, even
+    // when no bleed or ignite was ticking. Keep only the elapsed moving intervals
+    // for monsters whose mitigation can depend on them, never the paths themselves.
+    sealed class DotMovement
+    {
+        public readonly TimedEnemyModifier Moving = new();
+        public double Through = double.NegativeInfinity;
+    }
+    static readonly RuleTable<SpawnedMonster, DotMovement> DotMovements = new();
+
+    internal static void RecordDotMovement(SpawnedMonster m, double now)
+    {
+        if (m.Walk.MovingInterval is not { } path) return;
+        var e = m.Effects;
+        if (e.Stats.Count == 0 || e[Stat.ChaosDamageResistancePctWhenStationary] == 0
+            && e[Stat.FireDamageTakenPlusPctWhileMoving] == 0 && e[Stat.ElementalDamageTakenPlusPctWhileStationary] == 0
+            && e[Stat.PhysicalDamageTakenPlusPctWhileMoving] == 0 && e[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving] == 0
+            && e[Stat.AdditionalPhysicalDamageReductionPctWhileMoving] == 0 && e[Stat.WhileStationaryGainAdditionalPhysicalDamageReductionPct] == 0
+            && e[Stat.PhysicalDamageReductionRatingPctWhileNotMoving] == 0) return;
+        var history = DotMovements.GetOrCreateValue(m);
+        history.Moving.ForgetEnded(now - 10);
+        history.Moving.Add(Math.Max(history.Through, path.From), Math.Min(now, path.Until), 1);
+        history.Through = Math.Max(history.Through, now);
+    }
+
+    static bool MovingDuringDot(SpawnedMonster m, double at) =>
+        DotMovements.TryGetValue(m, out var history) && at < history.Through
+            ? history.Moving.ActiveFrom(0, at) : m.Walk.Moving(at);
+
     static List<double>? MonsterDotTakenBoundaries(SpawnedMonster m, double from, double until)
     {
         if (!(from < until)) return null;
         List<double>? cuts = null;
-        // Bleed and several type-specific modifiers depend on movement even without
-        // a debuff. Include both a delayed start and arrival on the current walk.
-        for (double at = from; m.Walk.MovingChangesIn(at) is double delay;)
+        double current = from;
+        if (DotMovements.TryGetValue(m, out var movement) && from < movement.Through)
+        {
+            movement.Moving.CollectChanges(from, until, ref cuts);
+            // A speed change may backdate the new first step to preserve its fraction.
+            current = movement.Through;
+            if (current < until) (cuts ??= []).Add(current);
+        }
+        for (double at = current; at < until && m.Walk.MovingChangesIn(at) is double delay;)
         {
             double change = at + delay;
             if (!(change > at && change < until)) break;
@@ -1388,20 +1421,20 @@ public static partial class Game
         if (effects[Stat.UnaffectedByShock] != 0
             || minion is not null && effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(minion, now))
             increase -= m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+        if (type == DamageType.Chaos) return increase + effects[Stat.ChaosDamageTakenPlusPct];
+        var derived = Derived(effects);
+        long moving = 0, stationary = 0;
         if (type == DamageType.Physical)
         {
             increase += (long)effects[Stat.BasePhysicalDamageOverTimeTakenPlusPct] + effects[Stat.PhysicalDamageOverTimeTakenPlusPct];
-            if (m.Walk.Moving(now)) increase += effects[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving];
+            moving = (long)derived.MovingPhysical + effects[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving];
         }
-        else if (type == DamageType.Chaos)
-            increase += effects[Stat.ChaosDamageTakenPlusPct];
-        var derived = Derived(m.Effects);
-        return increase + (m.Walk.Moving(now) ? type switch
+        else if (DamageTypes.IsElemental(type))
         {
-            DamageType.Physical => derived.MovingPhysical,
-            DamageType.Fire => derived.MovingFire,
-            _ => 0,
-        } : DamageTypes.IsElemental(type) ? derived.StationaryElemental : 0);
+            if (type == DamageType.Fire) moving = derived.MovingFire;
+            stationary = derived.StationaryElemental;
+        }
+        return increase + (moving == stationary || MovingDuringDot(m, now) ? moving : stationary);
     }
 
     static double MonsterDotFinalFactor(SpawnedMonster m, DamageType type, double now, bool minion)

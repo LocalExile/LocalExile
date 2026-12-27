@@ -699,6 +699,16 @@ public sealed class PlayerWalk
         }
     }
 
+    /// <summary>The current path's moving interval, excluding any hold before its first step.</summary>
+    public (double From, double Until)? MovingInterval
+    {
+        get
+        {
+            var walk = _segments;
+            return walk.Count == 0 ? null : (walk[0].T0, walk[^1].End);
+        }
+    }
+
     /// <summary>Whether the walker is under way: it has a walk left and is not held (<see cref="Pause"/>).</summary>
     public bool Moving(double now)
     {
