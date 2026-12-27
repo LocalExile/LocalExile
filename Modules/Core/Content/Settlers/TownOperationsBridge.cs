@@ -318,8 +318,7 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             VillageTownService.SaveLocked(state, _dbOverride);
             _dirty.TryRemove(state.Scope, out _);
         }
-        if (player is not null && removedIdx <= byte.MaxValue)
-            await Send(player, InstanceVillage.RemoveWorker((byte)removedIdx), $"0x02c9[0x06] village RemoveWorker({removedIdx})");
+        await SendLostWorkersAsync(player, account, league, [removedIdx]);
         return true;
     }
 
@@ -341,17 +340,23 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             VillageTownService.SaveLocked(state, _dbOverride);
             _dirty.TryRemove(state.Scope, out _);
         }
-        if (player is not null)
-        {
-            foreach (int idx in removedIndices)
-                if (idx <= byte.MaxValue)
-                    await Send(player, InstanceVillage.RemoveWorker((byte)idx), $"0x02c9[0x06] village RemoveWorker({idx})");
-        }
+        await SendLostWorkersAsync(player, account, league, removedIndices);
         return removedIndices.Count;
     }
 
+    Task SendLostWorkersAsync(Player? player, string account, string league, List<int> removedIndices) =>
+        VillageOutput.SendWorkersAsync(this, player, account, league, async to =>
+        {
+            foreach (int idx in removedIndices)
+                if (idx <= byte.MaxValue)
+                    await Send(to, InstanceVillage.RemoveWorker((byte)idx),
+                        $"0x02c9[0x06] village RemoveWorker({idx})");
+        });
+
     public Task SyncFullVillageStateAsync(Player player) =>
         VillageTownService.SyncStateAsync(player);
+
+    public Task SyncWorkersAsync(Player player) => VillageTownService.SyncWorkersAsync(player);
 
     public async Task<bool> OpenPirateBossPortalAsync(Player player, int shipIndex)
     {

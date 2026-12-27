@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameServer.Core.Protocol.Instance;
@@ -204,11 +203,35 @@ public static class VillageSharedInventories
                 $"0x00bf shared village row {row} ({items.Count} item(s))",
                 InstanceItems.InventoryChange(invId, inv.NextRevision(row), [], items));
         }
-        EntryRows.AddOrUpdate(player, told);
+        SetSentRows(player, told);
     }
 
-    // The item ids each entering client was sent, until it is tracked.
-    static readonly ConditionalWeakTable<Player, Dictionary<byte, HashSet<uint>>> EntryRows = new();
+    // The item ids of rows 87/88 each client was sent. The instance holds them as text, so a module reload keeps them.
+    static string SentRowsKey(Player player) => $"settlers.shared-rows.{player.Id}";
+
+    static Dictionary<byte, HashSet<uint>>? SentRows(Player player) =>
+        player.Instance?.ContentState.TryGetValue(SentRowsKey(player), out string? text) == true
+            ? JsonSerializer.Deserialize<Dictionary<byte, HashSet<uint>>>(text) : null;
+
+    static void SetSentRows(Player player, Dictionary<byte, HashSet<uint>> rows)
+    {
+        if (player.Instance is { } instance)
+            instance.ContentState[SentRowsKey(player)] = JsonSerializer.Serialize(rows);
+    }
+
+    /// <summary>Drops the record of a player that left for good.</summary>
+    internal static void ForgetSentRows(Player player) =>
+        player.Instance?.ContentState.TryRemove(SentRowsKey(player), out _);
+
+    // Called before the send: one still under way at a module reload reaches the client ahead of what follows it.
+    internal static void RecordSent(Player player, RowChange change)
+    {
+        if (SentRows(player) is not { } rows) return;
+        if (!rows.TryGetValue(change.Row, out var ids)) rows[change.Row] = ids = [];
+        ids.ExceptWith(change.Removed);
+        ids.UnionWith(change.Added.Select(i => i.Id));
+        SetSentRows(player, rows);
+    }
 
     static IReadOnlyList<InventoryItem> RowForClient(string account, string league, byte row, IOperationsHost host,
         ItemCatalog catalog)
@@ -218,29 +241,51 @@ public static class VillageSharedInventories
             ? VillageMappingService.MarkRunningMaps(items, host.ReadSnapshot(account, league)) : items;
     }
 
-    /// <summary>Tracks a client for the town's row changes, and sends it those made since its entry messages.</summary>
+    /// <summary>Tracks a client for the town's changes, and sends it the row changes it missed: those since its entry
+    /// messages, during an area change that failed, or around a module reload.</summary>
     internal static async Task TrackAsync(Player player, IOperationsHost host)
     {
         var (account, league) = VillageStore.ScopeOf(player);
         var catalog = ItemsFor(player);
+        var now = new Dictionary<byte, IReadOnlyList<InventoryItem>>();
         using var turn = VillageOutput.Commit(host, player, account, league, () =>
         {
             VillageTownService.TrackPlayer(player);
-            if (!EntryRows.TryGetValue(player, out var told)) return null;
-            EntryRows.Remove(player);
-            var late = new List<RowChange>();
-            foreach (var (row, ids) in told)
-            {
-                var items = RowForClient(account, league, row, host, catalog);
-                uint[] removed = [.. ids.Except(items.Select(i => i.Id))];
-                InventoryItem[] added = [.. items.Where(i => !ids.Contains(i.Id))];
-                if (removed.Length > 0 || added.Length > 0) late.Add(new(row, removed, added,
-                    $"0x00bf shared village row {row}: changes since the entry sync"));
-            }
-            return late.Count > 0 ? late : null;
+            foreach (byte row in new[] { DisenchantRow, MappingRow })
+                now[row] = RowForClient(account, league, row, host, catalog);
+            return [];
         }, ownOnly: true);
-        if (turn is null) return;
-        await turn.Ready;
+        // What the client has is known once its earlier output is over; later changes wait behind this turn.
+        await turn!.Ready;
+        if (SentRows(player) is not { } sent) return;
+        foreach (var (row, items) in now)
+        {
+            var ids = sent.GetValueOrDefault(row) ?? [];
+            uint[] removed = [.. ids.Except(items.Select(i => i.Id))];
+            InventoryItem[] added = [.. items.Where(i => !ids.Contains(i.Id))];
+            if (removed.Length > 0 || added.Length > 0)
+                await turn.SendAsync(new RowChange(row, removed, added,
+                    $"0x00bf shared village row {row}: changes the client missed"));
+        }
+    }
+
+    /// <summary>Sends a row change to the acting player and every other client of the town.</summary>
+    [Obsolete("A commit's row changes go through VillageOutput.Commit. Kept so compiled mods still load.")]
+    public static async Task BroadcastRowChangeAsync(
+        Player? actor,
+        string account,
+        string league,
+        byte row,
+        IReadOnlyList<uint> removedIds,
+        IReadOnlyList<InventoryItem> addedItems,
+        string label)
+    {
+        if (removedIds.Count == 0 && addedItems.Count == 0) return;
+        actor ??= VillageTownService.OnlinePlayersInScope(TownScope.Of(account, league)).FirstOrDefault();
+        if (actor is null) return;
+        using var turn = VillageOutput.Commit(OperationsSubsystem.Host, actor, account, league,
+            () => [new RowChange(row, removedIds, addedItems, label)]);
+        await turn!.Ready;
         await turn.SendAllAsync();
     }
 

@@ -4,17 +4,34 @@ using GameServer.Modules.Settlers.Town;
 
 namespace GameServer.Modules.Settlers.Operations;
 
-/// <summary>One commit's change of shared row 87 or 88, as each client of the town is told of it.</summary>
-internal sealed record RowChange(
-    byte Row, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added, string Label)
+/// <summary>What one commit changed, as each client of the town is told of it.</summary>
+internal abstract record TownChange
 {
-    public Task SendAsync(Player to) => VillageSharedInventories.TryOutputAsync(to, Label, () =>
-        Send(to, InstanceItems.InventoryChange(PlayerInventories.InventoryId(Row), ItemsOf(to).NextRevision(Row),
-            Removed, Added), Label));
+    public abstract Task SendAsync(Player to);
+}
+
+/// <summary>A change of shared row 87 or 88.</summary>
+internal sealed record RowChange(
+    byte Row, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added, string Label) : TownChange
+{
+    public override Task SendAsync(Player to) => VillageSharedInventories.TryOutputAsync(to, Label, async () =>
+    {
+        VillageSharedInventories.RecordSent(to, this);
+        await Send(to, InstanceItems.InventoryChange(PlayerInventories.InventoryId(Row), ItemsOf(to).NextRevision(Row),
+            Removed, Added), Label);
+    });
+}
+
+/// <summary>The worker list, as it is when sent. A client names a worker by its place in the list, so every client gets
+/// the list after a change of it, the acting one too: another client's change can have crossed its own.</summary>
+internal sealed record WorkerListChange(IOperationsHost Host) : TownChange
+{
+    public override Task SendAsync(Player to) =>
+        VillageSharedInventories.TryOutputAsync(to, "village worker list", () => Host.SyncWorkersAsync(to));
 }
 
 /// <summary>
-/// Sends each client the row changes of its town's commits, in commit order. A commit takes a place in every client's
+/// Sends each client the changes of its town's commits, in commit order. A commit takes a place in every client's
 /// queue under the town lock, so a client that does not read delays only its own output: never a commit, nor another
 /// client. A client is listed only while it has an open place.
 /// </summary>
@@ -24,14 +41,14 @@ internal static class VillageOutput
     static readonly Dictionary<Player, Task> Last = [];
 
     /// <summary>
-    /// Commits <paramref name="change"/> in one town transaction: it returns the row changes to send, null when it
+    /// Commits <paramref name="change"/> in one town transaction: it returns the changes to send, null when it
     /// changed nothing. The town's other clients are sent them apart from the caller; the acting player's are left to
     /// the returned turn, which the caller disposes. <paramref name="ownOnly"/> tells no other client.
     /// </summary>
     public static Turn? Commit(IOperationsHost host, Player actor, string account, string league,
-        Func<IReadOnlyList<RowChange>?> change, bool ownOnly = false)
+        Func<IReadOnlyList<TownChange>?> change, bool ownOnly = false)
     {
-        IReadOnlyList<RowChange>? changes = null;
+        IReadOnlyList<TownChange>? changes = null;
         List<Place> others = [];
         Turn? turn = null;
         try
@@ -61,7 +78,31 @@ internal static class VillageOutput
         return turn;
     }
 
-    static async Task SendAllAsync(Place place, IReadOnlyList<RowChange> changes)
+    /// <summary>Sends the worker list to every client of the town. Called right after a change of it was saved, before
+    /// the acting player's packets: <paramref name="own"/> sends those about the change, ahead of its list, so that a
+    /// failed or slow send of theirs keeps the list from nobody.</summary>
+    public static async Task SendWorkersAsync(IOperationsHost host, Player? actor, string account, string league,
+        Func<Player, Task>? own = null)
+    {
+        var to = actor ?? VillageTownService.OnlinePlayersInScope(TownScope.Of(account, league)).FirstOrDefault();
+        if (to is null) return;
+        using var turn = Commit(host, to, account, league, () => [new WorkerListChange(host)]);
+        await turn!.Ready;
+        if (actor is not null && own is not null)
+            await VillageSharedInventories.TryOutputAsync(actor, "village worker change", () => own(actor));
+        await turn.SendAllAsync();
+    }
+
+    /// <summary>Sends the worker list to one client alone, in its turn.</summary>
+    public static async Task SendWorkersToAsync(IOperationsHost host, Player client)
+    {
+        var (account, league) = VillageStore.ScopeOf(client);
+        using var turn = Commit(host, client, account, league, () => [new WorkerListChange(host)], ownOnly: true);
+        await turn!.Ready;
+        await turn.SendAllAsync();
+    }
+
+    static async Task SendAllAsync(Place place, IReadOnlyList<TownChange> changes)
     {
         await place.Before;
         try
@@ -71,7 +112,7 @@ internal static class VillageOutput
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[settlers] shared village rows not sent to {CharacterName(place.Client)}: {ex}");
+            Console.WriteLine($"[settlers] village changes not sent to {CharacterName(place.Client)}: {ex}");
         }
         finally { place.EndInOrder(); }
     }
@@ -120,19 +161,19 @@ internal static class VillageOutput
         }
     }
 
-    /// <summary>The acting player's place, and the row changes its caller sends there.</summary>
+    /// <summary>The acting player's place, and the changes its caller sends there.</summary>
     internal sealed class Turn : IDisposable
     {
         readonly Place _own;
 
-        internal Turn(Place own, IReadOnlyList<RowChange> changes) => (_own, Changes) = (own, changes);
+        internal Turn(Place own, IReadOnlyList<TownChange> changes) => (_own, Changes) = (own, changes);
 
-        public IReadOnlyList<RowChange> Changes { get; }
+        public IReadOnlyList<TownChange> Changes { get; }
 
         /// <summary>Completes once the player's earlier output is sent.</summary>
         public Task Ready => _own.Before;
 
-        public Task SendAsync(RowChange change) => _own.Reachable ? change.SendAsync(_own.Client) : Task.CompletedTask;
+        public Task SendAsync(TownChange change) => _own.Reachable ? change.SendAsync(_own.Client) : Task.CompletedTask;
 
         public async Task SendAllAsync()
         {

@@ -335,9 +335,12 @@ public static class KaruiShoresIntro
         if (!ShouldSyncVillage(player)) return null;
         return async (p, dt) =>
         {
-            // A reload of this module forgets who is here; nobody enters again for it.
+            // After a reload of this module or a failed area change the player is still here, but enters no more.
             if (p is { Closed: false, LeavingArea: false } && !VillageTownService.IsTracked(p))
+            {
                 await Operations.VillageSharedInventories.TrackAsync(p, Operations.OperationsSubsystem.Host);
+                await Operations.VillageOutput.SendWorkersToAsync(Operations.OperationsSubsystem.Host, p);
+            }
             var acc = TickAccumulators.GetOrCreateValue(p);
             acc.Seconds += dt;
             if (acc.Seconds < 1.0) return;
@@ -394,6 +397,8 @@ public static class KaruiShoresIntro
     public static Task OnPlayerLeavingAsync(Player player, string why)
     {
         VillageTownService.UntrackPlayer(player);
+        // An area change can still fail: its record goes when it has succeeded.
+        if (player.Closed) Operations.VillageSharedInventories.ForgetSentRows(player);
         KingsmarchHubWorld.OnPlayerLeaving(player);
         if (ShouldSyncVillage(player))
         {
@@ -410,6 +415,7 @@ public static class KaruiShoresIntro
     public static Task OnCharacterAtRestAsync(Player player)
     {
         VillageTownService.UntrackPlayer(player);
+        Operations.VillageSharedInventories.ForgetSentRows(player);
         if (!ShouldSyncVillage(player)) return Task.CompletedTask;
         var state = VillageTownService.GetState(player);
         lock (state.Gate)
@@ -510,6 +516,11 @@ public static class TownSubsystem
         GameEvents.NpcTalkScript.Add(id, KaruiShoresIntro.OnNpcTalkScriptAsync);
         GameEvents.AreaTick.Add(id, KaruiShoresIntro.TickFor);
         GameEvents.PlayerLeaving.Add(id, KaruiShoresIntro.OnPlayerLeavingAsync);
+        GameEvents.TransferResolved.Add(id, (player, _, response) =>
+        {
+            if (response.Ok) Operations.VillageSharedInventories.ForgetSentRows(player);
+            return Task.CompletedTask;
+        });
         GameEvents.CharacterAtRest.Add(id, KaruiShoresIntro.OnCharacterAtRestAsync);
         GameEvents.RulesetAction(InstanceVillage.RulesetRow).Add(id, VillageWorkersAndEconomy.HandleCommandAsync);
         GameEvents.Packet(InstanceWaypoints.VisitKingsmarchId).Add(id, async (player, _) =>

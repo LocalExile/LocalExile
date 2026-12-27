@@ -119,6 +119,9 @@ public interface IOperationsHost
     /// <summary>Persists and sends a full <c>S→C 0x02c9</c> subtag <c>0x04</c> state sync to the player.</summary>
     Task SyncFullVillageStateAsync(Player player);
 
+    /// <summary>Sends the town's worker list, as it is now, to <paramref name="player"/>.</summary>
+    Task SyncWorkersAsync(Player player) => Task.CompletedTask;
+
     /// <summary>Opens a Sailor's Folly portal to Admiral Valerius to rescue a commandeered ship.</summary>
     Task<bool> OpenPirateBossPortalAsync(Player player, int shipIndex);
 

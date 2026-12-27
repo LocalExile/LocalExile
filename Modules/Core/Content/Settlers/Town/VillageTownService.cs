@@ -635,14 +635,13 @@ public static class VillageTownService
     {
         var state = GetState(player);
         long now = ClockUtcSeconds();
-        byte[] workerPkt, recruitPkt;
+        byte[] recruitPkt;
         byte[][] shipPkts = new byte[VillageData.ShipCount][];
         byte[][] quotaPkts = new byte[VillageData.PortCount][];
 
         lock (state.Gate)
         {
             if (SimulateLocked(state, now)) SaveLocked(state);
-            workerPkt = InstanceVillage.FullWorkerList(state.ToWireWorkers());
             recruitPkt = InstanceVillage.RecruitPool(state.RecruitPoolFlag, state.ToWireRecruits());
             for (int i = 0; i < VillageData.ShipCount; i++)
                 shipPkts[i] = state.Ships[i].ToWireUpdate();
@@ -656,7 +655,7 @@ public static class VillageTownService
         }
 
         await PublishStateAsync(player, state, force: true);
-        await Program.Send(player, workerPkt, "0x02c9[0x00] village full worker list");
+        await Operations.VillageOutput.SendWorkersToAsync(Operations.OperationsSubsystem.Host, player);
         await Program.Send(player, recruitPkt, "0x02c9[0x01] village recruit pool");
         for (int i = 0; i < VillageData.ShipCount; i++)
         {
@@ -704,12 +703,14 @@ public static class VillageTownService
         });
     }
 
-    public static async Task SyncWorkersAsync(Player player, VillageTownState? existing = null)
+    public static Task SyncWorkersAsync(Player player, VillageTownState? existing = null)
     {
         var state = existing ?? GetState(player);
-        byte[] pkt;
-        lock (state.Gate) pkt = InstanceVillage.FullWorkerList(state.ToWireWorkers());
-        await Program.Send(player, pkt, "0x02c9[0x00] village full worker list");
+        // Sent in the client's turn. A change saved while it waits for the send gate queues its own list behind it.
+        return Program.Send(player, [], "0x02c9[0x00] village full worker list", atGate: () =>
+        {
+            lock (state.Gate) return InstanceVillage.FullWorkerList(state.ToWireWorkers());
+        });
     }
 
     public static async Task SyncRecruitsAsync(Player player, VillageTownState? existing = null)

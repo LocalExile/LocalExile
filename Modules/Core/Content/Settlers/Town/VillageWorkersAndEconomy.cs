@@ -176,11 +176,19 @@ public static class VillageWorkersAndEconomy
         });
 
         if (hired is null || addWorkerPkt is null || recruitPkt is null) return;
+        await SendWorkersToTownAsync(player, addWorkerPkt, $"0x02c9[0x05] add worker {hired.Name}");
         await Program.Send(player, InstanceEntities.Gold(goldAfter), $"0x02aa hire worker {hired.Name} (-{hireCost}g, now {goldAfter}g)");
-        await Program.Send(player, addWorkerPkt, $"0x02c9[0x05] add worker {hired.Name}");
         await Program.Send(player, recruitPkt, "0x02c9[0x01] recruit pool updated after hire");
         if (firstHire) await KaruiShoresIntro.OnFirstRecruitHiredAsync(player);
         await VillageTownService.SyncStateAsync(player, state);
+    }
+
+    // The acting client's own packet, then the list to every client of the town.
+    static Task SendWorkersToTownAsync(Player player, byte[] change, string log)
+    {
+        var (account, league) = VillageStore.ScopeOf(player);
+        return Operations.VillageOutput.SendWorkersAsync(Operations.OperationsSubsystem.Host, player, account, league,
+            to => Program.Send(to, change, log));
     }
 
     // ---- 0x02 FireWorker --------------------------------------------------------------------------------------------
@@ -203,7 +211,8 @@ public static class VillageWorkersAndEconomy
         });
 
         if (!removed) return;
-        await Program.Send(player, InstanceVillage.RemoveWorker(workerIndex), $"0x02c9[0x06] remove worker {workerIndex}");
+        await SendWorkersToTownAsync(player, InstanceVillage.RemoveWorker(workerIndex),
+            $"0x02c9[0x06] remove worker {workerIndex}");
         await VillageTownService.SyncStateAsync(player, state);
     }
 
@@ -241,7 +250,8 @@ public static class VillageWorkersAndEconomy
         });
 
         if (!updated) return;
-        await Program.Send(player, InstanceVillage.SetWorkerJob(workerIndex, targetJob), $"0x02c9[0x07] set worker {workerIndex} -> job {targetJob}");
+        await SendWorkersToTownAsync(player, InstanceVillage.SetWorkerJob(workerIndex, targetJob),
+            $"0x02c9[0x07] set worker {workerIndex} -> job {targetJob}");
         if (firstAssign) await KaruiShoresIntro.OnFirstWorkerAssignedAsync(player, targetJob);
         await VillageTownService.SyncStateAsync(player, state);
     }
