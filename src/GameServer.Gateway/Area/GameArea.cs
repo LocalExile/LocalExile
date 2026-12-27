@@ -366,14 +366,26 @@ public sealed class GameArea(ulong seed) : IHasComponents
                 playerEntities.TryRemove(id, out _);
                 return;
             }
-            if (absentOwners is null)
-            {
-                absentOwners = [];
-                Zones.Released = EffectEnded;
-            }
-            absentOwners.Add(id);
+            TrackAbsence(id);
             EffectEnded(id);
         }
+    }
+
+    void TrackAbsence(EntityId id)
+    {
+        if (absentOwners is null)
+        {
+            absentOwners = [];
+            Zones.Released = EffectEnded;
+        }
+        absentOwners.Add(id);
+    }
+
+    // A creation effect can be committed before the first admission. Until then
+    // it needs the same displacement and final-effect cleanup as a retained one.
+    internal void TrackEntrant(EntityId id, Player.AreaRegistration entity)
+    {
+        if (playerEntities.TryAdd(id, entity)) TrackAbsence(id);
     }
 
     // Timer retirement and admission share the gate. A component can end on another

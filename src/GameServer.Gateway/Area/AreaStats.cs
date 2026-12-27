@@ -37,7 +37,7 @@ public sealed class AreaStats(GameArea area)
 
     /// <summary>The stats the entity's create carried: later changes are written against them.</summary>
     public void Created(uint id, StatList stats) => created[id] = new(stats, null);
-    public void CreatedForPlayer(Player player, StatList stats) => Stage(created, player, stats);
+    public void CreatedForPlayer(Player player, StatList stats) => Stage(created, player.Id, stats, player.Registration);
 
     /// <summary>Whether the area has recorded baseline or published stats for <paramref name="id"/>.</summary>
     public bool HasWritten(uint id) => written.TryGetValue(id, out var baseline) && baseline.Current(area)
@@ -58,14 +58,14 @@ public sealed class AreaStats(GameArea area)
     }
 
     /// <summary>The entity's whole list of stats now; what its last list had and this one has not goes to 0.</summary>
-    public void SetAll(uint id, StatList stats) => lists[id] = new(stats, null);
-    public void SetAllForPlayer(Player player, StatList stats) => Stage(lists, player, stats);
+    public void SetAll(uint id, StatList stats) => Stage(lists, id, stats, area.PlayerEntity(new(id))?.CurrentStay);
+    public void SetAllForPlayer(Player player, StatList stats) => Stage(lists, player.Id, stats, player.Registration);
 
-    void Stage(ConcurrentDictionary<uint, Pending<StatList>> target, Player player, StatList stats)
+    void Stage(ConcurrentDictionary<uint, Pending<StatList>> target, uint id, StatList stats, Player.AreaRegistration? owner)
     {
-        var owner = player.Registration;
+        if (owner is null) { target[id] = new(stats, null); return; }
         lock (stageGate)
-            if (owner.Current(area)) target[player.Id] = new(stats, owner);
+            if (owner.Current(area)) target[id] = new(stats, owner);
     }
 
     public void Set(uint id, uint key, int value) =>

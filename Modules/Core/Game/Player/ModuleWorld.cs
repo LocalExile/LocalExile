@@ -216,20 +216,25 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || targetObjectId == 0 || seconds <= 0 || !double.IsFinite(seconds))
                 return false;
             bool isPlayer = targetObjectId == player.Id;
-            if (!isPlayer && !player.Area.Monsters.ContainsKey(targetObjectId)) return false;
+            var area = player.Area;
+            if (isPlayer ? !player.CanPublishToArea : !area.Monsters.ContainsKey(targetObjectId)) return false;
 
             bool stacks = buffRow != 0 && BuffRows.Of(buffRow)?.Stacks == true;
             ushort tag = stacks ? (ushort)Math.Max(1, Interlocked.Increment(ref _timedBuffTag) & 0xFFFF) : (ushort)0;
             uint source = sourceObjectId != 0 ? sourceObjectId : player.Id;
             if (buffRow != 0)
-                player.Area.Buffs.Set(targetObjectId, BuffRows.Spec(buffRow, source, stats, seconds, tag));
+            {
+                var buff = BuffRows.Spec(buffRow, source, stats, seconds, tag);
+                if (isPlayer) area.Buffs.SetForEntity(player, buff);
+                else area.Buffs.Set(targetObjectId, buff);
+            }
 
             if (stats is { Count: > 0 })
             {
                 var owner = new object();
                 var entity = new EntityId(targetObjectId);
-                var copy = new Dictionary<uint, int>(stats);
-                player.Area.SetStatBuff(entity, owner, copy);
+                if (isPlayer) area.SetStatBuffForPlayer(player, owner, stats);
+                else area.SetStatBuff(entity, owner, stats);
                 _ = AreaFrames.Start(async () =>
                 {
                     try
@@ -239,7 +244,7 @@ public static partial class Game
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
                     finally
                     {
-                        player.Area.RemoveStatBuff(entity, owner);
+                        area.RemoveStatBuff(entity, owner);
                     }
                 });
             }
