@@ -27,6 +27,7 @@ public sealed class DamageAura
     public Player? RighteousFireOwner { get; init; }
     /// <summary>The marks on the monsters inside: monster id → its buff id. The owner's end removes them.</summary>
     public required Dictionary<uint, ushort> Marks { get; init; }
+    internal Buff? Mark;
     /// <summary>Whether the aura still runs (in the area's frame); once false the zone goes.</summary>
     public required Func<bool> Running { get; init; }
     /// <summary>In the area's frame, before a frame's damage: false skips it (the owner may retire the aura here).</summary>
@@ -110,8 +111,11 @@ public static partial class Game
                 aura.Applications.Clear();
                 if (aura.Stopped is { } stopped)
                 {
-                    foreach (uint id in aura.Marks.Keys) a.Buffs.Clear(id, aura.BuffRow, sourceId);
-                    foreach (var (id, _) in aura.Left) a.Buffs.Clear(id, aura.BuffRow, sourceId);
+                    if (aura.Mark is { } mark)
+                    {
+                        foreach (uint id in aura.Marks.Keys) a.Buffs.ClearIfCurrent(id, mark);
+                        foreach (var (id, _) in aura.Left) a.Buffs.ClearIfCurrent(id, mark);
+                    }
                     aura.Marks.Clear();
                     stopped();
                 }
@@ -240,8 +244,9 @@ public static partial class Game
                 if (aura.Running() && player.Area.Monsters.GetValueOrDefault(id) is { } current && ReferenceEquals(current, m)
                     && !current.Dead && current.Life > 0 && !current.NonTargetable
                     && aura.Marks.TryGetValue(id, out ushort currentBuff) && currentBuff == buff)
-                    player.Area.Buffs.Set(id, new(row, sourceId, aura.Skill, Visual: aura.Visual));
-            foreach (var (id, _) in left) player.Area.Buffs.Clear(id, row, sourceId);
+                    player.Area.Buffs.Set(id, aura.Mark ??= new(row, sourceId, aura.Skill, Visual: aura.Visual));
+            if (aura.Mark is { } mark)
+                foreach (var (id, _) in left) player.Area.Buffs.ClearIfCurrent(id, mark);
         }
         foreach (var (id, m, life, damage) in hits)
         {
