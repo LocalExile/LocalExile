@@ -879,7 +879,7 @@ public partial class Program
 
     // A projection is synchronous. Its follow-ups belong to this particular send, never
     // to an observer, a child task, or a different connection's nested projection.
-    [ThreadStatic] static (ConnectionCiphers? Connection, Action? FollowUp, bool WireBatch) projection;
+    [ThreadStatic] static (ConnectionCiphers? Connection, SendCallback? Scope, Action? FollowUp, bool WireBatch) projection;
 
     // Wire projections run outside the append lock. Concurrent activity can still reject
     // the projection, so publish its state only when the corresponding bytes were admitted.
@@ -888,7 +888,8 @@ public partial class Program
 
     public static bool AfterSendProjection(Player player, Action followUp)
     {
-        if (projection.Connection is null || !ReferenceEquals(projection.Connection, player.Connection.Session.Ciphers))
+        if (projection.Connection is null || !ReferenceEquals(projection.Scope, CurrentCallback.Value)
+            || !ReferenceEquals(projection.Connection, player.Connection.Session.Ciphers))
             return false;
         projection.FollowUp += followUp;
         return true;
@@ -897,7 +898,7 @@ public partial class Program
     static byte[]? ProjectSend(ConnectionCiphers ciphers, Func<byte[]?> project, out Action? followUp, bool wireBatch = false)
     {
         var previous = projection;
-        projection = (ciphers, null, wireBatch);
+        projection = (ciphers, CurrentCallback.Value, null, wireBatch);
         try
         {
             var bytes = project();
