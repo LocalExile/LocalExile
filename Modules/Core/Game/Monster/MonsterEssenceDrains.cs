@@ -489,7 +489,7 @@ static partial class Game
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     else CollectPartyVaalSoulsAtDeathLocked(player, m, winner?.Caster);
-                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now);
+                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, m.EssenceDrain.DamageLootAt);
                     m.EssenceDrain.Clear();
                     ShowEssenceDrain(player, id, m);
                 }

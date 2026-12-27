@@ -614,7 +614,7 @@ static partial class Game
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     else CollectPartyVaalSoulsAtDeathLocked(player, m, caster);
-                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now);
+                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, damageEnd);
                 }
                 ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now);
                 hits.Add((id, m, m.Life, damage, owner, effect));

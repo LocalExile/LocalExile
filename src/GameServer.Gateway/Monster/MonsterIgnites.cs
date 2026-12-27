@@ -247,7 +247,7 @@ public sealed class MonsterIgnites
     // Other effects can still be settling an earlier interval. Keep the values they sample,
     // without retaining a player, a proliferation holder or the expired effect itself.
     readonly record struct PastIgnite(double From, double Until, uint? Source, bool Own,
-        bool Malediction, int DamageTakenPct, KillLootSupport Loot);
+        bool Malediction, int DamageTakenPct, KillLootSupport Loot, double DamagePerSecond, bool TakenAsChaos, long Id);
     List<PastIgnite>? elapsed;
     double latestEnd = double.NegativeInfinity;
 
@@ -257,7 +257,8 @@ public sealed class MonsterIgnites
         if (end <= effect.From || end <= now - 10) return;
         latestEnd = Math.Max(latestEnd, end);
         (elapsed ??= []).Add(new(effect.From, end, effect.KillCreditOnly ? null : effect.SpreadOwner?.Id,
-            effect.OwnAilment, effect.Malediction, effect.DamageTakenPct, effect.Loot));
+            effect.OwnAilment, effect.Malediction, effect.DamageTakenPct, effect.Loot,
+            effect.DamagePerSecond, effect.TakenAsChaos, effect.Id));
     }
 
     public bool InflictedBy(uint source, double at, bool own = false)
@@ -879,6 +880,28 @@ public sealed class MonsterIgnites
     /// <summary>The strongest ignite's damage per second at <paramref name="now"/> (0 when none burns; the
     /// <see cref="Stacks"/> strongest together).</summary>
     public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _);
+
+    /// <summary>All properties of the same strongest application, including one that ended before payment.</summary>
+    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at)
+    {
+        (double DamagePerSecond, double Until, bool TakenAsChaos) best = default;
+        long first = long.MaxValue;
+        foreach (var effect in active)
+            if (effect.From <= at && at < effect.Until)
+                Consider(effect.DamagePerSecond, effect.Until, effect.TakenAsChaos, effect.Id);
+        if (at < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed)
+                if (effect.From <= at && at < effect.Until)
+                    Consider(effect.DamagePerSecond, effect.Until, effect.TakenAsChaos, effect.Id);
+        return best;
+
+        void Consider(double dps, double until, bool chaos, long id)
+        {
+            if (dps < best.DamagePerSecond || dps == best.DamagePerSecond && id >= first) return;
+            best = (dps, until, chaos);
+            first = id;
+        }
+    }
 
     public double StrongestDamagePerSecond(double now)
     {

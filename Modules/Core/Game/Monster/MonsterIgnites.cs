@@ -742,7 +742,7 @@ public static partial class Game
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     else CollectPartyVaalSoulsAtDeathLocked(player, m, spreadOwner);
                     EndDotBuffLocked(player, id, set);
-                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);
+                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, set.DamageLootAt, deferIgniteAdd, ref proliferatedIgnites);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }

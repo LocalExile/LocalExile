@@ -469,7 +469,7 @@ public static partial class Game
                         if (credited is not null) CollectVaalSoulAtDeathLocked(credited, m);
                         else CollectPartyVaalSoulsAtDeathLocked(player, m, source);
                         dots.ClearAtDeath(now, poisonDeath: !leechReflection);
-                        TryProliferateIgniteOnDotKillLocked(player, credited, m, now);
+                        TryProliferateIgniteOnDotKillLocked(player, credited, m, now, damageEnd);
                     }
                     ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
                     hits.Add((id, m, m.Life, source));
