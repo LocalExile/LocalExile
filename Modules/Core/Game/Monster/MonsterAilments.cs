@@ -828,13 +828,20 @@ public static partial class Game
                 if (marked == source && mark > now)
                 {
                     // The inflicter's own ailment of the pair on this monster keeps the value it brought.
+                    int applied = value;
                     if (!AilmentMarked(to, source, type, own: true, now)
                         && !AilmentMarked(to, source, pair, own: true, now))
                         to.SetSourceValue(source, valueKey, value);
+                    else if (type == AilmentType.Shock)
+                    {
+                        applied = 0;
+                        foreach (var (owner, existing) in to.SourceValues(valueKey))
+                            if (owner == source) { applied = existing; break; }
+                    }
                     double end = Math.Min(mark, until);
                     to.MarkSource(source, SpreadOwnInflictedKeys[(int)type], end);
                     if (type == AilmentType.Shock && end > now)
-                        SpreadShockTaken.GetOrCreateValue(to).Add(now, end, value, source);
+                        SpreadShockTaken.GetOrCreateValue(to).Add(now, end, applied, source);
                 }
     }
 
