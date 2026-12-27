@@ -1536,7 +1536,7 @@ public static partial class Game
                             sourceEffect: gem.Effect, poison: ailmentMore == 1 ? hitPoisonSettings : RepeatAilment(hitPoisonSettings, ailmentMore),
                             sourceSkill: skillId, blind: WithWeaponHandBlind(
                                 BlindHitInput.Capture(playerStats, skillStats, local).WithWeapon(off?.LocalSources),
-                                playerStats, skillStats, swingHand == AttackHand.Off),
+                                playerStats, skillStats, swingHand == AttackHand.Off || off is not null),
                             ownHit: false, playerAilmentOwned: false,
                             weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, weapon)
                                 || offInputs is not null && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, off),
