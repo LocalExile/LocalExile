@@ -1025,14 +1025,19 @@ public partial class Program
         {
             long? version = still is null && atGate is null && ProjectileOutputGuard.Value is null && sync is null
                 ? null : wireBatch.Version;
-            if (replay is not null && !replay.Current()) return Task.CompletedTask;
-            if (ProjectileOutputGuard.Value is { } projectileGuard && !projectileGuard()) return Task.CompletedTask;
-            if (still is not null && !still()) return Task.CompletedTask;
             Action? followUp = null;
-            if (atGate is not null)
+            using (still is not null || atGate is not null || ProjectileOutputGuard.Value is not null
+                ? new SendCallback(ciphers) : null)
             {
-                if (ProjectSend(ciphers, atGate, out followUp, wireBatch: true) is not { } current) return Task.CompletedTask;
-                bytes = current;
+                if (replay is not null && !replay.Current()) return Task.CompletedTask;
+                if (ProjectileOutputGuard.Value is { } projectileGuard && !projectileGuard()) return Task.CompletedTask;
+                if (still is not null && !still()) return Task.CompletedTask;
+                if (atGate is not null)
+                {
+                    if (ProjectSend(ciphers, atGate, out followUp, wireBatch: true) is not { } current)
+                        return Task.CompletedTask;
+                    bytes = current;
+                }
             }
             if (bytes.Length == 0) return Task.CompletedTask;
             if (wireBatch.TryQueue(remote, bytes, log, version, replay))
@@ -1705,7 +1710,10 @@ public partial class Program
         if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, wire.Ciphers)) return null;
         long? version = ProjectileOutputGuard.Value is null ? null : wireBatch.Version;
         if (InSendCallback(wire.Ciphers) || bytes.Length == 0) return Task.CompletedTask;
-        if (ProjectileOutputGuard.Value is { } guard && !guard()) return Task.CompletedTask;
+        using (ProjectileOutputGuard.Value is not null ? new SendCallback(wire.Ciphers) : null)
+        {
+            if (ProjectileOutputGuard.Value is { } guard && !guard()) return Task.CompletedTask;
+        }
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Connection.Session, wire)) return Task.CompletedTask;
         if (!wireBatch.TryQueue(wire.Remote, bytes, log, version, DirectReplay.Update(player, id, bytes, log)))
             return version is null ? null : Task.CompletedTask;

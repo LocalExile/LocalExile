@@ -869,6 +869,31 @@ public sealed class AreaObjectRecords(GameArea area)
             }
             if (empty is not null)
                 foreach (uint id in empty) directRecipients.Remove(id);
+            List<uint>? owned = null;
+            foreach (var (id, owner) in ownedBy)
+                if (ReferenceEquals(owner, player)
+                    || coOwners is not null && coOwners.TryGetValue(id, out var others) && others.Contains(player))
+                    (owned ??= []).Add(id);
+            if (owned is not null)
+                foreach (uint id in owned)
+                {
+                    if (ownedBy.TryGetValue(id, out var primary) && ReferenceEquals(primary, player))
+                        ownedBy.Remove(id);
+                    if (coOwners is null || !coOwners.TryGetValue(id, out var others)) continue;
+                    others.Remove(player);
+                    if (others.Count == 0)
+                    {
+                        coOwners.Remove(id);
+                        continue;
+                    }
+                    // A departing primary leaves its successor's owner reachable for its own retirement.
+                    if (!ownedBy.ContainsKey(id))
+                    {
+                        ownedBy[id] = others[0];
+                        others.RemoveAt(0);
+                        if (others.Count == 0) coOwners.Remove(id);
+                    }
+                }
         }
     }
 

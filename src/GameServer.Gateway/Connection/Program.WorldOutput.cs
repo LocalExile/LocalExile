@@ -582,7 +582,10 @@ public partial class Program
         var wire = player.Connection.Session;
         if (InSendCallback(wire.Ciphers)) return false;
         if (!batch.IsActiveFor(wire.Ciphers, wire.Stream)) return null;
-        if (ProjectileOutputGuard.Value is { } guard && !guard()) return false;
+        using (ProjectileOutputGuard.Value is not null ? new SendCallback(wire.Ciphers) : null)
+        {
+            if (ProjectileOutputGuard.Value is { } guard && !guard()) return false;
+        }
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Connection.Session, wire)) return false;
         if (rules is not null && (!ReferenceEquals(GameLogicOrNull, rules) || !rules.WorldAdmissionActive)) return false;
         var order = new WorldOrder(BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
