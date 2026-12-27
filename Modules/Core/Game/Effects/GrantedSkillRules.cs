@@ -1013,26 +1013,22 @@ public static partial class Game
     {
         if (EffectArtAo(art) is not { } ao) return false;
         var session = ProjectilesFor(player);
-        uint id;
-        
-        {
-            if (!session.Active || player.LeavingArea) return false;
-            id = player.TakeObjectId();
-            player.ProjectileObjects.Add(id);
-        }
+        if (!session.Active || player.LeavingArea) return false;
+        uint id = player.TakeObjectId();
+        if (player.RegisterProjectileObject(id) is not { } registration) return false;
         var effect = new EffectObject(at.X, at.Y, ao) { Scale = scale };
         bool created = await SendWorldCreate(player, id,
             () => session.Active ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()) : null,
             $"0x02bb effect {art} at ({at.X}, {at.Y})", wake: true);
         
         {
-            if (!created) { player.ProjectileObjects.Remove(id); return false; }
+            if (!created) { player.UntrackProjectileObject(id, registration); return false; }
             if (!session.Active) return true;
             long until = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player)))
                 + ProjectileRuntime.Time(seconds);
             session.Runtime.Schedule(until, () => session.WorldRecords(id, () =>
             {
-                player.ProjectileObjects.Remove(id);
+                if (!player.UntrackProjectileObject(id, registration)) return null;
                 return [InstanceProtocol.RemoveObject(id)];
             }, remove: true));
         }

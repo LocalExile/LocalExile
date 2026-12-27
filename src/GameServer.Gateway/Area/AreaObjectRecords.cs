@@ -152,7 +152,12 @@ public sealed class AreaObjectRecords(GameArea area)
     /// (for example during initial area generation), so later joiners receive it without duplicating it for
     /// <paramref name="recipient"/> when their frames join.
     /// </summary>
-    public void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log = null)
+    public void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log = null) =>
+        RecordDirect(entity, bytes, kind, recipient, log, kind == AreaDelta.Kind.Create
+            ? recipient.ProjectileRegistrationFor(entity) : null);
+
+    public void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log,
+        Player.ProjectileRegistration? registration)
     {
         if (kind == AreaDelta.Kind.Message || bytes.Length < 12) return;
         if (IsPlayer(entity) || IsSharedMonster(entity)) return;
@@ -177,9 +182,12 @@ public sealed class AreaObjectRecords(GameArea area)
                 {
                     if (!directRecipients.TryGetValue(entity, out var sent)) directRecipients[entity] = sent = [];
                     sent.Add(recipient);
+                    registration?.Published(existing[0].CreateSequence);
                     return;
                 }
-                objects[entity] = [record with { CreateSequence = WorldObject.NextSequence() }];
+                long sequence = WorldObject.NextSequence();
+                objects[entity] = [record with { CreateSequence = sequence }];
+                registration?.Published(sequence);
                 directRecipients[entity] = [recipient];
                 ClearSnapshotsLocked(entity);
                 return;

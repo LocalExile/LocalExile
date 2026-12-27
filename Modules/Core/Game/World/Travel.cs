@@ -1545,18 +1545,16 @@ public static partial class Game
                 await player.Commands!.Reply(refusal);
                 return;
             }
-        if (!player.TryBeginAreaChange(t, out var projectiles))
+        var origin = player.Area;
+        long generation = origin.DriverGeneration;
+        if (!player.TryBeginAreaDeparture(t, out var projectiles))
         {
             t.Done?.Invoke(new() { Ok = false, Error = "area change refused" });
             return;
         }
         await Program.CancelActionHits(player);
+        await Program.SendDepartureRemovals(player, origin, generation, projectiles);
         await GameEvents.RunPlayerLeaving(player, "left the area");
-        // Remove outstanding visuals while the old world still exists, before 0x2b4. If Auth refuses the transfer,
-        // their canceled tasks must not leave permanent projectile/explosion objects in the retained world.
-        foreach (uint id in projectiles)
-            await Game.SendWorldRemoval(player, id, $"0x02bd remove projectile 0x{id:x} (leaving area)",
-                still: () => !player.Closed);
         if (player.Closed || player.Character.HardcoreDeathRecorded || !ReferenceEquals(player.PendingTransfer, t)) return;
         await Send(player, InstanceTransfer.ChangeArea(t.Area, t.LoadingScreen), $"0x02b4 change area to 0x{t.Area:x4} ({why})");
         // If the client never acknowledges, move it anyway after a moment.

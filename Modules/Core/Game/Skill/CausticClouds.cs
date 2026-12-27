@@ -309,8 +309,7 @@ public static partial class Game
             if (area.Owned && area.Driven)
             {
                 if (!source.unremoved.TryRemove(new(visual.Id, visual))) return;
-                source.Player.UntrackProjectileObject(visual.Id);
-                if (!made) return;
+                if (!source.Player.UntrackProjectileObject(visual.Id, visual.Registration) || !made) return;
                 lock (visual.MoveGate)
                 {
                     if (!visual.ClaimRemoval()) return;
@@ -322,7 +321,7 @@ public static partial class Game
             }
             source.RemoveVisual(visual, () =>
             {
-                if (!source.Player.UntrackProjectileObject(visual.Id) || !made) return null;
+                if (!source.Player.UntrackProjectileObject(visual.Id, visual.Registration) || !made) return null;
                 byte[] remove = InstanceProtocol.RemoveObject(visual.Id);
                 return visual.GroundEffect ? [InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f), remove] : [remove];
             });
@@ -364,7 +363,7 @@ public static partial class Game
             {
                 uint id = Player.TakeObjectId();
                 visual = unremoved[id] = new Visual(id, default, Player.Area) { GroundEffect = !kind.UseEffectObject };
-                Player.TrackProjectileObject(id);
+                visual.Registration = Player.RegisterProjectileObject(id);
                 float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
                 int x = (int)Math.Round(centre.X), y = (int)Math.Round(centre.Y);
                 Create(id, () =>

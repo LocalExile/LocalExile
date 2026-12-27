@@ -118,7 +118,7 @@ public static partial class Game
                 {
                     uint id = Player.TakeObjectId();
                     visual = unremoved[id] = new Visual(id, default, Player.Area) { GroundEffect = true };
-                    Player.TrackProjectileObject(id);
+                    visual.Registration = Player.RegisterProjectileObject(id);
                     float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
                     var ground = new GroundEffectObject(aim.X, aim.Y, kind.ArtRow, kind.Art, (float)seconds)
                         { Scale = scale, Team = 0 };

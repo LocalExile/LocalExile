@@ -14,7 +14,11 @@ public partial class Program
         var output = player.Connection.WorldOutput;
         WorldObject[] dependencies = [.. requires], reservations = creates is null ? [] : [.. creates];
         for (int i = 0; i < dependencies.Length; i++) output.CheckOwner(dependencies[i]);
-        for (int i = 0; i < reservations.Length; i++) output.CheckOwner(reservations[i]);
+        foreach (var birth in reservations)
+        {
+            output.CheckOwner(birth);
+            birth.Registration ??= player.ProjectileRegistrationFor(birth.Id);
+        }
         if (!quest && player.Area.Owned && output.Started)
             return ShareInFrame(player, dependencies, reservations, atGate, still, rules) ? Admitted : NotAdmitted;
         return SendRecordsAsync(player, dependencies, reservations, atGate, still, rules, quest);
@@ -66,7 +70,8 @@ public partial class Program
                     for (int i = 0; i < dependencies.Length; i++)
                         if (!output.IsReady(dependencies[i])) return false;
                     if (rules is not null && (!ReferenceEquals(GameLogicOrNull, rules) || !rules.WorldAdmissionActive)) return false;
-                    if (output.TryAdmit(batch, admission, output.Started && player.Connection.LockstepClient) is not { } immediate)
+                    if (output.TryAdmit(batch, admission, output.Started && player.Connection.LockstepClient,
+                        out var accepted) is not { } immediate)
                         return false;
                     admitted = true;
                     admission.Finish(true);
@@ -75,7 +80,7 @@ public partial class Program
                     foreach (var packet in immediate)
                         await WritePacket(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet).ConfigureAwait(false);
                     if (!quest && view is null)
-                        RecordDirectAreaObjects(player, batch);
+                        for (int i = 0; i < accepted.Count; i++) RecordDirectAreaObject(player, accepted[i]);
                     List<WorldObject>? created = null, removed = null;
                     for (int i = 0; i < immediate.Count; i++)
                     {
@@ -95,11 +100,6 @@ public partial class Program
         finally { if (!admitted) admission.Finish(false); }
     }
 
-    static void RecordDirectAreaObjects(Player player, OutputBatch batch)
-    {
-        for (int i = 0; i < batch.Records.Count; i++) RecordDirectAreaObject(player, batch.Records[i]);
-    }
-
     static void RecordDirectAreaObject(Player player, OutputRecord record)
     {
         if (record.Kind == OutputRecord.RecordKind.Immediate || record.Object is not { } target) return;
@@ -114,7 +114,7 @@ public partial class Program
         if (kind == AreaDelta.Kind.Remove)
             player.Area.Objects.RetireShared(target.Id, player, player.Area.DriverGeneration, record.Log);
         else
-            player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log);
+            player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log, target.Registration);
     }
 
     static void RecordDirectAreaObject(Player player, uint entity, byte[] bytes, string? log)
@@ -194,6 +194,49 @@ public partial class Program
         return true;
     }
 
+    /// <summary>Remove the departing connection's captured objects before the area change.
+    /// Its peers receive the same lifetime's removal through the old area's driver.</summary>
+    public static async Task SendDepartureRemovals(Player player, GameArea area, long generation,
+        IReadOnlyList<Player.DepartureObject> objects)
+    {
+        if (objects.Count == 0) return;
+        var connection = player.Connection;
+        var output = connection.WorldOutput;
+        var wire = connection.Session;
+        using var pause = await PauseForDirectSend(wire.Ciphers, wire.Stream).ConfigureAwait(false);
+        var gate = wire.Connected ? SendGates.GetValue(wire.Ciphers, static _ => new(1, 1)) : null;
+        if (gate is not null) await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            List<WorldObject> removed = [];
+            List<byte> bytes = [];
+            foreach (var item in objects)
+            {
+                if (area.Objects.CreationOf(item.Id) > item.Through || connection.NewerAreaCreate(item.Id, item.Through)
+                    || player.ProjectileRegistrationFor(item.Id) is not null) continue;
+                area.Objects.RetireShared(item.Id, player, generation, "departed object", item.Through);
+                if (player.Closed || output.Closed || !ReferenceEquals(player.Area, area)
+                    || !ReferenceEquals(connection.Session, wire))
+                    continue;
+                if (!output.PrepareDeparture(item, out var target)) continue;
+                if (target is not null) removed.Add(target);
+                if (target is { Direct: false, Placeholder: false } && !connection.IsAreaObjectPublished(item.Id))
+                {
+                    connection.CancelAreaCreate(item.Id, item.Through);
+                    continue;
+                }
+                connection.ForgetAreaCreate(item.Id);
+                bytes.AddRange(InstanceProtocol.RemoveObject(item.Id, uint.MaxValue, 0));
+            }
+            if (bytes.Count != 0 && wire.Connected)
+                await WritePacketDirect(wire.Remote, wire.Stream, wire.Ciphers, [.. bytes],
+                    "0x02bd remove departing objects", null, ownedBytes: true).ConfigureAwait(false);
+            output.Written([], removed, frameEnded: false);
+        }
+        catch { FailWorldOutput(player); throw; }
+        finally { gate?.Release(); }
+    }
+
     static readonly Task<bool> Admitted = Task.FromResult(true), NotAdmitted = Task.FromResult(false);
 
     /// <summary>In the area's frame, before a connection's first frame ends: the game puts in the area's frame what that
@@ -231,6 +274,7 @@ public partial class Program
             // makes (ViewOf) is that player's alone.
             var view = ViewOf.Value;
             foreach (var record in records)
+            {
                 delta.Add(new(record.Object?.Id ?? 0, record.Bytes, record.Log,
                     record.Kind == OutputRecord.RecordKind.Immediate ? WorldOrder.First : record.Order, record.Kind switch
                     {
@@ -240,6 +284,9 @@ public partial class Program
                         _ => AreaDelta.Kind.World,
                     }, Only: record.Kind == OutputRecord.RecordKind.Immediate ? player
                         : view ?? (record.Object is { } target ? delta.ViewerOf(target.Id, player) : null)));
+                if (record.Kind == OutputRecord.RecordKind.Create && record.Object is { } created)
+                    created.Registration?.Published(player.Area.Objects.CreationOf(created.Id) ?? WorldObject.LatestSequence);
+            }
             admitted = true;
             admission.Finish(true);
             return true;
@@ -393,7 +440,8 @@ public partial class Program
         {
             var record = delta[i];
             if (record.Kind == AreaDelta.Kind.Remove && record.For(player)
-                && !player.Connection.WorldOutput.PrepareAreaRemoval(record, ref removals)) continue;
+                && (player.Connection.NewerAreaCreate(record.Entity, record.RemovalThrough)
+                    || !player.Connection.WorldOutput.PrepareAreaRemoval(record, ref removals))) continue;
             if (player.Connection.TakeAreaRecord(record) && player.Connection.TakeHitRecord(record, shared))
                 shared.Add(new(record.Bytes, record.Log, record.Order, IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true));
         }

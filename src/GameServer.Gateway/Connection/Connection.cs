@@ -78,18 +78,38 @@ public sealed partial class Connection(Player player)
     // change for other viewers. Its real removal forgets the id without a second remove on this wire.
     HashSet<uint>? hiddenObjects;
     readonly Lock areaPublishedGate = new();
-    HashSet<uint>? areaPublishedObjects;
+    Dictionary<uint, long>? areaPublishedObjects;
 
     /// <summary>Whether this connection has delivered a shared-area create for <paramref name="id"/> that has not
     /// been hidden for this viewer or removed.</summary>
     public bool IsAreaObjectPublished(uint id)
     {
-        lock (areaPublishedGate) return areaPublishedObjects?.Contains(id) == true;
+        lock (areaPublishedGate) return areaPublishedObjects?.ContainsKey(id) == true;
     }
+
+    internal bool NewerAreaCreate(uint id, long? through)
+    {
+        lock (areaPublishedGate) return areaPublishedObjects?.GetValueOrDefault(id) > through;
+    }
+
+    internal void ForgetAreaCreate(uint id)
+    {
+        lock (areaPublishedGate) areaPublishedObjects?.Remove(id);
+    }
+
+    // A shared create can still be in the area's delta when an immediate departure write wins
+    // the send gate. Suppress its tail if the transfer is cancelled and this connection stays.
+    Dictionary<uint, long>? cancelledCreates;
+    internal void CancelAreaCreate(uint id, long through) => (cancelledCreates ??= [])[id] = through;
 
     internal bool TakeAreaRecord(AreaDelta.Record record)
     {
         if (!record.For(player)) return false;
+        if (cancelledCreates is not null && cancelledCreates.TryGetValue(record.Entity, out long through))
+        {
+            if (record.Kind != AreaDelta.Kind.Create || record.CreateSequence <= through) return false;
+            cancelledCreates.Remove(record.Entity);
+        }
         if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
         if (record.Kind == AreaDelta.Kind.Hide)
         {
@@ -99,7 +119,7 @@ public sealed partial class Connection(Player player)
         if (record.Kind == AreaDelta.Kind.Create)
         {
             hiddenObjects?.Remove(record.Entity);
-            lock (areaPublishedGate) (areaPublishedObjects ??= []).Add(record.Entity);
+            lock (areaPublishedGate) (areaPublishedObjects ??= [])[record.Entity] = record.CreateSequence;
             return true;
         }
         if (record.Kind == AreaDelta.Kind.Remove)

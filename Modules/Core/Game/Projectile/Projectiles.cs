@@ -184,6 +184,7 @@ public static partial class Game
             public readonly GameArea Area = area!;
             public readonly long Generation = area?.DriverGeneration ?? 0;
             public bool GroundEffect;
+            public Player.ProjectileRegistration? Registration;
             // The removal has one emitter: the queued removal that claims it as it is projected, or TakeFromArea. While
             // the create is being sent, TakeFromArea leaves the emitting to its sender, after the create. All three
             // under MoveGate.
@@ -669,14 +670,21 @@ public static partial class Game
                 Player.RetiredCombatObjects.Add(id);
         }
 
-        // A removal once the session is inactive (Invalidate, or a remove call around it). A closed session sends nothing
-        // more and a leaving one has its records dropped, so the area takes the object here; a staying session's object is
-        // retired to the replacement combat generation.
+        // Disconnection retires the area copy. A reload hands off to the next combat generation.
         void RemoveInactive(Visual visual, bool made, string? log = null)
         {
-            if (!made) { Player.UntrackProjectileObject(visual.Id); return; }
-            RetireSkillEffectObject(visual.Id);
+            // Travel took the registrations before Invalidate. Only the current registration can
+            // transfer cleanup to the next generation or remove a disconnected player's visual.
+            if (visual.Registration is null || !Player.UntrackProjectileObject(visual.Id, visual.Registration)
+                || !made) return;
             if (Player.Closed || Player.LeavingArea) TakeFromArea(visual, log);
+            else
+            {
+                // Without a driver there is no frame to retire the replay. The replacement
+                // generation still owes the owner's direct removal.
+                if (!visual.Area.Driven) TakeFromArea(visual, log);
+                Player.RetiredCombatObjects.Add(visual.Id);
+            }
         }
 
         // A removal outside the output queue, once. A teardown does not take the send gate, so the create may still be
@@ -695,17 +703,21 @@ public static partial class Game
         void RemoveFromArea(Visual visual, string? log = null)
         {
             var area = visual.Area;
-            area.Objects.RetireShared(visual.Id, null, visual.Generation, log);
+            area.Objects.RetireShared(visual.Id, null, visual.Generation, log, visual.Registration?.PublishedThrough);
         }
 
-        async Task SendOwnCreate(uint id, Func<byte[]?> create, string? log, bool wake,
-            Func<IReadOnlyList<byte[]>?>? afterCreation = null)
+        async Task SendOwnCreate(uint id, Player.ProjectileRegistration? registration, Func<byte[]?> create,
+            string? log, bool wake, Func<IReadOnlyList<byte[]>?>? afterCreation = null)
         {
             if (unremoved.TryGetValue(id, out var visual))
+            {
+                if (!ReferenceEquals(visual.Registration, registration)) return;
                 lock (visual.MoveGate) visual.Creating = true;
+            }
             bool built = false, refused = false;
             byte[]? Build()
             {
+                if (!Active || !ReferenceEquals(registration, Player.ProjectileRegistrationFor(id))) return null;
                 var bytes = create();
                 built |= bytes is not null;
                 return bytes;
@@ -1011,16 +1023,20 @@ public static partial class Game
         // predictive client gets both records in one write. Neither waits for the birth: a lockstep create is written
         // at the next frame end, and holding the session's queue for every object was what left the presentation of a
         // 130 ms volley about a quarter of a second behind the simulation.
-        public void CreateFlight(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log = null) =>
-            Enqueue(() => CreateFlightNow(id, create, glide, log));
-
-        async Task CreateFlightNow(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log)
+        public void CreateFlight(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log = null)
         {
-            while (Active)
+            var registration = Player.ProjectileRegistrationFor(id);
+            Enqueue(() => CreateFlightNow(id, create, glide, log, registration));
+        }
+
+        async Task CreateFlightNow(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log,
+            Player.ProjectileRegistration? registration)
+        {
+            while (Active && ReferenceEquals(registration, Player.ProjectileRegistrationFor(id)))
             {
                 bool completed = false;
                 // The shared create path also retains predictive out-of-frame flights for joining viewers.
-                await SendOwnCreate(id, () =>
+                await SendOwnCreate(id, registration, () =>
                 {
                     if (!Active || Player.Paused) return null;
                     completed = true;
@@ -1044,9 +1060,10 @@ public static partial class Game
         void QueueWorldRecords(uint id, Func<byte[][]?> snapshot, string? log, bool create, bool remove, bool wake,
             Visual? origin)
         {
+            var registration = create || remove ? origin?.Registration ?? Player.ProjectileRegistrationFor(id) : null;
             if (!Player.Connection.LockstepClient)
             {
-                Enqueue(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake, origin));
+                Enqueue(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake, origin, registration));
                 return;
             }
             if (!Active) return;
@@ -1055,7 +1072,7 @@ public static partial class Game
                 if (create || remove)
                 {
                     if (openWorld is { } active) (active.Barred ??= []).Add(id);
-                    if (TryQueueOutput(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake, origin))) return;
+                    if (TryQueueOutput(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake, origin, registration))) return;
                 }
                 else if (openWorld is { } open && open.Barred?.Contains(id) != true)
                 {
@@ -1135,10 +1152,11 @@ public static partial class Game
         }
 
         async Task SendWorldRecordsNow(uint id, Func<byte[][]?> snapshot, string? log, bool create, bool remove, bool wake,
-            Visual? origin = null)
+            Visual? origin = null, Player.ProjectileRegistration? registration = null)
         {
             while (Active)
             {
+                if ((create || remove) && !ReferenceEquals(Player.ProjectileRegistrationFor(id), registration)) return;
                 bool completed = false, claimed = false;
                 Visual? removed = remove ? origin : null;
                 if (origin is not null && !ReferenceEquals(unremoved.GetValueOrDefault(id), origin)) return;
@@ -1147,6 +1165,7 @@ public static partial class Game
                     if (!Active || Player.Paused) return null;
                     completed = true;
                     if (origin is not null && !ReferenceEquals(unremoved.GetValueOrDefault(id), origin)) return null;
+                    if ((create || remove) && !ReferenceEquals(Player.ProjectileRegistrationFor(id), registration)) return null;
                     if (snapshot() is not { Length: > 0 } records) return null;
                     if (removed is not null)
                     {
@@ -1167,7 +1186,7 @@ public static partial class Game
                     return kept is null ? records : [.. kept];
                 }
                 if (create)
-                    await SendOwnCreate(id, () => Project() is { } records ? records.Single() : null, log, wake);
+                    await SendOwnCreate(id, registration, () => Project() is { } records ? records.Single() : null, log, wake);
                 else if (remove)
                 {
                     bool sent = false;
@@ -2741,7 +2760,8 @@ public static partial class Game
                         ? ProjectileHeight.Terrain
                         : FlightHeightAt(Height(x, y), presentation);
                 var visual = new Visual(id, height, Player.Area) { SpawnedAt = value.Position };
-                visuals[p.Id] = unremoved[id] = visual; Player.TrackProjectileObject(id);
+                visual.Registration = Player.RegisterProjectileObject(id);
+                visuals[p.Id] = unremoved[id] = visual;
                 if (p.Profile.Lobbed) BeginArc(p, visual);
                 CreateFlight(id, () =>
                 {
@@ -2857,7 +2877,7 @@ public static partial class Game
                         visuals.Remove(p.Id);
                         WorldRecords(end.Id, () =>
                         {
-                            Player.UntrackProjectileObject(end.Id);
+                            if (!Player.UntrackProjectileObject(end.Id, end.Registration)) return null;
                             return end.Created ? [InstanceProtocol.RemoveObject(end.Id)] : null;
                         }, remove: true);
                     });
@@ -2867,7 +2887,7 @@ public static partial class Game
                     visuals.Remove(p.Id);
                     WorldRecords(end.Id, () =>
                     {
-                        Player.UntrackProjectileObject(end.Id);
+                        if (!Player.UntrackProjectileObject(end.Id, end.Registration)) return null;
                         return end.Created ? [height.StopAt(end.Id, x, y), InstanceProtocol.RemoveObject(end.Id)] : null;
                     }, remove: true);
                 }
@@ -2905,7 +2925,7 @@ public static partial class Game
                 visuals.Remove(projectile);
                 WorldRecords(visual.Id, () =>
                 {
-                    Player.UntrackProjectileObject(visual.Id);
+                    if (!Player.UntrackProjectileObject(visual.Id, visual.Registration)) return null;
                     return visual.Created ? [InstanceProtocol.RemoveObject(visual.Id)] : null;
                 }, remove: true);
             });
@@ -2935,7 +2955,7 @@ public static partial class Game
                     + $" radius={radius:0.###} art={ao} scale={scale:0.###}");
             var visual = unremoved[id] = new Visual(id, default, Player.Area);
             bool removed = false;
-            Player.TrackProjectileObject(id);
+            visual.Registration = Player.RegisterProjectileObject(id);
             Create(id, () =>
             {
                 if (!visual.TryCreate()) return null;
@@ -2971,7 +2991,7 @@ public static partial class Game
                 }
                 WorldRecords(id, () =>
                 {
-                    Player.UntrackProjectileObject(id);
+                    if (!Player.UntrackProjectileObject(id, visual.Registration)) return null;
                     return visual.Created ? [InstanceProtocol.RemoveObject(id)] : null;
                 }, remove: true);
             }
@@ -2983,7 +3003,7 @@ public static partial class Game
             var childEffect = new EffectObject(x, y, child.Ao)
                 { Parent = attachParent != 0 ? attachParent : id, Bone = child.Bone, AttachKind = 0, AttachFlags = 3 };
             var childVisual = unremoved[childId] = new Visual(childId, default, Player.Area);
-            Player.TrackProjectileObject(childId);
+            childVisual.Registration = Player.RegisterProjectileObject(childId);
             Create(childId, () =>
             {
                 if (!childVisual.TryCreate()) return null;
@@ -2995,7 +3015,7 @@ public static partial class Game
                 childVisual.End();
                 WorldRecords(childId, () =>
                 {
-                    Player.UntrackProjectileObject(childId);
+                    if (!Player.UntrackProjectileObject(childId, childVisual.Registration)) return null;
                     return childVisual.Created ? [InstanceProtocol.RemoveObject(childId)] : null;
                 }, remove: true);
             });

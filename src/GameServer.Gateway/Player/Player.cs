@@ -1751,26 +1751,65 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public readonly HashSet<uint> ProjectileObjects = [];
     readonly Lock projectileObjectsGate = new();
 
-    // Runtime publication and the asynchronous world-output queue both update this ownership set.
-    public void TrackProjectileObject(uint id)
+    // Identity travels with the queued create, including objects without a skill-local visual.
+    // A transfer takes ownership before invalidating the session, even if the transfer is cancelled.
+    public sealed class ProjectileRegistration
     {
-        lock (projectileObjectsGate)
-            if (!LeavingArea && !Closed) ProjectileObjects.Add(id);
+        internal ProjectileRegistration(uint id) => Id = id;
+        public uint Id { get; }
+        long publishedThrough;
+        public long? PublishedThrough => Volatile.Read(ref publishedThrough) is > 0 and var value ? value : null;
+        internal void Published(long sequence) => Interlocked.CompareExchange(ref publishedThrough, sequence, 0);
     }
 
-    public bool UntrackProjectileObject(uint id)
-    {
-        lock (projectileObjectsGate) return ProjectileObjects.Remove(id);
-    }
+    readonly Dictionary<uint, ProjectileRegistration> projectileRegistrations = [];
 
-    uint[] TakeProjectileObjects()
+    public void TrackProjectileObject(uint id) => RegisterProjectileObject(id);
+
+    public ProjectileRegistration? RegisterProjectileObject(uint id)
     {
         lock (projectileObjectsGate)
         {
-            uint[] snapshot = [.. ProjectileObjects];
-            ProjectileObjects.Clear();
-            return snapshot;
+            if (LeavingArea || Closed) return null;
+            ProjectileObjects.Add(id);
+            return projectileRegistrations[id] = new(id);
         }
+    }
+
+    public ProjectileRegistration? ProjectileRegistrationFor(uint id)
+    {
+        lock (projectileObjectsGate) return projectileRegistrations.GetValueOrDefault(id);
+    }
+
+    public bool UntrackProjectileObject(uint id) => UntrackProjectileObject(id, null);
+
+    public bool UntrackProjectileObject(uint id, ProjectileRegistration? expected)
+    {
+        lock (projectileObjectsGate)
+        {
+            if (expected is not null && !ReferenceEquals(projectileRegistrations.GetValueOrDefault(id), expected))
+                return false;
+            projectileRegistrations.Remove(id);
+            return ProjectileObjects.Remove(id);
+        }
+    }
+
+    public readonly record struct DepartureObject(uint Id, long Cutoff)
+    {
+        // A create already under the send gate can finish after travel takes the registrations.
+        // Only that exact create can extend the departure's cutoff.
+        internal ProjectileRegistration? Registration { get; init; }
+        internal long Through => Registration?.PublishedThrough ?? Cutoff;
+    }
+
+    DepartureObject[] TakeProjectileObjectsLocked()
+    {
+        var through = WorldObject.LatestSequence;
+        DepartureObject[] snapshot = [.. ProjectileObjects.Select(id =>
+            new DepartureObject(id, through) { Registration = projectileRegistrations.GetValueOrDefault(id) })];
+        ProjectileObjects.Clear();
+        projectileRegistrations.Clear();
+        return snapshot;
     }
 
     public bool ProjectileActive(int epoch)
@@ -1780,6 +1819,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public bool TryBeginAreaChange(PendingTransfer transfer, out uint[] projectiles)
     {
+        bool started = TryBeginAreaDeparture(transfer, out var captured);
+        projectiles = [.. captured.Select(item => item.Id)];
+        return started;
+    }
+
+    public bool TryBeginAreaDeparture(PendingTransfer transfer, out DepartureObject[] projectiles)
+    {
         using (Program.GameLogicOrNull?.ProjectileMutation(this))
         {
             projectiles = [];
@@ -1788,13 +1834,16 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             RampageTransferAt = ProjectileRuntimeState is { Active: true } runtime
                 ? runtime.NowTicks / 120000d : Clock.Elapsed.TotalSeconds;
             ResourceEffectsState?.Freeze(RampageTransferAt.Value);
-            LeavingArea = true;
+            lock (projectileObjectsGate)
+            {
+                LeavingArea = true;
+                projectiles = TakeProjectileObjectsLocked();
+            }
             Instance.RemovePlayer(Id);
             PlayerSkillsCache = null;
             RetireOwnedCombat();
             InvalidateIncomingHits(clear: false);
             ProjectileEpoch++;
-            projectiles = TakeProjectileObjects();
             ProjectileRuntimeState?.Invalidate();
             return true;
         }

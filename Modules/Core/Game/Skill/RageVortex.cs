@@ -176,7 +176,7 @@ public static partial class Game
             {
                 if (!Active) return;
                 unremoved[visual.Id] = visual;
-                Player.TrackProjectileObject(visual.Id);
+                visual.Registration = Player.RegisterProjectileObject(visual.Id);
             }
             Create(visual.Id, () =>
             {
@@ -319,7 +319,7 @@ public static partial class Game
                 RemoveInactive(visual, visual.End());
                 return;
             }
-            RemoveVisual(visual, () => Player.UntrackProjectileObject(visual.Id) && visual.Created
+            RemoveVisual(visual, () => Player.UntrackProjectileObject(visual.Id, visual.Registration) && visual.Created
                 ? [InstanceProtocol.RemoveObject(visual.Id)] : null);
         }
     }

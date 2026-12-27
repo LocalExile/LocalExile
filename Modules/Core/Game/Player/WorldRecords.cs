@@ -154,6 +154,7 @@ public static partial class Game
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
+            var registration = player.ProjectileRegistrationFor(id);
             bool sent = false;
             var viewer = Program.ViewOf.Value;
             await SendImmediate(player, [], log, still, atGate: () =>
@@ -172,7 +173,7 @@ public static partial class Game
                 var after = afterCreation?.Invoke();
                 if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
                 {
-                    player.Area.Objects.RecordDirect(id, created, AreaDelta.Kind.Create, player, log);
+                    player.Area.Objects.RecordDirect(id, created, AreaDelta.Kind.Create, player, log, registration);
                     if (wakeBytes is not null) player.Area.Objects.RecordDirect(id, wakeBytes, AreaDelta.Kind.World, player);
                     if (after is not null)
                         for (int i = 0; i < after.Count; i++)
@@ -495,7 +496,8 @@ public static partial class Game
     public static Task<bool> SendWorldRecord(Player player, uint id, Func<byte[]?> record,
         string? log = null, Func<bool>? still = null)
     {
-        if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed) return Task.FromResult(false);
+        if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed
+            || !InAreaFrame(player) && !player.Connection.Connected) return Task.FromResult(false);
         if (!player.Connection.LockstepClient && !InAreaFrame(player)) return Predictive();
         var target = player.Connection.WorldOutput.PublishedObject(id);
         return SendWorldBatch(player, [target], _ =>

@@ -265,7 +265,7 @@ public static partial class Game
                 if (!Active) return 0;
                 visual = unremoved[id] = new Visual(id, default, Player.Area);
                 (brineVisuals ??= []).Add(id, visual);
-                Player.TrackProjectileObject(id);
+                visual.Registration = Player.RegisterProjectileObject(id);
             }
             var effect = new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = scale };
             Create(id, () =>
@@ -287,7 +287,7 @@ public static partial class Game
                 RemoveInactive(visual, made);
                 return;
             }
-            RemoveVisual(visual, () => Player.UntrackProjectileObject(id) && visual.Created
+            RemoveVisual(visual, () => Player.UntrackProjectileObject(id, visual.Registration) && visual.Created
                 ? [InstanceProtocol.RemoveObject(id)] : null);
         }
 
