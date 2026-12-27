@@ -1075,7 +1075,8 @@ public static partial class MonsterSkills
                 var clip = m.Variety is { } leaper ? SkillsFor(player).MonsterContact(leaper.Id,
                     string.IsNullOrEmpty(a.AnimationKey) ? "LeapSlam" : a.AnimationKey, seq, "LeapSlam") : null;
                 var (leave, land) = LeapCues(clip, Contact());
-                leapMotion.Begin(target, startedAt, seconds, leave, land, MonsterActionFactor(m, now), player.LockstepActionTail);
+                if (!leapMotion.Begin(target, startedAt, seconds, leave, land, MonsterActionFactor(m, now),
+                    player.LockstepActionTail)) return null;
             }
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             if (use.Shape == MonsterSkillShape.Travel && a.Effect == MercenaryWhirlingBlades)
@@ -1790,7 +1791,11 @@ public static partial class MonsterSkills
 
     internal static void RemoveMonsterTravelOnUnload()
     {
-        foreach (var (binding, motion) in Travels)
+        // The host stopped the lifetime first. An admission that saw it active must
+        // finish registering before this snapshot, even if it was laying the path.
+        KeyValuePair<SpawnedMonster.AreaBinding, TravelMotion>[] snapshot;
+        lock (Travels) snapshot = [.. Travels];
+        foreach (var (binding, motion) in snapshot)
         {
             var area = binding.Area;
             if (area.Driven && !area.Owned) area.Defer(motion.OnUnload);
@@ -1805,13 +1810,25 @@ public static partial class MonsterSkills
         public SpawnedMonster.AreaBinding Binding { get; } = binding;
         protected double until, otherUntil;
 
-        protected void OwnPath()
+        protected bool OwnPath(double startedAt)
         {
-            if (Travels.TryGetValue(Binding, out var previous)) previous.Unsubscribe();
-            Travels.AddOrUpdate(Binding, this);
-            Binding.Ended += OnLeave;
             m.SharedActionGeneration = Action;
             m.Walk.DisplacementAction = Action;
+            lock (Travels)
+            {
+                if (CurrentGameRules)
+                {
+                    if (Travels.TryGetValue(Binding, out var previous)) previous.Unsubscribe();
+                    Travels.AddOrUpdate(Binding, this);
+                    Binding.Ended += OnLeave;
+                    return true;
+                }
+            }
+            // The path was laid while the module retired. No order or movement stat
+            // has gone out yet, so unwind it without publishing a stop or subscribing.
+            EndTravel(startedAt, TravelEnd.Detach);
+            Release(startedAt, replaced: true);
+            return false;
         }
 
         readonly record struct ReplayState((int X, int Y) CreatedAt, double Until);
@@ -1953,7 +1970,7 @@ public static partial class MonsterSkills
         ActionTimeClock? clock;
         double contact, duration, tail;
 
-        public void Begin((int X, int Y) target, double startedAt, double seconds, double leave, double land,
+        public bool Begin((int X, int Y) target, double startedAt, double seconds, double leave, double land,
             double initialRate, double recoveryTail)
         {
             // The admitted duration already includes action speed. Settle subsequent changes
@@ -1968,7 +1985,7 @@ public static partial class MonsterSkills
             m.ClientActionWalkStop = null;
             m.Walk.SlideAfter(target.X, target.Y, seconds * leave, seconds * (land - leave), startedAt);
             // Even a leap in place owns its landing until contact.
-            OwnPath();
+            return OwnPath(startedAt);
         }
 
         public void Retime(double now, double rate)
@@ -2006,13 +2023,12 @@ public static partial class MonsterSkills
 
         double runsFrom, windupRate, swingUntil;
 
-        public double Begin(double departure, double rate)
+        public bool Begin(double startedAt, double delay, double rate)
         {
-            OwnPath();
-            runsFrom = departure;
+            runsFrom = startedAt + delay;
             windupRate = rate;
             swingUntil = until = m.BusyUntil;
-            return Retime();
+            return OwnPath(startedAt);
         }
 
         // Only a ChargeStart clip uses action time. The fallback delay is in area
@@ -2123,7 +2139,6 @@ public static partial class MonsterSkills
                 : m.WalkSpeedAtZeroFactor > 0 ? m.WalkSpeedAtZeroFactor : walkSpeed;
             int movement = m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct;
             int shown = motion.SetSpeed(movement, m.Ailments.WalkFactor, startedAt);
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, shown)]);
             // A lockstep client starts the run later than the order (ten charges, sync trace 2026-11-17: it left its cell
             // and arrived 85 ms after the server's walk on average, 12-169 ms), so the walk and the impact wait for it.
             // A Predictive target shares the same path and collision with Lockstep observers.
@@ -2141,7 +2156,9 @@ public static partial class MonsterSkills
             // Unchained: with walk body checks 22 of 23 charges ended 2-25 cells from the client's, run through 15 of 19
             // matched and the rest were within 4 cells but one).
             m.Walk.ChargesThrough = true;
-            arrives = motion.Begin(startedAt + delay, rate);
+            if (!motion.Begin(startedAt, delay, rate)) return null;
+            arrives = motion.Retime();
+            SetStats(player, id, [(Stat.MovementVelocityPlusPct, shown)]);
             NotifyEnemyTravelLocked(player, m, from, startedAt + delay);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }
