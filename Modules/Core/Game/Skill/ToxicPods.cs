@@ -349,6 +349,7 @@ public static partial class Game
                             World(id, InstanceProtocol.LifeUpdate(id, life, u2c: deathKind,
                                 orderKey: Player.Connection.LockstepClient ? uint.MaxValue : 0u));
                         monster.LastHitBy = Player;
+                        TryProliferateIgniteOnDotKillLocked(Player, Player, monster, at, damageEnd);
                         CollectVaalSoulAtDeathLocked(Player, monster);
                         Enqueue(() => DotKilled(Player, id, monster));
                     }
