@@ -251,7 +251,7 @@ public static partial class Game
         readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, ActorGeneration> generations = new();
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
         int generation, seed;
-        bool invalid;
+        volatile bool invalid;
         readonly Lock yieldCtsGate = new();
         CancellationTokenSource? outputYieldCts = new();
         readonly IDisposable? lifetime;
@@ -581,7 +581,7 @@ public static partial class Game
             // Retirement clears the same flight collection the pump advances. Serialize both under the mutation gate.
             using var mutation = LevelUpdatesFor(Player).Gate.EnterScope();
             if (invalid) return;
-            invalid = true;
+            lock (unremoved) invalid = true;
             lock (yieldCtsGate) outputYieldCts?.Cancel();
             lifetime?.Dispose();
             ClearPods();
@@ -1034,9 +1034,20 @@ public static partial class Game
         public void WorldRecords(uint id, Func<byte[][]?> snapshot, string? log = null, bool create = false,
             bool remove = false, bool wake = false)
         {
+            Visual? origin = null;
+            if (remove || create) unremoved.TryGetValue(id, out origin);
+            QueueWorldRecords(id, snapshot, log, create, remove, wake, origin);
+        }
+
+        void RemoveVisual(Visual origin, Func<byte[][]?> snapshot) =>
+            QueueWorldRecords(origin.Id, snapshot, null, false, true, false, origin);
+
+        void QueueWorldRecords(uint id, Func<byte[][]?> snapshot, string? log, bool create, bool remove, bool wake,
+            Visual? origin)
+        {
             if (!Player.Connection.LockstepClient)
             {
-                Enqueue(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake));
+                Enqueue(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake, origin));
                 return;
             }
             if (!Active) return;
@@ -1045,7 +1056,7 @@ public static partial class Game
                 if (create || remove)
                 {
                     if (openWorld is { } active) (active.Barred ??= []).Add(id);
-                    if (TryQueueOutput(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake))) return;
+                    if (TryQueueOutput(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake, origin))) return;
                 }
                 else if (openWorld is { } open && open.Barred?.Contains(id) != true)
                 {
@@ -1124,18 +1135,20 @@ public static partial class Game
             if (Active) foreach (var (id, snapshot, log) in group) await SendWorldRecordsNow(id, snapshot, log, false, false, false);
         }
 
-        async Task SendWorldRecordsNow(uint id, Func<byte[][]?> snapshot, string? log, bool create, bool remove, bool wake)
+        async Task SendWorldRecordsNow(uint id, Func<byte[][]?> snapshot, string? log, bool create, bool remove, bool wake,
+            Visual? origin = null)
         {
             while (Active)
             {
                 bool completed = false, claimed = false;
-                Visual? removed = null;
-                if (remove) unremoved.TryGetValue(id, out removed);
+                Visual? removed = remove ? origin : null;
+                if (origin is not null && !ReferenceEquals(unremoved.GetValueOrDefault(id), origin)) return;
                 byte[][]? Project()
                 {
                     if (!Active || Player.Paused) return null;
                     completed = true;
-                    if (snapshot() is not { } records) return null;
+                    if (origin is not null && !ReferenceEquals(unremoved.GetValueOrDefault(id), origin)) return null;
+                    if (snapshot() is not { Length: > 0 } records) return null;
                     if (removed is not null)
                     {
                         if (!removed.ClaimRemoval()) return null;
@@ -1165,7 +1178,7 @@ public static partial class Game
                 }
                 else
                     await SendWorldRecords(Player, id, Project, log);
-                if (completed && remove) unremoved.TryRemove(id, out _);
+                if (completed && removed is not null) unremoved.TryRemove(new(id, removed));
                 if (completed || Player.Connection.WorldOutput.Closed) return;
                 await AreaDelay(Player, 0.016);
             }

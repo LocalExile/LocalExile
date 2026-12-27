@@ -324,11 +324,8 @@ public static partial class Game
             if (visual.Ended) return;
             visual.End();
             bladestorms?.Remove(storm);
-            WorldRecords(visual.Id, () =>
-            {
-                Player.UntrackProjectileObject(visual.Id);
-                return visual.Created ? [InstanceProtocol.RemoveObject(visual.Id)] : null;
-            }, remove: true);
+            RemoveVisual(visual, () => Player.UntrackProjectileObject(visual.Id) && visual.Created
+                ? [InstanceProtocol.RemoveObject(visual.Id)] : null);
         }
     }
 }
