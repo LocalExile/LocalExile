@@ -510,7 +510,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Generic boss kit fallback rejects unusable, blocked and out-of-range entries; boss-like actors chase into range and
   hold an arena leash while recently hit. Held-back population keeps campaign bosses; Malachai's active phases keep
   basic AI with spawn watchdogs (offline checks).
-  Phase two restores Malachai's visual state from heart progress on a replacement boss (live check pending).
+  Malachai rebinds preserve phase two visuals and count a just-destroyed heart once (live check pending).
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.

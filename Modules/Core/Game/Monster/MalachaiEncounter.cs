@@ -1573,7 +1573,9 @@ public static class MalachaiEncounter
                 }
                 int targetState = activeHeartIndex >= 0 ? 4 + activeHeartIndex * 2 : 3 + p2HeartsCompleted * 2;
                 await AdvanceP2Transition(runner, bossId, boss, targetState, "sync");
-                await EnsureRemainingHearts(runner, bossId, boss, pos);
+                // Keep a known active heart's id until the death check below, even if its corpse
+                // has already left the area. Only a never-spawned active heart needs replacement.
+                await EnsureRemainingHearts(runner, bossId, boss, pos, keepActive: true);
                 if (activeHeartIndex is >= 0 and < 3)
                 {
                     if (!boss.LifePhases.Active)
@@ -1687,11 +1689,13 @@ public static class MalachaiEncounter
             return true;
         }
 
-        async Task EnsureRemainingHearts(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) center)
+        async Task EnsureRemainingHearts(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) center,
+            bool keepActive = false)
         {
             for (int i = p2HeartsCompleted; i < 3; i++)
             {
-                if (heartIds[i] != 0 && runner.Area.Monsters.TryGetValue(heartIds[i], out var existing) && Alive(existing))
+                if (heartIds[i] != 0 && (keepActive && i == activeHeartIndex
+                    || runner.Area.Monsters.TryGetValue(heartIds[i], out var existing) && Alive(existing)))
                     continue;
                 uint adopted = 0;
                 foreach (var pair in runner.Area.Monsters)
