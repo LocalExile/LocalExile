@@ -381,9 +381,31 @@ public sealed class AreaObjectRecords(GameArea area)
             if (writing.GetValueOrDefault((owner, id))?.Started == started) writing.Remove((owner, id));
     }
 
+    // Instance monsters are reconstructed from the roster, outside object replay.
+    // Only the producer that evicted the body may request this removal. Keep the
+    // original cutoff even if another create reaches a viewer before the frame.
+    void RetireEvictedMonster(uint id, string? log)
+    {
+        long generation = area.DriverGeneration;
+        long through = WorldObject.LatestSequence;
+        void Remove(GameArea current)
+        {
+            if (current.Monsters.ContainsKey(id) || current.DormantRoster.ContainsKey(id)) return;
+            var bytes = InstanceProtocol.RemoveObject(id, uint.MaxValue, 0);
+            current.Delta.Add(new(id, bytes, log, WorldOrder.Last, AreaDelta.Kind.Remove) { RemovalThrough = through });
+        }
+        if (area.Owned) Remove(area);
+        else area.TryDeferIfDriven(Remove, generation);
+    }
+
     /// <summary>Retire the departing owner's copy, including a shared create still waiting for its first frame.</summary>
     public void RetireOwned(uint entity, Player owner, string? log = null)
     {
+        if (IsSharedMonster(entity))
+        {
+            RetireEvictedMonster(entity, log);
+            return;
+        }
         long? original;
         Player.ProjectileRegistration? pending;
         lock (objects)
