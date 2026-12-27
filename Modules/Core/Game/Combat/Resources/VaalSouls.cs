@@ -162,6 +162,12 @@ public static partial class Game
         // This is also the lethal mutation boundary for hits whose kill notification yields before awarding achievements.
         RecordVaalDeathFortification(player, monster);
         RefreshVaalSouls(player, onlyWhenChanged: true);
+        // Keep solo kills with no budget off the fallback monster scan.
+        if (!player.VaalSouls.CanGain && player.Instance?.Presence.PlayersSnapshot is not { Length: > 1 })
+        {
+            monster.SoulKillProcessed = true;
+            return;
+        }
         uint id = ResolveDeathMonsterId(player.Area, monster);
         CollectVaalSoulOnKill(player, id, monster);
     }
