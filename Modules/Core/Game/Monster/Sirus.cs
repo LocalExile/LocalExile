@@ -441,9 +441,7 @@ static partial class Sirus
                 foreach (var fx in visuals)
                 {
                     p.RemoveBlocker(fx.Id);
-                    bool barRemoved = p.DoorBarriers.Remove(fx.Id);
-                    bool sightRemoved = p.SightDoorBarriers.Remove(fx.Id);
-                    if (barRemoved || sightRemoved) p.UpdateBarrier();
+                    if (p.RemoveDoorBarrier(fx.Id)) p.UpdateBarrier();
                     if (!p.Closed && !p.LeavingArea)
                         p.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(fx.Id), null, WorldId: fx.Id, RemovesObject: true));
                 }

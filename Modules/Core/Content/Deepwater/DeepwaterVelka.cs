@@ -597,7 +597,7 @@ public static partial class DeepwaterVelka
     {
         if (!blocked)
         {
-            if (player.DoorBarriers.Remove(barrier.Id)) player.UpdateBarrier();
+            if (player.RemoveDoorBarrier(barrier.Id)) player.UpdateBarrier();
             return;
         }
         if (player.Layout.Walkable is not { } walk) return;
@@ -612,7 +612,7 @@ public static partial class DeepwaterVelka
             }
         if (cells.Count > 0)
         {
-            player.DoorBarriers[barrier.Id] = cells;
+            player.SetDoorBarrier(barrier.Id, cells);
             player.UpdateBarrier();
         }
     }

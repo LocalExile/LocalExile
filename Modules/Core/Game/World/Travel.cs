@@ -603,8 +603,15 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || (still is not null && !still())) return false;
             using (ProjectileMutation(player))
                 player.Walk.Teleport(to.X, to.Y, ProjectileWorldTime(player));
-            return await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-                $"0x01b7 player through {through} to ({to.X}, {to.Y})", still: still);
+            // A server-driven traveller has no socket acknowledgement. Its guarded
+            // projection still commits the same move and must keep its return portal.
+            bool simulated = false;
+            bool sent = await SendWorldRecord(player, player.Id, () =>
+            {
+                simulated = !player.HasClient;
+                return InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+            }, $"0x01b7 player through {through} to ({to.X}, {to.Y})", still: still);
+            return sent || simulated;
         }
         finally
         {
@@ -1545,20 +1552,14 @@ public static partial class Game
                 await player.Commands!.Reply(refusal);
                 return;
             }
-        if (!player.TryBeginAreaChange(t, out var projectiles))
+        if (!await Program.BeginAreaDeparture(player, t))
         {
             t.Done?.Invoke(new() { Ok = false, Error = "area change refused" });
             return;
         }
-        await Program.CancelActionHits(player);
-        await GameEvents.RunPlayerLeaving(player, "left the area");
-        // Remove outstanding visuals while the old world still exists, before 0x2b4. If Auth refuses the transfer,
-        // their canceled tasks must not leave permanent projectile/explosion objects in the retained world.
-        foreach (uint id in projectiles)
-            await Game.SendWorldRemoval(player, id, $"0x02bd remove projectile 0x{id:x} (leaving area)",
-                still: () => !player.Closed);
         if (player.Closed || player.Character.HardcoreDeathRecorded || !ReferenceEquals(player.PendingTransfer, t)) return;
-        await Send(player, InstanceTransfer.ChangeArea(t.Area, t.LoadingScreen), $"0x02b4 change area to 0x{t.Area:x4} ({why})");
+        await Send(player, InstanceTransfer.ChangeArea(t.Area, t.LoadingScreen), $"0x02b4 change area to 0x{t.Area:x4} ({why})",
+            still: () => !player.Closed && !player.Character.HardcoreDeathRecorded && ReferenceEquals(player.PendingTransfer, t));
         // If the client never acknowledges, move it anyway after a moment.
         _ = AreaFrames.Start(async () => { await AreaDelayCore(player, 2, default, playerOwned: true); if (ReferenceEquals(player.PendingTransfer, t)) await RunTransfer(player, t); });
     }
@@ -1589,16 +1590,24 @@ public static partial class Game
             player.PendingTransfer = null;
         }
         if (t is null) return;
+        await Program.AfterAreaDeparture(player, () => CancelClaimedTransfer(player, t));
+    }
+
+    static async Task CancelClaimedTransfer(Player player, PendingTransfer t)
+    {
         try
         {
             await RunOnAreaFrame(player, async () =>
             {
                 var failure = new ControlResponse { Ok = false, Error = "cancelled" };
                 t.Done?.Invoke(failure);
-                ResumeVitalsAfterFailedTransfer(player);
-                player.ResumeAfterFailedTransfer();
-                await SendCancelChangeArea(player);
-                await GameEvents.RunTransferFailed(player);
+                if (!player.Closed && !Volatile.Read(ref player.PendingCharacterSelectExit))
+                {
+                    ResumeVitalsAfterFailedTransfer(player);
+                    player.ResumeAfterFailedTransfer();
+                    await SendCancelChangeArea(player);
+                    await GameEvents.RunTransferFailed(player);
+                }
                 foreach (var resolved in GameEvents.TransferResolved.For(player)) await resolved(player, t, failure);
             });
         }
@@ -1673,6 +1682,11 @@ public static partial class Game
             if (!ReferenceEquals(player.PendingTransfer, t)) return; // the acknowledgement, fallback timer, and CancelAreaChange can race
             player.PendingTransfer = null;
         }
+        await Program.AfterAreaDeparture(player, () => CompleteTransfer(player, t, control));
+    }
+
+    static async Task CompleteTransfer(Player player, PendingTransfer t, Func<ControlRequest, Task<ControlResponse>>? control)
+    {
         string remote = player.Connection.Remote;
         var call = control ?? (request => InstanceControl.CallAsync(request));
 

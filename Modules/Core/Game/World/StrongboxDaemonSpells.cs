@@ -279,7 +279,7 @@ public static partial class MapStrongboxes
         uint shown = 0;
         SpawnedMonster? body = null;
         bool InOriginalInstance(Player member) => !member.Closed && !member.LeavingArea
-            && ReferenceEquals(member.Instance, instance);
+            && ReferenceEquals(member.Instance, instance) && ReferenceEquals(member.Area, originalArea);
         // A dead or departed opener no longer qualifies: a non-shared cast stops, a shared one goes on with the
         // instance's other living members. A corpse explosion does not ask for a living player: it is registered for
         // the box's fight, also when nobody is alive at the end of its cast.
@@ -290,7 +290,7 @@ public static partial class MapStrongboxes
             if (stopping.IsCancellationRequested) return null;
             if (world is not null)
                 return instance.PlayersExcept(player.Id).Prepend(player)
-                    .Where(p => (shared && !Returned(opener, p) || p == player) && CanCarry(p) && ReferenceEquals(p.Instance, instance)
+                    .Where(p => (shared && !Returned(opener, p) || p == player) && CanCarry(p) && InOriginalInstance(p)
                         && p.PlayerLife > 0 && p.Connection.PlayerSent)
                     .FirstOrDefault();
             if (CanCarry(player) && InOriginalInstance(player) && (!needsLife || player.PlayerLife > 0)) return player;
@@ -865,7 +865,8 @@ public static partial class MapStrongboxes
     /// <paramref name="started"/> is told who the action went to, and is not called when it was refused. A send that
     /// throws takes the body away and throws on.</summary>
     static async Task<uint> Show(Player player, string daemon, int effect, (int X, int Y) at, bool shared = false,
-        Func<Player?>? current = null, (int X, int Y)? aim = null, Action<Player[], double>? started = null)
+        Func<Player?>? current = null, (int X, int Y)? aim = null, Action<Player[], double>? started = null,
+        Action<SpawnedMonster>? spawnedBody = null)
     {
         var catalog = SkillsFor(player);
         if (Monsters.Find(daemon) is not { Supported: true } variety || catalog.ActionHash(effect) is not ushort hash) return 0;
@@ -926,6 +927,7 @@ public static partial class MapStrongboxes
             // Leaving before the create is admitted returns 0 with nothing spawned: a member still there spawns it.
             while (id == 0 && current?.Invoke() is { } next && next != spawner) id = await Spawn(spawner = next);
             if (id == 0) return 0;
+            if (spawned is not null) spawnedBody?.Invoke(spawned);
             // Nobody alive to carry the cast on (the opener dead or gone during the spawn): the caller takes the body away.
             if ((current is null ? spawner : current()) is not { } sender) return id;
             Player[] reached = [];
@@ -994,16 +996,20 @@ public static partial class MapStrongboxes
     internal static void DropDaemon(GameArea area, InstanceState? instance, uint id, SpawnedMonster body, string log)
     {
         ForgetDaemonOrigin(id, body);
+        long generation = area.DriverGeneration;
         void Drop(GameArea world)
         {
             if (!ReferenceEquals(world.Monsters.GetValueOrDefault(id), body)) return;
             body.Dead = true; body.Life = 0; body.ActionGeneration++;
             world.Monsters.Remove(id);
             instance?.World.MonsterOrigins.TryRemove(id, out _);
-            world.MonstersVersion++;
-            world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), log);
+            // A returning viewer may have joined from this same body before deferred cleanup
+            // ran. Across a driver restart retire only copies that the new driver presented.
+            if (world.Owned)
+                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), log,
+                    publishedOnly: generation != world.DriverGeneration);
         }
-        if (area.Driven && !area.Owned) area.Defer(Drop);
+        if (generation != 0 && !area.Owned) area.Defer(Drop);
         else Drop(area);
     }
 

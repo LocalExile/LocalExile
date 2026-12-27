@@ -125,7 +125,7 @@ public static partial class Game
         public readonly Dictionary<(SpawnedMonster Monster, string Key), (uint Id, double Until, ushort? Shows)> Timed = [];
         public readonly Dictionary<string, double> TimedArea = new(StringComparer.Ordinal);
         public int Serial;
-        public bool Stepping;
+        public object? Stepper;
     }
 
     static readonly RuleTable<Player, GrantSet> GrantSets = new();
@@ -364,20 +364,31 @@ public static partial class Game
 
     static void StartGrantSteps(Player player, GrantSet set)
     {
+        object lease;
         lock (set)
         {
-            if (set.Stepping) return;
-            set.Stepping = true;
+            if (set.Stepper is not null || !Pending()) return;
+            set.Stepper = lease = new object();
         }
         EveryAsPlayer(player, GrantStepMs, () =>
         {
             lock (set)
             {
-                if (set.Standing.Length > 0 || set.Timed.Count > 0 || set.TimedArea.Count > 0 || HasPendingRuleTimers(player)) return true;
-                set.Stepping = false;
+                if (set.Stepper != lease) return false;
+                if (Pending()) return true;
+                set.Stepper = null;
                 return false;
             }
-        }, StepGrants);
+        }, StepGrants, stopped: () =>
+        {
+            // Cancellation on absence skips the keep predicate. A fresh grant may
+            // already have acquired the next lease when an idle timer stops.
+            lock (set)
+                if (set.Stepper == lease) set.Stepper = null;
+        });
+
+        bool Pending() => set.Standing.Length > 0 || set.Timed.Count > 0
+            || set.TimedArea.Count > 0 || HasPendingRuleTimers(player);
     }
 
     // One step: each standing grant is on exactly the living actors it names, and timed ones that ran out come off.

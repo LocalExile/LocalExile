@@ -896,7 +896,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
             area.GeneratedBy = null;
         }
         Rules.ClearItemWalkTriggers(player);
-        Rules.DropAllZones(player, player.Id);
+        if (player.Instance?.Presence.IsReplaced(player, area) != true) Rules.DropAllZones(player, player.Id);
         Rules.ReleaseFrameStats(player);
         Rules.ReleaseCharacter(player);
         Rules.ForgetVitalsAdmission(player);

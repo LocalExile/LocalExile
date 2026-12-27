@@ -1474,7 +1474,8 @@ public static partial class Game
         var gem = source ?? SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var profile = WeaponProfileFor(player);
-        bool unarmedMelee = offHand is null && profile.Unarmed && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect);
+        bool unarmedMelee = (offHand is null || !WeaponAttributeDamage.Armed(offHand))
+            && profile.Unarmed && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect);
         if (Stat.AttackSpeedPlusPct is var raw && Stat.MainHandAttackSpeedPlusPct is var final)
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
@@ -2538,8 +2539,13 @@ public static partial class Game
                     basis = ActorScale.Saturate((long)basis + (shield.EnergyShield / 10) * (long)per10);
             }
             else
+            {
                 basis = weapon.Unarmed && (!skills.IsMelee(gem.Effect) || skills.IsSpell(gem.Effect)) ? 0
                     : AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponCritical ?? weapon.Critical, Player);
+                if (weapon.Unarmed && weaponCritical is int offUnarmedBase
+                    && skills.IsMelee(gem.Effect) && !skills.IsSpell(gem.Effect))
+                    basis = ActorScale.Saturate((long)basis + offUnarmedBase);
+            }
             if (Own(Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) is int elusiveBase and not 0
                 && SkillDynamic.RecordBool(SkillDynamicKey.ElusiveActive, ElusiveFactor(player) > 0))
                 basis = ActorScale.Saturate((long)basis + elusiveBase);

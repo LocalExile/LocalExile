@@ -776,14 +776,7 @@ public static partial class Game
             _ = SendWorldRemoval(player, ringId, log);
             return;
         }
-        var bytes = InstanceProtocol.RemoveObject(ringId);
-        if (area.Owned)
-        {
-            area.Delta.RemoveSharedObject(ringId, bytes, log);
-            return;
-        }
-        area.Objects.RecordDirect(ringId, bytes, AreaDelta.Kind.Remove, player);
-        if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(ringId, bytes, log));
+        area.Objects.RetireOwned(ringId, player, log);
     }
 
     internal static void ClearGrantedSkillAuras(Player player)
@@ -1013,30 +1006,37 @@ public static partial class Game
     {
         if (EffectArtAo(art) is not { } ao) return false;
         var session = ProjectilesFor(player);
-        uint id;
-        
-        {
-            if (!session.Active || player.LeavingArea) return false;
-            id = player.TakeObjectId();
-            player.ProjectileObjects.Add(id);
-        }
         var effect = new EffectObject(at.X, at.Y, ao) { Scale = scale };
-        bool created = await SendWorldCreate(player, id,
-            () => session.Active ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()) : null,
-            $"0x02bb effect {art} at ({at.X}, {at.Y})", wake: true);
-        
+        return await session.ShowTemporaryEffect(effect, $"0x02bb effect {art} at ({at.X}, {at.Y})", seconds);
+    }
+
+    public sealed partial class ProjectileSession
+    {
+        internal async Task<bool> ShowTemporaryEffect(EffectObject effect, string log, double seconds)
         {
-            if (!created) { player.ProjectileObjects.Remove(id); return false; }
-            if (!session.Active) return true;
-            long until = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player)))
-                + ProjectileRuntime.Time(seconds);
-            session.Runtime.Schedule(until, () => session.WorldRecords(id, () =>
+            if (!Active || Player.LeavingArea) return false;
+            uint id = Player.TakeObjectId();
+            if (Player.RegisterProjectileObject(id) is not { } registration) return false;
+            // Retirement also owns the registration while a lockstep birth waits for its first frame.
+            lock (pendingEffects) pendingEffects.Add(registration);
+            bool created = false;
+            try
             {
-                player.ProjectileObjects.Remove(id);
-                return [InstanceProtocol.RemoveObject(id)];
-            }, remove: true));
+                created = await SendWorldCreate(Player, id,
+                    () => Active && ReferenceEquals(Player.ProjectileRegistrationFor(id), registration)
+                        ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob())
+                        : null, log, wake: true);
+            }
+            finally
+            {
+                lock (pendingEffects) pendingEffects.Remove(registration);
+                if (!created) RetireSkillEffectObject(id, registration);
+            }
+            if (!created) return false;
+            long until = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) + ProjectileRuntime.Time(seconds);
+            RemoveTrackedObject(id, registration, delay: until - Runtime.Now);
+            return true;
         }
-        return true;
     }
 
     static bool StillWornActive(Player player, WornGrantedSkills.Grant grant) =>

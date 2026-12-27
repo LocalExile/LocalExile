@@ -24,7 +24,7 @@ public static partial class Game
             if (life > player.PlayerLife)
             {
                 player.PlayerLife = life;
-                Automation(player).Packets.Add(new([], $"player life {life} (flask)", FlaskOutputPool.Life));
+                Automation(player).QueuePacket(new([], $"player life {life} (flask)", FlaskOutputPool.Life));
             }
         }
         return ApplyVaalSoulsOnFlaskUseLocked(player, local, spent, now);

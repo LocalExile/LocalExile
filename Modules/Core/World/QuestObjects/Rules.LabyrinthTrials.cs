@@ -194,7 +194,7 @@ static partial class QuestobjectsRules
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} trial door 0x{id:x}: {cells.Count} walkable cell(s) closed on the server between " +
                 $"({from.X}, {from.Y}) and {string.Join(", ", guarded)}" + (cells.Count == 0 ? "" : $", from {cells.Min()} to {cells.Max()}"));
-            player.DoorBarriers[id] = cells;
+            player.SetDoorBarrier(id, cells);
             player.UpdateBarrier();
         }
         List<KeyValuePair<uint, AreaPopulation.RoomObject>> plates, statues;
@@ -243,7 +243,7 @@ static partial class QuestobjectsRules
                 stillClosed = !player.Instance.Transitioned(o.Type, o.X, o.Y);
                 if (stillClosed)
                 {
-                    player.DoorBarriers[id] = cells;
+                    player.SetDoorBarrier(id, cells);
                     player.UpdateBarrier();
                 }
             }
@@ -763,7 +763,7 @@ static partial class QuestobjectsRules
             log ? $"0x01c6 trial door 0x{id:x} unblocked" : null);
         lock (target.TrialObjects)
         {
-            target.DoorBarriers.Remove(id);
+            target.RemoveDoorBarrier(id);
             target.UpdateBarrier();
         }
         if (LabyrinthTrials.GoesWhenOpened(o.Type, o.Model)) _ = RemoveOpenedDoor(target, id);
@@ -962,7 +962,7 @@ static partial class QuestobjectsRules
         if (QuestObjectTypes.Find(type) is not { Static: true } info || (model ?? info.AnimatedModel) is not { } stamped
             || player.Layout.Walkable is not { } walkable
             || ServerLevels.ModelWalkCells(stamped, x, y, angle, scale) is not { Count: > 0 } hull) return;
-        player.DoorBarriers[id] = hull.Where(c => walkable(c.X, c.Y)).ToHashSet();
+        player.SetDoorBarrier(id, hull.Where(c => walkable(c.X, c.Y)).ToHashSet());
         player.UpdateBarrier();
         Console.WriteLine($"[gateway] {player.Connection.Remote} trial object 0x{id:x} {type}: {stamped}'s Hull closes {hull.Count} cell(s) on the server, " +
             $"from {hull.Min()} to {hull.Max()}");
@@ -973,9 +973,9 @@ static partial class QuestobjectsRules
     static void BarCage(Player player, uint id, AreaPopulation.RoomObject cage, bool shut)
     {
         var (halfX, halfY) = LabyrinthTrials.DoorHull(cage.Model);
-        if (!shut) player.DoorBarriers.Remove(id);
+        if (!shut) player.RemoveDoorBarrier(id);
         else if (player.Layout.Walkable is { } walk)
-            player.DoorBarriers[id] = LabyrinthTrials.HullCells(cage.X, cage.Y, cage.Angle, halfX, halfY).Where(c => walk(c.X, c.Y)).ToHashSet();
+            player.SetDoorBarrier(id, LabyrinthTrials.HullCells(cage.X, cage.Y, cage.Angle, halfX, halfY).Where(c => walk(c.X, c.Y)).ToHashSet());
         player.UpdateBarrier();
     }
 
@@ -1362,8 +1362,8 @@ static partial class QuestobjectsRules
         if (bar != t.Barred)
         {
             t.Barred = bar;
-            if (!bar) player.DoorBarriers.Remove(t.Id);
-            else if (player.Layout.Walkable is { } walkable) player.DoorBarriers[t.Id] = t.Wall.Where(c => walkable(c.X, c.Y)).ToHashSet();
+            if (!bar) player.RemoveDoorBarrier(t.Id);
+            else if (player.Layout.Walkable is { } walkable) player.SetDoorBarrier(t.Id, t.Wall.Where(c => walkable(c.X, c.Y)).ToHashSet());
             player.UpdateBarrier();
         }
         if (changed) await global::Game.SendWorldRecord(player, t.Id, InstanceEntities.BlockageUpdate(t.Id, blocked), null);
@@ -1433,8 +1433,8 @@ static partial class QuestobjectsRules
         // collision escape leaves a player on them where they stand (PushOutOfCollision).
         void Apply()
         {
-            if (!blocked) player.DoorBarriers.Remove(t.Id);
-            else if (player.Layout.Walkable is { } walkable) player.DoorBarriers[t.Id] = t.Wall.Where(c => walkable(c.X, c.Y)).ToHashSet();
+            if (!blocked) player.RemoveDoorBarrier(t.Id);
+            else if (player.Layout.Walkable is { } walkable) player.SetDoorBarrier(t.Id, t.Wall.Where(c => walkable(c.X, c.Y)).ToHashSet());
             player.UpdateBarrier();
         }
         var update = InstanceEntities.BlockageUpdate(t.Id, blocked);

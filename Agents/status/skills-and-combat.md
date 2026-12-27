@@ -274,6 +274,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
 - Vaal Power Siphon and Lightning Arrow totems fire once.

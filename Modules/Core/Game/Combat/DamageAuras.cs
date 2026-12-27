@@ -27,6 +27,7 @@ public sealed class DamageAura
     public Player? RighteousFireOwner { get; init; }
     /// <summary>The marks on the monsters inside: monster id → its buff id. The owner's end removes them.</summary>
     public required Dictionary<uint, ushort> Marks { get; init; }
+    internal Buff? Mark;
     /// <summary>Whether the aura still runs (in the area's frame); once false the zone goes.</summary>
     public required Func<bool> Running { get; init; }
     /// <summary>In the area's frame, before a frame's damage: false skips it (the owner may retire the aura here).</summary>
@@ -69,9 +70,45 @@ public static partial class Game
         return earliest;
     }
 
+    // Only a live connection can bring these sources back. An absent entity may still
+    // have components in the area, so use the player itself as the weak key.
+    sealed class InterruptedBurns(Player.AreaRegistration owner)
+    {
+        public readonly Player.AreaRegistration Owner = owner;
+        public readonly HashSet<DamageAura> Auras = [];
+        public RighteousFireState? Barrels;
+    }
+
+    static readonly RuleTable<Player, InterruptedBurns> PausedBurns = new();
+
+    static InterruptedBurns? InterruptedBurn(Player player, Player.AreaRegistration owner)
+    {
+        if (player.HasClient || player.Closed || player.LeavingArea || player.CanPublishToArea
+            || owner.EntityOwner != player || !CurrentGameRules) return null;
+        if (!PausedBurns.TryGetValue(player, out var burns) || burns.Owner != owner)
+            PausedBurns.AddOrUpdate(player, burns = new(owner));
+        return burns;
+    }
+
+    static void ResumeBurns(Player player, PlayerUpdatesState state)
+    {
+        if (!PausedBurns.TryGetValue(player, out var burns)) return;
+        InArea(player, _ =>
+        {
+            if (!PlayerUpdatesCurrent(player, state) || !player.CanPublishToArea
+                || !PausedBurns.TryGetValue(player, out var current) || current != burns
+                || !PausedBurns.Remove(player) || burns.Owner != state.Entity) return;
+            foreach (var aura in burns.Auras)
+                if (aura.Running()) StartDamageAura(player, aura);
+            if (burns.Barrels is { } rf && RighteousFireOwnerCurrentLocked(player, rf))
+                StartRighteousFireBarrels(player, rf);
+        }, state.Entity);
+    }
+
     /// <summary>Starts a damage aura around the player: its zone in the area and its step every frame while it runs.</summary>
     static void StartDamageAura(Player player, DamageAura aura)
     {
+        var owner = player.Registration.Entity;
         uint sourceId = aura.Totem?.Id ?? player.Id;
         var zone = new Zone
         {
@@ -100,6 +137,7 @@ public static partial class Game
         };
         InArea(player, a =>
         {
+            if (owner.EntityOwner != player || !CurrentGameRules) return;
             a.Zones.Add(zone, CombatLifetime);
             var auras = AreaDamageAuras.GetOrCreateValue(a);
             auras.Add(aura);
@@ -108,15 +146,19 @@ public static partial class Game
                 a.Zones.Remove(zone);
                 auras.Remove(aura);
                 aura.Applications.Clear();
-                if (aura.Stopped is { } stopped)
+                if (aura.Mark is { } mark)
                 {
-                    foreach (uint id in aura.Marks.Keys) a.Buffs.Clear(id, aura.BuffRow, sourceId);
-                    foreach (var (id, _) in aura.Left) a.Buffs.Clear(id, aura.BuffRow, sourceId);
-                    aura.Marks.Clear();
-                    stopped();
+                    foreach (uint id in aura.Marks.Keys) a.Buffs.ClearIfCurrent(id, mark);
+                    foreach (var (id, _) in aura.Left) a.Buffs.ClearIfCurrent(id, mark);
                 }
+                aura.Marks.Clear();
+                aura.Left.Clear();
+                aura.Entered.Clear();
+                aura.IndependentCarry?.Clear();
+                if (aura.Stopped is { } stopped) stopped();
+                else InterruptedBurn(player, owner)?.Auras.Add(aura);
             });
-        });
+        }, owner);
     }
 
     // A custom aura (such as a ring with an empty centre) supplies its own targets and fractional tick carry.
@@ -236,12 +278,15 @@ public static partial class Game
         {
             ushort row = aura.BuffRow;
             uint sourceId = aura.Totem?.Id ?? player.Id;
+            // While a kill handler awaited, the same monster may have left and returned.
+            // Clear old marks before applying the entries that still match this cast.
+            if (aura.Mark is { } mark)
+                foreach (var (id, _) in left) player.Area.Buffs.ClearIfCurrent(id, mark);
             foreach (var (id, m, buff) in entered)
                 if (aura.Running() && player.Area.Monsters.GetValueOrDefault(id) is { } current && ReferenceEquals(current, m)
                     && !current.Dead && current.Life > 0 && !current.NonTargetable
                     && aura.Marks.TryGetValue(id, out ushort currentBuff) && currentBuff == buff)
-                    player.Area.Buffs.Set(id, new(row, sourceId, aura.Skill, Visual: aura.Visual));
-            foreach (var (id, _) in left) player.Area.Buffs.Clear(id, row, sourceId);
+                    player.Area.Buffs.Set(id, aura.Mark ??= new(row, sourceId, aura.Skill, Visual: aura.Visual));
         }
         foreach (var (id, m, life, damage) in hits)
         {

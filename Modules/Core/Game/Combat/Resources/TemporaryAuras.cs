@@ -150,7 +150,7 @@ public static partial class Game
     {
         if (!TemporaryAuraStates.TryGetValue(player, out var state) || state.PendingRenewals.Count == 0) return;
         foreach (var (row, tag) in state.PendingRenewals)
-            player.Area.Buffs.Clear(player.Id, row, player.Id, auraSource: false, tag);
+            player.Area.Buffs.ClearForPlayer(player, row, player.Id, auraSource: false, tag);
         state.PendingRenewals.Clear();
     }
 

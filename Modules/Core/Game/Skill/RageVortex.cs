@@ -130,7 +130,6 @@ public static partial class Game
         }
 
         List<RageVortexStorm>? rageVortices;
-        HashSet<Visual>? rageVortexObjects;
 
         internal int ActiveRageVortices => rageVortices?.Count ?? 0;
 
@@ -166,7 +165,6 @@ public static partial class Game
             var storm = new RageVortexStorm(visual, Vector(origin), Vector(destination), start, travelTime, expires,
                 radius, followsPlayer, now, baseDrainPerSec, accelPctPerSec, gem.Effect);
             rageVortices.Add(storm);
-            (rageVortexObjects ??= []).Add(visual);
 
             var effect = new EffectObject(origin.X, origin.Y, "Metadata/Effects/Spells/blood_sand_storm/storm_BLOOD.ao")
             {
@@ -174,8 +172,12 @@ public static partial class Game
                 Flags0 = EffectObject.FixedRotation,
                 Scale = radius / 20f,
             };
-            unremoved[visual.Id] = visual;
-            Player.TrackProjectileObject(visual.Id);
+            lock (unremoved)
+            {
+                if (!Active) return;
+                unremoved[visual.Id] = visual;
+                visual.Registration = Player.RegisterProjectileObject(visual.Id);
+            }
             Create(visual.Id, () =>
             {
                 if (!visual.TryCreate()) return null;
@@ -302,17 +304,9 @@ public static partial class Game
             }
         }
 
-        void ClearRageVortices()
-        {
-            if (rageVortexObjects is { } visuals)
-                foreach (var visual in visuals.ToArray())
-                    PurgeRageVortexObject(visual);
-            if (rageVortices is { } active)
-                foreach (var storm in active)
-                    if (!storm.Visual.Ended) PurgeRageVortexObject(storm.Visual);
-            rageVortices = null;
-            rageVortexObjects = null;
-        }
+        // Invalidate ends every outstanding visual through unremoved, including expired storms
+        // whose removal is still waiting in the output queue.
+        void ClearRageVortices() => rageVortices = null;
 
         void RemoveRageVortex(RageVortexStorm storm)
         {
@@ -322,23 +316,11 @@ public static partial class Game
             rageVortices?.Remove(storm);
             if (!Active)
             {
-                PurgeRageVortexObject(visual);
+                RemoveInactive(visual, visual.End());
                 return;
             }
-            WorldRecords(visual.Id, () =>
-            {
-                Player.UntrackProjectileObject(visual.Id);
-                rageVortexObjects?.Remove(visual);
-                return visual.Created ? [InstanceProtocol.RemoveObject(visual.Id)] : null;
-            }, remove: true);
-        }
-
-        // A leaving session's detach records are skipped, so a kept instance would keep replaying the storm (and, when
-        // attached to a Berserking player, a parent that left): RemoveInactive takes it from the area then.
-        void PurgeRageVortexObject(Visual visual)
-        {
-            rageVortexObjects?.Remove(visual);
-            RemoveInactive(visual, visual.End(), $"0x02bd Rage Vortex storm 0x{visual.Id:x} leaves");
+            RemoveVisual(visual, () => Player.UntrackProjectileObject(visual.Id, visual.Registration) && visual.Created
+                ? [InstanceProtocol.RemoveObject(visual.Id)] : null);
         }
     }
 }

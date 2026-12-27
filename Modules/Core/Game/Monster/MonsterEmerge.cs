@@ -240,7 +240,7 @@ public sealed class MonsterEmerge
         Dictionary<int, (uint Id, SpawnedMonster Monster, (int X, int Y) At, double Dist2, bool Buried)>? packLeads = null;
         foreach (var (id, m) in player.Area.DormantRoster)
         {
-            if (m.Asleep) continue;
+            if (m.Asleep || m.Dead) continue;
             if (!double.IsNaN(m.ScheduledEmergeAt))
             {
                 if (now >= m.ScheduledEmergeAt)

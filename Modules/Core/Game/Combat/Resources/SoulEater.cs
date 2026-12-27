@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.World;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -188,17 +189,24 @@ public static partial class Game
 
     static OutputBatch? SoulEaterRecords(Player player, WorldRecordBuilder bytes)
     {
-        if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+        if (!player.CanPublishToArea || player.RageRetired) return null;
         // Refresh the source before deciding what to publish. Recovery flasks can start/end without a soul gain.
         var currentStats = PlayerStatValues(player);
         double now = AreaTime(player);
         bool active = player.SoulEater.Enabled && player.PlayerLife > 0;
         bool usingFlask = Stat.UsingFlask is var flaskKey && currentStats.GetValueOrDefault(flaskKey) != 0;
         int stacks = SoulEaterCount(player, now);
-        bool auraChanged = active != (player.SoulEater.AuraBuff != 0);
-        bool stacksChanged = stacks != player.SoulEater.SentStacks;
+        // Detachment removes the area's rows even when this player keeps its souls.
+        bool auraChanged = active != (player.SoulEater.AuraBuff != 0)
+            || active && !player.Area.Buffs.Has(player.Id, SoulEaterAuraRow, player.Id, auraSource: true);
+        bool stacksChanged = stacks != player.SoulEater.SentStacks
+            || stacks > 0 && player.Area.Buffs.Get(player.Id, SoulEaterBuffRow, player.Id)?.Stacks != stacks;
         bool usingFlaskChanged = usingFlask != player.SoulEater.SentUsingFlask;
-        if (!active) player.SoulEater.Souls.Clear();
+        // Even before frames start, a lockstep beam is a typed create replayed to joining viewers.
+        // Only predictive output flattens it into private bytes here.
+        if (!active || player.SoulEater.Souls.Count > 0 && !player.Connection.LockstepClient
+            && StatOutputAtGate(player) == StatOutput.Discard)
+            player.SoulEater.Souls.Clear();
         if (!auraChanged && !stacksChanged && !usingFlaskChanged && player.SoulEater.Souls.Count == 0) return null;
         // When Soul Eater itself is inactive and only using_flask toggled (e.g. an ordinary life/mana flask starting
         // or ending), update the single client stat in place instead of rebuilding full stats + skills and logging 0/45.
@@ -227,18 +235,18 @@ public static partial class Game
         }
         if (auraChanged)
         {
-            if (!active) player.Area.Buffs.Clear(player.Id, SoulEaterAuraRow, player.Id, auraSource: true);
-            else player.Area.Buffs.Set(player.Id, new(SoulEaterAuraRow, player.Id, AuraSource: true, DisplayState: 0)
+            if (!active) player.Area.Buffs.ClearForPlayer(player, SoulEaterAuraRow, player.Id, auraSource: true);
+            else player.Area.Buffs.SetForPlayer(player, new(SoulEaterAuraRow, player.Id, AuraSource: true, DisplayState: 0)
             {
                 AuraRadius = (byte)SoulEaterRadius,
                 AuraFilter = 0x00004004u,
             });
             player.SoulEater.AuraBuff = (ushort)(active ? 1 : 0);
         }
-        if (stacks != player.SoulEater.SentStacks)
+        if (stacksChanged)
         {
-            if (stacks == 0) player.Area.Buffs.Clear(player.Id, SoulEaterBuffRow, player.Id);
-            else player.Area.Buffs.Set(player.Id, new(SoulEaterBuffRow, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, stacks)));
+            if (stacks == 0) player.Area.Buffs.ClearForPlayer(player, SoulEaterBuffRow, player.Id);
+            else player.Area.Buffs.SetForPlayer(player, new(SoulEaterBuffRow, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, stacks)));
         }
         if (statsChanged)
         {
@@ -249,7 +257,9 @@ public static partial class Game
                 bytes.World(player.Id, packet);
             player.SoulEater.SentStacks = SoulEaterCount(player, now);
             player.SoulEater.SentUsingFlask = usingFlask;
-            Console.WriteLine($"[gateway] {CharacterName(player)} Soul Eater {player.SoulEater.SentStacks}/{player.SoulEater.Limit}");
+            if (ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] {CharacterName(player)} Soul Eater "
+                    + $"{player.SoulEater.SentStacks}/{player.SoulEater.Limit} (t={now:0.000})");
         }
         return bytes.Build();
     }

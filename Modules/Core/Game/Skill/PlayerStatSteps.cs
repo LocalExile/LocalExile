@@ -1162,12 +1162,19 @@ public static partial class Game
         var stats = new PlainStatMap();
         var outputs = new PlayerStepOutputs();
         panelSources = null;
-        for (int i = 0; i < PlayerSteps.Length; i++)
+        // A nested standalone build must not register its timers or row observer on the calling rule.
+        var outer = runningFrame;
+        runningFrame = null;
+        try
         {
-            if (capturePanelSources && (PlayerStatStep)i == PlayerStatStep.TailPanels)
-                panelSources = PanelSources(player, stats.Stats.ToFrozenDictionary());
-            PlayerSteps[i](player, stats, outputs);
+            for (int i = 0; i < PlayerSteps.Length; i++)
+            {
+                if (capturePanelSources && (PlayerStatStep)i == PlayerStatStep.TailPanels)
+                    panelSources = PanelSources(player, stats.Stats.ToFrozenDictionary());
+                PlayerSteps[i](player, stats, outputs);
+            }
         }
+        finally { runningFrame = outer; }
         baselineLifePerSecond = outputs.BaselineLifePerSecond;
         baselineEnergyShieldFromLifePerSecond = outputs.BaselineEnergyShieldFromLifePerSecond;
         timedLifeRegeneration = outputs.TimedLifeRegeneration;
@@ -1180,6 +1187,7 @@ public static partial class Game
     {
         var (mainLocal, offLocal) = HandLocalStats(player);
         return new(raw, player.Pools.Level, mainLocal.ToFrozenDictionary(), offLocal.ToFrozenDictionary(),
-            WeaponIn(player, ActiveMainHand(player)) is not null, OffhandWeaponFor(player) is not null);
+            WeaponIn(player, ActiveMainHand(player)) is not null,
+            OffhandWeaponFor(player) is { } off && WeaponAttributeDamage.Armed(off));
     }
 }

@@ -41,6 +41,12 @@ public static partial class Game
                 {
                     Owner = new EntityId(owner), Follows = rules.Follows, At = at, Radius = () => made!.Radius, Reach = rules.Reach,
                     Entered = rules.Changed, Left = rules.Changed,
+                    NotifyOnOwnerRemoval = kind == ZoneKind.SharedAuras,
+                    OwnerRemoved = () =>
+                    {
+                        // A new zone may already have claimed the same key before cleanup ran.
+                        if (zones.GetValueOrDefault((owner, kind, key)) == made) zones.Remove((owner, kind, key));
+                    },
                 };
                 zones[(owner, kind, key)] = kept = made = new(zone);
                 area.Zones.Add(zone, CombatLifetime);
