@@ -1525,8 +1525,7 @@ public static partial class Game
                 && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
         if (!hasHideoutFlags)
             await SetLeagueQuestFlags(player, [Quests.League.UnlockedHideouts, Quests.League.HaveHideout]);
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
+        EndNpcTalk(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 close hideout dialogue");
         await SendWorldRecord(player, player.Id, InstanceEntities.PlayerHideoutsUpdate(player.Id, hideout.Hash16, GameEvents.ResolveGuildHideoutHash(player) ?? 0),
             $"0x02bc selected personal hideout: {hideout.Name}");

@@ -74,7 +74,7 @@ static partial class QuestobjectsRules
                 player.TutorialSceneId = 0;
                 await global::Game.SendWorldRemoval(player, sceneId, "0x02bd remove opening bite zombie prop");
             }
-            if(player.TalkingTo==id) { player.InNpcTalk=false;player.TalkingTo=0;await Send(player,InstanceNpcs.Talk(0),null); }
+            if (EndNpcTalk(player, id)) await Send(player, InstanceNpcs.Talk(0), null);
             await SpawnTutorialZombie(player, playBite: true);
         }
         catch(Exception ex) when(ex is IOException or ObjectDisposedException)

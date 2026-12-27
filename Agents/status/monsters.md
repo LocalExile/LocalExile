@@ -520,6 +520,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Generic boss kit fallback rejects unusable, blocked and out-of-range entries; boss-like actors chase into range and
   hold an arena leash while recently hit. Held-back population keeps campaign bosses; Malachai's active phases keep
   basic AI with spawn watchdogs (offline checks).
+  Malachai rebinds preserve phase two visuals and count a just-destroyed heart once
+  (covered by server fixtures; live check waived).
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.
@@ -531,6 +533,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 1–10 boss encounters have dedicated staged controllers (Hillock through Kitava, including Act 6–10 Pantheon gods,
   Ryslatha, Abberath, Tukohama, Shavronne/Brutus, Tolman, General Adus, Basilisk and Plaguewing) and multi-skill AI
   (not all verified live).
+  Ruthless skips the Uber Hillock roll on the Twilight Strand (covered by server fixtures;
+  live check waived).
   Controller passivity fixes keep Dominus, Innocence/Avarius, Kitava 5/10, Vaal Oversoul, Doedre, Arakaali, Brine King,
   Depraved Trinity, Solaris/Lunaris, Piety, Kaom/Daresso and Act 6–10 bosses acting through cooldown gaps and holds
   (Act 5 Kitava full fight and `SinPickup` + `altClear` dock rescue verified live on 3.29.3d;
@@ -577,7 +581,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   is created but its `active_pillars` animation is not advanced.
   Fetish rituals are life-gated at 92/73/55% (one ritual per hit, immunity for the channel); the humanoid is
   phase-locked at 50%, slams its staff and teleports the player into the same-area hedge maze (wisps, exit portal and
-  Branching Affliction). On the return the husk is set to the official 25% life and becomes the treant
+  Branching Affliction). Surviving fetishes lose ritual immunity after the maze, even if a hit skipped their ritual.
+  On the return the husk is set to the official 25% life and becomes the treant
   (`VoodooKingBoss3`, full 25.2M life) with a 7 s emergence grace, Treant Slam, Bug Bomb, Bugrend, effigy summons and a
   walk that follows a kiting player. The kill
   rolls the guaranteed unique (with That Which Was Taken paired with The Light of Meaning), Hextoad/Hexpass and The

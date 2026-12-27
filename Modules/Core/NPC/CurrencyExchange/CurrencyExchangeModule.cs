@@ -55,8 +55,7 @@ public sealed class CurrencyExchangeModule : IModule
         GameEvents.NpcOption.Add(module.Manifest.Id, async talk =>
         {
             if (!talk.Script.Contains("CurrencyExchangeWindow", StringComparison.Ordinal)) return false;
-            await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for the Currency Exchange");
-            await Open(talk.ModPlayer);
+            await Open(talk.ModPlayer, shortcut: true);
             return true;
         });
         GameEvents.Command(module.Manifest.Id, "exchange", "/exchange (opens the Currency Exchange)", (player, args) => Open(PlayerOf(player)));
@@ -125,20 +124,31 @@ public sealed class CurrencyExchangeModule : IModule
 
     Task Light(IPlayer player) => player.Send(Wire.OrdersWaiting(), "0x02fa orders wait to be claimed");
 
-    async Task Open(IPlayer player)
+    async Task Open(IPlayer player, bool shortcut = false)
     {
         var raw = PlayerOf(player);
-        if (!IsUnlocked(raw))
+        var dialogue = global::Game.NpcDialogue.ForOption(raw);
+        bool unlocked = IsUnlocked(raw);
+        if (shortcut || unlocked)
+        {
+            if (await CloseNpcForOtherPanel(raw, "0x0084 close NPC dialogue for the Currency Exchange",
+                raw.ActionCount, dialogue) is not { } closed) return;
+            dialogue = closed;
+        }
+        if (!unlocked)
         {
             await player.Tell("The Currency Exchange unlocks in Act 6 (Lioneye's Watch).");
             return;
         }
-        if (raw.TalkingTo != 0)
-            await WorldOf(player).NpcClose("0x0084 close NPC dialogue for the Currency Exchange");
-        raw.StashOpen = false;
-        raw.GuildStashOpen = false;
-        raw.TradeStashOpen = false;
-        await WorldOf(player).OpenWindow(Window, Wire.WindowUi, "0x007b open the Currency Exchange");
+        lock (raw.Npcs)
+        {
+            if (!dialogue.Current()) return;
+            raw.StashOpen = false;
+            raw.GuildStashOpen = false;
+            raw.TradeStashOpen = false;
+        }
+        await ModuleWorld.OpenWindow(raw, Window, InstanceWaypoints.OpenUi(Wire.WindowUi),
+            "0x007b open the Currency Exchange", dialogue);
     }
 
     ExchangeItems ItemsOf(IPlayer player) => ExchangeItems.For(WorldOf(player).Crafting);

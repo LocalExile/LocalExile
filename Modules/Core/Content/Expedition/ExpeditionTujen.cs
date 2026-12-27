@@ -146,13 +146,13 @@ public static class ExpeditionTujen
         return new(InstanceExpedition.TujenHaggleCounter, counterPrice, countered);
     }
 
-    internal static async Task SendMoodBitmaskAsync(Player player, IEnumerable<(int SlotIndex, byte MoodNibble)> slots)
+    internal static async Task SendMoodBitmaskAsync(Player player, IEnumerable<(int SlotIndex, byte MoodNibble)> slots, Func<bool> still)
     {
         if (player.Closed || player.LeavingArea) return;
         ulong mask = BuildMoodBitmask(slots);
         await Send(player,
             InstanceExpedition.TujenMoodBitmask(mask),
-            $"0x0176 Tujen mood bitmask 0x{mask:x16}");
+            $"0x0176 Tujen mood bitmask 0x{mask:x16}", still: still);
     }
 
     /// <summary>Handles C→S <c>0x0177</c> (Tujen haggle offer): evaluates offer against hidden target &amp; patience,

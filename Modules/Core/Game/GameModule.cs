@@ -233,6 +233,7 @@ public sealed class GameModule : IModule, IDisposable
         GameHooks.AreaPackDensity.Add(module.Manifest.Id, CapturedPackDensity.Apply);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.ReportPassiveRecovery);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
+        GameEvents.TransferFailed.Add(module.Manifest.Id, Rules.RefreshReturnedWeapon);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(global::Game.StepIntervalRulesTick));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetIntervalRules(player); return Task.CompletedTask; });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ClearLockstepPreFrames(player); return Task.CompletedTask; });

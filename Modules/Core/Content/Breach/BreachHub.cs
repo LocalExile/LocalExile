@@ -773,9 +773,7 @@ public static class BreachHub
         // 1. Ailith Hideout: "Visit the Monastery" (NPCTalk 3822, GoToBrequelHub()).
         if (talk.Script.Contains("GoToBrequelHub", StringComparison.Ordinal))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
-            WorldOf(player).NpcEndTalk();
+            global::Game.EndNpcTalk(player);
             await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 end Ailith chat (NPCTalk {talk.Row} GoToBrequelHub)");
             if (AreaTransitionCatalog.HashOf(HubAreaId) is { } monastery && player.Layout.Hash != monastery)
                 await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true)
@@ -788,12 +786,11 @@ public static class BreachHub
         // 1b. Coast 2_6_2 Ailith (ChayulaFarmerWildFirstEncounter, NPC #773): NPCTalk#3840-3843.
         if (talk.Npc == NpcAilithFirstEncounter)
         {
+            uint speaker, revision;
+            lock (player.Npcs) (speaker, revision) = (player.TalkingTo, player.NpcDialogueRevision);
             uint npcObjId = 0;
             if (CoastIntros.TryGetValue(player.Area, out var ci))
                 lock (ci.Gate) ci.NpcByPlayer.TryGetValue(player.Id, out npcObjId);
-            string npcName = "Ailith";
-            lock (player.Npcs)
-                if (player.Npcs.TryGetValue(player.TalkingTo, out var talking)) npcName = talking.Npc.Name;
             switch (talk.Row)
             {
                 case 3840: // About Power
@@ -814,11 +811,7 @@ public static class BreachHub
                             || !ReferenceEquals(player.Instance, capturedInstance) || player.Area != capturedArea) return;
                         await SetTutorialFlagAsync(player, QfPowerGiven);
                     });
-                    player.NpcFinishFlag = talk.FinishFlag;
-                    player.NpcFinishLeagueFlag = null;
-                    player.NpcTalkScript = talk;
-                    if (talk.TextAudio.Count > 0)
-                        await WorldOf(player).NpcSay(npcName, talk.Option, talk.Index, talk.Row);
+                    await SendNpcPage(player, speaker, revision, talk, talk.FinishFlag);
                     return false;
                 }
                 case 3842: // Introduction — NPCTalk#3842 delays PowerGiven + IntroductionSeen by 4.0s after GrantPower.
@@ -840,11 +833,7 @@ public static class BreachHub
                         await SetTutorialFlagAsync(player, QfIntroSeen);
                     });
                     // Do not set NpcFinishFlag: #3842's FinishFlag is QF 3330 (ChayulaNPCIntroductionSeen), delayed 4.0s.
-                    player.NpcFinishFlag = null;
-                    player.NpcFinishLeagueFlag = null;
-                    player.NpcTalkScript = talk;
-                    if (talk.TextAudio.Count > 0)
-                        await WorldOf(player).NpcSay(npcName, talk.Option, talk.Index, talk.Row);
+                    await SendNpcPage(player, speaker, revision, talk, null);
                     return false;
                 }
                 case 3843: // Welcome to the War

@@ -189,9 +189,11 @@ public sealed class ExpeditionModule : IModule
                 var world = WorldOf(player);
                 if (await world.WalkUpToStation(use.TargetId, at))
                 {
+                    var request = NpcDialogue.ForOption(player) with { Action = player.ActionCount };
                     await ExpeditionLocker.SyncBalancesAsync(player);
-                    await world.OpenWindow(ExpeditionLocker.LockerWindow, InstanceWaypoints.ExpeditionLockerUi,
-                        "0x007b open native Expedition Locker (0x3c)");
+                    await ModuleWorld.OpenWindow(player, ExpeditionLocker.LockerWindow,
+                        InstanceWaypoints.OpenUi(InstanceWaypoints.ExpeditionLockerUi),
+                        "0x007b open native Expedition Locker (0x3c)", request);
                 }
                 return true;
             }
@@ -232,7 +234,14 @@ public sealed class ExpeditionModule : IModule
                 case "BuyExpeditionItems":
                 {
                     SpawnedNpc? npc;
-                    lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(talk.Player.TalkingTo);
+                    var dialogue = NpcDialogue.ForOption(talk.Player);
+                    ExpeditionVendor.ActiveVendorShop? previous;
+                    lock (talk.Player.Npcs)
+                    {
+                        if (!dialogue.Current()) return true;
+                        npc = talk.Player.Npcs.GetValueOrDefault(dialogue.Id);
+                        previous = ExpeditionVendor.GetActiveShop(talk.Player);
+                    }
                     if (npc is null || ExpeditionVendor.KindOf(npc.Npc.Id) is not { } kind) return false;
                     // Duplicate NPCTalk#2635 lacks the LeagueFlagsSet=[1096] column that #2636 has; ensure gambling after
                     // ExpeditionTutorialCongrats (2411) completes expedition_tutorial (LQF 1096).
@@ -240,7 +249,7 @@ public sealed class ExpeditionModule : IModule
                         && talk.Player.Character.HasQuestFlag("ExpeditionTutorialCongrats")
                         && !talk.Player.Character.HasLeagueQuestFlag(ExpeditionTutorialCompleteLqf))
                         await SetLeagueQuestFlags(talk.Player, [ExpeditionTutorialCompleteLqf]);
-                    await ExpeditionVendor.OpenAsync(talk.Player, talk.Player.TalkingTo, npc, kind);
+                    await ExpeditionVendor.OpenAsync(dialogue, npc, kind, previous);
                     return true;
                 }
                 default:

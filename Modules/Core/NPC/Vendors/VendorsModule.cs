@@ -33,7 +33,7 @@ public sealed class VendorsModule : IModule
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) => CampaignLilly(npc.Id));
         GameEvents.NpcTalk.Add(module.Manifest.Id, async (player, id, npc) =>
         {
-            player.Shop = null;
+            lock (player.Npcs) player.Shop = null;
             return await BeginLillyGemIntroduction(player, id, npc);
         });
         GameEvents.Command(module.Manifest.Id, "vendor_refresh", "/vendor_refresh (refresh the open Kirac shop for its progression-based Gold cost)",
@@ -47,30 +47,49 @@ public sealed class VendorsModule : IModule
         {
             var player = talk.Player;
             SpawnedNpc? npc;
-            lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(player.TalkingTo);
+            uint id;
+            lock (player.Npcs)
+            {
+                id = player.TalkingTo;
+                npc = player.Npcs.GetValueOrDefault(id);
+            }
             if (npc is null) return false;
-            if (talk.Category == "BuyAsyncTrade") await OpenAsyncTradeShop(player, player.TalkingTo, npc);
-            else if (talk.Category == "BuyItems" && Gambling.Gambles(npc.Npc.Id)) await OpenGamble(player, player.TalkingTo, npc);
-            else if (talk.Category is "BuyItems" or "BuyAzuriteItems" or "BuyAzmeriItems") await OpenNpcShop(player, player.TalkingTo, npc);
+            if (talk.Category == "BuyAsyncTrade") await OpenAsyncTradeShop(player, id, npc);
+            else if (talk.Category == "BuyItems" && Gambling.Gambles(npc.Npc.Id)) await OpenGamble(player, id, npc);
+            else if (talk.Category is "BuyItems" or "BuyAzuriteItems" or "BuyAzmeriItems") await OpenNpcShop(player, id, npc);
             else if (talk.Category == "SellItems") await OpenNpcSale(player, npc);
             else return false;
             return true;
         });
         GameEvents.NpcDialogueClosing.Add(module.Manifest.Id, async player =>
         {
+            NpcDialogue dialogue;
+            NpcSale? sale;
+            OpenShop? shop;
+            lock (player.Npcs)
+            {
+                dialogue = new(player, player.TalkingTo, player.NpcDialogueRevision);
+                (sale, shop) = (player.Sale, player.Shop);
+            }
             await FinishLillyGemIntroduction(player);
-            player.Shop = null;
-            if (player.Sale is not null) await CloseSale(player, accepted: false);
+            lock (player.Npcs)
+            {
+                if (!dialogue.Current() || player.Shop != shop || player.Sale != sale) return;
+                player.Shop = null;
+            }
+            // The caller owns the dialogue close or the replacement option. Only retire the grids here.
+            if (sale is not null) await CloseSale(player, accepted: false, expected: sale, continuing: dialogue);
         });
         GameEvents.InventoryPick.Add(module.Manifest.Id, async (player, pick) =>
         {
-            if (player.Sale is not { } sale || pick.InventoryId != sale.Mine) return false;
+            if (ActiveNpcSale(player) is not { } sale || pick.InventoryId != sale.Mine) return false;
             await TakeFromSale(player, sale, pick.ItemId);
             return true;
         });
         GameEvents.InventoryPlace.Add(module.Manifest.Id, async (player, place) =>
         {
-            if (player.Sale is not { } sale || place.InventoryId != sale.Mine) return false;
+            if (ActiveNpcSale(player) is not { } sale || place.InventoryId != sale.Mine) return false;
+            if (place.X >= NpcShops.Offer.Width || place.Y >= NpcShops.Offer.Height) return true;
             uint cursor = PlayerInventories.InventoryId(PlayerInventories.Cursor);
             var held = ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault();
             if (held is not null) await OfferForSale(player, sale, cursor, held.Id, (byte)place.X, (byte)place.Y);
@@ -82,9 +101,10 @@ public sealed class VendorsModule : IModule
             if (player.Trade is not null) return false;
             var offer = InstanceNpcs.ReadTradeOffer(bytes);
             // Ctrl + click on an inventory item sends x = y = 0xff (0x14030e970 → 0x14216d010): any free offer cell.
-            if (player.Sale is { } sale && offer.X == 0xff && offer.Y == 0xff) await OfferFromInventory(player, sale, offer.InventoryId, offer.ItemId);
-            else if (player.Sale is { } open) await OfferForSale(player, open, offer.InventoryId, offer.ItemId, offer.X, offer.Y);
-            else Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b2 trade offer {offer}: no sale open");
+            if (ActiveNpcSale(player) is not { } sale)
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b2 trade offer {offer}: no sale open");
+            else if (offer.X == 0xff && offer.Y == 0xff) await OfferFromInventory(player, sale, offer.InventoryId, offer.ItemId);
+            else await OfferForSale(player, sale, offer.InventoryId, offer.ItemId, offer.X, offer.Y);
             return true;
         });
         foreach (ushort id in new[] { InstanceNpcs.TradeTakeBackId, InstanceNpcs.TradeMoveAllId })
@@ -93,7 +113,7 @@ public sealed class VendorsModule : IModule
             // A trade between players has these messages first.
             if (player.Trade is not null) return false;
                 var (item, inventory) = InstanceNpcs.ReadTradeMove(bytes);
-                if (player.Sale is not { } sale) Console.WriteLine($"[gateway] {player.Connection.Remote} trade move: no sale open");
+                if (ActiveNpcSale(player) is not { } sale) Console.WriteLine($"[gateway] {player.Connection.Remote} trade move: no sale open");
                 else if (ItemsOf(player).Offered().Any(i => i.Id == item)) await TakeFromSale(player, sale, item);
                 else await OfferFromInventory(player, sale, inventory, item);
                 return true;
@@ -103,7 +123,7 @@ public sealed class VendorsModule : IModule
             // A trade between players has these messages first.
             if (player.Trade is not null) return false;
             var (itemId, inventory, _) = InstanceNpcs.ReadTradeCtrlMove(bytes);
-            if (player.Sale is not { } sale)
+            if (ActiveNpcSale(player) is not { } sale)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b4 trade ctrl-move: no sale open");
                 return true;
@@ -117,12 +137,12 @@ public sealed class VendorsModule : IModule
                 bool moved = false;
                 foreach (uint id in ids)
                 {
-                    if (player.Sale != sale) break;
+                    if (ActiveNpcSale(player) != sale) break;
                     int before = items.Offered().Count;
                     await TakeFromSale(player, sale, id, sendReward: false);
                     if (items.Offered().Count != before) moved = true;
                 }
-                if (moved && player.Sale == sale) await SendSaleReward(player, sale);
+                if (moved && ActiveNpcSale(player) == sale) await SendSaleReward(player, sale);
                 return true;
             }
             byte? row = PlayerInventories.Row(inventory);
@@ -134,13 +154,13 @@ public sealed class VendorsModule : IModule
             bool offeredAny = false;
             foreach (uint id in toOffer)
             {
-                if (player.Sale != sale) break;
+                if (ActiveNpcSale(player) != sale) break;
                 int before = items.Offered().Count;
                 await OfferFromInventory(player, sale, inventory, id, sendReward: false);
                 if (items.Offered().Count == before) break;
                 offeredAny = true;
             }
-            if (offeredAny && player.Sale == sale) await SendSaleReward(player, sale);
+            if (offeredAny && ActiveNpcSale(player) == sale) await SendSaleReward(player, sale);
             return true;
         });
         GameEvents.Packet(InstanceNpcs.TradeAcceptId).Add(module.Manifest.Id, async (player, bytes) =>
@@ -148,20 +168,22 @@ public sealed class VendorsModule : IModule
             // A trade between players has these messages first.
             if (player.Trade is not null) return false;
             uint revision = InstanceNpcs.ReadTradeAccept(bytes);
-            await CloseSale(player, accepted: player.Sale is { } s && s.TheirsRevision == revision);
+            if (ActiveNpcSale(player) is { } sale)
+                await CloseSale(player, accepted: Volatile.Read(ref sale.TheirsRevision) == revision, expected: sale);
             return true;
         });
         GameEvents.Packet(InstanceNpcs.TradeAnswerId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             // A trade between players has this message first.
-            if (player.Trade is not null || player.TradeRequestTo != 0 || (InstanceNpcs.ReadTradeAnswer(bytes).Other != 0 && player.Sale is null)) return false;
-            await AnswerSale(player, InstanceNpcs.ReadTradeAnswer(bytes));
+            var answer = InstanceNpcs.ReadTradeAnswer(bytes);
+            if (answer.Other != 0 || ActiveNpcSale(player) is not { } sale) return false;
+            await AnswerSale(player, answer, sale);
             return true;
         });
         GameEvents.Packet(InstanceNpcs.BuyId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             // No shop or reward window of ours open: another module's window (Atlas, Expedition) gets the packet.
-            if (player.Shop is null && player.NpcRewardOffer is null) return false;
+            lock (player.Npcs) if (player.Shop is null && player.NpcRewardOffer is null) return false;
             await BuyFromShop(player, InstanceNpcs.ReadBuy(bytes));
             return true;
         });
@@ -172,7 +194,7 @@ public sealed class VendorsModule : IModule
         });
         GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(module.Manifest.Id, async (player, bytes) =>
         {
-            if (player.Shop is null && player.NpcRewardOffer is null) return false;
+            lock (player.Npcs) if (player.Shop is null && player.NpcRewardOffer is null) return false;
             await CtrlBuyFromShop(player, InstanceNpcs.ReadCtrlBuy(bytes));
             return true;
         });
