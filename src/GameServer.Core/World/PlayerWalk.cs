@@ -31,21 +31,20 @@ public sealed class PlayerWalk
     // Every new walk or change of one goes through here: Changed tells the owner (whether it moves can change).
     private List<Segment> _segments
     {
-        get => _segments_;
+        get => Volatile.Read(ref _segments_);
         set
         {
-            bool pathChanged = _segments_.Count != 0 || value.Count != 0;
-            Volatile.Write(ref _segments_, value);
-            if (pathChanged) PathChanged?.Invoke();
+            var previous = Interlocked.Exchange(ref _segments_, value);
+            if (previous.Count != 0 || value.Count != 0) PathChanged?.Invoke();
             Changed?.Invoke();
         }
     }
 
     public event Action? PathChanged;
-    public bool HasPath => _segments_.Count != 0;
+    public bool HasPath => _segments.Count != 0;
     public bool SettledSince(double at)
     {
-        var walk = Volatile.Read(ref _segments_);
+        var walk = _segments;
         return walk.Count == 0 || Frame(at) >= walk[^1].End;
     }
 
@@ -58,14 +57,30 @@ public sealed class PlayerWalk
     /// <summary>Seconds until <see cref="Moving"/> next changes by itself (the walk starting or arriving); null when it will not.</summary>
     public double? MovingChangesIn(double now)
     {
-        var walk = _segments_;
+        var walk = _segments;
         if (walk.Count == 0 || now >= walk[^1].End) return null;
         return walk[0].T0 > now ? walk[0].T0 - now : walk[^1].End - now;
     }
-    private (int X, int Y) _rest;
+    // Readers outside the step pass must see both coordinates from the same placement or turn.
+    private struct Cell
+    {
+        private long _packed;
+        public (int X, int Y) Value
+        {
+            get
+            {
+                long v = Volatile.Read(ref _packed);
+                return ((int)v, (int)(v >> 32));
+            }
+            set => Volatile.Write(ref _packed, (uint)value.X | ((long)value.Y << 32));
+        }
+    }
+
+    private Cell _restCell, _facingCell;
+    private (int X, int Y) _rest { get => _restCell.Value; set => _restCell.Value = value; }
     private double _restSince;
     private (int X, int Y) _target;
-    private (int X, int Y) _facing;
+    private (int X, int Y) _facing { get => _facingCell.Value; set => _facingCell.Value = value; }
     // Face() set an explicit heading that wins over historical path segments until a new walk starts.
     private bool _explicitFacing;
     private int _maxRange, _tolerance = -1;
@@ -231,19 +246,23 @@ public sealed class PlayerWalk
         }
     }
 
+    private static int ClampStep(double raw, int length) =>
+        !(raw > 0) ? 0 : raw >= length ? length : (int)raw;
+
     /// <summary>Ends the walk before its step at <paramref name="at"/> (a time from <see cref="Steps"/>): the client found
     /// that step blocked and stands where it is, with no new path (0x141e35a50, whose blocked callback ends the pathing:
     /// 0x141e82310). The steps before stay, so a position asked for an earlier time is still the walked cell.</summary>
     public void StopAt(double at)
     {
+        var segments = _segments;
         double before = at - 1e-9;
-        var here = At(before, out _);
-        _facing = PathFacing(before);
+        var here = At(segments, before, out _);
+        _facing = PathFacing(segments, before);
         var kept = new List<Segment>();
-        foreach (var s in _segments)
+        foreach (var s in segments)
         {
             if (before >= s.End) { kept.Add(s); continue; }
-            int done = Math.Min(s.Cells.Length, (int)Math.Max(0, (before - s.T0) / s.Step));
+            int done = ClampStep((before - s.T0) / s.Step, s.Cells.Length);
             if (done > 0) kept.Add(done == s.Cells.Length ? s : s with { Cells = s.Cells[..done] });
             break;
         }
@@ -263,7 +282,8 @@ public sealed class PlayerWalk
     /// walker steps into one of its waypoints, where the client's MoveTo tests its goal (0x141e825b0).</summary>
     public bool EndsPiece(double at)
     {
-        foreach (var s in _segments)
+        var segments = _segments;
+        foreach (var s in segments)
             if (s.Cells.Length > 0 && s.End == at) return !s.Joined;
         return false;
     }
@@ -279,13 +299,15 @@ public sealed class PlayerWalk
     /// there, does not go on into the next piece, and keeps nothing of the step time (<see cref="WaypointIn"/>).</summary>
     public void StopAfter(double until, double? from = null)
     {
+        var segments = _segments;
         bool atWaypoint = false;
-        if (from is { } tick && WaypointIn(tick, until) is { } waypoint) (until, atWaypoint) = (waypoint, true);
-        _facing = PathFacing(until);
+        if (from is { } tick && WaypointIn(segments, tick, until) is { } waypoint)
+            (until, atWaypoint) = (waypoint, true);
+        _facing = PathFacing(segments, until);
         var kept = new List<Segment>();
-        double last = _segments.Count > 0 ? _segments[0].T0 : until;
+        double last = segments.Count > 0 ? segments[0].T0 : until;
         bool beyond = false;
-        foreach (var s in _segments)
+        foreach (var s in segments)
         {
             int k = 0;
             while (k < s.Cells.Length && s.T0 + (k + 1) * (double)s.Step <= until) k++;
@@ -300,9 +322,9 @@ public sealed class PlayerWalk
                 break;
             }
         }
-        _rest = kept.Count > 0 ? kept[^1].Cells[^1] : _segments.Count > 0 ? _segments[0].From : _rest;
+        _rest = kept.Count > 0 ? kept[^1].Cells[^1] : segments.Count > 0 ? segments[0].From : _rest;
         _restSince = until;
-        bool displacement = _segments.Count > 0 && _segments[0].Displacement is not null;
+        bool displacement = segments.Count > 0 && segments[0].Displacement is not null;
         _segments = kept;
         _kept = beyond && !atWaypoint && !displacement ? (Math.Max(0, until - last), until) : default;
         // 0x141e38420 clears +0x2c2 bit 4 (the per-order pass-through flag) before the stop frame's tick runs.
@@ -318,9 +340,9 @@ public sealed class PlayerWalk
     // A stop pending in that tick ends the walk there: the client's step loop finds the piece done and no next one set
     // up, as at a path's end, and leaves the accumulator at zero (tick traces 2026-11-10: 19 of 19 such stops, where 31
     // of 31 that ended mid-piece kept the time since their last step).
-    private double? WaypointIn(double from, double until)
+    private static double? WaypointIn(List<Segment> segments, double from, double until)
     {
-        foreach (var s in _segments)
+        foreach (var s in segments)
         {
             if (s.Cells.Length == 0 || s.End <= from) continue;
             if (s.End > until) break;
@@ -391,19 +413,20 @@ public sealed class PlayerWalk
         if (Slides) return;
         // On frames the message takes effect at the frame's start, on the cell the walker stands on then.
         now = Frame(now);
+        var segments = _segments;
         // A frame stop pending (Cancel: StopAfter until the frame end) leaves the client's steps in this frame and
         // does not re-lay the active MoveTo for a movement stat; changing only Speed keeps the same stop-frame steps.
-        if (Reached && _restSince > now && _segments.Count > 0) return;
-        var here = At(now, out double fraction);
-        int i = _segments.FindIndex(s => now < s.End);
+        if (Reached && _restSince > now && segments.Count > 0) return;
+        var here = At(segments, now, out double fraction);
+        int i = segments.FindIndex(s => now < s.End);
         if (i < 0) return;
         // The piece in progress, to its waypoint: steps already due were split off it (Joined), and go with it again.
         int last = i;
-        while (_segments[last].Joined && last + 1 < _segments.Count) last++;
-        var left = _segments[i];
-        var end = _segments[last].Cells[^1];
+        while (segments[last].Joined && last + 1 < segments.Count) last++;
+        var left = segments[i];
+        var end = segments[last].Cells[^1];
         if (end == here) return;
-        _explicitFacing = false;
+        Volatile.Write(ref _explicitFacing, false);
         // A charge is the mover's direct move, not a MoveTo: the client lays its piece again only for an active MoveTo
         // (0x141ea3840 tests the Pathfinding's +0x54c bit 0 before 0x141e81de0), so a charge keeps its line and only its
         // speed changes. Live 2026-12-08: the charge's own speed message laid a charge again from a cell along it, and the
@@ -413,11 +436,11 @@ public sealed class PlayerWalk
         if (ChargesThrough)
         {
             var rest = new List<(int X, int Y)>();
-            for (int j = i; j <= last; j++) rest.AddRange(_segments[j].Cells);
+            for (int j = i; j <= last; j++) rest.AddRange(segments[j].Cells);
             int at = rest.IndexOf(here);
             cells = rest.Skip(at + 1).ToArray();
             if (cells.Length == 0) return;
-            step = StepTime(_segments[i].From, end);
+            step = StepTime(segments[i].From, end);
         }
         else
         {
@@ -425,10 +448,10 @@ public sealed class PlayerWalk
             step = StepTime(here, end);
         }
         double start = now < left.T0 ? left.T0 : left.Joined ? now : now - fraction * step;
-        var walk = new List<Segment>(_segments.Count - last) { new(here, cells, start, step) };
-        for (int j = last + 1; j < _segments.Count; j++)
+        var walk = new List<Segment>(segments.Count - last) { new(here, cells, start, step) };
+        for (int j = last + 1; j < segments.Count; j++)
         {
-            var next = _segments[j];
+            var next = segments[j];
             walk.Add(next with { T0 = walk[^1].End, Step = StepTime(next.From, next.Cells[^1]) });
         }
         SettleTravel(now);
@@ -442,14 +465,17 @@ public sealed class PlayerWalk
     public void Relay(double now) => SetSpeedCore(_speed, now);
 
     /// <summary>The walker's cell at <paramref name="now"/> (seconds, any monotonic clock).</summary>
-    public (int X, int Y) Position(double now) =>
-        SkipFrameAtRest && Volatile.Read(ref _segments_).Count == 0 ? _rest : At(Frame(now), out _);
+    public (int X, int Y) Position(double now)
+    {
+        var walk = _segments;
+        return SkipFrameAtRest && walk.Count == 0 ? _rest : At(walk, Frame(now), out _);
+    }
 
     /// <summary>Whether positions between these instants stay inside their endpoints' box.
     /// A path can turn back, so check the intermediate walked cells as well as segment boundaries.</summary>
     public bool InsideEndpoints(double from, double until)
     {
-        var walk = Volatile.Read(ref _segments_);
+        var walk = _segments;
         if (walk.Count == 0) return true;
         double start = Frame(from), end = Frame(until);
         if (start == end || start >= walk[^1].End) return true;
@@ -460,9 +486,9 @@ public sealed class PlayerWalk
         foreach (var segment in walk)
         {
             if (segment.End <= start) continue;
-            int first = (int)Math.Max(0, (start - segment.T0) / segment.Step);
+            int first = ClampStep((start - segment.T0) / segment.Step, segment.Cells.Length);
             if (first == 0 && !Inside(segment.From)) return false;
-            int last = (int)Math.Min(segment.Cells.Length, (end - segment.T0) / segment.Step);
+            int last = ClampStep((end - segment.T0) / segment.Step, segment.Cells.Length);
             for (int i = Math.Max(0, first - 1); i < last; i++)
                 if (!Inside(segment.Cells[i])) return false;
             if (segment.End >= end) break;
@@ -484,14 +510,15 @@ public sealed class PlayerWalk
     {
         if (from == target) return;
         _facing = (target.X - from.X, target.Y - from.Y);
-        _explicitFacing = true;
+        Volatile.Write(ref _explicitFacing, true);
     }
 
-    (int X, int Y) PathFacing(double now)
+    (int X, int Y) PathFacing(double now) => PathFacing(_segments, now);
+
+    (int X, int Y) PathFacing(List<Segment> walk, double now)
     {
         // An explicit turn (standing attack, lockstep walk-up swing, teleport face) wins over the last path segment.
-        if (_explicitFacing) return _facing;
-        var walk = Volatile.Read(ref _segments_);
+        if (Volatile.Read(ref _explicitFacing)) return _facing;
         for (int i = walk.Count - 1; i >= 0; i--)
         {
             var segment = walk[i];
@@ -536,11 +563,13 @@ public sealed class PlayerWalk
             _skillTravelCells = w._skillTravelCells;
             _orderSpeedScale = w._orderSpeedScale;
             _orderBodies = w._orderBodies;
+            _explicitFacing = Volatile.Read(ref w._explicitFacing);
             _facing = w._facing;
-            _explicitFacing = w._explicitFacing;
             _onGround = w._onGround;
-            (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision, _reached, _goalReached, _walksThrough, _chargesThrough, _slides) =
-                (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision, w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides);
+            (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision, _reached, _goalReached,
+                _walksThrough, _chargesThrough, _slides) =
+                (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance,
+                    w._precision, w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides);
         }
 
         internal void Into(PlayerWalk w)
@@ -549,7 +578,6 @@ public sealed class PlayerWalk
             w._onGround = _onGround;
             (w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision) =
                 (_rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision);
-            w._segments = _segments;
             (w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides) = (_reached, _goalReached, _walksThrough, _chargesThrough, _slides);
             w._travel = _travel;
             w._distance = _distance;
@@ -557,7 +585,8 @@ public sealed class PlayerWalk
             w._orderSpeedScale = _orderSpeedScale;
             w._orderBodies = _orderBodies;
             w._facing = _facing;
-            w._explicitFacing = _explicitFacing;
+            Volatile.Write(ref w._explicitFacing, _explicitFacing);
+            w._segments = _segments;
             if (movedRest && !w.HasPath) w.Placed?.Invoke(_rest);
         }
     }
@@ -568,7 +597,8 @@ public sealed class PlayerWalk
 
     private (double Into, double Step) Phase(double now)
     {
-        foreach (var s in _segments)
+        var segments = _segments;
+        foreach (var s in segments)
         {
             if (now >= s.End) continue;
             if (now < s.T0 || s.Displacement is not null) return (0, 0);
@@ -578,7 +608,7 @@ public sealed class PlayerWalk
         return (0, 0);
     }
 
-    private (int X, int Y) At(double now, out double fraction) => At(Volatile.Read(ref _segments_), now, out fraction);
+    private (int X, int Y) At(double now, out double fraction) => At(_segments, now, out fraction);
 
     private (int X, int Y) At(List<Segment> segments, double now, out double fraction)
     {
@@ -586,9 +616,10 @@ public sealed class PlayerWalk
         foreach (var s in segments)
         {
             if (now >= s.End) continue;
-            double steps = Math.Max(0, (now - s.T0) / s.Step);
-            int done = (int)steps;
-            if (s.Displacement is null) fraction = steps - done;
+            double steps = (now - s.T0) / s.Step;
+            if (!(steps > 0)) return s.From;
+            int done = ClampStep(steps, s.Cells.Length);
+            if (s.Displacement is null && done < s.Cells.Length) fraction = steps - done;
             return done == 0 ? s.From : s.Cells[done - 1];
         }
         return segments.Count == 0 ? _rest : segments[^1].Cells[^1];
@@ -671,16 +702,25 @@ public sealed class PlayerWalk
     /// after a hit's recovery. A hold already running that lasts longer keeps its end.</summary>
     public void Pause(double now, double seconds)
     {
+        if (!double.IsFinite(now) || !double.IsFinite(seconds)) return;
         // As a stop: the hold starts after the frame's steps.
         if (FrameOf?.Invoke(now) is { } frame) (now, seconds) = (frame.End, seconds - (frame.End - frame.Start));
-        var here = At(now, out double fraction);
-        int i = _segments.FindIndex(s => now < s.End);
+        if (!double.IsFinite(now) || !double.IsFinite(seconds) || seconds <= 0) return;
+        var segments = _segments;
+        var here = At(segments, now, out double fraction);
+        int i = segments.FindIndex(s => now < s.End);
         if (i < 0) return;
-        var left = _segments[i];
-        int done = Math.Max(0, (int)((now - left.T0) / left.Step));
-        _explicitFacing = false;
-        var walk = new List<Segment> { left with { From = here, Cells = left.Cells[done..], T0 = Math.Max(left.T0, now + seconds - fraction * left.Step) } };
-        foreach (var next in _segments.Skip(i + 1)) walk.Add(next with { T0 = walk[^1].End });
+        var left = segments[i];
+        int done = ClampStep((now - left.T0) / left.Step, left.Cells.Length);
+        // A rounding boundary can put the entire piece before the hold. Never publish an empty Cells array.
+        var walk = new List<Segment>(segments.Count - i);
+        double start = Math.Max(left.T0, now + seconds - fraction * left.Step);
+        if (done < left.Cells.Length)
+            walk.Add(left with { From = here, Cells = left.Cells[done..], T0 = start });
+        for (int j = i + 1; j < segments.Count; j++)
+            walk.Add(segments[j] with { T0 = walk.Count == 0 ? start : walk[^1].End });
+        if (walk.Count == 0) return;
+        Volatile.Write(ref _explicitFacing, false);
         SettleTravel(now);
         _segments = walk;
     }
@@ -690,7 +730,7 @@ public sealed class PlayerWalk
     {
         get
         {
-            var walk = Volatile.Read(ref _segments_);
+            var walk = _segments;
             return walk.Count == 0 ? _restSince : walk[^1].End;
         }
     }
@@ -706,8 +746,9 @@ public sealed class PlayerWalk
     public double MovingSeconds(double from, double until)
     {
         if (!(until > from)) return 0;
+        var segments = _segments;
         double seconds = 0;
-        foreach (var segment in _segments)
+        foreach (var segment in segments)
             if (segment.Displacement is null)
                 seconds += Math.Max(0, Math.Min(segment.End, until) - Math.Max(segment.T0, from));
         return Math.Min(until - from, seconds);
@@ -744,14 +785,16 @@ public sealed class PlayerWalk
     private double PathDistance(double from, double until)
     {
         if (until <= from) return 0;
+        var segments = _segments;
         double cells = 0;
-        foreach (var segment in _segments)
+        foreach (var segment in segments)
         {
             if (segment.End <= from) continue;
             if (segment.T0 >= until) break;
             if (segment.Displacement is not null) continue;
-            int first = from <= segment.T0 ? 0 : (int)((from - segment.T0) / segment.Step);
-            int last = until >= segment.End ? segment.Cells.Length : (int)((until - segment.T0) / segment.Step);
+            int first = from <= segment.T0 ? 0 : ClampStep((from - segment.T0) / segment.Step, segment.Cells.Length);
+            int last = until >= segment.End
+                ? segment.Cells.Length : ClampStep((until - segment.T0) / segment.Step, segment.Cells.Length);
             if (first >= last) continue;
             var a = first == 0 ? segment.From : segment.Cells[first - 1];
             var b = segment.Cells[last - 1];
@@ -767,7 +810,7 @@ public sealed class PlayerWalk
     {
         get
         {
-            var walk = Volatile.Read(ref _segments_);
+            var walk = _segments;
             return walk.Count == 0 ? _rest : walk[^1].Cells[^1];
         }
     }
@@ -790,7 +833,8 @@ public sealed class PlayerWalk
         int tolerance, int precision, bool walkGrid)
     {
         var here = Walk((targetX, targetY), (int)reach, tolerance, now, precision, walkGrid);
-        return (here, Destination, ArrivesAt);
+        var walk = _segments;
+        return (here, walk.Count == 0 ? _rest : walk[^1].Cells[^1], walk.Count == 0 ? _restSince : walk[^1].End);
     }
 
     /// <summary>
@@ -802,7 +846,8 @@ public sealed class PlayerWalk
     public ((int X, int Y) Here, (int X, int Y) Stop, double At) WalkUpTo(int targetX, int targetY, int objectSize, double now)
     {
         var here = Walk((targetX, targetY), objectSize + 3, objectSize, now);
-        return (here, _segments.Count == 0 ? here : Destination, ArrivesAt);
+        var walk = _segments;
+        return (here, walk.Count == 0 ? here : walk[^1].Cells[^1], walk.Count == 0 ? _restSince : walk[^1].End);
     }
 
     /// <summary>Whether a cell is in walk-up range of an object (the pathfinder's goal test for <see cref="WalkUpTo"/>:
@@ -1037,7 +1082,7 @@ public sealed class PlayerWalk
 
     private void StartSlide((int X, int Y) here, (int X, int Y) to, double now, List<Segment> segments)
     {
-        _explicitFacing = false;
+        Volatile.Write(ref _explicitFacing, false);
         _orderSpeedScale = 1.0;
         _orderBodies = null;
         (_target, _maxRange, _tolerance) = (to, 0, -1);
@@ -1066,7 +1111,7 @@ public sealed class PlayerWalk
             _segments = EmptySegments;
             return;
         }
-        _explicitFacing = false;
+        Volatile.Write(ref _explicitFacing, false);
         bool standing = !Moving(now);
         var walk = new List<Segment>(path.Count - 1);
         double t = now;
