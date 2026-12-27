@@ -274,7 +274,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Replacements keep their own buffs and timers, and returning observers see skill removals and Vaal soul gains.
+- Replacements keep their own buffs and timers, and returning players recover life changes and skill bar bindings.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
 - Vaal Power Siphon and Lightning Arrow totems fire once.

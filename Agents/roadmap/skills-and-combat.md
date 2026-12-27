@@ -136,7 +136,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 
 - Check own and received Clarity on both clients during player replacement, failed transfers and Game reloads.
   Check for lingering buff observers after aborted entries and verify Soul Eater beams on co-op entry.
-  Check the first hit and movement speed on entry while the previous connection leaves with Smoke Mine or Reave.
+  Check life loss and recovery on reentry, Reave stages and Shaper's Presence after a replacement.
+  Check simultaneous SSF town arrivals for duplicate players or equipment and verify Smoke Mine expiry on both clients.
   Verify skill removals and bar bindings after queued Rage and Vaal soul gains during a sustained Momentum channel.
   Compare stats CPU and area frame pauses during dense poison fights with combat tracing off and on.
 - Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
