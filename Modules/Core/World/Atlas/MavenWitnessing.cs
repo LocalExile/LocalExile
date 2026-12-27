@@ -923,7 +923,7 @@ public static class MavenWitnessing
             U68: Buff.Seconds(seconds)).Add(targetKey, effect.BuffInstance);
         // Checked at each carrier's send gate: once the effect ended (expiry, unload) before its buff went out, no
         // carrier sends it, so no 0x01c1 can follow its end with nothing left to take it off.
-        var carrier = await SendHelpRecord(p, instance, [], targetKey, () =>
+        var carrier = await SendHelpRecord(p, instance, null, targetKey, () =>
         {
             lock (state)
             {
@@ -986,7 +986,7 @@ public static class MavenWitnessing
     /// Every such player joins <paramref name="failed"/> and is skipped from then on, even while its socket still
     /// looks open. <paramref name="record"/> runs at the send gate; null there withdraws the record and stops. Returns
     /// the player that got it, or null when it was withdrawn or no player is left.</summary>
-    static async Task<Player?> SendHelpRecord(Player preferred, InstanceState instance, HashSet<Player> failed,
+    static async Task<Player?> SendHelpRecord(Player preferred, InstanceState instance, HashSet<Player>? failed,
         uint target, Func<byte[]?> record, string log)
     {
         bool withdrawn = false;
@@ -1006,18 +1006,21 @@ public static class MavenWitnessing
             }
             if (sent) return carrier;
             if (withdrawn) return null;
-            failed.Add(carrier);
+            (failed ??= []).Add(carrier);
         }
         return null;
     }
 
-    static Player? HelpCarrier(Player preferred, InstanceState instance, HashSet<Player> failed)
+    static Player? HelpCarrier(Player preferred, InstanceState instance, HashSet<Player>? failed)
     {
-        foreach (var peer in instance.PlayersExcept(0).Prepend(preferred))
-            if (!failed.Contains(peer) && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance))
-                return peer;
+        if (IsHelpCarrier(preferred, instance, failed)) return preferred;
+        foreach (var peer in instance.PlayersExcept(0))
+            if (IsHelpCarrier(peer, instance, failed)) return peer;
         return null;
     }
+
+    static bool IsHelpCarrier(Player peer, InstanceState instance, HashSet<Player>? failed) =>
+        failed?.Contains(peer) != true && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance);
 
     // ---- Map boss kill: first witness Beacon drop OR regular witness recording ---------------------------------------
 
