@@ -178,17 +178,7 @@ public static partial class Game
             // 2026-12-08: aims of 44 to 51 cells travelled exactly, 65 and more 55.6, 11 to 20 stretched to 40.
             int variation = SkillsFor(player).BehaviourVariation(effect);
             var offset = WhirlingBladesOffset(variation, aim.X - from.X, aim.Y - from.Y);
-            var end = (from.X + offset.X, from.Y + offset.Y);
-            var last = from;
-            bool hasGrid = player.Layout.GridW > 0 && player.Layout.GridH > 0;
-            foreach (var cell in ClientPathfinder.Line(from, end).Skip(1))
-            {
-                if (hasGrid && (cell.X < 0 || cell.Y < 0 || cell.X >= player.Layout.GridW || cell.Y >= player.Layout.GridH
-                    || !player.Layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize))
-                    || player.Barrier.Contains(cell)) break;
-                last = cell;
-            }
-            return last;
+            return WhirlingBladesPath(player, from, offset).Last();
         }
         var sight = player.Layout.Sight;
         var sightBarrier = player.SightBarrier;

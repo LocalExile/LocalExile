@@ -1896,6 +1896,7 @@ A Predictive use on a monster gives its ID, so the server estimates the relative
 time, from 250 ms before the simulation boundary through one tick after it. Both positions use the earlier
 frame limit when the monster runs in Lockstep. A buffered input keeps that relative aim across path changes.
 Observers get a ground aim within 120 cells that traces the same slide, even when the monster has crossed the player.
+Different offsets can trace the same cells up to a wall. If no legal aim reproduces the slide, observers get placement.
 The attack reservation and movement use one landing on the current simulation clock.
 
 **Leap Slam** (ActionTypes `LeapSlam` 0x9779) resolves its range independently of its damage radius.

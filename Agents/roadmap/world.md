@@ -242,7 +242,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Predictive desync:** Shield Charge's first step and the map device walk need tracing. Two monsters can
   swap places when racing for one cell ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
   Live checks on 3.29.3d still need to cover held Leap Slam after skipped startup and a rejected leap mid-walk.
-  Mixed-mode Whirling Blades needs owner and peer traces on crossing targets and long diagonals beside walls.
+  Observer traces are pending for long-range Groundbreaking and Whirling Blades on crossing targets beside walls.
 - **Lockstep network mode:** the server decides every action and the client plays it back by server frames, each
   action start putting the client on the server's cell, which ends the parted copies of a crowd.
   It is the default way of playing (a client is served in it until it sends predictive messages); network parity is not verified
@@ -259,7 +259,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     A 3.29.3d trace is pending for held Move Only past barrels, quest chests, strongboxes and Rhoa nests,
     through Goatmen and Dreadwheels, and during repeated default attacks.
     Check Move queued at contact on repeated forced bow and wand shots.
-    Co-op cases include a stun or kill over a gap, departure during a timed leap or charge, and Hinder expiry.
+    Co-op cases include a stun or kill over a gap, leaving mid-leap or charge, Chill and Hinder expiry before contact.
+    Live checks are pending for charges interrupted by Vaal Cyclone and corpse removal inside Void Sphere.
     Left: the same measurements on 3.29.3c; steps that fall exactly on a frame's end (the client decides them with
     its float accumulator); two places where the generated walk grid is not the client's; the King in the Mists,
     which moves during its skills on the client; monsters' and minions' hits, still written at the frame's start;

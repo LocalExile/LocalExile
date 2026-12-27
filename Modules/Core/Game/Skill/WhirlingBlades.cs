@@ -85,7 +85,60 @@ public static partial class Game
                 if (TryAim(Math.Sign(dx) * (steep ? j : i), Math.Sign(dy) * (steep ? i : j)) is { } point)
                     return point;
         }
-        return null;
+        // A wall can cut different offsets to exactly the same slide. Only on failure of
+        // the exact search, compare the travelled cells once per distinct rounded offset.
+        var path = WhirlingBladesPath(player, from, offset).ToArray();
+        if (path.Length == 1 || path[^1] == (from.X + offset.X, from.Y + offset.Y)) return null;
+        var matches = new Dictionary<(int, int), bool>();
+        (int X, int Y)? best = null;
+        double bestAngle = double.PositiveInfinity;
+        // At each major coordinate try the two rays nearest the input first. Moving out
+        // on either side only increases the angle, so stop once it cannot improve the echo.
+        long along = Math.Abs(steep ? dy : dx), across = steep ? dx : dy;
+        for (int i = 1; i <= WhirlingGroundRange; i++)
+        {
+            int below = (int)Math.Floor(i * (double)across / along);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int j = side < 0 ? below : below + 1; Math.Abs(j) <= WhirlingGroundRange; j += side)
+                {
+                    long dot = i * along + j * across;
+                    if (dot <= 0) break;
+                    double angle = Math.Abs(i * across - j * along) / (double)dot;
+                    if (angle >= bestAngle) break;
+                    if (i * i + j * j > WhirlingGroundRange * WhirlingGroundRange) continue;
+                    int x = steep ? j : Math.Sign(dx) * i, y = steep ? Math.Sign(dy) * i : j;
+                    var candidate = WhirlingBladesOffset(variation, x, y);
+                    if (!matches.TryGetValue(candidate, out bool same))
+                        matches[candidate] = same = WhirlingBladesPath(player, from, candidate).SequenceEqual(path);
+                    if (!same || !WhirlingBladesPathOpen(player, from, (from.X + x, from.Y + y), reach)) continue;
+                    best = (from.X + x, from.Y + y);
+                    bestAngle = angle;
+                    break;
+                }
+            }
+        }
+        return best;
+    }
+
+    static IEnumerable<(int X, int Y)> WhirlingBladesPath(Player player, (int X, int Y) from, (int X, int Y) offset)
+    {
+        yield return from;
+        foreach (var cell in ClientPathfinder.Line(from, (from.X + offset.X, from.Y + offset.Y)))
+        {
+            if (cell == from) continue;
+            if (!WhirlingBladesCanStand(player, cell)) yield break;
+            yield return cell;
+        }
+    }
+
+    static bool WhirlingBladesCanStand(Player player, (int X, int Y) cell)
+    {
+        var layout = player.Layout;
+        return (layout.GridW <= 0 || layout.GridH <= 0
+            || cell.X >= 0 && cell.Y >= 0 && cell.X < layout.GridW && cell.Y < layout.GridH
+                && layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize))
+            && !player.Barrier.Contains(cell);
     }
 
     // Whether the client starts a Whirling Blades use; it discards one it refuses (keep +0x240 is false). Its start check
@@ -110,13 +163,9 @@ public static partial class Game
 
     static bool WhirlingBladesPathOpen(Player player, (int X, int Y) from, (int X, int Y) aim, long reach)
     {
-        var layout = player.Layout;
-        bool hasGrid = layout.GridW > 0 && layout.GridH > 0;
         foreach (var cell in ClientPathfinder.Line(from, aim))
         {
-            if (hasGrid && (cell.X < 0 || cell.Y < 0 || cell.X >= layout.GridW || cell.Y >= layout.GridH
-                || !layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize)) || player.Barrier.Contains(cell))
-                return false;
+            if (!WhirlingBladesCanStand(player, cell)) return false;
             long cx = cell.X - from.X, cy = cell.Y - from.Y;
             if (cx * cx + cy * cy > reach * reach) return true;
         }
