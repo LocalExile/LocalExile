@@ -413,8 +413,18 @@ static class SocialFeature
                 await WithdrawRequest(trade);
                 return;
             }
-            Volatile.Write(ref other.Trade, trade);
-            Volatile.Write(ref player.Trade, trade);
+            // Shop checkout and promotion share the same boundary. Retire only the shops
+            // that were open when this request became a trade.
+            var first = player.Id < other.Id ? player : other;
+            NpcDialogue? playerShop, otherShop;
+            lock (first.Npcs)
+            lock (trade.Other(first).Npcs)
+            {
+                playerShop = player.Shop is null ? null : NpcDialogue.Capture(player, player.TalkingTo);
+                otherShop = other.Shop is null ? null : NpcDialogue.Capture(other, other.TalkingTo);
+                Volatile.Write(ref other.Trade, trade);
+                Volatile.Write(ref player.Trade, trade);
+            }
             // Full barrier pairs with KingsmarchHubWorld.TryUseRecombinatorCoreAsync.
             Interlocked.MemoryBarrier();
             other.TradeRequestTo = 0;
@@ -426,6 +436,8 @@ static class SocialFeature
                 var them = trade.Other(c);
                 try
                 {
+                    if ((c == player ? playerShop : otherShop) is { } dialogue)
+                        await CloseNpcForOtherPanel(c, "0x0084 close vendor shop for player trade", null, dialogue);
                     await SendImmediate(c, InstanceNpcs.TradeOpen(them.Id, PlayerTradeMine, PlayerTradeTheirs,
                         PlayerTradeOpenFlags, CharacterName(them), -1), $"0x00b8 trade with {CharacterName(them)} open",
                         still: () => Current(trade));

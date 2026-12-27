@@ -31,7 +31,13 @@ public static partial class Game
 
     internal static OpenShop? ActiveNpcShop(Player player)
     {
-        lock (player.Npcs) return player.Shop;
+        lock (player.Npcs)
+            return player.Shop is { } shop && player.TalkingTo != 0
+                && ReferenceEquals(player.Npcs.GetValueOrDefault(player.TalkingTo), shop.Npc)
+                && !player.Closed && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
+                && !player.InNpcTalk && player.Sale is null && player.NpcRewardOffer is null
+                && !HasCompetingPanelForNpcList(player, includeModuleWindow: true)
+                ? shop : null;
     }
 
     internal static int? ActiveNpcReward(Player player)

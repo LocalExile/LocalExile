@@ -301,7 +301,7 @@ static class VendorsFeature
         var catalog = ItemsFor(player);
         bool expandedAllowed = ExpandedInventoryGranted(player);
         bool ring3Allowed = Ring3Enabled(player);
-        var before = items.Items(PlayerInventories.MainInventory).Select(i => i.Id).ToArray();
+        IReadOnlyList<InventoryItem> before = [], after = [];
         bool finite = isAsyncTrade || shop.Finite.TryGetValue(id, out _);
         shop.Finite.TryGetValue(id, out var token);
         bool Consume()
@@ -355,14 +355,31 @@ static class VendorsFeature
         var payStash = isAsyncTrade ? PersonalStashOf(player)
             : shop.Npc.Npc.Id.EndsWith("/Siosa",StringComparison.Ordinal) ? null : stash;
         ItemMoves.VendorPurchase? purchase;
+        bool Checkout(out ItemMoves.VendorPurchase? result)
+        {
+            lock (player.Npcs)
+            {
+                result = null;
+                if (ActiveNpcShop(player) != shop) return false;
+                before = items.Items(PlayerInventories.MainInventory);
+                result = ItemMoves.PurchaseVendor(items, payStash, stash,
+                    bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed, shop.PayResource is not null);
+                if (result is null && row is not null && gamble is not null)
+                {
+                    row = null;
+                    result = ItemMoves.PurchaseVendor(items, payStash, stash, bought, catalog, ShapeOf, Consume);
+                }
+                if (result is not null) after = items.Items(PlayerInventories.MainInventory);
+                return true;
+            }
+        }
         if (row is byte eqRow && ItemModStats.EquipmentRows.Contains(eqRow))
         {
             using (ProjectileMutation(player, advance: false, phase: "vendor equipment purchase"))
             using (new PlayerStatScope(player, fresh: true))
             {
                 var sourcesBefore = CaptureGemSourceRowsLocked(player);
-                purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player),
-                    bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed, shop.PayResource is not null);
+                if (!Checkout(out purchase)) return;
                 if (purchase?.Equipped is not null)
                 {
                     RecomputePoolsAndSpeed(player);
@@ -371,16 +388,7 @@ static class VendorsFeature
                 }
             }
         }
-        else
-        {
-            purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player),
-                bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed, shop.PayResource is not null);
-            if (purchase is null && row is not null && gamble is not null)
-            {
-                row = null;
-                purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player), bought, catalog, ShapeOf, Consume);
-            }
-        }
+        else if (!Checkout(out purchase)) return;
         if (purchase is null)
         {
             if (asyncShop is not null && asyncListing is not null)
@@ -412,19 +420,16 @@ static class VendorsFeature
             }
         }
         if (gamble is null || row is null or PlayerInventories.MainInventory)
-            await Send(player,InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                items.NextRevision(PlayerInventories.MainInventory),before,items.Items(PlayerInventories.MainInventory)),"0x00bf vendor payment and purchase");
+            await SendPurchaseChanges(player, before, after, "0x00bf vendor payment and purchase");
         if (isAsyncTrade) await SendPayments();
         if (purchase.Equipped is { } equipped)
         {
             if (equipped.Row == PlayerInventories.Flask)
                 equipped = equipped with { Placed = EmptyIfEquippedInHostileArea(player, items, equipped.Placed) };
-            await Send(player,InstanceItems.InventoryChange(PlayerInventories.InventoryId(equipped.Row),
-                items.NextRevision(equipped.Row),equipped.Displaced is { } old ? [old.Id] : [],[equipped.Placed]),
-                "0x00bf vendor item equipped");
+            await SendInventoryDelta(player, equipped.Row, equipped.Displaced is { } old ? [old.Id] : [],
+                [equipped.Placed], "0x00bf vendor item equipped");
             if (equipped.Displaced is { } displaced)
-                await Send(player,InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-                    items.NextRevision(PlayerInventories.Cursor),[],[displaced]),"0x00bf replaced equipment to cursor");
+                await SendInventoryDelta(player, PlayerInventories.Cursor, [], [displaced], "0x00bf replaced equipment to cursor");
             await SendEquipment(player,items);
             if (equipped.Row == PlayerInventories.Flask)
             {
@@ -439,20 +444,16 @@ static class VendorsFeature
             {
                 uint[] removed = placed.Merged ? [placed.Placed.Id]
                     : placed.Displaced is { } old ? [old.Id] : [];
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placed.Row),
-                    items.NextRevision(placed.Row), removed, [placed.Placed]), "0x00bf vendor item placed");
+                await SendInventoryDelta(player, placed.Row, removed, [placed.Placed], "0x00bf vendor item placed");
             }
             if (placed.Displaced is { } displaced)
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-                    items.NextRevision(PlayerInventories.Cursor), [], [displaced]), "0x00bf replaced item to cursor");
+                await SendInventoryDelta(player, PlayerInventories.Cursor, [], [displaced], "0x00bf replaced item to cursor");
             else if (placed.Rest is { } rest)
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-                    items.NextRevision(PlayerInventories.Cursor), [], [rest]), "0x00bf vendor stack overflow to cursor");
+                await SendInventoryDelta(player, PlayerInventories.Cursor, [], [rest], "0x00bf vendor stack overflow to cursor");
             await GameEvents.RunInventoryChanged(player, placed.Row);
         }
         else if (row is byte destination && destination != PlayerInventories.MainInventory)
-            await Send(player,InstanceItems.InventoryChange(PlayerInventories.InventoryId(destination),
-                items.NextRevision(destination),[],purchase.Bought),"0x00bf vendor item to cursor");
+            await SendInventoryDelta(player, destination, [], purchase.Bought, "0x00bf vendor item to cursor");
         if (gamble is null)
         {
             await Send(player,InstanceItems.InventoryChange(offer.Tab,shop.NextRevision(offer.Tab),[id],
@@ -470,6 +471,18 @@ static class VendorsFeature
         }
     }
 
+    // A purchase can spend, merge and create stacks at once. Leave unrelated cells alone,
+    // particularly hidden offers if a trade opened while payment notifications were sending.
+    static Task SendPurchaseChanges(Player player, IReadOnlyList<InventoryItem> before,
+        IReadOnlyList<InventoryItem> after, string log)
+    {
+        var old = before.ToDictionary(i => i.Id);
+        var current = after.ToDictionary(i => i.Id);
+        return SendInventoryDelta(player, PlayerInventories.MainInventory,
+            [.. before.Where(i => current.GetValueOrDefault(i.Id) != i).Select(i => i.Id)],
+            [.. after.Where(i => old.GetValueOrDefault(i.Id) != i)], log);
+    }
+
     static async Task PurchaseAndSocket(Player player, InstanceNpcs.BuyAndSocket buy)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
@@ -477,7 +490,7 @@ static class VendorsFeature
         (uint Tab, InventoryItem Item) offer;
         lock (player.Npcs)
         {
-            shop = player.Shop;
+            shop = ActiveNpcShop(player);
             if (shop is null || !shop.Items.TryGetValue(buy.OfferItemId, out offer)) return;
         }
         if (PlayerInventories.Row(buy.InventoryId) is not byte targetRow)
@@ -493,7 +506,7 @@ static class VendorsFeature
             await player.Commands!.Reply("Unable to socket this vendor item directly.");
             return;
         }
-        var before = items.Items(PlayerInventories.MainInventory).Select(i => i.Id).ToArray();
+        IReadOnlyList<InventoryItem> before = [], after = [];
         bool finite = shop.Finite.TryGetValue(buy.OfferItemId, out var token);
         bool Consume() => !finite || shop.StockKey is { } key && VendorStock.Consume(CharacterName(player), key, token, PersonalStashOf(player));
         bool equipped = ItemModStats.EquipmentRows.Contains(targetRow);
@@ -515,9 +528,15 @@ static class VendorsFeature
                 missing = unmet;
             else
             {
-                purchase = ItemMoves.PurchaseAndSocketVendor(items,
-                    shop.Npc.Npc.Id.EndsWith("/Siosa", StringComparison.Ordinal) ? null : stash, PersonalStashOf(player),
-                    offer.Item.Item, catalog, targetRow, buy.TargetItemId, (int)buy.Socket, ShapeOf, Consume, out why);
+                lock (player.Npcs)
+                {
+                    if (ActiveNpcShop(player) != shop) return;
+                    before = items.Items(PlayerInventories.MainInventory);
+                    purchase = ItemMoves.PurchaseAndSocketVendor(items,
+                        shop.Npc.Npc.Id.EndsWith("/Siosa", StringComparison.Ordinal) ? null : stash, stash,
+                        offer.Item.Item, catalog, targetRow, buy.TargetItemId, (int)buy.Socket, ShapeOf, Consume, out why);
+                    if (purchase is not null) after = items.Items(PlayerInventories.MainInventory);
+                }
                 if (purchase is not null && equipped)
                 {
                     if (purchase.Displaced is { } displaced)
@@ -543,16 +562,12 @@ static class VendorsFeature
         }
         if (finite) lock (player.Npcs) shop.Items.Remove(buy.OfferItemId);
         foreach (var payment in purchase.Payments) await SendStashPayment(player, stash, payment.Stash);
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-            items.NextRevision(PlayerInventories.MainInventory), before, items.Items(PlayerInventories.MainInventory)),
-            "0x00bf vendor payment for direct socket");
+        await SendPurchaseChanges(player, before, after, "0x00bf vendor payment for direct socket");
         if (targetRow != PlayerInventories.MainInventory)
-            await Send(player, InstanceItems.InventoryChange(buy.InventoryId, items.NextRevision(targetRow),
-                [purchase.Host.Id], [purchase.Host]),
+            await SendInventoryDelta(player, targetRow, [purchase.Host.Id], [purchase.Host],
                 $"0x00bf inventory {buy.InventoryId}: item {purchase.Host.Id} with vendor gem in socket {buy.Socket}");
         if (purchase.Displaced is { } displacedGem)
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-                items.NextRevision(PlayerInventories.Cursor), [], [displacedGem]),
+            await SendInventoryDelta(player, PlayerInventories.Cursor, [], [displacedGem],
                 $"0x00bf cursor: hold displaced gem {displacedGem.Id} from socket {buy.Socket}");
         if (equipped) await SendEquipment(player, items);
         await Send(player, InstanceItems.InventoryChange(offer.Tab, shop.NextRevision(offer.Tab), [buy.OfferItemId],
@@ -1094,7 +1109,7 @@ static class VendorsFeature
         AsyncTradeShops.Add(openShop, merchant);
         lock (player.Npcs)
         {
-            if (!dialogue.Current() || player.Sale is not null
+            if (!dialogue.Current() || player.Sale is not null || player.Trade is not null
                 || !ReferenceEquals(player.Npcs.GetValueOrDefault(npcObject), npc)) return;
             player.Shop = openShop;
             player.InNpcTalk = false;
@@ -1141,7 +1156,7 @@ static class VendorsFeature
         lock (player.Npcs)
         {
             if (player.Shop != shop) return false;
-            if (dialogue.Current()) return true;
+            if (dialogue.Current() && player.Trade is null) return true;
             player.Shop = null;
             RetireInterruptedWindow(dialogue);
             return false;
@@ -1170,7 +1185,7 @@ static class VendorsFeature
         await RefreshBenchBalance(player, clear: true, still: dialogue.Current);
         lock (player.Npcs)
         {
-            if (!dialogue.Current() || player.Sale is not null) return false;
+            if (!dialogue.Current() || player.Sale is not null || player.Trade is not null) return false;
             player.BenchOpen = false;
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
@@ -1196,7 +1211,7 @@ static class VendorsFeature
             .ToDictionary(p => p.Item.Id)) { StockKey = window.Key, Finite = window.Finite, PayResource = window.PayResource, RefreshBalance = window.RefreshBalance };
         lock (player.Npcs)
         {
-            if (!dialogue.Current() || player.Sale is not null
+            if (!dialogue.Current() || player.Sale is not null || player.Trade is not null
                 || refreshing is not null && !CurrentShop(player, refreshing, npcObject)) return;
             if (gambleOffers is not null) Gambling.Remember(next, gambleOffers);
             player.Shop = next;
@@ -1259,9 +1274,8 @@ static class VendorsFeature
     }
 
     static bool CurrentShop(Player player, OpenShop shop, uint npcObject) =>
-        ReferenceEquals(player.Shop, shop) && player.Npcs.GetValueOrDefault(npcObject) == shop.Npc
-        && InstancePresence.IsInGame(player) && player.PendingTransfer is null && !player.Paused
-        && player.PlayerLife > 0 && player.Sale is null && player.InteractionClosing == 0
+        player.TalkingTo == npcObject && ActiveNpcShop(player) == shop
+        && InstancePresence.IsInGame(player) && !player.Paused && player.InteractionClosing == 0
         && Dist(player.Walk.Position(AreaTime(player)), (shop.Npc.X, shop.Npc.Y)) <= InteractionCloseRange(NpcInteractionSize(shop.Npc));
 
     static readonly ConditionalWeakTable<OpenShop, object> Refreshing = new();
@@ -1274,7 +1288,7 @@ static class VendorsFeature
         lock (player.Npcs)
         {
             shop = player.Shop;
-            npcObject = shop is null ? 0 : player.Npcs.FirstOrDefault(p => p.Value == shop.Npc).Key;
+            npcObject = player.TalkingTo;
         }
         if (shop is null || npcObject == 0 || Items.Error is not null
             || VendorCatalog.Default.Find(shop.Npc.Npc.Id)?.Kind != KiracStock.Kind
