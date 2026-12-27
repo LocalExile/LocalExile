@@ -319,10 +319,13 @@ public partial class Program
             copy.Viewer == expected.ViewerSequence
             && (expected.AreaSequence is not { } sequence || copy.Sequence == sequence);
 
+        long? EmittedViewer(long original) =>
+            player.Connection.AreaCopyOf(id) is { } seen && seen.Sequence == original
+                ? seen.Viewer : predecessor?.ViewerSequence ?? observedCopy;
+
         public void RemovedAfterWrite(long original)
         {
-            player.Connection.ForgetAreaCreate(id, original, exact: true, 0,
-                predecessor?.ViewerSequence ?? observedCopy);
+            player.Connection.ForgetAreaCreate(id, original, exact: true, 0, EmittedViewer(original));
             if (predecessor is not null) player.Connection.WorldOutput.RemovedDirect(id, original, predecessor);
         }
 
@@ -363,9 +366,11 @@ public partial class Program
                 {
                     if (!ReferenceEquals(player.Connection.WorldOutput.DirectPredecessor(id), predecessor))
                         return false;
-                    // A different viewer incarnation on the wire is not this predecessor;
-                    // WithdrawUnpublished retires only this unpublished handle before any write.
-                    if (copy is { } emitted && !MatchesPredecessor(emitted, predecessor))
+                    // A private/scoped successor incarnation is not this predecessor;
+                    // WithdrawUnpublished retires only that unpublished handle before any write.
+                    // A shared lifetime's removal reaches every viewer reconstruction on the wire.
+                    if ((privateView || predecessor.ViewerSequence != 0)
+                        && copy is { } emitted && !MatchesPredecessor(emitted, predecessor))
                         return true;
                 }
                 else if (observedCopy is { } viewer)
@@ -388,8 +393,9 @@ public partial class Program
         {
             if (removal is not { } generation || sequence is not { } original) return false;
             var copy = player.Connection.AreaCopyOf(id);
+            bool scoped = privateView || predecessor is not null && predecessor.ViewerSequence != 0;
             bool published = copy is { } seen && seen.Sequence == original
-                && (predecessor is not null ? MatchesPredecessor(seen, predecessor)
+                && (predecessor is not null ? !scoped || MatchesPredecessor(seen, predecessor)
                     : observedCopy is null || seen.Viewer == observedCopy);
             if (published) return false;
             player.Connection.WithdrawAreaCreate(id, original,
@@ -435,9 +441,9 @@ public partial class Program
             {
                 if (removal is { } generation)
                 {
+                    long? viewer = EmittedViewer(original);
                     player.Connection.ForgetAreaCreate(id, original, false,
-                        Math.Max(predecessor?.ViewerSequence ?? 0, observedCopy ?? 0),
-                        predecessor?.ViewerSequence ?? observedCopy ?? 0);
+                        Math.Max(viewer ?? 0, observedCopy ?? 0), viewer ?? 0);
                     Retire(original, generation);
                 }
                 else if (!privateView)
