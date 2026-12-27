@@ -153,8 +153,7 @@ public static partial class Game
                     caster = layer.Cast.Caster;
                 }
                 if (total > 0)
-                    Damage.Add(total * (end - From) * MonsterDotTakenOver(monster, DamageType.Chaos, From, end, From),
-                        caster, end);
+                    Damage.Accrue(monster, From, end, DamageType.Chaos, total, caster);
                 From = end;
             }
             From = now;

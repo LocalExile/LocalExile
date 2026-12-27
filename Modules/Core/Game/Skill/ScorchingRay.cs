@@ -66,8 +66,7 @@ public static partial class Game
                     caster = source.Caster;
                 }
                 if (best > 0)
-                    Damage.Add(perCaster.Values.Sum() * (end - Cursor)
-                        * MonsterDotTakenOver(target, DamageType.Fire, Cursor, end, Cursor), caster, end);
+                    Damage.Accrue(target, Cursor, end, DamageType.Fire, perCaster.Values.Sum(), caster);
                 Cursor = end;
             }
             Cursor = now;

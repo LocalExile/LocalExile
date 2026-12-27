@@ -79,12 +79,16 @@ public static partial class Game
                 }
                 if (end > at)
                 {
-                    // Reap uses one application. Exsanguinate can have stacks from different casters or gear sets.
-                    double Taken(double dps, DamageType type) => dps == 0 ? 0
-                        : (end - at) * dps * MonsterDotTakenOver(monster, type, at, end, at);
-                    double damage = buffRow == ReapDamageRow ? Taken(strongest, strongestType)
-                        : Taken(physical, DamageType.Physical) + Taken(fire, DamageType.Fire);
-                    Damage.Add(damage, caster, end);
+                    if (buffRow == ReapDamageRow)
+                        Damage.Accrue(monster, at, end, strongestType, strongest, caster);
+                    else if (fire == 0 || physical == 0)
+                        Damage.Accrue(monster, at, end, strongestType, physical + fire, caster);
+                    else
+                    {
+                        if (MonsterDotTakenBoundaries(monster, at, end) is { } cuts)
+                            foreach (double cut in cuts) AccrueMixed(monster, cut);
+                        AccrueMixed(monster, end);
+                    }
                 }
                 at = Math.Max(at, end);
                 for (int i = Active.Count - 1; i >= 0; --i)
@@ -95,6 +99,28 @@ public static partial class Game
                 }
             }
             at = Math.Max(at, now);
+        }
+
+        // Exsanguinate can stack physical and converted fire damage. Compare each stack
+        // after mitigation so a resisted or immune application cannot take another's kill.
+        void AccrueMixed(SpawnedMonster monster, double end)
+        {
+            double sample = Math.BitDecrement(end);
+            double physical = MonsterDotTaken(monster, DamageType.Physical, sample);
+            double fire = MonsterDotTaken(monster, DamageType.Fire, sample);
+            double total = 0, strongest = 0;
+            Player? caster = null;
+            foreach (var application in Active)
+            {
+                var cast = application.Cast;
+                double rate = cast.Dps * (cast.Type == DamageType.Fire ? fire : physical);
+                total += rate;
+                if (rate <= strongest) continue;
+                strongest = rate;
+                caster = cast.Caster;
+            }
+            Damage.Add(at, end, total, caster);
+            at = end;
         }
 
         internal void Add(BloodSpellCast cast, double now, double rate)

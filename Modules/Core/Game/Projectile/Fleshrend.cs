@@ -38,7 +38,7 @@ public static partial class Game
                     caster = stack.Cast.Caster;
                 }
                 if (end > at)
-                    Damage.Add((end - at) * total * MonsterDotTakenOver(monster, DamageType.Physical, at, end, at), caster, end);
+                    Damage.Accrue(monster, at, end, DamageType.Physical, total, caster);
                 at = Math.Max(at, end);
                 for (int i = Stacks.Count - 1; i >= 0; i--)
                     if (Stacks[i].Ends <= at) Stacks.RemoveAt(i);

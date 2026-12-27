@@ -327,48 +327,60 @@ static partial class Game
 
     static double ChaosDamageToKill(SpawnedMonster m) => DotDamageToKill(m, chaos: true);
 
-    // Contacts and retiming can accrue several casters' damage before the area pays it.
-    // Only a change in who earned a whole point needs an extra entry. Life and ES can
-    // change before payment, so select the lethal point against the pools at commit.
+    // Contacts and retiming can accrue damage before the area pays it. Life and ES can
+    // change in between. Keep the last earning interval inline and save earlier ones only
+    // when another interval earns a whole point, even if the same caster owns both.
     struct PendingDotDamage
     {
+        readonly record struct Interval(double From, double Until, double Rate, double Before, int Through, Player? Caster);
         double balance;
-        Player? owner;
-        double end;
-        List<(int Through, Player Owner, double End)>? earlier;
+        Interval last;
+        List<Interval>? earlier;
 
         readonly int Whole => (int)Math.Clamp(RecoveryPool.SnapWholePoint(balance), 0, int.MaxValue);
 
-        public void Add(double damage, Player? caster, double until)
+        public void Accrue(SpawnedMonster monster, double from, double until, DamageType type, double dps, Player? caster)
         {
-            if (!(damage > 0)) return;
-            int previous = Whole;
-            balance += damage;
-            if (Whole <= previous) return;
-            if (owner is not null && !ReferenceEquals(caster, owner))
-                (earlier ??= []).Add((previous, owner, end));
-            owner = caster;
-            end = until;
+            if (MonsterDotTakenBoundaries(monster, from, until) is { } cuts)
+                foreach (double cut in cuts)
+                {
+                    Add(from, cut, dps * MonsterDotTaken(monster, type, Math.BitDecrement(cut)), caster);
+                    from = cut;
+                }
+            Add(from, until, dps * MonsterDotTaken(monster, type, Math.BitDecrement(until)), caster);
         }
 
-        public int Take(SpawnedMonster monster, DamageType type, out Player? caster, out double through)
+        public void Add(double from, double until, double rate, Player? caster)
         {
+            if (!(rate > 0)) return;
+            double before = balance;
+            balance += (until - from) * rate;
             int whole = Whole;
-            caster = owner;
-            through = end;
-            if (earlier is { Count: > 0 })
+            if (whole <= last.Through) return;
+            if (last.Through > 0) (earlier ??= []).Add(last);
+            last = new(from, until, rate, before, whole, caster);
+        }
+
+        public int Take(SpawnedMonster monster, DamageType type, out Player? caster, out double at)
+        {
+            int whole = last.Through;
+            var part = last;
+            at = part.Until;
+            uint lethal = whole >= monster.Life ? DotDamageToKill(monster, type == DamageType.Chaos) : uint.MaxValue;
+            if (whole > 0 && lethal <= whole)
             {
-                uint lethal = DotDamageToKill(monster, type == DamageType.Chaos);
-                foreach (var part in earlier)
-                    if (part.Through >= lethal)
-                    {
-                        caster = part.Owner;
-                        through = part.End;
-                        break;
-                    }
-                earlier.Clear();
+                if (earlier is not null)
+                    foreach (var candidate in earlier)
+                        if (candidate.Through >= lethal)
+                        {
+                            part = candidate;
+                            break;
+                        }
+                at = Math.Clamp(part.From + (lethal - part.Before) / part.Rate, part.From, part.Until);
             }
-            owner = null;
+            caster = part.Caster;
+            earlier?.Clear();
+            last = default;
             balance = whole == int.MaxValue ? 0 : balance - whole;
             return whole;
         }
@@ -499,8 +511,8 @@ static partial class Game
             void CommitPending(uint id, SpawnedMonster m, ref PendingDotDamage pending, string by, DamageType type,
                 bool reap = false)
             {
-                int damage = pending.Take(m, type, out var caster, out double end);
-                Commit(id, m, damage, caster, by, type, reap ? end : null);
+                int damage = pending.Take(m, type, out var caster, out double at);
+                Commit(id, m, damage, caster, by, type, Math.BitDecrement(at), reap ? at : null);
             }
 
             void TickBloodSpell(uint id, SpawnedMonster m, BloodSpellDamage dot, string by, bool reap = false)
@@ -582,7 +594,7 @@ static partial class Game
             }
 
             void Commit(uint id, SpawnedMonster m, int damage, Player? caster, string effect, DamageType type,
-                double? reapDamageEnd = null, double? lootAt = null, DegenLootSource? loot = null)
+                double lootAt, double? reapDamageEnd = null, DegenLootSource? loot = null)
             {
                 if (damage <= 0 || m.NonTargetable) return;
                 var owner = DotOwner(player, caster);
@@ -597,7 +609,7 @@ static partial class Game
                 if (m.Life == 0)
                 {
                     if (owner is null) CaptureLootAilmentsAtDeath(m, now);
-                    RecordDegenLoot(player.Area, m, lootAt ?? now, loot);
+                    RecordDegenLoot(player.Area, m, lootAt, loot);
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m, reapDamageEnd: reapDamageEnd);
                     m.LastHitBy = owner;
