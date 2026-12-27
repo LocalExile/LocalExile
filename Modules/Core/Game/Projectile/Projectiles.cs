@@ -2342,10 +2342,7 @@ public static partial class Game
                     contactCache.WeaponAllDamageChills = MasteryMechanics.WeaponAllDamageCanChill(player, shot.SkillStats, shot.Spell, shot.WeaponClass, weaponLocal);
                     contactCache.WeaponWitherChance = weaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0;
                     contactCache.AilmentSkillStats = WithWeaponHandDebuffStats(shot.SkillStats, player, weaponLocal, offHand: shot.OffHandWeapon, weaponClass: shot.WeaponClass);
-                    var offWeapon = shot.OffHandWeapon ? null : OffhandWeaponFor(Player);
-                    contactCache.WeaponHandBlind = WithWeaponHandBlind(
-                        shot.Blind.WithWeapon(offWeapon?.LocalSources), player, shot.SkillStats,
-                        shot.OffHandWeapon || offWeapon is not null);
+                    contactCache.WeaponHandBlind = WithWeaponHandBlind(shot.Blind, player, shot.SkillStats, shot.OffHandWeapon);
                     contactCache.AttackGains = AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell);
                     contactCache.HasWeaponFlags = true;
                 }
