@@ -95,6 +95,9 @@ Failed settlement leaves both durable inventories unchanged.
    side; 0xb9 (accepted) closes both windows. Not enough room clears the acceptances and says so.
 5. **Cancel:** 0xb1, a disconnect or leaving the area (`CancelPlayerTrade`) restores each view before releasing its
    reserved cells. A cancellation that races acceptance follows the same request into the open window.
+   During travel, the two hand inventories update before the area change. If travel fails, the retained area
+   also gets the updated equipment. A reconnect settles both weapon sets before loading stats because
+   reservations live only in memory.
 
 ## 5. Party (live 2026-10-29, two clients in one town)
 
