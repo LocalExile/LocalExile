@@ -1752,10 +1752,11 @@ public static partial class MonsterSkills
     internal const double ChargeStartDelay = .085;
 
     // The movement stat and the walk use the same charge multiplier when a slow changes mid-run.
-    sealed class ChargeMotion(int action, double scale, double tail)
+    sealed class ChargeMotion(int action, double scale, double tail, int ownPct)
     {
         public int Action => action;
         public double Scale => scale;
+        public double Baseline { get; set; }
         public int MovementPct(int pct) => (int)Math.Round((100 + pct) * Scale) - 100;
 
         // The swing and any independent hold are floors. Only our own travel deadline can
@@ -1774,16 +1775,39 @@ public static partial class MonsterSkills
             m.BusyUntil = lastUntil = Math.Max(Math.Max(swingUntil, otherUntil), arrival + tail);
         }
 
-        public void Abandon(SpawnedMonster m, double now)
+        public void Release(SpawnedMonster m, SpawnedMonster.AreaBinding binding, double now, bool leaving)
         {
-            if (m.BusyUntil == lastUntil) m.BusyUntil = Math.Max(now, otherUntil);
-            if (m.SwingGeneration == Action) m.SwingGeneration = null;
-            if (m.QueuedActionGeneration == Action) m.QueuedActionGeneration = null;
-            m.Walk.StopAt(now);
+            if (m.SharedActionGeneration != Action || m.SwingGeneration is { } swing && swing != Action) return;
+            m.SharedActionGeneration = null;
+            if (leaving && m.ActionGeneration == Action)
+            {
+                if (m.BusyUntil == lastUntil) m.BusyUntil = Math.Max(now, otherUntil);
+                if (m.SwingGeneration == Action) m.SwingGeneration = null;
+                if (m.QueuedActionGeneration == Action) m.QueuedActionGeneration = null;
+                m.Walk.StopAt(now);
+            }
+            else if (m.ActionGeneration != Action && m.BusyUntil == lastUntil)
+                m.BusyUntil = Math.Max(swingUntil, otherUntil);
+            if (m.Ailments.WalkFactor > 0)
+                m.Walk.SetSpeed(Baseline * m.Ailments.WalkFactor, now);
+            else m.WalkSpeedAtZeroFactor = Baseline;
+            m.Walk.ChargesThrough = false;
+            if (!m.Dead && (!leaving || !binding.Area.Monsters.ContainsKey(binding.Id)))
+                binding.Area.Stats.Set(binding.Id, Stat.MovementVelocityPlusPct,
+                    m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct);
         }
     }
 
     static readonly RuleTable<SpawnedMonster.AreaBinding, ChargeMotion> Charges = new();
+
+    // A pull can end recovery and admit a new swing before the charge's next wake.
+    // Return the borrowed speed and any travel-only extension while this action still owns them.
+    internal static void InterruptCharge(SpawnedMonster m, double now)
+    {
+        if (m.SharedActionGeneration is not null && m.Binding is { } binding
+            && Charges.TryGetValue(binding, out var charge) && charge.Action != m.ActionGeneration)
+            charge.Release(m, binding, now, leaving: false);
+    }
 
     internal static int SyncChargeMovement(SpawnedMonster m, int pct)
     {
@@ -1803,8 +1827,7 @@ public static partial class MonsterSkills
         if (m.Binding is not { } binding) return;
         int ownPct = m.Mods.Effects.MovementPct;
         var motion = new ChargeMotion(action, Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct),
-            player.LockstepActionTail);
-        double baseline = 0;
+            player.LockstepActionTail, ownPct);
         double startedAt = 0, runsFrom = 0, arrives = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
@@ -1827,7 +1850,7 @@ public static partial class MonsterSkills
             // Sample the unmodified speed at admission so a slow that changes during the run
             // is applied to the original walking speed when this action releases it.
             double walkSpeed = m.Walk.Speed;
-            baseline = m.Ailments.WalkFactor > 0 ? walkSpeed / m.Ailments.WalkFactor
+            motion.Baseline = m.Ailments.WalkFactor > 0 ? walkSpeed / m.Ailments.WalkFactor
                 : m.WalkSpeedAtZeroFactor > 0 ? m.WalkSpeedAtZeroFactor : walkSpeed;
             int movement = m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct;
             SetStats(player, id, [(Stat.MovementVelocityPlusPct, motion.MovementPct(movement))]);
@@ -1860,13 +1883,12 @@ public static partial class MonsterSkills
                 $"0x01ab monster 0x{id:x} ({m.Label}) charges with skill 0x{a.SkillId:x4} at {ownPct + bonusPct:+0;-0}% movement speed"))
                 return;
             Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) charge from {from} to {target}: arrives in {arrives - startedAt:0.00} s");
-            // A speed change can move the deadline in either direction. Only the final step pass
-            // gets a bounded allowance, measured from the current arrival, including after a handoff.
+            // Unlike a fixed contact, a slow expiring can bring arrival forward on any frame.
+            // Wake on the next frame, including while waiting for the final step pass.
             while (true)
             {
                 double now = AreaTime(player);
-                double until = now < arrives ? Math.Min(arrives, now + MonsterActionRecheckMs / 1000d)
-                    : Math.Min(arrives + .25, now + .016);
+                double until = Math.Min(now + FrameMs / 2000d, now < arrives ? arrives : arrives + .25);
                 if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, until, binding)))
                     return;
                 arrives = Math.Max(runsFrom, m.Walk.ArrivesAt);
@@ -1879,7 +1901,8 @@ public static partial class MonsterSkills
         {
             m.LeftArea -= OnLeave;
             if (Charges.TryGetValue(binding, out var current) && ReferenceEquals(current, motion)) Charges.Remove(binding);
-            if (baseline > 0 && ReferenceEquals(m.Binding, binding)) RestoreMovement(AreaTime(player), leaving: false);
+            if (motion.Baseline > 0 && ReferenceEquals(m.Binding, binding))
+                motion.Release(m, binding, AreaTime(player), leaving: false);
         }
 
         // Detach runs before a removed body can rejoin under the same id. Retire the old run
@@ -1888,22 +1911,7 @@ public static partial class MonsterSkills
         {
             if (!ReferenceEquals(area, binding.Area) || entity != id) return;
             m.LeftArea -= OnLeave;
-            if (m.Binding is null) RestoreMovement(area.Time, leaving: true);
-        }
-
-        void RestoreMovement(double now, bool leaving)
-        {
-            // A stun can invalidate this generation, but must not leave its bonus behind.
-            if (m.SharedActionGeneration != action || m.SwingGeneration is { } swing && swing != action) return;
-            m.SharedActionGeneration = null;
-            if (leaving && m.ActionGeneration == action) motion.Abandon(m, now);
-            if (m.Ailments.WalkFactor > 0)
-                m.Walk.SetSpeed(baseline * m.Ailments.WalkFactor, now);
-            else m.WalkSpeedAtZeroFactor = baseline;
-            m.Walk.ChargesThrough = false;
-            if (!m.Dead && (!leaving || !binding.Area.Monsters.ContainsKey(id)))
-                binding.Area.Stats.Set(id, Stat.MovementVelocityPlusPct,
-                    m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct);
+            if (m.Binding is null) motion.Release(m, binding, area.Time, leaving: true);
         }
 
         if (!a.Damage.IsZero && ReferenceEquals(m.Binding, binding) && MonsterActionCurrent(player, id, m, action))
