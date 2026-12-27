@@ -66,6 +66,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveMonsterAegisOnUnload();
         Rules.RemoveMonsterArcticArmoursOnUnload();
         MonsterSkills.RemoveMonsterSelfBuffsOnUnload();
+        MonsterSkills.RemoveMonsterTravelOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
         Rules.RemoveTentaclePortalsOnUnload();
