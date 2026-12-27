@@ -1710,7 +1710,8 @@ public static partial class Game
                 var blockAttacker = !shot.Spell && CanBlockContact(target, false, directProjectile, contactTime)
                     ? StatSourceValues(Player) : null;
                 int rampageBlockPct = MonsterBlocks(target, random, shot.Spell, contactTime, shot.SkillStats, blockAttacker,
-                    projectile: directProjectile) ? MonsterBlockedDamagePct(target) : -1;
+                    projectile: directProjectile, playerId: Player.Id, weaponClass: shot.WeaponClass,
+                    weaponLocal: shot.WeaponLocal) ? MonsterBlockedDamagePct(target) : -1;
                 if (rampageBlockPct == 0) return ProjectileHitResult.Blocked;
                 var added = PoachersAddedPhysical(target, contactTime)
                     .Add(target.Impale.Stacks > 0 ? MasterOfMetalAddedPhysical(blockAttacker ?? StatSourceValues(Player), target) : default)
