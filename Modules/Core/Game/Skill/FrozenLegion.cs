@@ -110,12 +110,10 @@ public static partial class Game
         var centre = Along(SweepCentreOffset);
         int epoch = player.ProjectileEpoch;
         bool Current() => session.Active && player.ProjectileActive(epoch) && player.PlayerLife > 0;
-        bool created = false;
-        player.TrackProjectileObject(id);
+        if (player.RegisterProjectileObject(id) is not { } registration) return;
         session.Create(id, () =>
         {
             if (!Current()) return null;
-            created = true;
             return InstanceEntities.CreateObject(id, FrozenStatueType,
                 FrozenLegionStatueObject.Blob(at.X, at.Y, rotation, actorSkill, equipment, [(Stat.HideMiniLifeBar, 1)]));
         }, wake: true, log: $"Frozen Legion statue at ({at.X},{at.Y})");
@@ -129,8 +127,7 @@ public static partial class Game
         session.ScheduleContact(release, Current, Release);
         session.Runtime.Schedule(release + ProjectileRuntime.Time(SweepClipSeconds / speed), () =>
         {
-            if (player.UntrackProjectileObject(id) && created)
-                session.WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], log: "Frozen Legion statue retirement", remove: true);
+            session.RemoveTrackedObject(id, registration, "Frozen Legion statue retirement");
         });
 
         (int X, int Y) Along(double length)

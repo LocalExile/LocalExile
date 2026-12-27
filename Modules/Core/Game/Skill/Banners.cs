@@ -286,10 +286,12 @@ public static partial class Game
         }
         banner.Recipients.Clear();
         MarkBannerAllyAurasChanged(player);
-        player.UntrackProjectileObject(banner.Object);
-        if (player.LeavingArea || player.Closed) return;
-        if (retiring) player.RetiredCombatObjects.Add(banner.Object);
-        else ProjectilesFor(player).WorldRecords(banner.Object, () => [InstanceProtocol.RemoveObject(banner.Object)], remove: true);
+        if (retiring || player.LeavingArea || player.Closed)
+        {
+            if (player.UntrackProjectileObject(banner.Object) && !player.LeavingArea && !player.Closed)
+                player.RetiredCombatObjects.Add(banner.Object);
+        }
+        else ProjectilesFor(player).RemoveTrackedObject(banner.Object);
     }
 
     static void LeaveBannerRangeLocked(Player player, BannerState state, PlacedBanner banner, double now)

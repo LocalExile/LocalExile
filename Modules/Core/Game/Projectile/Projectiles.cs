@@ -644,6 +644,11 @@ public static partial class Game
             // removals cannot run, so pass live objects to the replacement generation first.
             // invalid is already set and End marks the visual under MoveGate: a create not committed by then builds
             // nothing.
+            lock (pendingEffects)
+            {
+                foreach (var registration in pendingEffects) RetireSkillEffectObject(registration.Id, registration);
+                pendingEffects.Clear();
+            }
             foreach (var visual in unremoved.Values) RemoveInactive(visual, visual.End());
             unremoved.Clear();
             Runtime.Clear();
@@ -662,12 +667,46 @@ public static partial class Game
             output.Writer.TryComplete();
         }
 
-        void RetireSkillEffectObject(uint id)
+        void RetireSkillEffectObject(uint id, Player.ProjectileRegistration? expected = null)
         {
-            // A transfer already took these IDs for its own removal. A replacement combat generation drains
-            // the remaining owned objects through the normal world-output fence.
-            if (Player.UntrackProjectileObject(id) && !Player.LeavingArea && !Player.Closed)
-                Player.RetiredCombatObjects.Add(id);
+            // Travel may already own this registration. Otherwise hand the visible object to
+            // the replacement combat generation or retire the last disconnected owner's replay.
+            var registration = expected ?? Player.ProjectileRegistrationFor(id);
+            if (registration is null || !Player.UntrackProjectileObject(id, registration)) return;
+            if (!Player.LeavingArea && !Player.Closed) Player.RetiredCombatObjects.Add(id);
+            else if (registration.PublishedThrough is { } sequence)
+                Player.Area.Objects.RetireShared(id, Player, Player.Area.DriverGeneration, through: sequence);
+        }
+
+        // The skill can discard its own node at expiry, but keep the registration until output
+        // projects the removal. Travel or rules retirement may take it before that happens.
+        readonly HashSet<Player.ProjectileRegistration> pendingEffects = [];
+
+        internal void RemoveTrackedObject(uint id, Player.ProjectileRegistration? expected = null, string? log = null)
+        {
+            var registration = expected ?? Player.ProjectileRegistrationFor(id);
+            if (registration is null) return;
+            lock (pendingEffects)
+            {
+                if (!Active) { RetireSkillEffectObject(id, registration); return; }
+                if (!pendingEffects.Add(registration)) return;
+            }
+            Enqueue(async () =>
+            {
+                try
+                {
+                    // This queue runs after the create intent. A suppressed create owes no packet
+                    // and must not invent a placeholder for an object that never existed.
+                    if (registration.PublishedThrough is null)
+                    {
+                        Player.UntrackProjectileObject(id, registration);
+                        return;
+                    }
+                    await SendWorldRecordsNow(id, () => Player.UntrackProjectileObject(id, registration)
+                        ? [InstanceProtocol.RemoveObject(id)] : null, log, false, true, false, null, registration);
+                }
+                finally { lock (pendingEffects) pendingEffects.Remove(registration); }
+            });
         }
 
         // Disconnection retires the area copy. A reload hands off to the next combat generation.
@@ -1113,7 +1152,7 @@ public static partial class Game
                 if (ReferenceEquals(openWorld, queued)) openWorld = null;
             if (queued.Items is { } group) return SendGroupedWorldRecords(group);
             var first = queued.First;
-            return SendWorldRecordsNow(first.Id, first.Snapshot, first.Log, false, false, false);
+            return SendWorldRecordsNow(first.Id, first.Snapshot, first.Log, false, false, false, null, null);
         }
 
         async Task SendGroupedWorldRecords(List<WorldGroupItem> group)
@@ -1149,11 +1188,11 @@ public static partial class Game
                 if (!paused) break;
                 await AreaDelay(Player, 0.016);
             }
-            if (Active) foreach (var (id, snapshot, log) in group) await SendWorldRecordsNow(id, snapshot, log, false, false, false);
+            if (Active) foreach (var (id, snapshot, log) in group) await SendWorldRecordsNow(id, snapshot, log, false, false, false, null, null);
         }
 
         async Task SendWorldRecordsNow(uint id, Func<byte[][]?> snapshot, string? log, bool create, bool remove, bool wake,
-            Visual? origin = null, Player.ProjectileRegistration? registration = null)
+            Visual? origin, Player.ProjectileRegistration? registration)
         {
             while (Active)
             {
@@ -1191,9 +1230,16 @@ public static partial class Game
                 else if (remove)
                 {
                     bool sent = false;
+                    var area = Player.Area;
+                    long generation = area.DriverGeneration;
                     try { sent = await SendWorldRecordsEndingInRemoval(Player, id, Project, log); }
-                    // Claimed but refused (the connection closed under it): the area still loses the object.
-                    finally { if (claimed && !sent) RemoveFromArea(removed!); }
+                    finally
+                    {
+                        if (!sent && claimed) RemoveFromArea(removed!);
+                        else if (!sent && completed && origin is null && registration?.PublishedThrough is { } sequence
+                            && Player.ProjectileRegistrationFor(id) is null)
+                            area.Objects.RetireShared(id, null, generation, log, sequence);
+                    }
                 }
                 else
                     await SendWorldRecords(Player, id, Project, log);
