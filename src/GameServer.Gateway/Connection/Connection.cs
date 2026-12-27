@@ -82,19 +82,21 @@ public sealed partial class Connection(Player player)
 
     /// <summary>Whether this connection has delivered a shared-area create for <paramref name="id"/> that has not
     /// been hidden for this viewer or removed.</summary>
-    public bool IsAreaObjectPublished(uint id)
-    {
-        lock (areaPublishedGate) return areaPublishedObjects?.ContainsKey(id) == true;
-    }
+    public bool IsAreaObjectPublished(uint id) => AreaCreateOf(id) is not null && !WorldOutput.PendingDirectCreate(id);
 
-    internal bool NewerAreaCreate(uint id, long? through)
+    // Include an admitted direct birth here so a removal arriving in its frame can wait behind it.
+    internal long? AreaCreateOf(uint id)
     {
-        lock (areaPublishedGate) return areaPublishedObjects?.GetValueOrDefault(id) > through;
+        lock (areaPublishedGate) return areaPublishedObjects?.TryGetValue(id, out long sequence) == true ? sequence : null;
     }
 
     internal void NoteAreaCreate(uint id, long sequence)
     {
-        lock (areaPublishedGate) (areaPublishedObjects ??= [])[id] = sequence;
+        lock (areaPublishedGate)
+        {
+            (areaPublishedObjects ??= [])[id] = sequence;
+            if (cancelledCreates?.GetValueOrDefault(id) < sequence) cancelledCreates.Remove(id);
+        }
     }
 
     internal void ForgetAreaCreate(uint id, long through = long.MaxValue)
@@ -103,29 +105,21 @@ public sealed partial class Connection(Player player)
             if (areaPublishedObjects?.GetValueOrDefault(id) <= through) areaPublishedObjects.Remove(id);
     }
 
-    internal bool AcceptsRemoval(AreaDelta.Record record, out bool published)
-    {
-        lock (areaPublishedGate)
-        {
-            long? seen = areaPublishedObjects?.GetValueOrDefault(record.Entity);
-            published = seen is > 0;
-            return record.DirectRemoval is { } original ? seen == original : !(seen > record.RemovalThrough);
-        }
-    }
-
     // A shared create can still be in the area's delta when an immediate departure write wins
     // the send gate. Suppress its tail if the transfer is cancelled and this connection stays.
     Dictionary<uint, long>? cancelledCreates;
-    internal void CancelAreaCreate(uint id, long through) => (cancelledCreates ??= [])[id] = through;
+    internal void CancelAreaCreate(uint id, long through)
+    {
+        lock (areaPublishedGate) (cancelledCreates ??= [])[id] = through;
+    }
 
     internal bool TakeAreaRecord(AreaDelta.Record record)
     {
         if (!record.For(player)) return false;
-        if (cancelledCreates is not null && cancelledCreates.TryGetValue(record.Entity, out long through))
-        {
-            if (record.Kind != AreaDelta.Kind.Create || record.CreateSequence <= through) return false;
-            cancelledCreates.Remove(record.Entity);
-        }
+        if (cancelledCreates is not null)
+            lock (areaPublishedGate)
+                if (cancelledCreates.TryGetValue(record.Entity, out long through)
+                    && (record.Kind != AreaDelta.Kind.Create || record.CreateSequence <= through)) return false;
         if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
         if (record.Kind == AreaDelta.Kind.Hide)
         {

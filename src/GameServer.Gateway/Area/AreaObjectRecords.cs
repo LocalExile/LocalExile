@@ -163,6 +163,12 @@ public sealed class AreaObjectRecords(GameArea area)
         if (IsPlayer(entity) || IsSharedMonster(entity)) return;
         lock (objects)
         {
+            if (kind != AreaDelta.Kind.Create && recipient.Connection.AreaCreateOf(entity) is { } seen
+                && objects.TryGetValue(entity, out var current) && current[0].CreateSequence != seen)
+            {
+                if (kind == AreaDelta.Kind.Remove) recipient.Connection.ForgetAreaCreate(entity, seen);
+                return;
+            }
             if (kind == AreaDelta.Kind.Remove)
             {
                 recipient.Connection.ForgetAreaCreate(entity);

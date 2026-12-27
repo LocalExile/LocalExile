@@ -113,8 +113,9 @@ public partial class Program
         };
         if (kind == AreaDelta.Kind.Remove)
         {
+            var through = player.Connection.AreaCreateOf(target.Id);
             player.Connection.ForgetAreaCreate(target.Id);
-            player.Area.Objects.RetireShared(target.Id, player, player.Area.DriverGeneration, record.Log);
+            player.Area.Objects.RetireShared(target.Id, player, player.Area.DriverGeneration, record.Log, through);
         }
         else
             player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log, target.Registration);
@@ -185,7 +186,8 @@ public partial class Program
         {
             if (ViewOf.Value is not null || !ReplayableEntity(id)) return null;
             var area = player.Area;
-            if (area.Delta.ViewerOf(id, player) is not null || area.Objects.CreationOf(id) is not { } sequence) return null;
+            if (area.Delta.ViewerOf(id, player) is not null
+                || (player.Connection.AreaCreateOf(id) ?? area.Objects.CreationOf(id)) is not { } sequence) return null;
             return new(player, area, id, sequence, log, remove ? area.DriverGeneration : null);
         }
 
@@ -305,7 +307,7 @@ public partial class Program
                 if (item.Registration?.PublishedThrough is { } sequence)
                     area.Objects.RetireShared(item.Id, player, generation, "departed object", sequence);
                 if (player.Closed || output.Closed || !ReferenceEquals(player.Area, area)
-                    || !ReferenceEquals(connection.Session, wire) || connection.NewerAreaCreate(item.Id, item.Through)
+                    || !ReferenceEquals(connection.Session, wire) || connection.AreaCreateOf(item.Id) > item.Through
                     || player.ProjectileRegistrationFor(item.Id) is not null) continue;
                 bool written = output.PrepareDeparture(item, discard, out var target);
                 if (!written && target is not { State: WorldObject.BirthState.Retired }) continue;
@@ -534,9 +536,12 @@ public partial class Program
         for (int i = 0; i < delta.Count; i++)
         {
             var record = delta[i];
-            if (record.Kind == AreaDelta.Kind.Remove && record.For(player)
-                && (!player.Connection.AcceptsRemoval(record, out bool published)
-                    || !player.Connection.WorldOutput.PrepareAreaRemoval(record, published, ref removals))) continue;
+            if (record.Kind == AreaDelta.Kind.Remove && record.For(player))
+            {
+                var seen = player.Connection.AreaCreateOf(record.Entity);
+                if (seen > record.RemovalThrough || record.DirectRemoval is { } original && seen != original
+                    || !player.Connection.WorldOutput.PrepareAreaRemoval(record, seen.HasValue, ref removals)) continue;
+            }
             if (player.Connection.TakeAreaRecord(record) && player.Connection.TakeHitRecord(record, shared))
             {
                 if (record.FinalUpdate is { } update) shared.Add(new(update, null, WorldOrder.First, SharedView: true));

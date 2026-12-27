@@ -239,6 +239,11 @@ public sealed class WorldOutput
         lock (sync) return objects.TryGetValue(id, out var target) && target.Direct;
     }
 
+    internal bool PendingDirectCreate(uint id)
+    {
+        lock (sync) return objects.GetValueOrDefault(id) is { Direct: true, State: WorldObject.BirthState.Admitted };
+    }
+
     // The caller identifies an already published object. A pending birth is returned as pending, never bypassed.
     public WorldObject PublishedObject(uint id)
     {
