@@ -1152,6 +1152,7 @@ public sealed class PlayerWalk
                 Step = segment.Step * timeScale,
             });
         }
+        SettleTravel(now);
         _segments = retimed;
     }
 
