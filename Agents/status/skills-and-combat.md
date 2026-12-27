@@ -231,7 +231,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Movement speed and action speed. Docs: [07](../docs/protocol/07-latency-visibility-movement.md) Â§3.
 - Block and Spell Block. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Endurance, Frenzy, Power, converted, Brine and Blood Charges, including named grant durations, Reap's life cost and
-  mixed-target hits.
+  mixed-target hits. Frenzy and Power gains keep their observed modifiers across a party stat rebuild.
+  Frenzy duration uses the resulting count. The Gluttonous Tide grants arrows for charges actually lost.
   Docs: [11](../docs/protocol/11-skills.md) §15.
 - Exsanguinate and its Transmission variant apply up to three physical damage-over-time stacks. Reap and
   Butchery use the strongest active application and settle Blood Charges when a marked enemy dies.

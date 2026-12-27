@@ -682,6 +682,66 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         }
     }
 
+    // Only Frenzy duration depends on the number held after the roll. Freeze its modifiers, not that count.
+    readonly record struct FrenzyTiming(int Increased, int PerCharge)
+    {
+        public int Get(uint stat) => stat switch
+        {
+            Stat.BaseFrenzyChargeDurationPlusPct => Increased,
+            Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge => PerCharge,
+            _ => 0,
+        };
+    }
+
+    readonly record struct GainInputs(Charges.Limits Limit, int Held, int MaximumChance, int BrineChance,
+        bool Converted, bool Blocked, int Cold, bool Shock, FrenzyTiming Timing, ChargeTriggers.MaximumEffects Effects);
+
+    GainInputs ReadGain(ChargeType type)
+    {
+        lock (observationGate)
+        {
+            Func<uint, int> get = observed.GetValueOrDefault;
+            if (ChargeTriggers.CannotGain(type, get)) return default(GainInputs) with { Blocked = true };
+            var limit = limits[(int)type];
+            FrenzyTiming timing = default;
+            if (type == ChargeType.Frenzy)
+            {
+                int per = get(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge);
+                if (per != 0)
+                    timing = new(get(Stat.ChargeDurationPlusPct) + get(Stat.BaseChargeDurationPlusPct)
+                        + get(Stat.BaseFrenzyChargeDurationPlusPct), per);
+            }
+            return new(limit, State.Effective(type, limit), get(ChargeGains.ToMaximumStat(type)),
+                type == ChargeType.Endurance ? get(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) : 0,
+                get(Charges.ConversionFlag(type)) != 0, false,
+                type == ChargeType.Power ? get(ChargeTriggers.ColdDamageOnMaximumPower) : 0,
+                type == ChargeType.Power && get(ChargeTriggers.ShockOnMaximumPower) != 0,
+                timing, ChargeTriggers.ReadMaximum(type, get));
+        }
+    }
+
+    // Removing the bow cancels both sides. Never spend a new minimum or replace a pending volley with zero.
+    void ConvertFrenzyToArrows(double now, ref List<string>? log)
+    {
+        const ChargeType type = ChargeType.Frenzy;
+        const int i = (int)type;
+        int before, left;
+        lock (observationGate)
+        {
+            if (observed.GetValueOrDefault(ChargeTriggers.BowArrowsOnMaximumFrenzy) == 0
+                || observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0) return;
+            var limit = limits[i];
+            if (State.Effective(type, limit) <= limit.Minimum) return;
+            (before, left) = State.Lose(type, int.MaxValue, limit);
+            expected[i] = State.Held(type);
+            lastLost[i] = now;
+            RefreshLimits(type, left);
+            BowArrows = before - left;
+            BowArrowsGains++;
+        }
+        (log ??= []).Add($"{ChargeTriggers.LoseAll(type).Source}: frenzy charges {before} -> {left}");
+    }
+
     void Apply(ChargeGains.Gain gain, double now, Random rng, ref List<string>? log)
     {
         if (gain is { Type: ChargeType.Frenzy, Count: > 0 } && Observed(Stat.KeystoneQuietMight) != 0)
@@ -691,12 +751,11 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             ExpireCharges(now, ref log);
             Settle(now, rng, ref log);
         }
-        bool endurance = gain.Type == ChargeType.Endurance;
-        var current = endurance && gain.Count >= 0 ? default : Limits(gain.Type);
         if (gain.Count < 0)
         {
             // A per-second loss (Replica Fragility, Replica Pacifism, Replica Powerlessness), a consumption (Discharge) or
             // a "lose all" stat (Gain.All: every charge above the minimum).
+            var current = Limits(gain.Type);
             var (lost, left) = State.Lose(gain.Type, gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count, current);
             var remaining = RefreshLimits(gain.Type, left);
             (log ??= []).Add($"{gain.Source}: {Charges.Name(gain.Type)} charges {lost} -> {left}/{remaining.Maximum}");
@@ -706,64 +765,71 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         // A loss made outside the session since it last settled counts before this gain hides it.
         if (State.Held(gain.Type) < expected[(int)gain.Type])
             Lost(gain.Type, expected[(int)gain.Type] - State.Held(gain.Type), now, rng, ref log);
-        // Both rolls belong to one gain. A party rebuild can publish new stats during either RNG call.
-        var inputs = endurance ? ReadEnduranceGain() : default;
-        if (endurance ? inputs.Blocked : ChargeTriggers.CannotGain(gain.Type, Observed))
+        // Expiry and loss can re-enter Observe. Read the gain only after those callbacks have settled.
+        var inputs = ReadGain(gain.Type);
+        if (inputs.Blocked)
         {
             (log ??= []).Add($"{gain.Source}: cannot gain {Charges.Name(gain.Type)} charges");
             return;
         }
-        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(
-            endurance ? inputs.MaximumChance : Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
-        if (endurance && TakeBrine(gain, inputs, toMaximum, now, rng, ref log)) return;
-        // Only Frenzy duration depends on the post-gain count. Do not republish an older Endurance limit.
+        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(inputs.MaximumChance, rng);
+        if (gain.Type == ChargeType.Endurance && TakeBrine(gain, inputs, toMaximum, now, rng, ref log)) return;
         var l = inputs.Limit;
-        if (!endurance)
+        int before, now2;
+        Charges.Limits timed;
+        lock (observationGate)
         {
-            int after = toMaximum ? current.Maximum
-                : Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
-            l = RefreshLimits(gain.Type, after);
+            // A minimum can drop during RNG and leave timed charges. Size this gain from the actual commit count.
+            timed = l;
+            if (gain.DurationMs is int ms) timed = l with { DurationMs = Math.Max(0, ms) };
+            else if (inputs.Timing.PerCharge != 0)
+            {
+                int after = toMaximum ? l.Maximum
+                    : (int)Math.Min(l.Maximum, (long)State.Effective(gain.Type, l) + gain.Count);
+                int duration = Charges.LimitsOf(gain.Type, inputs.Timing.Get, after, l.Maximum).DurationMs;
+                timed = l with { DurationMs = duration };
+            }
+            if (timed.DurationMs <= 0)
+            {
+                (log ??= []).Add($"{gain.Source}: {Charges.Label(gain.Type, inputs.Converted)} charges last 0 s");
+                return;
+            }
+            (before, now2) = State.Gain(gain.Type, gain.Count, now, timed, toMaximum);
+            expected[(int)gain.Type] = State.Held(gain.Type);
+            if (gain.Type == ChargeType.Frenzy
+                && observed.GetValueOrDefault(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge) != 0)
+            {
+                ref var live = ref limits[(int)gain.Type];
+                live = Charges.LimitsOf(gain.Type, observed.GetValueOrDefault, State.Held(gain.Type), live.Maximum);
+            }
         }
-        bool IsConverted() => endurance ? inputs.Converted : Converted(gain.Type);
-        // A named duration times only this gain; the cached limits keep the character's own duration.
-        var timed = gain.DurationMs is int ms ? l with { DurationMs = Math.Max(0, ms) } : l;
-        if (timed.DurationMs <= 0)
-        {
-            (log ??= []).Add($"{gain.Source}: {Charges.Label(gain.Type, IsConverted())} charges last 0 s");
-            return;
-        }
-        var (before, now2) = State.Gain(gain.Type, gain.Count, now, timed, toMaximum);
-        expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
         // cannot manufacture a standard-charge gain history.
-        if (gain.Count > 0 && l.Maximum > 0 && !IsConverted())
+        if (gain.Count > 0 && l.Maximum > 0 && !inputs.Converted)
         {
             gained?.Invoke(gain.Type, now);
             if (!gain.Shared && now2 > l.Minimum)
                 ShareCharges?.Invoke(gain.Type, Math.Max(1, now2 - before), now);
         }
-        (log ??= []).Add($"{gain.Source}: {Charges.Label(gain.Type, IsConverted())} charges " +
+        (log ??= []).Add($"{gain.Source}: {Charges.Label(gain.Type, inputs.Converted)} charges " +
             $"{before} -> {now2}/{l.Maximum}" +
             (toMaximum ? " (to maximum)" : "") + $", {timed.DurationMs / 1000.0:0.###} s");
         // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple, The Gluttonous Tide): only the gain that reaches it.
-        if (before < l.Maximum && now2 >= l.Maximum && !IsConverted())
+        if (before < l.Maximum && now2 >= l.Maximum && !inputs.Converted)
         {
-            if (gain.Type == ChargeType.Power && Observed(ChargeTriggers.ColdDamageOnMaximumPower) is int selfCold and > 0)
+            if (inputs.Cold is int selfCold and > 0)
             {
                 pendingSelfColdDamage = ActorScale.Saturate((long)pendingSelfColdDamage + selfCold);
                 (log ??= []).Add($"self_cold_damage_on_reaching_maximum_power_charges: {selfCold} Cold damage on reaching maximum Power Charges");
             }
-            if (gain.Type == ChargeType.Power && Observed(ChargeTriggers.ShockOnMaximumPower) != 0)
+            if (inputs.Shock)
             {
                 pendingSelfShockOnMaximumPower = true;
                 (log ??= []).Add("shocked_for_4_seconds_on_reaching_maximum_power_charges: Shocked for 4 s on reaching maximum Power Charges");
             }
-            foreach (var trigger in ChargeTriggers.OnMaximum(gain.Type, Observed)) Apply(trigger, now, rng, ref log);
-            if (gain.Type == ChargeType.Frenzy && Observed(ChargeTriggers.BowArrowsOnMaximumFrenzy) != 0)
-            {
-                BowArrows = Math.Max(0, now2 - Effective(ChargeType.Frenzy));
-                BowArrowsGains++;
-            }
+            if (inputs.Effects.GainFrenzy) Apply(ChargeTriggers.GainFrenzy(), now, rng, ref log);
+            if (inputs.Effects.LoseAll) Apply(ChargeTriggers.LoseAll(gain.Type), now, rng, ref log);
+            if (inputs.Effects.BowArrows) ConvertFrenzyToArrows(now, ref log);
         }
     }
 
