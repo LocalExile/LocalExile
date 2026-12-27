@@ -22,6 +22,9 @@ public sealed class AreaObjectRecords(GameArea area)
     // Retain just their sequence until the removal, which can follow roster eviction.
     readonly Dictionary<uint, long> rosterCreates = [];
     readonly Dictionary<uint, HashSet<Player>> directRecipients = [];
+    // A replay purge can precede the actual destroy. Keep entering connections
+    // independent of that cache until their first frame or departure.
+    readonly HashSet<Player> entering = [];
     readonly Dictionary<uint, Dictionary<byte, AreaDelta.Record>> lifeSnapshots = [];
     readonly Dictionary<uint, Dictionary<ushort, AreaDelta.Record>> directBuffs = [];
     readonly Dictionary<uint, Dictionary<uint, int>> directStats = [];
@@ -298,6 +301,7 @@ public sealed class AreaObjectRecords(GameArea area)
 
         void Published(long sequence, bool obsolete = false)
         {
+            if (Volatile.Read(ref recipient.Connection.ServerFrame) == 0) entering.Add(recipient);
             if (target is not null) target.AreaSequence = sequence;
             if (!obsolete) recipient.Connection.OwnAreaCreate(entity, sequence);
             if (target?.CreationFrame is null) recipient.Connection.NoteAreaCreate(entity, sequence);
@@ -533,13 +537,13 @@ public sealed class AreaObjectRecords(GameArea area)
             if ((record.DirectRemoval ?? current) is not { } original) return pending;
             if (original > record.RemovalThrough) return true;
             record = record with { RemovalThrough = original, DirectRemoval = original };
+            foreach (var viewer in entering) viewer.Connection.RetainEntryRemoval(record);
             retired = current == original;
             if (retired)
             {
                 rosterCreates.Remove(entity);
                 objects.Remove(entity);
-                if (directRecipients.Remove(entity, out var recipients))
-                    foreach (var viewer in recipients) viewer.Connection.RetainEntryRemoval(record);
+                directRecipients.Remove(entity);
                 ClearSnapshotsLocked(entity);
                 if (!area.Owned) area.Delta.DeferComponentRemoval(entity);
             }
@@ -566,6 +570,7 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         lock (objects)
         {
+            if (Volatile.Read(ref viewer.Connection.ServerFrame) == 0) entering.Add(viewer);
             if (objects.TryGetValue(id, out var records) && records[0].CreateSequence == sequence)
                 AddRecipientLocked(id, viewer);
             else if (rosterCreates.GetValueOrDefault(id) != sequence)
@@ -614,12 +619,18 @@ public sealed class AreaObjectRecords(GameArea area)
         }
     }
 
+    internal void FinishEntry(Player player)
+    {
+        lock (objects) entering.Remove(player);
+        player.Connection.ClearEntryRemovals();
+    }
+
     /// <summary>Forgets a departing player so long-lived areas (towns, hideouts) do not retain closed sessions.</summary>
     public void RemoveRecipient(Player player)
     {
         lock (objects)
         {
-            player.Connection.ClearEntryRemovals();
+            FinishEntry(player);
             List<uint>? empty = null;
             foreach (var (id, set) in directRecipients)
             {

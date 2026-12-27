@@ -885,7 +885,7 @@ public partial class Program
         foreach (var target in frame.Removals)
             connection.ForgetAreaCreate(target.Id, target.AreaSequence ?? long.MaxValue, exact: target.AreaSequence.HasValue);
         connection.PublishFrameViews();
-        if (connection.ServerFrame == 1) connection.ClearEntryRemovals();
+        if (connection.ServerFrame == 1) connection.Player.Area.Objects.FinishEntry(connection.Player);
         foreach (var birth in frame.Births)
             if (birth.Direct && birth.AreaSequence is { } sequence) connection.NoteAreaCreate(birth.Id, sequence);
         connection.WorldOutput.Written(frame.Births, frame.Removals, frameEnded);
