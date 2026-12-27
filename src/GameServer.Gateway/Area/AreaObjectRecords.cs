@@ -279,6 +279,13 @@ public sealed class AreaObjectRecords(GameArea area)
         return true;
     }
 
+    internal void RecordUpdate(uint entity, long sequence, byte[] bytes, Player recipient, string? log)
+    {
+        lock (objects)
+            if (objects.TryGetValue(entity, out var records) && records[0].CreateSequence == sequence)
+                RecordDirect(entity, bytes, AreaDelta.Kind.World, recipient, log);
+    }
+
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
 
     /// <summary>Whether <paramref name="player"/> has already been sent <paramref name="id"/> via <see cref="RecordDirect"/>.</summary>

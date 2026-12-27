@@ -971,7 +971,11 @@ public partial class Program
     }
 
     public static Task Send(string remote, NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes, string? log,
-        Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null)
+        Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null) =>
+        SendCore(remote, stream, ciphers, bytes, log, still, atGate, sync, null);
+
+    static Task SendCore(string remote, NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes, string? log,
+        Func<bool>? still, Func<byte[]?>? atGate, string? sync, DirectReplay? replay)
     {
         if (InSendCallback(ciphers)) return Task.CompletedTask;
         // A state sync the loops offer many times a second: unless its window is up, do not take the gate or the lock at
@@ -980,7 +984,7 @@ public partial class Program
         // Inside a batch (SendBatched) the send waits for the batch's one turn at the gate. A batch already flushed
         // or abandoned by an earlier async flow is closed; its late sends fall back to the direct gate path.
         if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, ciphers)
-            && batch.TryAdd(new(bytes, log, still, atGate, ProjectileOutputGuard.Value, sync)))
+            && batch.TryAdd(new(bytes, log, still, atGate, ProjectileOutputGuard.Value, sync, replay)))
             return Task.CompletedTask;
         // Inside an unframed wire batch this flow already holds the send gate and buffers the packet for one write.
         if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(ciphers, stream))
@@ -995,7 +999,7 @@ public partial class Program
                 bytes = current;
             }
             if (bytes.Length == 0) return Task.CompletedTask;
-            if (wireBatch.TryQueue(remote, bytes, log, version))
+            if (wireBatch.TryQueue(remote, bytes, log, version, replay))
             {
                 if (sync is not null) MetricsFor(ciphers).SyncPublished(sync);
                 RecordBatchedSend(ciphers, bytes);
@@ -1003,11 +1007,11 @@ public partial class Program
             else if (version is null) return SendAsync(remote, stream, ciphers, bytes, log, null, null, null);
             return Task.CompletedTask;
         }
-        return SendAsync(remote, stream, ciphers, bytes, log, still, atGate, sync);
+        return SendAsync(remote, stream, ciphers, bytes, log, still, atGate, sync, replay: replay);
     }
 
     static async Task<bool> SendAsync(string remote, NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes, string? log,
-        Func<bool>? still, Func<byte[]?>? atGate, string? sync, Func<bool>? currentSession = null)
+        Func<bool>? still, Func<byte[]?>? atGate, string? sync, Func<bool>? currentSession = null, DirectReplay? replay = null)
     {
         if (InSendCallback(ciphers)) return false;
         using var pause = await PauseForDirectSend(ciphers, stream).ConfigureAwait(false);
@@ -1037,6 +1041,7 @@ public partial class Program
             if (bytes.Length == 0 || currentSession is not null && !currentSession()) return false;
             sentId = (ushort)(bytes[0] << 8 | bytes[1]);
             await WritePacketDirect(remote, stream, ciphers, bytes, log, null, ownedBytes: false).ConfigureAwait(false);
+            replay?.Commit();
             if (sync is not null) performance.SyncPublished(sync);
             return true;
         }
@@ -1274,7 +1279,7 @@ public partial class Program
     // Onslaught, totems, Spirit Chieftain, recent hits, attacker slows, Lifetap, leech, Petrified Blood, enemy auras,
     // blind) queue in a batch and take the gate once, in their order, each still evaluated at the gate as on its own; the
     // packets go out in one write. The input handlers then wait behind one hold instead of eleven.
-    sealed record BatchedSend(byte[] Bytes, string? Log, Func<bool>? Still, Func<byte[]?>? AtGate, Func<bool>? Guard, string? Sync = null);
+    sealed record BatchedSend(byte[] Bytes, string? Log, Func<bool>? Still, Func<byte[]?>? AtGate, Func<bool>? Guard, string? Sync, DirectReplay? Replay);
     sealed class SendBatch(ConnectionCiphers ciphers)
     {
         readonly Lock gate = new();
@@ -1336,6 +1341,7 @@ public partial class Program
         try
         {
             var all = new List<byte>();
+            List<DirectReplay>? replay = null;
             foreach (var item in items)
             {
                 using var callback = item.Guard is not null || item.Still is not null || item.AtGate is not null
@@ -1361,8 +1367,10 @@ public partial class Program
                 HistoryFor(ciphers).Sent(bytes);
                 NotifyOutgoing(ciphers, bytes);
                 all.AddRange(bytes);
+                if (item.Replay is { } entry) (replay ??= []).Add(entry);
             }
             if (all.Count > 0) await Write(stream, ciphers, [.. all]).ConfigureAwait(false);
+            if (replay is not null) foreach (var entry in replay) entry.Commit();
         }
         finally
         {
@@ -1427,10 +1435,10 @@ public partial class Program
 
         long version;
         internal long Version => Volatile.Read(ref version);
-        List<(Player Viewer, uint Id, byte[] Bytes, string? Log)>? replay;
+        List<DirectReplay>? replay;
 
         internal bool TryQueue(string remote, byte[] bytes, string? log, long? expectedVersion = null,
-            Player? viewer = null, uint entity = 0)
+            DirectReplay? entry = null)
         {
             lock (sync)
             {
@@ -1448,8 +1456,7 @@ public partial class Program
                 }
                 SupersedeQueuedTalks(Ciphers, bytes);
                 WrittenEffects(remote, Ciphers, bytes, log);
-                if (viewer is not null && ViewOf.Value is null && ReplayableEntity(entity))
-                    (replay ??= []).Add((viewer, entity, bytes.ToArray(), log));
+                if (entry is not null) (replay ??= []).Add(entry);
                 if (bytes.Length > 0)
                 {
                     Buffer.BlockCopy(bytes, 0, buffer!, length, bytes.Length);
@@ -1498,7 +1505,7 @@ public partial class Program
         {
             byte[]? rented;
             int total;
-            List<(Player Viewer, uint Id, byte[] Bytes, string? Log)>? published;
+            List<DirectReplay>? published;
             lock (sync)
             {
                 version++;
@@ -1523,8 +1530,7 @@ public partial class Program
                     try { await stream.WriteAsync(rented.AsMemory(0, total)).ConfigureAwait(false); }
                     finally { perf.Elapsed(LatencyPhase.SocketWrite, writeAt); }
                     if (published is not null)
-                        foreach (var entry in published)
-                            RecordDirectAreaObject(entry.Viewer, entry.Id, entry.Bytes, entry.Log);
+                        foreach (var entry in published) entry.Commit();
                 }
                 finally
                 {
@@ -1645,7 +1651,7 @@ public partial class Program
         if (InSendCallback(wire.Ciphers) || bytes.Length == 0) return Task.CompletedTask;
         if (ProjectileOutputGuard.Value is { } guard && !guard()) return Task.CompletedTask;
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Connection.Session, wire)) return Task.CompletedTask;
-        if (!wireBatch.TryQueue(wire.Remote, bytes, log, version, player, id))
+        if (!wireBatch.TryQueue(wire.Remote, bytes, log, version, DirectReplay.Update(player, id, bytes, log)))
             return version is null ? null : Task.CompletedTask;
         RecordBatchedSend(wire.Ciphers, bytes);
         return Task.CompletedTask;

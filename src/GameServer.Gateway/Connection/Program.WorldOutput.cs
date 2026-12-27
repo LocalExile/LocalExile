@@ -172,6 +172,69 @@ public partial class Program
         finally { gate.Release(); }
     }
 
+    // Only plaintext and the original lifetime are retained until a successful write. Never
+    // invoke a producer from the flush, or resolve its target again after releasing the send gate.
+    internal sealed class DirectReplay(Player player, GameArea area, uint id, long sequence, string? log, long? removal)
+    {
+        public byte[][] Records = [];
+
+        public static DirectReplay? Capture(Player player, uint id, string? log, bool remove = false)
+        {
+            if (ViewOf.Value is not null || !ReplayableEntity(id)) return null;
+            var area = player.Area;
+            if (area.Delta.ViewerOf(id, player) is not null || area.Objects.CreationOf(id) is not { } sequence) return null;
+            return new(player, area, id, sequence, log, remove ? area.DriverGeneration : null);
+        }
+
+        public static DirectReplay? Update(Player player, uint id, byte[] bytes, string? log)
+        {
+            var replay = Capture(player, id, log);
+            if (replay is not null) replay.Records = [bytes.ToArray()];
+            return replay;
+        }
+
+        public void Commit()
+        {
+            if (removal is { } generation) area.Objects.RetireShared(id, player, generation, log, sequence);
+            else foreach (var record in Records) area.Objects.RecordUpdate(id, sequence, record, player, log);
+        }
+    }
+
+    /// <summary>Predictive updates preserve their record boundaries through either kind of send batch.</summary>
+    public static Task SendDirectUpdates(Player player, uint id, Func<byte[][]?> project, string? log,
+        Func<bool>? still, string? sync)
+    {
+        var wire = player.Connection.Session;
+        if (!wire.Connected) return Task.CompletedTask;
+        var replay = DirectReplay.Capture(player, id, log);
+        return SendCore(wire.Remote, wire.Stream, wire.Ciphers, [], log, still, () =>
+        {
+            if (project() is not { Length: > 0 } packets) return null;
+            if (replay is not null) replay.Records = [.. packets.Select(p => p.ToArray())];
+            return packets.Length == 1 ? packets[0] : [.. packets.SelectMany(p => p)];
+        }, sync, replay);
+    }
+
+    /// <summary>Direct write acknowledgement for updates. Terminal cleanup also runs for an explicitly
+    /// server-driven player, whose simulated output is ordered but has no physical write to acknowledge.</summary>
+    public static Task<bool> TrySendDirectUpdate(Player player, uint id, Func<byte[]?> project, string? log,
+        Func<bool>? still = null, bool remove = false)
+    {
+        var wire = player.Connection.Session;
+        if (!wire.Connected || wire.Stream is null && !(remove && HasNoWire(wire.Ciphers))
+            || InSendCallback(wire.Ciphers)) return NotAdmitted;
+        var area = player.Area;
+        var replay = DirectReplay.Capture(player, id, log, remove);
+        bool Current() => ReferenceEquals(wire, player.Connection.Session) && !player.Closed && !player.LeavingArea
+            && !player.Connection.WorldOutput.Closed && ReferenceEquals(area, player.Area);
+        return SendAsync(wire.Remote, wire.Stream!, wire.Ciphers, [], log, still, () =>
+        {
+            var bytes = project();
+            if (!remove && replay is not null && bytes is not null) replay.Records = [bytes];
+            return bytes;
+        }, null, Current, replay);
+    }
+
     static bool ReplayableEntity(uint entity) =>
         (entity & 0xF8000000) != 0x08000000 && (entity & 0xF0000000) != 0x20000000;
 
@@ -189,7 +252,7 @@ public partial class Program
             BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
         OutputRecord.ValidateWorld(target, order, bytes);
         if (!target.Owner.TryAdmitSingle(target)) return false;
-        if (!batch.TryQueue(wire.Remote, bytes, log, version, player, target.Id))
+        if (!batch.TryQueue(wire.Remote, bytes, log, version, DirectReplay.Update(player, target.Id, bytes, log)))
             return version is null ? null : false;
         RecordBatchedSend(wire.Ciphers, bytes);
         target.Owner.Written([], [], frameEnded: false);

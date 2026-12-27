@@ -255,14 +255,10 @@ public static partial class Game
             if (atGate is null && still is null && sync is null
                 && Program.TrySendDirectWorldInBatch(player, id, bytes, log) is { } directBatched)
                 return directBatched;
-            var viewer = Program.ViewOf.Value;
-            return Send(player, bytes, log, still, atGate: () =>
-            {
-                var current = atGate is null ? bytes : atGate();
-                if (current is { Length: > 0 } && viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                    player.Area.Objects.RecordDirect(id, current, AreaDelta.Kind.World, player, log);
-                return current;
-            }, sync);
+            if (QuestKillCommitOutput is not null || PresentVerifyTag.Value is not null)
+                return Send(player, bytes, log, still, atGate, sync);
+            return Program.SendDirectUpdates(player, id, () =>
+                (atGate is null ? bytes : atGate()) is { Length: > 0 } current ? [current] : null, log, still, sync);
         }
         if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return Task.CompletedTask;
         bool inAreaFrame = InAreaFrame(player);
@@ -324,17 +320,16 @@ public static partial class Game
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
-            var viewer = Program.ViewOf.Value;
             bool admitted = false;
-            await Send(player, [], log, still, atGate: () =>
+            byte[][]? Project()
             {
-                if (records() is not { } batch) return null;
-                admitted = true;
-                if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                    foreach (var p in batch)
-                        if (p.Length > 0) player.Area.Objects.RecordDirect(id, p, AreaDelta.Kind.World, player, log);
-                return [.. batch.SelectMany(p => p)];
-            }, sync: sync);
+                var batch = records();
+                admitted = batch is not null && batch.Any(p => p.Length > 0);
+                return batch;
+            }
+            if (QuestKillCommitOutput is not null || PresentVerifyTag.Value is not null)
+                await Send(player, [], log, still, () => Project() is { } batch ? [.. batch.SelectMany(p => p)] : null, sync);
+            else await Program.SendDirectUpdates(player, id, Project, log, still, sync);
             return admitted;
         }
         if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return false;
@@ -353,21 +348,12 @@ public static partial class Game
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player)) return Predictive();
 
-        async Task<bool> Predictive()
+        Task<bool> Predictive() => Program.TrySendDirectUpdate(player, id, () =>
         {
-            var viewer = Program.ViewOf.Value;
-            var area = player.Area;
-            long generation = area.DriverGeneration;
-            bool sent = await Program.TrySendImmediate(player, [], log, atGate: () =>
-            {
-                if (records() is not { Length: > 0 } batch) return null;
-                var destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
-                return [.. batch[..^1].SelectMany(record => record), .. destroy, .. batch[^1]];
-            });
-            if (sent && viewer is null && area.Delta.ViewerOf(id, player) is null)
-                area.Objects.RetireShared(id, player, generation, log);
-            return sent;
-        }
+            if (records() is not { Length: > 0 } batch) return null;
+            var destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
+            return [.. batch[..^1].SelectMany(record => record), .. destroy, .. batch[^1]];
+        }, log, remove: true);
 
         var target = player.Connection.WorldOutput.PublishedObject(id);
         return SendWorldBatch(player, [target], _ =>
@@ -506,24 +492,16 @@ public static partial class Game
             return new(PresentedRecord(target, bytes, log));
         }, still);
 
-        async Task<bool> Predictive()
+        Task<bool> Predictive()
         {
-            var viewer = Program.ViewOf.Value;
-            var area = player.Area;
             var rules = Program.GameLogicOrNull as IWorldAdmissionRules;
-            byte[]? packet = null;
-            bool Current() => !player.LeavingArea && ReferenceEquals(area, player.Area)
-                && (rules is null || ReferenceEquals(Program.GameLogicOrNull, rules) && rules.WorldAdmissionActive);
-            byte[]? Project()
+            bool Current() => rules is null || ReferenceEquals(Program.GameLogicOrNull, rules) && rules.WorldAdmissionActive;
+            return Program.TrySendDirectUpdate(player, id, () =>
             {
                 if (!Current()) return null;
-                packet = record();
+                var packet = record();
                 return Current() ? packet : null;
-            }
-            if (!await Program.TrySendImmediate(player, [], log, still, Project)) return false;
-            if (viewer is null && area.Delta.ViewerOf(id, player) is null)
-                area.Objects.RecordDirect(id, packet!, AreaDelta.Kind.World, player, log);
-            return true;
+            }, log, still);
         }
     }
 }
