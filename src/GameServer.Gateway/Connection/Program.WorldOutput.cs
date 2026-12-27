@@ -70,21 +70,25 @@ public partial class Program
                     for (int i = 0; i < dependencies.Length; i++)
                         if (!output.IsReady(dependencies[i])) return false;
                     if (rules is not null && (!ReferenceEquals(GameLogicOrNull, rules) || !rules.WorldAdmissionActive)) return false;
-                    if (output.TryAdmit(batch, admission, output.Started && player.Connection.LockstepClient,
-                        out var accepted) is not { } immediate)
+                    bool framed = output.Started && player.Connection.LockstepClient;
+                    if (output.TryAdmit(batch, admission, framed, out var accepted) is not { } immediate)
                         return false;
                     admitted = true;
                     admission.Finish(true);
                     // No module callback is retained in the frame queue or invoked while flushing it.
                     atGate = null!; still = null; rules = null;
-                    foreach (var packet in immediate)
-                        await WritePacket(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet).ConfigureAwait(false);
-                    for (int i = 0; i < accepted.Count; i++)
-                        RecordDirectAreaObject(player, accepted[i], quest || view is not null);
+                    // Unframed packets correspond one-for-one to accepted records. A later write
+                    // can fail after a prefix has already reached this viewer and retired replay.
+                    bool privateView = quest || view is not null;
+                    if (framed)
+                        foreach (var record in accepted) RecordDirectAreaObject(player, record, privateView);
                     List<WorldObject>? created = null, removed = null;
                     for (int i = 0; i < immediate.Count; i++)
                     {
                         var packet = immediate[i];
+                        await WritePacketDirect(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet,
+                            ownedBytes: false).ConfigureAwait(false);
+                        if (!framed) RecordDirectAreaObject(player, accepted[i], privateView);
                         if (packet.Creates is { } create) (created ??= []).Add(create);
                         if (packet.Removes is { } remove) (removed ??= []).Add(remove);
                     }
@@ -189,7 +193,8 @@ public partial class Program
 
     // Only plaintext and the original lifetime are retained until a successful write. Never
     // invoke a producer from the flush, or resolve its target again after releasing the send gate.
-    internal sealed class DirectReplay(Player player, GameArea area, uint id, long? sequence, string? log, long? removal)
+    internal sealed class DirectReplay(Player player, GameArea area, uint id, long? sequence, string? log, long? removal,
+        bool privateView)
     {
         public byte[][] Records = [];
         public bool CreatesObject;
@@ -197,11 +202,11 @@ public partial class Program
 
         public static DirectReplay? Capture(Player player, uint id, string? log, bool remove = false)
         {
-            if (ViewOf.Value is not null || !ReplayableEntity(id)) return null;
+            if (!ReplayableEntity(id)) return null;
             var area = player.Area;
-            if (area.Delta.ViewerOf(id, player) is not null) return null;
-            var sequence = player.Connection.AreaCreateOf(id) ?? area.Objects.CreationOf(id);
-            return new(player, area, id, sequence, log, remove ? area.DriverGeneration : null);
+            bool local = ViewOf.Value is not null || area.Delta.ViewerOf(id, player) is not null;
+            var sequence = player.Connection.AreaCreateOf(id) ?? (local ? null : area.Objects.CreationOf(id));
+            return new(player, area, id, sequence, log, remove ? area.DriverGeneration : null, local);
         }
 
         public static DirectReplay? Update(Player player, uint id, byte[] bytes, string? log)
@@ -217,7 +222,7 @@ public partial class Program
         {
             if (CreatesObject) return true;
             if (!ReferenceEquals(player.Area, area)) return false;
-            var current = player.Connection.AreaCreateOf(id) ?? area.Objects.CreationOf(id);
+            var current = player.Connection.AreaCreateOf(id) ?? (privateView ? null : area.Objects.CreationOf(id));
             sequence ??= current;
             return sequence == current;
         }
@@ -226,6 +231,11 @@ public partial class Program
         {
             if (CreatesObject)
             {
+                if (privateView)
+                {
+                    player.Connection.NoteAreaCreate(id, WorldObject.NextSequence());
+                    return;
+                }
                 area.Objects.RecordDirect(id, Records[0], AreaDelta.Kind.Create, player, log, Registration);
                 for (int i = 1; i < Records.Length; i++)
                     area.Objects.RecordDirect(id, Records[i], AreaDelta.Kind.World, player);
@@ -235,9 +245,9 @@ public partial class Program
                 if (removal is { } generation)
                 {
                     player.Connection.ForgetAreaCreate(id, original);
-                    area.Objects.RetireShared(id, player, generation, log, original);
+                    if (!privateView) area.Objects.RetireShared(id, player, generation, log, original);
                 }
-                else foreach (var record in Records) area.Objects.RecordUpdate(id, original, record, player, log);
+                else if (!privateView) foreach (var record in Records) area.Objects.RecordUpdate(id, original, record, player, log);
             }
         }
     }
@@ -251,9 +261,12 @@ public partial class Program
         if (!wire.Connected || wire.Stream is null && !HasNoWire(wire.Ciphers) || InSendCallback(wire.Ciphers))
             return NotAdmitted;
         var area = player.Area;
-        var replay = ViewOf.Value is null && ReplayableEntity(id) && area.Delta.ViewerOf(id, player) is null
-            ? new DirectReplay(player, area, id, 0, log, null) { CreatesObject = true, Registration = player.ProjectileRegistrationFor(id) }
-            : null;
+        var replay = DirectReplay.Capture(player, id, log);
+        if (replay is not null)
+        {
+            replay.CreatesObject = true;
+            replay.Registration = player.ProjectileRegistrationFor(id);
+        }
         bool Current() => ReferenceEquals(wire, player.Connection.Session) && !player.Closed
             && !player.Connection.WorldOutput.Closed && ReferenceEquals(area, player.Area);
         return SendAsync(wire.Remote, wire.Stream!, wire.Ciphers, [], log, still, () =>

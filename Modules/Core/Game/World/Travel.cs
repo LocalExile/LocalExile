@@ -603,8 +603,15 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || (still is not null && !still())) return false;
             using (ProjectileMutation(player))
                 player.Walk.Teleport(to.X, to.Y, ProjectileWorldTime(player));
-            return await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-                $"0x01b7 player through {through} to ({to.X}, {to.Y})", still: still);
+            // A server-driven traveller has no socket acknowledgement. Its guarded
+            // projection still commits the same move and must keep its return portal.
+            bool simulated = false;
+            bool sent = await SendWorldRecord(player, player.Id, () =>
+            {
+                simulated = !player.HasClient;
+                return InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+            }, $"0x01b7 player through {through} to ({to.X}, {to.Y})", still: still);
+            return sent || simulated;
         }
         finally
         {
