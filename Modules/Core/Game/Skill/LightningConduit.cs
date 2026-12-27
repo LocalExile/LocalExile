@@ -74,16 +74,22 @@ public static partial class Game
         void Enter(uint id, SpawnedMonster monster, double now)
         {
             if (!Current() || !recipients.TryAdd(id, monster.Ailments)) return;
+            double targetEnd = double.PositiveInfinity;
             monster.Ailments.HoldExpiry(this, ConduitShock, now, at =>
             {
                 double stop = Deadline();
                 if (monster.Life == 0 && monster.LastLifeEndedAt is double died) stop = Math.Min(stop, died);
                 if (at >= stop) return false;
-                // Once a transition is timestamped, the current predicate describes the next action.
-                // Target invalidation closes the hold directly. Reach also ends it when the zone loses the target.
-                if (!double.IsFinite(stop) && !Current()) return false;
+                // A timestamped transition describes the next action, not its predecessor. Remember
+                // an observed loss of eligibility too, in case a mod changed the target between zone updates.
+                if (!double.IsFinite(stop))
+                {
+                    if (!Current()) return false;
+                    if (!double.IsFinite(targetEnd) && !ConduitTarget(player, id, monster)) targetEnd = at;
+                }
+                if (at >= targetEnd || Dist(monster.Walk.Position(at), centre) > radius) return false;
                 if (at > Volatile.Read(ref lastValidAt)) Volatile.Write(ref lastValidAt, at);
-                return Dist(monster.Walk.Position(at), centre) <= radius;
+                return true;
             });
         }
 
@@ -127,7 +133,8 @@ public static partial class Game
             if (double.IsPositiveInfinity(Volatile.Read(ref disposedAt)))
             {
                 double at = ProjectileWorldTime(player);
-                if (!Current() && double.IsPositiveInfinity(Deadline())) at = Math.Min(at, Volatile.Read(ref lastValidAt));
+                if ((!area.Driven || area.Owned) && !Current() && double.IsPositiveInfinity(Deadline()))
+                    at = Math.Min(at, Volatile.Read(ref lastValidAt));
                 Interlocked.CompareExchange(ref disposedAt, at, double.PositiveInfinity);
             }
             if (area.Driven && !area.Owned) area.Defer(Clear);

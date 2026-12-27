@@ -5723,13 +5723,13 @@ public static partial class Game
         if (starts)
         {
             m.StageTaken = m.StageRunning = true;
+            m.SwingGeneration = null;
+            m.ActionGeneration++;   // no queued ordinary order may revive after this stage finishes
             if ((area ?? m.Target?.Area) is { } stageArea)
             {
                 NotifyConduitTargetChanged(m, stageArea.Time);
                 CancelMonsterAction(stageArea, m);
             }
-            m.SwingGeneration = null;
-            m.ActionGeneration++;   // no queued ordinary order may revive after this stage finishes
         }
         return (life, starts);
     }
