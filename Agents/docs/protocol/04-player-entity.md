@@ -280,8 +280,14 @@ The finalizer `0x141e6d460` looks up `Player` (`0x1435b189c`) in the object's co
 It sets config `+0xe6` at `0x141e6d526` when that component exists; this is the ordinary corpse-use veto.
 Factory `0x141e6d6b0`, through constructor `0x141e6de70`, copies config `+0xe7/+0xe4` to runtime `+0x26a/+0x26b`.
 Deserializer `0x141e72890` unconditionally overwrites both runtime bytes from the trailing wire flags.
+Parser `0x141e6db90` reads `corpse_sink_depth` (`+0xd8`, default 20), `corpse_sink_delay_ms` (`+0xdc`, 1000) and
+`corpse_sink_time_ms` (`+0xe0`, 10000). On death `0x1415ff950` calls `0x141610c70`, which starts the sink unless
+runtime `+0x26b` is set; the server sends nothing for it. The wait also adds (or, by a flag, is replaced by) the
+extra delay of a `CorpseSinkVariations` row, set by stat `monster_corpse_sink_variation_hash` (handler `0x141606e00`);
+this server never sends that stat.
 These findings come from static examination of the primary 3.29.3b `Game.exe`, SHA-256
 `78a0e227189c263658a7f65a02f086428b859bfc114ae8e7ce8aab721ebd48d5`.
+Seen live (2026-12-29): a `0x02bd` removal or a `0x01aa` wake-zone exit during the sink drops the body at once.
 
 Predicate `0x141e72bb0` accepts the ordinary corpse path only with runtime `+0x26a`, no config veto and life below 1.
 With a skill context, target `is_spectre_corpse` (20977) requires `skill_is_minion_skill` (6339) and no
