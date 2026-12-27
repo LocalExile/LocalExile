@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -21,13 +22,52 @@ public static partial class Game
     sealed class ToxicVineSet
     {
         public readonly Dictionary<ToxicPod, double> Pods = new(ReferenceEqualityComparer.Instance);
-        public int ResistancePods;
+        public double ResistanceUntil = double.NegativeInfinity;
+
+        // The projectile clock can retire a pod before a damage pass samples it. Keep the
+        // visits in application order for the stack cap, separate from the live movement slow.
+        List<(ToxicPod Pod, double From, double Until)>? visits;
+        int firstLive;
+        double retiredThrough = double.NegativeInfinity;
+
+        public void Enter(ToxicPod pod, double from)
+        {
+            if (!Pods.TryAdd(pod, from) || pod.Withered is null) return;
+            (visits ??= []).Add((pod, from, pod.Until));
+            if (pod.WitheredResistances < 0)
+                Volatile.Write(ref ResistanceUntil, Math.Max(ResistanceUntil, pod.Until));
+        }
+
+        public void Leave(ToxicPod pod, double now)
+        {
+            if (!Pods.Remove(pod) || pod.Withered is null || visits is null) return;
+            if (now < pod.Until)
+                for (int i = visits.Count - 1; i >= 0; i--)
+                    if (visits[i].Pod == pod)
+                    {
+                        visits[i] = (pod, visits[i].From, now);
+                        break;
+                    }
+            while (firstLive < visits.Count && visits[firstLive].Until <= now)
+                retiredThrough = Math.Max(retiredThrough, visits[firstLive++].Until);
+            int stale = 0;
+            while (stale < firstLive && visits[stale].Until <= now - 10) stale++;
+            if (stale == 0) return;
+            visits.RemoveRange(0, stale);
+            firstLive -= stale;
+        }
+
+        public ReadOnlySpan<(ToxicPod Pod, double From, double Until)> Withering(double from)
+        {
+            var all = CollectionsMarshal.AsSpan(visits);
+            return from >= retiredThrough ? all[firstLive..] : all;
+        }
     }
     static readonly RuleTable<SpawnedMonster, ToxicVineSet> ToxicVines = new();
     static volatile bool AnyToxicVines;
 
-    static bool HasToxicWitherResistancePods(SpawnedMonster m) =>
-        AnyToxicVines && ToxicVines.TryGetValue(m, out var vines) && Volatile.Read(ref vines.ResistancePods) > 0;
+    static bool HasToxicWitherResistancePods(SpawnedMonster m, double now) =>
+        AnyToxicVines && ToxicVines.TryGetValue(m, out var vines) && now < Volatile.Read(ref vines.ResistanceUntil);
 
     static DegenLootSource? EarliestToxicPodLootAt(SpawnedMonster monster, double at)
     {
@@ -78,11 +118,7 @@ public static partial class Game
         void LeavePod(ToxicPod pod, SpawnedMonster m)
         {
             if (!ToxicVines.TryGetValue(m, out var vines)) return;
-            lock (vines.Pods)
-            {
-                if (vines.Pods.Remove(pod) && pod.WitheredResistances < 0)
-                    Volatile.Write(ref vines.ResistancePods, vines.ResistancePods - 1);
-            }
+            lock (vines.Pods) vines.Leave(pod, Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
             if (pod.Withered is not null) m.PresentationChanged?.Invoke();
         }
 
@@ -130,11 +166,7 @@ public static partial class Game
                     {
                         AnyToxicVines = true;
                         var vines = ToxicVines.GetValue(monster, _ => new());
-                        lock (vines.Pods)
-                        {
-                            if (vines.Pods.TryAdd(pod, at - seconds) && pod.WitheredResistances < 0)
-                                Volatile.Write(ref vines.ResistancePods, vines.ResistancePods + 1);
-                        }
+                        lock (vines.Pods) vines.Enter(pod, at - seconds);
                         if (pod.Withered is not null) monster.PresentationChanged?.Invoke();
                     }
                     var carry = dotRemainders.GetValue(monster, _ => new PodDamage());

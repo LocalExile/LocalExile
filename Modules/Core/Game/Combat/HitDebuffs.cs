@@ -1250,11 +1250,10 @@ public static partial class Game
         }
         if (AnyToxicVines && ToxicVines.TryGetValue(m, out var vines))
             lock (vines.Pods)
-                foreach (var (pod, start) in vines.Pods)
+                foreach (var (_, start, end) in vines.Withering(from))
                 {
-                    if (pod.Withered is null) continue;
                     if (start > from && start < until) (cuts ??= []).Add(start);
-                    if (pod.Until > from && pod.Until < until) (cuts ??= []).Add(pod.Until);
+                    if (end > from && end < until) (cuts ??= []).Add(end);
                 }
     }
 
@@ -1381,7 +1380,7 @@ public static partial class Game
     static int ActiveWitherResistances(SpawnedMonster m, double now) =>
         double.IsFinite(now) && (m.Withered.Count > 0 && TimedWitherResistances.TryGetValue(m, out _)
             || WitherHistories.TryGetValue(m, out var history) && now < history.Since
-            || HasToxicWitherResistancePods(m))
+            || HasToxicWitherResistancePods(m, now))
         && !m.Mods.Effects.ImmuneToWitherValue ? ReadWithered(m, now).Resistances : 0;
 
     static int WitheredElementalHitTaken(SpawnedMonster m, uint source, double now, IReadOnlyDictionary<uint, int> stats) =>
@@ -1441,14 +1440,14 @@ public static partial class Game
         var (count, taken, latest, own, resistances) = TimedWitherAt(m, now, source);
         if (AnyToxicVines && count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var vines) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
             lock (vines.Pods)
-                foreach (var (pod, start) in vines.Pods)
+                foreach (var (pod, start, end) in vines.Withering(now))
                 {
-                    if (pod.Withered is not double pct || pod.Until <= now || start > now || !pod.Covers(m, now)) continue;
+                    if (end <= now || start > now || !pod.Covers(m, now)) continue;
                     count++;
                     if (source is uint id && pod.Source == id) own++;
                     if (pod.WitheredResistances < resistances) resistances = pod.WitheredResistances;
-                    taken += pct;
-                    latest = Math.Max(latest, pod.Until);
+                    taken += pod.Withered.GetValueOrDefault();
+                    latest = Math.Max(latest, end);
                     if (count == WitheredMaxStacks) break;
                 }
         if (count > 0)
