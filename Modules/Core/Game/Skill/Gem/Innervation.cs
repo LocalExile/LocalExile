@@ -37,6 +37,7 @@ public static partial class Game
             state = new(area, player.Id);
             InnervationBuffs.AddOrUpdate(player, state);
         }
+        bool schedule = !active || area.Time + seconds < state!.Until;
         state!.Until = area.Time + seconds;
         if (minimum != state.Minimum || maximum != state.Maximum)
         {
@@ -51,7 +52,7 @@ public static partial class Game
 
         area.Buffs.Set(player.Id, new(InnervationBuffRow, player.Id,
             Values: [(uint)minimum, (uint)maximum], U68: Buff.Seconds(seconds)));
-        if (!active) AfterSeconds(player, seconds, Expire);
+        if (schedule) AfterSeconds(player, seconds, Expire);
 
         void Expire()
         {

@@ -30,7 +30,7 @@ public static partial class Game
         if (killingBlow && meleeWeapon && victim.Rarity == MonsterRarity.Rare
             && BeheadAffixStats(player, victim) is { } stats)
         {
-            if (!active)
+            if (!active || now + durationMs / 1000d < state!.Until)
             {
                 ClearBeheadBuff(player);
                 state = new(area, player.Id);

@@ -106,7 +106,7 @@ public static partial class Game
             int lowLifeMore = skill.GetValueOrDefault(VaalCleaveExecutionerLowLifeStat);
             bool active = VaalCleaveExecutionerBuffs.TryGetValue(player, out var exec)
                 && ReferenceEquals(exec.Area, area) && exec.Until > now;
-            if (!active)
+            if (!active || now + execSec < exec!.Until)
             {
                 ClearVaalCleaveExecutioner(player);
                 exec = new(area, player.Id);
@@ -130,7 +130,8 @@ public static partial class Game
         if (stealSec <= 0) return;
         bool stolenActive = VaalCleaveStolenBuffs.TryGetValue(player, out var stolen)
             && ReferenceEquals(stolen.Area, area) && stolen.Until > now;
-        if (!stolenActive)
+        // An existing callback can follow an extension, but cannot wake up any earlier.
+        if (!stolenActive || now + stealSec < stolen!.Until)
         {
             ClearVaalCleaveStolen(player);
             stolen = new(area, player.Id);
