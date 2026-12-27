@@ -525,7 +525,7 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         area.AssertOwner();
         area.Delta.DrainRetiredComponents();
-        List<(uint Id, List<(uint Stat, int Value)> Stats)>? replayStats = null;
+        List<(uint Id, long Sequence, List<(uint Stat, int Value)> Stats)>? replayStats = null;
         List<(uint Id, ushort Instance, AreaDelta.Record Record)>? replayBuffs = null;
         List<AreaDelta.Record>? replayLife = null;
         lock (objects)
@@ -537,32 +537,36 @@ public sealed class AreaObjectRecords(GameArea area)
                 if (area.Delta.HasCreateFor(id, player)) continue;
                 // An allocated ground item: its recorded create has the allocation time as it was at the drop, so it is rebuilt.
                 bool held = id >= InstanceGround.FirstItemId && player.Instance?.Ground.AllocationOf(id) is not null;
+                // Filtering against the component stores happens outside this lock.
+                // Keep every snapshot on this create even if its ID is reused meanwhile.
+                long sequence = records[0].CreateSequence;
                 foreach (var record in records)
                 {
-                    var replay = record with { CreateSequence = records[0].CreateSequence };
+                    var replay = record with { CreateSequence = sequence };
                     if (held && record.Kind == AreaDelta.Kind.Create) replay = replay with { Bytes = GameEvents.ReplayAllocatedGroundItem(player, id, record.Bytes) };
                     area.Delta.Add(replay with { Only = player, Except = null });
                 }
                 if (directStats.TryGetValue(id, out var stats) && stats.Count > 0)
-                    (replayStats ??= []).Add((id, [.. stats.Select(kv => (kv.Key, kv.Value))]));
+                    (replayStats ??= []).Add((id, sequence, [.. stats.Select(kv => (kv.Key, kv.Value))]));
                 if (directBuffs.TryGetValue(id, out var buffs) && buffs.Count > 0)
                     foreach (var (instance, buffRecord) in buffs)
-                        (replayBuffs ??= []).Add((id, instance, buffRecord));
+                        (replayBuffs ??= []).Add((id, instance, buffRecord with { CreateSequence = sequence }));
                 if (lifeSnapshots.TryGetValue(id, out var pools) && pools.Count > 0)
                     foreach (var lifeRecord in pools.Values)
-                        (replayLife ??= []).Add(lifeRecord);
+                        (replayLife ??= []).Add(lifeRecord with { CreateSequence = sequence });
             }
         }
         if (replayStats is not null)
         {
-            foreach (var (id, stats) in replayStats)
+            foreach (var (id, sequence, stats) in replayStats)
             {
                 List<(uint Stat, int Value)>? filtered = null;
                 foreach (var pair in stats)
                     if (!area.Stats.HasWrittenKey(id, pair.Stat))
                         (filtered ??= []).Add(pair);
                 if (filtered is not null)
-                    area.Delta.Add(id, InstanceEntities.StatsUpdate(id, filtered), null, only: player);
+                    area.Delta.Add(new(id, InstanceEntities.StatsUpdate(id, filtered), null, WorldOrder.First,
+                        AreaDelta.Kind.World, Only: player) { CreateSequence = sequence });
             }
         }
         if (replayBuffs is not null)
