@@ -9,8 +9,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 ### A server tick loop
 
 - In live co-op, check same-ID replacements during join, item pickup after leaving and returning to range,
-  cancelled transfers and re-entry after daemon expiry in both network modes. On travel and reload, check that
-  Desecrate, Slipstream, tethers, melee impacts and Winter Orb mortars disappear for each viewer.
+  and re-entry after daemon expiry in both network modes.
+  Have a late joiner watch a summon update and disappear, then cancel a transfer with projectiles in flight.
+  Confirm the player stays visible to peers.
+  On travel and reload, check that Desecrate, Slipstream, tethers, melee impacts and Winter Orb mortars disappear.
   Check predictive skill-bar restoration after a whole skill-list refresh and the maze return portal for bots.
 
 - Continuous player recovery has its own 16 ms elapsed-game-time loop (regeneration, flasks and self RF);
