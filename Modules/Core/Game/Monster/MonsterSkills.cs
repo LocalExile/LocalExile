@@ -1786,8 +1786,15 @@ public static partial class MonsterSkills
                 if (m.QueuedActionGeneration == Action) m.QueuedActionGeneration = null;
                 m.Walk.StopAt(now);
             }
-            else if (m.ActionGeneration != Action && m.BusyUntil == lastUntil)
-                m.BusyUntil = Math.Max(swingUntil, otherUntil);
+            else if (m.ActionGeneration != Action)
+            {
+                if (m.BusyUntil == lastUntil) m.BusyUntil = Math.Max(swingUntil, otherUntil);
+                // Cancel a pending run before dropping ChargesThrough. Once moving, the flinch
+                // packet still owns the stop frame and its final steps.
+                double at = m.Walk.FrameOf?.Invoke(now)?.Start ?? now;
+                if (m.Walk.ChargesThrough && at < m.Walk.ArrivesAt && !m.Walk.Moving(at))
+                    m.Walk.Cancel(now);
+            }
             if (m.Ailments.WalkFactor > 0)
                 m.Walk.SetSpeed(Baseline * m.Ailments.WalkFactor, now);
             else m.WalkSpeedAtZeroFactor = Baseline;
