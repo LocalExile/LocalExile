@@ -80,8 +80,6 @@ public partial class Program
                     // Unframed packets correspond one-for-one to accepted records. A later write
                     // can fail after a prefix has already reached this viewer and retired replay.
                     bool privateView = quest || view is not null;
-                    if (framed)
-                        foreach (var record in accepted) RecordDirectAreaObject(player, record, privateView);
                     List<WorldObject>? created = null, removed = null;
                     for (int i = 0; i < immediate.Count; i++)
                     {
@@ -92,6 +90,8 @@ public partial class Program
                         if (packet.Creates is { } create) (created ??= []).Add(create);
                         if (packet.Removes is { } remove) (removed ??= []).Add(remove);
                     }
+                    if (framed)
+                        foreach (var record in accepted) RecordDirectAreaObject(player, record, privateView);
                     output.Written(created is null ? Array.Empty<WorldObject>() : [.. created],
                         removed is null ? Array.Empty<WorldObject>() : [.. removed], frameEnded: false);
                     return true;
@@ -202,9 +202,10 @@ public partial class Program
 
         public static DirectReplay? Capture(Player player, uint id, string? log, bool remove = false)
         {
-            if (!ReplayableEntity(id)) return null;
+            bool local = ViewOf.Value is not null;
+            if (!local && !ReplayableEntity(id)) return null;
             var area = player.Area;
-            bool local = ViewOf.Value is not null || area.Delta.ViewerOf(id, player) is not null;
+            local |= area.Delta.ViewerOf(id, player) is not null;
             var sequence = player.Connection.AreaCreateOf(id) ?? (local ? null : area.Objects.CreationOf(id));
             return new(player, area, id, sequence, log, remove ? area.DriverGeneration : null, local);
         }
@@ -247,7 +248,8 @@ public partial class Program
                     player.Connection.ForgetAreaCreate(id, original);
                     if (!privateView) area.Objects.RetireShared(id, player, generation, log, original);
                 }
-                else if (!privateView) foreach (var record in Records) area.Objects.RecordUpdate(id, original, record, player, log);
+                else if (!privateView)
+                    foreach (var record in Records) area.Objects.RecordUpdate(id, original, record, player, log);
             }
         }
     }
