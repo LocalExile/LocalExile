@@ -240,6 +240,12 @@ public sealed class AreaDelta(GameArea area)
 
     public int Count => records.Count - cancelled;
 
+    internal IEnumerable<Record> PendingWorldFor(Player player)
+    {
+        foreach (var record in records)
+            if (record.Kind == Kind.World && record.Bytes is not null && record.For(player)) yield return record;
+    }
+
     /// <summary>Whether this frame's undrained records already contain a create for <paramref name="entity"/>
     /// that will be written to <paramref name="player"/> when this frame ends.</summary>
     public bool HasCreateFor(uint entity, Player player) =>
