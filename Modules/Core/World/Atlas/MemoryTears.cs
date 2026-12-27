@@ -621,7 +621,7 @@ public static partial class MemoryTears
         if (memoryItem.Class == MapDevice.MemoryLineClass)
         {
             ResolveMemoryLineItemOpening(request, memoryItem);
-            if (memoryMap.SourceItem is not null) KeepMemoryMap(request, used: false);
+            if (memoryMap.SourceItem is not null) KeepMemoryMap(request);
             return;
         }
         if (isMemoryDevice && (request.Opening is null || memoryMap.SourceItem is not null))
@@ -724,15 +724,22 @@ public static partial class MemoryTears
             request.Reason = "This map belongs to another step of your Memory Line. Speak to Eagon again.";
             return;
         }
-        if (StepArea(active) is not { } area)
+        if ((map.SourceItem is { } own ? MemoryMapArea(request.Player, own, active) : StepArea(active)) is not { } area)
         {
             request.Opening = null;
             request.Reason = "Unable to resolve the next area in your Memory Line.";
             return;
         }
-        // A Vaal Orb can raise the map's tier.
-        if (map.SourceItem is not null && MapDevices.Atlas?.TierOf(map.TypeHash) is int tier && tier > area.Tier)
-            area = area with { Tier = tier, Level = Math.Max(area.Level, MapDevice.MapLevel(tier)) };
+        if (map.SourceItem is null && request.Slots.Count > 0)
+        {
+            // Without its map the line would open and the scarabs would be used up for nothing.
+            request.Opening = null;
+            request.Reason =
+                "The Memory Line's map is not in Eagon's Map Device. Take an item out and speak to him again.";
+            return;
+        }
+        // The device checked the map, its scarabs and fragments against the step's area. Its refusal and reason stand.
+        if (map.SourceItem is not null && request.Opening is null) return;
         var extraStats = new Dictionary<uint, int>
         {
             [Stat.MapZanaInfluence] = 1,
@@ -752,19 +759,12 @@ public static partial class MemoryTears
         foreach (var reward in active.AltarRewards ?? [])
             extraStats[reward.Stat] = extraStats.GetValueOrDefault(reward.Stat) + reward.Value;
 
-        MapMods mods;
-        if (map.SourceItem is null) mods = new MapMods(extraStats) { Implicit = extraStats, MapRarity = ItemRarity.Rare };
-        else if (MemoryMapMods(request, area) is { } own) mods = WithLineStats(own, extraStats);
-        else
-        {
-            request.Opening = null;
-            return;
-        }
-        var opening = request.Opening ?? new MapDevice.Opening(area, mods);
+        var opening = request.Opening is { } mapped ? mapped with { Mods = WithLineStats(mapped.Mods, extraStats) }
+            : new(area, new MapMods(extraStats) { Implicit = extraStats, MapRarity = ItemRarity.Rare });
         request.Opening = opening with
         {
-            Area = area,
-            Mods = mods,
+            // Twist of Fate rerolls the map, but the line still leads to its own area.
+            Area = opening.Area.Hash16 == area.Hash16 ? opening.Area : area,
             ContentData = new Dictionary<string, string>(opening.ContentData ?? new Dictionary<string, string>())
             {
                 ["memory.lineId"] = active.LineId.ToString(),
@@ -773,10 +773,12 @@ public static partial class MemoryTears
                 ["memory.final"] = isFinal ? "1" : "0",
             },
         };
-        if (map.SourceItem is not null)
-            KeepMemoryMap(request, used: true);
-        else if (request.Slots.Count == 0)
-            request.ConsumeSlots = [];
+        if (request.Slots.Count == 0) request.ConsumeSlots = [];
+        request.OnActivated.Add((player, _) =>
+        {
+            CloseMemoryMapWindow(player);
+            return Task.CompletedTask;
+        });
         request.Reason = "";
     }
 
@@ -786,8 +788,12 @@ public static partial class MemoryTears
     {
         if (string.Equals(ev, "open_memory_line", StringComparison.OrdinalIgnoreCase))
         {
+            var (talkingTo, window) = (player.TalkingTo, player.ModuleWindow);
             await PrepareMemoryMap(player);
             await SendMemoryLines(player);
+            // The player can leave, or start something else, while these are sent.
+            if (player.Closed || player.LeavingArea || player.TalkingTo != talkingTo || player.ModuleWindow != window)
+                return true;
             player.ModuleWindow = MemoryMapWindow;
             player.ModuleWindowAnchor = null;
             await Send(player, InstanceWaypoints.OpenUi(MemoryLinesMapDeviceUi, npcId),

@@ -1862,6 +1862,9 @@ public static class GameEvents
     /// <summary>Display label for standalone non-Atlas Map Device activation when the player has a matching invitation,
     /// boss key, Reliquary Key, or fragment set ready in Map Device slots; returns null when unavailable.</summary>
     public static readonly GameEvent<Func<Player, string?>> MapDeviceOpenableLabel = new();
+    /// <summary>The area a map item opens in place of the selected Atlas node, or null for the node. The Map Device
+    /// checks the map's fragments, Divine Vessel and level against it.</summary>
+    public static readonly GameEvent<Func<Player, Item, MapDevice.MapArea?>> MapItemArea = new();
     /// <summary>Activates standalone non-Atlas Map Device slots (or an item by exact name).</summary>
     public static readonly GameEvent<Func<Player, string[], Task>> ActivateMapDevice = new();
     /// <summary>Offers rolled for a Grand Heist Blueprint Curio Display Case before persisting the curio item.</summary>
@@ -2741,6 +2744,19 @@ public static class GameEvents
             if (GameEventOwners.Guard(owner, nameof(MapDeviceOpenableLabel), () => label = run(player))
                 && !string.IsNullOrWhiteSpace(label))
                 return label;
+        }
+        return null;
+    }
+
+    /// <summary>The first area a subscriber of <see cref="MapItemArea"/> gives the item.</summary>
+    public static MapDevice.MapArea? ResolveMapItemArea(Player player, Item item)
+    {
+        if (!MapItemArea.Any) return null;
+        foreach (var (owner, run) in MapItemArea.Subscribers(player))
+        {
+            MapDevice.MapArea? area = null;
+            if (GameEventOwners.Guard(owner, nameof(MapItemArea), () => area = run(player, item)) && area is not null)
+                return area;
         }
         return null;
     }

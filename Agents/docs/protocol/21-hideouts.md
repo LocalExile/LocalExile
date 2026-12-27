@@ -234,9 +234,11 @@ The window's button handler `0x140c284f0` sends 0x00d8 in mode 0xd (`Map1`, row 
 option) in mode 0x5e (`MemoryLineMaps1`, row 94), and **C→S 0x0298** (3 bytes: u8 invitation slot 0..10) in mode 0x56
 (`MavenInvitations`, row 86).
 Row 94 holds the active Memory Line's next map: before UI `0x42` opens, the server puts a map of the line type's tier
-(`MemoryLineType.Tier`) into its top cell with 0xbf, and the item's map-key word names the step's WorldAreas `HASH16`. It is
-crafted in place and used up by 0x0297; picking it up, displacing it, copying it and making it unique are refused.
-[ESTIMATE] It starts as a normal, identified map without an implicit mod.
+(`MemoryLineType.Tier`) into its first free cell with 0xbf, and the item's map-key word names the step's WorldAreas
+`HASH16`. It is crafted in place. 0x0297 checks it, its scarabs and a Divine Vessel against that area, whatever node is
+selected (`GameEvents.MapItemArea`), and uses them up together. Picking the map up, displacing it, offering it in a
+trade or a sale, copying it and making it unique are refused. With all four cells taken the map is not placed, and 0x0297
+refuses the items without using them. [ESTIMATE] It starts as a normal, identified map without an implicit mod.
 The server checks the slots itself (`MapDevice.Check`): only maps and map fragments, and exactly one map. Otherwise
 nothing is consumed and a chat line (S→C 0x17) gives the reason. Then the slots are emptied (0xbf), the map's area
 opens (Maps.dat `BaseItemTypesKey` → `Regular_WorldAreasKey`), and six portals appear around the device (where they

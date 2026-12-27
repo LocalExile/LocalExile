@@ -5,8 +5,9 @@ using static Program;
 namespace GameServer.Modules.Atlas;
 
 /// <summary>
-/// The map in Eagon's window (inventory <c>MemoryLineMaps1</c>): the active Memory Line's next map, made when he opens it.
-/// It names the step's area and can be crafted there; it cannot be taken out or copied, and activating it uses it up.
+/// The map in Eagon's window (inventory <c>MemoryLineMaps1</c>): the active Memory Line's next map, made when he opens
+/// it. It names the step's area and can be crafted there. It cannot be taken out or copied, and activating the device
+/// uses it up with the scarabs and fragments beside it.
 /// </summary>
 public static partial class MemoryTears
 {
@@ -16,7 +17,8 @@ public static partial class MemoryTears
     /// <summary>Item content of a Memory Line's map: the line and the step it was made for.</summary>
     const string MemoryMapLine = "memoryMap.line", MemoryMapStep = "memoryMap.step";
 
-    static readonly (byte X, byte Y)[] MemoryMapCells = [(MapDevice.TopSlotX, MapDevice.TopSlotY), (0, 1), (1, 0), (1, 1)];
+    static readonly (byte X, byte Y)[] MemoryMapCells =
+        [(MapDevice.TopSlotX, MapDevice.TopSlotY), (0, 1), (1, 0), (1, 1)];
 
     public static bool IsMemoryMap(Item? item) => item?.ContentData?.ContainsKey(MemoryMapLine) == true;
 
@@ -28,16 +30,30 @@ public static partial class MemoryTears
     {
         GameEvents.InventoryPick.Add(owner, (player, pick) => Task.FromResult(
             PlayerInventories.Row(pick.InventoryId) == PlayerInventories.MemoryLineMaps
-            && ItemsOf(player).Items(PlayerInventories.MemoryLineMaps).Any(i => i.Id == pick.ItemId && IsMemoryMap(i.Item))));
+            && ItemsOf(player).Items(PlayerInventories.MemoryLineMaps)
+                .Any(i => i.Id == pick.ItemId && IsMemoryMap(i.Item))));
         GameEvents.InventoryPlacementRefusal.Add(owner, MemoryMapPlacementRefusal);
-        // Currency is used on the map while the window is open; then no stash, shop or trade that could take it is.
         GameEvents.RowHoldsItems.Add(owner, (player, row) => row == PlayerInventories.MemoryLineMaps
-            && (player.ModuleWindow != MemoryMapWindow || player.Trade is not null)
-            && ItemsOf(player).Items(row).Any(i => IsMemoryMap(i.Item)));
+            && !OnlyCrafting(player) && ItemsOf(player).Items(row).Any(i => IsMemoryMap(i.Item)));
         GameEvents.CurrencyRefusal.Add(owner, (player, item, currency) => IsMemoryMap(item)
-            && ItemsFor(player).ByHash(currency)?.Id is CurrencyEffects.MirrorOfKalandra or CurrencyEffects.ReflectingMist
-                or CurrencyEffects.OrbOfChance
+            && ItemsFor(player).ByHash(currency)?.Id is CurrencyEffects.MirrorOfKalandra
+                or CurrencyEffects.ReflectingMist or CurrencyEffects.OrbOfChance
             ? "a Memory Line's map cannot be copied or made unique" : null);
+        GameEvents.MapItemArea.Add(owner, (player, item) => IsMemoryMap(item)
+            && LoadLines(WorldOf(PlayerOf(player)).AccountData).FirstOrDefault() is { } line && IsMapOf(item, line)
+            ? MemoryMapArea(player, item, line) : null);
+    }
+
+    /// <summary>Whether Eagon's window is open without a trade or a sale. Only then is the row not held, so that
+    /// currency can be used on the map. Opening a stash or the bench ends the window.</summary>
+    static bool OnlyCrafting(Player player) =>
+        player.ModuleWindow == MemoryMapWindow && player.Trade is null && player.Sale is null;
+
+    static void CloseMemoryMapWindow(Player player)
+    {
+        if (player.ModuleWindow != MemoryMapWindow) return;
+        player.ModuleWindow = null;
+        player.ModuleWindowAnchor = null;
     }
 
     static string? MemoryMapPlacementRefusal(InventoryPlacement placement)
@@ -55,7 +71,7 @@ public static partial class MemoryTears
         const byte row = PlayerInventories.MemoryLineMaps;
         var items = ItemsOf(player);
         var data = WorldOf(PlayerOf(player)).AccountData;
-        var (gone, added) = Saves.Atomically(() =>
+        var (gone, added, full) = Saves.Atomically(() =>
         {
             var line = LoadLines(data).FirstOrDefault();
             var gone = new List<uint>();
@@ -65,22 +81,30 @@ public static partial class MemoryTears
                 if (!kept && line is not null && IsMapOf(map.Item, line)) kept = true;
                 else if (items.Remove(row, map.Id) is not null) gone.Add(map.Id);
             }
-            if (kept || line is null || NewMemoryMap(player, line) is not { } made) return (gone, (InventoryItem?)null);
+            if (kept || line is null || NewMemoryMap(player, line) is not { } made)
+                return (gone, (InventoryItem?)null, false);
             var held = items.Items(row);
             foreach (var (x, y) in MemoryMapCells)
-                if (!held.Any(i => i.X == x && i.Y == y)) return (gone, items.Add(row, x, y, made));
-            return (gone, null);
+                if (!held.Any(i => i.X == x && i.Y == y)) return (gone, items.Add(row, x, y, made), false);
+            return (gone, null, true);
         });
-        if (gone.Count == 0 && added is null) return;
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
-            gone, added is null ? [] : [added]), $"0x00bf Memory Line map device: {gone.Count} old map(s) out, {(added is null ? "none" : $"item {added.Id}")} in");
+        if (gone.Count > 0 || added is not null)
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
+                items.NextRevision(row), gone, added is null ? [] : [added]),
+                $"0x00bf Memory Line map device: {gone.Count} old map(s) out, "
+                + (added is null ? "none in" : $"item {added.Id} in"));
+        if (full)
+            await Send(player,
+                InstanceChat.ChatLine("Eagon's Map Device is full. Take an item out and speak to him again."),
+                "0x0017 chat line: no room for the Memory Line's map, the device is full");
     }
 
     // The base is the line type's tier (MemoryLineType.Tier). [ESTIMATE] It starts as a normal, identified map.
     static Item? NewMemoryMap(Player player, SavedMemoryLine line)
     {
         if (StepArea(line) is not { } area
-            || ItemsFor(player).Find($"Metadata/Items/Maps/MapKeyTier{area.Tier}") is not { Supported: true } type) return null;
+            || ItemsFor(player).Find($"Metadata/Items/Maps/MapKeyTier{area.Tier}") is not { Supported: true } type)
+            return null;
         return ItemCatalog.Create(type) with
         {
             ItemLevel = (byte)Math.Clamp(area.Level, 1, 100),
@@ -110,29 +134,12 @@ public static partial class MemoryTears
         return null;
     }
 
-    /// <summary>The affixes, scarabs and fragments the line's map is opened with, or null with the reason in the request.</summary>
-    static MapMods? MemoryMapMods(MapOpening request, MapDevice.MapArea area)
-    {
-        if (request.Slots.Count(s => s.IsMap) > 1)
-        {
-            request.Reason = "Take your own map out of Eagon's Map Device first.";
-            return null;
-        }
-        if (request.Opening is { } opening) return opening.Mods;
-        // The device check plays a map on the selected Atlas layout and refuses it where that layout needs its own key.
-        // The memory opens another area, so only a refusal after that check, or one of the fragments, stands.
-        if (MapDevices.Check(request.Slots, CharacterName(request.Player), Items.Mods, out _, player: request.Player) is not null) return null;
-        if (!MapDevices.Runs.FragmentsAllowed([.. request.Slots.Where(s => !s.IsMap)], area.Level, out string why))
-        {
-            request.Reason = why;
-            return null;
-        }
-        var mods = MapDevices.Runs.Of(request.Slots, Items.Mods);
-        if (mods.FragmentCount == 0
-            || global::Game.AtlasStats(request.Player).GetValueOrDefault(Stat.MapDeviceCannotAugmentMapsWithFragments) <= 0) return mods;
-        request.Reason = "Unwavering Vision prevents augmenting Maps with Scarabs or Fragments.";
-        return null;
-    }
+    /// <summary>The step's area for its map. A Vaal Orb can raise the map's tier.</summary>
+    static MapDevice.MapArea? MemoryMapArea(Player player, Item map, SavedMemoryLine line) =>
+        StepArea(line) is not { } area ? null
+            : ItemsFor(player).ByHash(map.TypeHash) is { } && MapDevices.Atlas?.TierOf(map.TypeHash) is int tier
+                && tier > area.Tier
+                ? area with { Tier = tier, Level = Math.Max(area.Level, MapDevice.MapLevel(tier)) } : area;
 
     /// <summary>The map's own mods with the line's stats beside its implicit ones.</summary>
     static MapMods WithLineStats(MapMods map, IReadOnlyDictionary<uint, int> line)
@@ -153,20 +160,8 @@ public static partial class MemoryTears
         };
     }
 
-    /// <summary>The device consumes the other slots; the line's map leaves once the activation succeeded.</summary>
-    static void KeepMemoryMap(MapOpening request, bool used)
-    {
+    /// <summary>Leaves the line's map in the device when a Memory Line item beside it is opened.</summary>
+    static void KeepMemoryMap(MapOpening request) =>
         request.ConsumeSlots = [.. (request.ConsumeSlots ?? Enumerable.Range(0, request.Slots.Count))
             .Where(i => !IsMemoryMap(request.Slots[i].SourceItem))];
-        if (!used) return;
-        request.OnActivated.Add(async (player, _) =>
-        {
-            const byte row = PlayerInventories.MemoryLineMaps;
-            var items = ItemsOf(player);
-            uint[] gone = [.. items.Items(row).Where(i => IsMemoryMap(i.Item)).Select(i => i.Id).Where(id => items.Remove(row, id) is not null)];
-            if (gone.Length > 0)
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), gone, []),
-                    "0x00bf Memory Line map device: its map was opened");
-        });
-    }
 }
