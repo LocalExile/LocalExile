@@ -259,10 +259,14 @@ public static partial class BanditChoices
         if (talk.TextAudio.Count == 0)
             return await OpenVote(player, id, npc, talk);
 
-        player.InNpcTalk = true;
-        player.NpcTalkScript = talk;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != id) return true;
+            player.InNpcTalk = true;
+            player.NpcTalkScript = talk;
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+        }
         await SendTo(player, InstanceNpcs.Talk(id, (byte)talk.Index),
             $"0x0084 {bandit.Name}'s rivals (NPCTalk {talk.Row})");
         return true;
@@ -284,8 +288,12 @@ public static partial class BanditChoices
         bool Present() => instance.World.Area.Owned && ReferenceEquals(player.Instance, instance)
             && !player.Closed && !player.LeavingArea;
         bool Eligible() => CanChoose(player, bandit, talk) && talk.Available(Quests.Names(PlayerQuestFlags(player)));
-        if (!Present() || player.TalkingTo != id || !Eligible()) return true;
-        ClearNpcDialogueState(player);
+        if (!Present() || !Eligible()) return true;
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != id) return true;
+            ClearNpcDialogueState(player);
+        }
         await SendTo(player, InstanceNpcs.Talk(0), $"0x0084 close {bandit.Name}'s dialogue");
         if (!Present() || player.TalkingTo != 0
             || NearbyLeader(player, bandit, id) is not { } leader || !Eligible()) return true;
@@ -780,9 +788,12 @@ public static partial class BanditChoices
         foreach (var recipient in recipients)
         {
             if (!ReferenceEquals(recipient.Instance, instance)) continue;
-            lock (recipient.Npcs) recipient.Npcs.Remove(leaderId);
-            if (recipient.TalkingTo != leaderId) continue;
-            ClearNpcDialogueState(recipient);
+            lock (recipient.Npcs)
+            {
+                recipient.Npcs.Remove(leaderId);
+                if (recipient.TalkingTo != leaderId) continue;
+                ClearNpcDialogueState(recipient);
+            }
             closeDialogue.Add(recipient);
         }
         return new(drawWeapons, dialogueComponent, closeDialogue);
@@ -1003,10 +1014,14 @@ public static partial class BanditChoices
                     [.. row.Select(r => r.Item.Id)], []), "0x00bf bandit quest turn-in");
             if (clear is not null) await PublishQuestFlags(player, clear, on: false);
             if (set is not null) await PublishQuestFlags(player, set);
-            player.InNpcTalk = true;
-            player.NpcFinishFlag = null;
-            player.NpcFinishLeagueFlag = null;
-            player.NpcTalkScript = null;
+            lock (player.Npcs)
+            {
+                if (player.TalkingTo != id) return;
+                player.InNpcTalk = true;
+                player.NpcFinishFlag = null;
+                player.NpcFinishLeagueFlag = null;
+                player.NpcTalkScript = null;
+            }
             await Send(player, InstanceNpcs.Talk(id, (byte)talk.Index), $"0x0084 {bandit.Name} accepts the amulets");
         }
         finally { player.Character.QuestGate.Release(); }

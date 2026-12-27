@@ -230,10 +230,10 @@ static class PantheonRules
 
     static async Task AbortSoulUnlock(Player player, string message)
     {
-        player.InNpcTalk = false;
-        player.NpcTalkScript = null;
         lock (player.Npcs)
         {
+            player.InNpcTalk = false;
+            player.NpcTalkScript = null;
             player.NpcFinishFlag = null;
             player.NpcFinishLeagueFlag = null;
         }

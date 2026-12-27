@@ -55,9 +55,9 @@ public sealed partial class DeepwaterModule
             await DeepwaterCursedDucats.OnMessagesHandled(player, ids);
             await DeepwaterProgression.OnMessagesHandled(module, player, ids);
             if (!_states.TryGetValue(PlayerOf(player), out var state) || !state.DeviceAfterReward) return;
-            if (player.NpcRewardOffer is not null)
+            if (ActiveNpcReward(player) is int offer)
             {
-                if (player.NpcRewardOffer != DeepwaterCharts.TutorialOfferRow || state.DeviceWithReward) return;
+                if (offer != DeepwaterCharts.TutorialOfferRow || state.DeviceWithReward) return;
                 state.DeviceWithReward = true;
                 await PlayerOf(player).Send(InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) with Valerie's chart offer");
                 return;
@@ -367,11 +367,7 @@ public sealed partial class DeepwaterModule
         if (!device) return true;
         if (talk.LeagueFlagsSet.Count > 0)
             await SetLeagueQuestFlags(player, talk.LeagueFlagsSet);
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
-        player.NpcTalkScript = null;
+        DeepwaterProgression.ClearTalk(player);
         await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Valerie's dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
         var state = _states.GetOrCreateValue(modPlayer);
         if (!IsOnDeck(player) && (state.ArmedPlan is not null || (chart && ItemsOf(player).Items(DeepwaterLocker.ActiveRow).Count > 0)))

@@ -304,11 +304,7 @@ public static class DeepwaterCrafting
                 await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
-        player.NpcTalkScript = null;
+        DeepwaterProgression.ClearTalk(player);
         await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Vesper's dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
         await modPlayer.Send(InstanceWaypoints.OpenUi(CraftingUi), $"0x007b open DeepwaterCraftingWindow (kind 0x{CraftingUi:x2}, NPCTalk {talk.Row})");
         return false;

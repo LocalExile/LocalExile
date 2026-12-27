@@ -232,7 +232,12 @@ public sealed class ExpeditionModule : IModule
                 case "BuyExpeditionItems":
                 {
                     SpawnedNpc? npc;
-                    lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(talk.Player.TalkingTo);
+                    uint speaker;
+                    lock (talk.Player.Npcs)
+                    {
+                        speaker = talk.Player.TalkingTo;
+                        npc = talk.Player.Npcs.GetValueOrDefault(speaker);
+                    }
                     if (npc is null || ExpeditionVendor.KindOf(npc.Npc.Id) is not { } kind) return false;
                     // Duplicate NPCTalk#2635 lacks the LeagueFlagsSet=[1096] column that #2636 has; ensure gambling after
                     // ExpeditionTutorialCongrats (2411) completes expedition_tutorial (LQF 1096).
@@ -240,7 +245,7 @@ public sealed class ExpeditionModule : IModule
                         && talk.Player.Character.HasQuestFlag("ExpeditionTutorialCongrats")
                         && !talk.Player.Character.HasLeagueQuestFlag(ExpeditionTutorialCompleteLqf))
                         await SetLeagueQuestFlags(talk.Player, [ExpeditionTutorialCompleteLqf]);
-                    await ExpeditionVendor.OpenAsync(talk.Player, talk.Player.TalkingTo, npc, kind);
+                    await ExpeditionVendor.OpenAsync(talk.Player, speaker, npc, kind);
                     return true;
                 }
                 default:

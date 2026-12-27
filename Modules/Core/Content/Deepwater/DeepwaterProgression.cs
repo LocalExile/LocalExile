@@ -751,6 +751,8 @@ public static class DeepwaterProgression
 
     static async Task<bool> OpenNormalRingOffer(IModuleContext module, Player player, NpcCatalog.Talk talk, int offer)
     {
+        uint speaker, revision;
+        lock (player.Npcs) (speaker, revision) = (player.TalkingTo, player.NpcDialogueRevision);
         var modPlayer = PlayerOf(player);
         bool alreadyTaken = offer == OfferVesperRing
             ? HasLeagueFlag(player, VesperRingTakenLqf)
@@ -793,12 +795,19 @@ public static class DeepwaterProgression
         if (talk.StartFlag is { } sf && !ClientHasQuestFlag(player, sf))
             await SetQuestFlags(player, [sf]);
 
-        player.InNpcTalk = false;
-        player.NpcRewardOffer = offer;
-        player.NpcRewardItems = rewardItems.ToDictionary(x => x.Id, x => x.Item);
+        var choicesById = rewardItems.ToDictionary(x => x.Id, x => x.Item);
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != speaker || player.NpcDialogueRevision != revision) return false;
+            player.InNpcTalk = false;
+            player.NpcRewardOffer = offer;
+            player.NpcRewardItems = choicesById;
+        }
         await modPlayer.Send(InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager,
             QuestRewardCatalog.Arrange(rewardItems, catalog)),
             $"0x00c0 quest reward inventory: offer {offer}, {rewardItems.Count} ring choice(s)");
+        lock (player.Npcs)
+            if (player.NpcRewardOffer != offer || player.NpcRewardItems != choicesById) return false;
         await modPlayer.Send(InstanceNpcs.OpenQuestReward(0x600, checked((ushort)offer)),
             $"0x0087 reward inventory 0x600: quest reward offer {offer}");
         return false;
@@ -863,13 +872,16 @@ public static class DeepwaterProgression
         return false;
     }
 
-    static void ClearTalk(Player player)
+    internal static void ClearTalk(Player player)
     {
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
-        player.NpcTalkScript = null;
+        lock (player.Npcs)
+        {
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+            player.NpcTalkScript = null;
+        }
     }
 
     static async Task<NpcCatalog.Npc> SendNpcState(Player player, uint id, NpcCatalog.Npc npc, string stateName, int value)

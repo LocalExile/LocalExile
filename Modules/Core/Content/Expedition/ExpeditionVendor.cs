@@ -240,11 +240,6 @@ public static class ExpeditionVendor
 
     static async Task PresentShopAsync(Player player, uint npcObject, SpawnedNpc npc, VendorKind kind, List<VendorOffer> offers)
     {
-        player.Shop = null;
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
-
         var items = ItemsOf(player);
 
         if (kind == VendorKind.Dannig)
@@ -262,7 +257,17 @@ public static class ExpeditionVendor
         }
 
         var active = new ActiveVendorShop(kind, npcObject, npc, ShopTabId, byId);
-        ActiveShops.GetOrCreateValue(player).Value = active;
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != npcObject || player.Sale is not null) return;
+            ActiveShops.GetOrCreateValue(player).Value = active;
+            player.Shop = null;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = true;
+        }
+        player.BenchOpen = false;
+        player.ModuleWindow = null;
+        player.ModuleWindowAnchor = null;
 
         await Send(player,
             InstanceInventories.AddInventory(ShopTabId, NpcShops.Tab, NpcShops.Manager, arranged),
@@ -271,8 +276,8 @@ public static class ExpeditionVendor
         if (kind == VendorKind.Dannig)
             await SendDannigDiscountMapAsync(player, active);
 
-        player.InNpcTalk = false;
-        player.NpcWindowOpen = true;
+        lock (player.Npcs)
+            if (player.TalkingTo != npcObject || player.Shop is not null || !player.NpcWindowOpen) return;
         await Send(player,
             InstanceNpcs.Dialogue(npcObject, 0, false, [ShopTabId], [new InstanceNpcs.Choice(0, TabTitle(kind))]),
             $"0x008c open {TabTitle(kind)} ({npc.Npc.Name})");
@@ -358,16 +363,19 @@ public static class ExpeditionVendor
         finally { active.Gate.Release(); }
     }
 
-    internal static bool CanTransact(Player player) =>
-        GetActiveShop(player) is { } active
-        && player.TalkingTo == active.NpcObject
-        && player.Npcs.ContainsKey(active.NpcObject)
-        && player.Pools.Level >= MinVendorLevel
-        && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
-        && player.Shop is null && !player.StashOpen && !player.GuildStashOpen
-        && !player.BenchOpen && !player.TradeStashOpen
-        && player.ModuleWindow is null && player.Sale is null
-        && player.NpcRewardOffer is null && player.Trade is null;
+    internal static bool CanTransact(Player player)
+    {
+        lock (player.Npcs)
+            return GetActiveShop(player) is { } active
+                && player.TalkingTo == active.NpcObject
+                && player.Npcs.ContainsKey(active.NpcObject)
+                && player.Pools.Level >= MinVendorLevel
+                && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
+                && player.Shop is null && !player.StashOpen && !player.GuildStashOpen
+                && !player.BenchOpen && !player.TradeStashOpen
+                && player.ModuleWindow is null && player.Sale is null
+                && player.NpcRewardOffer is null && player.Trade is null;
+    }
 
     /// <summary>Handles C→S <c>0x0171</c> (<see cref="InstanceItems.ExpeditionVendorRefreshId"/>, 2 bytes) while an
     /// Expedition vendor window is open.</summary>

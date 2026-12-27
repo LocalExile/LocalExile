@@ -494,7 +494,10 @@ public sealed class OpenShop(SpawnedNpc npc, Dictionary<uint, (uint Tab, Invento
     public Dictionary<uint, (uint Tab, InventoryItem Item)> Items { get; } = items;
 
     /// <summary>The next revision of a tab's inventory (S→C 0xbf).</summary>
-    public uint NextRevision(uint tab) => _revisions[tab] = _revisions.GetValueOrDefault(tab) + 1;
+    public uint NextRevision(uint tab)
+    {
+        lock (_revisions) return _revisions[tab] = _revisions.GetValueOrDefault(tab) + 1;
+    }
     readonly Dictionary<uint, uint> _revisions = [];
 }
 
@@ -2615,6 +2618,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public HashSet<int> AutomaticNpcTalkRows =>
         System.Threading.LazyInitializer.EnsureInitialized(ref automaticNpcTalkRows);
     public volatile uint TalkingTo;
+    // Under Npcs. A full teardown invalidates pending closes, even if the player talks to the same NPC again.
+    public uint NpcDialogueRevision;
     // Whether the open dialogue shows an NPCTalk row's talk (0x84 with its index) rather than the option list.
     public volatile bool InNpcTalk;
     public uint TutorialSceneId, TutorialChestId;

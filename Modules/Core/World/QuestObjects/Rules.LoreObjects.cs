@@ -174,8 +174,7 @@ static partial class QuestobjectsRules
         var available = Npcs.TalksOf(npc.Npc).Where(t => t.Available(flags)).ToList();
         if (available.Count == 0)
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
+            if (!EndNpcTalk(player, id)) return true;
             await Send(player, InstanceNpcs.Talk(0), $"0x0084 lore {npc.Npc.Id}: no available text");
             return true;
         }
@@ -198,7 +197,11 @@ static partial class QuestobjectsRules
             if (leagueToSet.Count > 0) await SetLeagueQuestFlags(player, leagueToSet);
         }
         // Leave player.InNpcTalk = false: on C→S 0x85 (Continue / Esc / walk away), CloseNpcDialogue ends dialogue with 0x84 0.
-        player.InNpcTalk = false;
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != id) return true;
+            player.InNpcTalk = false;
+        }
         await Send(player, InstanceNpcs.Talk(id, (byte)talk.Index),
             $"0x0084 read lore 0x{id:x} {npc.Npc.Id} ({npc.Npc.Name}): NPCTalk row {talk.Row} (index {talk.Index})");
         return true;

@@ -1200,10 +1200,8 @@ public static class AtlasFeature
         ScryOffers.Remove(player);
         if (sourceObjectId != 0 && player.TalkingTo == sourceObjectId && AtlasProgress.OfArea(player.Layout.Id) is { IsNormalMap: true } source)
             ScryOffers.AddOrUpdate(player, new(player.Instance, sourceObjectId, source.Id));
-        if (player.TalkingTo != 0)
+        if (EndNpcTalk(player))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue before scrying");
         }
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasScryingUi, 1, sourceObjectId),
@@ -1240,10 +1238,8 @@ public static class AtlasFeature
         await SendScryPairs(player, data);
         if (player.Layout.Id == AtlasAnomalies.NamelessSeerArea)
             await AtlasAnomalies.ConsumeAnomaly(player, 1836);
-        if (player.TalkingTo != 0)
+        if (EndNpcTalk(player))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue after scry");
         }
         await PlayerOf(player).Tell($"Atlas Scrying: {to.Name} now drops the divination cards from {from.Name}.");

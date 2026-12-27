@@ -274,11 +274,17 @@ public static partial class Game
 
         public Task NpcSay(string npc, string option, int index, int row)
         {
-            player.InNpcTalk = true;
-            return Send(InstanceNpcs.Talk(player.TalkingTo, (byte)index), $"0x0084 npc 0x{player.TalkingTo:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})");
+            uint id;
+            lock (player.Npcs)
+            {
+                id = player.TalkingTo;
+                if (id == 0) return Task.CompletedTask;
+                player.InNpcTalk = true;
+            }
+            return Send(InstanceNpcs.Talk(id, (byte)index), $"0x0084 npc 0x{id:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})");
         }
 
-        public void NpcEndTalk() => player.InNpcTalk = false;
+        public void NpcEndTalk() { lock (player.Npcs) player.InNpcTalk = false; }
 
         public Task NpcClose(string log)
         {

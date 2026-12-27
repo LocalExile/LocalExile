@@ -67,11 +67,15 @@ static class DivinationFeature
         });
     }
 
-    internal static bool Current(Player player) => !player.Closed && !player.LeavingArea && player.PlayerLife > 0
-        && player.Sale is null && player.Trade is null
-        && player.ModuleWindow == Owner && Sessions.TryGetValue(player, out var session)
-        && player.TalkingTo == session.Id && player.Npcs.TryGetValue(session.Id, out var npc)
-        && ReferenceEquals(npc, session.Npc);
+    internal static bool Current(Player player)
+    {
+        lock (player.Npcs)
+            return !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+                && player.Sale is null && player.Trade is null
+                && player.ModuleWindow == Owner && Sessions.TryGetValue(player, out var session)
+                && player.TalkingTo == session.Id && player.Npcs.TryGetValue(session.Id, out var npc)
+                && ReferenceEquals(npc, session.Npc);
+    }
 
     static bool CanDeposit(Player player) => Current(player)
         && ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault() is { } held
@@ -98,21 +102,30 @@ static class DivinationFeature
     internal static async Task Open(Player player)
     {
         Close(player);
-        uint id = player.TalkingTo;
-        if (!player.Npcs.TryGetValue(id, out var npc)
-            || !Game.Npcs.TalksOf(npc.Npc).Any(t => t.Category == "TradeDivinationCards")) return;
-        if (player.Sale is not null)
+        uint id;
+        SpawnedNpc? npc;
+        lock (player.Npcs)
+        {
+            id = player.TalkingTo;
+            npc = player.Npcs.GetValueOrDefault(id);
+        }
+        if (npc is null || !Game.Npcs.TalksOf(npc.Npc).Any(t => t.Category == "TradeDivinationCards")) return;
+        if (ActiveNpcSale(player) is not null)
             await VendorsFeature.CloseSale(player, accepted: false);
-        if (player.Closed || player.LeavingArea || !player.Npcs.TryGetValue(id, out var current)
-            || !ReferenceEquals(npc, current)) return;
-        player.TalkingTo = id;
-        player.Shop = null;
-        player.BenchOpen = false;
-        player.InNpcTalk = false;
-        player.NpcWindowOpen = true;
-        player.ModuleWindow = Owner;
-        player.ModuleWindowAnchor = (Owner, npc.X, npc.Y);
-        Sessions.Add(player, new(id, npc));
+        lock (player.Npcs)
+        {
+            if (player.Closed || player.LeavingArea || player.Sale is not null
+                || player.TalkingTo != 0 && player.TalkingTo != id
+                || !ReferenceEquals(npc, player.Npcs.GetValueOrDefault(id))) return;
+            player.TalkingTo = id;
+            player.Shop = null;
+            player.BenchOpen = false;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = true;
+            player.ModuleWindow = Owner;
+            player.ModuleWindowAnchor = (Owner, npc.X, npc.Y);
+            Sessions.Add(player, new(id, npc));
+        }
         uint visual = VisualForNpc(npc.Npc.Row);
         await Send(player, InstanceDivination.Open(visual), $"open NPC divination window (visual {visual})");
     }

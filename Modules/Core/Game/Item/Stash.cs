@@ -165,7 +165,6 @@ public static partial class Game
     public static async Task OpenStash(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         await RefreshBenchBalance(player, clear: true);
-        player.Shop = null;
         player.BenchOpen = false;
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
@@ -181,7 +180,6 @@ public static partial class Game
         if (!Current()) return;
         await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash");
         if (!Current()) return;
-        player.Shop = null;
         player.StashOpen = true;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
@@ -221,7 +219,11 @@ public static partial class Game
     public static async Task OpenAsyncTradeStash(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
-        ClearNpcDialogueState(player);
+        lock (player.Npcs)
+        {
+            player.Shop = null;
+            ClearNpcDialogueState(player);
+        }
         await Send(player, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue for async-trade stash");
         if (player.Character.Ssf)
         {
@@ -230,7 +232,6 @@ public static partial class Game
             return;
         }
         await RefreshBenchBalance(player, clear: true);
-        player.Shop = null;
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.BenchOpen = false;

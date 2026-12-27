@@ -106,9 +106,13 @@ internal static class Cadiro
         var arranged = QuestRewardCatalog.Arrange(deal.Items.Select(saved =>
             (items.NewItemId(), CharacterSaves.FromSaved(saved, ItemsFor(player)) with { Price = [(gold.Hash, deal.Price)] })), ItemsFor(player));
         player.Instance.ContentState[OpenKey(player)] = JsonSerializer.Serialize(new Window(npc, [.. arranged.Select(i => i.Id)]));
-        player.Shop = null;
-        player.InNpcTalk = false;
-        player.NpcWindowOpen = true;
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != npc) return false;
+            player.Shop = null;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = true;
+        }
         await Send(player, InstanceInventories.AddInventory(Tab, NpcShops.Tab, NpcShops.Manager, arranged),
             $"0x00c0 Cadiro: {arranged.Count} offers at {deal.Price} gold");
         await Send(player, InstanceNpcs.Dialogue(npc, 0, false, [Tab], [new InstanceNpcs.Choice(0, talk.Option)]),
@@ -119,7 +123,9 @@ internal static class Cadiro
 
     static async Task<bool> Buy(Player player, uint id)
     {
-        if (player.TalkingTo == 0 || player.Shop != null || player.ModuleWindow != null || player.StashOpen || player.BenchOpen
+        lock (player.Npcs)
+            if (player.TalkingTo == 0 || player.Shop != null) return false;
+        if (player.ModuleWindow != null || player.StashOpen || player.BenchOpen
             || player.Instance is not { } instance || !instance.ContentState.TryGetValue(OpenKey(player), out var data)
             || JsonSerializer.Deserialize<Window>(data) is not { } window || player.TalkingTo != window.Npc) return false;
         int index = Array.IndexOf(window.Ids, id);

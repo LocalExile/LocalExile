@@ -621,7 +621,7 @@ public static class BlightAnointing
     }
 
     static bool CanAnointInteract(Player player) =>
-        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Trade is null && player.Sale is null;
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Trade is null && Volatile.Read(ref player.Sale) is null;
 
     /// <summary>Handles C→S 0x00f4: Ctrl + click between main/expanded inventory and Cassia's anoint window
     /// (<see cref="InputRow"/> row 36 and <see cref="ItemRow"/> row 37).</summary>

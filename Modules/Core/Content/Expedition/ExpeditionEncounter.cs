@@ -582,8 +582,11 @@ public sealed class ExpeditionEncounter : IDisposable
             if (state.LeaderId == 0) return;
             uint leader = state.LeaderId;
             // This player's talk entry goes whatever the others do: the client leaving has no use for it.
-            lock (player.Npcs) player.Npcs.Remove(leader);
-            if (player.TalkingTo == leader) { player.TalkingTo = 0; player.InNpcTalk = false; }
+            lock (player.Npcs)
+            {
+                player.Npcs.Remove(leader);
+                EndNpcTalk(player, leader);
+            }
             // Anyone still in the instance keeps the leader: only the last one out removes its bodies.
             if (HasOtherPresentClient(player)) return;
             int leaderMi = -1;

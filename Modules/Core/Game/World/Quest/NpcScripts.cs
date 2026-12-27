@@ -454,7 +454,8 @@ public static partial class Game
             else (unhandledDialogs ??= []).Add(dialog);
         }
         if (!handled) return false;
-        if (player.TalkingTo == npcId && !player.InNpcTalk) player.TalkingTo = 0;
+        lock (player.Npcs)
+            if (player.TalkingTo == npcId && !player.InNpcTalk) player.TalkingTo = 0;
         if (!await GameEvents.RunNpcTalkScript(player, npcId, npc, talk) && unhandledDialogs is not null)
             foreach (string dialog in unhandledDialogs)
                 await SendMavenDialogAudio(player, npcId, npc, talk, dialog);
@@ -478,10 +479,15 @@ public static partial class Game
         if (await BanditChoices.OpenVote(player, npcId, npc, talk)) return true;
         if (talk.NextChat is int next && Npcs.TalkOf(npc.Npc, next) is { } page)
         {
-            player.InNpcTalk = true;
-            player.NpcFinishFlag = page.FinishFlag;
-            player.NpcFinishLeagueFlag = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? page.FinishLeagueFlag : null;
-            player.NpcTalkScript = EndsWithScript(page) ? page : null;
+            int? leagueFlag = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? page.FinishLeagueFlag : null;
+            lock (player.Npcs)
+            {
+                if (player.TalkingTo != npcId) return true;
+                player.InNpcTalk = true;
+                player.NpcFinishFlag = page.FinishFlag;
+                player.NpcFinishLeagueFlag = leagueFlag;
+                player.NpcTalkScript = EndsWithScript(page) ? page : null;
+            }
             await ApplyQuestConversationStart(player, npcId, npc, page, applyRowRules: false);
             await Send(player, InstanceNpcs.Talk(npcId, (byte)page.Index),
                 $"0x0084 npc 0x{npcId:x} {npc.Npc.Name} talks on: NPCTalk row {page.Row} (index {page.Index}, DoNPCChat)");
@@ -494,11 +500,15 @@ public static partial class Game
         if (!closes && !hasPostActions) return false;
         if (closes)
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
-            player.NpcFinishFlag = null;
-            player.NpcFinishLeagueFlag = null;
-            player.NpcTalkScript = null;
+            lock (player.Npcs)
+            {
+                if (player.TalkingTo != npcId) return true;
+                player.TalkingTo = 0;
+                player.InNpcTalk = false;
+                player.NpcFinishFlag = null;
+                player.NpcFinishLeagueFlag = null;
+                player.NpcTalkScript = null;
+            }
             await Send(player, InstanceNpcs.Talk(0), $"0x0084 object 0: {npc.Npc.Name}'s dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
         }
         if (await GameEvents.RunNpcTalkScript(player, npcId, npc, talk)) return true;

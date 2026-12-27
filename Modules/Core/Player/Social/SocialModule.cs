@@ -232,7 +232,7 @@ public sealed class SocialModule : IModule
         {
             if (player.Trade is not null) await SocialFeature.CancelPlayerTrade(player, "cancelled");
             else if (player.TradeRequestTo != 0) await SocialFeature.CancelTradeRequest(player);
-            else if (InstanceNpcs.ReadTradeAnswer(bytes).Other != 0 && player.Sale is null)
+            else if (InstanceNpcs.ReadTradeAnswer(bytes).Other != 0 && Volatile.Read(ref player.Sale) is null)
                 await SocialFeature.DeclineTradeRequest(player, InstanceNpcs.ReadTradeAnswer(bytes).Other);
             else return false;
             return true;
@@ -327,7 +327,7 @@ static class SocialFeature
     {
         if (player.Instance.Player(target) is not { Connection.Outbox: not null } other || !PlayerTradeAllowed(player, other)
             || other.Trade is not null || player.Trade is not null
-            || other.Sale is not null || player.Sale is not null
+            || Volatile.Read(ref other.Sale) is not null || Volatile.Read(ref player.Sale) is not null
             || FriendsFeature.IsIgnoring(other.Character.Account, player.Character.Account ?? CharacterName(player)))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00ba trade request to 0x{target:x}: not available");
@@ -341,7 +341,7 @@ static class SocialFeature
         await ClosePendingRequests(other);
         if (player.Closed || player.LeavingArea || other.Closed || other.LeavingArea
             || player.Trade is not null || other.Trade is not null
-            || player.Sale is not null || other.Sale is not null
+            || Volatile.Read(ref player.Sale) is not null || Volatile.Read(ref other.Sale) is not null
             || !PlayerTradeAllowed(player, other))
             return;
         player.TradeRequestTo = other.Id;
@@ -410,7 +410,7 @@ static class SocialFeature
     {
         if (player.Instance.Player(requester) is not { } other || other.TradeRequestTo != player.Id
             || !PlayerTradeAllowed(player, other) || other.Trade is not null || player.Trade is not null
-            || other.Sale is not null || player.Sale is not null)
+            || Volatile.Read(ref other.Sale) is not null || Volatile.Read(ref player.Sale) is not null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b0 trade accept from 0x{requester:x}: no pending request");
             return;
@@ -421,7 +421,7 @@ static class SocialFeature
         await ClosePendingRequests(other);
         if (player.Closed || player.LeavingArea || other.Closed || other.LeavingArea
             || player.Trade is not null || other.Trade is not null
-            || player.Sale is not null || other.Sale is not null
+            || Volatile.Read(ref player.Sale) is not null || Volatile.Read(ref other.Sale) is not null
             || !PlayerTradeAllowed(player, other))
             return;
         var trade = new PlayerTrade(other, player);

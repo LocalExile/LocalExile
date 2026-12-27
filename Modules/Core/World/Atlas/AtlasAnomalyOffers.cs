@@ -48,7 +48,7 @@ public static partial class AtlasAnomalies
 
     static bool OfferWindowOpen(Player player) =>
         ActiveOffers.TryGetValue(player, out var active) && ReferenceEquals(active.Instance, player.Instance)
-        && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Shop is null && player.ModuleWindow is null
+        && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && ActiveNpcShop(player) is null && player.ModuleWindow is null
         && !player.BenchOpen && !player.StashOpen && !player.GuildStashOpen && !player.TradeStashOpen;
 
     static Task ClearOfferWindow(Player player)
@@ -178,26 +178,33 @@ public static partial class AtlasAnomalies
     /// <summary>Opens the NPC's selection as a vendor window (S→C 0x00c0 + 0x008c) while the dialogue is open.</summary>
     static async Task OpenOfferAsync(Player player, EncounterState state, bool twiceCorrupted)
     {
+        uint npcObject = player.TalkingTo;
         if (await LiveAnomalyOwner(player, state) is not { } owner) return;
         var offered = LoadOrRollOffer(player, owner, state.AnomalyLqf, twiceCorrupted);
-        if (offered.Count == 0 || player.Instance is not { } instance || player.TalkingTo == 0)
+        if (offered.Count == 0 || player.Instance is not { } instance || npcObject == 0)
         {
             await PlayerOf(player).Tell("There is nothing on offer.");
             return;
         }
         var items = ItemsOf(player);
         var arranged = QuestRewardCatalog.Arrange(offered.Select(i => (items.NewItemId(), i)), ItemsFor(player));
-        var npcObject = player.TalkingTo;
-        ActiveOffers.AddOrUpdate(player, new ActiveOffer(instance, npcObject, twiceCorrupted, arranged.ToDictionary(i => i.Id)));
-        player.Shop = null;
+        var active = new ActiveOffer(instance, npcObject, twiceCorrupted, arranged.ToDictionary(i => i.Id));
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != npcObject || player.Sale is not null) return;
+            ActiveOffers.AddOrUpdate(player, active);
+            player.Shop = null;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = true;
+        }
         player.BenchOpen = false;
         player.ModuleWindow = null;
         string title = twiceCorrupted ? "Ipaatiki's Gift" : "The Nameless Seer's Gift";
         var display = arranged.Select(i => i with { Item = i.Item with { ExplicitEmptyPrice = true } }).ToArray();
         await Send(player, InstanceInventories.AddInventory(OfferTabId, NpcShops.Tab, NpcShops.Manager, display),
             $"0x00c0 Anomaly offer tab {OfferTabId} ({title}): {arranged.Count} item(s)");
-        player.InNpcTalk = false;
-        player.NpcWindowOpen = true;
+        lock (player.Npcs)
+            if (player.TalkingTo != npcObject || player.Shop is not null || !player.NpcWindowOpen) return;
         await Send(player, InstanceNpcs.Dialogue(npcObject, 0, false, [OfferTabId], [new InstanceNpcs.Choice(0, title)]),
             $"0x008c open {title}");
     }

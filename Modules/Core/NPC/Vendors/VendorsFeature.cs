@@ -44,7 +44,7 @@ static class VendorsFeature
     sealed record AsyncTradeTarget(string OwnerAccount, string League, AsyncTradeListing Listing);
     sealed record AsyncTradeShop(string OwnerAccount, string League)
     {
-        public Dictionary<(int TabOrdinal, uint OfferId), (InventoryItem Item, AsyncTradeListing Listing)> Listings { get; } = [];
+        public System.Collections.Concurrent.ConcurrentDictionary<(int TabOrdinal, uint OfferId), (InventoryItem Item, AsyncTradeListing Listing)> Listings { get; } = [];
     }
 
     static string CanonicalAsyncTradeItem(Item item, ModCatalog mods) =>
@@ -223,10 +223,10 @@ static class VendorsFeature
 
     internal static async Task FinishLillyGemIntroduction(Player player)
     {
-        if (!player.InNpcTalk || player.NpcFinishFlag != GemVendorStock.LillyUnlock
-            || player.Character.LeagueQuestFlags.Contains(LillyGemShopLeagueFlag)) return;
         lock (player.Npcs)
-            if (player.Npcs.GetValueOrDefault(player.TalkingTo) is not { } npc || !CampaignLilly(npc.Npc.Id)) return;
+            if (!player.InNpcTalk || player.NpcFinishFlag != GemVendorStock.LillyUnlock
+                || player.Npcs.GetValueOrDefault(player.TalkingTo) is not { } npc || !CampaignLilly(npc.Npc.Id)) return;
+        if (player.Character.LeagueQuestFlags.Contains(LillyGemShopLeagueFlag)) return;
         await SetLeagueQuestFlags(player, [LillyGemShopLeagueFlag]);
     }
 
@@ -240,7 +240,7 @@ static class VendorsFeature
     internal static async Task BuyFromShop(Player player, InstanceNpcs.Buy buy)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        if (player.NpcRewardOffer is not null)
+        if (ActiveNpcReward(player) is not null)
         {
             if (PlayerInventories.Row(buy.InventoryId) is byte rewardRow)
                 await ClaimNpcReward(player, buy.ItemId, rewardRow, buy.X, buy.Y);
@@ -255,7 +255,7 @@ static class VendorsFeature
     internal static async Task BuyAndSocketFromShop(Player player, InstanceNpcs.BuyAndSocket buy)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        if (player.NpcRewardOffer is not null)
+        if (ActiveNpcReward(player) is not null)
         {
             await ClaimNpcRewardIntoSocket(player, buy);
             return;
@@ -266,7 +266,7 @@ static class VendorsFeature
     internal static async Task CtrlBuyFromShop(Player player, InstanceNpcs.CtrlBuy buy)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        if (player.NpcRewardOffer is not null) { await ClaimNpcReward(player,buy.ItemId); return; }
+        if (ActiveNpcReward(player) is not null) { await ClaimNpcReward(player,buy.ItemId); return; }
         await Purchase(player,buy.ItemId,buy.U8);
     }
 
@@ -274,7 +274,7 @@ static class VendorsFeature
         uint id, byte tabOrdinal, byte? row = null, byte x = 0, byte y = 0)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        var shop = player.Shop;
+        var shop = ActiveNpcShop(player);
         if (shop is null) return;
         (uint Tab, InventoryItem Item) offer;
         AsyncTradeShops.TryGetValue(shop, out var asyncShop);
@@ -291,7 +291,11 @@ static class VendorsFeature
             offer = (NpcShops.FirstTabId + tabOrdinal, selected.Item);
             asyncListing = selected.Listing;
         }
-        else if (!shop.Items.TryGetValue(id, out offer)) return;
+        else
+        {
+            lock (player.Npcs)
+                if (player.Shop != shop || !shop.Items.TryGetValue(id, out offer)) return;
+        }
         var items = ItemsOf(player);
         var stash = PersonalStashOf(player);
         var catalog = ItemsFor(player);
@@ -386,7 +390,7 @@ static class VendorsFeature
         }
         if (asyncShop is not null)
         {
-            asyncShop.Listings.Remove((tabOrdinal, id));
+            asyncShop.Listings.TryRemove((tabOrdinal, id), out _);
             AsyncTradeTargets.Remove(player);
             if (MarketplacePurchaseSound() is { } sound)
                 await Send(player, InstanceProtocol.PlaySoundEffect(0, sound), "0x01c9 MarketplacePurchaseItem");
@@ -396,7 +400,7 @@ static class VendorsFeature
         }
         else
         {
-            if (finite) shop.Items.Remove(id);
+            if (finite) lock (player.Npcs) shop.Items.Remove(id);
             if (shop.RefreshBalance is { } refresh) await refresh(player);
             await SendPayments();
             if (gamble is not null && purchase.Bought is [var prize, ..])
@@ -468,8 +472,13 @@ static class VendorsFeature
     static async Task PurchaseAndSocket(Player player, InstanceNpcs.BuyAndSocket buy)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        var shop = player.Shop;
-        if (shop is null || !shop.Items.TryGetValue(buy.OfferItemId, out var offer)) return;
+        OpenShop? shop;
+        (uint Tab, InventoryItem Item) offer;
+        lock (player.Npcs)
+        {
+            shop = player.Shop;
+            if (shop is null || !shop.Items.TryGetValue(buy.OfferItemId, out offer)) return;
+        }
         if (PlayerInventories.Row(buy.InventoryId) is not byte targetRow)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0089 vendor socket {buy}: refused (unknown inventory)");
@@ -531,7 +540,7 @@ static class VendorsFeature
             await player.Commands!.Reply("Unable to buy and socket: check the price, socket compatibility and available stock.");
             return;
         }
-        if (finite) shop.Items.Remove(buy.OfferItemId);
+        if (finite) lock (player.Npcs) shop.Items.Remove(buy.OfferItemId);
         foreach (var payment in purchase.Payments) await SendStashPayment(player, stash, payment.Stash);
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
             items.NextRevision(PlayerInventories.MainInventory), before, items.Items(PlayerInventories.MainInventory)),
@@ -617,7 +626,7 @@ static class VendorsFeature
         if (row == PlayerInventories.Flask) await ReconcileTincturesAfterFlaskBarChange(player);
         if (quote is not null) await SendSaleRewardItems(player, sale, quote);
         var inOffer = offered with { X = x, Y = y };
-        await Send(player, InstanceItems.InventoryChange(sale.Mine, ++sale.MineRevision, [], [inOffer], NpcShops.Manager),
+        await Send(player, InstanceItems.InventoryChange(sale.Mine, Interlocked.Increment(ref sale.MineRevision), [], [inOffer], NpcShops.Manager),
             $"0x00bf sell offer: item {inOffer.Id} at ({x}, {y})");
     }
 
@@ -632,7 +641,7 @@ static class VendorsFeature
         }
         SaleQuoteState? quote = sendReward ? EvaluateSaleReward(player, sale) : null;
         if (quote is not null) await SendSaleWindowUpdate(player, sale, quote);
-        await Send(player, InstanceItems.InventoryChange(sale.Mine, ++sale.MineRevision, [itemId], [], NpcShops.Manager),
+        await Send(player, InstanceItems.InventoryChange(sale.Mine, Interlocked.Increment(ref sale.MineRevision), [itemId], [], NpcShops.Manager),
             $"0x00bf sell offer: remove item {itemId} (back in inventory {PlayerInventories.InventoryId(row)} at ({back.X}, {back.Y}))");
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [back.Id], [back]),
             $"0x00bf unlock item {back.Id} in inventory {PlayerInventories.InventoryId(row)}");
@@ -651,13 +660,13 @@ static class VendorsFeature
     {
         var items = ItemsOf(player);
         var offered = items.Offered().OrderBy(i => i.Id).ToList();
-        sale.QuoteError = null;
+        string? quoteError = null;
         VendorRecipes.Quote quote;
         try { quote = VendorSales.Evaluate(offered, Game.AreaRng(player),
             basicSaleMultiplier: LeagueFor(player).Rules.VendorRewardMultiplier, player: player); }
         catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException)
         {
-            sale.QuoteError = ex.Message;
+            quoteError = ex.Message;
             quote = new([], []);
             Console.WriteLine($"[gateway] {player.Connection.Remote} vendor quote refused: {ex.Message}");
         }
@@ -673,7 +682,7 @@ static class VendorsFeature
                     if (!Enumerable.Range(x, shape.Width).Any(cx => Enumerable.Range(y, shape.Height).Any(cy => occupied[cx, cy]))) spot = (x, y);
             // Retail 3.30 (capture-20261209-215736): over 60 entries the window keeps the first 60, Accept disabled.
             // Ours does the same for any reward that does not fit (large items too; not retail-checked).
-            if (spot is not { } cell) { full = true; sale.QuoteError = "The vendor reward does not fit in the offer window. Sell fewer items at once."; break; }
+            if (spot is not { } cell) { full = true; quoteError = "The vendor reward does not fit in the offer window. Sell fewer items at once."; break; }
             for (int x = cell.X; x < cell.X + shape.Width; x++)
                 for (int y = cell.Y; y < cell.Y + shape.Height; y++) occupied[x, y] = true;
             // Random recipe outputs are hidden until acceptance, matching the native vendor UI behavior since 3.13.
@@ -681,12 +690,12 @@ static class VendorsFeature
             var preview = item.Rarity != ItemRarity.Normal ? item with { Identified = false } : item;
             reward.Add(TradeLocked(new(items.NewItemId(), cell.X, cell.Y, preview)));
         }
-        string? refusalReply = sale.QuoteError is not null && !full ? sale.QuoteError : null;
+        string? refusalReply = full ? null : quoteError;
         if (refusalReply is not null) reward.Clear();
         // Retail 3.30 (capture-20261209-215736 part 2): an offer that does not fit the inventory clears 0xb8's 0x10
         // ("Not enough space to accept this trade", Accept disabled) while keeping vendor-accepted 0x08 (0x09 vs 0x19).
-        bool noRoom = sale.QuoteError is null && !items.CanExchange(WorstCase(quote.Rewards), ShapeOf);
-        bool vendorAccepted = offered.Count > 0 && sale.QuoteError is null && !full;
+        bool noRoom = quoteError is null && !items.CanExchange(WorstCase(quote.Rewards), ShapeOf);
+        bool vendorAccepted = offered.Count > 0 && quoteError is null && !full;
         List<uint> before;
         bool current;
         bool wasVendorAccepted;
@@ -695,6 +704,7 @@ static class VendorsFeature
             current = player.Sale == sale;
             wasVendorAccepted = sale.QuotedItems.Count > 0 && sale.Reward.Count > 0;
             before = [.. sale.Reward.Select(r => r.Id)];
+            sale.QuoteError = quoteError;
             sale.Reward = reward;
             sale.QuotedItems = offered;
             sale.QuotedRewards = quote.Rewards;
@@ -713,7 +723,7 @@ static class VendorsFeature
     }
 
     static Task SendSaleRewardItems(Player player, NpcSale sale, SaleQuoteState quote) =>
-        Send(player, InstanceItems.InventoryChange(sale.Theirs, ++sale.TheirsRevision, quote.Before, quote.Reward, NpcShops.Manager),
+        Send(player, InstanceItems.InventoryChange(sale.Theirs, Interlocked.Increment(ref sale.TheirsRevision), quote.Before, quote.Reward, NpcShops.Manager),
             $"0x00bf {sale.Npc.Npc.Name}'s offer: {quote.Reward.Count} reward stack(s); {string.Join(", ", quote.Recipes)}");
 
     // Placeholders ("A random Scarab / Catalyst / Tattoo") go last as 1x1 stacks: worst-case room before the draw.
@@ -725,7 +735,8 @@ static class VendorsFeature
     {
         int visualsRow = CharacterPlayerStats(player).GetValueOrDefault(Stat.MtxKrampusArmourAlternateTradeWindowVisuals) > 0 ? 1 : -1;
         byte flags = InstanceNpcs.TradeActive;
-        if (!full && !noRoom && sale.QuoteError is null) flags |= InstanceNpcs.TradeHasRoom;
+        lock (player.Npcs)
+            if (!full && !noRoom && sale.QuoteError is null) flags |= InstanceNpcs.TradeHasRoom;
         if (vendorAccepted) flags |= InstanceNpcs.TradeOtherAccepted;
         if (playerAccepted) flags |= InstanceNpcs.TradePlayerAccepted;
         ushort error = full ? InstanceProtocol.BackendErrorId.NotEnoughRoomForItem : (ushort)0;
@@ -765,10 +776,14 @@ static class VendorsFeature
     internal static async Task CloseSale(Player player, bool accepted, bool toList = false)
     {
         NpcSale? sale;
-        lock (player.Npcs) sale = player.Sale;
-        uint talkingId = player.TalkingTo;
-        toList &= sale is not null && talkingId != 0 && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
-            && NpcWindowHasList(player);
+        uint talkingId, revision;
+        lock (player.Npcs)
+        {
+            sale = player.Sale;
+            talkingId = player.TalkingTo;
+            revision = player.NpcDialogueRevision;
+            toList = toList && sale is not null && NpcWindowHasList(player);
+        }
         if (sale is null) Console.WriteLine($"[gateway] {player.Connection.Remote} trade: no sale open");
         accepted &= sale is not null;
         var items = ItemsOf(player);
@@ -776,22 +791,29 @@ static class VendorsFeature
         {
             var offered = items.Offered().OrderBy(i => i.Id).ToList();
             if (offered.Count == 0) { await CloseSale(player, accepted: false); return; }
-            bool sameQuote = sale!.QuotedItems.Select(i => (i.Id, i.Item)).SequenceEqual(offered.Select(i => (i.Id, i.Item)));
+            bool sameQuote;
+            string? refused;
+            IReadOnlyList<Item> paid;
+            lock (player.Npcs)
+            {
+                if (player.Sale != sale) return;
+                sameQuote = sale!.QuotedItems.Select(i => (i.Id, i.Item)).SequenceEqual(offered.Select(i => (i.Id, i.Item)));
+                refused = sale.QuoteError;
+                paid = sale.QuotedRewards;
+            }
             PlayerInventories.Stacking? added = null;
-            string? refused = sale.QuoteError
-                ?? (offered.Any(o => IsQuestItem(player, o.Item)) ? "Quest items cannot be sold to vendors." : null)
+            refused ??= (offered.Any(o => IsQuestItem(player, o.Item)) ? "Quest items cannot be sold to vendors." : null)
                 ?? (!sameQuote ? "The offer has changed. Review the vendor's new offer before accepting." : null);
             // Random outputs shown as placeholders ("A random Scarab / Catalyst / Tattoo") require worst-case 1x1 room
             // before revealing so repeated Accept or cancel/re-offer attempts on a full inventory cannot fish for a matching
             // partial stack.
-            IReadOnlyList<Item> paid = sale.QuotedRewards;
             if (refused is null && paid.Any(VendorRecipes.IsPlaceholder))
             {
                 if (!items.CanExchange(WorstCase(paid), ShapeOf))
                     refused = "Not enough room in your inventory for the complete vendor reward.";
             }
             if (refused is null)
-                try { paid = VendorSales.Reveal(sale.QuotedRewards, Game.AreaRng(player), player); }
+                try { paid = VendorSales.Reveal(paid, Game.AreaRng(player), player); }
                 catch (InvalidOperationException ex) { refused = ex.Message; }
             var offeredInPlace = refused is null ? items.OfferedInPlace() : [];
             if (refused is null && (added = items.Sell(paid, ShapeOf)) is null)
@@ -862,13 +884,19 @@ static class VendorsFeature
         // The client is still talking to the NPC (session +0xd7c0 = 2, +0xd7c4 = the NPC, live 2026-10-19) and the player cannot
         // move until 0x84 with object 0 ends the talk (which also plays the NPC's NPCAudios2 farewell, FUN_142150700).
         // Neither Cancel nor Accept sends 0x85 for it, so end it here; the player's own Cancel goes back to the options.
-        if (toList && talkingId != 0 && player.TalkingTo == talkingId
-            && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+        lock (player.Npcs)
         {
-            ReturnToNpcListAfterSale(player);
+            if (player.TalkingTo != talkingId || player.NpcDialogueRevision != revision
+                || player.Sale is not null || player.Shop is not null
+                || player.NpcRewardOffer is not null || player.InNpcTalk) return;
+            toList = toList && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
+            if (!toList) ClearNpcDialogueState(player);
+        }
+        if (toList)
+        {
+            ReturnToNpcListAfterSale(player, talkingId);
             return;
         }
-        ClearNpcDialogueState(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (sale over)");
     }
 
@@ -881,17 +909,21 @@ static class VendorsFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell items with {npc.Npc.Name}: refused (player trade is open)");
             return;
         }
-        player.Shop = null;
-        if (player.Sale is not null) await CloseSale(player, accepted: false);
+        if (ActiveNpcSale(player) is not null) await CloseSale(player, accepted: false);
         uint mine = NpcShops.FirstTabId + 0x10, theirs = mine + 1;
         ItemsOf(player).CancelOffers();   // none should be left; a new sale must not count them
         var sale = new NpcSale(npc, mine, theirs);
-        lock (player.Npcs) player.Sale = sale;
+        lock (player.Npcs)
+        {
+            if (player.Npcs.GetValueOrDefault(player.TalkingTo) != npc || player.Sale is not null) return;
+            player.Shop = null;
+            player.Sale = sale;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = true;
+        }
         await Send(player, InstanceInventories.AddInventory(mine, NpcShops.Offer, NpcShops.Manager), $"0x00c0 sell offer {mine} (manager {NpcShops.Manager})");
         await Send(player, InstanceInventories.AddInventory(theirs, NpcShops.Offer, NpcShops.Manager), $"0x00c0 {npc.Npc.Name}'s offer {theirs} (manager {NpcShops.Manager})");
-        player.InNpcTalk = false;
-        player.NpcWindowOpen = true;
-        await SendSaleWindow(player, sale);
+        if (ActiveNpcSale(player) == sale) await SendSaleWindow(player, sale);
     }
 
     // Purchase Items: the NPC's stock as one shop tab (S→C 0xc0, inventory manager 1), then S→C 0x8c opens the buy window on it.
@@ -904,13 +936,13 @@ static class VendorsFeature
         var (window, offers) = Gambling.Window(player, npc.Npc.Id, ItemsOf(player).NewItemId, notes);
         foreach (var n in notes) Console.WriteLine($"[gateway] {player.Connection.Remote} gamble {npc.Npc.Name}: {n}");
         await OpenNpcShop(player, npcObject, npc, window, Gambling.WindowKind);
-        if (player.Shop is { } shop) Gambling.Remember(shop, offers);
+        if (ActiveNpcShop(player) is { } shop && shop.Npc == npc) Gambling.Remember(shop, offers);
     }
 
     internal static async Task OpenAsyncTradeShop(Player player, uint npcObject, SpawnedNpc npc)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        if (player.Sale is not null) await CloseSale(player, accepted: false);
+        if (ActiveNpcSale(player) is not null) await CloseSale(player, accepted: false);
         await RefreshBenchBalance(player, clear: true);
         player.BenchOpen = false;
         player.ModuleWindow = null;
@@ -927,8 +959,11 @@ static class VendorsFeature
         var league = player.Character.League ?? "Standard";
         if (MerchantOwner(player) is not { } ownerAccount)
         {
-            player.Shop = null;
-            ClearNpcDialogueState(player);
+            lock (player.Npcs)
+            {
+                player.Shop = null;
+                ClearNpcDialogueState(player);
+            }
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close dialogue (no merchant visit)");
             return;
         }
@@ -954,7 +989,7 @@ static class VendorsFeature
                 var pricedItem = invItem.Item with { Note = null, Price = [(p.CurrencyHash, p.Amount)] };
                 var offer = new InventoryItem(ItemsOf(player).NewItemId(), invItem.X, invItem.Y, pricedItem);
                 tabItems.Add(offer);
-                merchant.Listings.Add((tabs.Count, offer.Id), (offer, new(t, invItem.Id, p.CurrencyHash, p.Amount, p.IsGold,
+                merchant.Listings.TryAdd((tabs.Count, offer.Id), (offer, new(t, invItem.Id, p.CurrencyHash, p.Amount, p.IsGold,
                     CanonicalAsyncTradeItem(invItem.Item, catalog.Mods))));
             }
             if (tabItems.Count > 0) tabs.Add(new(tabName, tabItems, tabColour));
@@ -964,15 +999,20 @@ static class VendorsFeature
         // Merchant sales must never fall back to an ordinary vendor purchase, even after a module reload.
         var openShop = new OpenShop(npc, []);
         AsyncTradeShops.Add(openShop, merchant);
-        lock (player.Npcs) player.Shop = openShop;
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != npcObject || player.Sale is not null) return;
+            player.Shop = openShop;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = true;
+        }
         for (int i = 0; i < tabs.Count; i++)
             await Send(player, InstanceInventories.AddInventory(ids[i], AsyncTradeTab, NpcShops.Manager, tabs[i].Items),
                 $"0x00c0 async-trade shop tab {ids[i]} (manager {NpcShops.Manager}): {tabs[i].Items.Count} item(s)");
         if (!CurrentMerchant(player, openShop, merchant)) return;
         if (MerchantHighlight(player, merchant, ownerTrade, catalog) is { } highlight)
             await Send(player, highlight, "0x008e merchant listing highlight");
-        player.InNpcTalk = false;
-        player.NpcWindowOpen = true;
+        if (!ReferenceEquals(ActiveNpcShop(player), openShop)) return;
         await Send(player, InstanceNpcs.Dialogue(npcObject, 0, flag: true, ids,
             [.. tabs.Select(t => new InstanceNpcs.Choice(unchecked((int)t.TabColour), t.Name))]),
             $"0x008c open async-trade merchant window with {tabs.Count} tab(s), {merchant.Listings.Count} listing(s)");
@@ -1005,7 +1045,7 @@ static class VendorsFeature
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         if (refreshing is null)
         {
-            if (player.Sale is not null) await CloseSale(player, accepted: false);
+            if (ActiveNpcSale(player) is not null) await CloseSale(player, accepted: false);
             await RefreshBenchBalance(player, clear: true);
             player.BenchOpen = false;
             player.ModuleWindow = null;
@@ -1023,15 +1063,17 @@ static class VendorsFeature
             .ToDictionary(p => p.Item.Id)) { StockKey = window.Key, Finite = window.Finite, PayResource = window.PayResource, RefreshBalance = window.RefreshBalance };
         lock (player.Npcs)
         {
-            if (refreshing is not null && !CurrentShop(player, refreshing, npcObject)) return;
+            if (player.TalkingTo != npcObject || player.Sale is not null
+                || refreshing is not null && !CurrentShop(player, refreshing, npcObject)) return;
             player.Shop = next;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = true;
         }
         for (int i = 0; i < tabs.Count; i++)
             await Send(player, InstanceInventories.AddInventory(ids[i], nativeTabs ? NpcShops.NativeTab : NpcShops.Tab,
                 NpcShops.Manager, tabs[i].Items, nativeTabs ? (byte)0x60 : null),
                 $"0x00c0 shop tab {ids[i]} \"{tabs[i].Name}\" (manager {NpcShops.Manager}) of {npc.Npc.Name}: {tabs[i].Items.Count} items");
-        player.InNpcTalk = false;
-        player.NpcWindowOpen = true;
+        if (!ReferenceEquals(ActiveNpcShop(player), next)) return;
         // 0x8c's u16 is the window kind (0x140740840, +0x5f0: 0 buy, 1-4 haggle/deal/exchange/expedition, 9 Azmeri, 10 black
         // market, 11 unset), its u8 the async trade mode ("Merchant" title, +78 height, 0x14073ef50). The NPC's DialogueStyle
         // picks the window, not the u8 (0x140dca580). A tab's compact value is its colour (0x14073ef50: ARGB, 0 the default).
@@ -1120,7 +1162,7 @@ static class VendorsFeature
                 cost = KiracTiers.For(account).ShopRerollCost;
                 return account.TrySpendGold(cost) is null ? null : BuildWindow(player, shop.Npc, [], refresh: true);
             });
-            if (!ReferenceEquals(player.Shop, shop)) return;
+            if (!ReferenceEquals(ActiveNpcShop(player), shop)) return;
             await Send(player, InstanceEntities.Gold(account.Gold), "0x02aa Kirac refresh balance");
             if (window is not null) await OpenNpcShop(player, npcObject, shop.Npc, window, refreshing: shop);
             else if (cost > 0 && command && player.Commands is { } commands)

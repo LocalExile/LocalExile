@@ -498,7 +498,7 @@ public sealed partial class DelveModule : IModule
             if (next is null) return false;
             player.AutomaticNpcTalkRows.Add(next.Row);
             await global::Game.ExecuteQuestConversation(player, id, npc, next, onClick: !player.InNpcTalk);
-            return player.InNpcTalk || player.NpcRewardOffer is not null || player.TalkingTo != id;
+            lock (player.Npcs) return player.InNpcTalk || player.NpcRewardOffer is not null || player.TalkingTo != id;
         });
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));

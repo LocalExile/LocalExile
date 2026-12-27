@@ -218,8 +218,8 @@ public static partial class Game
         {
             if (!player.Npcs.TryGetValue(id, out var current)) return;
             npc = current;
+            player.TalkingTo = id;
         }
-        player.TalkingTo = id;
         await CharacterVoiceLines.OnNpcTalked(player, npc.Npc.Id);
         if (await GameEvents.AnyNpcTalk(player, id, npc)) return;
         if (await ContinueQuestConversation(player, id, onClick: true)) return;
@@ -249,24 +249,45 @@ public static partial class Game
     public static async Task CloseNpcDialogue(Player player)
     {
         if (await GameEvents.AnyRewardClosing(player)) return;
-        if (NpcListReturning(player)) return;   // the same window's second close: its list is on the way
-        bool hasList = NpcWindowHasList(player);
-        await GameEvents.RunNpcDialogueClosing(player);
-        uint id = player.TalkingTo;
-        if (id != 0 && player.InNpcTalk && !IsWoundedExile())
+        uint id, revision;
+        bool hasList;
+        lock (player.Npcs)
         {
-            player.InNpcTalk = false;
-            player.NpcListReturn = null;
+            if (NpcListReturning(player)) return;   // the same window's second close: its list is on the way
+            hasList = NpcWindowHasList(player);
+            id = player.TalkingTo;
+            revision = player.NpcDialogueRevision;
+        }
+        await GameEvents.RunNpcDialogueClosing(player);
+        bool finishTalk;
+        NpcCatalog.Talk? script = null;
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != id || player.NpcDialogueRevision != revision) return;
+            finishTalk = id != 0 && player.InNpcTalk && player.Npcs.GetValueOrDefault(id)?.Npc.Id != TutorialObjects.Exile;
+            if (finishTalk)
+            {
+                player.InNpcTalk = false;
+                player.NpcListReturn = null;
+                script = player.NpcTalkScript;
+                player.NpcTalkScript = null;
+            }
+        }
+        if (finishTalk)
+        {
             await FlushPendingNpcFinishFlags(player);
             // NPCTalk 534's world transitions (DiallaRapture -> 3, RaptureDevice/BeastSkinDoor* -> 2) run on this close
             // only for the original speaker NPC.
             await RunPendingTalk534(player, id);
             // The row's script decides what follows its talk: the next page, or the end of the dialogue.
-            if (player.NpcTalkScript is { } script)
+            if (script is not null)
             {
-                player.NpcTalkScript = null;
                 SpawnedNpc? speaker;
-                lock (player.Npcs) speaker = player.Npcs.GetValueOrDefault(id);
+                lock (player.Npcs)
+                {
+                    if (player.TalkingTo != id || player.NpcDialogueRevision != revision || player.InNpcTalk) return;
+                    speaker = player.Npcs.GetValueOrDefault(id);
+                }
                 if (speaker is not null && await EndTalkScript(player, id, speaker, script)) return;
             }
             if (await ContinueQuestConversation(player, id)) return;
@@ -275,29 +296,29 @@ public static partial class Game
             return;
         }
         await FlushPendingNpcFinishFlags(player);
-        player.NpcWindowOpen = false;
-        player.InNpcTalk = false;
         lock (player.Npcs)
         {
+            if (player.TalkingTo != id || player.NpcDialogueRevision != revision) return;
+            player.NpcWindowOpen = false;
+            player.InNpcTalk = false;
             player.NpcFinishFlag = null;
             player.NpcFinishLeagueFlag = null;
+            player.NpcTalkScript = null;
+            player.NpcRewardOffer = null;
+            player.NpcRewardItems.Clear();
         }
-        player.NpcTalkScript = null;
-        player.NpcRewardOffer = null;
-        player.NpcRewardItems.Clear();
-        if (hasList && id != 0 && player.TalkingTo == id && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+        if (hasList && id != 0 && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
         {
             ReturnToNpcList(player, id, NpcWindowCloseSeconds);
             return;
         }
         await FlushPendingTalk534OnTeardown(player);
-        ClearNpcDialogueState(player);
-        await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (0x85)");
-
-        bool IsWoundedExile()
+        lock (player.Npcs)
         {
-            lock (player.Npcs) return player.Npcs.GetValueOrDefault(id)?.Npc.Id == TutorialObjects.Exile;
+            if (player.TalkingTo != id || player.NpcDialogueRevision != revision) return;
+            ClearNpcDialogueState(player);
         }
+        await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (0x85)");
     }
 
     // The NPC's pending talk (the "!" over it) after a talk.
@@ -307,8 +328,11 @@ public static partial class Game
     public static async Task<bool> ContinueQuestConversation(Player player, uint id, bool onClick)
     {
         SpawnedNpc? npc;
-        lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(id);
-        if (npc is null || player.TalkingTo != id) return false;
+        lock (player.Npcs)
+        {
+            npc = player.Npcs.GetValueOrDefault(id);
+            if (npc is null || player.TalkingTo != id) return false;
+        }
         if (await GameEvents.ResolveNpcQuestConversation(player, id, npc) is bool handled) return handled;
         var flags = Quests.Names(PlayerQuestFlags(player));
         var leagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? player.Character.LeagueQuestFlagsSnapshot() : null;
@@ -317,7 +341,7 @@ public static partial class Game
         if (next is null) return false;
         player.AutomaticNpcTalkRows.Add(next.Row);
         await ExecuteQuestConversation(player, id, npc, next, onClick);
-        return player.InNpcTalk || player.NpcRewardOffer is not null || player.TalkingTo != id;
+        lock (player.Npcs) return player.InNpcTalk || player.NpcRewardOffer is not null || player.TalkingTo != id;
     }
 
     // An NPCTalk row's BaseItemTypes: the client looks for it in the main and the expanded inventory (0x141e7cf60).
@@ -332,19 +356,27 @@ public static partial class Game
     // C→S 0x82: an option picked in the NPC dialogue window (an NPCTalk row of the NPC talked to).
     public static async Task ChooseNpcOption(Player player, byte index)
     {
-        uint id = player.TalkingTo;
+        uint id;
         SpawnedNpc? npc;
-        lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(id);
+        lock (player.Npcs)
+        {
+            id = player.TalkingTo;
+            npc = player.Npcs.GetValueOrDefault(id);
+        }
         if (npc is null) { Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0082 npc option {index}: no NPC dialogue open"); return; }
         if (npc.Npc.Id == TutorialObjects.Exile) return;
         var talk = Npcs.TalkOf(npc.Npc, index);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0082 npc {npc.Npc.Name} option {index}: " +
             (talk is null ? "no NPCTalk row" : $"NPCTalk row {talk.Row} \"{talk.Option}\" ({talk.Category}), text audio [{string.Join(", ", talk.TextAudio)}]"));
         if (talk is null) return;
-        player.NpcListReturn = null;
-        player.NpcWindowOpen = false;
-        player.NpcOptionPicked = true;
-        ForgetNpcWalkOff(player);
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != id) return;
+            player.NpcListReturn = null;
+            player.NpcWindowOpen = false;
+            player.NpcOptionPicked = true;
+            ForgetNpcWalkOff(player);
+        }
         await ExecuteQuestConversation(player, id, npc, talk);
     }
 
@@ -407,47 +439,45 @@ public static partial class Game
             if (heardQuest.Count > 0) await SetQuestFlags(player, heardQuest);
         }
         await ApplyQuestConversationStart(player, id, npc, talk, applyRowRules: true);
-        lock (player.Npcs)
-        {
-            player.NpcFinishFlag = talk.FinishFlag;
-            player.NpcFinishLeagueFlag = usesLeagueFlags ? talk.FinishLeagueFlag : null;
-        }
-        player.NpcTalkScript = null;
-        var option = new NpcOption(player, npc.Npc.Name, talk.Category, talk.Option,
-            talk.Script, talk.TextAudio.Count > 0, talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer);
-        // A scripted row's end (FinishNPCChat, DoNPCChat, a screen, a move): after its talk, or now when it has none.
-        if (EndsWithScript(talk)
+        bool scripted = EndsWithScript(talk)
             && (talk.Category is "Gossip" or "Quests" or "QuestReward"
                 || talk.OpenDescendancyScreen is not null
                 || (talk.OpensScreen is { } openScreen && ScriptScreens.ContainsKey(openScreen)))
-            && talk.RewardOffer is null)
+            && talk.RewardOffer is null;
+        lock (player.Npcs)
         {
-            if (talk.TextAudio.Count > 0) player.NpcTalkScript = talk;
-            else
+            if (player.TalkingTo != id) return false;
+            player.NpcFinishFlag = talk.FinishFlag;
+            player.NpcFinishLeagueFlag = usesLeagueFlags ? talk.FinishLeagueFlag : null;
+            player.NpcTalkScript = scripted && talk.TextAudio.Count > 0 ? talk : null;
+        }
+        var option = new NpcOption(player, npc.Npc.Name, talk.Category, talk.Option,
+            talk.Script, talk.TextAudio.Count > 0, talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer);
+        // A scripted row's end (FinishNPCChat, DoNPCChat, a screen, a move): after its talk, or now when it has none.
+        if (scripted && talk.TextAudio.Count == 0)
+        {
+            await FlushPendingNpcFinishFlags(player);
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.TalkingTo != id) return false;
+            lock (player.Npcs)
+                if (!player.Npcs.ContainsKey(id)) return false;
+            // Let the owning module execute its no-audio script before generic FinishNPCChat consumes it.
+            if (await GameEvents.AnyNpcOption(option)) return true;
+            if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch
+                && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen))
+                && talk.OpenDescendancyScreen is null
+                && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0)
             {
-                await FlushPendingNpcFinishFlags(player);
-                if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.TalkingTo != id) return false;
-                lock (player.Npcs)
-                    if (!player.Npcs.ContainsKey(id)) return false;
-                // Let the owning module execute its no-audio script before generic FinishNPCChat consumes it.
-                if (await GameEvents.AnyNpcOption(option)) return true;
-                if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch
-                    && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen))
-                    && talk.OpenDescendancyScreen is null
-                    && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0)
+                var events = talk.RulesetEvents;
+                var dialogs = talk.MavenDialogs;
+                if (events.Count == 0 && dialogs.Count == 0)
                 {
-                    var events = talk.RulesetEvents;
-                    var dialogs = talk.MavenDialogs;
-                    if (events.Count == 0 && dialogs.Count == 0)
-                    {
-                        Console.WriteLine($"[gateway] {player.Connection.Remote} npc option {talk.Category} \"{talk.Option}\": its script shows nothing here ({talk.Script.Trim()})");
-                        return false;
-                    }
-                    if (!talk.UnlocksHideout && !talk.CreatesHideout && !events.Contains("create_hideout", StringComparer.OrdinalIgnoreCase))
-                        return await RunShortcutEvents(player, id, npc, talk, events, dialogs);
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} npc option {talk.Category} \"{talk.Option}\": its script shows nothing here ({talk.Script.Trim()})");
+                    return false;
                 }
-                return await EndTalkScript(player, id, npc, talk);
+                if (!talk.UnlocksHideout && !talk.CreatesHideout && !events.Contains("create_hideout", StringComparer.OrdinalIgnoreCase))
+                    return await RunShortcutEvents(player, id, npc, talk, events, dialogs);
             }
+            return await EndTalkScript(player, id, npc, talk);
         }
         // What an option does is a module's (Modules/Core/npcdialogue); one nothing answers does nothing.
         if (await GameEvents.AnyNpcOption(option)) return true;
@@ -465,6 +495,8 @@ public static partial class Game
     // A quest's reward window (0xc0 and 0x87). False when the offer has nothing for this character, or was taken.
     public static async Task<bool> OfferNpcReward(Player player, int offer)
     {
+        uint speaker, revision;
+        lock (player.Npcs) (speaker, revision) = (player.TalkingTo, player.NpcDialogueRevision);
         var rewardCatalog = QuestRewardCatalog.Load(hardMode: LeagueFor(player).HardMode, supportGems: LeagueFor(player).Rules.SupportGemRewards);
         if (rewardCatalog.Find(offer) is not { } rewardOffer) return false;
         HashSet<int> leagueFlags = player.Character.LeagueQuestFlagsSnapshot();
@@ -517,12 +549,19 @@ public static partial class Game
             || !rewardOffer.Reclaimable
             && (rewardOffer.TakenLeagueFlag is null || rewardOffer.TakenFlag is not null || rewardQuest is not null)
             && QuestRewardCatalog.Taken(rewardOffer.TakenFlag, rewardQuest, f => ClientHasQuestFlag(player, f))) return false;
-        player.InNpcTalk = false;
-        player.NpcRewardOffer = offer;
-        player.NpcRewardItems = rewardItems.ToDictionary(c => c.Choice.Id, c => c.Item!);
+        var choicesById = rewardItems.ToDictionary(c => c.Choice.Id, c => c.Item!);
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != speaker || player.NpcDialogueRevision != revision) return true;
+            player.InNpcTalk = false;
+            player.NpcRewardOffer = offer;
+            player.NpcRewardItems = choicesById;
+        }
         await Send(player, InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager,
             QuestRewardCatalog.Arrange(rewardItems.Select(c => (c.Choice.Id, c.Item!)), ItemsFor(player))),
             $"0x00c0 quest reward inventory: offer {offer}, {rewardItems.Length} choices");
+        lock (player.Npcs)
+            if (player.NpcRewardOffer != offer || player.NpcRewardItems != choicesById) return true;
         await Send(player, InstanceNpcs.OpenQuestReward(0x600, checked((ushort)offer)),
             $"0x0087 reward inventory 0x600: quest reward offer {offer}");
         return true;

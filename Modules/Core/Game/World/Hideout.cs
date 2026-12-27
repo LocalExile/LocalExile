@@ -61,7 +61,6 @@ public static partial class Game
             && player.GuildStashAt == at
             && PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
         if (!Current()) return;
-        player.Shop = null;
         player.StashOpen = false;
         player.TradeStashOpen = false;
         player.BenchOpen = false;

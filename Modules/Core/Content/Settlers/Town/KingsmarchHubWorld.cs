@@ -346,15 +346,7 @@ public static class KingsmarchHubWorld
         return state;
     }
 
-    internal static bool HasCompetingNpcPanel(Player player)
-    {
-        lock (player.Npcs)
-        {
-            return player.Sale is not null || player.Shop is not null || player.TalkingTo != 0
-                || player.InNpcTalk || player.NpcWindowOpen || player.NpcListReturn is not null
-                || player.NpcRewardOffer is not null || player.NpcTalkScript is not null;
-        }
-    }
+    internal static bool HasCompetingNpcPanel(Player player) => G.HasActiveNpcPanel(player);
 
     internal static bool HasCompetingPanel(Player player) =>
         player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || player.BenchOpen

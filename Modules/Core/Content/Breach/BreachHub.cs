@@ -773,9 +773,7 @@ public static class BreachHub
         // 1. Ailith Hideout: "Visit the Monastery" (NPCTalk 3822, GoToBrequelHub()).
         if (talk.Script.Contains("GoToBrequelHub", StringComparison.Ordinal))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
-            WorldOf(player).NpcEndTalk();
+            global::Game.EndNpcTalk(player);
             await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 end Ailith chat (NPCTalk {talk.Row} GoToBrequelHub)");
             if (AreaTransitionCatalog.HashOf(HubAreaId) is { } monastery && player.Layout.Hash != monastery)
                 await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true)
@@ -814,9 +812,12 @@ public static class BreachHub
                             || !ReferenceEquals(player.Instance, capturedInstance) || player.Area != capturedArea) return;
                         await SetTutorialFlagAsync(player, QfPowerGiven);
                     });
-                    player.NpcFinishFlag = talk.FinishFlag;
-                    player.NpcFinishLeagueFlag = null;
-                    player.NpcTalkScript = talk;
+                    lock (player.Npcs)
+                    {
+                        player.NpcFinishFlag = talk.FinishFlag;
+                        player.NpcFinishLeagueFlag = null;
+                        player.NpcTalkScript = talk;
+                    }
                     if (talk.TextAudio.Count > 0)
                         await WorldOf(player).NpcSay(npcName, talk.Option, talk.Index, talk.Row);
                     return false;
@@ -840,9 +841,12 @@ public static class BreachHub
                         await SetTutorialFlagAsync(player, QfIntroSeen);
                     });
                     // Do not set NpcFinishFlag: #3842's FinishFlag is QF 3330 (ChayulaNPCIntroductionSeen), delayed 4.0s.
-                    player.NpcFinishFlag = null;
-                    player.NpcFinishLeagueFlag = null;
-                    player.NpcTalkScript = talk;
+                    lock (player.Npcs)
+                    {
+                        player.NpcFinishFlag = null;
+                        player.NpcFinishLeagueFlag = null;
+                        player.NpcTalkScript = talk;
+                    }
                     if (talk.TextAudio.Count > 0)
                         await WorldOf(player).NpcSay(npcName, talk.Option, talk.Index, talk.Row);
                     return false;

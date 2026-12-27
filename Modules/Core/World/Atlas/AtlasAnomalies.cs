@@ -633,8 +633,7 @@ public static partial class AtlasAnomalies
         }
         else
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
+            EndNpcTalk(player);
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue");
         }
         return true;

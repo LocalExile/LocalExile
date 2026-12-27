@@ -22,7 +22,7 @@ public static partial class Game
 
     /// <summary>Fast check for whether any NPC, stash, crafting bench, or module window interaction is open.</summary>
     public static bool HasOpenInteraction(Player player) =>
-        player.TalkingTo != 0 || player.Sale is not null || player.Shop is not null
+        player.TalkingTo != 0 || Volatile.Read(ref player.Sale) is not null || Volatile.Read(ref player.Shop) is not null
         || player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || player.BenchOpen
         || player.ModuleWindow is not null;
 
@@ -39,7 +39,8 @@ public static partial class Game
         try
         {
             var here = player.Walk.Position(at);
-            bool closeNpc = false, hadSale = false;
+            bool closeNpc = false;
+            uint closeRevision = 0;
             PendingTalk534Reconcile? deferredTalk534 = null;
             lock (player.Npcs)
             {
@@ -52,9 +53,9 @@ public static partial class Game
                     if (npc is null || BeyondCloseRange(here, movingTo, (npc.X, npc.Y), size))
                     {
                         closeNpc = true;
-                        hadSale = player.Sale is not null;
                         deferredTalk534 = TakePendingTalk534ForTeardown(player);
                         ClearNpcDialogueState(player);
+                        closeRevision = player.NpcDialogueRevision;
                         player.Shop = null;
                     }
                 }
@@ -64,7 +65,10 @@ public static partial class Game
                 if (deferredTalk534 is not null)
                     await ReconcilePendingTalk534(player, deferredTalk534);
                 await GameEvents.RunNpcDialogueClosing(player);
-                if (!hadSale)
+                bool sendClose;
+                lock (player.Npcs)
+                    sendClose = closeRevision == player.NpcDialogueRevision && !HasActiveNpcPanel(player);
+                if (sendClose)
                     await Send(player, InstanceNpcs.Talk(0),
                         "0x0084 object 0: npc interaction closed (moved out of range)");
             }

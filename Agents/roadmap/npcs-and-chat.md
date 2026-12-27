@@ -19,6 +19,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   ([17](../docs/protocol/17-npcs.md)).
   The client picks the NPCTalk row itself (`0x141e7d430`).
   Dialogue quest flags and the class gem choices in reward offers 0 and 8 are implemented and live-checked.
+  Switching from a sale or quest reward to a stash or bench still needs a live check for duplicate close packets.
 - **Start:** the remaining quest reward offers and offer 8's magic-armour choices.
   NPCDialogueWindow's option handler is `0x1407253a0` / `0x140720d10`.
   Ordinary shops persist stock and Kirac accepts paid refreshes.
