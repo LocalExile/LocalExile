@@ -658,10 +658,20 @@ public static partial class Game
             || !rewardOffer.Reclaimable
             && (rewardOffer.TakenLeagueFlag is null || rewardOffer.TakenFlag is not null || rewardQuest is not null)
             && QuestRewardCatalog.Taken(rewardOffer.TakenFlag, rewardQuest, f => ClientHasQuestFlag(player, f))) return false;
-        var choicesById = rewardItems.ToDictionary(c => c.Choice.Id, c => c.Item!);
+        await PublishNpcReward(dialogue, offer, rewardItems.Select(c => (c.Choice.Id, c.Item!)));
+        return true;
+    }
+
+    // Special quest choices share the same inventory and window as ordinary rewards.
+    // A second offer from the same speaker can replace either packet while it is queued.
+    internal static async Task PublishNpcReward(NpcDialogue dialogue, int offer, IEnumerable<(uint Id, Item Item)> choices)
+    {
+        var player = dialogue.Player;
+        var arranged = QuestRewardCatalog.Arrange(choices, ItemsFor(player));
+        var choicesById = arranged.ToDictionary(c => c.Id, c => c.Item);
         lock (player.Npcs)
         {
-            if (!dialogue.Current()) return true;
+            if (!dialogue.Current()) return;
             player.InNpcTalk = false;
             player.NpcRewardOffer = offer;
             player.NpcRewardItems = choicesById;
@@ -671,12 +681,10 @@ public static partial class Game
             lock (player.Npcs)
                 return dialogue.Current() && player.NpcRewardOffer == offer && player.NpcRewardItems == choicesById;
         }
-        await Send(player, InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager,
-            QuestRewardCatalog.Arrange(rewardItems.Select(c => (c.Choice.Id, c.Item!)), ItemsFor(player))),
-            $"0x00c0 quest reward inventory: offer {offer}, {rewardItems.Length} choices", still: Current);
+        await Send(player, InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager, arranged),
+            $"0x00c0 quest reward inventory: offer {offer}, {arranged.Count} choices", still: Current);
         await Send(player, InstanceNpcs.OpenQuestReward(0x600, checked((ushort)offer)),
             $"0x0087 reward inventory 0x600: quest reward offer {offer}", still: Current);
-        return true;
     }
 
     static ushort? SoundEffectRow(string id)

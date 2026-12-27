@@ -605,7 +605,7 @@ public static class DeepwaterProgression
         // 3. Normal ring tutorial offers (#132 Coral Ring ilvl 11, #134 Iron/Paua Ring ilvl 3):
         //    QuestRewards has Level > 1 with Rarity = null, which QuestRewardCatalog.Create omits; open the native 0x600 window directly.
         if (talk.RewardOffer is OfferVesperRing or OfferTutorialRing)
-            return await OpenNormalRingOffer(module, player, talk, talk.RewardOffer.Value);
+            return await OpenNormalRingOffer(module, dialogue, talk, talk.RewardOffer.Value);
 
         // 4. Fallback quest-item offers (#137 Velka's Allflame, #138 Sulphur Purifier):
         //    Deepwater quest items have no .it quest_grant_flag (only QuestItems.dat TriggeredQuestFlag), so QuestRewardCatalog.Taken
@@ -747,10 +747,10 @@ public static class DeepwaterProgression
             await SetLeagueQuestFlags(player, [ReturnTheFavourLqf]);
     }
 
-    static async Task<bool> OpenNormalRingOffer(IModuleContext module, Player player, NpcCatalog.Talk talk, int offer)
+    static async Task<bool> OpenNormalRingOffer(IModuleContext module, NpcDialogue dialogue, NpcCatalog.Talk talk, int offer)
     {
-        uint speaker, revision;
-        lock (player.Npcs) (speaker, revision) = (player.TalkingTo, player.NpcDialogueRevision);
+        var player = dialogue.Player;
+        if (!dialogue.Current()) return false;
         var modPlayer = PlayerOf(player);
         bool alreadyTaken = offer == OfferVesperRing
             ? HasLeagueFlag(player, VesperRingTakenLqf)
@@ -758,8 +758,8 @@ public static class DeepwaterProgression
         if (alreadyTaken)
         {
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} offer {offer}: refused (already taken)");
-            if (player.TalkingTo != 0)
-                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
+            if (dialogue.Id != 0)
+                await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options refreshed after refusal", still: dialogue.Current);
             return false;
         }
 
@@ -782,8 +782,8 @@ public static class DeepwaterProgression
         }
         if (rewardItems.Count == 0)
         {
-            if (player.TalkingTo != 0)
-                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after empty offer");
+            if (dialogue.Id != 0)
+                await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options refreshed after empty offer", still: dialogue.Current);
             return false;
         }
 
@@ -793,21 +793,7 @@ public static class DeepwaterProgression
         if (talk.StartFlag is { } sf && !ClientHasQuestFlag(player, sf))
             await SetQuestFlags(player, [sf]);
 
-        var choicesById = rewardItems.ToDictionary(x => x.Id, x => x.Item);
-        lock (player.Npcs)
-        {
-            if (player.TalkingTo != speaker || player.NpcDialogueRevision != revision) return false;
-            player.InNpcTalk = false;
-            player.NpcRewardOffer = offer;
-            player.NpcRewardItems = choicesById;
-        }
-        await modPlayer.Send(InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager,
-            QuestRewardCatalog.Arrange(rewardItems, catalog)),
-            $"0x00c0 quest reward inventory: offer {offer}, {rewardItems.Count} ring choice(s)");
-        lock (player.Npcs)
-            if (player.NpcRewardOffer != offer || player.NpcRewardItems != choicesById) return false;
-        await modPlayer.Send(InstanceNpcs.OpenQuestReward(0x600, checked((ushort)offer)),
-            $"0x0087 reward inventory 0x600: quest reward offer {offer}");
+        await PublishNpcReward(dialogue, offer, rewardItems);
         return false;
     }
 

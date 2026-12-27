@@ -54,22 +54,37 @@ public sealed partial class DeepwaterModule
         {
             await DeepwaterCursedDucats.OnMessagesHandled(player, ids);
             await DeepwaterProgression.OnMessagesHandled(module, player, ids);
-            if (!_states.TryGetValue(PlayerOf(player), out var state) || !state.DeviceAfterReward) return;
-            if (ActiveNpcReward(player) is int offer)
+            if (!_states.TryGetValue(PlayerOf(player), out var state)) return;
+            NpcDialogue dialogue;
+            bool withReward;
+            lock (player.Npcs)
             {
-                if (offer != DeepwaterCharts.TutorialOfferRow || state.DeviceWithReward) return;
-                state.DeviceWithReward = true;
-                await PlayerOf(player).Send(InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) with Valerie's chart offer");
+                if (state.DeviceAfterReward is not { } pending) return;
+                dialogue = pending;
+                withReward = dialogue.Current() && player.NpcRewardOffer == DeepwaterCharts.TutorialOfferRow;
+                if (withReward && state.DeviceWithReward) return;
+                state.DeviceWithReward = withReward;
+                if (!withReward) state.DeviceAfterReward = null;
+            }
+            if (withReward)
+            {
+                await Send(player, InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) with Valerie's chart offer",
+                    still: () =>
+                    {
+                        lock (player.Npcs)
+                            return ReferenceEquals(state.DeviceAfterReward, dialogue) && dialogue.Current()
+                                && player.NpcRewardOffer == DeepwaterCharts.TutorialOfferRow;
+                    });
                 return;
             }
-            (state.DeviceAfterReward, state.DeviceWithReward) = (false, false);
             if (!ClientHasQuestFlag(player, TutorialChartTaken)) return;
             // LQF 1820 DeepwaterQuestChartTaken once the chart is taken (G: the trigger).
             if (!HasLeagueFlag(player, DeepwaterConstants.ChartTakenLeagueFlag))
                 await SetLeagueQuestFlags(player, [DeepwaterConstants.ChartTakenLeagueFlag]);
-            if (player.TalkingTo != 0 || player.NpcListReturn is not null)
-                await WorldOf(player).NpcClose("0x0084 close Valerie dialogue after tutorial chart");
-            await PlayerOf(player).Send(InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) after Valerie's chart");
+            if (ActiveNpcReward(player) is not null) return;
+            if (await DeepwaterProgression.CloseTalk(dialogue, "0x0084 close Valerie dialogue after tutorial chart") is { } closed)
+                await Send(player, InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) after Valerie's chart",
+                    still: closed.Current);
         });
         GameEvents.InventoryRefusal.Add(id, (player, row, item) =>
             DeepwaterLocker.Refusal(player, row, item)
@@ -362,7 +377,11 @@ public sealed partial class DeepwaterModule
         {
             // 3930 "Take Chart": the device with the reward window, and again (with LQF 1820) once the reward is taken.
             var deck = _states.GetOrCreateValue(modPlayer);
-            (deck.DeviceAfterReward, deck.DeviceWithReward) = (true, false);
+            lock (player.Npcs)
+            {
+                if (!dialogue.Current()) return false;
+                (deck.DeviceAfterReward, deck.DeviceWithReward) = (dialogue, false);
+            }
             return true;
         }
         if (!device) return true;
