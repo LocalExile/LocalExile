@@ -94,7 +94,8 @@ public static partial class Game
         bool Fresh() => !player.Connection.LockstepClient && PlayerStateAllowsAction(player)
             && Volatile.Read(ref player.ActionCount) == before.Action && player.ProjectileActive(before.Epoch)
             && player.ActionInterruptionGeneration == before.Interruption && player.Walk.TeleportCount == before.Teleports
-            && !player.Walk.ChargesThrough && !player.Walk.Slides && player.ChannelMovement.Skill == 0;
+            && !player.Walk.ChargesThrough && player.ChannelMovement.Skill == 0
+            && (!player.Walk.Slides || player.Walk.SettledSince(before.At));
         if (!Fresh() || !PredictsMovementAction(player, SkillsFor(player).EffectId(effect), sequence)) return;
         double now = ProjectileWorldTime(player);
         var state = LeapRecoveries.GetValue(player, static _ => new());
