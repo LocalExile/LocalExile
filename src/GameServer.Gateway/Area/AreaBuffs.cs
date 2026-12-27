@@ -73,7 +73,7 @@ public sealed class AreaBuffs(GameArea area)
     readonly record struct Key(uint Entity, ushort Row, uint Source, bool AuraSource, ushort Tag);
 
     readonly record struct Entry(Buff Snapshot, Buff Owner, Player.AreaRegistration? PlayerOwner = null,
-        bool Retained = false);
+        bool Retained = false, double? Deadline = null);
 
     // What the area wrote, with the server clock's expiry. The client can still show the icon at zero.
     readonly Dictionary<Key, (ushort Instance, Entry Entry, double Ends)> written = [];
@@ -254,7 +254,7 @@ public sealed class AreaBuffs(GameArea area)
                     yield return new(key, written[key].Entry.Snapshot);
         if (pendingByEntity.TryGetValue(entity, out var staged))
             foreach (var key in staged)
-                if (pending[key] is { } buff) yield return new(key, buff.Snapshot);
+                if (Pending(key) is { } buff) yield return new(key, buff.Snapshot);
     }
 
     bool Stage(Key key, Entry? buff)
@@ -327,7 +327,10 @@ public sealed class AreaBuffs(GameArea area)
     }
 
     // The buff the entity has under that key: as set this frame, or as written while its countdown runs. Under the gate.
-    Entry? Current(Key key) => pending.TryGetValue(key, out var set) ? set
+    Entry? Pending(Key key) => Live(pending[key]);
+    Entry? Live(Entry? entry) => entry?.Deadline <= area.Time ? null : entry;
+
+    Entry? Current(Key key) => pending.TryGetValue(key, out var set) ? Live(set)
         : written.TryGetValue(key, out var was) && was.Ends > area.Time ? was.Entry : null;
 
     public void Set(uint entity, Buff buff) => TrySet(entity, buff);
@@ -427,7 +430,7 @@ public sealed class AreaBuffs(GameArea area)
         {
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (key.Row == row && pending[key] is not null) return true;
+                    if (key.Row == row && Pending(key) is not null) return true;
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
             {
                 double now = area.Time;
@@ -462,7 +465,7 @@ public sealed class AreaBuffs(GameArea area)
         {
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (Matches(pending[key], owner) && (key.Row >> 6) < rows.Length)
+                    if (Matches(Pending(key), owner) && (key.Row >> 6) < rows.Length)
                         rows[key.Row >> 6] |= 1UL << (key.Row & 63);
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
             {
@@ -495,7 +498,7 @@ public sealed class AreaBuffs(GameArea area)
             }
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (Matches(pending[key], owner))
+                    if (Matches(Pending(key), owner))
                         destination.Add(key.Row);
         }
     }
@@ -520,7 +523,7 @@ public sealed class AreaBuffs(GameArea area)
             }
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (key.Row == row && Matches(pending[key], owner))
+                    if (key.Row == row && Matches(Pending(key), owner))
                         return true;
             return false;
         }
@@ -539,7 +542,7 @@ public sealed class AreaBuffs(GameArea area)
             {
                 var entry = written[key];
                 if (entry.Instance == instance && entry.Ends > now)
-                    return pending.TryGetValue(key, out var next) ? next?.Snapshot : entry.Entry.Snapshot;
+                    return pending.TryGetValue(key, out var next) ? Live(next)?.Snapshot : entry.Entry.Snapshot;
             }
         }
         return null;
@@ -687,17 +690,12 @@ public sealed class AreaBuffs(GameArea area)
     {
         List<(Key, Entry)>? live = null;
         var owner = player.Registration.Entity;
-        double now = area.Time;
         // LiveLocked excludes expired rows and written rows superseded by a pending change.
         foreach (var (key, buff) in LiveLocked(player.Id))
         {
             if (Current(key) is not { Retained: true } entry || entry.PlayerOwner != owner) continue;
-            if (!pending.ContainsKey(key) && double.IsFinite(written[key].Ends))
-            {
-                double left = (written[key].Ends - now) * CountdownRate(buff);
-                entry = entry with { Snapshot = buff with { U68 = Buff.Seconds(left) } };
-            }
-            (live ??= []).Add((key, entry));
+            double ends = pending.ContainsKey(key) ? entry.Deadline ?? Deadline(buff, area.Time) : written[key].Ends;
+            (live ??= []).Add((key, entry with { Deadline = ends }));
         }
         return live;
     }
@@ -712,6 +710,9 @@ public sealed class AreaBuffs(GameArea area)
 
     static double CountdownRate(Buff buff) => (buff.F6c is > 0 and var rate ? rate : 1)
         * (buff.ExpiryRate is > 0 and < double.PositiveInfinity and var expiry ? expiry : 1);
+
+    static double Deadline(Buff buff, double now) => buff.U68 is uint bits
+        ? now + BitConverter.UInt32BitsToSingle(bits) / CountdownRate(buff) : double.PositiveInfinity;
 
     public void Publish()
     {
@@ -738,7 +739,8 @@ public sealed class AreaBuffs(GameArea area)
                 // A staged addition can spend a slot released later in pending order.
                 foreach (var (key, staged) in pending)
                 {
-                    if (staged?.Snapshot is { } buff && buff.Row != 0 && BuffRows.Of(buff.Row) is null)
+                    if (staged?.Deadline <= now
+                        || staged?.Snapshot is { } buff && buff.Row != 0 && BuffRows.Of(buff.Row) is null)
                     {
                         if (Observer(key.Entity) is { } changes)
                             Interlocked.Increment(ref changes.Revision);
@@ -774,8 +776,12 @@ public sealed class AreaBuffs(GameArea area)
                     bool replace = had && (timed || was.Entry.Snapshot.U68 is not null || valuesChanged)
                         && (!buff.KeepInstance || sourceSkillChanged || buff.ReplaceOnRefresh);
                     ushort instance = had ? was.Instance : Take(entity);
-                    double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
-                        : double.PositiveInfinity;
+                    double ends = entry.Deadline ?? Deadline(buff, now);
+                    if (entry.Deadline is not null && double.IsFinite(ends))
+                    {
+                        buff = buff with { U68 = Buff.Seconds((ends - now) * CountdownRate(buff)) };
+                        entry = entry with { Snapshot = buff };
+                    }
                     SetWrittenLocked(key, (instance, entry, ends));
                     if (had && double.IsFinite(was.Ends)) timedCount--;
                     if (double.IsFinite(ends))
