@@ -36,16 +36,23 @@ public static partial class Game
     // A transfer can invalidate the shooter's outbox after the stun cancelled the attack.
     // The visit, displacement and recovery still identify that stun even when the transfer
     // invalidates incoming attacks again. Do not keep a departed session alive for it.
-    internal sealed class TravelFlinch(MonsterSkills.TravelMotion motion, double until, float seconds,
-        ProjectileSession session)
+    internal sealed class TravelFlinch(MonsterSkills.TravelMotion motion, int generation, double until,
+        float seconds, ProjectileSession session)
     {
         readonly SpawnedMonster.AreaBinding binding = motion.Binding;
         readonly WeakReference<ProjectileSession> shooter = new(session);
 
-        bool Current(SpawnedMonster m) =>
-            ReferenceEquals(motion.PendingFlinch, this) && ReferenceEquals(m.Binding, binding)
-            && !m.Dead && m.Life > 0 && m.FlinchUntil == until && !motion.NewerAction
-            && m.Walk.DisplacementHistoryOwner == motion.Action;
+        // A replacement may have started and ended between two sweeps. Once either
+        // consumer rejects this recovery, the other cannot resurrect it.
+        public bool Current(SpawnedMonster? m)
+        {
+            if (!ReferenceEquals(motion.PendingFlinch, this)) return false;
+            if (m is not null && ReferenceEquals(m.Binding, binding) && !m.Dead && m.Life > 0
+                && m.ActorActionGeneration == generation && m.FlinchUntil == until && !motion.NewerAction
+                && m.Walk.DisplacementHistoryOwner == motion.Action) return true;
+            motion.PendingFlinch = null;
+            return false;
+        }
 
         public byte[]? Present(Player viewer, SpawnedMonster m)
         {
@@ -57,8 +64,9 @@ public static partial class Game
 
         public bool Finish(Player viewer)
         {
-            if (!binding.Area.Monsters.TryGetValue(binding.Id, out var m)) return true;
-            if (shooter.TryGetTarget(out var owner) && owner.Active) return !Current(m);
+            binding.Area.Monsters.TryGetValue(binding.Id, out var m);
+            if (!Current(m) || m is null) return true;
+            if (shooter.TryGetTarget(out var owner) && owner.Active) return false;
             if (Present(viewer, m) is { } packet) binding.Area.Delta.Add(binding.Id, packet);
             return true;
         }
@@ -124,7 +132,7 @@ public static partial class Game
             if (motion is not null)
             {
                 target.Walk.RememberStoppedDisplacement(motion.Action);
-                travel = motion.PendingFlinch = new(motion, until, stunSeconds, session);
+                travel = motion.PendingFlinch = new(motion, target.ActorActionGeneration, until, stunSeconds, session);
                 PendingTravelFlinches.GetOrCreateValue(motion.Binding.Area).Add(travel);
             }
             session.World(id, () => travel is null

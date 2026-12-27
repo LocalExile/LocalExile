@@ -1062,6 +1062,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int ActionGeneration;
     // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
     public int RecipientDeathInvalidations { get; internal set; }
+    // Changes of recipient invalidate incoming hits without starting a new order on the actor.
+    internal int RecipientInvalidations;
+    public int ActorActionGeneration => unchecked(ActionGeneration - RecipientInvalidations);
     public int? SwingGeneration;
     /// <summary>Tracks <see cref="ActionGeneration"/> for one-shot <c>QueueMonsterAction</c> calls so interrupts reset
     /// their <see cref="BusyUntil"/> deadline just like ordinary swings.</summary>
@@ -1750,6 +1753,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 || monster.Target is { PlayerLife: > 0, Closed: false, LeavingArea: false } other
                     && !ReferenceEquals(other, this) && ReferenceEquals(other.Frames, Frames))) continue;
             monster.ActionGeneration++;
+            monster.RecipientInvalidations++;
             if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;
             monster.SwingGeneration = null;
             monster.QueuedActionGeneration = null;
