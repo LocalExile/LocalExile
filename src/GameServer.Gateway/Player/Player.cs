@@ -1933,7 +1933,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 LeavingArea = true;
                 projectiles = TakeProjectileObjectsLocked();
             }
-            Instance.RemovePlayer(Id);
+            Instance.Presence.RemovePlayerIfCurrent(this);
             PlayerSkillsCache = null;
             RetireOwnedCombat();
             InvalidateIncomingHits(clear: false);
@@ -1946,10 +1946,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public void ResumeAfterFailedTransfer()
     {
         ResourceEffectsState?.Resume(Clock.Elapsed.TotalSeconds);
-        LeavingArea = false;
-        // TryBeginAreaChange took the player out of the instance's presence; the move did not happen, so it is still
-        // playing here and must be in it again, or nobody in the instance can see it any more.
-        Instance?.AddPlayer(this);
+        if (Instance is null) LeavingArea = false;
+        else Instance.Presence.Resume(this);
     }
 
     // Successful transfers retire all source-area workers independently of any particular carried mechanic.
@@ -2553,9 +2551,14 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public readonly Dictionary<int, double> SkillReadyAt = [];
     // Ordinary stored uses retain recharge debt and base-time progress through recovery-rate/capacity changes.
     public readonly Dictionary<int, SingleUseCooldownState> SingleUseCooldowns = [];
-    // The skill ids the client has on this connection's player (SendPlayer, SendSkills): the 0x40 skill list only adds,
-    // so the ones that leave are removed by id.
+    // Membership at the last gameplay refresh (SendPlayer, SendSkills). Each refresh replaces the set.
     public HashSet<ushort> ClientSkillIds = [];
+    // A server-driven player's observer can be ahead of gameplay (stat-only additions) or behind (dropped
+    // lists). Keep its IDs across module reloads until explicit removals reach it. Null means ClientSkillIds.
+    public HashSet<ushort>? PublishedSkillIds;
+    public bool SkillListPending { get => Volatile.Read(ref field); set => Volatile.Write(ref field, value); }
+    // The bar has its own send gate and may be dropped after the Actor list was observed.
+    public bool SkillBarPending { get => Volatile.Read(ref field); set => Volatile.Write(ref field, value); }
     // The PlayerSkills build reused for a few frames: Headhunter, Rage, Fortification and charge stat changes call it
     // many times a second, and rebuilding the whole list each time inside the send gate stalled input handlers
     // (2026-11-05). A short lifetime keeps the client's skill records close while coalescing the builds.

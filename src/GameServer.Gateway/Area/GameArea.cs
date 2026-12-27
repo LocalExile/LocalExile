@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameServer.Core.Diagnostics;
 
 /// <summary>
 /// An area instance's world as one object the area owns: its entities and their data (stores), its timers, events,
@@ -281,8 +282,188 @@ public sealed class GameArea(ulong seed) : IHasComponents
 
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((double X, double Y) at, double radius) =>
         MonstersNear(((int)Math.Round(at.X), (int)Math.Round(at.Y)), radius + 1);
-    public AreaTimers Timers => timers ??= new(Entities);
-    AreaTimers? timers;
+    public AreaTimers Timers => timers ?? StartTimers();
+    volatile AreaTimers? timers;
+
+    AreaTimers StartTimers()
+    {
+        lock (PlayerEntityGate) return timers ??= new(Entities, PlayerEntityGate, EffectEnded);
+    }
+
+    /// <summary>Install deferred work only while its original player still owns the entity.
+    /// A transfer can leave a live entity temporarily absent from the roster.</summary>
+    public AreaTimer AddPlayerTimer(Player.AreaRegistration registration, AreaTimer timer)
+    {
+        lock (PlayerEntityGate)
+        {
+            if (timer.Owner is { } id && (playerEntities.TryGetValue(id, out var owner)
+                ? owner == registration.Entity : registration.CurrentEntity(this)))
+            {
+                if (registration.EntityOwner is { HasClient: false }) timer.UnframedOwner = registration.Entity;
+                if (owner is null && !timer.Done) TrackEntrant(id, registration.Entity);
+                return Timers.Add(timer, Frame);
+            }
+        }
+        timer.Cancel();
+        return timer;
+    }
+
+    // A queued effect belongs to the entity just as an installed timer or component does.
+    // Keep its marker through a roster gap until the frame accepts or rejects the work.
+    public void DeferPlayerEffect(EntityId id, Player.AreaRegistration entity, Action<GameArea> work)
+    {
+        lock (PlayerEntityGate) entity.PendingEffects++;
+        Defer(a =>
+        {
+            try { work(a); }
+            finally
+            {
+                lock (PlayerEntityGate)
+                    if (--entity.PendingEffects == 0) EffectEnded(id);
+            }
+        });
+    }
+
+    // The same player can leave the roster and resume a failed transfer without losing
+    // its gameplay state. A different player reusing the id starts with empty stores,
+    // even if the old connection is still framed or has already left the roster.
+    internal readonly Lock PlayerEntityGate = new();
+    // Buff and stat writers can read the current identity without taking the timer lock.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<EntityId, Player.AreaRegistration> playerEntities = new();
+    volatile HashSet<EntityId>? absentOwners;
+
+    internal Player.AreaRegistration? PlayerEntity(EntityId id) =>
+        playerEntities.TryGetValue(id, out var owner) ? owner : null;
+
+    // Several players may have joined the instance before its world was seeded.
+    internal void SeedPlayerEntities(Player first)
+    {
+        lock (PlayerEntityGate)
+        {
+            foreach (var player in first.Instance?.PlayersSnapshot ?? [])
+                if (ReferenceEquals(player.Frames.Area, this) && player.CanPublishToArea)
+                    playerEntities.TryAdd(new(player.Id), player.Registration.Entity);
+            if (first.CanPublishToArea) playerEntities.TryAdd(new(first.Id), first.Registration.Entity);
+        }
+    }
+
+    internal Action? AdmitEntity(Player player)
+    {
+        lock (PlayerEntityGate)
+        {
+            var id = new EntityId(player.Id);
+            ForgetAbsence(id);
+            var previous = playerEntities.GetValueOrDefault(id);
+            var entity = player.Registration.Entity;
+            playerEntities[id] = entity;
+            if (entity.EntryStats is { } grants)
+            {
+                entity.EntryStats = null;
+                foreach (var (key, stats) in grants) this.SetStatBuffForPlayer(player, key, stats);
+            }
+            if (previous is null || previous == entity) return null;
+            previous.RetireEntity();
+            Entities.ClearComponents(id);
+            var cancelled = timers?.DetachOwner(id);
+            // The frame owns zones. A successor can add or retarget its own before the
+            // frame drains this cleanup, so retire only registrations predating admission.
+            long limit = Zones.RegistrationLimit;
+            if (limit == 0 && cancelled is null) return null;
+            // Cancellation callbacks can own zones too. Detach the timers immediately,
+            // then release all frame state together, outside the roster and timer locks.
+            return () =>
+            {
+                if (Driven && !Owned) Defer(Release);
+                else Release(this);
+            };
+
+            void Release(GameArea area)
+            {
+                if (limit != 0) AreaCleanup.Run(area.Zones.DropOwner(id, limit));
+                AreaCleanup.Run(cancelled);
+            }
+        }
+    }
+
+    // Unframed players may never reach Prune. Only remember an absent occupant
+    // while it has effects for a subsequent admission to retire.
+    internal void ReleaseEntity(Player player, bool transferEnded = false)
+    {
+        if (!transferEnded && player.LeavingArea && !player.Closed) return;
+        lock (PlayerEntityGate)
+        {
+            var id = new EntityId(player.Id);
+            if (PlayerEntity(id) is not { } entity || !entity.BelongsTo(player)) return;
+            if (entity.PendingEffects == 0 && Zones.Count == 0
+                && !Entities.HasComponents(id) && timers?.HasOwner(id) != true)
+            {
+                playerEntities.TryRemove(id, out _);
+                return;
+            }
+            TrackAbsence(id);
+            EffectEnded(id);
+        }
+    }
+
+    void TrackAbsence(EntityId id)
+    {
+        if (absentOwners is null)
+        {
+            absentOwners = [];
+            Zones.Released = EffectEnded;
+        }
+        absentOwners.Add(id);
+    }
+
+    // A creation effect can be committed before the first admission. Until then
+    // it needs the same displacement and final-effect cleanup as a retained one.
+    internal void TrackEntrant(EntityId id, Player.AreaRegistration entity)
+    {
+        if (playerEntities.TryAdd(id, entity)) TrackAbsence(id);
+    }
+
+    // Timer retirement and admission share the gate. A component can end on another
+    // thread, so recheck absence after taking the gate even when notified late.
+    void EffectEnded(EntityId id)
+    {
+        if (absentOwners is null) return;
+        lock (PlayerEntityGate)
+        {
+            if (absentOwners?.Contains(id) != true || PlayerEntity(id)?.PendingEffects > 0
+                || Entities.HasComponents(id) || timers?.HasOwner(id) == true) return;
+            if (Zones.Count != 0)
+            {
+                if (Driven && !Owned) { Defer(a => a.EffectEnded(id)); return; }
+                if (Zones.HasOwner(id)) return;
+            }
+            playerEntities.TryRemove(id, out _);
+            ForgetAbsence(id);
+        }
+    }
+
+    void ForgetAbsence(EntityId id)
+    {
+        if (absentOwners?.Remove(id) != true || absentOwners.Count != 0) return;
+        absentOwners = null;
+        Zones.Released = null;
+    }
+
+    internal Action? RetireEntity(Player player)
+    {
+        lock (Buffs.PlayerRemovalGate)
+        lock (PlayerEntityGate)
+        {
+            var id = new EntityId(player.Id);
+            if (!Buffs.CanRetire(player)
+                || playerEntities.GetValueOrDefault(id)?.BelongsTo(player) == false) return null;
+            ForgetAbsence(id);
+            if (playerEntities.TryRemove(id, out var previous)) previous.RetireEntity();
+            var released = Zones.DropOwner(id);
+            Entities.ClearComponents(id, removePlayer: true);
+            var callbacks = released + timers?.DetachOwner(id);
+            return callbacks is null ? null : () => AreaCleanup.Run(callbacks);
+        }
+    }
 
     readonly record struct AreaStoreEntry(Type Type, object Key, object Store, object? Source);
     AreaStoreEntry[] stores = [];
@@ -451,7 +632,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
             foreach (var entry in stores)
                 if (entry.Type == type && Equals(entry.Key, key))
                     return (Store<T>)entry.Store;
-            var store = new Store<T>();
+            var store = new Store<T> { Removed = EffectEnded };
             Entities.Track(store);
             var next = new AreaStoreEntry[stores.Length + 1];
             stores.CopyTo(next, 0);
@@ -566,5 +747,39 @@ public sealed class GameArea(ulong seed) : IHasComponents
             }
             if (kept is not null) Volatile.Write(ref stores, [.. kept]);
         }
+        lock (PlayerEntityGate)
+        {
+            if (absentOwners is not null)
+                foreach (var id in absentOwners.ToArray()) EffectEnded(id);
+        }
+    }
+}
+
+// Detachment is final. A failing subscriber cannot prevent the other owners from releasing
+// their effects, including other subscribers to the same zone or cancellation.
+internal static class AreaCleanup
+{
+    public static void Run(Action? callbacks)
+    {
+        foreach (var callback in Delegate.EnumerateInvocationList(callbacks))
+        {
+            try { callback(); }
+            catch (Exception ex) { Report(ex); }
+        }
+    }
+
+    public static void Notify(Action<EntityId> callbacks, EntityId member)
+    {
+        foreach (var callback in Delegate.EnumerateInvocationList(callbacks))
+        {
+            try { callback(member); }
+            catch (Exception ex) { Report(ex); }
+        }
+    }
+
+    static void Report(Exception error)
+    {
+        try { ServerLog.EnqueueDiagnostic($"[area] cleanup failed: {ServerLog.Describe(error)}"); }
+        catch { /* A custom exception can itself throw while formatting. */ }
     }
 }

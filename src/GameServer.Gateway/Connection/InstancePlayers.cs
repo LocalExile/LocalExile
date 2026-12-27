@@ -23,24 +23,117 @@ public sealed class InstancePresence
     readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _transferring = new();
     readonly System.Threading.Lock _snapshotGate = new();
     Player[] _playerSnapshot = [];
-    public void AddPlayer(Player player)
+    // Only an explicit AddPlayer may replace an existing registration. Entry and transfer callbacks
+    // can finish after another connection has already taken the id.
+    public void AddPlayer(Player player) => Register(player, replace: true);
+    public bool TryJoin(Player player) => Register(player, replace: false);
+
+    bool Register(Player player, bool replace)
     {
-        _transferring.TryRemove(player.Id, out _);
-        _players[player.Id] = player;
-        RefreshSnapshot();
+        Action? displaced;
+        lock (_snapshotGate)
+        {
+            _players.TryGetValue(player.Id, out var previous);
+            if (!replace)
+            {
+                if (player.Closed || player.LeavingArea) return false;
+                if (previous is not null) return ReferenceEquals(previous, player);
+                // A late entry callback or failed transfer cannot reclaim an id that has since
+                // changed hands, even if the successor has also started leaving.
+                if (player.HasJoinedInstance || _transferring.ContainsKey(player.Id)) return false;
+            }
+            if (_transferring.TryRemove(player.Id, out var abandoned) && abandoned.Frames.Area is { } oldArea
+                && !ReferenceEquals(oldArea, player.Frames.Area))
+                oldArea.ReleaseEntity(abandoned, transferEnded: true);
+            if (ReferenceEquals(previous, player)) return true;
+            displaced = player.Frames.Area?.AdmitEntity(player);
+            _players[player.Id] = player;
+            player.HasJoinedInstance = true;
+            RegistrationChanged(previous);
+            // A creation snapshot can publish rows without ever joining this roster.
+            player.Frames.Area?.Life.AdmitPlayer(player);
+            player.Frames.Area?.Buffs.AdmitPlayer(player);
+        }
+        displaced?.Invoke();
+        return true;
     }
-    public void RemovePlayer(uint id)
+
+    /// <summary>Only the later of two entrants in separate worlds introduces the pair, in both
+    /// directions. The roster may already include either one before its first frame.</summary>
+    public Player[]? BeginWorldEntry(Player player)
     {
-        if (_players.TryRemove(id, out var removed) && !removed.Closed && removed.LeavingArea)
-            _transferring[id] = removed;
-        else if (_transferring.TryGetValue(id, out var existing) && (existing.Closed || !existing.LeavingArea))
-            _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
-        RefreshSnapshot();
+        if (!TryJoin(player)) return null;
+        lock (_snapshotGate)
+        {
+            var registration = player.Registration;
+            if (!CanPublish(player.Id, player) || registration.WorldEntered) return null;
+            registration.WorldEntered = true;
+            return [.. PlayersExcept(player.Id).Where(peer =>
+                ReferenceEquals(peer.Instance, player.Instance) || peer.Registration.WorldEntered)];
+        }
     }
-    void RefreshSnapshot()
+
+    internal void Resume(Player player)
     {
         lock (_snapshotGate)
-            _playerSnapshot = _players.IsEmpty ? [] : [.. _players.Values];
+        {
+            // Consume our transfer before exposing LeavingArea=false to TransferInFlight's cleanup.
+            bool resume = _transferring.TryRemove(new KeyValuePair<uint, Player>(player.Id, player));
+            player.LeavingArea = false;
+            if (!resume) return;
+            if (player.Closed) player.Frames.Area?.ReleaseEntity(player);
+            else Register(player, replace: true);
+        }
+    }
+
+    public void RemovePlayer(uint id) => Remove(id, null);
+    public void RemovePlayerIfCurrent(Player player) => Remove(player.Id, player);
+
+    void Remove(uint id, Player? owner)
+    {
+        lock (_snapshotGate)
+        {
+            if (owner is not null && IsReplaced(owner)) return;
+            if (_players.TryRemove(id, out var removed) && !removed.Closed && removed.LeavingArea)
+                _transferring[id] = removed;
+            else if (_transferring.TryGetValue(id, out var existing) && (owner is null || ReferenceEquals(existing, owner))
+                && (existing.Closed || !existing.LeavingArea))
+                DiscardTransfer(existing);
+            if (removed is not null) RegistrationChanged(removed);
+        }
+    }
+
+    void DiscardTransfer(Player player)
+    {
+        if (_transferring.TryRemove(new KeyValuePair<uint, Player>(player.Id, player)))
+            player.Frames.Area?.ReleaseEntity(player);
+    }
+
+    // Teardown may run after removal. It can still clean up the old id until a new owner takes it.
+    public bool IsReplaced(Player player, GameArea? area = null) =>
+        (_players.TryGetValue(player.Id, out var current) || _transferring.TryGetValue(player.Id, out current))
+        && !ReferenceEquals(current, player)
+        && (area is null || ReferenceEquals(current.Frames.Area, area));
+
+    // An entry snapshot can subscribe before the first area step. Detach only the displaced owner, in its own
+    // world, while registration changes are serialized so a rejoin cannot lose its new subscription.
+    void RegistrationChanged(Player? departed)
+    {
+        Volatile.Write(ref _playerSnapshot, _players.IsEmpty ? [] : [.. _players.Values]);
+        if (departed?.Frames.Area is { } area)
+        {
+            area.ReleaseEntity(departed);
+            area.Buffs.ReleasePlayer(departed);
+        }
+    }
+    // Registration takes the buff lock to detach. Readers under that lock must not acquire _snapshotGate.
+    /// <summary>Initial snapshots can precede registration. Once the player joins, even before PlayerSent,
+    /// only the current owner of the id can publish for it.</summary>
+    public bool CanPublish(uint id, object? owner)
+    {
+        if (owner is not Player player || player.Id != id || player.Closed || player.LeavingArea) return false;
+        return _players.TryGetValue(id, out var current) ? ReferenceEquals(current, player)
+            : !player.HasJoinedInstance && ReferenceEquals(player.Instance?.Presence, this) && !_transferring.ContainsKey(id);
     }
     /// <summary>Zero-allocation snapshot of all players currently registered in this instance (caller filters by
     /// <see cref="IsInGame"/> and <c>Id</c>).</summary>
@@ -54,20 +147,18 @@ public sealed class InstancePresence
         // which acquires every bucket lock and shows up on every on-hit allied-recipient check.
         var snapshot = Volatile.Read(ref _playerSnapshot);
         if (snapshot.Length == 0 || snapshot.Length == 1 && snapshot[0].Id == id) return [];
+        // The roster is immutable, but entry, transfer and close can change eligibility
+        // during this read. Decide once per peer so the result is always filled exactly.
+        Span<int> indices = snapshot.Length <= 128 ? stackalloc int[snapshot.Length] : new int[snapshot.Length];
         int count = 0;
         for (int i = 0; i < snapshot.Length; i++)
         {
             var p = snapshot[i];
-            if (p.Id != id && InGame(p)) count++;
+            if (p.Id != id && InGame(p)) indices[count++] = i;
         }
         if (count == 0) return [];
         var players = new Player[count];
-        int at = 0;
-        for (int i = 0; i < snapshot.Length; i++)
-        {
-            var p = snapshot[i];
-            if (p.Id != id && InGame(p)) players[at++] = p;
-        }
+        for (int i = 0; i < count; i++) players[i] = snapshot[indices[i]];
         return players;
     }
     public Player? Player(uint id) => _players.TryGetValue(id, out var p) && InGame(p) ? p : null;
@@ -82,7 +173,8 @@ public sealed class InstancePresence
         {
             if (kv.Value.Closed || !kv.Value.LeavingArea)
             {
-                _transferring.TryRemove(kv);
+                lock (_snapshotGate)
+                    if (kv.Value.Closed || !kv.Value.LeavingArea) DiscardTransfer(kv.Value);
                 continue;
             }
             if (kv.Key != exceptId) return true;
@@ -322,6 +414,64 @@ public sealed partial class Player
     static int _nextPeerId = 0x20000000;
     // Settable when the state is built, so a test of a rule seeded by it does not depend on how many states came before.
     public uint Id { get; init; } = unchecked((uint)Interlocked.Increment(ref _nextPeerId));
+    /// <summary>Remains true after removal, distinguishing a departed player from one still entering.</summary>
+    public bool HasJoinedInstance { get => Volatile.Read(ref field); internal set => Volatile.Write(ref field, value); }
+    public bool CanPublishToArea => Instance?.Presence.CanPublish(Id, this) ?? (!Closed && !LeavingArea);
+    /// <summary>Identifies one stay in the area, including its initial creation snapshot.
+    /// A retained player gets a fresh identity after leaving, even if it returns under the same id.</summary>
+    public sealed class AreaRegistration
+    {
+        readonly WeakReference<Player> owner;
+        internal bool WorldEntered;
+        internal bool AwaitingBuffCreate;
+        internal int PendingEffects;
+        internal Dictionary<object, IReadOnlyDictionary<uint, int>>? EntryStats;
+        // Only the viewer's frame changes which cross-world objects it has been shown.
+        // The weak reference is shared across stays of exactly one entity.
+        internal WeakReference<Player> PeerIdentity => owner;
+        internal Dictionary<uint, WeakReference<Player>>? VisiblePeers;
+
+        // A failed transfer ends the stay but keeps the entity, its gameplay effects and
+        // any pool transitions not yet written. Actual displacement ends both lifetimes.
+        public AreaRegistration Entity { get; }
+        internal AreaRegistration(Player player, AreaRegistration? previous = null)
+        {
+            owner = previous?.owner ?? new(player);
+            Entity = previous?.Entity ?? this;
+        }
+
+        internal void RetireEntity()
+        {
+            if (owner.TryGetTarget(out var player) && player.registration is { } current && current.Entity == Entity)
+                Interlocked.CompareExchange(ref player.registration, null, current);
+        }
+
+        internal AreaRegistration CurrentStay => owner.TryGetTarget(out var player)
+            && player.registration is { } current && current.Entity == Entity ? current : this;
+
+        /// <summary>The player while this entity still exists, including a temporary roster absence.</summary>
+        public Player? EntityOwner => owner.TryGetTarget(out var player) && player.registration?.Entity == Entity
+            ? player : null;
+        internal bool CurrentEntity(GameArea area) => EntityOwner is { } player
+            && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea;
+        internal bool BelongsTo(Player player) => owner.TryGetTarget(out var target) && ReferenceEquals(target, player);
+        internal bool Current(GameArea area) => owner.TryGetTarget(out var player)
+            && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea
+            && ReferenceEquals(this, player.registration);
+    }
+    volatile AreaRegistration? registration;
+    public AreaRegistration Registration => registration ?? StartRegistration();
+    AreaRegistration StartRegistration()
+    {
+        var next = new AreaRegistration(this);
+        return Interlocked.CompareExchange(ref registration, next, null) ?? next;
+    }
+    internal void EndRegistration()
+    {
+        if (registration is { } previous)
+            Interlocked.CompareExchange(ref registration, new(this, previous), previous);
+    }
+
     public PlayerObject? PeerTemplate;
     /// <summary>The auras this player shares with its allies, set when its stats change (RefreshPeerScale).</summary>
     public IReadOnlyList<SharedAura> SharedAuras = [];

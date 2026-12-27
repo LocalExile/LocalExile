@@ -949,23 +949,30 @@ public static partial class Game
         string why = "changed")
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired) return;
-        var skills = PlayerSkills(player);
-        if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)))
+        bool membershipChanged = false;
+        await SendSkillSnapshot(player, () =>
         {
-            await PublishCharacterStats(player, PlayerStatChange.Sources);
-            return;
-        }
-        await SendPlayerStatSnapshot(player, () =>
-        {
+            // Another refresh can change membership while this one waits. A stat-only presenter can
+            // also add a skill to the wire that gameplay never acquired and therefore cannot revoke.
+            var skills = PlayerSkills(player);
+            if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id))
+                || !player.SkillListPending && player.PublishedSkillIds is { } sent && !sent.IsSubsetOf(player.ClientSkillIds))
+            {
+                membershipChanged = true;
+                return [];
+            }
             byte[] statsPacket = PublishPlayerStats(player);
             byte[][] skillPackets = PlayerSkillsBatchesIfChanged(player, skills);
+            if (!player.HasClient && VaalSoulPresentation(player) is { } souls)
+                skillPackets = [.. skillPackets, souls];
             if (statsPacket.Length == 0) return skillPackets;
             if (skillPackets.Length == 0) return [statsPacket];
             var combined = new byte[1 + skillPackets.Length][];
             combined[0] = statsPacket;
             Array.Copy(skillPackets, 0, combined, 1, skillPackets.Length);
             return combined;
-        }, $"0x01b3 player stats + {skills.Count} skill(s) ({why})");
-        await SendPlayerEnergyShield(player);
+        }, $"0x01b3 player stats + skills ({why})");
+        if (membershipChanged) await PublishCharacterStats(player, PlayerStatChange.Sources);
+        else await SendPlayerEnergyShield(player);
     }
 }

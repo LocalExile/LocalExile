@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -205,6 +206,9 @@ public static partial class Game
             player.Rage.Restore(entry.State, AreaTime(player));
     }
 
+    static bool RagePresented(Player player, RageState.Value value) => player.SentRage == value
+        && (value.Current == 0 || player.Area.Buffs.Get(player.Id, 1060, player.Id)?.Stacks == value.Current);
+
     // Executed inside the connection's send gate so a queued refresh cannot resurrect a dead/retired balance or buff.
     public static byte[]? RagePresentation(Player player, RagePrepared? prepared = null)
     {
@@ -227,7 +231,7 @@ public static partial class Game
         if (value.Maximum > 0 && value.Current >= value.Maximum
             && (player.SentRage is not { } sent || sent.Maximum == 0 || sent.Current < sent.Maximum))
             LoyaltyMaxRageLocked(player, stats);
-        if (player.SentRage == value && player.SentVaalPrevention == prevention) return [];
+        if (RagePresented(player, value) && player.SentVaalPrevention == prevention) return [];
         bool speedChanged = RageStat(stats, Stat.MovementSpeedPlusPctPer5Rage) != 0
             && (player.SentRage?.Effective ?? 0) / 5 != value.Effective / 5;
         bool armourChanged = RageStat(stats, Stat.ArmourPlusPctPerRage) != 0
@@ -241,18 +245,22 @@ public static partial class Game
         }
         var bytes = new List<byte>();
         player.RageBuff = (ushort)(value.Current > 0 ? 1 : 0);
-        if (value.Current > 0) player.Area.Buffs.Set(player.Id, new(1060, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, value.Current)));
-        else player.Area.Buffs.Clear(player.Id, 1060, player.Id);
+        if (value.Current > 0) player.Area.Buffs.SetForPlayer(player, new(1060, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, value.Current)));
+        else player.Area.Buffs.ClearForPlayer(player, 1060, player.Id);
         bytes.AddRange(PlayerStatsOffFrames(player));
-        // The skill list prepared before the gate for this very value, else built here (a value that moved meanwhile).
+        // A provider can revoke a grant without changing its registration. Validate the grants of the
+        // prepared list itself. A newer build at the gate may already have replaced its cache entry.
         var skills = prepared is { } p && p.Value == value && p.Inputs?.Matches(player, stats) == true
+            && PlayerSkillsStates.TryGetValue(player, out var state) && ReferenceEquals(player.PlayerSkillsCache, state.Container)
+            && ReferenceEquals(p.Skills, state.Container.Current) && ExtraSkillsMatch(player, state.ExtraSkills)
             ? p.Skills : PlayerSkills(player);
         bytes.AddRange(PlayerSkillsIfChanged(player, skills));
         player.SentRage = value;
         player.SentVaalPrevention = prevention;
-        Console.WriteLine($"[gateway] {CharacterName(player)} Rage {value.Current}/{value.Maximum}, "
-            + $"effective {value.Effective}, policy v{RageState.PolicyVersion} "
-            + $"(t={AreaTime(player):0.000})");
+        if (ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] {CharacterName(player)} Rage {value.Current}/{value.Maximum}, "
+                + $"effective {value.Effective}, policy v{RageState.PolicyVersion} "
+                + $"(t={AreaTime(player):0.000})");
         return [.. bytes];
     }
 
@@ -436,7 +444,7 @@ public static partial class Game
         if (CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired)
         {
             var value = player.Rage.Read(AreaTime(player), RageStats.Inputs(player, name => RageStat(stats, name)));
-            if (player.SentRage != value) changed = value;
+            if (!RagePresented(player, value)) changed = value;
         }
         // An unchanged value goes nowhere near the send gate: RagePresentation rebuilds the player's stats under it, and the
         // 10 checks a second held every hit, echo and move behind that work (live 2026-11-05: the input queue grew to 16 s,

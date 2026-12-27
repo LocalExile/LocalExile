@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -58,8 +59,8 @@ public static partial class Game
             if (charges.ChargesPerUse <= 0 || charges.ChargesPerUse > flask.Item.Charges || flask.Item.Charges < charges.MaxCharges
                 || MagebloodBlocksFlaskUse(player, flask.Item, key => stats.GetValueOrDefault(key))
                 || IsFlaskSlotBlockedByAffix((uint)flask.X, key => stats.GetValueOrDefault(key))) continue;
-            if (Automation(player).Enqueue(new(FlaskEnchantments.Trigger.Full, flask.Id, flask.X)))
-                Console.WriteLine($"[gateway] {player.Connection.Remote} flask {flask.X} ({type.Name}) holds {flask.Item.Charges}/{charges.MaxCharges} charges "
+            if (Automation(player).Enqueue(new(FlaskEnchantments.Trigger.Full, flask.Id, flask.X)) && ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} flask {flask.X} ({type.Name}) holds {flask.Item.Charges}/{charges.MaxCharges} charges "
                     + $"with local_flask_use_on_full_charges: automatic use queued (takes {charges.ChargesPerUse})");
         }
     }

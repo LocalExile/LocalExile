@@ -435,7 +435,7 @@ public static partial class Game
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + Math.Min(50L, (long)sources.GetValueOrDefault(Stat.NumberOfNearbyEnemies) * cappedPerEnemy));
         // The stat buffs on the player's entity in its area (AreaStatBuffs): sources like any other, so the pools have them.
-        if (player.Frames.Area is { } statArea) statArea.AddStatBuffs(new EntityId(player.Id), sources);
+        if (player.Frames.Area is { } statArea) statArea.AddPlayerStatBuffs(player, sources);
         AddAugyreResoluteTechniqueDamage(sources);
         AddWarcryStats(player, sources);
         sources = WithSummonBuffs(player, sources);
@@ -2777,7 +2777,8 @@ public static partial class Game
                 if (cached.HasConditionalOnslaught) return -2;
                 if (!alive || !activeOwner) return 0;
                 if (cached.HasBaseOnslaught) return 1;
-                if ((player.Frames.Area?.StatBuffValue(new EntityId(player.Id), Stat.BaseShouldHaveOnslaughtFromStat) ?? 0) != 0)
+                if (player.Frames.Area is { } area
+                    && area.PlayerStatBuffValue(player, Stat.BaseShouldHaveOnslaughtFromStat) != 0)
                     return 1;
                 if ((MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0)
                     return cached.HasMageblood || cached.HasUtilityFlasksDisabled ? -2

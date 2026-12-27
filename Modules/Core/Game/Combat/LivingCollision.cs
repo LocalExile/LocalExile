@@ -24,7 +24,7 @@ public static partial class Game
                     player.ActionSpeedFloor = null;
                     foreach (var peer in player.Instance.PlayersExcept(player.Id)) PresentNearby(peer);
                 }
-                player.Instance.RemovePlayer(player.Id);
+                player.Instance.Presence.RemovePlayerIfCurrent(player);
             }
             return false;
         }, async player =>
@@ -159,7 +159,7 @@ public static partial class Game
     public static void PublishPlayerPose(Player player)
     {
         if (!CurrentGameWork) return;
-        if (player.Closed || player.LeavingArea) { player.Instance.RemovePlayer(player.Id); return; }
+        if (player.Closed || player.LeavingArea) { player.Instance.Presence.RemovePlayerIfCurrent(player); return; }
         if (player.PeerTemplate is null || !player.Connection.PlayerSent) return;
         RefreshPeerScale(player, CharacterPlayerStats(player)[ActorScale.Final]);
     }
@@ -168,7 +168,7 @@ public static partial class Game
     // equipment and skills. Observers read published snapshots and never lock another connection's simulation.
     public static void RefreshPeerScale(Player player, int scale)
     {
-        if (player.PeerTemplate is not { } template) return;
+        if (player.PeerTemplate is not { } template || !player.CanPublishToArea) return;
         if (template.Experience != player.Character.Experience)
             player.PeerTemplate = template = template with { Experience = player.Character.Experience };
         if (Stat.Level is var levelKey)
@@ -181,8 +181,7 @@ public static partial class Game
         if ((template.Stats ?? []).SingleOrDefault(s => s.Key == ActorScale.Final).Value != scale)
             player.PeerTemplate = template = template with
             { Stats = [.. (template.Stats ?? []).Where(s => s.Key != ActorScale.Final), (ActorScale.Final, scale)] };
-        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Instance is null) return;
-        player.Instance.AddPlayer(player);
+        if (!player.Connection.PlayerSent || player.Instance is null) return;
         // The auras shared with allies (readers skip a dead or in-town giver); their zones follow the player.
         int sharedCharges = SharedAmbusChargeMaximum(player.SharedAuras);
         player.SharedAuras = [.. SharedSkillBuffAuras(player).Concat(SharedEquipmentAndAscendancyAuras(player))];
