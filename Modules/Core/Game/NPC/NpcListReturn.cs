@@ -81,15 +81,25 @@ public static partial class Game
 
     /// <summary>Ends any active NPC dialogue/shop/sale before opening an unrelated panel (stash, guild stash) so a
     /// client-side panel close (0x140dc2640) never bounces back to the NPC's option list over the new panel.</summary>
-    public static async Task CloseNpcForOtherPanel(Player player, string log)
+    public static Task CloseNpcForOtherPanel(Player player, string log) =>
+        CloseNpcForOtherPanel(player, log, null);
+
+    internal static async Task CloseNpcForOtherPanel(Player player, string log, int? action)
     {
         NpcDialogue dialogue;
         OpenShop? shop;
         NpcSale? sale;
         lock (player.Npcs)
         {
-            if (!HasActiveNpcPanel(player)) return;
-            dialogue = new(player, player.TalkingTo, player.NpcDialogueRevision);
+            dialogue = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
+            if (!dialogue.Current()) return;
+            if (!HasActiveNpcPanel(player))
+            {
+                // A service can close its dialogue before loading its screen. An unrelated
+                // panel also supersedes that pending continuation when no speaker remains.
+                player.NpcDialogueRevision++;
+                return;
+            }
             shop = player.Shop;
             sale = player.Sale;
             player.NpcWindowOpen = false;

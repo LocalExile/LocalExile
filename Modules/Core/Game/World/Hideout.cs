@@ -60,15 +60,18 @@ public static partial class Game
         bool Current() => PlayerActionCurrent(player, action) && player.GuildStashObject == use.TargetId
             && player.GuildStashAt == at
             && PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
-        if (!Current()) return;
-        player.StashOpen = false;
-        player.TradeStashOpen = false;
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
-        await RefreshBenchBalance(player, clear: true);
+        lock (player.Npcs)
+        {
+            if (!Current()) return;
+            player.StashOpen = false;
+            player.TradeStashOpen = false;
+            player.BenchOpen = false;
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
+        await RefreshBenchBalance(player, clear: true, still: Current);
         if (!Current() || !Allowed()) return;
-        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash");
+        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash", action);
         if (!Allowed()) return;
         lock (player.Npcs)
         {

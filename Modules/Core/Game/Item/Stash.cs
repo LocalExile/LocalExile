@@ -164,10 +164,6 @@ public static partial class Game
     // the tab carrying that affinity bit in the tab list, which only the account's last tab does (AccountStash.Records).
     public static async Task OpenStash(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        await RefreshBenchBalance(player, clear: true);
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
         if (player.StashObject == 0 || player.StashObject != use.TargetId) return;
         var at = player.StashAt;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, Player.StashBlockerSize, out var objectWalk)) return;
@@ -177,8 +173,16 @@ public static partial class Game
         bool Current() => PlayerActionCurrent(player, action) && player.StashObject == use.TargetId
             && player.StashAt == at
             && GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
+        lock (player.Npcs)
+        {
+            if (!Current()) return;
+            player.BenchOpen = false;
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
+        await RefreshBenchBalance(player, clear: true, still: Current);
         if (!Current()) return;
-        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash");
+        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash", action);
         lock (player.Npcs)
         {
             // Choosing another NPC option during cancellation need not start a new walk.
