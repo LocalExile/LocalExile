@@ -410,7 +410,7 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
             GameEventOwners.Guard(nameof(DropRoll), nameof(Award), award);
     }
 
-    Action<List<ItemDrops.Drop>>? _transforms;
+    Action<List<ItemDrops.Drop>, Random>? _transforms;
 
     /// <summary>True when at least one post-roll transform was registered.</summary>
     public bool HasTransforms => _transforms is not null;
@@ -420,16 +420,28 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     public void AddTransform(Action<List<ItemDrops.Drop>> transform)
     {
         ArgumentNullException.ThrowIfNull(transform);
+        // Adapt each subscriber separately so a throwing multicast handler cannot skip its siblings.
+        foreach (var callback in Delegate.EnumerateInvocationList(transform))
+            _transforms += (drops, _) => callback(drops);
+    }
+
+    /// <summary>Registers a transform with the current roll's random stream, including on loot previews.</summary>
+    public void AddTransform(Action<List<ItemDrops.Drop>, Random> transform)
+    {
+        ArgumentNullException.ThrowIfNull(transform);
         _transforms += transform;
     }
 
+    /// <summary>For callers without a roll stream. RNG-aware transforms use <see cref="Random.Shared"/>.</summary>
+    public void ApplyTransforms(List<ItemDrops.Drop> drops) => ApplyTransforms(drops, Random.Shared);
+
     /// <summary>Runs every registered post-roll transform on <paramref name="drops"/>, in registration order.
     /// A transform that throws is logged and skipped so later transforms and drop placement still run.</summary>
-    public void ApplyTransforms(List<ItemDrops.Drop> drops)
+    public void ApplyTransforms(List<ItemDrops.Drop> drops, Random rng)
     {
         if (_transforms is null) return;
         foreach (var transform in Delegate.EnumerateInvocationList(_transforms))
-            GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyTransforms), () => transform(drops));
+            GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyTransforms), () => transform(drops, rng));
     }
 
     Action<List<ItemDrops.Drop>>? _placing;
