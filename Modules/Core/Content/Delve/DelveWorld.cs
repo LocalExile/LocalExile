@@ -289,7 +289,7 @@ public sealed partial class DelveModule
     {
         var area = player.Area;
         var instance = player.Instance;
-        int expectedAction = actionToken ?? Interlocked.Increment(ref player.ActionCount);
+        int expectedAction = actionToken ?? BumpPlayerAction(player);
         bool StillValid() => module.Lifetime.IsActive && !player.Closed && !player.LeavingArea && player.PendingTransfer is null
             && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded
             && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)

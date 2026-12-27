@@ -118,8 +118,10 @@ This is not a general Vaal modifier or unrelated cost engine.
 Official distribution and global capacity algorithms are not established by this evidence.
 The following are explicit LocalExile policies:
 
-- Each living owner's actual hostile current-monster kill within `ExperienceRange` awards one soul.
-  Rarity does not change the amount.
+- Each hostile monster death awards one soul to each eligible living party member within `ExperienceRange`.
+  Each budget and prevention timer applies independently, even when the killer has no Vaal gem.
+  Players sharing a private instance without a roster also share ordinary kills. Penance Mark phantasms
+  and extra on-kill soul rolls belong to the killer alone. Rarity does not change the amount.
   Identity and eligibility are committed under `Monsters` with the lethal Life/Dead mutation.
   Default attacks, shared direct/projectile/area hits and Righteous Fire all use this boundary.
   A per-monster soul-credit flag prevents duplicate or later corpse credit without changing XP/loot/charge policy.

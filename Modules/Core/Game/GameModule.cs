@@ -720,6 +720,23 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     }
 
     public IModuleLifetime? Lifetime { get; }
+    public void BeforeMonsterPathChange(SpawnedMonster monster, double at)
+    {
+        Rules.RecordDotMovement(monster, at);
+        // Allied actors have a separate damage pass with their own mitigation.
+        if (!monster.Bleeds.Burning && !monster.Ignites.Burning || monster.NonTargetable || monster.Binding is not { } binding) return;
+        if (monster.Bleeds.Burning && monster.Bleeds.AccruedThrough < at && binding.Area.ActiveBleedMonsters.Contains(binding.Id))
+            Rules.SettleBleeding(monster, at);
+        if (monster.Ignites.Burning && monster.Ignites.AccruedThrough < at && binding.Area.ActiveIgniteMonsters.Contains(binding.Id))
+            Rules.SettleMovingIgnite(monster, at);
+    }
+
+    public void BeforeMonsterForgetsSource(SpawnedMonster monster, uint source, double at) =>
+        Rules.ForgetAilmentSource(monster, source, at);
+
+    public void MonsterAilmentChanged(SpawnedMonster monster, MonsterElementalAilments.Kind kind, double at,
+        MonsterElementalAilments.Effect? refreshed) => Rules.UpdateAilmentMarks(monster, kind, at, refreshed);
+
     public int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) =>
         kind == PlayerElementalAilments.Kind.Shock
             ? (int)Math.Clamp((long)limit + get(Stat.ShockMaximumMagnitudePlusPctOnSelf), 0, int.MaxValue)

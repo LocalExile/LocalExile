@@ -634,6 +634,7 @@ public sealed partial class BestiaryEncounter
         double now = area.Time;
         uint killer = m.LastHitBy is { Closed: false, LeavingArea: false } by && ReferenceEquals(by.Area, area) ? by.Id : 0;
         m.DamageImmune = true;
+        global::Game.NotifyConduitTargetChanged(m, now);
         m.ScriptHeld = true;
         m.EntranceGrace = true;
         var at = m.Walk.Position(now);

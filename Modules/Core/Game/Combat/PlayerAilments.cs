@@ -271,7 +271,7 @@ public static partial class Game
             player.FreezeHeldUntil = frozenUntil;
             CancelMeleeRepeats(player, now);
             ClearLeapRecovery(player, now);
-            Interlocked.Increment(ref player.ActionCount);
+            BumpPlayerAction(player);
             SetChannelSkill(player, 0, now);
             // A held channel starts again when the freeze ends, as after a stun.
             if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();

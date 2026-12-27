@@ -629,7 +629,8 @@ public static partial class Game
         if (type == DamageType.Chaos)
         {
             if (derived.ChaosResLowLife != 0 && MonsterOnLowLife(m)) conditional += derived.ChaosResLowLife;
-            if (derived.ChaosResStationary != 0 && !m.Walk.Moving(now)) conditional += derived.ChaosResStationary;
+            if (derived.ChaosResStationary != 0 && !(overTime ? MovingDuringDot(m, now) : m.Walk.Moving(now)))
+                conditional += derived.ChaosResStationary;
             if (overTime) conditional += derived.ChaosResOverTime;
         }
         int tyrant = 0;
@@ -647,7 +648,8 @@ public static partial class Game
             + ScorchedResistance(m, type, now)
             + (DamageTypes.IsElemental(type) ? IgnitedOrChilledResistancePct(m, now) : 0)
             + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)));
+            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now)
+                + (overTime || m.Withered.Count > 0 || AnyToxicVines ? ActiveWitherResistances(m, now) : 0)));
         int eye = 0;
         if (type is DamageType.Fire or DamageType.Cold)
         {
@@ -745,12 +747,9 @@ public static partial class Game
         long flat = derived.PdrBase + derived.PdrNoPlayer;
         if (hit) flat += derived.PdrHits;
         if (derived.PdrLowLife != 0 && MonsterOnLowLife(m)) flat += derived.PdrLowLife;
-        if (m.Walk.Moving(now)) flat += derived.PdrMoving;
-        else
-        {
-            flat += derived.PdrStationary;
-            if (minion) flat += derived.PdrMinionStationary;
-        }
+        long stationary = (long)derived.PdrStationary + (minion ? derived.PdrMinionStationary : 0);
+        flat += derived.PdrMoving == stationary || (hit ? m.Walk.Moving(now) : MovingDuringDot(m, now))
+            ? derived.PdrMoving : stationary;
         return ActorScale.Saturate(Math.Max(0, flat) - CrushReduction(m, now));
     }
 
@@ -1278,14 +1277,137 @@ public static partial class Game
         double now = double.NaN) => MonsterBurn(m, burn, seconds, now, m.Burn);
 
     static (int Damage, double Carry) MonsterBurn(SpawnedMonster m, DamageOverTime burn, double seconds,
-        double now, double carry) =>
-        (burn with { DamagePerSecond = burn.DamagePerSecond * MonsterDotTakenOver(m, burn.Type, now - seconds, now, now) })
-            .Tick(seconds, carry);
+        double now, double carry)
+    {
+        if (burn.Expired) return (0, 0);
+        double duration = Math.Clamp(seconds, 0, burn.RemainingSeconds);
+        if (duration == 0) return (0, carry);
+        double from = now - seconds;
+        double factor = MonsterDotTakenOver(m, burn.Type, from, from + duration, now);
+        // The caller has the duration before subtraction of two large area timestamps loses precision.
+        double total = Math.FusedMultiplyAdd(Math.Max(0, burn.DamagePerSecond) * factor, duration, carry);
+        int damage = (int)Math.Clamp(Math.Floor(total + 1e-10), 0, int.MaxValue);
+        return (damage, total >= int.MaxValue ? 0 : total - damage);
+    }
 
-    static double MonsterDotTakenOver(SpawnedMonster monster, DamageType type, double from, double until, double sample) =>
-        from < until && MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(from, until)
-            ? maim.Average(from, until, taken => MonsterDotTaken(monster, type, sample, taken))
-            : MonsterDotTaken(monster, type, sample, maimTaken: 0);
+    // A poison, beam or ground effect can pay after several path changes, even
+    // when no bleed or ignite was ticking. Keep only the elapsed moving intervals
+    // for monsters whose mitigation can depend on them, never the paths themselves.
+    sealed class DotMovement
+    {
+        public readonly TimedEnemyModifier Moving = new();
+        public double Through = double.NegativeInfinity;
+    }
+    static readonly RuleTable<SpawnedMonster, DotMovement> DotMovements = new();
+
+    internal static void RecordDotMovement(SpawnedMonster m, double now)
+    {
+        if (m.Walk.MovingInterval is not { } path) return;
+        var e = m.Effects;
+        if (e.Stats.Count == 0 || e[Stat.ChaosDamageResistancePctWhenStationary] == 0
+            && e[Stat.FireDamageTakenPlusPctWhileMoving] == 0 && e[Stat.ElementalDamageTakenPlusPctWhileStationary] == 0
+            && e[Stat.PhysicalDamageTakenPlusPctWhileMoving] == 0 && e[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving] == 0
+            && e[Stat.AdditionalPhysicalDamageReductionPctWhileMoving] == 0 && e[Stat.WhileStationaryGainAdditionalPhysicalDamageReductionPct] == 0
+            && e[Stat.PhysicalDamageReductionRatingPctWhileNotMoving] == 0) return;
+        var history = DotMovements.GetOrCreateValue(m);
+        history.Moving.ForgetEnded(now - 10);
+        history.Moving.Add(Math.Max(history.Through, path.From), Math.Min(now, path.Until), 1);
+        history.Through = Math.Max(history.Through, now);
+    }
+
+    static bool MovingDuringDot(SpawnedMonster m, double at) =>
+        DotMovements.TryGetValue(m, out var history) && at < history.Through
+            ? history.Moving.ActiveFrom(0, at) : m.Walk.Moving(at);
+
+    static List<double>? MonsterDotTakenBoundaries(SpawnedMonster m, double from, double until)
+    {
+        if (!(from < until)) return null;
+        List<double>? cuts = null;
+        double current = from;
+        if (DotMovements.TryGetValue(m, out var movement) && from < movement.Through)
+        {
+            movement.Moving.CollectChanges(from, until, ref cuts);
+            // A speed change may backdate the new first step to preserve its fraction.
+            current = movement.Through;
+            if (current < until) (cuts ??= []).Add(current);
+        }
+        for (double at = current; at < until && m.Walk.MovingChangesIn(at) is double delay;)
+        {
+            double change = at + delay;
+            if (!(change > at && change < until)) break;
+            (cuts ??= []).Add(change);
+            at = change;
+        }
+        if (AshTaken.TryGetValue(m, out var ash)) ash.CollectChanges(from, until, ref cuts);
+        else if (from < m.CoveredInAshUntil && m.CoveredInAshUntil < until) (cuts ??= []).Add(m.CoveredInAshUntil);
+        if (HinderChaosTaken.TryGetValue(m, out var hinder)) hinder.CollectChanges(from, until, ref cuts);
+        if (m.HasCurses)
+            foreach (var curse in m.Curses.Applications)
+            {
+                if (curse.HinderChaosTaken <= 0) continue;
+                if (from < curse.HindersFrom && curse.HindersFrom < until) (cuts ??= []).Add(curse.HindersFrom);
+                if (from < curse.Until && curse.Until < until) (cuts ??= []).Add(curse.Until);
+            }
+        if (MaimDotTaken.TryGetValue(m, out var maim)) maim.CollectChanges(from, until, ref cuts);
+        if (FleshrendDebuffs.TryGetValue(m, out var rend)) rend.CollectChanges(from, until, ref cuts);
+        if (m.MaledictedUntil > from)
+        {
+            if (MinionMalediction.TryGetValue(m, out var intervals))
+            {
+                intervals.CollectChanges(from, until, ref cuts);
+            }
+            else if (m.MaledictedUntil < until) (cuts ??= []).Add(m.MaledictedUntil);
+        }
+        if (!m.SettlingPath)
+        {
+            if (m.Walk.HasPath) m.ActiveArea?.SampleMonsterPath(m, until);
+            m.Ailments.SettleEndedHolds(until);
+        }
+        CollectWitherChanges(m, from, until, ref cuts);
+        for (double at = m.Ailments.NextChangeAt(from); at < until; at = m.Ailments.NextChangeAt(at))
+            (cuts ??= []).Add(at);
+        for (double at = m.RuleAilments.NextChangeAt(from, IsAlternateElementalAilment); at < until;
+            at = m.RuleAilments.NextChangeAt(at, IsAlternateElementalAilment))
+            (cuts ??= []).Add(at);
+        SpreadChill.CollectChanges(m, from, until, ref cuts);
+        if (m.HasSourceValues || m.HasPriorSourceValues || m.HasCopiedValues)
+        {
+            m.CollectSourceMarkChanges(from, until, ref cuts);
+            SpreadShock.CollectChanges(m, from, until, ref cuts);
+            SpreadFreeze.CollectChanges(m, from, until, ref cuts);
+            // Poison also affects chaos resistance independently of increased damage per ailment.
+            m.Poisons.CollectChanges(from, until, ref cuts);
+            m.Bleeds.CollectChanges(from, until, ref cuts);
+        }
+        // Ignites can grant Malediction or increased damage taken without any per-source stats.
+        m.Ignites.CollectChanges(from, until, ref cuts);
+        if (cuts is { Count: > 1 })
+        {
+            cuts.Sort();
+            int write = 1;
+            for (int i = 1; i < cuts.Count; i++)
+                if (cuts[i] != cuts[write - 1]) cuts[write++] = cuts[i];
+            cuts.RemoveRange(write, cuts.Count - write);
+        }
+        return cuts;
+    }
+
+    static double MonsterDotTakenOver(SpawnedMonster monster, DamageType type, double from, double until, double sample)
+    {
+        if (!(from < until)) return MonsterDotTaken(monster, type, sample, maimTaken: 0);
+        var cuts = MonsterDotTakenBoundaries(monster, from, until);
+        double final = MonsterDotTaken(monster, type, Math.BitDecrement(until));
+        if (cuts is null) return final;
+        // Accumulate differences so a uniform factor survives arbitrarily many irrelevant cuts.
+        double start = from, delta = 0;
+        foreach (double cut in cuts)
+        {
+            double factor = MonsterDotTaken(monster, type, Math.BitDecrement(cut));
+            delta += (factor - final) * (cut - start);
+            start = cut;
+        }
+        return final + delta / (until - from);
+    }
 
     /// <summary>The share of damage over time of this type a monster takes (Righteous Fire's burn, ignites): less its
     /// resistance (its type's base and its mods', as for hits, without penetration) and with its damage taken
@@ -1306,20 +1428,20 @@ public static partial class Game
         if (effects[Stat.UnaffectedByShock] != 0
             || minion is not null && effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(minion, now))
             increase -= m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+        if (type == DamageType.Chaos) return increase + effects[Stat.ChaosDamageTakenPlusPct];
+        var derived = Derived(effects);
+        long moving = 0, stationary = 0;
         if (type == DamageType.Physical)
         {
             increase += (long)effects[Stat.BasePhysicalDamageOverTimeTakenPlusPct] + effects[Stat.PhysicalDamageOverTimeTakenPlusPct];
-            if (m.Walk.Moving(now)) increase += effects[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving];
+            moving = (long)derived.MovingPhysical + effects[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving];
         }
-        else if (type == DamageType.Chaos)
-            increase += effects[Stat.ChaosDamageTakenPlusPct];
-        var derived = Derived(m.Effects);
-        return increase + (m.Walk.Moving(now) ? type switch
+        else if (DamageTypes.IsElemental(type))
         {
-            DamageType.Physical => derived.MovingPhysical,
-            DamageType.Fire => derived.MovingFire,
-            _ => 0,
-        } : DamageTypes.IsElemental(type) ? derived.StationaryElemental : 0);
+            if (type == DamageType.Fire) moving = derived.MovingFire;
+            stationary = derived.StationaryElemental;
+        }
+        return increase + (moving == stationary || MovingDuringDot(m, now) ? moving : stationary);
     }
 
     static double MonsterDotFinalFactor(SpawnedMonster m, DamageType type, double now, bool minion)
@@ -1355,7 +1477,7 @@ public static partial class Game
     static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now, int? maimTaken,
         GolemState.Golem? minion = null, bool spell = false)
     {
-        if (m.Effects.BaseCannotBeDamaged || m.Effects.IsImmuneTo(type)) return 0;
+        if (m.Effects.BaseCannotBeDamaged || MonsterIsImmuneTo(m.Effects, type)) return 0;
         var resistance = MonsterDotResistance(m, type, now);
         double increasedTaken = type switch
         {

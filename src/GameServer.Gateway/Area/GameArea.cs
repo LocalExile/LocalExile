@@ -96,6 +96,19 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public int MonstersVersion;
     public long MonsterMotionRevision { get; internal set; }
 
+    /// <summary>Observe steps through a cutoff before settlement or replacement of the current path.</summary>
+    public event Action<SpawnedMonster, double>? MonsterWalking;
+    public void SampleMonsterPath(SpawnedMonster monster, double at) => MonsterWalking?.Invoke(monster, at);
+
+    /// <summary>Raised synchronously after a placement replaces a monster's path, before another system can sample it.</summary>
+    public event Action<SpawnedMonster, double>? MonsterPlaced;
+    internal void NotifyMonsterPlaced(SpawnedMonster monster, double at) => MonsterPlaced?.Invoke(monster, at);
+
+    /// <summary>Raised after a team transition changes whether the monster is hostile.</summary>
+    public event Action<SpawnedMonster, double>? MonsterHostilityChanged;
+    internal void NotifyMonsterHostilityChanged(SpawnedMonster monster, double at) =>
+        MonsterHostilityChanged?.Invoke(monster, at);
+
     /// <summary>Notifies area motion caches (e.g. blocker frame samples) that a monster's sleep/motion state changed.</summary>
     public void NoteMonsterMotion() => MonsterMotionRevision++;
 

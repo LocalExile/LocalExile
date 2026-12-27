@@ -2492,9 +2492,9 @@ public static partial class Game
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
             if (!m.Ailments.Shattered && attack && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, now)))
             {
-                var bleed = RepeatAilment(profile.Bleed, targetAilmentMore);
+                var bleed = RepeatAilment(profile.Bleed, targetAilmentMore) with { KillCreditOnly = true };
                 foreach (var packet in BleedOnHitLocked(player, id, m, bleed, critical, now, reflect: false,
-                    playerOwned: false, physicalHit: physicalBleedHit, attackHit: true) ?? [])
+                    playerOwned: false, physicalHit: physicalBleedHit, attackHit: true, spreadOwner: player) ?? [])
                     player.Minions.OutputQueue.Add(new(packet, "trap/mine bleed", id, m));
             }
             if (hex is not null && id == hexblastTarget!.Value.Key)

@@ -693,7 +693,7 @@ public static partial class Game
                     moveFromClient = StrikeRunning(player, frameStart);
                     EndShieldChargeIfInterrupted(player);
                     CancelMeleeRepeats(player, at);
-                    action = Interlocked.Increment(ref player.ActionCount);
+                    action = BumpPlayerAction(player);
                     SetChannelSkill(player, 0, at);
                     // Late Move-cancel after a spell's contact sets Actor +0x2a0 to the remaining cast duration
                     // (0x141e947d0 -> 0x141942f00), gating subsequent non-Move actions while allowing Move.
@@ -1117,14 +1117,14 @@ public static partial class Game
             {
                 now = ProjectileWorldTime(player);
                 CancelMeleeRepeats(player, now);
-                action = Interlocked.Increment(ref player.ActionCount);
+                action = BumpPlayerAction(player);
                 SetChannelSkill(player, 0, now);
             }, out approachTicket, reserve: false, requestedAt: now)) return;
         }
         else
         {
             CancelMeleeRepeats(player, now);
-            action = Interlocked.Increment(ref player.ActionCount);
+            action = BumpPlayerAction(player);
             SetChannelSkill(player, 0, now);
         }
         var hand = AttackHandFor(player, skill, sequence);
@@ -1232,7 +1232,7 @@ public static partial class Game
         if (gem.Name is null || GemSkillInstanceDisabled(player, gem.Effect, skill) is not null) return;
         if (up.Charge) AdvanceShieldChargeForUse(player, now, attack: true);
         CancelMeleeRepeats(player, now);
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         SetChannelSkill(player, 0, now);
         LockstepAttack attack;
         player.LockstepAttack?.Fails();
@@ -1303,7 +1303,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || PlayerActionBlocked(player, now, now)) return;
         AdvanceShieldChargeForUse(player, now, attack: true);
         CancelMeleeRepeats(player, now);
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         SetChannelSkill(player, 0, now);
         LockstepAttack attack;
         player.LockstepAttack?.Fails();

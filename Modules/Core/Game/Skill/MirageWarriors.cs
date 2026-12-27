@@ -1547,9 +1547,11 @@ public static partial class Game
                                 critical, now, default, out _, playerIgnite: false, ailmentOwned: false) is { } ign)
                             dotPackets.AddRange(ign);
                         if (!m.Ailments.Shattered && rolled[DamageType.Physical].Max > 0
-                            && BleedOnHitLocked(player, id, m, ailmentMore == 1 ? hitBleedSettings : RepeatAilment(hitBleedSettings, ailmentMore),
+                            && BleedOnHitLocked(player, id, m,
+                                (ailmentMore == 1 ? hitBleedSettings : RepeatAilment(hitBleedSettings, ailmentMore))
+                                    with { KillCreditOnly = true },
                                 critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
-                                attackHit: true, impaleToken: impaleToken) is { } bld)
+                                attackHit: true, impaleToken: impaleToken, spreadOwner: player) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

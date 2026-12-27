@@ -417,7 +417,8 @@ public static partial class Game
         state.FeedbackSequence = ConduitFeedbackSequence(state.EffectId, context.Sequence);
         if (state.ShockConduit && !context.Immediate)
             registerConduit(HoldConduitShocks(player, state.Centre, state.Radius, Math.Max(.05, state.Delay),
-                () => state.Current() && (context.CooldownUse?.Instant == true || player.ActionCount == state.Action)));
+                () => state.Current() && (context.CooldownUse?.Instant == true || player.ActionCount == state.Action),
+                context.CooldownUse?.Instant == true ? null : state.Action));
         if (!context.Immediate)
         {
             // Respect AttackTiming.ContactDelay (already 0 at high APS) for Flicker Strike instead of imposing a

@@ -225,7 +225,7 @@ public static partial class KingInMists
         if (!AvailableIn(player, instance) || !exit.Returning.Add(player)) return false;
         try
         {
-            Interlocked.Increment(ref player.ActionCount);
+            BumpPlayerAction(player);
             if (!await FadeTeleportPlayer(player, exit.Portal.TeleportTo!.Value, "King in the Mists maze return",
                 still: () => AvailableIn(player, instance), freeze: false)) return false;
             exit.Travellers.Remove(player);
@@ -635,7 +635,7 @@ public static partial class KingInMists
 
                 // The retiring module cannot finish the delayed fade after its area timers have been cancelled.
                 var (x, y) = exit.Portal.TeleportTo!.Value;
-                Interlocked.Increment(ref traveller.ActionCount);
+                BumpPlayerAction(traveller);
                 traveller.Walk.Teleport(x, y, world.Time);
                 world.Delta.Add(traveller.Id, InstanceProtocol.Teleport(traveller.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ),
                     $"0x01b7 player returned from the King's maze on module unload to ({x}, {y})");
@@ -2354,7 +2354,7 @@ public static partial class KingInMists
                 if (!Present() || !AvailableIn(player, instance)) return;
                 if (!AvailableIn(member, instance)) continue;
                 maze.Travellers.Add(member, 0);
-                Interlocked.Increment(ref member.ActionCount);
+                BumpPlayerAction(member);
                 if (!await FadeTeleportPlayer(member, entrance, "King in the Mists maze entry",
                     still: () => AvailableIn(member, instance) && !recovery.Interrupted, freeze: false))
                 {
