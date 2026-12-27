@@ -325,10 +325,12 @@ public static partial class Game
     // lose them. Minion and projectile kills use it; a direct hit publishes at once (SetQuestFlags).
     internal static void QueueKillQuestFlagsLocked(Player player, QuestFlagCommit quest)
     {
-        foreach (string flag in quest.Changed) Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: quest flag {flag} set");
+        foreach (string flag in quest.Changed)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: quest flag {flag} set");
         if (player.Closed || !player.Connection.PlayerSent) return;
         var state = player.Minions;
-        state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
+        state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)",
+            Kind: PlayerMinions.OutputKind.QuestFlags));
         foreach (uint id in quest.Removed)
         {
             // Pin the original create across deferred publication. Predictive creates may be unframed.

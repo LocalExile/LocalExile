@@ -410,7 +410,8 @@ public static class BrineKing
             players.RemoveAll(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
             if (!players.Contains(player)) players.Add(player);
             // The pad's disabled flag in this client's create (SendPlayer) was read before PlayerSent: a fight that
-            // started in between sent its lock to everyone else (ArenaGateChanged), so send this client the pad's state.
+            // started in between sent its lock to everyone else (ArenaGateChanged), so send this client the pad's
+            // state.
             await SyncPad(player, "joining the Brine King's area");
             // The client looks up ArenaMiddle during Upheaval even though its placement is server-only.
             if (middleId == 0 && !boss.Dead && Awake(player))

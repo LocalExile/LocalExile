@@ -462,7 +462,8 @@ public static partial class Game
             output.Add(new([], "current quest flags", Kind: PlayerMinions.OutputKind.QuestFlags));
         else
             await SendWorldRecord(player, player.Id, [], "0x02bc player quest flags (current)", atGate: () => QuestFlagPresentation(player));
-        await PublishQuestFlagsAfterRecord(player, change.Changed, change.Effective, on, change.Removed, change.RemovedFlags);
+        await PublishQuestFlagsAfterRecord(player, change.Changed, change.Effective, on, change.Removed,
+            change.RemovedFlags);
     }
 
     // What a quest flag change publishes after the player's flag record: stats, messages, passives, the newly
