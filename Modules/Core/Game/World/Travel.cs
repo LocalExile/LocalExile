@@ -1597,11 +1597,13 @@ public static partial class Game
             {
                 var failure = new ControlResponse { Ok = false, Error = "cancelled" };
                 t.Done?.Invoke(failure);
-                if (player.Closed) return;
-                ResumeVitalsAfterFailedTransfer(player);
-                player.ResumeAfterFailedTransfer();
-                await SendCancelChangeArea(player);
-                await GameEvents.RunTransferFailed(player);
+                if (!player.Closed && !Volatile.Read(ref player.PendingCharacterSelectExit))
+                {
+                    ResumeVitalsAfterFailedTransfer(player);
+                    player.ResumeAfterFailedTransfer();
+                    await SendCancelChangeArea(player);
+                    await GameEvents.RunTransferFailed(player);
+                }
                 foreach (var resolved in GameEvents.TransferResolved.For(player)) await resolved(player, t, failure);
             });
         }

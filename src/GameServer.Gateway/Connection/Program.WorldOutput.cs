@@ -494,8 +494,12 @@ public partial class Program
 
     /// <summary>Remove the departing connection's captured objects before the area change.
     /// Its peers receive the same lifetime's removal through the old area's driver.</summary>
-    public static async Task SendDepartureRemovals(Player player, GameArea area, long generation,
-        IReadOnlyList<Player.DepartureObject> objects, bool notifyLeaving = false)
+    public static Task SendDepartureRemovals(Player player, GameArea area, long generation,
+        IReadOnlyList<Player.DepartureObject> objects) =>
+        SendDepartureRemovals(player, area, generation, objects, notifyLeaving: false);
+
+    static async Task SendDepartureRemovals(Player player, GameArea area, long generation,
+        IReadOnlyList<Player.DepartureObject> objects, bool notifyLeaving)
     {
         // Take responsibility before the first fallible write. An in-flight create will
         // discharge this same retirement when it publishes under the send gate.
