@@ -967,8 +967,9 @@ public sealed partial class UltimatumModule : IModule
             Keep(p, live);
             await Pause(p, live);
             try { await ChangeArea(p, transfer, "Trialmaster final round"); }
-            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
-                || ConnectionEnded(p) && e is OperationCanceledException or InvalidOperationException)
+            catch (Exception e) when (e is System.Net.Sockets.SocketException
+                || ConnectionEnded(p) && e is IOException or ObjectDisposedException
+                    or OperationCanceledException or InvalidOperationException)
             {
                 disconnected = true;
             }
