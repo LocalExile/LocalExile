@@ -80,6 +80,9 @@ public partial class Program
                     // Unframed packets correspond one-for-one to accepted records. A later write
                     // can fail after a prefix has already reached this viewer and retired replay.
                     bool privateView = quest || view is not null;
+                    if (privateView)
+                        foreach (var birth in admission.Births)
+                            birth.AreaSequence = area.Objects.CreationOf(birth.Id) ?? birth.Sequence;
                     var terminals = TerminalUpdates(accepted);
                     void Record(int i, long? started = null)
                     {
@@ -146,9 +149,10 @@ public partial class Program
         {
             if (record.Kind == OutputRecord.RecordKind.Create)
             {
-                target.AreaSequence = target.Sequence;
-                player.Area.Delta.RegisterPrivate(target.Id, player, target.Sequence);
-                if (!framed) player.Connection.NoteAreaCreate(target.Id, target.Sequence);
+                long sequence = target.AreaSequence ??= target.Sequence;
+                if (sequence == target.Sequence) player.Area.Delta.RegisterPrivate(target.Id, player, sequence);
+                else player.Area.Objects.RecordReconstruction(target.Id, player, sequence);
+                if (!framed) player.Connection.NoteAreaCreate(target.Id, sequence);
             }
             return;
         }
@@ -250,7 +254,11 @@ public partial class Program
         long started;
         public void BeginCreate()
         {
-            if (privateView) return;
+            if (privateView)
+            {
+                sequence = area.Objects.CreationOf(id);
+                return;
+            }
             started = area.Objects.BeginCreate(player, Registration ??= new(id, null));
         }
 
@@ -321,8 +329,9 @@ public partial class Program
                     player.Connection.WorldOutput.RemovedDirect(id, prior);
                 if (privateView)
                 {
-                    long created = WorldObject.NextSequence();
-                    area.Delta.RegisterPrivate(id, player, created);
+                    long created = sequence ?? WorldObject.NextSequence();
+                    if (sequence.HasValue) area.Objects.RecordReconstruction(id, player, created);
+                    else area.Delta.RegisterPrivate(id, player, created);
                     player.Connection.NoteAreaCreate(id, created);
                     return;
                 }
@@ -671,7 +680,12 @@ public partial class Program
                     : view ?? (target is null ? null : delta.ViewerOf(target.Id, player));
                 long? sequence = target is not null && ReplayableEntity(target.Id)
                     ? target.AreaSequence ?? player.Connection.AreaCreateOf(target.Id) : null;
-                if (record.Kind == OutputRecord.RecordKind.Create) sequence = target?.AreaSequence;
+                if (record.Kind == OutputRecord.RecordKind.Create && target is not null)
+                {
+                    if (only is not null && player.Area.Objects.CreationOf(target.Id) is { } shared)
+                        target.AreaSequence = shared;
+                    sequence = target.AreaSequence;
+                }
                 delta.Add(new(target?.Id ?? 0, record.Bytes, record.Log,
                     record.Kind == OutputRecord.RecordKind.Immediate ? WorldOrder.First : record.Order, record.Kind switch
                     {

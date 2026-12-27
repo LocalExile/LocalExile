@@ -237,8 +237,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 // has it, and a repeated send must not erase the component updates for future joiners.
                 if (objects.TryGetValue(entity, out var existing) && existing[0].Bytes.AsSpan().SequenceEqual(copy))
                 {
-                    if (!directRecipients.TryGetValue(entity, out var sent)) directRecipients[entity] = sent = [];
-                    sent.Add(recipient);
+                    AddRecipientLocked(entity, recipient);
                     Published(existing[0].CreateSequence);
                     return;
                 }
@@ -261,8 +260,7 @@ public sealed class AreaObjectRecords(GameArea area)
                     if (Kind(records[i]) == recordKind) { same = i; break; }
                 if (same >= 0) records[same] = record; else records.Add(record);
             }
-            if (!directRecipients.TryGetValue(entity, out var set)) directRecipients[entity] = set = [];
-            set.Add(recipient);
+            AddRecipientLocked(entity, recipient);
         }
 
         void RetireLate(DirectCreate late)
@@ -475,6 +473,21 @@ public sealed class AreaObjectRecords(GameArea area)
     }
 
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
+
+    // A scoped reconstruction can have viewer-specific bytes. It does not
+    // replace replay or acquire ownership of the body it reconstructs.
+    internal void RecordReconstruction(uint id, Player viewer, long sequence)
+    {
+        lock (objects)
+            if (objects.TryGetValue(id, out var records) && records[0].CreateSequence == sequence)
+                AddRecipientLocked(id, viewer);
+    }
+
+    void AddRecipientLocked(uint id, Player viewer)
+    {
+        if (!directRecipients.TryGetValue(id, out var sent)) directRecipients[id] = sent = [];
+        sent.Add(viewer);
+    }
 
     /// <summary>Whether <paramref name="player"/> has already been sent <paramref name="id"/> via <see cref="RecordDirect"/>.</summary>
     public bool HasDirectRecipient(uint id, Player player)
