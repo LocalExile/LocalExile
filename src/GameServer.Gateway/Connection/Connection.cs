@@ -113,8 +113,7 @@ public sealed partial class Connection(Player player)
         {
             hiddenObjects?.Remove(id);
             (areaPublishedObjects ??= [])[id] = sequence;
-            if (queuedViews?.TryGetValue(id, out var queued) == true && sequence > queued.Latest)
-                queuedViews[id] = (queued.Count, sequence);
+            SkipQueuedCreates(id, sequence, withdraw: false);
             if (ownedCreates?.TryGetValue(id, out long owned) == true && owned < sequence) ownedCreates.Remove(id);
             if (cancelledCreates?.GetValueOrDefault(id) < sequence) cancelledCreates.Remove(id);
         }
@@ -143,14 +142,27 @@ public sealed partial class Connection(Player player)
 
     // The sender can withdraw B while A is still visible. Suppress only that queued
     // create, without forgetting A or blocking its terminal presentation.
-    HashSet<long>? withdrawnCreates;
-
     internal void WithdrawAreaCreate(uint id, long sequence)
     {
         lock (areaPublishedGate)
         {
             if (ownedCreates?.GetValueOrDefault(id) == sequence) ownedCreates.Remove(id);
-            (withdrawnCreates ??= []).Add(sequence);
+            SkipQueuedCreates(id, sequence, withdraw: true);
+        }
+    }
+
+    void SkipQueuedCreates(uint id, long sequence, bool withdraw)
+    {
+        if (!Program.ReplayableEntity(id)) return;
+        player.Area.Delta.SkipQueued(player, id, sequence, withdraw);
+        // Copies deferred behind a local birth now belong to this send gate alone.
+        if (DeferredAreaRecords is not { } delayed) return;
+        for (int i = delayed.Count - 1; i >= 0; i--)
+        {
+            var record = delayed[i];
+            if (record.Kind == AreaDelta.Kind.Create && record.Entity == id
+                && (withdraw ? record.CreateSequence == sequence : record.CreateSequence < sequence))
+                delayed.RemoveAt(i);
         }
     }
 
@@ -166,41 +178,9 @@ public sealed partial class Connection(Player player)
     bool FrameHidden(uint id) => frameViews?.TryGetValue(id, out var view) == true
         ? view.Hidden : hiddenObjects?.Contains(id) == true;
 
-    // A direct replacement may already have been removed when an older join
-    // snapshot reaches the wire. Remember the newest delivery only while a
-    // viewer-specific create is outstanding, including a snapshot taken for a slow peer.
-    Dictionary<uint, (int Count, long Latest)>? queuedViews;
-
-    internal void QueueView(uint id)
-    {
-        if (!Program.ReplayableEntity(id)) return;
-        lock (areaPublishedGate)
-        {
-            var queued = (queuedViews ??= []).GetValueOrDefault(id);
-            queuedViews[id] = (queued.Count + 1, Math.Max(queued.Latest, AreaCreateOf(id) ?? 0));
-        }
-    }
-
-    internal long TakeView(uint id)
-    {
-        lock (areaPublishedGate)
-        {
-            if (queuedViews?.TryGetValue(id, out var queued) != true) return 0;
-            if (queued.Count == 1) queuedViews.Remove(id);
-            else queuedViews[id] = (queued.Count - 1, queued.Latest);
-            return queued.Latest;
-        }
-    }
-
-    internal bool SkipAreaCreate(AreaDelta.Record record)
-    {
-        lock (areaPublishedGate)
-        {
-            long latest = record.Only is null ? 0 : TakeView(record.Entity);
-            return withdrawnCreates?.Remove(record.CreateSequence) == true || latest > record.CreateSequence
-                || FrameCreateOf(record.Entity) > record.CreateSequence;
-        }
-    }
+    internal bool SkipAreaCreate(AreaDelta.Record record) =>
+        FrameCreateOf(record.Entity) > record.CreateSequence
+        || record.Delivery is { } copy && player.Area.Delta.Skipped(copy, player);
 
     internal void PublishFrameViews()
     {

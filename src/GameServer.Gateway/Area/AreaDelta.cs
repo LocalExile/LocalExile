@@ -31,6 +31,7 @@ public sealed class AreaDelta(GameArea area)
         internal bool PublishedOnly { get; init; }
         internal WorldOutput.Packet[]? FinalUpdates { get; init; }
         internal long CreateSequence { get; init; }
+        internal QueuedCreate? Delivery { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player));
     }
 
@@ -42,6 +43,55 @@ public sealed class AreaDelta(GameArea area)
     readonly Dictionary<uint, List<Player>> createdFor = [];
     readonly Dictionary<uint, List<(List<Record> Queue, int Slot)>> actions = [];
     int cancelled, cancelledHeld;
+
+    // A direct send can overtake a queued broadcast as well as an individual join.
+    // Store exceptions on the queued copy, never on the connection indefinitely.
+    internal sealed class QueuedCreate(Record record)
+    {
+        internal readonly uint Id = record.Entity;
+        internal readonly long Sequence = record.CreateSequence;
+        internal readonly Player? Only = record.Only, Except = record.Except;
+        internal HashSet<Player>? Skipped;
+    }
+
+    readonly Dictionary<uint, List<QueuedCreate>> deliveries = [];
+    readonly List<QueuedCreate> takenCreates = [];
+
+    Record QueueCreate(Record record)
+    {
+        var copy = new QueuedCreate(record);
+        lock (deliveries)
+        {
+            if (!deliveries.TryGetValue(copy.Id, out var queue)) deliveries[copy.Id] = queue = [];
+            queue.Add(copy);
+        }
+        if (record.Only is { } viewer && viewer.Connection.AreaCreateOf(copy.Id) > copy.Sequence)
+            SkipQueued(viewer, copy.Id, copy.Sequence, withdraw: true);
+        return record with { Delivery = copy };
+    }
+
+    internal void SkipQueued(Player viewer, uint id, long sequence, bool withdraw)
+    {
+        lock (deliveries)
+        {
+            if (!deliveries.TryGetValue(id, out var queue)) return;
+            foreach (var copy in queue)
+                if ((withdraw ? copy.Sequence == sequence : copy.Sequence < sequence)
+                    && copy.Except != viewer && (copy.Only is null || copy.Only == viewer))
+                    (copy.Skipped ??= []).Add(viewer);
+        }
+    }
+
+    internal bool Skipped(QueuedCreate copy, Player viewer)
+    {
+        lock (deliveries) return copy.Skipped?.Contains(viewer) == true;
+    }
+
+    void Release(QueuedCreate copy)
+    {
+        if (deliveries.TryGetValue(copy.Id, out var queue) && queue.Remove(copy) && queue.Count == 0)
+            deliveries.Remove(copy.Id);
+    }
 
     void CreatedFor(uint id, Player player)
     {
@@ -244,7 +294,7 @@ public sealed class AreaDelta(GameArea area)
         bool Departed(Record record)
         {
             if (!ReferenceEquals(record.Only, player)) return false;
-            if (record.Kind == Kind.Create) player.Connection.TakeView(record.Entity);
+            if (record.Delivery is { } copy) lock (deliveries) Release(copy);
             if (record.DirectRemoval.HasValue) area.TookDelta([record]);
             return true;
         }
@@ -254,6 +304,17 @@ public sealed class AreaDelta(GameArea area)
             foreach (var queue in replacements.Values) queue.RemoveAll(Departed);
         foreach (var (id, list) in createdFor)
             if (list.Remove(player) && list.Count == 0) createdFor.Remove(id);
+        lock (deliveries)
+        {
+            for (int i = takenCreates.Count - 1; i >= 0; i--)
+                if (takenCreates[i].Only == player)
+                {
+                    Release(takenCreates[i]);
+                    takenCreates.RemoveAt(i);
+                }
+            foreach (var queue in deliveries.Values)
+                foreach (var copy in queue) copy.Skipped?.Remove(player);
+        }
         Reindex();
     }
 
@@ -264,16 +325,15 @@ public sealed class AreaDelta(GameArea area)
     {
         // A new entrant can already be attached while no framed viewer remains.
         // Complete the discarded copies even if this driver keeps running.
-        void Discard(List<Record> queue)
+        lock (deliveries)
         {
-            area.TookDelta(queue, discarded: true);
-            foreach (var record in queue)
-                if (record.Kind == Kind.Create) record.Only?.Connection.TakeView(record.Entity);
+            deliveries.Clear();
+            takenCreates.Clear();
         }
-        Discard(records);
-        Discard(held);
+        area.TookDelta(records, discarded: true);
+        area.TookDelta(held, discarded: true);
         if (replacements is not null)
-            foreach (var queue in replacements.Values) Discard(queue);
+            foreach (var queue in replacements.Values) area.TookDelta(queue, discarded: true);
         actions.Clear();
         cancelled = cancelledHeld = 0;
         records.Clear();
@@ -370,8 +430,9 @@ public sealed class AreaDelta(GameArea area)
         if (record.Kind == Kind.World && record.CreateSequence == 0 && Program.ReplayableEntity(record.Entity)
             && area.Objects.CreationOf(record.Entity) is { } sequence)
             record = record with { CreateSequence = sequence };
-        if (record.Kind == Kind.Create) record.Only?.Connection.QueueView(record.Entity);
-        area.Objects.Written(record);
+        var replay = record;
+        if (record.Kind == Kind.Create && Program.ReplayableEntity(record.Entity)) record = QueueCreate(record);
+        area.Objects.Written(replay);
         // Private quest views can share a fixed ID. Only the last removal retires its components.
         if (record.Kind == Kind.Remove && !stillViewed) RemoveComponents(record.Entity);
         // A viewer can replace its private object directly before this frame
@@ -423,8 +484,17 @@ public sealed class AreaDelta(GameArea area)
         return false;
     }
 
-    void BeginNextFrame()
+    void BeginNextFrame(List<Record> taken)
     {
+        // A taken broadcast is still awaiting the send gates of the current frame.
+        // The driver finishes those writes before taking the next delta.
+        lock (deliveries)
+        {
+            foreach (var copy in takenCreates) Release(copy);
+            takenCreates.Clear();
+            foreach (var record in taken)
+                if (record.Delivery is { } copy) takenCreates.Add(copy);
+        }
         Reindex();
         if (replacements is not { } waiting) return;
         replacements = null;
@@ -522,7 +592,7 @@ public sealed class AreaDelta(GameArea area)
         created.Clear();
         createdFor.Clear();
         area.TookDelta(taken);
-        BeginNextFrame();
+        BeginNextFrame(taken);
         return taken;
     }
 
@@ -569,7 +639,7 @@ public sealed class AreaDelta(GameArea area)
         records = nextRecords;
         held = nextHeld;
         area.TookDelta(taken);
-        BeginNextFrame();
+        BeginNextFrame(taken);
         return taken;
     }
 

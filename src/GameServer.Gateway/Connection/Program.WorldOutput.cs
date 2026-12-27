@@ -899,7 +899,6 @@ public partial class Program
                     || record.Kind == AreaDelta.Kind.Remove && (record.DirectRemoval > birth
                         || record.DirectRemoval == birth && connection.FrameCreateOf(id) == birth))
                 {
-                    if (record.Kind == AreaDelta.Kind.Create) record.Only?.Connection.QueueView(id);
                     (connection.DeferredAreaRecords ??= []).Add(record);
                     continue;
                 }
