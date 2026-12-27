@@ -952,18 +952,35 @@ public static class MavenWitnessing
         var instance = p.Instance;
         // Every stat comes off before any send, so a send that fails cannot leave one behind.
         foreach (var effect in due) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
+        if (instance is null) return;
+        // A carrier whose send failed is not picked again, even while its socket still looks open.
+        HashSet<Player>? failed = null;
         foreach (var effect in due)
         {
             // The removal is the area's record: if this player left mid-loop, another one in the map carries it.
-            if (instance is null || global::Game.LiveAreaPlayer(p, instance) is not { } carrier) return;
+            if (HelpCarrier(p, instance, failed) is not { } carrier) return;
             try
             {
                 await global::Game.SendWorldRecord(carrier, effect.Target,
                     InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
                     $"0x01c2 Maven help buff ended on 0x{effect.Target:x}");
             }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            {
+                (failed ??= []).Add(carrier);
+            }
         }
+    }
+
+    /// <summary>The player that carries her help records in <paramref name="instance"/>: <paramref name="preferred"/>
+    /// if still live there, else another live one, skipping every player whose send already failed.</summary>
+    static Player? HelpCarrier(Player preferred, InstanceState instance, HashSet<Player>? failed)
+    {
+        if (failed is null) return global::Game.LiveAreaPlayer(preferred, instance);
+        foreach (var peer in instance.PlayersExcept(0).Prepend(preferred))
+            if (!failed.Contains(peer) && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance))
+                return peer;
+        return null;
     }
 
     // ---- Map boss kill: first witness Beacon drop OR regular witness recording ---------------------------------------
