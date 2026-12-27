@@ -186,6 +186,17 @@ public sealed class AreaLife(GameArea area)
         byte reason = InstanceProtocol.LifeReasonHit) =>
         Queue(id, pool, new(current, reserved, reservedPctBp, reason, new(id), false));
 
+    // The entity marker can already be gone across an unframed roster gap.
+    // Even a temporary successor breaks continuity of the previous player's queue.
+    internal void AdmitPlayer(Player player)
+    {
+        lock (gate)
+            for (byte pool = LifePool; pool <= EnergyShieldPool; pool++)
+                if (pending.Pools.TryGetValue((player.Id, pool), out var queued)
+                    && queued.Registration is { } owner && owner != player.Registration.Entity)
+                    pending.Pools.Remove((player.Id, pool));
+    }
+
     public void RemovePlayer(Player player)
     {
         lock (gate)

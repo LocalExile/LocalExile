@@ -68,7 +68,8 @@ public sealed class AreaStats(GameArea area)
             if (owner.Current(area)) target[player.Id] = new(stats, owner);
     }
 
-    public void Set(uint id, uint key, int value) => Set(id, key, value, null);
+    public void Set(uint id, uint key, int value) =>
+        Set(id, key, value, area.PlayerEntity(new(id))?.CurrentStay);
 
     /// <summary>A delayed override must not mask the new owner's full stat list.</summary>
     public void SetForPlayer(Player player, uint key, int value) => Set(player.Id, key, value, player.Registration);

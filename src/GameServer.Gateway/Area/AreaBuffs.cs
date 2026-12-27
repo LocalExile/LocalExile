@@ -682,7 +682,8 @@ public sealed class AreaBuffs(GameArea area)
                     uint entity = key.Entity;
                     bool had = written.TryGetValue(key, out var was);
                     bool timed = buff.U68 is not null;
-                    if (had && !timed && was.Entry.Snapshot.Same(buff))
+                    if (had && !timed && was.Entry.PlayerOwner?.Entity == entry.PlayerOwner?.Entity
+                        && was.Entry.Snapshot.Same(buff))
                     {
                         // ClearIfCurrent follows the latest owner even when the wire value is unchanged.
                         written[key] = (was.Instance, entry, was.Ends);

@@ -49,6 +49,7 @@ public sealed class InstancePresence
             player.HasJoinedInstance = true;
             RegistrationChanged(previous);
             // A creation snapshot can publish rows without ever joining this roster.
+            player.Frames.Area?.Life.AdmitPlayer(player);
             player.Frames.Area?.Buffs.AdmitPlayer(player);
         }
         displaced?.Invoke();
@@ -94,11 +95,7 @@ public sealed class InstancePresence
             else if (_transferring.TryGetValue(id, out var existing) && (owner is null || ReferenceEquals(existing, owner))
                 && (existing.Closed || !existing.LeavingArea))
                 _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
-            if (removed is not null)
-            {
-                removed.Frames.Area?.ReleaseEntity(removed);
-                RegistrationChanged(removed);
-            }
+            if (removed is not null) RegistrationChanged(removed);
         }
     }
 
@@ -113,7 +110,11 @@ public sealed class InstancePresence
     void RegistrationChanged(Player? departed)
     {
         Volatile.Write(ref _playerSnapshot, _players.IsEmpty ? [] : [.. _players.Values]);
-        departed?.Frames.Area?.Buffs.ReleasePlayer(departed);
+        if (departed?.Frames.Area is { } area)
+        {
+            area.ReleaseEntity(departed);
+            area.Buffs.ReleasePlayer(departed);
+        }
     }
     // Registration takes the buff lock to detach. Readers under that lock must not acquire _snapshotGate.
     /// <summary>Initial snapshots can precede registration. Once the player joins, even before PlayerSent,
@@ -426,6 +427,9 @@ public sealed partial class Player
             if (owner.TryGetTarget(out var player) && player.registration is { } current && current.Entity == Entity)
                 Interlocked.CompareExchange(ref player.registration, null, current);
         }
+
+        internal AreaRegistration CurrentStay => owner.TryGetTarget(out var player)
+            && player.registration is { } current && current.Entity == Entity ? current : this;
 
         internal bool CurrentEntity(GameArea area) => owner.TryGetTarget(out var player)
             && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea
