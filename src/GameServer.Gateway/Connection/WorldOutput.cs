@@ -21,6 +21,8 @@ public sealed class WorldObject
     internal static long NextSequence() => Interlocked.Increment(ref nextSequence);
     internal readonly long Sequence = NextSequence();
     internal Player.ProjectileRegistration? Registration;
+    // An admitted local create can have replay before it has reached this viewer.
+    internal long? AreaSequence;
     public readonly WorldOutput Owner;
     public BirthState State;
     public bool RemovalRequested;
@@ -237,11 +239,6 @@ public sealed class WorldOutput
     public bool HasDirect(uint id)
     {
         lock (sync) return objects.TryGetValue(id, out var target) && target.Direct;
-    }
-
-    internal bool PendingDirectCreate(uint id)
-    {
-        lock (sync) return objects.GetValueOrDefault(id) is { Direct: true, State: WorldObject.BirthState.Admitted };
     }
 
     // The caller identifies an already published object. A pending birth is returned as pending, never bypassed.
@@ -708,14 +705,25 @@ public sealed class WorldOutput
 
     // Called under the send gate after TakeFrame. A shared removal can meet a connection-local
     // create in this very write. Its removal joins the prepared records behind that create.
-    internal bool PrepareAreaRemoval(AreaDelta.Record record, bool published, ref List<WorldObject>? removals)
+    internal bool PrepareAreaRemoval(AreaDelta.Record record, long? seen, ref List<WorldObject>? removals,
+        out bool beforeLocalCreate)
     {
+        beforeLocalCreate = false;
+        if (seen > record.RemovalThrough) return false;
         lock (sync)
         {
-            if (!objects.TryGetValue(record.Entity, out var target)) return true;
-            // TryShared may already have installed a same-frame replacement. Its later create
-            // still needs the old wire removal, but must never be invalidated by that removal.
-            if (!target.Placeholder && target.Sequence > record.RemovalThrough) return published && !target.Direct;
+            objects.TryGetValue(record.Entity, out var target);
+            bool pending = target is { State: WorldObject.BirthState.Admitted };
+            if (record.DirectRemoval is { } original && seen != original
+                && !(pending && target!.AreaSequence == original)) return false;
+            if (target is null) return true;
+            // The wire can still hold A while the output has reserved or queued B. Retire
+            // only A, before B's packet if both are due in this write.
+            if (!target.Placeholder && (target.AreaSequence ?? target.Sequence) > record.RemovalThrough)
+            {
+                beforeLocalCreate = pending;
+                return seen.HasValue;
+            }
             if (target.State == WorldObject.BirthState.Reserved || target.RemovalRequested) return false;
             target.RemovalRequested = true;
             target.Invalidated.TrySetResult(false);

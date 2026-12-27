@@ -157,13 +157,17 @@ public sealed class AreaObjectRecords(GameArea area)
             ? recipient.ProjectileRegistrationFor(entity) : null);
 
     public void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log,
-        Player.ProjectileRegistration? registration)
+        Player.ProjectileRegistration? registration) =>
+        RecordDirect(entity, bytes, kind, recipient, log, registration, null);
+
+    internal void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log,
+        Player.ProjectileRegistration? registration, WorldObject? queued)
     {
         if (kind == AreaDelta.Kind.Message || bytes.Length < 12) return;
         if (IsPlayer(entity) || IsSharedMonster(entity)) return;
         lock (objects)
         {
-            if (kind != AreaDelta.Kind.Create && recipient.Connection.AreaCreateOf(entity) is { } seen
+            if (kind != AreaDelta.Kind.Create && (queued?.AreaSequence ?? recipient.Connection.AreaCreateOf(entity)) is { } seen
                 && objects.TryGetValue(entity, out var current) && current[0].CreateSequence != seen)
             {
                 if (kind == AreaDelta.Kind.Remove) recipient.Connection.ForgetAreaCreate(entity, seen);
@@ -195,14 +199,12 @@ public sealed class AreaObjectRecords(GameArea area)
                 {
                     if (!directRecipients.TryGetValue(entity, out var sent)) directRecipients[entity] = sent = [];
                     sent.Add(recipient);
-                    recipient.Connection.NoteAreaCreate(entity, existing[0].CreateSequence);
-                    registration?.Published(existing[0].CreateSequence);
+                    Published(existing[0].CreateSequence);
                     return;
                 }
                 long sequence = WorldObject.NextSequence();
                 objects[entity] = [record with { CreateSequence = sequence }];
-                recipient.Connection.NoteAreaCreate(entity, sequence);
-                registration?.Published(sequence);
+                Published(sequence);
                 directRecipients[entity] = [recipient];
                 ClearSnapshotsLocked(entity);
                 return;
@@ -218,6 +220,13 @@ public sealed class AreaObjectRecords(GameArea area)
             }
             if (!directRecipients.TryGetValue(entity, out var set)) directRecipients[entity] = set = [];
             set.Add(recipient);
+        }
+
+        void Published(long sequence)
+        {
+            if (queued is null) recipient.Connection.NoteAreaCreate(entity, sequence);
+            else queued.AreaSequence = sequence;
+            registration?.Published(sequence);
         }
     }
 
@@ -289,11 +298,20 @@ public sealed class AreaObjectRecords(GameArea area)
         long original;
         lock (objects)
         {
-            if (!objects.TryGetValue(entity, out var records) || records[0].CreateSequence > limit) return false;
+            if (!objects.TryGetValue(entity, out var records)) return false;
             original = records[0].CreateSequence;
-            objects.Remove(entity);
-            directRecipients.Remove(entity);
-            ClearSnapshotsLocked(entity);
+            if (original > limit)
+            {
+                // The replacement already owns replay. Old viewers still need the removal
+                // for the caller's exact create, never for the replacement.
+                original = limit;
+            }
+            else
+            {
+                objects.Remove(entity);
+                directRecipients.Remove(entity);
+                ClearSnapshotsLocked(entity);
+            }
         }
         if (area.Owned && generation == area.DriverGeneration) area.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate);
         else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate), generation);

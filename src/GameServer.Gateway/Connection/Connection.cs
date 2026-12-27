@@ -85,11 +85,10 @@ public sealed partial class Connection(Player player)
     public bool IsAreaObjectPublished(uint id)
     {
         lock (areaPublishedGate)
-            if (areaPublishedObjects?.ContainsKey(id) != true || hiddenObjects?.Contains(id) == true) return false;
-        return !WorldOutput.PendingDirectCreate(id);
+            return areaPublishedObjects?.ContainsKey(id) == true && hiddenObjects?.Contains(id) != true;
     }
 
-    // Include an admitted direct birth here so a removal arriving in its frame can wait behind it.
+    // Only the viewer's emitted lifetime. A pending local create lives on its WorldObject.
     internal long? AreaCreateOf(uint id)
     {
         lock (areaPublishedGate) return areaPublishedObjects?.TryGetValue(id, out long sequence) == true ? sequence : null;
