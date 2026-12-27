@@ -120,6 +120,9 @@ public sealed partial class UltimatumModule : IModule
         public int Batches;
         public uint Altar = saved.Altar;
         public uint[] Runes = saved.Runes ?? [];
+        /// <summary>The ring on the edge of the trial's radius, and the radius it was made for.</summary>
+        public uint Range = saved.Range;
+        public int RangeRadius = saved.RangeRadius;
         public readonly Dictionary<uint, AltarContact> Contacts = [];
         public volatile Player? BossTransferPlayer;
     }
@@ -130,7 +133,8 @@ public sealed partial class UltimatumModule : IModule
         Totem[]? Totems = null, TotemEffect[]? TotemEffects = null, Daemon[]? Daemons = null,
         Dictionary<ushort, double>? DaemonNext = null, uint[]? Raised = null,
         DaemonCast[]? DaemonCasts = null, BladeGround[]? BladeBlood = null, Dictionary<uint, double>? Births = null,
-        TrialmasterState? Boss = null, bool Inscribed = false, Item[]? HeldLoot = null, Item[]? PendingPayout = null);
+        TrialmasterState? Boss = null, bool Inscribed = false, Item[]? HeldLoot = null, Item[]? PendingPayout = null,
+        uint Range = 0, int RangeRadius = 0);
     sealed class Cleanup(Action action) : IDisposable { public void Dispose() => action(); }
 
     public void Load(IModuleContext module)
@@ -486,7 +490,7 @@ public sealed partial class UltimatumModule : IModule
                     new(live.EffectsAt), live.Decision.Remaining, [.. live.Totems], [.. live.TotemEffects], [.. live.Daemons],
                     new(live.DaemonNext), [.. live.Raised], [.. live.DaemonCasts], [.. live.BladeBlood], new(live.Births),
                     live.Boss, live.Inscription is not null,
-                    held.Length == 0 ? null : held, pending.Length == 0 ? null : pending);
+                    held.Length == 0 ? null : held, pending.Length == 0 ? null : pending, live.Range, live.RangeRadius);
             }
         }
     }

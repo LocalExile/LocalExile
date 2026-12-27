@@ -51,6 +51,8 @@ public sealed partial class UltimatumModule
     const string AltarType = "Metadata/Terrain/Leagues/Ultimatum/Objects/UltimatumChallengeInteractable";
     const string RuneType = "Metadata/Terrain/Leagues/Ultimatum/Objects/CaptureRune";
     static (IReadOnlyList<string> Components, StateMachineData? States) AltarData, RuneData;
+    // MiscAnimated "UltimatumChallengeRangeIndicator" (arena_limit.ao): the ring on the edge of the trial's radius.
+    static string? rangeArt;
     sealed record AltarContact(SpawnedMonster Monster, MonsterAttack Attack, int Generation, double At);
 
     static void LoadObjectives()
@@ -62,6 +64,8 @@ public sealed partial class UltimatumModule
                 ? (ObjectTypes.Components(row), ObjectTypes.StateMachine(row, shared)) : ([], null);
         AltarData = Read(AltarType);
         RuneData = Read(RuneType);
+        rangeArt = ClientTables.TableOrNull("MiscAnimated")?.First("Id", "UltimatumChallengeRangeIndicator")
+            ?.TextOrNull("AOFile");
     }
 
     static bool ObjectivesSupported()
@@ -160,6 +164,7 @@ public sealed partial class UltimatumModule
     async Task ResetObjectives(Player p, Live live)
     {
         await RemoveRunes(p, live);
+        if (live.RangeRadius != Radius(p, live)) await RemoveRange(p, live);
         lock (live.Checkpoint)
         {
             live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
@@ -169,7 +174,21 @@ public sealed partial class UltimatumModule
     async Task RemoveRunes(Player p, Live live)
     {
         if (live.Runes.Length == 0) return;
-        // Capture runes are created in each viewer's stream. Stage 4 hides the minimap icon only.
+        // Stage 4 hides the minimap icon only.
+        await RemoveViewed(p, live.Runes, "Ultimatum capture rune removed");
+        lock (live.Checkpoint) live.Runes = [];
+    }
+
+    async Task RemoveRange(Player p, Live live)
+    {
+        if (live.Range == 0) return;
+        await RemoveViewed(p, [live.Range], "Ultimatum range indicator removed");
+        lock (live.Checkpoint) { live.Range = 0; live.RangeRadius = 0; }
+    }
+
+    /// <summary>Removes objects that were created in each viewer's own stream.</summary>
+    async Task RemoveViewed(Player p, uint[] ids, string label)
+    {
         var previous = Program.ViewOf.Value;
         try
         {
@@ -179,19 +198,18 @@ public sealed partial class UltimatumModule
                 views.TryGetValue(peer, out var view);
                 bool tracked = peer.Connection.LockstepClient || (peer.Area.Owned && peer.Connection.WorldOutput.Started);
                 bool broken = false;
-                foreach (uint id in live.Runes)
+                foreach (uint id in ids)
                 {
                     bool had = view?.Objects.Remove(id) == true;
                     view?.Animations.Remove(id);
                     if (broken || peer.Closed || peer.LeavingArea || (tracked && peer.Connection.WorldOutput.Closed)) continue;
                     if (!peer.Connection.WorldOutput.Has(id) && (tracked || !had)) continue;
-                    try { await SendWorldRemoval(peer, id, "Ultimatum capture rune removed"); }
+                    try { await SendWorldRemoval(peer, id, label); }
                     catch (Exception e) when (Disconnected(peer, e) || e is ObjectDisposedException) { broken = true; }
                 }
             }
         }
         finally { Program.ViewOf.Value = previous; }
-        lock (live.Checkpoint) live.Runes = [];
     }
 
     async Task ShowAllObjectives(Player p, Live live)
@@ -201,10 +219,11 @@ public sealed partial class UltimatumModule
 
     async Task ShowObjectives(Player p, Live live)
     {
-        if (live.Runes.Length > 0
+        if ((live.Runes.Length > 0 || live.Range != 0)
             && live.Run.Current is UltimatumRun.Stage.Complete or UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed)
         {
             await RemoveRunes(p, live);
+            await RemoveRange(p, live);
             Keep(p, live);
         }
         var previous = Program.ViewOf.Value;
@@ -284,6 +303,7 @@ public sealed partial class UltimatumModule
                 [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)]), null);
         if (view.AltarLife != life) await SendWorldRecord(p, live.Altar, InstanceProtocol.LifeUpdate(live.Altar, life), null);
         view.AltarState = state; view.AltarMaximum = maximum; view.AltarLife = life;
+        await ShowRange(p, live, view);
 
         if (terminal || live.Run.Current == UltimatumRun.Stage.Complete || objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
         var runeType = RuneData;
@@ -325,6 +345,33 @@ public sealed partial class UltimatumModule
             view.Animations[id] = (animation, progress);
         }
     }
+
+    /// <summary>The ring stays from the first wave to the end, between rounds too. Its art has a radius of 1090 units
+    /// and draws with its rig's first clip, arena_limit. Leaving an Inscribed trial's altar is allowed, so that trial
+    /// has no ring.</summary>
+    async Task ShowRange(Player p, Live live, View view)
+    {
+        if (rangeArt is not { } art || live.Inscription is not null || live.Run.Current is not
+            (UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting or UltimatumRun.Stage.Choosing)) return;
+        bool added = false;
+        uint id;
+        int radius;
+        lock (live.Checkpoint)
+        {
+            if (live.Range == 0) { live.Range = p.TakeObjectId(); live.RangeRadius = Radius(p, live); added = true; }
+            (id, radius) = (live.Range, live.RangeRadius);
+        }
+        if (added) Keep(p, live);
+        if (!view.Objects.Add(id) || p.Connection.WorldOutput.Has(id)) return;
+        await ShowEffect(p, id, new(live.X, live.Y, art) { Scale = AreaArtScale(radius, art), AnimatedFlags = 8 },
+            $"Ultimatum range indicator, radius {radius}");
+    }
+
+    /// <summary>Creates a lasting effect in one viewer's stream. Animated bit 3 starts its clip (AnimationId, by the
+    /// rig's order): a server effect may not play its default animation by itself, and then draws nothing.</summary>
+    static Task ShowEffect(Player p, uint id, EffectObject effect, string? log) => SendWorldCreate(p, id,
+        () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()),
+        log, wake: true, awaitBirth: false);
 
     async Task Progress(Player p, Live live)
     {

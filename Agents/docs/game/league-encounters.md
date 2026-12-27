@@ -188,6 +188,10 @@ commits it to the single round. An unconfirmed stake stays recoverable even if t
 full on disconnect. Players already present can help complete objectives. Only the owner receives a prize,
 and the trial ends if the owner leaves. Currency and card payouts use two legal stacks.
 
+Every trial with an outside check draws the client's own ring on that radius for its whole length: MiscAnimated
+`UltimatumChallengeRangeIndicator` (`arena_limit.ao`, 1090 units at scale 1), made again when Limited Arena or the
+Atlas changes the radius between rounds.
+
 The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
 each, 23-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
 and unexported reach, boss rotation/contact geometry and six-second frozen sequences remain local calibration.
