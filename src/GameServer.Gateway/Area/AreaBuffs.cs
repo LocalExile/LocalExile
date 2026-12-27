@@ -157,6 +157,20 @@ public sealed class AreaBuffs(GameArea area)
                 Invalidate(changes);
             }
             var registration = player.Registration;
+            // Numeric rows can predate the first registration. Unlike components, rows can
+            // outlive the area's entity marker, so keep the first recipient on the row.
+            if (writtenByEntity.TryGetValue(player.Id, out var existing))
+                foreach (var key in existing)
+                {
+                    var row = written[key];
+                    if (row.Entry.PlayerOwner is null)
+                        written[key] = (row.Instance, Claim(row.Entry), row.Ends);
+                }
+            if (pendingByEntity.TryGetValue(player.Id, out var staged))
+                foreach (var key in staged)
+                    if (pending[key] is { PlayerOwner: null } row) pending[key] = Claim(row);
+            Entry Claim(Entry row) => row with { PlayerOwner = registration.Entity, Retained = true };
+
             ClearEntityWhere(player.Id, key => Current(key) is { PlayerOwner: { } tag } entry
                 && tag != (entry.Retained ? registration.Entity : registration));
         }

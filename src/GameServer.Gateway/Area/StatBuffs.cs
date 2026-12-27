@@ -21,8 +21,12 @@ public static class AreaStatBuffs
 
     static Grants? PlayerGrants(GameArea area, Player player)
     {
-        var grants = Buffs(area).Get(new(player.Id));
-        return grants?.Recipient is { } owner && owner != player.Registration.Entity ? null : grants;
+        var id = new EntityId(player.Id);
+        if (!Buffs(area).TryGet(id, out var grants)) return null;
+        // A numeric grant can create the component before the first admission.
+        // PlayerEntity stays bound across a gap while this component exists.
+        var recipient = grants.Recipient ?? area.PlayerEntity(id);
+        return recipient is null || recipient == player.Registration.Entity ? grants : null;
     }
 
     /// <summary>Changes the owner's stats on the entity (by stat id) in the area's next frame; left empty, they are removed.</summary>
