@@ -57,12 +57,9 @@ public sealed class InstancePresence
         lock (_snapshotGate)
         {
             // Consume our transfer before exposing LeavingArea=false to TransferInFlight's cleanup.
-            if (_transferring.TryGetValue(player.Id, out var moving) && ReferenceEquals(moving, player))
-            {
-                if (player.Closed) _transferring.TryRemove(player.Id, out _);
-                else Register(player, replace: true);
-            }
+            bool resume = _transferring.TryRemove(new KeyValuePair<uint, Player>(player.Id, player));
             player.LeavingArea = false;
+            if (resume && !player.Closed) Register(player, replace: true);
         }
     }
 
@@ -117,20 +114,18 @@ public sealed class InstancePresence
         // which acquires every bucket lock and shows up on every on-hit allied-recipient check.
         var snapshot = Volatile.Read(ref _playerSnapshot);
         if (snapshot.Length == 0 || snapshot.Length == 1 && snapshot[0].Id == id) return [];
+        // The roster is immutable, but entry, transfer and close can change eligibility
+        // during this read. Decide once per peer so the result is always filled exactly.
+        Span<int> indices = snapshot.Length <= 128 ? stackalloc int[snapshot.Length] : new int[snapshot.Length];
         int count = 0;
         for (int i = 0; i < snapshot.Length; i++)
         {
             var p = snapshot[i];
-            if (p.Id != id && InGame(p)) count++;
+            if (p.Id != id && InGame(p)) indices[count++] = i;
         }
         if (count == 0) return [];
         var players = new Player[count];
-        int at = 0;
-        for (int i = 0; i < snapshot.Length; i++)
-        {
-            var p = snapshot[i];
-            if (p.Id != id && InGame(p)) players[at++] = p;
-        }
+        for (int i = 0; i < count; i++) players[i] = snapshot[indices[i]];
         return players;
     }
     public Player? Player(uint id) => _players.TryGetValue(id, out var p) && InGame(p) ? p : null;
