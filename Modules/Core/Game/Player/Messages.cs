@@ -1057,23 +1057,8 @@ public static partial class Game
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
                             if (player.Connection.LockstepClient && !cast && inPlace)
                             {
-                                using (ProjectileMutation(player, phase: "send"))
-                                {
-                                    if (!PlayerActionCurrent(player, action)) return null;
-                                    double gateAt = player.Connection.LockstepFrame?.Start ?? delayActionAt;
-                                    StepWalkers(player, gateAt);
-                                    (px, py) = player.Walk.Position(gateAt);
-                                    player.Walk.Cancel(gateAt);
-                                    double start = LockstepScheduledAt(player, gateAt);
-                                    double slip = start - player.LockstepActionScheduledAt;
-                                    if (slip > 0 && player.LockstepActionScheduledAt >= delayActionAt)
-                                    {
-                                        player.LockstepBusyUntil += slip;
-                                        player.NextAttackAt += slip;
-                                        player.LockstepActionScheduledAt = start;
-                                    }
-                                    player.LockstepActionStartedAt = start;
-                                }
+                                if (StopLockstepDefaultAttack(player, action, delayActionAt) is not { } stop) return null;
+                                (px, py) = stop.From;
                             }
                             // A Leap Slam aimed beyond its range is sent with the in-range point it lands toward (LeapSlam.Target,
                             // the client's own clamp): a lockstep client did not play the action at the far aim a zoomed-out

@@ -258,7 +258,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     the reported Dunes stall near a strongbox still needs a matching trace.
     A 3.29.3d trace is pending for held Move Only past barrels, quest chests, strongboxes and Rhoa nests,
     through Goatmen and Dreadwheels, and during repeated default attacks.
-    Co-op checks include stunning a leaping monster over a gap and leaving the instance during a charge.
+    Include forced bow and wand shots. In co-op, stun a leaping monster over a gap and leave the instance
+    during a timed leap or a slowed charge.
     Left: the same measurements on 3.29.3c; steps that fall exactly on a frame's end (the client decides them with
     its float accumulator); two places where the generated walk grid is not the client's; the King in the Mists,
     which moves during its skills on the client; monsters' and minions' hits, still written at the frame's start;

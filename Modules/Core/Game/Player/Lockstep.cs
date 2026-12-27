@@ -396,6 +396,28 @@ public static partial class Game
                 ? player.LockstepActionScheduledAt : frame.Start)
             : fallback;
 
+    // A forced default attack cancels Move in the frame carrying its start. A delayed echo
+    // shifts both the hold and the next attack by the same amount as the swing.
+    static ((int X, int Y) From, double Start)? StopLockstepDefaultAttack(Player player, int action, double admittedFrame)
+    {
+        using var gate = ProjectileMutation(player, phase: "send");
+        if (!PlayerActionCurrent(player, action)) return null;
+        double at = LockstepFrameStartOr(player, admittedFrame);
+        StepWalkers(player, at);
+        var from = player.Walk.Position(at);
+        player.Walk.Cancel(at);
+        double start = LockstepScheduledAt(player, at);
+        double slip = start - player.LockstepActionScheduledAt;
+        if (slip > 0 && player.LockstepActionScheduledAt >= admittedFrame)
+        {
+            player.LockstepBusyUntil += slip;
+            player.NextAttackAt += slip;
+            player.LockstepActionScheduledAt = start;
+        }
+        player.LockstepActionStartedAt = start;
+        return (from, start);
+    }
+
     internal static ushort NextLockstepSequence(Player player)
     {
         player.LockstepSequence = (ushort)((player.LockstepSequence + 1) & 0x7fff);

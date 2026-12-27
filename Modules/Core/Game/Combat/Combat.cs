@@ -117,24 +117,31 @@ public static partial class Game
     public static int MonsterAdditionalEvasion(SpawnedMonster target, int hitChance) =>
         (int)Math.Clamp((long)hitChance - target.Effects[Stat.ChanceToEvadeAttacksPct], 5, 100);
 
-    // A ground ranged shot reserves pacing, its action token and stationary walk together with the input-time gate.
+    // A ground ranged shot reserves pacing and its action token at admission. Only a forced
+    // lockstep shot defers the stop until the frame carrying its echo.
     public static bool TryBeginRangedAttack(Player player, double requestedAt, double duration,
         ushort skill, ushort sequence, out (int Action, int X, int Y, SkillCriticalRoll CriticalRoll) started,
-        int? walkAction = null)
+        int? walkAction = null) =>
+        TryBeginRangedAttack(player, requestedAt, duration, skill, sequence, out started, walkAction, deferStop: false);
+
+    static bool TryBeginRangedAttack(Player player, double requestedAt, double duration,
+        ushort skill, ushort sequence, out (int Action, int X, int Y, SkillCriticalRoll CriticalRoll) started,
+        int? walkAction, bool deferStop)
     {
         started = default;
         using (ProjectileMutation(player))
         {
             double now = ProjectileWorldTime(player);
+            double start = deferStop ? LockstepScheduledAt(player, now) : now;
             if (player.Closed || player.LeavingArea || player.RageRetired || player.Paused || player.PlayerLife == 0
                 || walkAction.HasValue && player.ActionCount != walkAction.Value
                 || PlayerActionBlocked(player, requestedAt, now)
-                || !AttackReadyAt(player, now, player.NextAttackAt, duration)) return false;
+                || !AttackReadyAt(player, start, player.NextAttackAt, duration)) return false;
             requestedAt = Math.Max(requestedAt, player.ProjectileRuntime?.Runtime.Now / 120000d ?? requestedAt);
-            player.NextAttackAt = AttackTiming.After(now, player.NextAttackAt, duration);
+            player.NextAttackAt = AttackTiming.After(start, player.NextAttackAt, duration);
             int action = Interlocked.Increment(ref player.ActionCount);
             var (x, y) = player.Walk.Position(requestedAt);
-            player.Walk.Order(x, y, requestedAt);
+            if (!deferStop) player.Walk.Order(x, y, requestedAt);
             SetChannelSkill(player, skill, requestedAt);
             player.ChannelSkillSequence = sequence;
             started = (action, x, y, CaptureSkillCriticalRoll(player, skill));
