@@ -293,6 +293,76 @@ public sealed partial class InstanceState
         return Map;
     }
 
+    // Only the reservation and publication use the instance lock. A subscriber can read another
+    // property or instance. Reject circular dependencies instead of blocking both composers forever.
+    sealed class Composition
+    {
+        readonly int owner = Environment.CurrentManagedThreadId;
+        readonly TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        static readonly Dictionary<int, Composition> waiting = [];
+        static readonly AsyncLocal<Composition?> current = new();
+        readonly Composition? parent = current.Value;
+
+        public void Wait()
+        {
+            int thread = Environment.CurrentManagedThreadId;
+            lock (waiting)
+            {
+                if (done.Task.IsCompleted) return;
+                for (var nested = current.Value; nested is not null; nested = nested.parent)
+                    if (nested == this) throw new InvalidOperationException("Recursive instance composition.");
+                for (Composition? next = this; next is not null && !next.done.Task.IsCompleted;
+                    next = waiting.GetValueOrDefault(next.owner))
+                    if (next.owner == thread) throw new InvalidOperationException("Circular instance composition.");
+                waiting.Add(thread, this);
+            }
+            try { done.Task.GetAwaiter().GetResult(); }
+            finally { lock (waiting) waiting.Remove(thread); }
+        }
+
+        public T Run<T>(Func<T> compose)
+        {
+            current.Value = this;
+            try { return compose(); }
+            finally { current.Value = parent; }
+        }
+
+        public void Complete() => done.SetResult();
+    }
+
+    Composition? statsComposition, displayComposition, categoryComposition, terrainComposition;
+
+    T ComposeOnce<T>(ref T value, ref Composition? pending, Func<T> compose)
+    {
+        Composition mine;
+        while (true)
+        {
+            Composition active;
+            lock (_areaStatsGate)
+            {
+                if (value is not null) return value;
+                if (pending is null)
+                {
+                    mine = pending = new();
+                    break;
+                }
+                active = pending;
+            }
+            active.Wait();
+        }
+        try
+        {
+            T result = mine.Run(compose);
+            // CopyAreaFrom or DropTerrainPluginStates may have supplied a value during composition.
+            lock (_areaStatsGate) return value ??= result;
+        }
+        finally
+        {
+            lock (_areaStatsGate) pending = null;
+            mine.Complete();
+        }
+    }
+
     readonly Lock _areaStatsGate = new();
     IReadOnlyDictionary<uint, int>? _areaStats;
     IReadOnlyDictionary<uint, int>? _areaDisplayStats;
@@ -301,14 +371,16 @@ public sealed partial class InstanceState
     /// kept for its life: a later atlas change or another map does not change a level already generated.</summary>
     public IReadOnlyDictionary<uint, int> AreaStats(Func<IReadOnlyDictionary<uint, int>> compose)
     {
-        lock (_areaStatsGate) return _areaStats ??= System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose());
+        return ComposeOnce(ref _areaStats, ref statsComposition,
+            () => System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose()))!;
     }
 
     /// <summary>The area stats shown in the right-hand map modifier list (S→C 0x1d's second stat list, world +0x140),
     /// composed by its first connection and kept for the instance's life.</summary>
     public IReadOnlyDictionary<uint, int> AreaDisplayStats(Func<IReadOnlyDictionary<uint, int>> compose)
     {
-        lock (_areaStatsGate) return _areaDisplayStats ??= System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose());
+        return ComposeOnce(ref _areaDisplayStats, ref displayComposition,
+            () => System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose()))!;
     }
 
     int? _leagueCategory;
@@ -317,7 +389,8 @@ public sealed partial class InstanceState
     /// connection and kept with <see cref="AreaStats"/>: the seed and the generated level depend on it.</summary>
     public int LeagueCategory(Func<int> compose)
     {
-        lock (_areaStatsGate) return _leagueCategory ??= compose();
+        return ComposeOnce(ref _leagueCategory, ref categoryComposition,
+            () => compose())!.Value;
     }
 
     IReadOnlyList<(ushort Plugin, byte[] State)>? _terrainPluginStates;
@@ -326,7 +399,8 @@ public sealed partial class InstanceState
     /// first connection and kept with <see cref="AreaStats"/>: a party member gets the same level.</summary>
     public IReadOnlyList<(ushort Plugin, byte[] State)> TerrainPluginStates(Func<IReadOnlyList<(ushort Plugin, byte[] State)>> compose)
     {
-        lock (_areaStatsGate) return _terrainPluginStates ??= compose();
+        return ComposeOnce(ref _terrainPluginStates, ref terrainComposition,
+            compose)!;
     }
 
     public bool HasTerrainPlugin(ushort id)
