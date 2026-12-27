@@ -177,11 +177,8 @@ public static partial class Game
             // (0x1406722c0), then 0x141b633f0 stops before the first cell on the line the player cannot stand on. Live
             // 2026-12-08: aims of 44 to 51 cells travelled exactly, 65 and more 55.6, 11 to 20 stretched to 40.
             int variation = SkillsFor(player).BehaviourVariation(effect);
-            int least = variation switch { 1 => 55, 2 => 25, _ => 40 }, most = variation == 2 ? 25 : 55;
-            int dx = aim.X - from.X, dy = aim.Y - from.Y, d2 = dx * dx + dy * dy;
-            float length = MathF.Sqrt(d2);
-            float f = d2 < least * least ? least / length : d2 > most * most ? most / length : 1f;
-            var end = (from.X + (int)MathF.Floor(dx * f + 0.5f), from.Y + (int)MathF.Floor(dy * f + 0.5f));
+            var offset = WhirlingBladesOffset(variation, aim.X - from.X, aim.Y - from.Y);
+            var end = (from.X + offset.X, from.Y + offset.Y);
             var last = from;
             bool hasGrid = player.Layout.GridW > 0 && player.Layout.GridH > 0;
             foreach (var cell in ClientPathfinder.Line(from, end).Skip(1))

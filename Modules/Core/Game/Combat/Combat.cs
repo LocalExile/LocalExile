@@ -1552,7 +1552,7 @@ public static partial class Game
 
     static async Task CastOn(Player player,
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt, bool walkedUp,
-        double? rawRequestedAt)
+        double? rawRequestedAt, WhirlingBladesInput? bufferedWhirl = null)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
         string? effectId = SkillsFor(player).EffectId(gem.Effect);
@@ -1829,7 +1829,9 @@ public static partial class Game
                 double now = ProjectileWorldTime(player);
                 double walkAt = Math.Max(requestedAt, now);
                 var from = player.Walk.Position(walkAt);
-                var point = WhirlingBladesAim(player.Walk, m.Walk, from, now, rawRequestedAt);
+                if (bufferedWhirl is { } input && !ReferenceEquals(input.Binding, m.Binding)) return;
+                var point = bufferedWhirl is { } held ? (from.X + held.Offset.X, from.Y + held.Offset.Y)
+                    : WhirlingBladesAim(player.Walk, m.Walk, from, now, rawRequestedAt);
                 var to = MovementLanding(player, gem.Effect, from, point, use.SkillId, use.Flags);
                 travelAt = now;
                 sampledWhirlingBlades = (from, point, to, walkAt);
@@ -1908,7 +1910,8 @@ public static partial class Game
             Interlocked.Exchange(ref startCharge, null)?.Invoke();
             // A peer resolving the monster again can reverse the dash after it crosses the player.
             // Only the action echo uses ground aim. Combat still owns the original target.
-            var started = InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, aim.X, aim.Y,
+            var echo = predictiveWhirl ? WhirlingBladesPeerAim(player, gem.Effect, stand, aim) : aim;
+            var started = InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, echo.X, echo.Y,
                 use.SkillId, use.Sequence, use.Flags, targetObjectId: predictiveWhirl ? null : use.TargetId);
             if (flickers)
             {

@@ -1893,9 +1893,9 @@ refuses a use whose line meets such a cell within the weapon's reach plus the pl
 120 cells; the client discards a refused use. Live 2026-12-08: the client discarded 9 uses into walls and 7 past 120
 cells, and after both changes all 56 landings of a session matched the server's within 2 cells.
 A Predictive use on a monster gives its ID, so the server estimates the relative aim from both walkers at input
-time, from 250 ms before the simulation boundary through one tick after it.
-The server sends the resulting ground aim to observers so they cannot retarget a monster that crossed the player.
-Replaced paths limit that estimate.
+time, from 250 ms before the simulation boundary through one tick after it. Both positions use the earlier
+frame limit when the monster runs in Lockstep. A buffered input keeps that relative aim across path changes.
+Observers get a ground aim within 120 cells that traces the same slide, even when the monster has crossed the player.
 The attack reservation and movement use one landing on the current simulation clock.
 
 **Leap Slam** (ActionTypes `LeapSlam` 0x9779) resolves its range independently of its damage radius.

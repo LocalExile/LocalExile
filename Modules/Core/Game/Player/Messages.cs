@@ -224,6 +224,8 @@ public static partial class Game
             : OperatingSystem.IsLinux() && ClockGetTime(3, out var time) == 0 ? time.Seconds * 1000 + time.Nanoseconds / 1_000_000
             : 0;
 
+    readonly record struct HeldInput(ushort Id, byte[] Bytes, bool WalkedUp, long ReadAt, WhirlingBladesInput? Whirl);
+
     sealed class HoldGraceState
     {
         public int Generation;
@@ -232,7 +234,7 @@ public static partial class Game
         public int Retries;
         public bool Scheduled;
         public bool InFlight;
-        public readonly List<(ushort Id, byte[] Bytes, bool WalkedUp, long ReadAt)> Pending = [];
+        public readonly List<HeldInput> Pending = [];
     }
 
     static readonly Store<Player, HoldGraceState> HoldGraceStates = new();
@@ -241,6 +243,13 @@ public static partial class Game
 
     static void EnqueueHoldGrace(Player player, HoldGraceState slot, ushort msgId, byte[] msgBytes,
         bool msgWalkedUp, long msgReadAt)
+    {
+        var whirl = msgId == InstanceTransfer.UseSkillOnObjectId
+            ? BufferWhirlingBlades(player, InstanceTransfer.ReadUseSkillOnObject(msgBytes), msgReadAt) : null;
+        EnqueueHoldGrace(player, slot, new(msgId, msgBytes, msgWalkedUp, msgReadAt, whirl));
+    }
+
+    static void EnqueueHoldGrace(Player player, HoldGraceState slot, HeldInput input)
     {
         if (slot.Pending.Count >= MaxHoldGracePending)
         {
@@ -272,7 +281,7 @@ public static partial class Game
             }
             slot.Pending.RemoveAt(evict >= 0 ? evict : 0);
         }
-        slot.Pending.Add((msgId, msgBytes, msgWalkedUp, msgReadAt));
+        slot.Pending.Add(input);
     }
 
     static void ClearHoldGraceDeferral(Player player, bool preserveChannelEnd = false)
@@ -313,7 +322,7 @@ public static partial class Game
         InstanceProtocol.IsChannelUpdate(id)
             || id is InstanceProtocol.ChannelEndId or InstanceProtocol.RetargetActionId;
 
-    static bool HasNonChannelAction(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp, long ReadAt)> items)
+    static bool HasNonChannelAction(ReadOnlySpan<HeldInput> items)
     {
         for (int i = 0; i < items.Length; i++)
             if (!IsHoldGraceFollowUp(items[i].Id)) return true;
@@ -348,7 +357,7 @@ public static partial class Game
     static async Task DrainHoldGraceAsync(Player p, HoldGraceState cur, int gen, int epoch, int interruption)
     {
         void PreserveRemainingChannelEnds(
-            ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp, long ReadAt)> items, int start)
+            ReadOnlySpan<HeldInput> items, int start)
         {
             if (p.Closed || p.LeavingArea || p.PlayerLife == 0
                 || p.Connection.LockstepClient
@@ -360,7 +369,7 @@ public static partial class Game
             for (int i = start; i < items.Length; i++)
             {
                 if (items[i].Id != InstanceProtocol.ChannelEndId) continue;
-                EnqueueHoldGrace(p, cur, items[i].Id, items[i].Bytes, items[i].WalkedUp, items[i].ReadAt);
+                EnqueueHoldGrace(p, cur, items[i]);
                 preserved = true;
             }
             if (preserved && !p.Paused)
@@ -386,8 +395,7 @@ public static partial class Game
                         cur.Epoch = epoch;
                         cur.InterruptionGeneration = interruption;
                         for (int ri = 0; ri < batch.Length; ri++)
-                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp,
-                                batch[ri].ReadAt);
+                            EnqueueHoldGrace(p, cur, batch[ri]);
                         ScheduleHoldGraceReplay(p, cur, epoch, interruption, again, cur.Retries + 1);
                         return;
                     }
@@ -438,11 +446,9 @@ public static partial class Game
                         cur.Epoch = epoch;
                         cur.InterruptionGeneration = interruption;
                         for (int ri = qi; ri < batch.Length; ri++)
-                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp,
-                                batch[ri].ReadAt);
+                            EnqueueHoldGrace(p, cur, batch[ri]);
                         for (int ni = 0; ni < newer.Length; ni++)
-                            EnqueueHoldGrace(p, cur, newer[ni].Id, newer[ni].Bytes, newer[ni].WalkedUp,
-                                newer[ni].ReadAt);
+                            EnqueueHoldGrace(p, cur, newer[ni]);
                         if (HasNonChannelAction(batch.AsSpan(qi)) || HasNonChannelAction(newer))
                             p.HeldMove = null;
                         ScheduleHoldGraceReplay(p, cur, epoch, interruption, reLeft, cur.Retries + 1);
@@ -450,7 +456,7 @@ public static partial class Game
                     }
                     var item = batch[qi];
                     await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, item.ReadAt, item.WalkedUp, MaxHoldGraceDefers,
-                        replayed: true);
+                        replayed: true, bufferedWhirl: item.Whirl);
                     if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                         || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                         || p.ActionInterruptionGeneration != interruption)
@@ -478,7 +484,8 @@ public static partial class Game
         OnClientMessagesCore(messages, unknown, player, readAt, walkedUp, holdGraceRetries: 0);
 
     static async Task OnClientMessagesCore(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
-        Player player, long readAt, bool walkedUp, int holdGraceRetries, bool replayed = false)
+        Player player, long readAt, bool walkedUp, int holdGraceRetries, bool replayed = false,
+        WhirlingBladesInput? bufferedWhirl = null)
     {
         // Replaying after a hold starts the use now, but the aim still belongs to the original socket read.
         long aimReadAt = readAt;
@@ -1204,7 +1211,7 @@ public static partial class Game
             {
                 var use = InstanceTransfer.ReadUseSkillOnObject(bytes);
                 // In the background: the player may first walk to the target, and the read loop must keep answering ticks.
-                _ = OnUseObject(player, use, player.ClockAt(readAt), player.RawClockAt(aimReadAt));
+                _ = OnUseObject(player, use, player.ClockAt(readAt), player.RawClockAt(aimReadAt), bufferedWhirl);
             }
             else if (id == InstanceProtocol.BindSkillId)
             {

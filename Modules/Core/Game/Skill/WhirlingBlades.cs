@@ -1,4 +1,5 @@
 using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public static partial class Game
@@ -20,9 +21,53 @@ public static partial class Game
     {
         double aimAt = readAt is double at && double.IsFinite(at) && at > 0
             ? Math.Clamp(at, now - .25, now + TickSeconds) : now;
+        // In mixed-mode areas only the runner's monster may be capped at the current frame.
+        aimAt = Math.Min(player.FrameOf?.Invoke(aimAt)?.Start ?? aimAt, monster.FrameOf?.Invoke(aimAt)?.Start ?? aimAt);
         var origin = player.Position(aimAt);
         var target = monster.Position(aimAt);
         return (from.X + (target.X - origin.X), from.Y + (target.Y - origin.Y));
+    }
+
+    internal readonly record struct WhirlingBladesInput(SpawnedMonster.AreaBinding Binding, (int X, int Y) Offset);
+
+    // A new walk order discards the previous segment. Save the direction before a hold can outlive it.
+    static WhirlingBladesInput? BufferWhirlingBlades(Player player, InstanceTransfer.UseSkillOnObject use, long readAt)
+    {
+        var skills = SkillsFor(player);
+        if (!skills.IsGemSkill(use.SkillId)) return null;
+        var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
+        if (gem.Name is null || !IsWhirlingBlades(skills.EffectId(gem.Effect))) return null;
+        using var gate = ProjectileMutation(player, advance: false);
+        if (player.Area.Monsters.GetValueOrDefault(use.TargetId) is not { Binding: { } binding } m) return null;
+        return new(binding, WhirlingBladesAim(player.Walk, m.Walk, default, ProjectileWorldTime(player), player.RawClockAt(readAt)));
+    }
+
+    static (int X, int Y) WhirlingBladesOffset(int variation, int dx, int dy)
+    {
+        int least = variation switch { 1 => 55, 2 => 25, _ => 40 }, most = variation == 2 ? 25 : 55;
+        long d2 = (long)dx * dx + (long)dy * dy;
+        float length = MathF.Sqrt(d2);
+        float f = d2 < least * least ? least / length : d2 > most * most ? most / length : 1f;
+        return ((int)MathF.Floor(dx * f + .5f), (int)MathF.Floor(dy * f + .5f));
+    }
+
+    const int WhirlingGroundRange = 120;
+
+    static (int X, int Y) WhirlingBladesPeerAim(Player player, int effect, (int X, int Y) from, (int X, int Y) aim)
+    {
+        long dx = aim.X - from.X, dy = aim.Y - from.Y;
+        if (dx * dx + dy * dy <= WhirlingGroundRange * WhirlingGroundRange) return aim;
+        // Object aims have no ground range limit. Echo twice the unclipped offset (at most 55 cells),
+        // adjusting for integer rounding so the observer traces the very same line through terrain.
+        int variation = SkillsFor(player).BehaviourVariation(effect);
+        var offset = WhirlingBladesOffset(variation, (int)dx, (int)dy);
+        int x = 2 * offset.X, y = 2 * offset.Y;
+        if (WhirlingBladesOffset(variation, x, y) == offset) return (from.X + x, from.Y + y);
+        for (int i = -1; i <= 1; i++)
+            for (int j = -1; j <= 1; j++)
+                if (WhirlingBladesOffset(variation, x + i, y + j) == offset)
+                    return (from.X + x + i, from.Y + y + j);
+        return (from.X + x, from.Y + y);
     }
 
     // Whether the client starts a Whirling Blades use; it discards one it refuses (keep +0x240 is false). Its start check
@@ -35,7 +80,7 @@ public static partial class Game
         (int X, int Y) aim, bool atObject)
     {
         long dx = aim.X - from.X, dy = aim.Y - from.Y;
-        if (!atObject && dx * dx + dy * dy > 120 * 120) return false;
+        if (!atObject && dx * dx + dy * dy > WhirlingGroundRange * WhirlingGroundRange) return false;
         var weapon = HandWeapon(player, AttackHandFor(player, skill, sequence));
         long reach = MeleeSkillReach(player, weapon, effect, SupportedSkill(player, skill).Stats) + LivingCollision.PlayerSize;
         var layout = player.Layout;
