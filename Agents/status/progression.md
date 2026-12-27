@@ -105,7 +105,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Unholy Might on crit, Master of Fear / Doedre's Apathy Unnerve on cursed enemies, Touch of Cruelty Chaos spell
   Hinder, Stormrider Power Charge on shocking chilled enemies, Disease Vector poison no-regen, Arcane Pyrotechnics
   Arcane Surge on trap/mine triggers, and Cover in Ash on hit.
-- Dual Wielding Mastery's different-weapon-types damage. Docs: [20](../docs/protocol/20-damage.md) §2b.
+- Dual Wielding Mastery's different-weapon-types damage. Hollow Palm Technique satisfies dual-wielding passive
+  conditions and alternates unarmed main/off hands (Ambidexterity and Smite checked live).
+  Docs: [20](../docs/protocol/20-damage.md) §2b.
 - Passive mastery effects on defences, attributes and equipment: slot increases (helmet ES, gloves and boots armour,
   body evasion), the all-equipment and socket conditions, per-mastery attributes, six Life masteries, the full-life
   threshold, per-dagger suppression and the shield, claw and dual-wield effects.

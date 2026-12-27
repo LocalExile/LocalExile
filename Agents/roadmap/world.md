@@ -8,6 +8,18 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### A server tick loop
 
+- In live co-op, check same-ID replacements during join, item pickup after leaving and returning to range,
+  and re-entry after daemon expiry in both network modes.
+  Stagger three players’ first frames and check that expiring effects disappear for all three in either caster order.
+  Check that a late entrant sees current life and buffs without a second create or a repeated animation.
+  Show and hide a private object twice before the next frame and check that its replacement and peer copies survive.
+  A replacement should inherit no life, stats or buffs from the previous object.
+  Have a late joiner watch a summon update and disappear, then cancel a transfer with projectiles in flight.
+  Confirm the player stays visible to peers and the old totem and its beams disappear.
+  Check that a mercenary's ballistas disappear for both players when the owner leaves or the module reloads.
+  On travel and reload, check that Desecrate, Slipstream, tethers, melee impacts and Winter Orb mortars disappear.
+  Check predictive skill-bar restoration after a whole skill-list refresh and the maze return portal for bots.
+
 - Continuous player recovery has its own 16 ms elapsed-game-time loop (regeneration, flasks and self RF);
   native ES regeneration, source removal and transfer/relog controls pass.
   Broader recovery and self RF visual verification remains separate.

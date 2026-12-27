@@ -621,7 +621,8 @@ public static partial class Game
         if (Stat.OffHandWeaponType is var offTypeKey) stats.TryAdd(offTypeKey, offType);
         if (Stat.IsDualWielding is var dualKey)
             stats.TryAdd(dualKey, WeaponTypeStats.IsDualWielding(mainType, offType,
-                Stat.UnarmedCountsAsDualWielding is var unarmedKey && stats.GetValueOrDefault(unarmedKey) != 0) ? 1 : 0);
+                stats.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0
+                && stats.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding) != 0) ? 1 : 0);
         // Both hands' weapon stats. A dual-wielded attack swings the off hand as well, and the client sets that strike's
         // weapon up from the off hand's own final stats (it derives nothing itself, 11-skills.md §4).
         foreach (var (k, v) in WeaponStats(player, WeaponOf(player, mainHand), stats)) stats[k] = v;
@@ -670,7 +671,8 @@ public static partial class Game
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
             // Undeniable's off-hand accuracy too, as the default attack's timing (DefaultAttackSeconds) counts it.
             int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, equipped, off,
-                stats, baseSpeed, AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
+                stats, baseSpeed, AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1),
+                includeUnarmedMelee: defaultMainHandSpeed is not null);
             double offMultiplier = OffHandRunegraftSpeedMultiplier(stats);
             double offSeconds = DualWieldPanel.OffHandSeconds(off, offSpeed) / offMultiplier;
             list.AddRange(off.OffStats(stats, offHit,
@@ -1952,7 +1954,7 @@ public static partial class Game
                 else _ = Restore();
             });
         }
-        else return Restore();
+        else if (!Program.AfterSendProjection(player, () => _ = Restore())) return Restore();
         return Task.CompletedTask;
     }
 

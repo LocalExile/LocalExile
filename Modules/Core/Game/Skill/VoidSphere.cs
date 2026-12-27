@@ -323,11 +323,7 @@ public static partial class Game
             if (spheres.GetValueOrDefault(sphere.Caster) != sphere) return;
             spheres.Remove(sphere.Caster);
             if (retire) RetireSkillEffectObject(sphere.Id);
-            else WorldRecords(sphere.Id, () =>
-            {
-                Player.UntrackProjectileObject(sphere.Id);
-                return [InstanceProtocol.RemoveObject(sphere.Id)];
-            }, remove: true);
+            else RemoveTrackedObject(sphere.Id);
         }
 
         void ClearVoidSpheres()

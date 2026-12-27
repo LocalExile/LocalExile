@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -42,30 +41,11 @@ public static partial class Game
         ReadEquippedLocalKillFlags(player).HasCreateFungalGroundOnKill
         || PlayerStatValues(player).GetValueOrDefault(Stat.LocalDisplayTriggerLevelXCreateFungalGroundOnKill) > 0;
 
-    static byte[] SporeguardRemoveBytes(uint id)
-    {
-        var remove = InstanceProtocol.RemoveObject(id);
-        BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
-        return remove;
-    }
-
     static void PurgeSporeguardObjects(Player player, GameArea? area, List<uint>? retired)
     {
-        if (area is null || retired is null || retired.Count == 0) return;
-        if (area.Owned)
-        {
-            foreach (uint id in retired)
-                area.Delta.RemoveSharedObject(id, SporeguardRemoveBytes(id), $"0x02bd area exit removes fungal ground 0x{id:x}");
-            return;
-        }
+        if (area is null || retired is null) return;
         foreach (uint id in retired)
-            area.Objects.RecordDirect(id, SporeguardRemoveBytes(id), AreaDelta.Kind.Remove, player);
-        if (area.Driven)
-            area.Defer(a =>
-            {
-                foreach (uint id in retired)
-                    a.Delta.RemoveSharedObject(id, SporeguardRemoveBytes(id), $"0x02bd area exit removes fungal ground 0x{id:x}");
-            });
+            area.Objects.RetireOwned(id, player, $"0x02bd area exit removes fungal ground 0x{id:x}");
     }
 
     static void ResetSporeguardStateLocked(SporeguardState state, GameArea? nextArea,

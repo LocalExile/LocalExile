@@ -822,11 +822,13 @@ public static partial class Game
             extra += AttackBaseCriticalStrike.IncreasedSum(selected, key => Get(key))
                 - AttackBaseCriticalStrike.IncreasedSum(weapon, key => Get(key));
         extra += JewelRound5AttackCriticalChanceBonusPct(playerStats, hand);
-        bool melee = hand == AttackHand.Off && EquippedOffhandWeaponFor(player) is { } off
-            ? off.Melee : weapon.Unarmed || weapon.Melee;
+        var off = hand == AttackHand.Off ? EquippedOffhandWeaponFor(player) : null;
+        bool melee = off is not null ? off.Melee : weapon.Unarmed || weapon.Melee;
         int meleeMore = SecondSightCriticalMore(player, playerStats, melee);
         long increased = (handIncreased ?? HandAttackCriticalIncrease(player, hand, playerStats)) + extra;
-        int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get) + extraBaseCrit);
+        int unarmedOffBonus = off is not null && !WeaponAttributeDamage.Armed(off) ? weaponBase : 0;
+        int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get)
+            + unarmedOffBonus + extraBaseCrit);
         return AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Get, skill: null, meleeMore: meleeMore);
     }
 

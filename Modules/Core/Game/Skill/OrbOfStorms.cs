@@ -79,7 +79,6 @@ public static partial class Game
         readonly Dictionary<uint, StormOrb> stormOrbs = [];
         // Oldest first: a caster over its limit loses the first of its own.
         readonly List<HostileStormOrb> hostileStormOrbs = [];
-        GameArea? stormOrbArea;
         // Gameplay can finish before the output queue admits the removal. Keep ownership
         // until then so disconnect and transfer can still retire the original area's copies.
         sealed class SuppressedOrbObject(uint id, GameArea area, (int X, int Y) at, string art, float scale)
@@ -100,7 +99,7 @@ public static partial class Game
                 new EffectObject(At.X, At.Y, Art) { Scale = Scale }.Blob());
         }
 
-        readonly HashSet<uint> stormOrbObjects = [];
+        readonly Dictionary<uint, Player.ProjectileRegistration> stormOrbObjects = [];
         readonly Dictionary<uint, SuppressedOrbObject> suppressedStormOrbObjects = [];
 
         sealed class HostileStormOrb(uint caster, uint id, uint areaId, (int X, int Y) at, double radius, MonsterAttack hit,
@@ -389,7 +388,6 @@ public static partial class Game
             bool suppressCasterVisual = false)
         {
             var castArea = Player.Area;
-            stormOrbArea = castArea;
             float areaScale = Art.ArtRadius(StormOrbArea) is int nativeRadius and > 0
                 ? (float)(radius * (250d / 23) / nativeRadius) : 1;
             if (!suppressCasterVisual)
@@ -828,8 +826,8 @@ public static partial class Game
 
         void TrackStormOrbObject(uint id)
         {
-            lock (stormOrbObjects) stormOrbObjects.Add(id);
-            Player.TrackProjectileObject(id);
+            if (Player.RegisterProjectileObject(id) is { } registration)
+                lock (stormOrbObjects) stormOrbObjects.Add(id, registration);
         }
 
         void RemoveStormOrbObject(uint id, bool suppressCasterFallback = false)
@@ -843,29 +841,21 @@ public static partial class Game
                 return;
             }
             if (suppressCasterFallback) return;
-            Enqueue(async () =>
-            {
-                if (stormOrbArea is not { } area) return;
-                await SendWorldRecordsNow(id, () => [InstanceProtocol.RemoveObject(id)], null,
-                    create: false, remove: true, wake: false);
-                // A cancelled admission leaves the create in the area's replay.
-                if (area.Objects.Has(id)) return;
-                lock (stormOrbObjects)
-                    if (!stormOrbObjects.Remove(id)) return;
-                Player.UntrackProjectileObject(id);
-            });
+            Player.ProjectileRegistration? registration;
+            lock (stormOrbObjects)
+                if (!stormOrbObjects.Remove(id, out registration)) return;
+            RemoveTrackedObject(id, registration);
         }
 
         void ClearStormOrbs()
         {
             hostileStormOrbs.Clear();
             stormOrbs.Clear();
-            uint[] objects;
+            Player.ProjectileRegistration[] objects;
             SuppressedOrbObject[] suppressed;
-            var area = stormOrbArea;
             lock (stormOrbObjects)
             {
-                objects = [.. stormOrbObjects];
+                objects = [.. stormOrbObjects.Values];
                 stormOrbObjects.Clear();
                 suppressed = suppressedStormOrbObjects.Count == 0 ? [] : [.. suppressedStormOrbObjects.Values];
                 suppressedStormOrbObjects.Clear();
@@ -873,10 +863,7 @@ public static partial class Game
             }
             foreach (var entry in suppressed)
                 DestroySuppressedObject(entry);
-            foreach (uint id in objects) RetireSkillEffectObject(id);
-            if ((Player.LeavingArea || Player.Closed) && area is not null)
-                RetirePlacedObjects(Player, area, objects.Where(area.Objects.Has).ToArray());
-            stormOrbArea = null;
+            foreach (var registration in objects) RetireSkillEffectObject(registration.Id, registration);
         }
     }
 }

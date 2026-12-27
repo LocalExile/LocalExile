@@ -134,7 +134,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         session.Advance();
         double acceptedAt = swingAt ?? ProjectileWorldTime(player);
-        double duration = SupportedAttackSeconds(player, id);
+        double duration = SupportedAttackSeconds(player, id, sequence);
         double contact = GemAttackContactDelay(player, gem.Effect, duration, out _, out _);
         int action = player.ActionCount;
         var source = SupportedSkill(player, id);

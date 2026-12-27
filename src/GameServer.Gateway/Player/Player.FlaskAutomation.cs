@@ -27,8 +27,30 @@ public sealed class FlaskAutomationState
     public readonly ConcurrentQueue<FlaskAutomationStep> Events = new();
     readonly HashSet<FlaskAutomationEvent> roots = [];
     public readonly SemaphoreSlim UseGate = new(1, 1);
-    // Presentation receipts and revisions are accessed in the area's frame, including at the send gate.
+    // The frame queues work while output projects the head and cleanup may withdraw ground art.
+    // Keep the list lock out of gameplay callbacks and all send waits.
     public readonly List<FlaskOutput> Packets = [];
+
+    public void QueuePacket(FlaskOutput packet)
+    {
+        lock (Packets) Packets.Add(packet);
+    }
+
+    public FlaskOutput? NextPacket()
+    {
+        lock (Packets) return Packets.Count == 0 ? null : Packets[0];
+    }
+
+    public bool TakePacket(FlaskOutput expected)
+    {
+        lock (Packets)
+        {
+            if (Packets.Count == 0 || !ReferenceEquals(Packets[0], expected)) return false;
+            Packets.RemoveAt(0);
+            return true;
+        }
+    }
+
     /// <summary>One publisher drains Packets at a time: several loops publish them (recovery, the projectile output,
     /// flask use), and two that took the same create each reserved its object id.</summary>
     public readonly SemaphoreSlim PublishGate = new(1, 1);

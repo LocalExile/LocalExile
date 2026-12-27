@@ -241,8 +241,7 @@ public static class CampaignDoors
         if (opened)
         {
             player.RemoveBlocker(door.Id);
-            bool removed = player.DoorBarriers.Remove(door.Id);
-            removed |= player.SightDoorBarriers.Remove(door.Id);
+            bool removed = player.RemoveDoorBarrier(door.Id);
             if (removed && updateBarrier) player.UpdateBarrier();
             return removed;
         }
@@ -256,11 +255,8 @@ public static class CampaignDoors
             player.RemoveBlocker(door.Id);
         if (barrier.Count > 0)
         {
-            player.DoorBarriers[door.Id] = barrier;
-            if (!string.IsNullOrEmpty(door.Model) && ServerLevels.HasModelHull(door.Model))
-                player.SightDoorBarriers[door.Id] = ServerLevels.ModelSightCells(door.Model, door.X, door.Y, door.Rotation);
-            else
-                player.SightDoorBarriers.Remove(door.Id);
+            player.SetDoorBarrier(door.Id, barrier, !string.IsNullOrEmpty(door.Model) && ServerLevels.HasModelHull(door.Model)
+                ? ServerLevels.ModelSightCells(door.Model, door.X, door.Y, door.Rotation) : null);
             if (updateBarrier) player.UpdateBarrier();
             return true;
         }
