@@ -178,9 +178,27 @@ public static partial class Game
     public static void OnLockstepRequest(Player player, ushort id, byte[] bytes) => ApplyLockstepRequest(player, id, bytes);
 
     // Returns false when the request was ignored/rejected and will produce no action response, so telemetry does not
-    // leave a stale pending wait.
+    // leave a stale pending wait. Synchronous callers observe a failed terminal close here.
     internal static bool ApplyLockstepRequest(Player player, ushort id, byte[] bytes)
     {
+        bool accepted = ApplyLockstepRequestCore(player, id, bytes, out var terminal);
+        if (terminal.IsCompletedSuccessfully) return accepted;
+        _ = terminal.ContinueWith(t => Console.WriteLine(
+            $"[gateway] {player.Connection.Remote} lockstep 0x{id:x4} terminal NPC close failed: "
+            + $"{t.Exception?.GetBaseException().Message}"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return accepted;
+    }
+
+    // Production dispatch awaits the terminal NPC close before the handler reports completion.
+    internal static bool ApplyLockstepRequest(Player player, ushort id, byte[] bytes, out Task terminal) =>
+        ApplyLockstepRequestCore(player, id, bytes, out terminal);
+
+    static bool ApplyLockstepRequestCore(Player player, ushort id, byte[] bytes, out Task terminal)
+    {
+        terminal = Task.CompletedTask;
         var here = LockstepClientCell(player, player.Connection.LockstepFrame?.Start ?? AreaTime(player));
         if (id == InstanceProtocol.LockstepMoveStartId)
         {
@@ -190,7 +208,7 @@ public static partial class Game
             bool move = SkillsFor(player).ActionName(click.SkillId) == "Move";
             if (move && (click.Flags & InstanceTransfer.InitialPressFlag) == 0 && player.LockstepInteractionTarget is uint used
                 && LockstepInteractionActive(player, used)) return false;
-            _ = WalkOffNpcList(player);
+            terminal = WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             (int X, int Y) aim = (here.X + click.Dx, here.Y + click.Dy);
             player.LockstepUse = null;
@@ -310,7 +328,7 @@ public static partial class Game
                     }
                 }
             }
-            _ = WalkOffNpcList(player);
+            terminal = WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             ClearFreshLockstepMovePress(player);
             player.LockstepHold.Clear();

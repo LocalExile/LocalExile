@@ -1133,9 +1133,10 @@ public static partial class Game
             {
                 // The client chose lockstep (07 §6): it is served as it asks. Only accepted requests are timed, after
                 // the handler decides whether they were ignored/rejected.
-                bool accepted = ApplyLockstepRequest(player, id, bytes);
+                bool accepted = ApplyLockstepRequest(player, id, bytes, out var terminal);
                 if (accepted && ConnectionPerformance.TraceLockstep)
                     player.Connection.Performance.LockstepRequest(readAt, id);
+                if (!terminal.IsCompletedSuccessfully) await terminal;
                 if (id == InstanceProtocol.LockstepMoveUpdateId && !HeldLockstepAimedChannel(player))
                     await AimLockstepChannel(player);
             }
