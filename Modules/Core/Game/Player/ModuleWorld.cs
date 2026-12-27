@@ -237,19 +237,26 @@ public static partial class Game
                 var entity = new EntityId(targetObjectId);
                 if (recipient is not null) area.SetStatBuffForEntity(entity, recipient, owner, stats);
                 else area.SetStatBuff(entity, owner, stats);
-                _ = AreaFrames.Start(async () =>
+
+                // Dropping a script delay deliberately abandons its continuation. An already
+                // committed grant needs its cleanup on cancellation as well as expiry.
+                void Remove(GameArea world)
                 {
-                    try
+                    if (buff is not null) world.Buffs.ClearIfCurrent(targetObjectId, buff);
+                    world.RemoveStatBuff(entity, owner, recipient);
+                }
+                if (player.Frames.Running) CommitAfter(area, seconds, Remove);
+                else
+                {
+                    var stopping = CombatLifetime?.Stopping ?? default;
+                    _ = AreaFrames.Start(async () =>
                     {
-                        await AreaDelay(player, seconds);
-                    }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
-                    finally
-                    {
-                        if (recipient is not null && buff is not null) area.Buffs.ClearIfCurrent(targetObjectId, buff);
-                        area.RemoveStatBuff(entity, owner, recipient);
-                    }
-                });
+                        try { await AreaDelay(player, seconds, stopping); }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                            or InvalidOperationException or OperationCanceledException) { }
+                        finally { Remove(area); }
+                    });
+                }
             }
             await Task.CompletedTask;
             return true;

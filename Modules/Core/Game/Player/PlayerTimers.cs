@@ -76,18 +76,23 @@ public static partial class Game
     {
         long frames = AreaDelayFrames(seconds);
         var owner = recipient ?? player.Registration.Entity;
-        InArea(player, a => a.AddPlayerTimer(owner, new AreaTimer
+        var source = CombatLifetime;
+        InArea(player, a =>
         {
-            EndFrame = a.Frame + frames,
-            OnEnd = _ =>
+            if (source is { IsActive: false }) { cancelled?.Invoke(); return; }
+            a.AddPlayerTimer(owner, new AreaTimer
             {
-                if (!player.Closed && player.Registration.Entity == owner && CurrentGameWork) work();
-                else cancelled?.Invoke();
-            },
-            OnCancel = cancelled,
-            Owner = new EntityId(player.Id),
-            Source = CombatLifetime,
-        }), owner);
+                EndFrame = a.Frame + frames,
+                OnEnd = _ =>
+                {
+                    if (!player.Closed && player.Registration.Entity == owner && CurrentGameWork) work();
+                    else cancelled?.Invoke();
+                },
+                OnCancel = cancelled,
+                Owner = new EntityId(player.Id),
+                Source = source,
+            });
+        }, owner);
     }
 
     /// <summary>Runs <paramref name="work"/> once as the player on the area's timers in <paramref name="seconds"/>, while
@@ -111,12 +116,13 @@ public static partial class Game
     /// For publishing what is already committed.</summary>
     public static void CommitAfter(GameArea area, double seconds, Action<GameArea> commit)
     {
+        var source = CombatLifetime;
         if (area.Driven && !area.Owned) area.Defer(Schedule);
         else Schedule(area);
 
         void Schedule(GameArea here)
         {
-            if (CombatLifetime is not { IsActive: true } source) { commit(here); return; }
+            if (source is not { IsActive: true }) { commit(here); return; }
             here.Timers.Add(new AreaTimer
             {
                 EndFrame = here.Frame + AreaDelayFrames(seconds),
