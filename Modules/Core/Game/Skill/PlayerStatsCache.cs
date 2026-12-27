@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 
 // The player's stats. In an area's frames they are the player's stat graph, stepped once a frame in the Stats phase (below):
@@ -632,11 +633,11 @@ public static partial class Game
         if (++frame.Steps == 300)
         {
             // Game_TRACE=budget: how often the phase changed them and published them (300 frames, about 10 s).
-            if (GameServer.Core.Diagnostics.ServerTrace.Budget)
+            if (ServerTrace.Budget)
             {
                 var busiest = frame.StepRuns.Select((runs, step) => (runs, step: (PlayerStatStep)step)).Where(r => r.runs > 0)
                     .OrderByDescending(r => r.runs).Take(6).Select(r => $"{r.step} {r.runs}");
-                Console.WriteLine($"[stats] {player.Connection.Remote} {frame.Builds} change(s), {graph.RuleRuns} step run(s) so far, {frame.Published} panel(s) in {frame.Steps} frames; {string.Join(", ", busiest)}");
+                ServerLog.EnqueueDiagnostic($"[stats] {player.Connection.Remote} {frame.Builds} change(s), {graph.RuleRuns} step run(s) so far, {frame.Published} panel(s) in {frame.Steps} frames; {string.Join(", ", busiest)}");
             }
             Array.Clear(frame.StepRuns);
             frame.Steps = frame.Builds = frame.Published = 0;
@@ -689,7 +690,7 @@ public static partial class Game
                     runningStep = outer;
                     double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                     // A step this slow is a frame the client waits for.
-                    if (ms >= 10) Console.WriteLine($"[stats] {player.Connection.Remote} step {step} took {ms:0} ms");
+                    if (ms >= 10) ServerLog.EnqueueDiagnostic($"[stats] {player.Connection.Remote} step {step} took {ms:0} ms");
                 }
             });
         // The first step builds them all.
@@ -909,7 +910,7 @@ public static partial class Game
         string names = string.Join(" ", wrong.Take(12));
         int seen = FrameStatsMisses.AddOrUpdate(string.Join(" ", wrong.Take(12).Select(w => w[..w.IndexOf(' ')])), 1, (_, n) => n + 1);
         if (seen is 1 or 10 or 100 or 1000)
-            Console.WriteLine($"[stats-verify] {player.Connection.Remote} {wrong.Length} stat(s) changed unmarked (x{seen}): {names}");
+            ServerLog.EnqueueDiagnostic($"[stats-verify] {player.Connection.Remote} {wrong.Length} stat(s) changed unmarked (x{seen}): {names}");
     }
 
     // ---- the skill list ----

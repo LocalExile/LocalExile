@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -250,9 +251,10 @@ public static partial class Game
         bytes.AddRange(PlayerSkillsIfChanged(player, skills));
         player.SentRage = value;
         player.SentVaalPrevention = prevention;
-        Console.WriteLine($"[gateway] {CharacterName(player)} Rage {value.Current}/{value.Maximum}, "
-            + $"effective {value.Effective}, policy v{RageState.PolicyVersion} "
-            + $"(t={AreaTime(player):0.000})");
+        if (ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] {CharacterName(player)} Rage {value.Current}/{value.Maximum}, "
+                + $"effective {value.Effective}, policy v{RageState.PolicyVersion} "
+                + $"(t={AreaTime(player):0.000})");
         return [.. bytes];
     }
 
