@@ -413,10 +413,15 @@ static class SocialFeature
                 await WithdrawRequest(trade);
                 return;
             }
-            // A service can still be loading its stock, or keep it outside the ordinary shop.
-            // Retire only the conversation present when this request became a trade.
-            static NpcDialogue? OfferedWindow(Player c) => HasActiveNpcPanel(c)
-                ? NpcDialogue.Capture(c, c.TalkingTo) : null;
+            // A service can keep its stock outside the ordinary shop. If it is still
+            // loading, retire its continuation without closing the speaker's option list.
+            static NpcDialogue? OfferedWindow(Player c)
+            {
+                if (c.NpcWindowOpen || c.Shop is not null || c.NpcRewardOffer is not null)
+                    return NpcDialogue.Capture(c, c.TalkingTo);
+                if (c.TalkingTo != 0 && !c.InNpcTalk) ++c.NpcDialogueRevision;
+                return null;
+            }
             var first = player.Id < other.Id ? player : other;
             NpcDialogue? playerWindow, otherWindow;
             lock (first.Npcs)
