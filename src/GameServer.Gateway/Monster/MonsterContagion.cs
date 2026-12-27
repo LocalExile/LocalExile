@@ -25,7 +25,10 @@ public sealed class MonsterContagion
 
     // Replacement can cut the paid interval short. A death before that replacement
     // still spreads the time the original application would have had left.
-    readonly record struct Application(Cast Cast, double Start, double Until, double? OriginalUntil = null);
+    readonly record struct Application(Cast Cast, double Start, EffectDeadline Expiry)
+    {
+        public double Until => Expiry.Until;
+    }
     readonly List<Application> instances = [];
     // Applications that ended in the last Advance: a death inside that Advance may still have been affected by one.
     readonly List<Application> ended = [];
@@ -57,7 +60,9 @@ public sealed class MonsterContagion
         for (int i = 0; i < instances.Count; i++)
         {
             var effect = instances[i];
-            instances[i] = effect with { Until = RecipientEffectTime.RetimedDeadline(effect.Until, Math.Max(now, effect.Start), oldRate, rate) };
+            if (effect.Until <= now) continue;
+            double end = RecipientEffectTime.RetimedDeadline(effect.Until, Math.Max(now, effect.Start), oldRate, rate);
+            instances[i] = effect with { Expiry = effect.Expiry.Change(effect.Start, now, end, rate) };
         }
     }
 
@@ -72,7 +77,7 @@ public sealed class MonsterContagion
     public Cast? ForHitSpread(double now)
     {
         return Strongest(instances, now, spreadsOnHit: true) is { } hit
-            ? hit.Cast with { Seconds = (hit.Until - now) * expiryRate } : null;
+            ? hit.Cast with { Seconds = hit.Expiry.Remaining(now, now) } : null;
     }
 
     /// <summary>The native <c>contagion</c> buff instance on the monster.</summary>
@@ -109,7 +114,8 @@ public sealed class MonsterContagion
             carry = 0;
         }
         // A cast timed before the last advance counts from that advance (that time is already paid).
-        double start = Math.Max(now, last), until = start + cast.Seconds / Math.Max(.25, durationRate);
+        double rate = Math.Max(.25, durationRate);
+        double start = Math.Max(now, last), until = start + cast.Seconds / rate;
         if (Quantities.HasOverrides)
             until = Quantities.OfDouble("contagion_effective_until", until, s_contagionEffectiveUntilInputs,
                 [start, cast.Seconds, durationRate]);
@@ -118,7 +124,8 @@ public sealed class MonsterContagion
             var existing = instances[i];
             if (ReferenceEquals(existing.Cast, cast) && existing.Start <= start && existing.Until >= start)
             {
-                instances[i] = existing with { Until = Math.Max(existing.Until, until) };
+                if (until > existing.Until)
+                    instances[i] = existing with { Expiry = existing.Expiry.Change(existing.Start, start, until, rate) };
                 return;
             }
             // A stronger application can replace a weaker one of the same spread type, but it cannot stand in for a
@@ -128,9 +135,9 @@ public sealed class MonsterContagion
             if (existing.Until <= last || replaced && existing.Start == start)
                 instances.RemoveAt(i);
             else if (replaced && existing.Start < start && existing.Until > start)
-                instances[i] = existing with { Until = start, OriginalUntil = existing.OriginalUntil ?? existing.Until };
+                instances[i] = existing with { Expiry = existing.Expiry.Change(existing.Start, start, start, existing.Expiry.Rate) };
         }
-        instances.Add(new(cast, start, until));
+        instances.Add(new(cast, start, new(until, rate)));
     }
 
     /// <summary>The whole chaos damage dealt from the last advance to <paramref name="now"/> by the strongest application at
@@ -224,8 +231,8 @@ public sealed class MonsterContagion
         var strongest = Strongest(instances.Concat(ended), sample, spreadsOnHit: false);
         if (strongest is { } s)
         {
-            double until = s.OriginalUntil ?? s.Until;
-            if (until > at) diedWith = s.Cast with { Seconds = (until - at) * expiryRate };
+            double seconds = s.Expiry.Remaining(at, sample);
+            if (seconds > 0) diedWith = s.Cast with { Seconds = seconds };
         }
         instances.Clear();
         ended.Clear();
@@ -237,7 +244,7 @@ public sealed class MonsterContagion
     public Cast? TakeSpread(double now)
     {
         var current = Strongest(instances, now, spreadsOnHit: false);
-        var cast = current is { } c ? c.Cast with { Seconds = (c.Until - now) * expiryRate } : diedWith;
+        var cast = current is { } c ? c.Cast with { Seconds = c.Expiry.Remaining(now, now) } : diedWith;
         diedWith = null;
         instances.Clear();
         ended.Clear();

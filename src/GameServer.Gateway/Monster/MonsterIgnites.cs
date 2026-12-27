@@ -205,14 +205,14 @@ public sealed class MonsterIgnites
 
     // Spread: its proliferation radius in cells (0: it does not spread). Proliferated: the copy another monster's
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
-    readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
+    readonly record struct Ignite(double From, EffectDeadline Expiry, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
         KillLootSupport Loot = default, Player? SpreadOwner = null)
     {
         public bool Malediction { get; init; }
         public int PhysicalConversion { get; init; }
         public double BaseSeconds { get; init; }
-        public List<PriorDeadline>? Deadlines { get; init; }
+        public double Until => Expiry.Until;
         public double SettledThrough { get; init; } = double.NegativeInfinity;
         public bool TakenAsChaos { get; init; }
         public bool KillCreditOnly { get; init; }
@@ -230,6 +230,7 @@ public sealed class MonsterIgnites
         public bool KillCreditOnly { get; init; }
         public bool OwnAilment { get; init; }
         public bool PreventsWitherExpiry { get; init; }
+        public double ExpiryRate { get; init; } = 1;
         /// <summary>The ignites it is one of, for the copies of it that spread on.</summary>
         public MonsterIgnites? Holder { get; init; }
     }
@@ -247,25 +248,9 @@ public sealed class MonsterIgnites
     readonly List<Ignite> active = [];
     // Other effects can still be settling an earlier interval. Keep the values they sample,
     // without retaining a player, a proliferation holder or the expired effect itself.
-    // Damage is earned over [From, Until). A spread uses the deadline and clock
-    // that applied at the lethal point, even when payment follows a refresh or removal.
-    readonly record struct PriorDeadline(double ChangedAt, double Deadline, double Rate);
-
-    Ignite ChangeDeadline(Ignite effect, double now, double until, double rate)
-    {
-        if (effect.Source.HasValue || effect.From >= now || effect.Until <= now || effect.Until == until && expiryRate == rate)
-            return effect with { Until = until };
-        var prior = effect.Deadlines ?? [];
-        int stale = 0;
-        while (stale < prior.Count && prior[stale].ChangedAt <= now - 10) stale++;
-        if (stale > 0) prior.RemoveRange(0, stale);
-        if (prior.Count == 0 || prior[^1].ChangedAt < now) prior.Add(new(now, effect.Until, expiryRate));
-        return effect with { Until = until, Deadlines = prior };
-    }
-
     readonly record struct PastIgnite(double From, double Until, uint? Source, bool Own,
         bool Malediction, int DamageTakenPct, KillLootSupport Loot, double DamagePerSecond, bool TakenAsChaos, long Id,
-        double Deadline, double Rate, List<PriorDeadline>? Deadlines);
+        EffectDeadline Expiry);
     List<PastIgnite>? elapsed;
     double latestEnd = double.NegativeInfinity;
 
@@ -276,7 +261,7 @@ public sealed class MonsterIgnites
         latestEnd = Math.Max(latestEnd, end);
         (elapsed ??= []).Add(new(effect.From, end, effect.KillCreditOnly ? null : effect.SpreadOwner?.Id,
             effect.OwnAilment, effect.Malediction, effect.DamageTakenPct, effect.Loot,
-            effect.DamagePerSecond, effect.TakenAsChaos, effect.Id, effect.Until, expiryRate, effect.Deadlines));
+            effect.DamagePerSecond, effect.TakenAsChaos, effect.Id, effect.Expiry));
     }
 
     public bool InflictedBy(uint source, double at, bool own = false)
@@ -390,7 +375,7 @@ public sealed class MonsterIgnites
             var ig = active[i];
             // Proliferation and renewed ground effects follow their source's clock.
             if (ig.From > now || ig.Until <= now || ig.BaseSeconds <= 0) continue;
-            active[i] = ChangeDeadline(ig, now, now + ig.BaseSeconds / expiryRate, expiryRate);
+            active[i] = ChangeExpiry(ig, now, now + ig.BaseSeconds / expiryRate, expiryRate);
             refreshed = true;
         }
         return refreshed;
@@ -612,9 +597,9 @@ public sealed class MonsterIgnites
         for (int i = 0; i < active.Count; i++)
         {
             var effect = active[i];
-            double end = effect.Proliferated ? effect.Until
-                : RecipientEffectTime.RetimedDeadline(effect.Until, Math.Max(effect.From, now), expiryRate, rate);
-            active[i] = ChangeDeadline(effect, now, end, rate);
+            if (effect.Proliferated || effect.Until <= now) continue;
+            double end = RecipientEffectTime.RetimedDeadline(effect.Until, Math.Max(effect.From, now), effect.Expiry.Rate, rate);
+            active[i] = ChangeExpiry(effect, now, end, rate);
         }
         expiryRate = rate;
     }
@@ -914,25 +899,18 @@ public sealed class MonsterIgnites
         double clock = expiryRate;
         foreach (var effect in active)
             if (effect.From <= at && at < effect.Until)
-                Consider(effect.DamagePerSecond, effect.Until, effect.TakenAsChaos, effect.Id, expiryRate, effect.Deadlines);
+                Consider(effect.DamagePerSecond, effect.Expiry, effect.TakenAsChaos, effect.Id);
         if (at < latestEnd && elapsed is not null)
             foreach (var effect in elapsed)
                 if (effect.From <= at && at < effect.Until)
-                    Consider(effect.DamagePerSecond, effect.Deadline, effect.TakenAsChaos, effect.Id, effect.Rate, effect.Deadlines);
+                    Consider(effect.DamagePerSecond, effect.Expiry, effect.TakenAsChaos, effect.Id);
         rate = clock;
         return best;
 
-        void Consider(double dps, double until, bool chaos, long id, double currentRate, List<PriorDeadline>? prior)
+        void Consider(double dps, EffectDeadline expiry, bool chaos, long id)
         {
             if (dps < best.DamagePerSecond || dps == best.DamagePerSecond && id >= first) return;
-            if (prior is not null)
-                foreach (var previous in prior)
-                    if (at < previous.ChangedAt)
-                    {
-                        until = previous.Deadline;
-                        currentRate = previous.Rate;
-                        break;
-                    }
+            var (until, currentRate) = expiry.At(at);
             best = (dps, until, chaos);
             clock = currentRate;
             first = id;
@@ -1054,13 +1032,19 @@ public sealed class MonsterIgnites
         StartIfIdle(now);
         int radius = Math.Max(0, spread);
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
-        active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
+        active.Add(new(now, new(now + seconds / expiryRate, expiryRate), perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
             SpreadOwner: spreadOwner) { Malediction = malediction, BaseSeconds = seconds, KillCreditOnly = killCreditOnly });
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
     }
+
+    // Ground effects renew continuously and never spread on death.
+    static Ignite ChangeExpiry(Ignite effect, double now, double until, double rate) => effect with
+    {
+        Expiry = effect.Source.HasValue ? new(until, rate) : effect.Expiry.Change(effect.From, now, until, rate)
+    };
 
     // Equal DPS is resolved in application order. A support change splits the loot
     // interval in place so it cannot move this effect behind a competing burn.
@@ -1071,12 +1055,12 @@ public sealed class MonsterIgnites
         {
             if (current.From < now)
             {
-                active.Insert(index, ChangeDeadline(current, now, now, expiryRate));
+                active.Insert(index, ChangeExpiry(current, now, now, current.Expiry.Rate));
                 index++;
             }
-            current = current with { From = now, Loot = loot, Deadlines = null };
+            current = current with { From = now, Loot = loot };
         }
-        active[index] = current with { Until = until };
+        active[index] = current with { Expiry = new(until, current.Expiry.Rate) };
     }
 
     /// <summary>Renews a strongest-only damage effect while its source still reaches this actor.</summary>
@@ -1099,10 +1083,10 @@ public sealed class MonsterIgnites
                 RefreshSupport(index, now, end, loot);
                 return;
             }
-            active[index] = current with { Until = now };
+            active[index] = ChangeExpiry(current, now, now, current.Expiry.Rate);
         }
         StartIfIdle(now);
-        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot, SpreadOwner: owner));
+        active.Add(new(now, new(end, expiryRate), perSecond, Source: source, Id: ++nextId, Loot: loot, SpreadOwner: owner));
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to
@@ -1399,7 +1383,7 @@ public sealed class MonsterIgnites
             if (CanSpread(i, now))
                 yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
                 { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos, PreventsWitherExpiry = i.PreventsWitherExpiry,
-                    Holder = this, KillCreditOnly = i.KillCreditOnly, OwnAilment = i.OwnAilment };
+                    Holder = this, ExpiryRate = i.Expiry.Rate, KillCreditOnly = i.KillCreditOnly, OwnAilment = i.OwnAilment };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -1422,7 +1406,7 @@ public sealed class MonsterIgnites
         {
             var current = active[at];
             if (source is { } same && radius == current.Spread && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
-                && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
+                && same.ExpiryRate == current.Expiry.Rate && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
                 && same.KillCreditOnly == current.KillCreditOnly && same.OwnAilment == current.OwnAilment
                 && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
                 && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry
@@ -1431,12 +1415,12 @@ public sealed class MonsterIgnites
                 if (same.Loot != current.Loot) RefreshSupport(at, now, same.Until, same.Loot);
                 return false;
             }
-            active[at] = ChangeDeadline(current, now, now, expiryRate);
+            active[at] = ChangeExpiry(current, now, now, current.Expiry.Rate);
         }
         carried = null;
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         StartIfIdle(now);
-        active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
+        active.Add(new(now, new(s.Until, s.ExpiryRate), s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
                 PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly, OwnAilment = s.OwnAilment });

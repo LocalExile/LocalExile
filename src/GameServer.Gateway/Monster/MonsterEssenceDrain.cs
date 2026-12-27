@@ -23,13 +23,17 @@ public sealed class MonsterEssenceDrain
     }
 
     // Each hit's instance counts from Start (when it landed) to Until.
-    readonly List<(Cast Cast, double Start, double Until)> instances = [];
+    readonly record struct Application(Cast Cast, double Start, EffectDeadline Expiry)
+    {
+        public double Until => Expiry.Until;
+    }
+    readonly List<Application> instances = [];
     double last, carry, expiryRate = 1;
     // The strongest instance it had when it died (Clear), with its expiry, for Contagion's spread on death.
-    (Cast Cast, double Start, double Until)? diedWith;
+    Application? diedWith;
     double? deathAt;
     // The eligible cast may expire during the advance that kills the target.
-    (Cast Cast, double Start, double Until)? lethalSpread;
+    Application? lethalSpread;
 
     /// <summary>The strongest instance affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => ActiveAt(last);
@@ -47,7 +51,7 @@ public sealed class MonsterEssenceDrain
     }
 
     public Cast? ForHitSpread(double now) => Strongest(now, spreadOnly: true) is { } active
-        ? active.Cast with { Seconds = (active.Until - now) * expiryRate } : null;
+        ? active.Cast with { Seconds = active.Expiry.Remaining(now, now) } : null;
 
     public void ApplySpread(double now, Cast cast)
     {
@@ -82,7 +86,7 @@ public sealed class MonsterEssenceDrain
         }
         // A hit timed before the last advance starts counting from that advance (that time is already paid).
         double start = Math.Max(now, last);
-        instances.Add((cast, start, start + cast.Seconds / expiryRate));
+        instances.Add(new(cast, start, new(start + cast.Seconds / expiryRate, expiryRate)));
     }
 
     public void SetExpiryRate(double now, double rate)
@@ -91,9 +95,11 @@ public sealed class MonsterEssenceDrain
         if (rate == expiryRate) return;
         for (int i = 0; i < instances.Count; i++)
         {
-            var (cast, start, until) = instances[i];
-            double pivot = Math.Max(now, start);
-            if (until > pivot) instances[i] = (cast, start, pivot + (until - pivot) * expiryRate / rate);
+            var effect = instances[i];
+            double pivot = Math.Max(now, effect.Start);
+            if (effect.Until <= pivot) continue;
+            double end = pivot + (effect.Until - pivot) * expiryRate / rate;
+            instances[i] = effect with { Expiry = effect.Expiry.Change(effect.Start, now, end, rate) };
         }
         expiryRate = rate;
     }
@@ -216,18 +222,20 @@ public sealed class MonsterEssenceDrain
     public Cast? TakeSpread(double now)
     {
         var taken = Strongest(now, spreadOnly: true) ?? Strongest(last, spreadOnly: true) ?? diedWith;
-        now = deathAt ?? now;
+        double at = deathAt ?? now;
+        double sample = deathAt.HasValue ? Math.BitDecrement(at) : at;
         deathAt = null;
         lethalSpread = null;
         diedWith = null;
         instances.Clear();
         carry = 0;
-        return taken is { } t && t.Until > now ? t.Cast with { Seconds = (t.Until - now) * expiryRate } : null;
+        return taken is { } t && t.Expiry.Remaining(at, sample) is > 0 and var seconds
+            ? t.Cast with { Seconds = seconds } : null;
     }
 
-    (Cast Cast, double Start, double Until)? Strongest(double t, bool spreadOnly = false, Func<Cast, double>? casterFactor = null)
+    Application? Strongest(double t, bool spreadOnly = false, Func<Cast, double>? casterFactor = null)
     {
-        (Cast Cast, double Start, double Until)? best = null;
+        Application? best = null;
         double bestDps = double.NegativeInfinity;
         foreach (var i in instances)
         {
