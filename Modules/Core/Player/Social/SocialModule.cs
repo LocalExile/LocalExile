@@ -442,6 +442,9 @@ static class SocialFeature
             other.PendingTrade = player.PendingTrade = null;
             GuildFeature.ClearRecombinatorModuleWindow(other);
             GuildFeature.ClearRecombinatorModuleWindow(player);
+            // Each captured dialogue still needs an answer if the peer's close or trade open fails.
+            // Keep the trade published until both sides have retired their pending responses.
+            string? failure = null;
             foreach (var c in new[] { other, player })
             {
                 var them = trade.Other(c);
@@ -449,16 +452,17 @@ static class SocialFeature
                 {
                     if ((c == player ? playerWindow : otherWindow) is { } dialogue)
                         await CloseNpcForOtherPanel(c, "0x0084 close NPC offer for player trade", null, dialogue);
+                    if (failure is not null) continue;
                     await SendImmediate(c, InstanceNpcs.TradeOpen(them.Id, PlayerTradeMine, PlayerTradeTheirs,
                         PlayerTradeOpenFlags, CharacterName(them), -1), $"0x00b8 trade with {CharacterName(them)} open",
                         still: () => Current(trade));
                 }
                 catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
                 {
-                    await CancelActiveTrade(trade, $"trade open failed: {ex.Message}");
-                    return;
+                    failure ??= $"trade open failed: {ex.Message}";
                 }
             }
+            if (failure is not null) await CancelActiveTrade(trade, failure);
         });
     }
 
