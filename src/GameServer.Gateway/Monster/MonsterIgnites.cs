@@ -514,11 +514,23 @@ public sealed class MonsterIgnites
         DegenLootSource? loot)
     {
         double amount = Math.FusedMultiplyAdd(rate, until - from, bank.Amount);
-        int whole = WholePoints(amount);
+        // Do not snap an open interval independently. Another holder may contribute at this
+        // very cutoff. FoldAt rounds the combined balance only when committing or moving past it.
+        int whole = rate == 0 ? WholePoints(amount) : (int)Math.Clamp(amount, 0, int.MaxValue);
         if (whole > 0)
             (pending ??= []).Add(new(from, until, bank.Amount, rate, whole, secondary, owner, loot));
         double rest = amount - whole;
         bank = rest == 0 || amount >= int.MaxValue ? default : new(rest, owner, loot, Math.Abs(rest));
+    }
+
+    bool HasDeferredBalance => incoming is { Count: > 0 } || WholePoints(carry.Amount) > 0 || WholePoints(chaosCarry.Amount) > 0;
+
+    void StartIfIdle(double now)
+    {
+        if (active.Count != 0) return;
+        // A late transfer may have brought a balance due before this new effect starts.
+        if (HasDeferredBalance) last = Math.Min(last, now);
+        else { last = now; carry = chaosCarry = default; }
     }
 
     void FoldAt(double time)
@@ -598,9 +610,10 @@ public sealed class MonsterIgnites
     public void MoveTo(MonsterIgnites target)
     {
         if (ReferenceEquals(this, target)) return;
-        if (active.Count == 0 && pending is not { Count: > 0 } && incoming is not { Count: > 0 }) return;
+        if (active.Count == 0 && pending is not { Count: > 0 } && !HasDeferredBalance) return;
         bool empty = target.active.Count == 0;
-        double start = empty ? last : active.Count == 0 ? target.last : Math.Min(last, target.last);
+        double start = empty && !target.HasDeferredBalance ? last
+            : active.Count == 0 && !HasDeferredBalance ? target.last : Math.Min(last, target.last);
         // Preserve application times for loot. Only the integration cursors move.
         void TransferCursor(MonsterIgnites holder)
         {
@@ -727,7 +740,7 @@ public sealed class MonsterIgnites
     }
 
     /// <summary>Nothing burns and no buff is shown.</summary>
-    public bool Idle => active.Count == 0 && Buff is null && pending is not { Count: > 0 } && incoming is not { Count: > 0 };
+    public bool Idle => active.Count == 0 && Buff is null && pending is not { Count: > 0 } && !HasDeferredBalance;
 
     /// <summary>Runs out the active ignites without dealing damage (a broken-out Legion shell): no expiry damage
     /// while the monster is out of target selection.</summary>
@@ -942,7 +955,7 @@ public sealed class MonsterIgnites
         KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false, bool killCreditOnly = false)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
-        if (active.Count == 0) { last = now; carry = chaosCarry = default; }
+        StartIfIdle(now);
         int radius = Math.Max(0, spread);
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
@@ -972,7 +985,7 @@ public sealed class MonsterIgnites
             }
             active[index] = current with { Until = now };
         }
-        if (active.Count == 0) { last = now; carry = chaosCarry = default; }
+        StartIfIdle(now);
         active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot));
     }
 
@@ -1013,7 +1026,11 @@ public sealed class MonsterIgnites
         out int chaosDamage, out double? lastDamageAt, Projection projection)
     {
         lastDamageAt = Integrate(until, nonChaosFactor, projection.IgnoreSecondary ? 0 : chaosFactor, aggravatedExtra);
-        if (until >= last) FoldAt(last);
+        if (until >= last)
+        {
+            FoldAt(last);
+            if (active.Count == 0) carry = chaosCarry = default;
+        }
         DamageSpreadOwner = null;
         DamageLoot = null;
         DamageLootAt = 0;
@@ -1103,7 +1120,7 @@ public sealed class MonsterIgnites
     {
         if (!(until > last)) return null;
         double? lastDamageAt = null;
-        if (active.Count == 0 && incoming is not { Count: > 0 }) return null;
+        if (active.Count == 0 && !HasDeferredBalance) return null;
         primaryFactor = Math.Max(0, primaryFactor);
         secondaryFactor = Math.Max(0, secondaryFactor);
         var live = new List<Ignite>(active.Count);
@@ -1146,8 +1163,8 @@ public sealed class MonsterIgnites
             return true;
         });
         hasTakenAsChaos = active.Exists(static i => i.TakenAsChaos);
-        if (!hasTakenAsChaos) chaosCarry = default;
-        if (!active.Exists(static i => !i.TakenAsChaos)) carry = default;
+        if (!hasTakenAsChaos && WholePoints(chaosCarry.Amount) == 0) chaosCarry = default;
+        if (!active.Exists(static i => !i.TakenAsChaos) && WholePoints(carry.Amount) == 0) carry = default;
         return lastDamageAt;
     }
 
@@ -1295,7 +1312,7 @@ public sealed class MonsterIgnites
         }
         carried = null;
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
-        if (active.Count == 0) { last = now; carry = chaosCarry = default; }
+        StartIfIdle(now);
         active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
