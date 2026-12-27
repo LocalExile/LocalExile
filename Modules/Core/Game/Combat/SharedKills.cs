@@ -179,6 +179,7 @@ public static partial class Game
     static void RecordDegenLoot(GameArea area, SpawnedMonster monster, double at, DegenLootSource? expiring = null)
     {
         var loot = DegenLootSource.Earliest(expiring, monster.Ignites.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.HeraldBurns.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Bleeds.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Poisons.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Decay.EarliestLootAt(at));
