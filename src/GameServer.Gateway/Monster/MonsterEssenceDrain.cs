@@ -192,7 +192,7 @@ public sealed class MonsterEssenceDrain
         }
         last = now;
         if (dealer is not null && RecoveryPool.SnapWholePoint(damage) >= damageToKill)
-            lethalSpread = Strongest(Math.BitDecrement(DamageLootAt), spreadOnly: true);
+            lethalSpread = Strongest(Math.BitDecrement(DamageLootAt), spreadOnly: true, remainingAt: DamageLootAt);
         instances.RemoveAll(i => i.Until <= now);
         int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = instances.Count == 0 ? 0 : damage - whole;
@@ -203,7 +203,7 @@ public sealed class MonsterEssenceDrain
     {
         deathAt = damageEnd;
         diedWith = damageEnd == DamageLootAt && lethalSpread is not null
-            ? lethalSpread : Strongest(Math.BitDecrement(damageEnd), spreadOnly: true);
+            ? lethalSpread : Strongest(Math.BitDecrement(damageEnd), spreadOnly: true, remainingAt: damageEnd);
         lethalSpread = null;
         instances.Clear();
         carry = 0;
@@ -233,13 +233,15 @@ public sealed class MonsterEssenceDrain
             ? t.Cast with { Seconds = seconds } : null;
     }
 
-    Application? Strongest(double t, bool spreadOnly = false, Func<Cast, double>? casterFactor = null)
+    Application? Strongest(double t, bool spreadOnly = false, Func<Cast, double>? casterFactor = null,
+        double? remainingAt = null)
     {
         Application? best = null;
         double bestDps = double.NegativeInfinity;
         foreach (var i in instances)
         {
-            if (i.Start > t || i.Until <= t || spreadOnly && !i.Cast.CanSpread) continue;
+            if (i.Start > t || i.Until <= t || spreadOnly && !i.Cast.CanSpread
+                || remainingAt is double at && i.Expiry.Remaining(at, t) <= 0) continue;
             double dps = i.Cast.DamagePerSecond * (casterFactor?.Invoke(i.Cast) ?? 1);
             if (dps <= bestDps) continue;
             best = i;

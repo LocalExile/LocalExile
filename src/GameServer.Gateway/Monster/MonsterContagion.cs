@@ -228,7 +228,7 @@ public sealed class MonsterContagion
     void Clear(double at, double sample)
     {
         if (instances.Count == 0 && ended.Count == 0) return;
-        var strongest = Strongest(instances.Concat(ended), sample, spreadsOnHit: false);
+        var strongest = Strongest(instances.Concat(ended), sample, spreadsOnHit: false, remainingAt: at);
         if (strongest is { } s)
         {
             double seconds = s.Expiry.Remaining(at, sample);
@@ -253,12 +253,13 @@ public sealed class MonsterContagion
     }
 
     static Application? Strongest(IEnumerable<Application> list,
-        double t, bool? spreadsOnHit = null)
+        double t, bool? spreadsOnHit = null, double? remainingAt = null)
     {
         Application? best = null;
         foreach (var i in list)
             if (i.Start <= t && i.Until > t && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)
-                && (spreadsOnHit is null || (i.Cast.SpreadOnHitChance > 0) == spreadsOnHit.Value)) best = i;
+                && (spreadsOnHit is null || (i.Cast.SpreadOnHitChance > 0) == spreadsOnHit.Value)
+                && (remainingAt is null || i.Expiry.Remaining(remainingAt.Value, t) > 0)) best = i;
         return best;
     }
 }

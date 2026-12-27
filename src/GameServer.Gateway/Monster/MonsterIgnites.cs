@@ -892,7 +892,11 @@ public sealed class MonsterIgnites
     public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at) =>
         StrongestIgniteAt(at, out _);
 
-    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at, out double rate)
+    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at, out double rate) =>
+        StrongestIgniteAt(at, at, out rate);
+
+    // Death samples the last damaging interval but can only spread a burn with time left at the crossing.
+    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at, double remainingAt, out double rate)
     {
         (double DamagePerSecond, double Until, bool TakenAsChaos) best = default;
         long first = long.MaxValue;
@@ -911,6 +915,7 @@ public sealed class MonsterIgnites
         {
             if (dps < best.DamagePerSecond || dps == best.DamagePerSecond && id >= first) return;
             var (until, currentRate) = expiry.At(at);
+            if (until <= remainingAt) return;
             best = (dps, until, chaos);
             clock = currentRate;
             first = id;

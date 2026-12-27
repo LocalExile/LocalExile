@@ -88,7 +88,7 @@ public static partial class Game
         if (playerStats.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) <= 0) return 0;
         if (!double.IsFinite(now)) return 0;
         double sample = damageEnd is double end ? Math.BitDecrement(end) : now;
-        var (dps, until, takenAsChaos) = killed.Ignites.StrongestIgniteAt(sample, out double rate);
+        var (dps, until, takenAsChaos) = killed.Ignites.StrongestIgniteAt(sample, damageEnd ?? now, out double rate);
         if (!double.IsFinite(dps) || dps <= 0) return 0;
         double remaining = (until - (damageEnd ?? now)) * rate;
         double duration = double.IsFinite(remaining) ? remaining : BerekIgniteDurationSeconds;
