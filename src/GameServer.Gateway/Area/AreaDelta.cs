@@ -32,7 +32,17 @@ public sealed class AreaDelta(GameArea area)
         internal WorldOutput.Packet[]? FinalUpdates { get; init; }
         internal long CreateSequence { get; init; }
         internal QueuedCreate? Delivery { get; init; }
-        public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player));
+        internal ViewerRemoval? LocalRemoval { get; init; }
+        public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player))
+            && LocalRemoval?.Consumed != true;
+    }
+
+    // A direct reconstruction can consume this viewer's removal and reuse the
+    // shared sequence before the queued copy reaches the same send gate.
+    internal sealed class ViewerRemoval(Player viewer)
+    {
+        internal readonly Player Viewer = viewer;
+        internal volatile bool Consumed;
     }
 
     List<Record> records = [], held = [];
@@ -438,7 +448,11 @@ public sealed class AreaDelta(GameArea area)
         if (record.Kind == Kind.Create && Program.ReplayableEntity(record.Entity)) record = QueueCreate(record);
         area.Objects.Written(replay);
         // Private quest views can share a fixed ID. Only the last removal retires its components.
-        if (record.Kind == Kind.Remove && !stillViewed) RemoveComponents(record.Entity);
+        if (record.Kind == Kind.Remove && !stillViewed)
+        {
+            if (record.Only is null) RemoveComponents(record.Entity);
+            else RemoveIfAbsent(record.Entity);
+        }
         // A viewer can replace its private object directly before this frame
         // writes. Keep the whole terminal pair available to that viewer only.
         if (record.Kind == Kind.Remove && record.Only is not null && record.DirectRemoval is { } privateSequence)
@@ -484,7 +498,7 @@ public sealed class AreaDelta(GameArea area)
         // A retirement on another thread can precede its deferred delta.
         foreach (var record in records)
             if (record.Entity == entity && record.Kind == Kind.Create
-                && area.PendingRemoval(record.CreateSequence) is not null) return true;
+                && area.PendingRemoval(record.CreateSequence, record.Only) is not null) return true;
         return false;
     }
 

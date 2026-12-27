@@ -315,15 +315,24 @@ public sealed class GameArea(ulong seed) : IHasComponents
     // A replacement can reach its send gate before the driver drains deferred work,
     // or after that drain but before the frame write. Keep the original removal visible
     // to those writers until the step after its delta was taken.
-    readonly Dictionary<long, AreaDelta.Record> pendingRemovals = [];
-    readonly List<long> takenRemovals = [];
+    // A private reconstruction shares its sequence with the broadcast object.
+    // Retiring one viewer must leave both the broadcast and other viewers independent.
+    readonly Dictionary<(long Sequence, Player? Viewer), AreaDelta.Record> pendingRemovals = [];
+    readonly List<(long Sequence, Player? Viewer)> takenRemovals = [];
 
     internal void RouteRemoval(AreaDelta.Record record, long? expectedGeneration)
     {
         lock (deferred)
         {
             if (expectedGeneration.HasValue && expectedGeneration != (driven ? generation : 0)) return;
-            if (driven && !pendingRemovals.TryAdd(record.DirectRemoval!.Value, record)) return;
+            if (record.Only is { } viewer) record = record with { LocalRemoval = new(viewer) };
+            var key = (record.DirectRemoval!.Value, record.Only);
+            if (driven && !pendingRemovals.TryAdd(key, record))
+            {
+                if (pendingRemovals[key].LocalRemoval?.Consumed != true) return;
+                takenRemovals.Remove(key);
+                pendingRemovals[key] = record;
+            }
             if (!Owned)
             {
                 if (driven) deferred.Enqueue((a => a.Delta.RemoveDirect(record), true));
@@ -333,9 +342,14 @@ public sealed class GameArea(ulong seed) : IHasComponents
         Delta.RemoveDirect(record);
     }
 
-    internal AreaDelta.Record? PendingRemoval(long sequence)
+    internal AreaDelta.Record? PendingRemoval(long sequence, Player? viewer = null)
     {
-        lock (deferred) return pendingRemovals.TryGetValue(sequence, out var record) ? record : null;
+        lock (deferred)
+        {
+            if (viewer is not null && pendingRemovals.TryGetValue((sequence, viewer), out var local)
+                && local.For(viewer)) return local;
+            return pendingRemovals.TryGetValue((sequence, null), out var shared) ? shared : null;
+        }
     }
 
     internal void TookDelta(List<AreaDelta.Record> records, bool discarded = false)
@@ -346,12 +360,15 @@ public sealed class GameArea(ulong seed) : IHasComponents
             // A joining viewer can split a broadcast into an immediate Except and a
             // held Only. Keep the retirement available until the held copy leaves too.
             foreach (var record in records)
-                if (record.DirectRemoval is { } sequence && pendingRemovals.TryGetValue(sequence, out var original)
-                    && (record.Only is not null || ReferenceEquals(record.Except, original.Except)))
-                {
-                    if (discarded) pendingRemovals.Remove(sequence);
-                    else takenRemovals.Add(sequence);
-                }
+            {
+                if (record.DirectRemoval is not { } sequence) continue;
+                var key = (sequence, record.LocalRemoval?.Viewer);
+                if (!pendingRemovals.TryGetValue(key, out var original)
+                    || !ReferenceEquals(record.LocalRemoval, original.LocalRemoval)
+                    || record.Only is null && !ReferenceEquals(record.Except, original.Except)) continue;
+                if (discarded) pendingRemovals.Remove(key);
+                else takenRemovals.Add(key);
+            }
         }
     }
 
@@ -359,7 +376,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
     {
         lock (deferred)
         {
-            foreach (long sequence in takenRemovals) pendingRemovals.Remove(sequence);
+            foreach (var key in takenRemovals) pendingRemovals.Remove(key);
             takenRemovals.Clear();
         }
         while (true)

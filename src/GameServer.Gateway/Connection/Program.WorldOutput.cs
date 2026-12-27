@@ -276,7 +276,7 @@ public partial class Program
     {
         public byte[][] Records = [];
         public bool CreatesObject;
-        public long? Replaces;
+        public (long Sequence, AreaDelta.ViewerRemoval? Local)? Replaces;
         public WorldOutput.Packet[]? FinalUpdates;
         public Player.ProjectileRegistration? Registration;
 
@@ -354,7 +354,8 @@ public partial class Program
         {
             if (CreatesObject)
             {
-                if ((Replaces ?? player.Connection.WorldOutput.CreationOf(id) ?? player.Connection.AreaCreateOf(id)) is { } prior)
+                if (Replaces?.Local is { } local) local.Consumed = true;
+                if ((Replaces?.Sequence ?? player.Connection.WorldOutput.CreationOf(id) ?? player.Connection.AreaCreateOf(id)) is { } prior)
                     player.Connection.WorldOutput.RemovedDirect(id, prior);
                 if (privateView)
                 {
@@ -382,7 +383,7 @@ public partial class Program
     }
 
     static AreaDelta.Record? PendingRemoval(Player player, uint id) =>
-        player.Connection.FrameCreateOf(id) is { } seen && player.Area.PendingRemoval(seen) is { } record
+        player.Connection.FrameCreateOf(id) is { } seen && player.Area.PendingRemoval(seen, player) is { } record
             && record.For(player) ? record : null;
 
     // The first record is the create, followed by any wake and initial updates. Keep the
@@ -407,9 +408,9 @@ public partial class Program
             if (project() is not { Length: > 0 } records || records[0].Length == 0) return null;
             if (replay is not null) replay.Records = records;
             if (replay is not null && (player.Connection.AreaCreateOf(id) ?? player.Connection.WorldOutput.CreationOf(id)) is { } seen
-                && area.PendingRemoval(seen) is { } old && old.For(player))
+                && area.PendingRemoval(seen, player) is { } old && old.For(player))
             {
-                replay.Replaces = seen;
+                replay.Replaces = (seen, old.LocalRemoval);
                 if (player.Connection.IsAreaObjectPublished(id))
                     records = old.FinalUpdates is { } updates
                         ? [.. updates.Select(p => p.Bytes), old.Bytes, .. records] : [old.Bytes, .. records];
