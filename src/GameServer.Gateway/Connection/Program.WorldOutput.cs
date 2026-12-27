@@ -388,7 +388,7 @@ public partial class Program
             {
                 if (removal is { } generation)
                 {
-                    player.Connection.ForgetAreaCreate(id, original);
+                    player.Connection.ForgetAreaCreate(id, original, false, predecessor?.ViewerSequence ?? 0);
                     Retire(original, generation);
                 }
                 else if (!privateView)

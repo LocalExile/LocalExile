@@ -248,10 +248,11 @@ public sealed class AreaDelta(GameArea area)
 
     public int Count => records.Count - cancelled;
 
-    internal IEnumerable<Record> PendingWorldFor(Player player)
+    internal IEnumerable<Record> PendingSharedWorld()
     {
         foreach (var record in records)
-            if (record.Kind == Kind.World && record.Bytes is not null && record.For(player)) yield return record;
+            if (record.Kind == Kind.World && record.Only is null && record.Except is null
+                && record.CreateSequence != 0) yield return record;
     }
 
     /// <summary>Whether this frame's undrained records already contain a create for <paramref name="entity"/>

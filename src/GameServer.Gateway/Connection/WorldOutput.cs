@@ -301,6 +301,17 @@ public sealed class WorldOutput
         lock (sync) return objects.GetValueOrDefault(id)?.AreaSequence;
     }
 
+    // A lockstep entrant can owe the shared birth in its first local frame.
+    internal bool HasEntryCopy(uint id, long sequence)
+    {
+        lock (sync)
+        {
+            if (objects.GetValueOrDefault(id) is { Direct: true, State: WorldObject.BirthState.Admitted } pending)
+                return pending.ViewerSequence == 0 && pending.AreaSequence == sequence;
+            return viewer?.Connection.AreaCopyOf(id) is { Viewer: 0 } visible && visible.Sequence == sequence;
+        }
+    }
+
     internal Player.ProjectileRegistration? PendingRegistration(uint id)
     {
         lock (sync)

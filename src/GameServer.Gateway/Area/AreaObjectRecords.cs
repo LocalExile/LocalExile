@@ -378,7 +378,8 @@ public sealed class AreaObjectRecords(GameArea area)
             }
             if (target is not null) target.AreaSequence = sequence;
             if (!obsolete) recipient.Connection.OwnAreaCreate(entity, sequence);
-            if (target?.CreationFrame is null) recipient.Connection.NoteAreaCreate(entity, sequence);
+            if (target?.CreationFrame is null)
+                recipient.Connection.NoteDirectCreate(entity, sequence, started ?? target?.Sequence ?? sequence);
             (target?.Registration ?? registration)?.Published(sequence, obsolete ? recipient : null);
         }
     }
@@ -759,16 +760,16 @@ public sealed class AreaObjectRecords(GameArea area)
         {
             // The first due delta may already carry the latest state. Account for that delivery once.
             bool entrant = entering.Contains(player);
+            var output = player.Connection.WorldOutput;
             if (entrant)
-                foreach (var pending in area.Delta.PendingWorldFor(player))
-                    if (player.Connection.AreaCreateOf(pending.Entity) == pending.CreateSequence)
+                foreach (var pending in area.Delta.PendingSharedWorld())
+                    if (output.HasEntryCopy(pending.Entity, pending.CreateSequence))
                         RememberLocked(player, pending.CreateSequence, pending.Bytes);
             foreach (var (id, records) in objects)
             {
                 if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) continue;
                 bool direct = directRecipients.TryGetValue(id, out var sent) && sent.Contains(player);
-                if (direct && (!entrant || player.Connection.AreaCopyOf(id) is not { Viewer: 0 } visible
-                    || visible.Sequence != records[0].CreateSequence)) continue;
+                if (direct && (!entrant || !output.HasEntryCopy(id, records[0].CreateSequence))) continue;
                 if (area.Delta.HasCreateFor(id, player)) continue;
                 // An allocated ground item: its recorded create has the allocation time as it was at the drop, so it is rebuilt.
                 bool held = id >= InstanceGround.FirstItemId && player.Instance?.Ground.AllocationOf(id) is not null;

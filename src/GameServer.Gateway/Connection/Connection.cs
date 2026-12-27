@@ -154,24 +154,31 @@ public sealed partial class Connection(Player player)
 
     internal long? AreaCreateOf(uint id) => AreaCopyOf(id)?.Sequence;
 
-    internal void NoteAreaCreate(uint id, long sequence, bool direct = true) =>
-        NoteAreaCreate(id, sequence, 0, direct);
+    internal void NoteAreaCreate(uint id, long sequence, long viewerSequence, bool direct = true) =>
+        PublishCopy(id, new(sequence, viewerSequence), direct, viewerSequence);
 
-    internal void NoteAreaCreate(uint id, long sequence, long viewerSequence, bool direct = true)
+    internal void NoteDirectCreate(uint id, long sequence, long started) =>
+        PublishCopy(id, new(sequence, 0), true, started);
+
+    void PublishCopy(uint id, Copy copy, bool direct, long viewerThrough)
     {
+        long sequence = copy.Sequence;
         lock (areaPublishedGate)
         {
             hiddenObjects?.Remove(id);
-            (areaPublishedObjects ??= [])[id] = new(sequence, viewerSequence);
+            (areaPublishedObjects ??= [])[id] = copy;
             // A direct write also supersedes a queued join of this very lifetime.
             // A frame publishing its own copy only supersedes older deliveries.
-            SkipQueuedCreates(id, 0, direct ? sequence : sequence - 1, viewerSequence);
+            SkipQueuedCreates(id, 0, direct ? sequence : sequence - 1, viewerThrough);
             if (ownedCreates?.TryGetValue(id, out long owned) == true && owned < sequence) ownedCreates.Remove(id);
             if (cancelledCreates?.GetValueOrDefault(id) < sequence) cancelledCreates.Remove(id);
         }
     }
 
-    internal void ForgetAreaCreate(uint id, long through = long.MaxValue, bool exact = false)
+    internal void ForgetAreaCreate(uint id, long through = long.MaxValue, bool exact = false) =>
+        ForgetAreaCreate(id, through, exact, 0);
+
+    internal void ForgetAreaCreate(uint id, long through, bool exact, long viewerThrough)
     {
         lock (areaPublishedGate)
         {
@@ -182,7 +189,7 @@ public sealed partial class Connection(Player player)
                 areaPublishedObjects.Remove(id);
                 entryRemovals?.Remove(seen.Sequence);
                 hiddenObjects?.Remove(id);
-                SkipQueuedCreates(id, seen.Sequence, seen.Sequence, seen.Viewer);
+                SkipQueuedCreates(id, seen.Sequence, seen.Sequence, Math.Max(seen.Viewer, viewerThrough));
             }
         }
     }
@@ -237,9 +244,14 @@ public sealed partial class Connection(Player player)
     bool FrameHidden(uint id) => frameViews?.TryGetValue(id, out var view) == true
         ? view.Hidden : hiddenObjects?.Contains(id) == true;
 
-    internal bool SkipAreaCreate(AreaDelta.Record record) =>
-        FrameCreateOf(record.Entity) > record.CreateSequence
-        || record.Delivery is { } copy && player.Area.Delta.Skipped(copy, player);
+    internal bool SkipAreaCreate(AreaDelta.Record record)
+    {
+        long? seen = FrameCreateOf(record.Entity);
+        return seen > record.CreateSequence
+            || seen == record.CreateSequence && record.ViewerSequence != 0
+                && FrameViewerOf(record.Entity) > record.ViewerSequence
+            || record.Delivery is { } copy && player.Area.Delta.Skipped(copy, player);
+    }
 
     internal void PublishFrameViews()
     {
