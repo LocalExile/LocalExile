@@ -1764,7 +1764,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     readonly Dictionary<uint, ProjectileRegistration> projectileRegistrations = [];
 
-    public void TrackProjectileObject(uint id) => RegisterProjectileObject(id);
+    // Legacy callers can reaffirm the same object while it fades. Only an explicit registration
+    // starts a replacement lifetime and invalidates a queued create.
+    public void TrackProjectileObject(uint id)
+    {
+        lock (projectileObjectsGate)
+            if (!projectileRegistrations.ContainsKey(id)) RegisterProjectileObject(id);
+    }
 
     public ProjectileRegistration? RegisterProjectileObject(uint id)
     {

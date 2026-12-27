@@ -1158,15 +1158,15 @@ public static partial class Game
             while (Active)
             {
                 if ((create || remove) && !ReferenceEquals(Player.ProjectileRegistrationFor(id), registration)) return;
-                bool completed = false, claimed = false;
+                bool completed = false, claimed = false, paused = false;
                 Visual? removed = remove ? origin : null;
                 if (origin is not null && !ReferenceEquals(unremoved.GetValueOrDefault(id), origin)) return;
                 byte[][]? Project()
                 {
-                    if (!Active || Player.Paused) return null;
-                    completed = true;
+                    if (!Active || (paused = Player.Paused)) return null;
                     if (origin is not null && !ReferenceEquals(unremoved.GetValueOrDefault(id), origin)) return null;
                     if ((create || remove) && !ReferenceEquals(Player.ProjectileRegistrationFor(id), registration)) return null;
+                    completed = true;
                     if (snapshot() is not { Length: > 0 } records) return null;
                     if (removed is not null)
                     {
@@ -1198,7 +1198,9 @@ public static partial class Game
                 else
                     await SendWorldRecords(Player, id, Project, log);
                 if (completed && removed is not null) unremoved.TryRemove(new(id, removed));
-                if (completed || Player.Connection.WorldOutput.Closed) return;
+                // Only a pause is a retryable refusal for a terminal intent. Rejected lifetimes
+                // and permanently disconnected sessions must not stall the serial output reader.
+                if (completed || remove && !paused || Player.Connection.WorldOutput.Closed) return;
                 await AreaDelay(Player, 0.016);
             }
         }
@@ -2876,21 +2878,21 @@ public static partial class Game
                     Runtime.Schedule(Runtime.Now + presentation.ImpactLifetime, () =>
                     {
                         visuals.Remove(p.Id);
-                        WorldRecords(end.Id, () =>
+                        RemoveVisual(end, () =>
                         {
                             if (!Player.UntrackProjectileObject(end.Id, end.Registration)) return null;
                             return end.Created ? [InstanceProtocol.RemoveObject(end.Id)] : null;
-                        }, remove: true);
+                        });
                     });
                 }
                 else
                 {
                     visuals.Remove(p.Id);
-                    WorldRecords(end.Id, () =>
+                    RemoveVisual(end, () =>
                     {
                         if (!Player.UntrackProjectileObject(end.Id, end.Registration)) return null;
                         return end.Created ? [height.StopAt(end.Id, x, y), InstanceProtocol.RemoveObject(end.Id)] : null;
-                    }, remove: true);
+                    });
                 }
             }
             else if (value.Kind == ProjectileEventKind.Area)
@@ -2924,11 +2926,11 @@ public static partial class Game
                 }
                 lock (visual.MoveGate) visual.FliesOn = false;
                 visuals.Remove(projectile);
-                WorldRecords(visual.Id, () =>
+                RemoveVisual(visual, () =>
                 {
                     if (!Player.UntrackProjectileObject(visual.Id, visual.Registration)) return null;
                     return visual.Created ? [InstanceProtocol.RemoveObject(visual.Id)] : null;
-                }, remove: true);
+                });
             });
         }
 
@@ -2990,11 +2992,11 @@ public static partial class Game
                     RemoveInactive(visual, made);
                     return;
                 }
-                WorldRecords(id, () =>
+                RemoveVisual(visual, () =>
                 {
                     if (!Player.UntrackProjectileObject(id, visual.Registration)) return null;
                     return visual.Created ? [InstanceProtocol.RemoveObject(id)] : null;
-                }, remove: true);
+                });
             }
             if (attach is not { } child || lifetime is not { } childLifetime) return;
             // The art attached to the effect's bone: the client carries it along with the parent's animation.
@@ -3014,11 +3016,11 @@ public static partial class Game
             Runtime.Schedule(Runtime.Now + childLifetime, () =>
             {
                 childVisual.End();
-                WorldRecords(childId, () =>
+                RemoveVisual(childVisual, () =>
                 {
                     if (!Player.UntrackProjectileObject(childId, childVisual.Registration)) return null;
                     return childVisual.Created ? [InstanceProtocol.RemoveObject(childId)] : null;
-                }, remove: true);
+                });
             });
         }
 

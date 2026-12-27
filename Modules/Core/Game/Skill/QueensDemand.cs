@@ -198,8 +198,8 @@ public static partial class Game
         {
             if (judgementVisuals is null || !judgementVisuals.Remove(id, out var visual)) return;
             visual.End();
-            WorldRecords(id, () => Player.UntrackProjectileObject(id, visual.Registration) && visual.Created
-                ? [InstanceProtocol.RemoveObject(id)] : null, remove: true);
+            RemoveVisual(visual, () => Player.UntrackProjectileObject(id, visual.Registration) && visual.Created
+                ? [InstanceProtocol.RemoveObject(id)] : null);
         }
 
         // Invalidate retires them from unremoved.
