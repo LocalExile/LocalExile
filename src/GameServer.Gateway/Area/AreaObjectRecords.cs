@@ -204,9 +204,9 @@ public sealed class AreaObjectRecords(GameArea area)
                 }
                 long sequence = WorldObject.NextSequence();
                 objects[entity] = [record with { CreateSequence = sequence }];
-                Published(sequence);
                 directRecipients[entity] = [recipient];
                 ClearSnapshotsLocked(entity);
+                Published(sequence);
                 return;
             }
             if (!objects.TryGetValue(entity, out var records)) return;

@@ -185,10 +185,9 @@ public static partial class Game
             public readonly long Generation = area?.DriverGeneration ?? 0;
             public bool GroundEffect;
             public Player.ProjectileRegistration? Registration;
-            // The removal has one emitter: the queued removal that claims it as it is projected, or TakeFromArea. While
-            // the create is being sent, TakeFromArea leaves the emitting to its sender, after the create. All three
-            // under MoveGate.
-            public bool RemovalClaimed, Creating, RemoveAfterCreate;
+            // Either the output queue or teardown owns the removal. The registration
+            // coordinates that owner with a create still being written.
+            public bool RemovalClaimed;
             public ProjectileHeight Height = height;
             public bool Created, Ended, SecondFormStarted;
             public ProjectileArc? Arc;
@@ -640,10 +639,8 @@ public static partial class Game
                 flasksPending = null;
                 flaskFlushQueued = false;
             }
-            // Clear publishes teardown events that remove the visuals. Once invalid, their queued
-            // removals cannot run, so pass live objects to the replacement generation first.
-            // invalid is already set and End marks the visual under MoveGate: a create not committed by then builds
-            // nothing.
+            // Once invalid, queued removals cannot run. Retire their registrations here,
+            // including any create still waiting for its write to complete.
             lock (pendingEffects)
             {
                 foreach (var registration in pendingEffects) RetireSkillEffectObject(registration.Id, registration);
@@ -669,20 +666,20 @@ public static partial class Game
 
         void RetireSkillEffectObject(uint id, Player.ProjectileRegistration? expected = null)
         {
-            // Travel may already own this registration. Otherwise hand the visible object to
-            // the replacement combat generation or retire the last disconnected owner's replay.
             var registration = expected ?? Player.ProjectileRegistrationFor(id);
             if (registration is null || !Player.UntrackProjectileObject(id, registration)) return;
-            if (!Player.LeavingArea && !Player.Closed) Player.RetiredCombatObjects.Add(id);
-            else if (registration.PublishedThrough is { } sequence)
-                Player.Area.Objects.RetireShared(id, Player, Player.Area.DriverGeneration, through: sequence);
+            var area = Player.Area;
+            registration.Retire(area, area.DriverGeneration);
+            if (!area.Driven && !Player.LeavingArea && !Player.Closed && registration.PublishedThrough.HasValue)
+                Player.RetiredCombatObjects.Add(id);
         }
 
         // The skill can discard its own node at expiry, but keep the registration until output
         // projects the removal. Travel or rules retirement may take it before that happens.
         readonly HashSet<Player.ProjectileRegistration> pendingEffects = [];
 
-        internal void RemoveTrackedObject(uint id, Player.ProjectileRegistration? expected = null, string? log = null)
+        internal void RemoveTrackedObject(uint id, Player.ProjectileRegistration? expected = null, string? log = null,
+            long delay = 0)
         {
             var registration = expected ?? Player.ProjectileRegistrationFor(id);
             if (registration is null) return;
@@ -691,7 +688,10 @@ public static partial class Game
                 if (!Active) { RetireSkillEffectObject(id, registration); return; }
                 if (!pendingEffects.Add(registration)) return;
             }
-            Enqueue(async () =>
+            if (delay > 0) Runtime.Schedule(Runtime.Now + delay, () => Enqueue(Remove));
+            else Enqueue(Remove);
+
+            async Task Remove()
             {
                 try
                 {
@@ -706,83 +706,31 @@ public static partial class Game
                         ? [InstanceProtocol.RemoveObject(id)] : null, log, false, true, false, null, registration);
                 }
                 finally { lock (pendingEffects) pendingEffects.Remove(registration); }
-            });
+            }
         }
 
-        // Disconnection retires the area copy. A reload hands off to the next combat generation.
         void RemoveInactive(Visual visual, bool made, string? log = null)
         {
-            // Travel took the registrations before Invalidate. Only the current registration can
-            // transfer cleanup to the next generation or remove a disconnected player's visual.
+            // Travel takes the registration first. Otherwise retire replay immediately, even
+            // on reload: a departing player may never run the replacement combat worker.
             if (visual.Registration is null || !Player.UntrackProjectileObject(visual.Id, visual.Registration)
-                || !made) return;
-            if (Player.Closed || Player.LeavingArea) TakeFromArea(visual, log);
-            else
-            {
-                // Without a driver there is no frame to retire the replay. The replacement
-                // generation still owes the owner's direct removal.
-                if (!visual.Area.Driven) TakeFromArea(visual, log);
-                Player.RetiredCombatObjects.Add(visual.Id);
-            }
-        }
-
-        // A removal outside the output queue, once. A teardown does not take the send gate, so the create may still be
-        // being sent: its sender then removes the object, so that no record of the create follows the removal.
-        void TakeFromArea(Visual visual, string? log = null)
-        {
-            lock (visual.MoveGate)
-            {
-                if (!visual.ClaimRemoval()) return;
-                if (visual.Creating) { visual.RemoveAfterCreate = true; return; }
-            }
+                || !made || !visual.ClaimRemoval()) return;
             RemoveFromArea(visual, log);
+            if (!visual.Area.Driven && !Player.Closed && !Player.LeavingArea)
+                Player.RetiredCombatObjects.Add(visual.Id);
         }
 
-        // From the area's replay table and its other players' view.
-        void RemoveFromArea(Visual visual, string? log = null)
-        {
-            var area = visual.Area;
-            area.Objects.RetireShared(visual.Id, null, visual.Generation, log, visual.Registration?.PublishedThrough,
+        static void RemoveFromArea(Visual visual, string? log = null) =>
+            visual.Registration?.Retire(visual.Area, visual.Generation, log,
                 visual.GroundEffect ? InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f) : null);
-        }
 
         async Task SendOwnCreate(uint id, Player.ProjectileRegistration? registration, Func<byte[]?> create,
             string? log, bool wake, Func<IReadOnlyList<byte[]>?>? afterCreation = null)
         {
-            if (unremoved.TryGetValue(id, out var visual))
-            {
-                if (!ReferenceEquals(visual.Registration, registration)) return;
-                lock (visual.MoveGate) visual.Creating = true;
-            }
-            bool built = false, refused = false;
-            byte[]? Build()
-            {
-                if (!Active || !ReferenceEquals(registration, Player.ProjectileRegistrationFor(id))) return null;
-                var bytes = create();
-                built |= bytes is not null;
-                return bytes;
-            }
-            try
-            {
-                bool admitted = await SendWorldCreate(Player, id, Build, log, wake: wake, awaitBirth: false,
-                    afterCreation: afterCreation);
-                refused = built && !admitted;
-            }
-            finally
-            {
-                if (visual is not null)
-                {
-                    bool remove;
-                    lock (visual.MoveGate)
-                    {
-                        visual.Creating = false;
-                        (remove, visual.RemoveAfterCreate) = (visual.RemoveAfterCreate, false);
-                        // A create built and then refused (the output closed) went nowhere: nothing is left to remove.
-                        if (refused) (remove, visual.RemovalClaimed) = (false, true);
-                    }
-                    if (remove) RemoveFromArea(visual);
-                }
-            }
+            if (unremoved.TryGetValue(id, out var visual) && !ReferenceEquals(visual.Registration, registration)) return;
+            await SendWorldCreate(Player, id, () =>
+                Active && ReferenceEquals(registration, Player.ProjectileRegistrationFor(id)) ? create() : null,
+                log, wake: wake, awaitBirth: false, afterCreation: afterCreation);
         }
 
         public void Enqueue(Func<Task> intent) =>

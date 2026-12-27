@@ -313,13 +313,7 @@ public static partial class Game
             {
                 if (!source.unremoved.TryRemove(new(visual.Id, visual))) return;
                 if (!source.Player.UntrackProjectileObject(visual.Id, visual.Registration) || !made) return;
-                lock (visual.MoveGate)
-                {
-                    if (!visual.ClaimRemoval()) return;
-                    if (visual.Creating) { visual.RemoveAfterCreate = true; return; }
-                }
-                area.Objects.RetireShared(visual.Id, null, area.DriverGeneration, null, visual.Registration?.PublishedThrough,
-                    visual.GroundEffect ? InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f) : null);
+                if (visual.ClaimRemoval()) RemoveFromArea(visual);
                 return;
             }
             source.RemoveVisual(visual, () =>

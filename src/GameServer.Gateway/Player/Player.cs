@@ -1759,7 +1759,37 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         public uint Id { get; }
         long publishedThrough;
         public long? PublishedThrough => Volatile.Read(ref publishedThrough) is > 0 and var value ? value : null;
-        internal void Published(long sequence) => Interlocked.CompareExchange(ref publishedThrough, sequence, 0);
+        sealed record Retirement(GameArea Area, long Generation, string? Log, byte[]? FinalUpdate);
+        Retirement? pending;
+
+        // Teardown can win after a create has projected but before it commits replay. Keep
+        // that obligation on the registration itself, including effects with no visual.
+        public void Retire(GameArea area, long generation, string? log = null, byte[]? finalUpdate = null)
+        {
+            lock (this)
+            {
+                if (publishedThrough == 0)
+                {
+                    pending ??= new(area, generation, log, finalUpdate);
+                    return;
+                }
+            }
+            area.Objects.RetireShared(Id, null, generation, log, publishedThrough, finalUpdate);
+        }
+
+        internal void Published(long sequence)
+        {
+            Retirement? removal;
+            lock (this)
+            {
+                if (publishedThrough != 0) return;
+                Volatile.Write(ref publishedThrough, sequence);
+                removal = pending;
+                pending = null;
+            }
+            if (removal is not null)
+                removal.Area.Objects.RetireShared(Id, null, removal.Generation, removal.Log, sequence, removal.FinalUpdate);
+        }
     }
 
     readonly Dictionary<uint, ProjectileRegistration> projectileRegistrations = [];
@@ -1770,6 +1800,19 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         lock (projectileObjectsGate)
             if (!projectileRegistrations.ContainsKey(id)) RegisterProjectileObject(id);
+    }
+
+    /// <summary>Take over an existing area object's expiry without creating another incarnation.</summary>
+    public ProjectileRegistration? AdoptProjectileObject(uint id)
+    {
+        var sequence = Area.Objects.CreationOf(id);
+        lock (projectileObjectsGate)
+        {
+            if (projectileRegistrations.TryGetValue(id, out var current)) return current;
+            if (sequence is null || RegisterProjectileObject(id) is not { } registration) return null;
+            registration.Published(sequence.Value);
+            return registration;
+        }
     }
 
     public ProjectileRegistration? RegisterProjectileObject(uint id)
