@@ -197,8 +197,22 @@ public sealed class MonsterElementalAilments
     List<PastShock>? elapsedShocks;
     double lastShockEnd = double.NegativeInfinity;
 
-    void ArchiveShock(Effect effect, double now)
+    List<(double From, double Until, double Magnitude, int Taken)>? elapsedFreezes;
+    double lastFreezeEnd = double.NegativeInfinity;
+
+    void ArchiveEffect(Effect effect, double now)
     {
+        if (effect.Kind == Kind.Freeze)
+        {
+            double until = Math.Min(now, effect.Until);
+            if (until <= effect.From || until <= now - 10) return;
+            elapsedFreezes ??= [];
+            for (int i = elapsedFreezes.Count - 1; i >= 0; i--)
+                if (elapsedFreezes[i].Until <= now - 10) elapsedFreezes.RemoveAt(i);
+            elapsedFreezes.Add((effect.From, until, effect.Magnitude, effect.FreezeDamageTakenPct));
+            lastFreezeEnd = Math.Max(lastFreezeEnd, until);
+            return;
+        }
         if (effect.Kind != Kind.Shock || effect.From >= now) return;
         elapsedShocks ??= [];
         for (int i = elapsedShocks.Count - 1; i >= 0; i--)
@@ -306,6 +320,10 @@ public sealed class MonsterElementalAilments
             foreach (var past in elapsedShocks)
                 if (past.From > now) next = Math.Min(next, past.From);
                 else if (past.Until > now) next = Math.Min(next, past.Until);
+        if (now < lastFreezeEnd && elapsedFreezes is not null)
+            foreach (var past in elapsedFreezes)
+                if (past.From > now) next = Math.Min(next, past.From);
+                else if (past.Until > now) next = Math.Min(next, past.Until);
         return next;
 
         void Check(Effect effect)
@@ -376,9 +394,10 @@ public sealed class MonsterElementalAilments
         var list = effects;
         var shared = SpreadOf(kind);
         if (kind == Kind.Shock) return ShockMagnitude(now);
-        if ((list is null || list.Count == 0) && shared is null) return 0;
-
         double max = 0;
+        if (kind == Kind.Freeze && now < lastFreezeEnd && elapsedFreezes is not null)
+            foreach (var past in elapsedFreezes)
+                if (past.From <= now && now < past.Until) max = Math.Max(max, past.Magnitude);
         if (list is not null)
             for (int i = 0; i < list.Count; i++)
             {
@@ -471,10 +490,10 @@ public sealed class MonsterElementalAilments
             for (int i = list.Count - 1; i >= 0; i--)
                 if (list[i].Kind == kind && list[i].From <= now)
                 {
-                    ArchiveShock(list[i], now);
+                    ArchiveEffect(list[i], now);
                     list.RemoveAt(i);
                 }
-        if (kind == Kind.Shock && spreadShock is not null) ArchiveShock(spreadShock, now);
+        if (SpreadOf(kind) is { } shared) ArchiveEffect(shared, now);
         SetSpread(kind, null);
         if (kind == Kind.Chill) coldTakenSpread = null;
         return true;
@@ -566,7 +585,7 @@ public sealed class MonsterElementalAilments
             if (!effect.FixedGroundExpiry && (effect.Kind is Kind.Chill or Kind.Shock)
                 && effect.From <= now && now < effect.Until && effect.Duration > 0)
             {
-                ArchiveShock(effect, now);
+                ArchiveEffect(effect, now);
                 list[i] = effect with { From = now, Until = now + effect.Duration / expiryRate };
             }
         }
@@ -583,7 +602,7 @@ public sealed class MonsterElementalAilments
         out double coldFromChill)
     {
         shock = chillTaken = coldFromChill = 0;
-        frozenTaken = 0;
+        frozenTaken = EarlierFreezeTaken(now);
         var list = effects;
         if ((list is null || list.Count == 0) && !HasSpread && coldTakenSpread is null && elapsedShocks is null) return;
         double chillMax = 0;
@@ -638,11 +657,19 @@ public sealed class MonsterElementalAilments
         return more ? Magnitude(Kind.Chill, now) : 0;
     }
 
+    int EarlierFreezeTaken(double now)
+    {
+        int strongest = 0;
+        if (now < lastFreezeEnd && elapsedFreezes is not null)
+            foreach (var past in elapsedFreezes)
+                if (past.From <= now && now < past.Until) strongest = Math.Max(strongest, past.Taken);
+        return strongest;
+    }
+
     public int FrozenDamageTakenPct(double now)
     {
         var list = effects;
-        if ((list is null || list.Count == 0) && spreadFreeze is null) return 0;
-        int strongest = 0;
+        int strongest = EarlierFreezeTaken(now);
         if (list is not null)
             for (int i = 0; i < list.Count; i++)
             {
@@ -764,17 +791,18 @@ public sealed class MonsterElementalAilments
     {
         bool applies = source is not null && !Immune(kind, target);
         double from = source?.From ?? 0;
-        if (kind == Kind.Shock && double.IsFinite(now))
+        if (kind is Kind.Shock or Kind.Freeze && double.IsFinite(now))
         {
             // A recipient can enter or leave a radius long after the original hit. An unchanged
             // magnitude covers one continuous interval, even when a different holder supplies it.
             from = Math.Max(from, now);
-            if (spreadShock is { } previous)
+            if (SpreadOf(kind) is { } previous)
             {
-                if (applies && previous.Magnitude == source!.Magnitude && !Expired(previous, now))
+                if (applies && previous.Magnitude == source!.Magnitude && previous.FreezeDamageTakenPct == source.FreezeDamageTakenPct
+                    && !Expired(previous, now))
                     from = previous.From;
                 else
-                    ArchiveShock(previous, now);
+                    ArchiveEffect(previous, now);
             }
         }
         SetSpread(kind, applies
@@ -1479,7 +1507,7 @@ public sealed class MonsterElementalAilments
         for (int i = list.Count - 1; i >= 0; i--)
             if (list[i].Kind == kind && list[i].AuraSource == source)
             {
-                if (double.IsFinite(now)) ArchiveShock(list[i], now);
+                if (double.IsFinite(now)) ArchiveEffect(list[i], now);
                 list.RemoveAt(i);
             }
     }
@@ -1710,7 +1738,7 @@ public sealed class MonsterElementalAilments
             for (int i = list.Count - 1; i >= 0; i--)
                 if (Expired(list[i], now))
                 {
-                    ArchiveShock(list[i], now);
+                    ArchiveEffect(list[i], now);
                     list.RemoveAt(i);
                 }
             if (lastFreeze is not { ThawChillMagnitude: >= 5, ThawChillSeconds: > 0 } freeze
@@ -1744,7 +1772,7 @@ public sealed class MonsterElementalAilments
                     && (kind != Kind.Chill || e.Source == effect.Source)
                     && e.AuraSource == effect.AuraSource && ReferenceEquals(e.Attachment, effect.Attachment))
                 {
-                    ArchiveShock(e, now);
+                    ArchiveEffect(e, now);
                     list.RemoveAt(i);
                 }
             }
@@ -1765,7 +1793,7 @@ public sealed class MonsterElementalAilments
         }
         if (stacks >= limit && oldest >= 0)
         {
-            ArchiveShock(list[oldest], now);
+            ArchiveEffect(list[oldest], now);
             list.RemoveAt(oldest);
         }
     }
@@ -1805,10 +1833,14 @@ public sealed class MonsterElementalAilments
     {
         ExpireEffects(now);
         if (spreadChill is not null && Expired(spreadChill, now)) spreadChill = null;
-        if (spreadFreeze is not null && Expired(spreadFreeze, now)) spreadFreeze = null;
+        if (spreadFreeze is not null && Expired(spreadFreeze, now))
+        {
+            ArchiveEffect(spreadFreeze, now);
+            spreadFreeze = null;
+        }
         if (spreadShock is not null && Expired(spreadShock, now))
         {
-            ArchiveShock(spreadShock, now);
+            ArchiveEffect(spreadShock, now);
             spreadShock = null;
         }
         List<(Kind, ushort?, ushort?, int, uint, int, bool)>? changes = null;
