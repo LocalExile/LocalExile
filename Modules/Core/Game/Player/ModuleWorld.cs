@@ -227,7 +227,7 @@ public static partial class Game
             if (buffRow != 0)
             {
                 buff = BuffRows.Spec(buffRow, source, stats, seconds, tag);
-                if (recipient is not null) area.Buffs.SetForEntity(player, buff, recipient);
+                if (recipient is not null) area.Buffs.TrySetTimedGrant(player, buff, recipient);
                 else area.Buffs.Set(targetObjectId, buff);
             }
 

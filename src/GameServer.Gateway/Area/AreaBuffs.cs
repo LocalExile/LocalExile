@@ -73,7 +73,7 @@ public sealed class AreaBuffs(GameArea area)
     readonly record struct Key(uint Entity, ushort Row, uint Source, bool AuraSource, ushort Tag);
 
     readonly record struct Entry(Buff Snapshot, Buff Owner, Player.AreaRegistration? PlayerOwner = null,
-        bool Retained = false, double? Deadline = null);
+        bool Retained = false, double? Deadline = null, bool SurvivesTransfer = false);
 
     // What the area wrote, with the server clock's expiry. The client can still show the icon at zero.
     readonly Dictionary<Key, (ushort Instance, Entry Entry, double Ends)> written = [];
@@ -355,8 +355,12 @@ public sealed class AreaBuffs(GameArea area)
     public bool TrySetForEntity(Player player, Buff buff, Player.AreaRegistration entity) =>
         StageBuff(player.Id, buff, false, player, retain: true, expected: entity);
 
+    /// <summary>A timed grant whose gameplay owner survives a refused transfer.</summary>
+    public bool TrySetTimedGrant(Player player, Buff buff, Player.AreaRegistration entity) =>
+        StageBuff(player.Id, buff, false, player, retain: true, expected: entity, survivesTransfer: true);
+
     bool StageBuff(uint entity, Buff buff, bool keep, Player? owner, bool retain = false,
-        Player.AreaRegistration? expected = null)
+        Player.AreaRegistration? expected = null, bool survivesTransfer = false)
     {
         var registration = owner?.Registration;
         if (expected is not null && registration?.Entity != expected) return false;
@@ -370,7 +374,12 @@ public sealed class AreaBuffs(GameArea area)
             bool retained = retain || registration is null && tag is not null;
             if (keep && Current(key) is { } current && current.PlayerOwner == tag && current.Retained == retained
                 && current.Snapshot.SameBesidesDuration(entry.Snapshot)) return true;
-            return Stage(key, entry with { PlayerOwner = tag, Retained = retained });
+            return Stage(key, entry with
+            {
+                PlayerOwner = tag, Retained = retained,
+                SurvivesTransfer = survivesTransfer && buff.U68.HasValue,
+                Deadline = survivesTransfer ? Deadline(buff, area.Time) : null,
+            });
         }
     }
 
@@ -410,7 +419,12 @@ public sealed class AreaBuffs(GameArea area)
         if (Prepare(replacement) is not { } entry) return false;
         lock (gate)
             return Current(key) is { } current && ReferenceEquals(current.Owner, expected)
-                && Stage(key, entry with { PlayerOwner = current.PlayerOwner, Retained = current.Retained });
+                && Stage(key, entry with
+                {
+                    PlayerOwner = current.PlayerOwner, Retained = current.Retained,
+                    SurvivesTransfer = current.SurvivesTransfer && replacement.U68.HasValue,
+                    Deadline = current.SurvivesTransfer ? Deadline(replacement, area.Time) : null,
+                });
     }
 
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>
@@ -670,14 +684,23 @@ public sealed class AreaBuffs(GameArea area)
             || writtenByEntity.TryGetValue(player.Id, out var w) && w.Any(Successor));
     }
 
-    internal void ClearForRetirement(Player player) =>
-        ClearEntityWhere(player.Id, static _ => true, bumpClearRevision: true, retiring: player);
-
-    void ClearEntityWhere(uint entity, Func<Key, bool> which, bool bumpClearRevision = false, Player? retiring = null)
+    internal void ClearForRetirement(Player player)
     {
         lock (gate)
         {
-            if (retiring is not null && !CanRetire(retiring)) return;
+            if (!CanRetire(player)) return;
+            var transfer = player.LeavingArea && !player.Closed ? player.Registration.Entity : null;
+            if (transfer is not null) transfer.AwaitingBuffCreate = true;
+            ClearEntityWhere(player.Id, key => transfer is null
+                || Current(key) is not { SurvivesTransfer: true } row || row.PlayerOwner != transfer,
+                bumpClearRevision: true);
+        }
+    }
+
+    void ClearEntityWhere(uint entity, Func<Key, bool> which, bool bumpClearRevision = false)
+    {
+        lock (gate)
+        {
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
                 foreach (var key in wKeys)
                     if (which(key)) Stage(key, null);
@@ -706,7 +729,11 @@ public sealed class AreaBuffs(GameArea area)
             }
             if (rowObservers?.Remove(entity, out var weak) == true && weak.TryGetTarget(out var changes))
                 Invalidate(changes);
-            var live = creating is null ? null : CreationGrants(creating);
+            // A transfer removes the shared object too. Keep only explicitly surviving
+            // grants, hidden until the same entity is actually reintroduced.
+            var transfer = creating is null && area.PlayerEntity(new(entity)) is
+                { AwaitingBuffCreate: true, EntityOwner: { LeavingArea: true, Closed: false } moving } ? moving : null;
+            var live = (creating ?? transfer) is { } player ? CreationGrants(player, transfer is not null) : null;
             if (writtenByEntity.Remove(entity, out var wKeys))
             {
                 foreach (var key in wKeys) RemoveWrittenLocked(key);
@@ -720,7 +747,7 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
-    List<(Key, Entry)>? CreationGrants(Player player)
+    List<(Key, Entry)>? CreationGrants(Player player, bool transfer)
     {
         List<(Key, Entry)>? live = null;
         var owner = player.Registration.Entity;
@@ -728,6 +755,7 @@ public sealed class AreaBuffs(GameArea area)
         foreach (var (key, buff) in LiveLocked(player.Id))
         {
             if (Current(key) is not { Retained: true } entry || entry.PlayerOwner != owner) continue;
+            if (transfer && !entry.SurvivesTransfer) continue;
             double ends = pending.ContainsKey(key) ? entry.Deadline ?? Deadline(buff, area.Time) : written[key].Ends;
             (live ??= []).Add((key, entry with { Deadline = ends }));
         }

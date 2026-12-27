@@ -100,7 +100,7 @@ public static partial class Game
         ushort source = GemSkillEffects(player).Any(g => g.Id == mine.Skill && g.Effect == mine.Effect) ? mine.Skill : (ushort)0;
         var display = BuffRows.Spec(SmokeMineSpeedRow, player.Id, stats, seconds) with { SourceSkill = source };
         state.Display = display;
-        area.Buffs.SetForEntity(player, display, owner);
+        area.Buffs.TrySetTimedGrant(player, display, owner);
         // The rule table may already have been emptied by the time a reload drops timers.
         void End() => RemoveSmokeMineSpeed(area, entity, owner, state, display);
         AfterSeconds(player, seconds, End, cancelled: End, recipient: owner);

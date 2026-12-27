@@ -439,7 +439,7 @@ public static partial class Game
         }
         long expires = now + ProjectileRuntime.Time(duration);
         state.Wards.Add((expires, block));
-        PresentSteelWard(player, state);
+        PresentSteelWard(player, state, granted: true);
         void Expire()
         {
             if (state.WardOwner == owner && player.Registration.Entity == owner
@@ -458,7 +458,7 @@ public static partial class Game
         else session.Runtime.Schedule(expires, () => { if (session.Active) Expire(); });
     }
 
-    static void PresentSteelWard(Player player, SteelState state)
+    static void PresentSteelWard(Player player, SteelState state, bool granted = false)
     {
         var area = player.Area;
         var owner = state.WardOwner ??= player.Registration.Entity;
@@ -476,9 +476,9 @@ public static partial class Game
         area.SetStatBuffForEntity(new(player.Id), owner, state, stats);
         var display = BuffRows.Spec(SteelWardBuff, player.Id, stats,
             remaining > 0 ? remaining : (double?)null) with { Stacks = (ushort)stacks };
-        // The retained row can still be visible to peers during a roster gap.
+        // Partial expiry must not reclaim a key that another effect has since replaced.
         if (state.WardDisplay is { } previous && area.Buffs.TryReplaceIfCurrent(player.Id, previous, display)
-            || area.Buffs.TrySetForEntity(player, display, owner))
+            || granted && area.Buffs.TrySetTimedGrant(player, display, owner))
             state.WardDisplay = display;
     }
 
