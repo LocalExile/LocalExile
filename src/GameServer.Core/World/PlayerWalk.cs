@@ -41,7 +41,7 @@ public sealed class PlayerWalk
         }
     }
 
-    /// <summary>Last opportunity to sample the current path before a new order, speed, hold or placement replaces it.</summary>
+    /// <summary>Last opportunity to sample the current walk or resting cell before a change of path or placement.</summary>
     public event Action<double>? PathEnding;
     public event Action? PathChanged;
     public bool HasPath => _segments_.Count != 0;
@@ -659,6 +659,8 @@ public sealed class PlayerWalk
         _orderSpeedScale = 1.0;
         _orderBodies = null;
         bool relocated = HasPath || _rest != (x, y);
+        // SettleDistance already notified listeners for an existing path.
+        if (relocated && !HasPath) PathEnding?.Invoke(now);
         _rest = (x, y);
         _restSince = now;
         _segments = EmptySegments;

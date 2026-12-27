@@ -90,7 +90,7 @@ public static partial class Game
         {
             if (!Current() || !recipients.TryAdd(id, monster.Ailments)) return;
             double targetEnd = double.PositiveInfinity;
-            monster.Ailments.HoldExpiry(this, ConduitShock, now, at =>
+            monster.HoldAilmentExpiry(this, ConduitShock, now, at =>
             {
                 double stop = Deadline();
                 if (monster.Life == 0 && monster.LastLifeEndedAt is double died) stop = Math.Min(stop, died);

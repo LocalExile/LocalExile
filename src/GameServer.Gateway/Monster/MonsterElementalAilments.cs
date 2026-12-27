@@ -113,6 +113,8 @@ public sealed class MonsterElementalAilments
         return true;
     }
 
+    internal bool HasExpiryHolds => expiryHolds is { Count: > 0 };
+
     public void HoldExpiry(object owner, Kind kind, double now, Func<double, bool> current)
     {
         expiryHolds ??= [];

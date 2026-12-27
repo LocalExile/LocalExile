@@ -1342,7 +1342,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (ReferenceEquals(field, value)) return;
             if (binding is { } current)
             {
-                if (field.HasPath) PathEnding(current.Area.Time);
+                if (field.HasPath || Ailments.HasExpiryHolds) PathEnding(current.Area.Time);
                 StopWatchingPath();
                 field.Placed -= Placed;
                 field.PathChanged -= TrackPath;
@@ -1350,14 +1350,32 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
                 value.PathChanged += TrackPath;
                 field = value;
                 if (value.HasPath) TrackPath();
-                else current.Area.MonsterMotionRevision++;
+                else
+                {
+                    if (Ailments.HasExpiryHolds) WatchPath();
+                    current.Area.MonsterMotionRevision++;
+                }
                 Relocate(value.Position(current.Area.Time), current.Area.Time);
             }
             else field = value;
         }
     } = walk;
 
-    // Attach on the first tracked path. A transfer can bind the body in its
+    // A hold may depend on position before the monster has taken its first step.
+    public void HoldAilmentExpiry(object owner, MonsterElementalAilments.Kind kind, double now, Func<double, bool> current)
+    {
+        Ailments.HoldExpiry(owner, kind, now, current);
+        if (binding is not null) WatchPath();
+    }
+
+    void WatchPath()
+    {
+        if (watchedPath is not null) return;
+        watchedPath = Walk;
+        watchedPath.PathEnding += PathEnding;
+    }
+
+    // Attach on the first tracked path or hold. A transfer can bind the body in its
     // new area before the old table delivers OnLeftArea.
     PlayerWalk? watchedPath;
     void StopWatchingPath()
@@ -1370,6 +1388,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     void PathEnding(double at)
     {
         if (life == 0 || binding is not { } current) return;
+        Ailments.SettleExpiryHolds(at, includeActive: true);
+        if (!Walk.HasPath) return;
         current.Area.SampleMonsterPath(this, at);
         Program.GameLogicOrNull?.BeforeMonsterPathChange(this, at);
     }
@@ -1378,11 +1398,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         if (binding is not { } current) return;
         current.Area.MonsterMotionRevision++;
-        if (watchedPath is null && Walk.HasPath)
-        {
-            watchedPath = Walk;
-            watchedPath.PathEnding += PathEnding;
-        }
+        if (Walk.HasPath) WatchPath();
         current.Area.Grid.TrackPath(new(current.Id), Walk);
     }
 
@@ -1395,6 +1411,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         current.Area.MonsterMotionRevision++;
         if (life > 0)
         {
+            Ailments.SettleEndedHolds(now);
             current.Area.Grid.Relocate(new(current.Id), at, StopRange);
             current.Area.NotifyMonsterPlaced(this, now);
         }
