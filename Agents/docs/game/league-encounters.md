@@ -179,9 +179,16 @@ The ground spear starts pulsing after impact and stops when retrieval begins.
 The spike mortar already launches six projectiles per trigger. Its association with the spike slam, the two melee
 cone timings from the AO damage windows and the spear pulse interval from the nova duration are inferred.
 
-The 18 reward categories use the client chance modifiers. Map rewards use tiered MapKeys and the fragment pool
-draws pieces of working device sets. Within each category, enabled item weights come from the server drop catalog
-where available. Catalysing and Inscription apply to the map owner alone. Guests keep independent offers.
+Rounds give currency with Rogue's Markers, Divination Cards, Offering to the Goddess, catalysts, Inscribed
+Ultimatums and corrupted maps, rares and uniques. The client's chance modifiers multiply each kind; its stats for
+gems, essences, Legion, Blight and other kinds belong to earlier versions. Waves 4 and 8 always give catalysts, the
+only reward scaled by map item quantity. Valuable currency and Inscribed Ultimatums start at wave 8. Rares and
+uniques carry one Vaal implicit, or from wave 5 sometimes two. Uniques with one leave out tier 5 from wave 5 and
+tier 4 from wave 9. Waves past 10 count as 10, and bonus reward tiers bring all of these waves forward. Map tiers 6,
+10, 13 and 16 allow Inscribed Ultimatums with 30%, 70%, 120% and 200% more monster life. These rules follow poewiki.
+The weights between kinds, the stack sizes and the chances of a second implicit (25%) and of valuable currency (15%)
+are our estimates. Item weights come from the server drop catalog where available.
+Catalysing and Inscription apply to the map owner alone. Guests keep independent offers.
 Temptation Step, Gamblesprint and Relic of the Pact are round prizes. The boss pool includes
 Ixchel’s Temptation. Prove Yourself Worthy duplicates the finished primary item with its catalyst
 quality, leaving the independent Tainted Catalysts and Brave the Tower stack alone. The Tower

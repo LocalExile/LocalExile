@@ -143,7 +143,6 @@ public sealed partial class UltimatumModule : IModule
     public void Load(IModuleContext module)
     {
         UltimatumTables.LoadData();
-        LoadRewardFragments();
         LoadObjectives();
         module.Lifetime.Own(MonsterKitHooks.AddContactOwner(OwnTendrils));
         string id = module.Manifest.Id;

@@ -223,6 +223,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
   The Vaal City and Temple of Decay Level 1 each have one Ultimatum at the authored altar, without Atlas modifiers.
   Capture circles disappear for each viewer on a round change, defeat or reward claim.
+  Built, not checked live: the ring and pillars that draw a stone circle, and the 3.29 round rewards by wave.
   Monster loot is held during each fighting round and dropped stacked around the altar on successful completion;
   failed rounds forfeit it.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
