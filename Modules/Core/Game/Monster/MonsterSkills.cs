@@ -1138,7 +1138,7 @@ public static partial class MonsterSkills
             do
             {
                 double until = Math.Min(leapMotion.LandsAt, AreaTime(player) + FrameMs / 2000d);
-                if (!ContinueTravel(ref player, m, action, await WaitSharedMonsterAction(player, id, m, action,
+                if (!leapMotion.Continue(ref player, await WaitSharedMonsterAction(player, id, m, action,
                     until, leapMotion.Binding))) return;
             } while (AreaTime(player) < leapMotion.LandsAt);
             SelectTravelRecipient(ref player, originalTarget, m, target);
@@ -1758,14 +1758,13 @@ public static partial class MonsterSkills
     internal static bool TravelPending(SpawnedMonster m) =>
         m.SharedActionGeneration == m.ActionGeneration && m.Walk.DisplacementAction == m.ActionGeneration;
 
-    // A pull can replace the path without stunning the attacker. Check the order itself
-    // before using its arrival or applying any landing effects, even at the same destination.
-    static bool ContinueTravel(ref Player player, SpawnedMonster m, int action, Player? next)
+    // A new viewer has the monster's current cell but missed the skill order.
+    internal static bool ReplayTravel(SpawnedMonster m, Player viewer)
     {
-        if (!ContinueMonsterAction(ref player, next) || m.ActionGeneration != action) return false;
-        if (m.Walk.DisplacementAction == action) return true;
-        CancelDisplacedTravel(player.Area, m, action);
-        return false;
+        if (!TravelPending(m) || m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion)
+            || motion.Action != m.ActionGeneration) return false;
+        motion.Join(viewer.Id);
+        return true;
     }
 
     internal static void CancelDisplacedTravel(GameArea area, SpawnedMonster m, int action)
@@ -1805,6 +1804,46 @@ public static partial class MonsterSkills
             Binding.Ended += OnLeave;
             m.SharedActionGeneration = Action;
             m.Walk.DisplacementAction = Action;
+        }
+
+        Dictionary<uint, double>? replayedUntil;
+
+        public void Join(uint viewer) => (replayedUntil ??= [])[viewer] = 0;
+
+        // A pull can replace the path without stunning the attacker. Check the order itself
+        // before replaying movement or applying effects, even at the same destination.
+        public bool Continue(ref Player player, Player? next)
+        {
+            if (!ContinueMonsterAction(ref player, next) || m.ActionGeneration != Action) return false;
+            if (m.Walk.DisplacementAction != Action)
+            {
+                CancelDisplacedTravel(player.Area, m, Action);
+                return false;
+            }
+            if (replayedUntil is not null && !m.WorldHidden) Replay(player, replayedUntil);
+            return true;
+        }
+
+        // The shared wait follows takeoff and changes of speed. A late viewer gets the
+        // remaining flight, then the actual landing, without restarting the skill.
+        void Replay(Player player, Dictionary<uint, double> viewers)
+        {
+            double now = AreaTime(player), arrival = m.Walk.ArrivesAt;
+            bool landed = now >= arrival;
+            if (!landed && !m.Walk.Moving(now)) return;
+            var to = m.Walk.Destination;
+            foreach (var viewer in player.Instance.PlayersSnapshot)
+            {
+                if (!viewers.TryGetValue(viewer.Id, out var sent) || !InstancePresence.IsInGame(viewer)
+                    || !ReferenceEquals(viewer.Frames, player.Frames)) continue;
+                // A move ordered in the create frame would start one frame late.
+                if (!landed && (sent == arrival || Binding.Area.Delta.Holds(Binding.Id, viewer))) continue;
+                var packet = landed ? MonsterPositionCorrection(Binding.Id, m, to)
+                    : InstanceProtocol.MoveTo(Binding.Id, to.X, to.Y, (float)(arrival - now), InstanceProtocol.FollowTerrain);
+                Binding.Area.Delta.Add(Binding.Id, packet, only: viewer);
+                viewers[viewer.Id] = arrival;
+            }
+            if (landed) replayedUntil = null;
         }
 
         void Unsubscribe() => Binding.Ended -= OnLeave;
@@ -2066,7 +2105,7 @@ public static partial class MonsterSkills
             {
                 double now = AreaTime(player);
                 double until = Math.Min(now + FrameMs / 2000d, now < arrives ? arrives : arrives + .25);
-                if (!ContinueTravel(ref player, m, action, await WaitSharedMonsterAction(player, id, m, action, until, binding)))
+                if (!motion.Continue(ref player, await WaitSharedMonsterAction(player, id, m, action, until, binding)))
                     return;
                 arrives = Math.Max(runsFrom, m.Walk.ArrivesAt);
                 motion.Retime(arrives);

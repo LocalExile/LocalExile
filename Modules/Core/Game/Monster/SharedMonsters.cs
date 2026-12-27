@@ -591,7 +591,7 @@ public static partial class Game
             area.Delta.Add(id, warriorDisplay, null, only: only, except: except);
         SettleBleeding(m, now);
         var to = m.Walk.Destination;
-        if (!dormant && to != at)
+        if (!dormant && to != at && (only is null || !MonsterSkills.ReplayTravel(m, only)))
             area.Delta.Add(id, InstanceProtocol.ActionStarted(id, at.X, at.Y, to.X, to.Y, 0x2909, 0xffff, 0x0408), null, only: only, except: except);
     }
 
