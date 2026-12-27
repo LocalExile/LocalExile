@@ -21,7 +21,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Dialogue quest flags and the class gem choices in reward offers 0 and 8 are implemented and live-checked.
   Live-check rapid Sell → Cancel → Sell, switching between a sale and a stash or bench, and walking away during a shop load.
   Reopen the speaker during lore, identification or merchant loading and check that only the new page appears.
+  Switch panels while Lilly, Valerie or the Nameless Seer is opening a window and check that the new panel stays open.
   Request a player trade during sale teardown and check both offer grids through acceptance and cancellation.
+  Offer a held item, then cancel or complete the trade and check the cursor and both inventories.
 - **Start:** the remaining quest reward offers and offer 8's magic-armour choices.
   NPCDialogueWindow's option handler is `0x1407253a0` / `0x140720d10`.
   Ordinary shops persist stock and Kirac accepts paid refreshes.
