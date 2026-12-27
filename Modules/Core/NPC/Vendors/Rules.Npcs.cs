@@ -27,12 +27,21 @@ static partial class VendorsRules
     sealed record RewardWindow(int Offer, uint Speaker, SpawnedNpc Npc, uint Revision, Dictionary<uint, Item> Items)
     {
         public static RewardWindow? ReadLocked(Player player) =>
-            player.NpcRewardOffer is int offer && player.NpcRewardItems.Count > 0
+            ActiveNpcReward(player) is int offer && player.NpcRewardItems.Count > 0
             && player.Npcs.GetValueOrDefault(player.TalkingTo) is { } npc
                 ? new(offer, player.TalkingTo, npc, player.NpcDialogueRevision, player.NpcRewardItems) : null;
 
         public bool CurrentLocked(Player player) => player.TalkingTo == Speaker
-            && player.NpcDialogueRevision == Revision && ReferenceEquals(player.NpcRewardItems, Items);
+            && player.NpcDialogueRevision == Revision && ReferenceEquals(player.NpcRewardItems, Items)
+            && ReferenceEquals(player.Npcs.GetValueOrDefault(Speaker), Npc);
+
+        // Eligibility and placement callbacks can replace the offer. Serialize the final
+        // check and save with dialogue replacement and promotion to player trade.
+        public T? Commit<T>(Player player, Func<T> claim)
+        {
+            lock (player.Npcs)
+                return CurrentLocked(player) && ActiveNpcReward(player) == Offer ? claim() : default;
+        }
 
         public async Task<bool> Close(Player player)
         {
@@ -87,8 +96,9 @@ static partial class VendorsRules
         if (rewardType is not null && (rewardType.Class == ItemDrops.GoldClass || rewardType.Id == ItemDrops.GoldId))
         {
             uint amount = Math.Max(1u, reward.StackSize);
-            if (QuestRewardCatalog.ClaimGold(CharacterName(player), data.TakenFlag, quest,
-                PersonalStashOf(player), amount, data.TakenLeagueFlag, leagueStash) is not uint totalGold) return;
+            var stash = PersonalStashOf(player);
+            if (window.Commit(player, () => QuestRewardCatalog.ClaimGold(CharacterName(player), data.TakenFlag, quest,
+                stash, amount, data.TakenLeagueFlag, leagueStash)) is not uint totalGold) return;
             await Send(player, InstanceEntities.Gold(totalGold), $"0x02aa gold quest reward: {totalGold} (+{amount})");
             await FinishClaimedNpcReward(player, window, data, quest);
             return;
@@ -96,15 +106,14 @@ static partial class VendorsRules
         if (x is byte px && y is byte py)
         {
             if (!await ClaimNpcItemAt(player, reward, row, px, py, () =>
-                QuestRewardCatalog.ClaimAt(CharacterName(player), data.TakenFlag, quest, items, reward,
-                    ShapeOf, row, px, py, expandedAllowed, data.TakenLeagueFlag, leagueStash, data.Reclaimable))) return;
+                window.Commit(player, () => QuestRewardCatalog.ClaimAt(CharacterName(player), data.TakenFlag, quest, items,
+                    reward, ShapeOf, row, px, py, expandedAllowed, data.TakenLeagueFlag, leagueStash, data.Reclaimable)))) return;
         }
         else
         {
             // A league quest flag taken flag is read and set in the account's stash inside the claim's transaction.
-            var claimed = QuestRewardCatalog.Claim(CharacterName(player), data.TakenFlag, quest, items, reward, ShapeOf, row,
-                expandedAllowed: expandedAllowed, leagueFlag: data.TakenLeagueFlag,
-                leagueFlags: leagueStash, reclaimable: data.Reclaimable);
+            var claimed = window.Commit(player, () => QuestRewardCatalog.Claim(CharacterName(player), data.TakenFlag, quest,
+                items, reward, ShapeOf, row, expandedAllowed, data.TakenLeagueFlag, leagueStash, data.Reclaimable));
             if (claimed is null) return;
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
                 items.NextRevision(row), claimed.RemovedIds, claimed.AddedItems), "0x00bf claimed quest reward");
@@ -154,9 +163,9 @@ static partial class VendorsRules
                 missing = unmet;
             else
             {
-                result = QuestRewardCatalog.ClaimIntoSocket(CharacterName(player), data.TakenFlag, quest, items, reward,
-                    targetRow, buy.TargetItemId, (int)buy.Socket, ShapeOf, out why,
-                    data.TakenLeagueFlag, leagueStash, data.Reclaimable);
+                result = window.Commit(player, () => QuestRewardCatalog.ClaimIntoSocket(CharacterName(player), data.TakenFlag,
+                    quest, items, reward, targetRow, buy.TargetItemId, (int)buy.Socket, ShapeOf, out why,
+                    data.TakenLeagueFlag, leagueStash, data.Reclaimable));
                 if (result is not null && equipped)
                 {
                     if (result.Value.Displaced is { } displaced)
@@ -226,9 +235,10 @@ static partial class VendorsRules
             .OrderBy(kv => kv.Key)
             .Select(kv => (kv.Key, kv.Value, itemCatalog.ByHash(kv.Value.TypeHash)?.Quest))
             .ToArray();
-        var claimed = QuestRewardCatalog.ClaimAll(CharacterName(player), data.TakenFlag, items, rewards, ShapeOf,
-            expandedAllowed: ExpandedInventoryGranted(player), leagueFlag: data.TakenLeagueFlag,
-            leagueFlags: data.TakenLeagueFlag is null ? null : PersonalStashOf(player), reclaimable: data.Reclaimable);
+        bool expanded = ExpandedInventoryGranted(player);
+        var stash = data.TakenLeagueFlag is null ? null : PersonalStashOf(player);
+        var claimed = window.Commit(player, () => QuestRewardCatalog.ClaimAll(CharacterName(player), data.TakenFlag,
+            items, rewards, ShapeOf, expanded, data.TakenLeagueFlag, stash, data.Reclaimable));
         if (claimed is null) return;
         if (claimed.AddedMain.Count > 0 || claimed.RemovedMainIds.Count > 0)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),

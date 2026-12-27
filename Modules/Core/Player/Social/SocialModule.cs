@@ -413,15 +413,17 @@ static class SocialFeature
                 await WithdrawRequest(trade);
                 return;
             }
-            // Shop checkout and promotion share the same boundary. Retire only the shops
-            // that were open when this request became a trade.
+            // Reward claims, shop checkout and trade promotion share the same boundary.
+            // Close only the windows that were open when this request became a trade.
+            static NpcDialogue? OfferedWindow(Player c) => c.Shop is null && c.NpcRewardOffer is null
+                ? null : NpcDialogue.Capture(c, c.TalkingTo);
             var first = player.Id < other.Id ? player : other;
-            NpcDialogue? playerShop, otherShop;
+            NpcDialogue? playerWindow, otherWindow;
             lock (first.Npcs)
             lock (trade.Other(first).Npcs)
             {
-                playerShop = player.Shop is null ? null : NpcDialogue.Capture(player, player.TalkingTo);
-                otherShop = other.Shop is null ? null : NpcDialogue.Capture(other, other.TalkingTo);
+                playerWindow = OfferedWindow(player);
+                otherWindow = OfferedWindow(other);
                 Volatile.Write(ref other.Trade, trade);
                 Volatile.Write(ref player.Trade, trade);
             }
@@ -436,8 +438,8 @@ static class SocialFeature
                 var them = trade.Other(c);
                 try
                 {
-                    if ((c == player ? playerShop : otherShop) is { } dialogue)
-                        await CloseNpcForOtherPanel(c, "0x0084 close vendor shop for player trade", null, dialogue);
+                    if ((c == player ? playerWindow : otherWindow) is { } dialogue)
+                        await CloseNpcForOtherPanel(c, "0x0084 close NPC offer for player trade", null, dialogue);
                     await SendImmediate(c, InstanceNpcs.TradeOpen(them.Id, PlayerTradeMine, PlayerTradeTheirs,
                         PlayerTradeOpenFlags, CharacterName(them), -1), $"0x00b8 trade with {CharacterName(them)} open",
                         still: () => Current(trade));

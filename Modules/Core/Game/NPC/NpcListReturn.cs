@@ -40,9 +40,15 @@ public static partial class Game
                 ? shop : null;
     }
 
+    static bool CanShowNpcReward(Player player) =>
+        player.TalkingTo != 0 && player.Npcs.ContainsKey(player.TalkingTo)
+        && !player.Closed && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
+        && player.Shop is null && player.Sale is null && !HasCompetingPanelForNpcList(player, includeModuleWindow: true);
+
     internal static int? ActiveNpcReward(Player player)
     {
-        lock (player.Npcs) return player.NpcRewardOffer;
+        lock (player.Npcs)
+            return player.NpcRewardOffer is int offer && !player.InNpcTalk && CanShowNpcReward(player) ? offer : null;
     }
 
     // An NPC leaving the area must not end a conversation with its replacement.

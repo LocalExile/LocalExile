@@ -470,6 +470,9 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0082 npc {npc.Npc.Name} option {index}: " +
             (talk is null ? "no NPCTalk row" : $"NPCTalk row {talk.Row} \"{talk.Option}\" ({talk.Category}), text audio [{string.Join(", ", talk.TextAudio)}]"));
         if (talk is null) return;
+        // A queued option may no longer be offered. Leave the current window and its
+        // continuations intact in that case. Bandit votes have their own eligibility rules.
+        if (BanditChoices.In(player)?.Variety != npc.Npc.Id && !OptionAvailable(player, npc, talk, out _)) return;
         bool replacing;
         lock (player.Npcs)
         {
@@ -506,10 +509,15 @@ public static partial class Game
         var player = dialogue.Player;
         if (!dialogue.Current() || await BanditChoices.ChooseDialogue(dialogue, npc, talk)) return;
         if (!dialogue.Current()) return;
-        var flags = Quests.Names(PlayerQuestFlags(player));
-        bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
-        if (usesLeagueFlags ? talk.Available(flags, player.Character.LeagueQuestFlagsSnapshot()) : talk.Available(flags))
+        if (OptionAvailable(player, npc, talk, out bool usesLeagueFlags))
             await RunNpcOption(dialogue, npc, talk, usesLeagueFlags, onClick);
+    }
+
+    static bool OptionAvailable(Player player, SpawnedNpc npc, NpcCatalog.Talk talk, out bool usesLeagueFlags)
+    {
+        var flags = Quests.Names(PlayerQuestFlags(player));
+        usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
+        return usesLeagueFlags ? talk.Available(flags, player.Character.LeagueQuestFlagsSnapshot()) : talk.Available(flags);
     }
 
     // Commits any pending QuestFlag5 / FinishLeagueFlag before overwriting or tearing down an active talk so it is never dropped.
@@ -688,7 +696,7 @@ public static partial class Game
         var choicesById = arranged.ToDictionary(c => c.Id, c => c.Item);
         lock (player.Npcs)
         {
-            if (!dialogue.Current()) return;
+            if (!dialogue.Current() || !CanShowNpcReward(player)) return;
             player.InNpcTalk = false;
             player.NpcRewardOffer = offer;
             player.NpcRewardItems = choicesById;
@@ -696,7 +704,7 @@ public static partial class Game
         bool Current()
         {
             lock (player.Npcs)
-                return dialogue.Current() && player.NpcRewardOffer == offer && player.NpcRewardItems == choicesById;
+                return dialogue.Current() && ActiveNpcReward(player) == offer && player.NpcRewardItems == choicesById;
         }
         await Send(player, InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager, arranged),
             $"0x00c0 quest reward inventory: offer {offer}, {arranged.Count} choices", still: Current);
