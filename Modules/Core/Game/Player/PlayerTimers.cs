@@ -55,7 +55,7 @@ public static partial class Game
             OnCancel = stopped,
             Owner = new EntityId(player.Id),
             Source = CombatLifetime,
-        }));
+        }), owner);
     }
 
     /// <summary>The player's work of every frame of the area (the fixed update): <paramref name="work"/> runs as the player
@@ -71,17 +71,23 @@ public static partial class Game
         Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * 1000 / Program.FrameMs - 1e-9));
 
     /// <summary>Runs <paramref name="work"/> once on the area's timers in <paramref name="seconds"/> (an effect's end).</summary>
-    static void AfterSeconds(Player player, double seconds, Action work)
+    static void AfterSeconds(Player player, double seconds, Action work, Action? cancelled = null,
+        Player.AreaRegistration? recipient = null)
     {
         long frames = AreaDelayFrames(seconds);
-        var owner = player.Registration.Entity;
+        var owner = recipient ?? player.Registration.Entity;
         InArea(player, a => a.AddPlayerTimer(owner, new AreaTimer
         {
             EndFrame = a.Frame + frames,
-            OnEnd = _ => { if (!player.Closed && player.Registration.Entity == owner && CurrentGameWork) work(); },
+            OnEnd = _ =>
+            {
+                if (!player.Closed && player.Registration.Entity == owner && CurrentGameWork) work();
+                else cancelled?.Invoke();
+            },
+            OnCancel = cancelled,
             Owner = new EntityId(player.Id),
             Source = CombatLifetime,
-        }));
+        }), owner);
     }
 
     /// <summary>Runs <paramref name="work"/> once as the player on the area's timers in <paramref name="seconds"/>, while
@@ -143,7 +149,7 @@ public static partial class Game
             if (stopping.IsCancellationRequested || (playerOwned && player.Closed)) { reg.Dispose(); return; }
             Volatile.Write(ref scheduled, ScheduleAreaDelay(a, frames, done, reg, owner, registration, CombatLifetime));
             if (stopping.IsCancellationRequested) Volatile.Read(ref scheduled)?.Cancel();
-        });
+        }, registration);
         return done.Task;
     }
 
@@ -164,12 +170,20 @@ public static partial class Game
 
     // In the area's frame, once its world exists (a player's updates start before the frames' first member joined): at once
     // when this is the frame (a timer added now counts from this frame, not the next one).
-    static void InArea(Player player, Action<GameArea> work)
+    static void InArea(Player player, Action<GameArea> work, Player.AreaRegistration? effect = null)
     {
         if (player.Frames.Area is { Owned: true } owned) work(owned);
-        else if (player.Frames.Area is { } area) area.Defer(work);
-        else _ = player.Frames.AreaReady.ContinueWith(t => t.Result.Defer(work),
-            TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously);
+        else
+        {
+            void Queue(GameArea area)
+            {
+                if (effect is null) area.Defer(work);
+                else area.DeferPlayerEffect(new(player.Id), effect, work);
+            }
+            if (player.Frames.Area is { } area) Queue(area);
+            else _ = player.Frames.AreaReady.ContinueWith(t => Queue(t.Result),
+                TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously);
+        }
     }
 
     /// <summary>The seconds each run of <see cref="EveryAsPlayer"/> at <paramref name="ms"/> stands for.</summary>

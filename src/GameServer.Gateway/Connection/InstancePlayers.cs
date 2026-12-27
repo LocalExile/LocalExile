@@ -423,6 +423,8 @@ public sealed partial class Player
     {
         readonly WeakReference<Player> owner;
         internal bool WorldEntered;
+        internal int PendingEffects;
+        internal Dictionary<object, IReadOnlyDictionary<uint, int>>? EntryStats;
         // The client keeps peers during a failed transfer. Record introductions on the
         // viewer's frame, so a skipped cross-world send can still be replayed on return.
         System.Runtime.CompilerServices.ConditionalWeakTable<AreaRegistration, object>? introducedPeers;

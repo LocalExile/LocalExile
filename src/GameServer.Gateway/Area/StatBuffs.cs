@@ -27,7 +27,10 @@ public static class AreaStatBuffs
             if (commit) area.TrackEntrant(entity, recipient);
             return true;
         }
-        area.Defer(a =>
+        if (recipient is null) area.Defer(Apply);
+        else area.DeferPlayerEffect(entity, recipient, Apply);
+
+        void Apply(GameArea a)
         {
             if (!Current()) return;
             var store = Buffs(a);
@@ -49,7 +52,7 @@ public static class AreaStatBuffs
                 else buffs[owner] = stats;
             }
             a.Events.Raise(new StatBuffsChanged(entity));
-        });
+        }
     }
 
     /// <summary>The owner's stats on the entity, replacing what it had (in the area's next frame); empty removes them.</summary>
@@ -58,7 +61,24 @@ public static class AreaStatBuffs
 
     /// <summary>Preserve the intended player even if admission follows the request.</summary>
     public static void SetStatBuffForPlayer(this GameArea area, Player player, object owner, IReadOnlyDictionary<uint, int> stats) =>
-        SetStatBuff(area, new(player.Id), owner, stats, player.Registration.Entity);
+        area.SetStatBuffForEntity(new(player.Id), player.Registration.Entity, owner, stats);
+
+    public static void SetStatBuffForEntity(this GameArea area, EntityId id, Player.AreaRegistration recipient,
+        object owner, IReadOnlyDictionary<uint, int> stats)
+    {
+        lock (area.PlayerEntityGate)
+        {
+            // A predecessor can still own effects. Hold this entrant's grants separately
+            // until admission resolves ownership, allowing expiry to withdraw them meanwhile.
+            if ((recipient.EntryStats is not null || area.PlayerEntity(id) is { } previous && previous != recipient)
+                && recipient.CurrentEntity(area))
+            {
+                (recipient.EntryStats ??= new(ReferenceEqualityComparer.Instance))[owner] = new Dictionary<uint, int>(stats);
+                return;
+            }
+            SetStatBuff(area, id, owner, stats, recipient);
+        }
+    }
 
     static void SetStatBuff(GameArea area, EntityId entity, object owner, IReadOnlyDictionary<uint, int> stats,
         Player.AreaRegistration? recipient)
@@ -68,9 +88,14 @@ public static class AreaStatBuffs
     }
 
     /// <summary>Takes the owner's stats off the entity (in the area's next frame).</summary>
-    public static void RemoveStatBuff(this GameArea area, EntityId entity, object owner)
+    public static void RemoveStatBuff(this GameArea area, EntityId entity, object owner) =>
+        area.RemoveStatBuff(entity, owner, area.PlayerEntity(entity));
+
+    public static void RemoveStatBuff(this GameArea area, EntityId entity, object owner, Player.AreaRegistration? recipient)
     {
-        var recipient = area.PlayerEntity(entity);
+        if (recipient is not null)
+            lock (area.PlayerEntityGate)
+                if (recipient.EntryStats?.Remove(owner) == true) return;
         area.Defer(a =>
         {
             var store = Buffs(a);

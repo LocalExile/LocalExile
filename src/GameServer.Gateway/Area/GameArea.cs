@@ -297,10 +297,30 @@ public sealed class GameArea(ulong seed) : IHasComponents
         {
             if (timer.Owner is { } id && (playerEntities.TryGetValue(id, out var owner)
                 ? owner == registration.Entity : registration.CurrentEntity(this)))
+            {
+                if (registration.EntityOwner is { HasClient: false }) timer.UnframedOwner = registration.Entity;
+                if (owner is null && !timer.Done) TrackEntrant(id, registration.Entity);
                 return Timers.Add(timer, Frame);
+            }
         }
         timer.Cancel();
         return timer;
+    }
+
+    // A queued effect belongs to the entity just as an installed timer or component does.
+    // Keep its marker through a roster gap until the frame accepts or rejects the work.
+    public void DeferPlayerEffect(EntityId id, Player.AreaRegistration entity, Action<GameArea> work)
+    {
+        lock (PlayerEntityGate) entity.PendingEffects++;
+        Defer(a =>
+        {
+            try { work(a); }
+            finally
+            {
+                lock (PlayerEntityGate)
+                    if (--entity.PendingEffects == 0) EffectEnded(id);
+            }
+        });
     }
 
     // The same player can leave the roster and resume a failed transfer without losing
@@ -333,22 +353,34 @@ public sealed class GameArea(ulong seed) : IHasComponents
             var id = new EntityId(player.Id);
             ForgetAbsence(id);
             var previous = playerEntities.GetValueOrDefault(id);
-            if (previous?.BelongsTo(player) == true) return null;
-            playerEntities[id] = player.Registration.Entity;
-            if (previous is null) return null;
+            var entity = player.Registration.Entity;
+            playerEntities[id] = entity;
+            if (entity.EntryStats is { } grants)
+            {
+                entity.EntryStats = null;
+                foreach (var (key, stats) in grants) this.SetStatBuffForPlayer(player, key, stats);
+            }
+            if (previous is null || previous == entity) return null;
             previous.RetireEntity();
             Entities.ClearComponents(id);
             var cancelled = timers?.DetachOwner(id);
             // The frame owns zones. A successor can add or retarget its own before the
             // frame drains this cleanup, so retire only registrations predating admission.
             long limit = Zones.RegistrationLimit;
-            if (limit == 0) return cancelled;
+            if (limit == 0 && cancelled is null) return null;
+            // Cancellation callbacks can own zones too. Detach the timers immediately,
+            // then release all frame state together, outside the roster and timer locks.
             return () =>
             {
-                if (Driven && !Owned) Defer(a => a.Zones.DropOwner(id, limit)?.Invoke());
-                else Zones.DropOwner(id, limit)?.Invoke();
-                cancelled?.Invoke();
+                if (Driven && !Owned) Defer(Release);
+                else Release(this);
             };
+
+            void Release(GameArea area)
+            {
+                if (limit != 0) area.Zones.DropOwner(id, limit)?.Invoke();
+                cancelled?.Invoke();
+            }
         }
     }
 
@@ -360,8 +392,9 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (PlayerEntityGate)
         {
             var id = new EntityId(player.Id);
-            if (playerEntities.GetValueOrDefault(id)?.BelongsTo(player) != true) return;
-            if (Zones.Count == 0 && !Entities.HasComponents(id) && timers?.HasOwner(id) != true)
+            if (PlayerEntity(id) is not { } entity || !entity.BelongsTo(player)) return;
+            if (entity.PendingEffects == 0 && Zones.Count == 0
+                && !Entities.HasComponents(id) && timers?.HasOwner(id) != true)
             {
                 playerEntities.TryRemove(id, out _);
                 return;
@@ -395,7 +428,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
         if (absentOwners is null) return;
         lock (PlayerEntityGate)
         {
-            if (absentOwners?.Contains(id) != true || Entities.HasComponents(id) || timers?.HasOwner(id) == true) return;
+            if (absentOwners?.Contains(id) != true || PlayerEntity(id)?.PendingEffects > 0
+                || Entities.HasComponents(id) || timers?.HasOwner(id) == true) return;
             if (Zones.Count != 0)
             {
                 if (Driven && !Owned) { Defer(a => a.EffectEnded(id)); return; }

@@ -217,15 +217,17 @@ public static partial class Game
                 return false;
             bool isPlayer = targetObjectId == player.Id;
             var area = player.Area;
+            var recipient = isPlayer ? player.Registration.Entity : null;
             if (isPlayer ? !player.CanPublishToArea : !area.Monsters.ContainsKey(targetObjectId)) return false;
 
             bool stacks = buffRow != 0 && BuffRows.Of(buffRow)?.Stacks == true;
             ushort tag = stacks ? (ushort)Math.Max(1, Interlocked.Increment(ref _timedBuffTag) & 0xFFFF) : (ushort)0;
             uint source = sourceObjectId != 0 ? sourceObjectId : player.Id;
+            Buff? buff = null;
             if (buffRow != 0)
             {
-                var buff = BuffRows.Spec(buffRow, source, stats, seconds, tag);
-                if (isPlayer) area.Buffs.SetForEntity(player, buff);
+                buff = BuffRows.Spec(buffRow, source, stats, seconds, tag);
+                if (recipient is not null) area.Buffs.SetForEntity(player, buff, recipient);
                 else area.Buffs.Set(targetObjectId, buff);
             }
 
@@ -233,7 +235,7 @@ public static partial class Game
             {
                 var owner = new object();
                 var entity = new EntityId(targetObjectId);
-                if (isPlayer) area.SetStatBuffForPlayer(player, owner, stats);
+                if (recipient is not null) area.SetStatBuffForEntity(entity, recipient, owner, stats);
                 else area.SetStatBuff(entity, owner, stats);
                 _ = AreaFrames.Start(async () =>
                 {
@@ -244,7 +246,8 @@ public static partial class Game
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
                     finally
                     {
-                        area.RemoveStatBuff(entity, owner);
+                        if (recipient is not null && buff is not null) area.Buffs.ClearIfCurrent(targetObjectId, buff);
+                        area.RemoveStatBuff(entity, owner, recipient);
                     }
                 });
             }

@@ -39,6 +39,8 @@ public sealed class AreaTimer
     /// <summary>The ticks run so far.</summary>
     public long Ticks { get; private set; }
 
+    // A registered server-driven player can run without a framed entity.
+    internal Player.AreaRegistration? UnframedOwner;
     internal long Due, Order;
     internal bool Queued;
     internal AreaTimers? Scheduler
@@ -207,7 +209,9 @@ public sealed class AreaTimers
                     queue.Dequeue();
                     timer.Queued = false;
                     if (timer.Done) { RetireLocked(timer); continue; }
-                    missingOwner = timer.Owner is { } owner && !entities.Exists(owner);
+                    missingOwner = timer.Owner is { } owner && !entities.Exists(owner)
+                        && !(timer.UnframedOwner?.EntityOwner is { Closed: false } player
+                            && (timer.EndFrame != long.MaxValue || player.CanPublishToArea || player.LeavingArea));
                     if (missingOwner) RetireLocked(timer);
                     else if (timer.NextDue() != timer.Due) { EnqueueLocked(timer); continue; }
                     else if (timer.Due >= timer.EndFrame)

@@ -332,9 +332,14 @@ public sealed class AreaBuffs(GameArea area)
     public void SetForEntity(Player player, Buff buff, bool keep = false) =>
         StageBuff(player.Id, buff, keep, player, retain: true);
 
-    bool StageBuff(uint entity, Buff buff, bool keep, Player? owner, bool retain = false)
+    public void SetForEntity(Player player, Buff buff, Player.AreaRegistration entity) =>
+        StageBuff(player.Id, buff, false, player, retain: true, expected: entity);
+
+    bool StageBuff(uint entity, Buff buff, bool keep, Player? owner, bool retain = false,
+        Player.AreaRegistration? expected = null)
     {
         var registration = owner?.Registration;
+        if (expected is not null && registration?.Entity != expected) return false;
         if (Prepare(buff) is not { } entry) return false;
         var key = KeyOf(entity, buff);
         lock (gate)
