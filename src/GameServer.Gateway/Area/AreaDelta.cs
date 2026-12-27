@@ -27,7 +27,15 @@ public sealed class AreaDelta(GameArea area)
     {
         internal QueuedActionHit? Hit { get; init; }
         internal long? RemovalThrough { get; init; }
-        internal long? DirectRemoval { get; init; }
+        // Keep the presence bit alongside the other flags. A padded nullable here would
+        // grow every delta slot by eight bytes after adding the viewer incarnation.
+        readonly long directRemoval;
+        readonly bool hasDirectRemoval;
+        internal long? DirectRemoval
+        {
+            get => hasDirectRemoval ? directRemoval : null;
+            init => (hasDirectRemoval, directRemoval) = (value.HasValue, value.GetValueOrDefault());
+        }
         internal bool PublishedOnly { get; init; }
         internal WorldOutput.Packet[]? FinalUpdates { get; init; }
         internal long CreateSequence { get; init; }
@@ -88,7 +96,7 @@ public sealed class AreaDelta(GameArea area)
     {
         lock (deliveries)
         {
-            if (!deliveries.TryGetValue(id, out var queue)) return;
+            if (!viewer.Connection.CanReceiveArea || !deliveries.TryGetValue(id, out var queue)) return;
             foreach (var copy in queue)
                 if (copy.Sequence >= from && copy.Sequence <= through
                     && (copy.Sequence < through || copy.ViewerSequence <= viewerThrough)
