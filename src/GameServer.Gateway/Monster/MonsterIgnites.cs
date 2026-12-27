@@ -212,6 +212,7 @@ public sealed class MonsterIgnites
         public bool Malediction { get; init; }
         public int PhysicalConversion { get; init; }
         public double BaseSeconds { get; init; }
+        public List<PriorDeadline>? Deadlines { get; init; }
         public double SettledThrough { get; init; } = double.NegativeInfinity;
         public bool TakenAsChaos { get; init; }
         public bool KillCreditOnly { get; init; }
@@ -246,8 +247,25 @@ public sealed class MonsterIgnites
     readonly List<Ignite> active = [];
     // Other effects can still be settling an earlier interval. Keep the values they sample,
     // without retaining a player, a proliferation holder or the expired effect itself.
+    // Damage is earned over [From, Until). A spread uses the deadline and clock
+    // that applied at the lethal point, even when payment follows a refresh or removal.
+    readonly record struct PriorDeadline(double ChangedAt, double Deadline, double Rate);
+
+    Ignite ChangeDeadline(Ignite effect, double now, double until, double rate)
+    {
+        if (effect.Source.HasValue || effect.From >= now || effect.Until <= now || effect.Until == until && expiryRate == rate)
+            return effect with { Until = until };
+        var prior = effect.Deadlines ?? [];
+        int stale = 0;
+        while (stale < prior.Count && prior[stale].ChangedAt <= now - 10) stale++;
+        if (stale > 0) prior.RemoveRange(0, stale);
+        if (prior.Count == 0 || prior[^1].ChangedAt < now) prior.Add(new(now, effect.Until, expiryRate));
+        return effect with { Until = until, Deadlines = prior };
+    }
+
     readonly record struct PastIgnite(double From, double Until, uint? Source, bool Own,
-        bool Malediction, int DamageTakenPct, KillLootSupport Loot, double DamagePerSecond, bool TakenAsChaos, long Id);
+        bool Malediction, int DamageTakenPct, KillLootSupport Loot, double DamagePerSecond, bool TakenAsChaos, long Id,
+        double Deadline, double Rate, List<PriorDeadline>? Deadlines);
     List<PastIgnite>? elapsed;
     double latestEnd = double.NegativeInfinity;
 
@@ -258,7 +276,7 @@ public sealed class MonsterIgnites
         latestEnd = Math.Max(latestEnd, end);
         (elapsed ??= []).Add(new(effect.From, end, effect.KillCreditOnly ? null : effect.SpreadOwner?.Id,
             effect.OwnAilment, effect.Malediction, effect.DamageTakenPct, effect.Loot,
-            effect.DamagePerSecond, effect.TakenAsChaos, effect.Id));
+            effect.DamagePerSecond, effect.TakenAsChaos, effect.Id, effect.Until, expiryRate, effect.Deadlines));
     }
 
     public bool InflictedBy(uint source, double at, bool own = false)
@@ -372,7 +390,7 @@ public sealed class MonsterIgnites
             var ig = active[i];
             // Proliferation and renewed ground effects follow their source's clock.
             if (ig.From > now || ig.Until <= now || ig.BaseSeconds <= 0) continue;
-            active[i] = ig with { Until = now + ig.BaseSeconds / expiryRate };
+            active[i] = ChangeDeadline(ig, now, now + ig.BaseSeconds / expiryRate, expiryRate);
             refreshed = true;
         }
         return refreshed;
@@ -590,10 +608,14 @@ public sealed class MonsterIgnites
     public void SetExpiryRate(double now, double rate)
     {
         rate = Math.Max(.25, rate);
+        if (rate == expiryRate) return;
         for (int i = 0; i < active.Count; i++)
-            if (!active[i].Proliferated)
-                active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until,
-                    Math.Max(active[i].From, now), expiryRate, rate) };
+        {
+            var effect = active[i];
+            double end = effect.Proliferated ? effect.Until
+                : RecipientEffectTime.RetimedDeadline(effect.Until, Math.Max(effect.From, now), expiryRate, rate);
+            active[i] = ChangeDeadline(effect, now, end, rate);
+        }
         expiryRate = rate;
     }
     public double RemainingBase(double now) => Math.Max(0, Until - now) * expiryRate;
@@ -882,23 +904,37 @@ public sealed class MonsterIgnites
     public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _);
 
     /// <summary>All properties of the same strongest application, including one that ended before payment.</summary>
-    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at)
+    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at) =>
+        StrongestIgniteAt(at, out _);
+
+    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at, out double rate)
     {
         (double DamagePerSecond, double Until, bool TakenAsChaos) best = default;
         long first = long.MaxValue;
+        double clock = expiryRate;
         foreach (var effect in active)
             if (effect.From <= at && at < effect.Until)
-                Consider(effect.DamagePerSecond, effect.Until, effect.TakenAsChaos, effect.Id);
+                Consider(effect.DamagePerSecond, effect.Until, effect.TakenAsChaos, effect.Id, expiryRate, effect.Deadlines);
         if (at < latestEnd && elapsed is not null)
             foreach (var effect in elapsed)
                 if (effect.From <= at && at < effect.Until)
-                    Consider(effect.DamagePerSecond, effect.Until, effect.TakenAsChaos, effect.Id);
+                    Consider(effect.DamagePerSecond, effect.Deadline, effect.TakenAsChaos, effect.Id, effect.Rate, effect.Deadlines);
+        rate = clock;
         return best;
 
-        void Consider(double dps, double until, bool chaos, long id)
+        void Consider(double dps, double until, bool chaos, long id, double currentRate, List<PriorDeadline>? prior)
         {
             if (dps < best.DamagePerSecond || dps == best.DamagePerSecond && id >= first) return;
+            if (prior is not null)
+                foreach (var previous in prior)
+                    if (at < previous.ChangedAt)
+                    {
+                        until = previous.Deadline;
+                        currentRate = previous.Rate;
+                        break;
+                    }
             best = (dps, until, chaos);
+            clock = currentRate;
             first = id;
         }
     }
@@ -1035,10 +1071,10 @@ public sealed class MonsterIgnites
         {
             if (current.From < now)
             {
-                active.Insert(index, current with { Until = now });
+                active.Insert(index, ChangeDeadline(current, now, now, expiryRate));
                 index++;
             }
-            current = current with { From = now, Loot = loot };
+            current = current with { From = now, Loot = loot, Deadlines = null };
         }
         active[index] = current with { Until = until };
     }
@@ -1395,7 +1431,7 @@ public sealed class MonsterIgnites
                 if (same.Loot != current.Loot) RefreshSupport(at, now, same.Until, same.Loot);
                 return false;
             }
-            active[at] = current with { Until = now };
+            active[at] = ChangeDeadline(current, now, now, expiryRate);
         }
         carried = null;
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
