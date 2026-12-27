@@ -420,9 +420,10 @@ static class SocialFeature
                 if (c.NpcWindowOpen || c.Shop is not null || c.NpcRewardOffer is not null
                     || c.NpcListReturn is { ListShown: false } pending && pending.Npc == c.TalkingTo)
                     return NpcDialogue.Capture(c, c.TalkingTo);
-                // Stations can already have closed the speaker. Retire their pending
-                // window even if this trade ends before the station reaches the send gate.
-                if (!c.InNpcTalk) ++c.NpcDialogueRevision;
+                // A station reserves a new revision after closing the speaker. Retire
+                // that request through trade cancellation, preserving a terminal close.
+                if (!c.InNpcTalk && (c.TalkingTo != 0 || c.NpcDialogueRevision != c.NpcClosedRevision))
+                    ++c.NpcDialogueRevision;
                 return null;
             }
             var first = player.Id < other.Id ? player : other;
