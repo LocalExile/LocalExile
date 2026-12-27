@@ -57,6 +57,9 @@ public sealed class MonsterElementalAilments
         // The player who caused it, by their PeerId (Program.ActingPlayer when it landed); 0 when no player did. A spread
         // copy keeps its source's.
         public uint Source { get => _source; init => _source = value; }
+        // Delayed and proxy applications can be credited outside that player's acting context.
+        public uint? Inflicter { get; set; }
+        public uint CreditedSource => Inflicter ?? Source;
         internal ulong? AuraSource { get => _auraSource; init => _auraSource = value; }
         internal bool FixedGroundExpiry { get => _fixedGroundExpiry; init => _fixedGroundExpiry = value; }
         internal int ShockStackLimit { get => _shockStackLimit; init => _shockStackLimit = value; }
@@ -239,7 +242,7 @@ public sealed class MonsterElementalAilments
             elapsedShocks[^1] = previous with { Until = end };
         else
             elapsedShocks.Add(new(effect.From, end, effect.Magnitude, effect.ShockStackLimit, effect.OnKill,
-                extended ? effect.Until : double.PositiveInfinity, extended ? effect.Source : 0, ReferenceEquals(effect, spreadShock)));
+                extended ? effect.Until : double.PositiveInfinity, extended ? effect.CreditedSource : 0, ReferenceEquals(effect, spreadShock)));
     }
 
     /// <summary>Whether a shock with this original deadline still applies solely because its expiry was held.</summary>
@@ -260,7 +263,7 @@ public sealed class MonsterElementalAilments
         return false;
 
         bool Matches(Effect effect) => effect.Kind == Kind.Shock && effect.Until == deadline
-            && (effect.Source == 0 || effect.Source == source) && !Expired(effect, at);
+            && (effect.CreditedSource == 0 || effect.CreditedSource == source) && !Expired(effect, at);
     }
 
     bool Expired(Effect effect, double now)
@@ -608,7 +611,7 @@ public sealed class MonsterElementalAilments
             for (int i = 0; i < list.Count; i++)
             {
                 var effect = list[i];
-                if (effect.Kind == kind && effect.AuraSource is null && effect.Source == source
+                if (effect.Kind == kind && effect.AuraSource is null && effect.CreditedSource == source
                     && effect.From <= now && now < effect.Until)
                     until = Math.Max(until, effect.Until);
             }
@@ -870,7 +873,7 @@ public sealed class MonsterElementalAilments
                 {
                     if (next is not null && old.Magnitude == next.Magnitude && old.FreezeDamageTakenPct == next.FreezeDamageTakenPct
                         && (old.MoreTaken, old.ColdTaken, old.LessDealt) == (next.MoreTaken, next.ColdTaken, next.LessDealt)
-                        && (kind != Kind.Shock || old.Source == next.Source && old.Until == next.Until)
+                        && (kind != Kind.Shock || old.CreditedSource == next.CreditedSource && old.Until == next.Until)
                         && !Expired(old, now))
                         from = old.From;
                     else

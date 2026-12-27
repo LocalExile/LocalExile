@@ -648,6 +648,7 @@ public static partial class Game
         int? ignitedOrChilledValue = null, int? shockedOrFrozenValue = null)
     {
         if (effect is null) return;
+        effect.Inflicter = player.Id;
         bool startsChill = wasNotChilledBefore || (effect.Kind == Kind.Chill && effect.StartsChill);
         InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted, playerStats, startsChill,
             ownAilment, inflictRulesListens, ignitedOrChilledValue, shockedOrFrozenValue, effect.From);
@@ -897,12 +898,16 @@ public static partial class Game
         double End(uint source, double mark)
         {
             double until = Math.Min(best.Until, mark);
-            if (until <= now || best.Source == source || best.Source == 0) return until;
+            if (until <= now || best.CreditedSource == source) return until;
+            // A mark recorded separately from its effect can be the only attribution
+            // available. Never use it to override a known application or its radius.
+            if (best.Inflicter is null && !from.SourceMarked(best.Source, key, now)
+                && from.Ailments.AppliedUntil(best.Kind, source, now) <= now) return until;
             if (choice.Relay) return now;
             double distance = Dist(from.Walk.Position(now), to.Walk.Position(now));
             double reached = now;
             foreach (var effect in from.Ailments.Spreading(now))
-                if (effect.Kind == best.Kind && effect.Source == source && effect.Spread >= distance)
+                if (effect.Kind == best.Kind && effect.CreditedSource == source && effect.Spread >= distance)
                     reached = Math.Max(reached, effect.Until);
             return Math.Min(until, reached);
         }
@@ -935,8 +940,8 @@ public static partial class Game
 
         void Extend(string key)
         {
-            if (m.SourceMarked(refreshed.Source, key, now))
-                m.MarkSource(refreshed.Source, key, now, refreshed.Until);
+            if (m.SourceMarked(refreshed.CreditedSource, key, now))
+                m.MarkSource(refreshed.CreditedSource, key, now, refreshed.Until);
         }
     }
 
