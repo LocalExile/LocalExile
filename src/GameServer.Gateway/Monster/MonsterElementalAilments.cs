@@ -747,11 +747,29 @@ public sealed class MonsterElementalAilments
 
     /// <param name="holder">Whose ailment <paramref name="source"/> is (<see cref="Effect.Holder"/>).</param>
     /// <param name="coldHolder">Whose <paramref name="coldTaken"/> is.</param>
-    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken, object? holder, object? coldHolder)
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken, object? holder, object? coldHolder) =>
+        Proliferated(kind, source, target, coldTaken, holder, coldHolder, double.NaN);
+
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken, object? holder, object? coldHolder,
+        double now)
     {
         bool applies = source is not null && !Immune(kind, target);
+        double from = source?.From ?? 0;
+        if (kind == Kind.Shock && double.IsFinite(now))
+        {
+            // A recipient can enter or leave a radius long after the original hit. An unchanged
+            // magnitude covers one continuous interval, even when a different holder supplies it.
+            from = Math.Max(from, now);
+            if (spreadShock is { } previous)
+            {
+                if (applies && previous.Magnitude == source!.Magnitude && !Expired(previous, now))
+                    from = previous.From;
+                else
+                    ArchiveShock(previous, now);
+            }
+        }
         SetSpread(kind, applies
-            ? source! with { Spread = ProliferatedCopiesSpread ? source.Spread : 0, OnKill = false, ShockStackLimit = 0, Holder = holder } : null);
+            ? source! with { From = from, Spread = ProliferatedCopiesSpread ? source.Spread : 0, OnKill = false, ShockStackLimit = 0, Holder = holder } : null);
         if (kind == Kind.Chill) coldTakenSpread = !applies || coldTaken is null || !ProliferatedCopiesSpread ? applies ? coldTaken : null
             : coldTaken with { Holder = coldHolder };
     }

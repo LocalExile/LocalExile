@@ -1065,7 +1065,7 @@ public static partial class Game
             {
                 var chosen = choices.GetValueOrDefault((id, kind));
                 if (chosen.Best is not null) affected.Add(id);
-                m.Ailments.Proliferated(kind, chosen.Best, name => m.Effects[name], chosen.ColdTaken, chosen.Holder, chosen.ColdHolder);
+                m.Ailments.Proliferated(kind, chosen.Best, name => m.Effects[name], chosen.ColdTaken, chosen.Holder, chosen.ColdHolder, now);
                 if (!m.Dead) ClearSpreadMarks(m, TypeOf(kind));
                 if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, TypeOf(kind), chosen.Best!.Until, now);
             }
