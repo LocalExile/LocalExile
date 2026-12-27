@@ -7149,6 +7149,7 @@ public static partial class Game
         if (!uninterruptible)
         {
             CancelMeleeRepeats(player, now);
+            ClearLeapRecovery(player);
             EndShieldChargeIfInterrupted(player);
             SetChannelSkill(player, 0, now); player.NextAttackAt = now;
             // A lockstep client's held channel starts again after the recovery: the server repeats a held key.

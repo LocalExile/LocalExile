@@ -1797,7 +1797,8 @@ public static partial class Game
             {
                 (aim, landing) = fd;
                 // A Flame Dash that plays its start-up moves at its contact (FlameDashMoveDelay).
-                dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Sequence, actionAt) : 0;
+                dashMoveDelay = flameDash
+                    ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Sequence, actionAt, castAction) : 0;
                 if (dashMoveDelay > 0)
                 {
                     var (dashTo, moving) = (landing, castAction);
@@ -1820,9 +1821,15 @@ public static partial class Game
         CooldownUseTicket? spellUse;
         bool admitted;
         if (leapSkill)
+        {
             admitted = TryBeginAttackUse(player, use.SkillId, gem.Effect, requestedAt,
                 _ => StartCast(), out spellUse,
-                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at, use.Sequence)) is not null);
+                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at,
+                    use.Sequence)) is not null,
+                use.Sequence, out var beforeLeap);
+            if (!admitted)
+                await ReconcileRejectedPredictiveLeap(player, gem.Effect, use.Sequence, beforeLeap);
+        }
         else if (resolvedTravel)
             admitted = TryBeginResolvedTravelUse(player, use.SkillId, gem.Effect, use.Flags, requestedAt,
                 t => m.Walk.Position(t),
@@ -1931,7 +1938,8 @@ public static partial class Game
         if (shieldCharge && !spellAcknowledged) return;
         if (spellAcknowledged && (leap is not null || flameDash && travelTo is not null))
             StartMovementSkillDelay(player, use.Sequence, delayActionAt,
-                MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Sequence, leap is not null));
+                MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Sequence, leap is not null),
+                spellUse?.ActionToken ?? castAction);
         if (flickers && spellAcknowledged)
             await FlickerArt(player, gem.Gem, stand, landing);
         if (flicker && spellAcknowledged) await GrantFlickerSpeed(player, use.SkillId);
@@ -5606,6 +5614,7 @@ public static partial class Game
         if (!uninterruptible)
         {
             CancelMeleeRepeats(player, now);
+            ClearLeapRecovery(player);
             EndShieldChargeIfInterrupted(player);
             SetChannelSkill(player, 0, now); player.NextAttackAt = now;
             // A lockstep client's held channel starts again after the recovery: the server repeats a held key.

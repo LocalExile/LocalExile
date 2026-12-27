@@ -1531,7 +1531,7 @@ public static partial class Game
                 try
                 {
                     return LeapSlamTiming(player, skill, gem.Effect, SupportedAttackSeconds(player, skill, sequence),
-                        MovementSkillDelayed(player, AreaTime(player), sequence)).Land;
+                        MovementSkillDelayed(player, AreaTime(player), sequence, player.ActionCount + 1)).Land;
                 }
                 catch (InvalidOperationException) { }
             }
@@ -1554,7 +1554,7 @@ public static partial class Game
     {
         var skills = SkillsFor(player);
         if (duration <= 0 || SkillCatalog.ActionTypeId(effect) != "FlameDash" || SpellRepeats(player, skill, effect) > 0
-            || MovementSkillDelayed(player, start, sequence)) return null;
+            || MovementSkillDelayed(player, start, sequence, player.ActionCount + 1)) return null;
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
         return Animations.SkippedCastWindow(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile, start, duration);
     }

@@ -875,7 +875,7 @@ public static partial class Game
                     else if (resolvedTravel && travelTo is { } fd)
                     {
                         // A Flame Dash that plays its start-up moves at its contact (FlameDashMoveDelay).
-                        dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Slot, actionAt) : 0;
+                        dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Slot, actionAt, action) : 0;
                         if (dashMoveDelay > 0)
                         {
                             int moving = action;
@@ -926,8 +926,13 @@ public static partial class Game
                 {
                     if (!TryBeginAttackUse(player, use.SkillId, gem.Effect, at,
                         acceptedAt => { at = acceptedAt; StartAction(); }, out cooldownUse,
-                        acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt, use.Slot)) is not null))
+                        acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y),
+                            acceptedAt, use.Slot)) is not null,
+                        use.Slot, out var beforeLeap))
+                    {
+                        await ReconcileRejectedPredictiveLeap(player, gem.Effect, use.Slot, beforeLeap);
                         continue;
+                    }
                 }
                 else if (resolvedTravel)
                 {
@@ -1092,7 +1097,8 @@ public static partial class Game
                 Mark("echo");
                 if (acknowledged && (leap is not null || flameDash && travelTo is not null))
                     StartMovementSkillDelay(player, use.Slot, delayActionAt,
-                        MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Slot, leap is not null));
+                        MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Slot, leap is not null),
+                        cooldownUse?.ActionToken ?? action);
                 if (chargeBonus != 0 && !acknowledged) continue;
                 if (!projectileRuntime && !acknowledged) continue;
                 if (!cast && inPlace && use.SkillId == SkillCatalog.FirstSkillId)
