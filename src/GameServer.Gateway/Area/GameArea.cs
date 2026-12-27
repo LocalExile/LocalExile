@@ -356,6 +356,14 @@ public sealed class GameArea(ulong seed) : IHasComponents
         }
     }
 
+    // Entry cleanup fills a missed broadcast. A removal still queued for
+    // a future frame must keep its place behind the original presentations.
+    internal bool RemovalQueued(long sequence, Player? viewer)
+    {
+        var key = (sequence, viewer);
+        lock (deferred) return pendingRemovals.ContainsKey(key) && !takenRemovals.Contains(key);
+    }
+
     internal void TookDelta(List<AreaDelta.Record> records, bool discarded = false)
     {
         lock (deferred)

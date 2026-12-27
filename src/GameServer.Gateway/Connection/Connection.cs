@@ -90,9 +90,11 @@ public sealed partial class Connection(Player player)
     internal void RetainEntryRemoval(AreaDelta.Record record)
     {
         if (Volatile.Read(ref ServerFrame) != 0 || !record.For(player) || record.DirectRemoval is not { } sequence) return;
+        // A lockstep reconstruction may already be in the first local frame.
+        bool queued = WorldOutput.CreationOf(record.Entity) == sequence;
         lock (areaPublishedGate)
-            if (ServerFrame == 0 && areaPublishedObjects?.GetValueOrDefault(record.Entity) == sequence)
-                (entryRemovals ??= [])[sequence] = record with { Only = player, Except = null };
+            if (ServerFrame == 0 && (queued || areaPublishedObjects?.GetValueOrDefault(record.Entity) == sequence))
+                (entryRemovals ??= [])[sequence] = record;
     }
 
     internal AreaDelta.Record? EntryRemoval(long sequence)
@@ -104,7 +106,14 @@ public sealed partial class Connection(Player player)
     internal IReadOnlyList<AreaDelta.Record>? IncludeEntryRemovals(IReadOnlyList<AreaDelta.Record>? delta)
     {
         lock (areaPublishedGate)
-            return entryRemovals is { Count: > 0 } ? [.. delta ?? [], .. entryRemovals.Values] : delta;
+        {
+            if (entryRemovals is null) return delta;
+            List<AreaDelta.Record>? result = null;
+            foreach (var (sequence, record) in entryRemovals)
+                if (!player.Area.RemovalQueued(sequence, record.Only))
+                    (result ??= [.. delta ?? []]).Add(record with { Only = player, Except = null });
+            return result ?? delta;
+        }
     }
 
     internal void ClearEntryRemovals()
