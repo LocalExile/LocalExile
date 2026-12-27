@@ -499,7 +499,8 @@ public static partial class Game
         if (!peer.Connection.PlayerSent || !peer.CanPublishToArea || peer.PeerTemplate is null) return;
         bool local = ReferenceEquals(peer.Area, viewer.Area);
         // Same-world entrants broadcast their own create in their first frame.
-        if (local ? viewer.Frames.WaitingFirstFrame(peer) : !viewer.Area.Delta.TryIntroducePeer(viewer, peer.Id, stay)) return;
+        if (local ? viewer.Frames.WaitingFirstFrame(peer)
+            : !viewer.Area.Delta.TryIntroducePeer(viewer, peer.Id, stay)) return;
         var at = peer.Walk.Position(now);
         foreach (var (bytes, kind) in PlayerCreate(peer, viewer, now))
             viewer.Area.Delta.Add(peer.Id, bytes,

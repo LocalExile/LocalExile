@@ -115,7 +115,8 @@ public static partial class Game
         SyncZones(player, player.Id, SharedAuraZones, ordinary.Select(a => ((uint)a.Aura.SkillId, a.Radius, default((int, int)))),
             new(ReachesAlliesBut(player, player.Id), new EntityId(player.Id), id =>
             {
-                if (player.Instance.Player(id.Value) is { } ally && ReferenceEquals(ally.Frames.Area, player.Frames.Area))
+                if (player.Instance.Player(id.Value) is { } ally
+                    && ReferenceEquals(ally.Frames.Area, player.Frames.Area))
                     PresentNearby(ally);
                 else PresentStats(player);
             }));
