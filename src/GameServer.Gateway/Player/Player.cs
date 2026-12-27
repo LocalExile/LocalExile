@@ -2256,6 +2256,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // 0x0408, the form it has always had.
     public ushort MonsterOrderFlags => Connection.LockstepClient ? (ushort)0 : (ushort)0x0408;
     // Room server objects a quest keeps in the area until its flag is set (The Twilight Strand's force wall), by id.
+    // Lock the dictionary for all accesses. Release it before calling UpdateBarrier or publishing.
     public readonly Dictionary<uint, (string Flag, IReadOnlySet<(int X, int Y)> Cells)> QuestRoomObjects = [];
     // A Trial of Ascendancy's objects in this area (LabyrinthTrials), by id, and the cells its closed doors and risen
     // spike traps close, by id.
@@ -2280,6 +2281,14 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public IReadOnlySet<(int X, int Y)> SightBarrier => Barrier switch { DoorLayers layers => layers.Sight, var walk => walk };
 
     public void UpdateBarrier()
+    {
+        // Door writers can already hold DoorBarriers. Serialize the rebuild through publication.
+        lock (DoorBarriers)
+        lock (QuestRoomObjects)
+            RebuildBarrier();
+    }
+
+    void RebuildBarrier()
     {
         int questCount = 0;
         foreach (var o in QuestRoomObjects.Values) questCount += o.Cells.Count;
