@@ -870,6 +870,9 @@ public partial class Program
     // Projections and observers can synchronously wait on child tasks. Reject a send that
     // would wait for its own callback, including nested callbacks on different connections.
     static readonly AsyncLocal<SendCallback?> CurrentCallback = new();
+    /// <summary>A publisher in this connection's callback cannot wait for its own send gate.</summary>
+    public static bool InSendCallback(Player player) => InSendCallback(player.Connection.Session.Ciphers);
+
     static bool InSendCallback(ConnectionCiphers ciphers)
     {
         for (var scope = CurrentCallback.Value; scope is not null; scope = scope.Previous)

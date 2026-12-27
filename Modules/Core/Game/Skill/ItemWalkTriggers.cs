@@ -505,7 +505,8 @@ public static partial class Game
         if (ids is null) return;
         // Drop both a still-queued create and its wake. An already projected
         // create is retired by its own send when the write completes.
-        Automation(player).Packets.RemoveAll(packet => packet.WorldId is { } id && ids.Contains(id));
+        var packets = Automation(player).Packets;
+        lock (packets) packets.RemoveAll(packet => packet.WorldId is { } id && ids.Contains(id));
         foreach (uint obj in ids)
             area.Objects.RetireOwned(obj, player, $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
     }

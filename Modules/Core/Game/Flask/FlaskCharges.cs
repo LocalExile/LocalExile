@@ -121,7 +121,9 @@ public static partial class Game
             if (!CurrentGameWork || HardcoreProgressBlocked(player)) return;
             var items = ItemsOf(player);
             var before = items.Items(PlayerInventories.Flask).ToDictionary(i => i.Id);
-            int outputAt = Automation(player).Packets.Count;
+            var packets = Automation(player).Packets;
+            FlaskOutput? previous;
+            lock (packets) previous = packets.LastOrDefault();
             if (change(items) is not { } done || done.Changed.Count == 0) return;
             foreach (var changed in done.Changed)
                 if (before.TryGetValue(changed.Id, out var prevItem) && changed.Item.Charges > prevItem.Item.Charges
@@ -151,7 +153,15 @@ public static partial class Game
                     items.NextRevision(PlayerInventories.Flask), done.Removed, done.Changed);
             }
             message = log(done.Changed);
-            if (retainOutput) Automation(player).Packets.Insert(outputAt, new(packet, message));
+            if (retainOutput)
+            {
+                // Withdrawal or publication can move the insertion point while the change queues its effects.
+                lock (packets)
+                {
+                    int after = previous is null ? -1 : packets.FindLastIndex(p => ReferenceEquals(p, previous));
+                    packets.Insert(after + 1, new(packet, message));
+                }
+            }
             else if (player.ProjectileRuntime is { Active: true } session)
             {
                 session.Packet(packet, message);
@@ -252,7 +262,7 @@ public static partial class Game
                         player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
                             player.PlayerMaxLife * (percent / 100d), ref carry);
                         if (player.PlayerLife != before)
-                            Automation(player).Packets.Add(new([], $"0x01b1 player life {player.PlayerLife} (on flask use)", FlaskOutputPool.Life));
+                            Automation(player).QueuePacket(new([], $"0x01b1 player life {player.PlayerLife} (on flask use)", FlaskOutputPool.Life));
                     }
                 }
             }
