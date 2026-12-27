@@ -102,7 +102,7 @@ Escalating Monster Speed adds five percent per second alive, capped at fifty, us
 
 Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
 half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
-through module reload. The native CaptureRune uses the pinned rig's charge/charged/end animations and rune arrows.
+through module reload. The HUD bar adds the seconds held in every circle. The native CaptureRune uses the pinned rig's charge/charged/end animations and rune arrows.
 Altar defence uses native actor life and damaged states. All Vaal Guard varieties choose supported kit attacks, with
 death, interruption, freeze, range, taunt and the altar-damage veto checked. Ranged contacts use the ordinary projectile
 runtime; interception and terrain can end a flight before the altar. Released shots survive their caster's death,
@@ -189,7 +189,7 @@ full on disconnect. Players already present can help complete objectives. Only t
 and the trial ends if the owner leaves. Currency and card payouts use two legal stacks.
 
 The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
-each, eight-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
+each, 23-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
 and unexported reach, boss rotation/contact geometry and six-second frozen sequences remain local calibration.
 The retail server's complete population, targeting and reward curves are not exported by the client.
 PR evidence distinguishes retained-state fixtures from normal visible play.

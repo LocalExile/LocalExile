@@ -9,13 +9,17 @@ public sealed partial class UltimatumModule
 {
     static readonly string[] UltimatumConquerRadiusInputs = ["radius_inc_pct"];
 
+    /// <summary>A stone circle's radius in cells before modifiers. The client has no number for it. koh_zone.ao, the
+    /// art the CaptureRune type names, scales a mesh of radius 100 by 2.525: 250 world units.</summary>
+    const double BaseCircleRadius = 23;
+
     static double ComputeUltimatumConquerRadius(int radiusIncPct)
     {
-        double code = Math.Clamp(8d * (1d + radiusIncPct / 100d), 1d, 30d);
+        double code = Math.Clamp(BaseCircleRadius * (1d + radiusIncPct / 100d), 1d, 60d);
         if (!Quantities.HasOverrides) return code;
         var value = Quantities.OfDouble("wave18_ultimatum_conquer_radius", code, UltimatumConquerRadiusInputs,
             [radiusIncPct]);
-        return Math.Clamp(value, 1, 30);
+        return Math.Clamp(value, 1, 60);
     }
 
     static readonly string[] UltimatumAltarLifeInputs = ["base_monster_life", "life_inc_pct"];
@@ -88,32 +92,69 @@ public sealed partial class UltimatumModule
             var markers = level.RoomObjects.Where(o => o.Type == "Metadata/Terrain/Leagues/Ultimatum/Objects/UltimatumArenaCaptureMarker")
                 .Select(o => p.Layout.Near((o.X, o.Y))).Distinct().Take(8).ToArray();
             if (markers.Length > 0)
-                return new(kind, 5, circleRadius: 8, circles: [.. markers.Select(at => new UltimatumObjective.Circle(at.X, at.Y))]);
+                return new(kind, 5, circleRadius: BaseCircleRadius,
+                    circles: [.. markers.Select(at => new UltimatumObjective.Circle(at.X, at.Y))]);
         }
-        int circles = Math.Min(4, 1 + live.Run.Completed / 3);
-        var cells = new List<UltimatumObjective.Circle>();
+        double circleRadius = ComputeUltimatumConquerRadius(S(p, "map_ultimatum_conquer_encounter_radius_+%"));
+        return new(kind, 5, circleRadius: circleRadius,
+            circles: PlaceCircles(p, live, Math.Min(4, 1 + live.Run.Completed / 3), circleRadius));
+    }
+
+    /// <summary>Whole circles inside the trial's radius, on ground the challengers reach without leaving it.</summary>
+    static UltimatumObjective.Circle[] PlaceCircles(Player p, Live live, int count, double circleRadius)
+    {
+        int radius = Radius(p, live);
+        double reach = Math.Max(8, radius - circleRadius);
+        double distance = Math.Min(reach, circleRadius * 1.45);
+        int straight = (int)distance, diagonal = (int)(distance / Math.Sqrt(2)), spread = (int)reach;
         // Alternate cardinal and diagonal sites. Consecutive waves used to reuse every earlier circle.
         (int X, int Y)[] offsets = live.Run.Completed % 2 == 0
-            ? [(18, 0), (-18, 0), (0, 18), (0, -18)]
-            : [(14, 14), (-14, -14), (-14, 14), (14, -14)];
-        foreach (var offset in offsets.Take(circles))
+            ? [(straight, 0), (-straight, 0), (0, straight), (0, -straight)]
+            : [(diagonal, diagonal), (-diagonal, -diagonal), (-diagonal, diagonal), (diagonal, -diagonal)];
+        var reached = ReachedInside(p.Layout, (live.X, live.Y), radius);
+        var random = new Random(live.Run.Seed ^ live.Run.Completed * 3571);
+        var cells = new List<UltimatumObjective.Circle>();
+        foreach (var offset in offsets.Take(count))
         {
-            var at = p.Layout.Near((live.X + offset.X, live.Y + offset.Y));
-            if (Distance(at, (live.X, live.Y)) > Radius(p, live)
-                || cells.Any(c => Distance(at, (c.X, c.Y)) < 20))
+            (int X, int Y) at = (live.X + offset.X, live.Y + offset.Y);
+            (int X, int Y)? overlapping = null;
+            for (int tries = 0; ; tries++)
             {
-                var random = new Random(live.Run.Seed ^ live.Run.Completed * 3571 ^ cells.Count * 2017);
-                for (int tries = 0; tries < 100; tries++)
+                if (Distance(at, (live.X, live.Y)) <= reach && reached(at))
                 {
-                    at = p.Layout.Near((live.X + random.Next(-40, 41), live.Y + random.Next(-40, 41)));
-                    if (Distance(at, (live.X, live.Y)) <= Radius(p, live) - 8
-                        && cells.All(c => Distance(at, (c.X, c.Y)) >= 20)) break;
+                    if (cells.All(c => Distance(at, (c.X, c.Y)) >= circleRadius * 1.5)) break;
+                    overlapping ??= at;
                 }
+                if (tries == 200)
+                {
+                    at = overlapping ?? p.Layout.Near((live.X, live.Y));
+                    break;
+                }
+                at = (live.X + random.Next(-spread, spread + 1), live.Y + random.Next(-spread, spread + 1));
             }
             cells.Add(new(at.X, at.Y));
         }
-        return new(kind, 5, circleRadius: ComputeUltimatumConquerRadius(S(p, "map_ultimatum_conquer_encounter_radius_+%")),
-            circles: [.. cells]);
+        return [.. cells];
+    }
+
+    /// <summary>Whether a cell can be walked to from the centre without leaving the radius around it.</summary>
+    static Func<(int X, int Y), bool> ReachedInside(AreaLayout layout, (int X, int Y) centre, int radius)
+    {
+        int side = 2 * radius + 1;
+        bool Open(int x, int y) => Distance((x, y), (radius, radius)) <= radius
+            && layout.WalkableFor(centre.X + x - radius, centre.Y + y - radius, 1);
+        // The altar's own cell can be blocked. Start from the open cell next to it.
+        (int X, int Y) start = (radius, radius);
+        for (int r = 0; r <= 8 && !Open(start.X, start.Y); r++)
+            for (int i = 0; i < 4 * r * r && !Open(start.X, start.Y); i++)
+                start = (radius - r + i % (2 * r), radius - r + i / (2 * r));
+        var cells = AreaPopulation.Reachable(side, side, Open, start);
+        return at =>
+        {
+            int x = at.X - centre.X + radius, y = at.Y - centre.Y + radius;
+            return cells is null ? layout.WalkableFor(at.X, at.Y, 1)
+                : (uint)x < (uint)side && (uint)y < (uint)side && cells[y * side + x];
+        };
     }
 
     async Task ResetObjectives(Player p, Live live)
