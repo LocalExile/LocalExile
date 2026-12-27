@@ -70,7 +70,8 @@ public static partial class Game
             OpenWindow(player, owner, InstanceWaypoints.OpenUi(ui), log);
 
         internal static async Task OpenWindow(Player player, string owner, byte[] packet, string log,
-            NpcDialogue? request = null, (int X, int Y)? anchor = null, Func<Task>? prepare = null)
+            NpcDialogue? request = null, (int X, int Y)? anchor = null, Func<Task>? prepare = null,
+            Action<bool>? setOpen = null)
         {
             var dialogue = request ?? NpcDialogue.ForOption(player);
             int action = dialogue.Action ?? player.ActionCount;
@@ -91,6 +92,7 @@ public static partial class Game
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
                 player.BenchOpen = false;
+                setOpen?.Invoke(false);
                 player.ModuleWindow = owner;
                 player.ModuleWindowAnchor = (owner, here.X, here.Y);
             }
@@ -98,9 +100,34 @@ public static partial class Game
             {
                 lock (player.Npcs) return dialogue.Current() && player.ModuleWindow == owner;
             }
-            if (prepare is not null) await prepare();
-            await RefreshBenchBalance(player, clear: true, still: Current);
-            await Program.Send(player, packet, log, still: Current);
+            // A second click can reopen the same station. Only finish or undo our own request.
+            // A batched OpenUi reaches the send gate after this method has returned.
+            bool FinishOpening(bool send)
+            {
+                lock (player.Npcs)
+                {
+                    if (player.NpcDialogueRevision != dialogue.Revision || player.ModuleWindow != owner) return false;
+                    bool open = send && dialogue.Current();
+                    if (!open)
+                    {
+                        player.ModuleWindow = null;
+                        player.ModuleWindowAnchor = null;
+                    }
+                    setOpen?.Invoke(open);
+                    return open;
+                }
+            }
+            try
+            {
+                if (prepare is not null) await prepare();
+                await RefreshBenchBalance(player, clear: true, still: Current);
+                await Program.Send(player, packet, log, still: () => FinishOpening(send: true));
+            }
+            catch
+            {
+                FinishOpening(send: false);
+                throw;
+            }
         }
 
         public string? OpenWindowOwner => player.ModuleWindow;

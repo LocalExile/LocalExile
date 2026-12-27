@@ -103,7 +103,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- NPC services and rewards follow the active window. Offers stay reserved through cancellation (live check pending).
+- NPC services and rewards follow the active window. Offers stay reserved through cancellation.
+  Local checks cover generator interruptions and returned weapons after failed travel or reconnect (live check pending).
 - Mods can make an NPC speak a voice line by `NPCTextAudio` Id with `VoiceLines.Play` (S→C 0x1c7), including new lines a
   client mod adds with LocalExile-ClientExtender `voiceLines` (row from the server's
   `Client/Mods/.merged-cache/content-row-map.json`; wrong for a client with other client mods).

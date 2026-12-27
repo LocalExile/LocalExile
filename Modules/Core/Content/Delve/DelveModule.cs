@@ -744,11 +744,9 @@ public sealed partial class DelveModule : IModule
                 {
                     await ModuleWorld.OpenWindow(player, GeneratorWindowOwner,
                         InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades",
-                        anchor: state.GeneratorCell, prepare: () =>
-                        {
-                            state.GeneratorOpen = true;
-                            return PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources");
-                        });
+                        anchor: state.GeneratorCell,
+                        prepare: () => PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources"),
+                        setOpen: open => state.GeneratorOpen = open);
                 }
                 return true;
             }
