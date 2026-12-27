@@ -103,7 +103,7 @@ public static partial class Game
         if (targetId == 0) return null;
         foreach (var peer in AreaPlayersIn(instance, area))
         {
-            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer) || peer.RageRetired) continue;
             foreach (var target in MercenaryCombatTargets([peer], area, monster, now))
                 if (target.Id == targetId) return (target, peer);
         }
@@ -119,7 +119,7 @@ public static partial class Game
         double bestDistance = double.MaxValue;
         foreach (var peer in AreaPlayersIn(instance, area))
         {
-            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer) || peer.RageRetired) continue;
             foreach (var target in MercenaryCombatTargets([peer], area, monster, now))
             {
                 if (used.Contains(target.Id)) continue;
