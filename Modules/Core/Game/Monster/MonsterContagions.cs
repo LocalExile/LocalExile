@@ -400,10 +400,13 @@ static partial class Game
                 foreach (var (id, m) in player.Area.Monsters)
                 {
                     Tick(id, m, m.Contagion, "Contagion", ContagionBuffRow);
+                    // An idle debuff still knows the loot support of applications
+                    // that ended in this pass. Later effects, including Essence Drain,
+                    // can kill inside that interval. Retire it on the next pass.
                     if (m.Bane is { } bane)
                     {
-                        Tick(id, m, bane, "Bane");
                         if (bane.Idle) m.Bane = null;
+                        else Tick(id, m, bane, "Bane");
                     }
                 }
             if (PestilentDots.TryGetValue(player.Area, out var pestilent))
@@ -529,19 +532,13 @@ static partial class Game
 
             void TickIndexed(Dictionary<uint, AreaChaosDot> dots, string by, ushort row)
             {
-                List<uint>? expired = null;
                 foreach (var (id, entry) in dots)
                 {
-                    if (player.Area.Monsters.GetValueOrDefault(id) == entry.Monster)
-                        Tick(id, entry.Monster, entry.Damage, by, row);
-                    else
-                    {
-                        (expired ??= []).Add(id);
-                        continue;
-                    }
-                    if (entry.Damage.Idle) (expired ??= []).Add(id);
+                    // As with Bane, let this pass finish sampling the ended applications.
+                    if (entry.Damage.Idle || player.Area.Monsters.GetValueOrDefault(id) != entry.Monster)
+                        dots.Remove(id);
+                    else Tick(id, entry.Monster, entry.Damage, by, row);
                 }
-                if (expired is not null) foreach (uint id in expired) dots.Remove(id);
             }
 
             void Tick(uint id, SpawnedMonster m, MonsterContagion dot, string by, ushort row = 0)
