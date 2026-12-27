@@ -466,8 +466,13 @@ public static partial class Game
                 if (speaker is not null && await EndTalkScript(dialogue, speaker, script)) return;
             }
             if (!dialogue.Current() || await ContinueQuestConversation(dialogue, onClick: false)) return;
-            await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)",
-                still: dialogue.CanList);
+            NpcListReturn pending;
+            lock (player.Npcs)
+            {
+                if (!dialogue.CanList()) return;
+                player.NpcListReturn = pending = new(id, AreaTime(player), listShown: false);
+            }
+            await SendReturningList(dialogue, pending, "0x85 after a talk");
             return;
         }
         await FlushPendingNpcFinishFlags(dialogue);

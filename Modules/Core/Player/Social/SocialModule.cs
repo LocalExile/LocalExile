@@ -417,7 +417,8 @@ static class SocialFeature
             // loading, retire its continuation without closing the speaker's option list.
             static NpcDialogue? OfferedWindow(Player c)
             {
-                if (c.NpcWindowOpen || c.Shop is not null || c.NpcRewardOffer is not null)
+                if (c.NpcWindowOpen || c.Shop is not null || c.NpcRewardOffer is not null
+                    || c.NpcListReturn is { ListShown: false } pending && pending.Npc == c.TalkingTo)
                     return NpcDialogue.Capture(c, c.TalkingTo);
                 if (c.TalkingTo != 0 && !c.InNpcTalk) ++c.NpcDialogueRevision;
                 return null;

@@ -207,10 +207,13 @@ public static partial class Game
             lock (player.Npcs)
             {
                 if (!ReferenceEquals(player.NpcListReturn, pending)) return;
-                player.NpcListReturn = null;
-                if (player.Closed || player.LeavingArea) return;
-                if (!dialogue.Current() || player.InNpcTalk || player.NpcWindowOpen || player.NpcRewardOffer is not null
-                    || player.Shop is not null || player.Sale is not null) return;
+                if (player.Closed || player.LeavingArea || !dialogue.Current() || player.InNpcTalk
+                    || player.NpcWindowOpen || player.NpcRewardOffer is not null
+                    || player.Shop is not null || player.Sale is not null)
+                {
+                    player.NpcListReturn = null;
+                    return;
+                }
                 if (pending.WalkedOff || !player.Npcs.ContainsKey(id) || player.PlayerLife == 0
                     || HasCompetingPanelForNpcList(player, includeModuleWindow: true))
                     closed = NpcDialogue.Close(player);
@@ -220,8 +223,7 @@ public static partial class Game
                 await closed.SendClose("0x0084 object 0: npc window closed by walking off");
                 return;
             }
-            await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (window closed)",
-                still: dialogue.CanList);
+            await SendReturningList(dialogue, pending, "window closed");
         });
     }
 
@@ -252,7 +254,7 @@ public static partial class Game
         var player = dialogue.Player;
         uint id = dialogue.Id;
         NpcDialogue? closed = null;
-        var pending = new NpcListReturn(id, AreaTime(player), listShown: true);
+        var pending = new NpcListReturn(id, AreaTime(player), listShown: false);
         lock (player.Npcs)
         {
             if (!dialogue.Current() || player.InNpcTalk || player.NpcRewardOffer is not null
@@ -270,8 +272,39 @@ public static partial class Game
         }
         // First the list, always: it hides the reward window, which still listens to the old inventory 0x600. Another
         // reward's 0xc0 replaces that inventory.
-        await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (quest reward claimed)",
-            still: dialogue.CanList);
+        await SendReturningList(dialogue, pending, "quest reward claimed", afterReward: true);
+    }
+
+    // Trade acceptance must still close the dialogue after the delay expires but before
+    // the frame actually takes the list. A visible list can stay open through the trade.
+    static Task SendReturningList(NpcDialogue dialogue, NpcListReturn pending, string reason, bool afterReward = false)
+    {
+        var player = dialogue.Player;
+        uint id = dialogue.Id;
+        return Program.SendTalk(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options ({reason})",
+            Admit);
+
+        bool Admit()
+        {
+            NpcListReturn shown;
+            lock (player.Npcs)
+            {
+                if (player.NpcListReturn != pending) return false;
+                player.NpcListReturn = null;
+                if (!dialogue.CanList()) return false;
+                if (!afterReward) return true;
+                shown = new(id, AreaTime(player), listShown: true) { WalkedOff = pending.WalkedOff };
+                player.NpcListReturn = shown;
+            }
+            ContinueAfterList(dialogue, shown);
+            return true;
+        }
+    }
+
+    static void ContinueAfterList(NpcDialogue dialogue, NpcListReturn pending)
+    {
+        var player = dialogue.Player;
+        uint id = dialogue.Id;
         AfterAsPlayer(player, NextNpcRewardSeconds, async _ =>
         {
             // Closed, or an option picked meanwhile.
