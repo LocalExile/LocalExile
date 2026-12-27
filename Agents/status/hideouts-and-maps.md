@@ -267,6 +267,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
   `0x10` (Astrolabe Shaped Regions); `0x01a4` bit `0x04` marks incremental witnessing.
+  Sirus, Maven, Cortex, Shaper and Uber Elder kills save the league flag for their Unleashed recipe.
+  Entry also restores it from prior completions. Shaper and Uber Elder need matching kill evidence on their shared node.
+  Eldritch and Memory bosses retain their existing quest unlocks.
   Completing a Maven invitation or carrying The Maven's Writ unlocks her boss encounter in the Map Device.
   Maven invitations stand the witnessed bosses' arena copies in waves (Atlas invitation run checked live); she heals
   and guards witnessed map bosses (party carrier, Elder guardian, multi-form: agent client runs only, not live).
