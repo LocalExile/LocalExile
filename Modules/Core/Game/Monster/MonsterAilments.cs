@@ -649,6 +649,7 @@ public static partial class Game
     {
         if (effect is null) return;
         effect.Inflicter = player.Id;
+        effect.OwnAilment = ownAilment;
         bool startsChill = wasNotChilledBefore || (effect.Kind == Kind.Chill && effect.StartsChill);
         InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted, playerStats, startsChill,
             ownAilment, inflictRulesListens, ignitedOrChilledValue, shockedOrFrozenValue, effect.From);
@@ -862,7 +863,7 @@ public static partial class Game
         var intervals = SpreadMarks(type);
         foreach (var (source, mark) in from.SourceMarks(key))
         {
-            double end = End(source, mark);
+            double end = End(source, mark, personal: false);
             if (end <= now) continue;
             to.MarkSource(source, spread, now, end);
             // A player can acquire Yoke after the visit begins.
@@ -875,7 +876,7 @@ public static partial class Game
             foreach (var (marked, mark) in from.SourceMarks(own))
             {
                 if (marked != source || mark <= now) continue;
-                double end = End(source, mark);
+                double end = End(source, mark, personal: true);
                 if (end <= now) continue;
                 int applied = value;
                 if (type == AilmentType.Chill) applied = ActorScale.Saturate(-(long)value);
@@ -896,10 +897,10 @@ public static partial class Game
                 if (applied > 0) intervals.Taken.GetOrCreateValue(to).Add(now, end, applied, source);
             }
 
-        double End(uint source, double mark)
+        double End(uint source, double mark, bool personal)
         {
             double until = Math.Min(best.Until, mark);
-            if (until <= now || best.CreditedSource == source) return until;
+            if (until <= now || best.CreditedSource == source && (!personal || best.OwnAilment)) return until;
             // A mark recorded separately from its effect can be the only attribution
             // available. Never use it to override a known application or its radius.
             if (best.Inflicter is null && !from.SourceMarked(best.Source, key, now)
@@ -908,7 +909,8 @@ public static partial class Game
             double distance = Dist(from.Walk.Position(now), to.Walk.Position(now));
             double reached = now;
             foreach (var effect in from.Ailments.Spreading(now))
-                if (effect.Kind == best.Kind && effect.CreditedSource == source && effect.Spread >= distance)
+                if (effect.Kind == best.Kind && effect.CreditedSource == source
+                    && (!personal || effect.OwnAilment) && effect.Spread >= distance)
                     reached = Math.Max(reached, effect.Until);
             return Math.Min(until, reached);
         }
@@ -938,7 +940,7 @@ public static partial class Game
             return;
         }
         Extend(InflictedKeys[(int)type]);
-        Extend(OwnInflictedKeys[(int)type]);
+        if (refreshed.OwnAilment) Extend(OwnInflictedKeys[(int)type]);
 
         void Extend(string key)
         {

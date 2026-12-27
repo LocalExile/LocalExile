@@ -60,6 +60,8 @@ public sealed class MonsterElementalAilments
         // Delayed and proxy applications can be credited outside that player's acting context.
         public uint? Inflicter { get; set; }
         public uint CreditedSource => Inflicter ?? Source;
+        // An ally can credit a player without qualifying as that player's own application.
+        public bool OwnAilment { get; set; } = true;
         internal ulong? AuraSource { get => _auraSource; init => _auraSource = value; }
         internal bool FixedGroundExpiry { get => _fixedGroundExpiry; init => _fixedGroundExpiry = value; }
         internal int ShockStackLimit { get => _shockStackLimit; init => _shockStackLimit = value; }
