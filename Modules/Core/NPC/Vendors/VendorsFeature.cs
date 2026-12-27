@@ -784,8 +784,11 @@ static class VendorsFeature
             revision = player.NpcDialogueRevision;
             toList = toList && sale is not null && NpcWindowHasList(player);
         }
-        if (sale is null) Console.WriteLine($"[gateway] {player.Connection.Remote} trade: no sale open");
-        accepted &= sale is not null;
+        if (sale is null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} trade: no sale open");
+            return;
+        }
         var items = ItemsOf(player);
         if (accepted)
         {
@@ -797,7 +800,7 @@ static class VendorsFeature
             lock (player.Npcs)
             {
                 if (player.Sale != sale) return;
-                sameQuote = sale!.QuotedItems.Select(i => (i.Id, i.Item)).SequenceEqual(offered.Select(i => (i.Id, i.Item)));
+                sameQuote = sale.QuotedItems.Select(i => (i.Id, i.Item)).SequenceEqual(offered.Select(i => (i.Id, i.Item)));
                 refused = sale.QuoteError;
                 paid = sale.QuotedRewards;
             }
@@ -860,17 +863,19 @@ static class VendorsFeature
         }
         else
         {
-            var returned = sale is not null ? items.CancelOffers() : [];
-            lock (player.Npcs) if (player.Sale == sale) player.Sale = null;
-            await Send(player, InstanceNpcs.TradeClose(0, accepted: false), "0x00b9 sell window closed (cancelled)");
-            if (sale is not null)
+            IReadOnlyList<(byte Row, InventoryItem Item)> returned;
+            lock (player.Npcs)
             {
-                await Send(player, InstanceInventories.RemoveInventory(sale.Mine, NpcShops.Manager),
-                    $"0x00c1 remove sell offer {sale.Mine} (manager {NpcShops.Manager})");
-                await Send(player, InstanceInventories.RemoveInventory(sale.Theirs, NpcShops.Manager),
-                    $"0x00c1 remove {sale.Npc.Npc.Name}'s offer {sale.Theirs} (manager {NpcShops.Manager})");
+                if (player.Sale != sale) return;
+                returned = items.CancelOffers();
+                player.Sale = null;
             }
-            if (sale is not null && !player.Closed && !player.LeavingArea)
+            await Send(player, InstanceNpcs.TradeClose(0, accepted: false), "0x00b9 sell window closed (cancelled)");
+            await Send(player, InstanceInventories.RemoveInventory(sale.Mine, NpcShops.Manager),
+                $"0x00c1 remove sell offer {sale.Mine} (manager {NpcShops.Manager})");
+            await Send(player, InstanceInventories.RemoveInventory(sale.Theirs, NpcShops.Manager),
+                $"0x00c1 remove {sale.Npc.Npc.Name}'s offer {sale.Theirs} (manager {NpcShops.Manager})");
+            if (!player.Closed && !player.LeavingArea)
             {
                 await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
                     InstanceProtocol.BackendErrorId.TradeCancelled), "0x0018 vendor trade cancelled");
@@ -890,14 +895,22 @@ static class VendorsFeature
                 || player.Sale is not null || player.Shop is not null
                 || player.NpcRewardOffer is not null || player.InNpcTalk) return;
             toList = toList && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
-            if (!toList) ClearNpcDialogueState(player);
+            if (!toList)
+            {
+                ClearNpcDialogueState(player);
+                revision = player.NpcDialogueRevision;
+            }
         }
         if (toList)
         {
             ReturnToNpcListAfterSale(player, talkingId);
             return;
         }
-        await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (sale over)");
+        await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (sale over)",
+            still: () =>
+            {
+                lock (player.Npcs) return player.NpcDialogueRevision == revision && !HasActiveNpcPanel(player);
+            });
     }
 
     // Sell Items: two empty offer inventories (manager 1: the player's offer, the NPC's), then S→C 0xb8 with no other party
@@ -935,8 +948,7 @@ static class VendorsFeature
         var notes = new List<string>();
         var (window, offers) = Gambling.Window(player, npc.Npc.Id, ItemsOf(player).NewItemId, notes);
         foreach (var n in notes) Console.WriteLine($"[gateway] {player.Connection.Remote} gamble {npc.Npc.Name}: {n}");
-        await OpenNpcShop(player, npcObject, npc, window, Gambling.WindowKind);
-        if (ActiveNpcShop(player) is { } shop && shop.Npc == npc) Gambling.Remember(shop, offers);
+        await OpenNpcShop(player, npcObject, npc, window, Gambling.WindowKind, gambleOffers: offers);
     }
 
     internal static async Task OpenAsyncTradeShop(Player player, uint npcObject, SpawnedNpc npc)
@@ -1040,16 +1052,22 @@ static class VendorsFeature
     }
 
     internal static async Task OpenNpcShop(Player player, uint npcObject, SpawnedNpc npc, VendorStock.Window? prepared = null,
-        ushort windowKind = 0, OpenShop? refreshing = null)
+        ushort windowKind = 0, OpenShop? refreshing = null, Dictionary<uint, GambleOffer>? gambleOffers = null)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        uint revision;
+        lock (player.Npcs) revision = player.NpcDialogueRevision;
         if (refreshing is null)
         {
             if (ActiveNpcSale(player) is not null) await CloseSale(player, accepted: false);
             await RefreshBenchBalance(player, clear: true);
-            player.BenchOpen = false;
-            player.ModuleWindow = null;
-            player.ModuleWindowAnchor = null;
+            lock (player.Npcs)
+            {
+                if (player.NpcDialogueRevision != revision || player.TalkingTo != npcObject) return;
+                player.BenchOpen = false;
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+            }
         }
         if (Items.Error is { } error) { Console.WriteLine($"[gateway] {player.Connection.Remote} shop: {error}"); return; }
         var notes = new List<string>();
@@ -1063,23 +1081,25 @@ static class VendorsFeature
             .ToDictionary(p => p.Item.Id)) { StockKey = window.Key, Finite = window.Finite, PayResource = window.PayResource, RefreshBalance = window.RefreshBalance };
         lock (player.Npcs)
         {
-            if (player.TalkingTo != npcObject || player.Sale is not null
+            if (player.NpcDialogueRevision != revision || player.TalkingTo != npcObject || player.Sale is not null
                 || refreshing is not null && !CurrentShop(player, refreshing, npcObject)) return;
+            if (gambleOffers is not null) Gambling.Remember(next, gambleOffers);
             player.Shop = next;
             player.InNpcTalk = false;
             player.NpcWindowOpen = true;
         }
-        for (int i = 0; i < tabs.Count; i++)
+        bool Current() => ReferenceEquals(ActiveNpcShop(player), next);
+        for (int i = 0; i < tabs.Count && Current(); i++)
             await Send(player, InstanceInventories.AddInventory(ids[i], nativeTabs ? NpcShops.NativeTab : NpcShops.Tab,
                 NpcShops.Manager, tabs[i].Items, nativeTabs ? (byte)0x60 : null),
-                $"0x00c0 shop tab {ids[i]} \"{tabs[i].Name}\" (manager {NpcShops.Manager}) of {npc.Npc.Name}: {tabs[i].Items.Count} items");
-        if (!ReferenceEquals(ActiveNpcShop(player), next)) return;
+                $"0x00c0 shop tab {ids[i]} \"{tabs[i].Name}\" (manager {NpcShops.Manager}) of {npc.Npc.Name}: {tabs[i].Items.Count} items", still: Current);
+        if (!Current()) return;
         // 0x8c's u16 is the window kind (0x140740840, +0x5f0: 0 buy, 1-4 haggle/deal/exchange/expedition, 9 Azmeri, 10 black
         // market, 11 unset), its u8 the async trade mode ("Merchant" title, +78 height, 0x14073ef50). The NPC's DialogueStyle
         // picks the window, not the u8 (0x140dca580). A tab's compact value is its colour (0x14073ef50: ARGB, 0 the default).
         await Send(player, InstanceNpcs.Dialogue(npcObject, windowKind, false, ids,
             nativeTabs ? [] : [.. tabs.Select(t => new InstanceNpcs.Choice(unchecked((int)t.TabColour), t.Name))]),
-            $"0x008c open the buy window of {npc.Npc.Name} with tabs {string.Join(", ", tabs.Select(t => t.Name))}");
+            $"0x008c open the buy window of {npc.Npc.Name} with tabs {string.Join(", ", tabs.Select(t => t.Name))}", still: Current);
     }
 
     static VendorStock.Window BuildWindow(Player player, SpawnedNpc npc, List<string> notes, bool refresh = false)
