@@ -826,7 +826,7 @@ public partial class Program
                 ToArea(player, bytes, log, only: ViewOf.Value ?? player.Area.Delta.ViewerOf(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)), player));
                 return Task.CompletedTask;
             }
-            still = null; atGate = null;
+            atGate = null; // Project once, but revalidate the packet at the send gate.
         }
         if (!player.Area.Owned && player.Connection.LockstepClient && player.Connection.WorldOutput.Started
             && !player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
@@ -871,7 +871,7 @@ public partial class Program
         if (PlayerWorldMessage(bytes) is not true)
         {
             if (player.Connection.Session.Connected)
-                await Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, sync: sync);
+                await Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, still, sync: sync);
             return;
         }
         // Keep player-private 0x0084 NPC Talk ordered behind queued 0x02bc quest/league-flag updates in WorldOutput
