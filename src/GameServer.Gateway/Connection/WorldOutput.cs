@@ -122,6 +122,8 @@ public sealed class OutputRecord
 public sealed class OutputBatch
 {
     public IReadOnlyList<OutputRecord> Records { get; }
+    /// <summary>Write unframed records together and publish their lifetimes only after that write succeeds.</summary>
+    public bool CombineDirect { get; init; }
 
     public OutputBatch(params OutputRecord[] records)
     {

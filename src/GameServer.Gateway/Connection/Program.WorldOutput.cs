@@ -89,27 +89,56 @@ public partial class Program
                         if (terminals?.TryGetValue(i, out var prefix) == true && prefix is null) return;
                         RecordDirectAreaObject(player, accepted[i], privateView, framed, terminals?.GetValueOrDefault(i), started);
                     }
-                    List<WorldObject>? created = null, removed = null;
-                    for (int i = 0; i < immediate.Count; i++)
-                    {
-                        var packet = immediate[i];
-                        // Before the first lockstep frame, a create also writes directly.
-                        // Give shared teardown the same window as a predictive write.
-                        long? started = null;
-                        if (packet.Creates is { } birth && !privateView && ReplayableEntity(birth.Id)
+                    long? BeginWrite(WorldOutput.Packet packet) =>
+                        packet.Creates is { } birth && !privateView && ReplayableEntity(birth.Id)
                             && area.Delta.ViewerOf(birth.Id, player) is null
-                            && output.PendingRegistration(birth.Id) is { } registration)
-                            started = area.Objects.BeginCreate(player, registration);
+                            && output.PendingRegistration(birth.Id) is { } registration
+                            ? area.Objects.BeginCreate(player, registration) : null;
+
+                    if (batch.CombineDirect && !framed && immediate.Count > 1)
+                    {
+                        // All the births in this write are pending together. Publish none
+                        // of them on failure, including when a later record is rejected.
+                        var packets = new (byte[], string?, WorldOutput.Packet?)[immediate.Count];
+                        var started = new long?[packets.Length];
                         try
                         {
-                            await WritePacketDirect(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet,
-                                ownedBytes: false).ConfigureAwait(false);
-                            if (!framed) Record(i, started);
+                            for (int i = 0; i < packets.Length; i++)
+                            {
+                                var packet = immediate[i];
+                                started[i] = BeginWrite(packet);
+                                packets[i] = (packet.Bytes, packet.Log, packet);
+                            }
+                            await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets).ConfigureAwait(false);
+                            for (int i = 0; i < packets.Length; i++) Record(i, started[i]);
                         }
                         finally
                         {
-                            if (started.HasValue) area.Objects.EndCreate(player, packet.Creates!.Id, started.Value);
+                            for (int i = 0; i < packets.Length; i++)
+                                if (started[i] is { } sequence) area.Objects.EndCreate(player, immediate[i].Creates!.Id, sequence);
                         }
+                    }
+                    else
+                    {
+                        for (int i = 0; i < immediate.Count; i++)
+                        {
+                            var packet = immediate[i];
+                            long? started = BeginWrite(packet);
+                            try
+                            {
+                                await WritePacketDirect(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet,
+                                    ownedBytes: false).ConfigureAwait(false);
+                                if (!framed) Record(i, started);
+                            }
+                            finally
+                            {
+                                if (started.HasValue) area.Objects.EndCreate(player, packet.Creates!.Id, started.Value);
+                            }
+                        }
+                    }
+                    List<WorldObject>? created = null, removed = null;
+                    foreach (var packet in immediate)
+                    {
                         if (packet.Creates is { } create) (created ??= []).Add(create);
                         if (packet.Removes is { } remove) (removed ??= []).Add(remove);
                     }

@@ -892,7 +892,7 @@ public static partial class Game
         uint? created = null;
         bool threeTotems = false;
         // The objects are registered and created at the send gate, so the tick's presentation never sends a totem the client lacks.
-        await SendWorldBatch(player, [], admission =>
+        await SendPlacedWorldBatch(player, [], bytes =>
         {
             if (!Valid()) return null;
             if (count > 1)
@@ -901,7 +901,6 @@ public static partial class Game
                 if (limit < 1) return null;
                 playerStats = CharacterPlayerStats(player);
             }
-            var bytes = new WorldRecordBuilder(player, admission);
             var objectStats = new List<(uint, int)>();
             if (life != baseLife) objectStats.Add((Stat.MaximumLife, (int)life));
             if (spellTotem && Stat.UsesNoMana is var noMana) objectStats.Add((noMana, 1));
@@ -954,14 +953,13 @@ public static partial class Game
             while (await finishPlacement())
             {
                 bool paused = false;
-                await SendWorldBatch(player, [player.Connection.WorldOutput.PublishedObject(pendingId)], admission =>
+                await SendPlacedWorldBatch(player, [player.Connection.WorldOutput.PublishedObject(pendingId)], bytes =>
                 {
                     if (!Valid()) return null;
                     if (player.Paused) { paused = true; return null; }
                     limit = TotemLimit(player, skillId);
                     if (limit < 1) return null;
                     playerStats = CharacterPlayerStats(player);
-                    var bytes = new WorldRecordBuilder(player, admission);
                     var clear = ClearPosition(pendingId) ?? place;
                     if (clear != place)
                     {
@@ -1761,10 +1759,9 @@ public static partial class Game
     }
 
     static Task SendTotems(Player player) =>
-        SendWorldBatch(player, [], admission =>
+        SendPlacedWorldBatch(player, [], bytes =>
         {
             if (!CurrentGameWork || player.Paused || player.Closed || player.LeavingArea) return null;
-            var bytes = new WorldRecordBuilder(player, admission);
             TickSpellTotemsLocked(player, bytes);
             TickTotemUsesLocked(player, bytes);
             return TotemRecords(player, bytes);

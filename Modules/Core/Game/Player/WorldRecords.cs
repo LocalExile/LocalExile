@@ -10,7 +10,8 @@ public static partial class Game
     internal sealed class WorldRecordBuilder(Player player, WorldAdmission? admission)
     {
         readonly List<OutputRecord> records = [];
-        bool UsesWorld => admission is not null && (player.Connection.LockstepClient || InAreaFrame(player));
+        public bool Direct { get; init; }
+        bool UsesWorld => admission is not null && (Direct || player.Connection.LockstepClient || InAreaFrame(player));
         public int Count => records.Count;
         public byte[] Bytes() => [.. records.SelectMany(r => r.CopyBytes())];
         public void Add(OutputBatch? batch) { if (batch is not null) records.AddRange(batch.Records); }
@@ -37,6 +38,7 @@ public static partial class Game
         {
             if (!UsesWorld) { Immediate(bytes, log); return; }
             var target = admission!.NewObject(id);
+            if (Direct) { records.Add(OutputRecord.Create(target, RecordOrder(bytes, id), bytes, log)); return; }
             bytes = bytes.ToArray();
             BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
             BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(10), 0);
@@ -46,11 +48,23 @@ public static partial class Game
         {
             var bytes = InstanceProtocol.RemoveObject(id);
             if (!UsesWorld) { Immediate(bytes, log); return; }
-            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
-            records.Add(OutputRecord.Remove(player.Connection.WorldOutput.PublishedObject(id), WorldOrder.Last, bytes, log));
+            if (!Direct) BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
+            records.Add(OutputRecord.Remove(player.Connection.WorldOutput.PublishedObject(id), RecordOrder(bytes, id), bytes, log));
         }
-        public OutputBatch Build() => records.Count == 0 ? OutputBatch.Empty : UsesWorld ? new([.. records])
+        public OutputBatch Build() => records.Count == 0 ? OutputBatch.Empty : UsesWorld ? new([.. records]) { CombineDirect = Direct }
             : new(OutputRecord.Immediate([.. records.SelectMany(r => r.CopyBytes())]));
+    }
+
+    // Even when emitted outside an area frame, placed bodies live beyond this projection.
+    // Keep their typed births and removals through the predictive write so teardown can
+    // find the original lifetime if the owner stays here after a failed transfer.
+    static Task<bool> SendPlacedWorldBatch(Player player, IReadOnlyList<WorldObject> requires,
+        Func<WorldRecordBuilder, OutputBatch?> project)
+    {
+        if (player.Connection.LockstepClient || InAreaFrame(player) || QuestKillCommitOutput is not null)
+            return SendWorldBatch(player, requires, admission => project(new(player, admission)));
+        return Program.SendRecords(player, requires, admission => project(new(player, admission) { Direct = true }),
+            rules: Program.GameLogicOrNull as IWorldAdmissionRules);
     }
 
     public static Task<bool> SendWorldCreate(IPlayer player, uint id, byte[] bytes, string? log = null) =>
