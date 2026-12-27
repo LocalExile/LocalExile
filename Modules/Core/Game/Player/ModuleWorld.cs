@@ -95,15 +95,33 @@ public static partial class Game
                 player.ModuleWindow = null;
                 player.ModuleWindowAnchor = null;
                 setOpen?.Invoke(false);
+                if (player.Trade is not null)
+                {
+                    ++player.NpcDialogueRevision;
+                    return;
+                }
             }
             if (prepare is not null) await prepare();
             await RefreshBenchBalance(player, clear: true, still: () => dialogue.TryOpenPanel(still));
-            await Program.Send(player, packet, log, still: () => dialogue.TryOpenPanel(still, () =>
+            await Program.Send(player, packet, log, still: Admit);
+
+            bool Admit()
+            {
+                lock (player.Npcs)
+                {
+                    if (dialogue.TryOpenPanel(still, Open)) return true;
+                    // A refused reopen is no longer pending even if eligibility returns before the next tick.
+                    if (player.NpcDialogueRevision == dialogue.Revision) ++player.NpcDialogueRevision;
+                    return false;
+                }
+            }
+
+            void Open()
             {
                 player.ModuleWindowAnchor = (owner, here.X, here.Y);
                 player.ModuleWindow = owner;
                 setOpen?.Invoke(true);
-            }));
+            }
         }
 
         public string? OpenWindowOwner => player.ModuleWindow;
