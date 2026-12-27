@@ -83,35 +83,33 @@ public static partial class Game
     /// client-side panel close (0x140dc2640) never bounces back to the NPC's option list over the new panel.</summary>
     public static async Task CloseNpcForOtherPanel(Player player, string log)
     {
-        uint speaker, revision;
+        NpcDialogue dialogue;
         OpenShop? shop;
         lock (player.Npcs)
         {
             if (!HasActiveNpcPanel(player)) return;
-            speaker = player.TalkingTo;
-            revision = player.NpcDialogueRevision;
+            dialogue = new(player, player.TalkingTo, player.NpcDialogueRevision);
             shop = player.Shop;
             player.NpcWindowOpen = false;
             player.NpcListReturn = null;
             player.NpcOptionPicked = false;
             NpcWalkOffAt.Remove(player);
         }
-        await GameEvents.RunNpcDialogueClosing(player);
+        await GameEvents.RunNpcDialogueClosing(player, dialogue.Current);
         lock (player.Npcs)
             if (!Current()) return;
-        await FlushPendingNpcFinishFlags(player);
-        await FlushPendingTalk534OnTeardown(player);
+        await FlushPendingNpcFinishFlags(dialogue);
+        await FlushPendingTalk534OnTeardown(dialogue);
         lock (player.Npcs)
         {
             if (!Current()) return;
-            ClearNpcDialogueState(player);
+            dialogue = NpcDialogue.Close(player);
             player.Shop = null;
         }
-        await Send(player, InstanceNpcs.Talk(0), log);
+        await Send(player, InstanceNpcs.Talk(0), log, still: dialogue.Current);
 
         // The sale handler may already have ended the dialogue and sent Talk(0), or another sale may own it now.
-        bool Current() => player.NpcDialogueRevision == revision && player.TalkingTo == speaker
-            && player.Sale is null && (player.Shop is null || player.Shop == shop);
+        bool Current() => dialogue.Current() && player.Sale is null && (player.Shop is null || player.Shop == shop);
     }
 
     /// <summary>Whether closing the NPC window that is open now leads back to the NPC's option list: a quest's reward

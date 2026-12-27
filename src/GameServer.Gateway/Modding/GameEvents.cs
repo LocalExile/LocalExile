@@ -1359,10 +1359,13 @@ public static class GameEvents
     }
 
     /// <summary>True when a subscriber answered the option.</summary>
-    public static async Task<bool> AnyNpcOption(NpcOption option)
+    public static Task<bool> AnyNpcOption(NpcOption option) => AnyNpcOption(option, null);
+
+    public static async Task<bool> AnyNpcOption(NpcOption option, Func<bool>? still)
     {
         foreach (var (owner, run) in NpcOption.Subscribers(option.Player))
         {
+            if (still is not null && !still()) break;
             bool taken = false;
             if (await GameEventOwners.Guard(owner, nameof(NpcOption), async () => taken = await run(option)) && taken) return true;
         }
@@ -2045,9 +2048,15 @@ public static class GameEvents
             if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, attackerId, attacker, now);
     }
 
-    public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc)
+    public static Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc) => AnyNpcTalk(player, id, npc, null);
+
+    public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc, Func<bool>? still)
     {
-        foreach (var run in NpcTalk.For(player)) if (await run(player, id, npc)) return true;
+        foreach (var run in NpcTalk.For(player))
+        {
+            if (still is not null && !still()) break;
+            if (await run(player, id, npc)) return true;
+        }
         return false;
     }
 
@@ -2064,10 +2073,16 @@ public static class GameEvents
         }
     }
 
-    public static async Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc)
+    public static Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc) =>
+        ResolveNpcQuestConversation(player, id, npc, null);
+
+    public static async Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc, Func<bool>? still)
     {
         foreach (var run in NpcQuestConversation.For(player))
+        {
+            if (still is not null && !still()) break;
             if (await run(player, id, npc) is bool handled) return handled;
+        }
         return null;
     }
 
@@ -2210,9 +2225,14 @@ public static class GameEvents
         return false;
     }
 
-    public static async Task<bool> AllowNpcOption(Player player, NpcCatalog.Talk talk)
+    public static Task<bool> AllowNpcOption(Player player, NpcCatalog.Talk talk) => AllowNpcOption(player, talk, null);
+
+    public static async Task<bool> AllowNpcOption(Player player, NpcCatalog.Talk talk, Func<bool>? still)
     {
-        foreach (var run in NpcOptionPicked.For(player)) if (!await run(player, talk)) return false;
+        foreach (var run in NpcOptionPicked.For(player))
+        {
+            if (still is not null && !still() || !await run(player, talk)) return false;
+        }
         return true;
     }
 
@@ -2527,9 +2547,15 @@ public static class GameEvents
         foreach (var run in MapObjectiveCompleted.For(player)) await run(player, objective);
     }
 
-    public static async Task RunNpcDialogueClosing(Player player)
+    public static Task RunNpcDialogueClosing(Player player) => RunNpcDialogueClosing(player, null);
+
+    public static async Task RunNpcDialogueClosing(Player player, Func<bool>? still)
     {
-        foreach (var run in NpcDialogueClosing.For(player)) await run(player);
+        foreach (var run in NpcDialogueClosing.For(player))
+        {
+            if (still is not null && !still()) break;
+            await run(player);
+        }
     }
 
     public static bool? RunSkillCast(Player player, string? effect, ushort skillId, (int X, int Y) from, Func<bool> current)

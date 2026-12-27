@@ -275,21 +275,25 @@ public static partial class Game
         public Task NpcSay(string npc, string option, int index, int row)
         {
             uint id;
+            NpcDialogue dialogue;
             lock (player.Npcs)
             {
                 id = player.TalkingTo;
                 if (id == 0) return Task.CompletedTask;
+                dialogue = new(player, id, player.NpcDialogueRevision);
                 player.InNpcTalk = true;
             }
-            return Send(InstanceNpcs.Talk(id, (byte)index), $"0x0084 npc 0x{id:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})");
+            return Program.Send(player, InstanceNpcs.Talk(id, (byte)index),
+                $"0x0084 npc 0x{id:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})",
+                still: () => dialogue.Current() && player.InNpcTalk);
         }
 
         public void NpcEndTalk() { lock (player.Npcs) player.InNpcTalk = false; }
 
         public Task NpcClose(string log)
         {
-            ClearNpcDialogueState(player);
-            return Send(InstanceNpcs.Talk(0), log);
+            var closed = NpcDialogue.Close(player);
+            return Program.Send(player, InstanceNpcs.Talk(0), log, still: closed.Current);
         }
 
         public Task NpcIdentifyItems() => TalkingTo() is { } npc ? IdentifyInventory(player, npc) : Task.CompletedTask;
