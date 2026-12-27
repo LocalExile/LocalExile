@@ -100,8 +100,8 @@ public static partial class Game
                 RemoveTrackedObject(id, registration);
                 return;
             }
-            if (Player.UntrackProjectileObject(id, registration) && registration.PublishedThrough is { } sequence)
-                area.Objects.RetireShared(id, null, area.DriverGeneration, through: sequence);
+            if (Player.UntrackProjectileObject(id, registration))
+                registration.Retire(area, area.DriverGeneration);
         }
 
         void ClearForceWalls()

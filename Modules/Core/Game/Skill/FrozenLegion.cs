@@ -125,10 +125,8 @@ public static partial class Game
             "Frozen Legion statue windup"));
         long release = windup + ProjectileRuntime.Time(SweepWindupSeconds);
         session.ScheduleContact(release, Current, Release);
-        session.Runtime.Schedule(release + ProjectileRuntime.Time(SweepClipSeconds / speed), () =>
-        {
-            session.RemoveTrackedObject(id, registration, "Frozen Legion statue retirement");
-        });
+        long expires = release + ProjectileRuntime.Time(SweepClipSeconds / speed);
+        session.RemoveTrackedObject(id, registration, "Frozen Legion statue retirement", expires - session.Runtime.Now);
 
         (int X, int Y) Along(double length)
         {

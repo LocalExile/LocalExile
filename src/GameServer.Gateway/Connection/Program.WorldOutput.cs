@@ -354,22 +354,15 @@ public partial class Program
     public static async Task SendDepartureRemovals(Player player, GameArea area, long generation,
         IReadOnlyList<Player.DepartureObject> objects)
     {
-        try
-        {
-            await CancelActionHits(player).ConfigureAwait(false);
-            if (objects.Count != 0) await RemoveCapturedObjects(player, area, generation, objects).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Even a failed hit write or batch flush must not strand replay in a persistent area.
-            foreach (var item in objects)
-                if (item.Registration?.PublishedThrough is { } sequence)
-                    area.Objects.RetireShared(item.Id, player, generation, "departed object", sequence);
-            throw;
-        }
+        // Take responsibility before the first fallible write. An in-flight create will
+        // discharge this same retirement when it publishes under the send gate.
+        foreach (var item in objects)
+            item.Registration?.TryRetire(area, generation, "departed object", except: player);
+        await CancelActionHits(player).ConfigureAwait(false);
+        if (objects.Count != 0) await RemoveCapturedObjects(player, area, objects).ConfigureAwait(false);
     }
 
-    static async Task RemoveCapturedObjects(Player player, GameArea area, long generation,
+    static async Task RemoveCapturedObjects(Player player, GameArea area,
         IReadOnlyList<Player.DepartureObject> objects)
     {
         var connection = player.Connection;
@@ -385,8 +378,6 @@ public partial class Program
             List<byte> bytes = [];
             foreach (var item in objects)
             {
-                if (item.Registration?.PublishedThrough is { } sequence)
-                    area.Objects.RetireShared(item.Id, player, generation, "departed object", sequence);
                 var seen = connection.AreaCreateOf(item.Id);
                 if (player.Closed || output.Closed || !ReferenceEquals(player.Area, area)
                     || !ReferenceEquals(connection.Session, wire) || seen > item.Through
@@ -403,7 +394,10 @@ public partial class Program
                 if (target is not null) removed.Add(target);
                 // A direct object with no area record is private. A hidden shared copy was already removed.
                 if (published || seen is null && target is { Direct: true })
+                {
+                    if (item.Registration?.FinalUpdate is { } update) bytes.AddRange(update);
                     bytes.AddRange(InstanceProtocol.RemoveObject(item.Id, uint.MaxValue, 0));
+                }
             }
             output.DiscardDepartureRecords(discard);
             if (bytes.Count != 0 && wire.Connected)

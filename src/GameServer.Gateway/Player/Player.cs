@@ -1755,26 +1755,31 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // A transfer takes ownership before invalidating the session, even if the transfer is cancelled.
     public sealed class ProjectileRegistration
     {
-        internal ProjectileRegistration(uint id) => Id = id;
+        internal ProjectileRegistration(uint id, byte[]? finalUpdate) => (Id, FinalUpdate) = (id, finalUpdate);
+        internal byte[]? FinalUpdate { get; }
         public uint Id { get; }
         long publishedThrough;
         public long? PublishedThrough => Volatile.Read(ref publishedThrough) is > 0 and var value ? value : null;
-        sealed record Retirement(GameArea Area, long Generation, string? Log, byte[]? FinalUpdate);
+        sealed record Retirement(GameArea Area, long Generation, string? Log, byte[]? FinalUpdate, Player? Except);
         Retirement? pending;
 
         // Teardown can win after a create has projected but before it commits replay. Keep
         // that obligation on the registration itself, including effects with no visual.
-        public void Retire(GameArea area, long generation, string? log = null, byte[]? finalUpdate = null)
+        public void Retire(GameArea area, long generation, string? log = null, byte[]? finalUpdate = null) =>
+            TryRetire(area, generation, log, finalUpdate);
+
+        public bool TryRetire(GameArea area, long generation, string? log = null, byte[]? finalUpdate = null, Player? except = null)
         {
+            finalUpdate ??= FinalUpdate;
             lock (this)
             {
                 if (publishedThrough == 0)
                 {
-                    pending ??= new(area, generation, log, finalUpdate);
-                    return;
+                    pending ??= new(area, generation, log, finalUpdate, except);
+                    return false;
                 }
             }
-            area.Objects.RetireShared(Id, null, generation, log, publishedThrough, finalUpdate);
+            return area.Objects.RetireShared(Id, except, generation, log, publishedThrough, finalUpdate);
         }
 
         internal void Published(long sequence)
@@ -1788,7 +1793,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 pending = null;
             }
             if (removal is not null)
-                removal.Area.Objects.RetireShared(Id, null, removal.Generation, removal.Log, sequence, removal.FinalUpdate);
+                removal.Area.Objects.RetireShared(Id, removal.Except, removal.Generation, removal.Log, sequence, removal.FinalUpdate);
         }
     }
 
@@ -1815,13 +1820,16 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         }
     }
 
-    public ProjectileRegistration? RegisterProjectileObject(uint id)
+    public ProjectileRegistration? RegisterProjectileObject(uint id) => RegisterProjectileObject(id, null);
+
+    /// <summary>The terminal presentation belongs to the create, even if departure takes over its removal.</summary>
+    public ProjectileRegistration? RegisterProjectileObject(uint id, byte[]? finalUpdate)
     {
         lock (projectileObjectsGate)
         {
             if (LeavingArea || Closed) return null;
             ProjectileObjects.Add(id);
-            return projectileRegistrations[id] = new(id);
+            return projectileRegistrations[id] = new(id, finalUpdate);
         }
     }
 

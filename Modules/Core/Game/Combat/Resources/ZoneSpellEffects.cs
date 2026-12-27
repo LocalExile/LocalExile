@@ -325,10 +325,9 @@ public static partial class Game
             ProjectilesFor(owner).RemoveTrackedObject(zone.Object, registration);
             return;
         }
-        if (!owner.UntrackProjectileObject(zone.Object, registration) || registration.PublishedThrough is not { } sequence)
-            return;
+        if (!owner.UntrackProjectileObject(zone.Object, registration)) return;
         long generation = zone.Area.DriverGeneration;
-        if (!zone.Area.Objects.RetireShared(zone.Object, null, generation, through: sequence) || generation != 0) return;
+        if (!registration.TryRetire(zone.Area, generation) || generation != 0) return;
         if (!owner.Closed && !owner.LeavingArea && ReferenceEquals(owner.Area, zone.Area))
             owner.RetiredCombatObjects.Add(zone.Object);
         else if (owner.Instance is { } instance)

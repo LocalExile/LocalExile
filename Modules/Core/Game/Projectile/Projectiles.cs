@@ -180,9 +180,8 @@ public static partial class Game
         sealed class Visual(uint id, ProjectileHeight height, GameArea? area = null)
         {
             public readonly uint Id = id;
-            // The original area and driver survive a transfer or a delayed create.
+            // The area can outlive its original driver and replay this create to new viewers.
             public readonly GameArea Area = area!;
-            public readonly long Generation = area?.DriverGeneration ?? 0;
             public bool GroundEffect;
             public Player.ProjectileRegistration? Registration;
             // Either the output queue or teardown owns the removal. The registration
@@ -697,15 +696,17 @@ public static partial class Game
                 {
                     // This queue runs after the create intent. A suppressed create owes no packet
                     // and must not invent a placeholder for an object that never existed.
-                    if (registration.PublishedThrough is null)
-                    {
-                        Player.UntrackProjectileObject(id, registration);
-                        return;
-                    }
+                    if (registration.PublishedThrough is null) return;
                     await SendWorldRecordsNow(id, () => Player.UntrackProjectileObject(id, registration)
                         ? [InstanceProtocol.RemoveObject(id)] : null, log, false, true, false, null, registration);
                 }
-                finally { lock (pendingEffects) pendingEffects.Remove(registration); }
+                finally
+                {
+                    // A guard may refuse the send before projection. Only an unclaimed
+                    // registration is ours here, never one taken by travel or a replacement.
+                    RetireSkillEffectObject(id, registration);
+                    lock (pendingEffects) pendingEffects.Remove(registration);
+                }
             }
         }
 
@@ -721,8 +722,7 @@ public static partial class Game
         }
 
         static void RemoveFromArea(Visual visual, string? log = null) =>
-            visual.Registration?.Retire(visual.Area, visual.Generation, log,
-                visual.GroundEffect ? InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f) : null);
+            visual.Registration?.Retire(visual.Area, visual.Area.DriverGeneration, log);
 
         async Task SendOwnCreate(uint id, Player.ProjectileRegistration? registration, Func<byte[]?> create,
             string? log, bool wake, Func<IReadOnlyList<byte[]>?>? afterCreation = null)

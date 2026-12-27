@@ -360,7 +360,8 @@ public static partial class Game
             {
                 uint id = Player.TakeObjectId();
                 visual = unremoved[id] = new Visual(id, default, Player.Area) { GroundEffect = !kind.UseEffectObject };
-                visual.Registration = Player.RegisterProjectileObject(id);
+                visual.Registration = Player.RegisterProjectileObject(id,
+                    visual.GroundEffect ? InstanceEntities.GroundEffectUpdate(id, 0, 0f) : null);
                 float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
                 int x = (int)Math.Round(centre.X), y = (int)Math.Round(centre.Y);
                 Create(id, () =>
