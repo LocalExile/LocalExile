@@ -172,7 +172,9 @@ public sealed class AreaDelta(GameArea area)
     public bool Holds(uint entity, Player viewer)
     {
         area.AssertOwner();
-        return created.Contains(entity) || createdFor.GetValueOrDefault(entity)?.Contains(viewer) == true;
+        // A single joiner splits a broadcast. Two or more hold the whole broadcast (HoldForCreate).
+        return created.Contains(entity) || createdFor.TryGetValue(entity, out var recipients)
+            && (recipients.Count > 1 || recipients.Contains(viewer));
     }
 
     public void Add(Record record)
