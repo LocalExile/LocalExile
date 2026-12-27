@@ -236,14 +236,16 @@ public sealed class AreaObjectRecords(GameArea area)
                 objects.TryGetValue(entity, out var existing);
                 // A duplicate already in progress when its original retires belongs to
                 // that old lifetime, even if the ID has since been reused with the same bytes.
-                if (attempt is not null && attempt.RepeatsRetired(copy, existing?[0].CreateSequence))
+                long? matching = attempt?.MatchingPublication(copy);
+                if (attempt is not null && matching.HasValue && matching != existing?[0].CreateSequence)
                 {
                     RetireLate(attempt);
                     return;
                 }
                 // Initial area setup can send the same create directly to several peers. Each already
                 // has it, and a repeated send must not erase the component updates for future joiners.
-                if (existing is not null && existing[0].Bytes.AsSpan().SequenceEqual(copy))
+                // ReplaceCreate may already have folded newer state into the same lifetime.
+                if (existing is not null && (matching.HasValue || existing[0].Bytes.AsSpan().SequenceEqual(copy)))
                 {
                     AddRecipientLocked(entity, recipient);
                     Published(existing[0].CreateSequence);
@@ -357,28 +359,32 @@ public sealed class AreaObjectRecords(GameArea area)
     }
 
     // A writer can still be projecting its bytes when another viewer finishes.
-    // Keep earlier bodies only for the lifetime of this write, including the
-    // body already in replay at entry. A different body can still replace them.
+    // Retain overlapping bodies only for this write, up to the first successor.
+    // The common case of one matching publication needs no separate collection.
     sealed class DirectCreate(long started, Player.ProjectileRegistration registration, AreaDelta.Record? previous)
     {
         internal readonly long Started = started;
         internal readonly Player.ProjectileRegistration Registration = registration;
-        List<(long Sequence, byte[] Bytes)>? earlier = previous is { } create
-            ? [(create.CreateSequence, create.Bytes)] : null;
+        (long Sequence, byte[] Bytes)? first = previous is { } create ? (create.CreateSequence, create.Bytes) : null;
+        List<(long Sequence, byte[] Bytes)>? others;
         internal long? Successor;
 
         internal void Observe(long sequence, byte[]? bytes)
         {
-            if (sequence > Started) Successor ??= sequence;
-            else if (sequence < Started && bytes is not null) (earlier ??= []).Add((sequence, bytes));
+            if (sequence == Started || Successor.HasValue) return;
+            if (sequence > Started) Successor = sequence;
+            if (bytes is null) return;
+            if (first is null) first = (sequence, bytes);
+            else (others ??= []).Add((sequence, bytes));
         }
 
-        internal bool RepeatsRetired(byte[] bytes, long? current)
+        internal long? MatchingPublication(byte[] bytes)
         {
-            if (earlier is not null)
-                foreach (var prior in earlier)
-                    if (prior.Sequence != current && prior.Bytes.AsSpan().SequenceEqual(bytes)) return true;
-            return false;
+            if (first is { } original && original.Bytes.AsSpan().SequenceEqual(bytes)) return original.Sequence;
+            if (others is not null)
+                foreach (var prior in others)
+                    if (prior.Bytes.AsSpan().SequenceEqual(bytes)) return prior.Sequence;
+            return null;
         }
     }
 
