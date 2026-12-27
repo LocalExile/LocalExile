@@ -172,11 +172,15 @@ public sealed class AreaDelta(GameArea area)
         DeferComponentRemoval(id);
     }
 
-    internal bool CanReplay(uint entity, Player player)
+    internal bool CanReplay(uint entity, Player player, out long sequence)
     {
+        // A replacement marks its old components retired under the replay lock.
+        // Read the lifetime first so a racing replacement either vetoes this
+        // snapshot or leaves it addressed to the original body.
+        sequence = Program.ReplayableEntity(entity) ? area.Objects.CreationOf(entity) ?? 0 : 0;
         lock (viewers)
         {
-            if (viewers.TryGetValue(entity, out var those)) return those.ContainsKey(player);
+            if (viewers.TryGetValue(entity, out var those)) return those.TryGetValue(player, out sequence);
             return !retiredComponents.Contains(entity);
         }
     }

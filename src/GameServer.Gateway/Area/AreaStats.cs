@@ -90,8 +90,9 @@ public sealed class AreaStats(GameArea area)
     {
         area.AssertOwner();
         foreach (var (id, values) in written)
-            if (values.Count > 0 && area.Delta.CanReplay(id, player))
-                area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. values.Select(v => (v.Key, v.Value))]), null, only: player);
+            if (values.Count > 0 && area.Delta.CanReplay(id, player, out long sequence))
+                area.Delta.Add(new(id, InstanceEntities.StatsUpdate(id, [.. values.Select(v => (v.Key, v.Value))]),
+                    null, WorldOrder.First, AreaDelta.Kind.World, Only: player) { CreateSequence = sequence });
     }
 
     public void Publish()

@@ -399,10 +399,11 @@ public sealed class AreaBuffs(GameArea area)
             double now = area.Time;
             foreach (var (key, (instance, entry, ends)) in written)
             {
-                if (ends <= now || !area.Delta.CanReplay(key.Entity, player)) continue;
+                if (ends <= now || !area.Delta.CanReplay(key.Entity, player, out long sequence)) continue;
                 var buff = entry.Snapshot;
                 var current = double.IsFinite(ends) ? buff with { U68 = Buff.Seconds((ends - now) * CountdownRate(buff)) } : buff;
-                area.Delta.Add(key.Entity, current.Add(key.Entity, instance), null, only: player);
+                area.Delta.Add(new(key.Entity, current.Add(key.Entity, instance), null, WorldOrder.First,
+                    AreaDelta.Kind.World, Only: player) { CreateSequence = sequence });
             }
         }
     }
