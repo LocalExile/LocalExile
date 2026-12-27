@@ -25,6 +25,7 @@ public sealed class InstancePresence
     Player[] _playerSnapshot = [];
     public void AddPlayer(Player player)
     {
+        player.HasJoinedInstance = true;
         _transferring.TryRemove(player.Id, out _);
         _players[player.Id] = player;
         RefreshSnapshot();
@@ -322,6 +323,8 @@ public sealed partial class Player
     static int _nextPeerId = 0x20000000;
     // Settable when the state is built, so a test of a rule seeded by it does not depend on how many states came before.
     public uint Id { get; init; } = unchecked((uint)Interlocked.Increment(ref _nextPeerId));
+    /// <summary>Remains true after removal, distinguishing a departed player from one still entering.</summary>
+    public bool HasJoinedInstance { get => Volatile.Read(ref field); internal set => Volatile.Write(ref field, value); }
     public PlayerObject? PeerTemplate;
     /// <summary>The auras this player shares with its allies, set when its stats change (RefreshPeerScale).</summary>
     public IReadOnlyList<SharedAura> SharedAuras = [];

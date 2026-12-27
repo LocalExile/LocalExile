@@ -576,9 +576,9 @@ public static partial class Game
 
     public static byte[][] WithOwnAuraRecords(Player player, Func<byte[][]> snapshot, bool replay = false)
     {
-        // A server-driven peer can leave the roster while its worker is still waiting at the send gate.
-        var roster = !player.HasClient && FrameStatsOf.TryGetValue(player, out var frame) && frame.Unframed
-            ? player.Instance?.Presence : null;
+        // A server-driven peer can leave while waiting at the gate, even before Stats runs or after a reload.
+        // Entry snapshots can precede the first registration, so check ownership from that registration onwards.
+        var roster = !player.HasClient && player.HasJoinedInstance ? player.Instance?.Presence : null;
         if (roster is not null && !ReferenceEquals(roster.Player(player.Id), player)) return [];
         // At-gate builders are synchronous and hold Monsters. Do not inherit the input handler's
         // older scope across its await; resolve each supported skill once for this snapshot.
