@@ -2929,9 +2929,9 @@ public static partial class Game
             gone = player.ClientSkillIds.Except(skills.Select(s => s.Id)).Order().ToList();
             added = skills.Select(s => s.Id).Where(id => !player.ClientSkillIds.Contains(id)).ToList();
             // Only the wire removals span missed updates. Effect teardown and bar changes use this refresh's diff.
-            bool skip = SkipPrivateSkillList(player, skills, out var removals);
+            var output = BeginSkillList(player);
             player.ClientSkillIds = [.. skills.Select(s => s.Id)];
-            if (skip)
+            if (output == StatOutput.Discard)
             {
                 // Reconcile the sources without advancing the client's last-sent soul balances.
                 RefreshVaalSouls(player);
@@ -2940,15 +2940,17 @@ public static partial class Game
             // Only stat values changed and nothing else needs the list: the changed skills as 0x1b4 (SkillStatDeltas), the
             // Vaal soul budgets (not stats) behind them as one small 0x2bc record. An unchanged renewal has
             // nothing to resend; an explicit refresh still resyncs the whole list.
-            if (gone.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas
+            var removals = player.PublishedSkillIds?.Except(player.ClientSkillIds).Order().ToList() ?? gone;
+            if (gone.Count == 0 && removals.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas
                 && (deltas.Length > 0 || renewedAura))
             {
                 var souls = VaalSoulRecordAtGate(player);
                 RecordSkillDeltas(player, skills, detonate);
                 return souls is null ? deltas : [.. deltas, souls];
             }
-            RecordPlayerSkills(player, skills);
-            return PlayerSkillsBatchesWithVaalSouls(player, skills, removals ?? gone);
+            var batches = PlayerSkillsBatchesWithVaalSouls(player, skills, removals);
+            if (output == StatOutput.Publish) RecordPlayerSkills(player, skills);
+            return batches;
         }, "0x02bc player Actor: current skill stats");
         if (!CurrentGameRules) return;
         await SendNativeCooldownRefresh(player);

@@ -2371,9 +2371,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public readonly Dictionary<int, double> SkillReadyAt = [];
     // Ordinary stored uses retain recharge debt and base-time progress through recovery-rate/capacity changes.
     public readonly Dictionary<int, SingleUseCooldownState> SingleUseCooldowns = [];
-    // The skill ids the client has on this connection's player (SendPlayer, SendSkills): the 0x40 skill list only adds,
-    // so the ones that leave are removed by id.
+    // Membership at the last gameplay refresh (SendPlayer, SendSkills). Each refresh replaces the set.
     public HashSet<ushort> ClientSkillIds = [];
+    // A server-driven player's observer can be ahead of gameplay (stat-only additions) or behind (dropped
+    // lists). Keep its IDs across module reloads until explicit removals reach it. Null means ClientSkillIds.
+    public HashSet<ushort>? PublishedSkillIds;
+    public volatile bool SkillListPending;
     // The PlayerSkills build reused for a few frames: Headhunter, Rage, Fortification and charge stat changes call it
     // many times a second, and rebuilding the whole list each time inside the send gate stalled input handlers
     // (2026-11-05). A short lifetime keeps the client's skill records close while coalescing the builds.

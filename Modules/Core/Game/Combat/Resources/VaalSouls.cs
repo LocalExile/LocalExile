@@ -327,8 +327,12 @@ public static partial class Game
             updates.Add(new(budget.ActiveSkillsRow, budget.Current, budget.Capacity));
         }
         foreach (uint row in player.SentVaalSouls.Keys.Except(current.Keys).Order()) updates.Add(new(row, 0, 0));
-        player.SentVaalSouls.Clear();
-        foreach (var (row, budget) in current) player.SentVaalSouls.Add(row, budget);
+        // A scoped skill list can include the changes without consuming them for the next observer.
+        if (!reconcile || StatOutputAtGate(player) != StatOutput.Scoped)
+        {
+            player.SentVaalSouls.Clear();
+            foreach (var (row, budget) in current) player.SentVaalSouls.Add(row, budget);
+        }
         return ([.. seeds], [.. updates]);
     }
 

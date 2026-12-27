@@ -198,9 +198,10 @@ public static partial class Game
         bool auraChanged = active != (player.SoulEater.AuraBuff != 0);
         bool stacksChanged = stacks != player.SoulEater.SentStacks;
         bool usingFlaskChanged = usingFlask != player.SoulEater.SentUsingFlask;
-        // The beam is purely visual. The aura, stack buffs and flask state below are shared gameplay.
-        if (!active || player.SoulEater.Souls.Count > 0 && !player.HasClient
-            && FrameStatsOf.TryGetValue(player, out var frame) && DropPrivateStatOutput(player, frame))
+        // Even before frames start, a lockstep beam is a typed create replayed to joining viewers.
+        // Only predictive output flattens it into private bytes here.
+        if (!active || player.SoulEater.Souls.Count > 0 && !player.Connection.LockstepClient
+            && StatOutputAtGate(player) == StatOutput.Discard)
             player.SoulEater.Souls.Clear();
         if (!auraChanged && !stacksChanged && !usingFlaskChanged && player.SoulEater.Souls.Count == 0) return null;
         // When Soul Eater itself is inactive and only using_flask toggled (e.g. an ordinary life/mana flask starting

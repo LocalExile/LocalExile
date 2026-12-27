@@ -148,7 +148,6 @@ public static partial class Game
     {
         public bool ByFrame;
         public volatile bool Unframed;
-        public volatile IReadOnlySet<ushort>? SkillIdsBeforeSkip;
         public StatGraph? Graph;
         public readonly PlayerStepOutputs Outputs = new();
         // Null until the Sources step finishes, so an event racing a rebuild always schedules another pass.
@@ -679,17 +678,17 @@ public static partial class Game
         // Presenters also drive buffs, quests, minions and flask triggers. Only the discarded private bytes
         // are optional. Check again in their gated builders, where the sink may have changed since this step.
         RunStatPresentations(player);
-        bool dropPrivate = DropPrivateStatOutput(player, frame);
+        bool dropPrivate = PrivateStatOutputUnobserved(player, frame);
         // Momentum requests a refresh on release. Keep the missing list pending without forcing a panel
         // each frame or queuing a second refresh while the first waits at the send gate.
-        bool restoreSkills = !dropPrivate && frame.Publishing.IsCompleted && frame.SkillIdsBeforeSkip is not null
+        bool restoreSkills = !dropPrivate && frame.Publishing.IsCompleted && player.SkillListPending
             && !DeferMomentumChannelSkills(player);
         PlayerStatChange? why;
         bool renewedAura;
         lock (frame)
         {
-            if (restoreSkills) frame.Publish ??= PlayerStatChange.Sources;
-            if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsDynamicChanged)
+            // A stat-only presenter ahead of us at the gate can already have restored the list.
+            if (restoreSkills || built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsDynamicChanged)
                 frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
             renewedAura = frame.RenewedAura && frame.Publish is null;
@@ -959,27 +958,33 @@ public static partial class Game
 
     // ---- the skill list ----
 
-    // An unframed peer defaults to lockstep too. Only started world output shares these records with viewers.
-    static bool DropPrivateStatOutput(Player player, FrameStats frame) =>
-        frame.Unframed && !player.Connection.WorldOutput.Started
-        && !VerifyPresentations && QuestKillCommitOutput is null && Program.ViewOf.Value is null
+    // A reload can leave a pending list before the new module's first Stats phase.
+    static bool PrivateStatOutputUnobserved(Player player, FrameStats? frame) =>
+        (frame?.Unframed ?? player.SkillListPending) && !player.Connection.WorldOutput.Started
         && Program.HasDroppedOutbox(player);
 
-    // ClientSkillIds is replaced on each gameplay refresh. Keep the set from before the first skip:
-    // even a whole Actor list only removes IDs explicitly named by the next visible update.
-    static bool SkipPrivateSkillList(Player player, IReadOnlyList<GrantedSkill> skills, out List<ushort>? removals)
+    // A scoped builder may need records even when the ordinary outbox drops them.
+    enum StatOutput { Discard, Scoped, Publish }
+
+    static StatOutput StatOutputAtGate(Player player)
     {
-        removals = null;
-        if (player.HasClient || !FrameStatsOf.TryGetValue(player, out var frame)) return false;
-        if (!DropPrivateStatOutput(player, frame))
-        {
-            if (frame.SkillIdsBeforeSkip is { } visible)
-                removals = visible.Except(skills.Select(s => s.Id)).Order().ToList();
-            return false;
-        }
-        frame.SkillIdsBeforeSkip ??= player.ClientSkillIds;
-        SentSkillLists.Remove(player);
-        return true;
+        if (player.HasClient) return StatOutput.Publish;
+        FrameStatsOf.TryGetValue(player, out var frame);
+        if (!PrivateStatOutputUnobserved(player, frame)) return StatOutput.Publish;
+        return VerifyPresentations || QuestKillCommitOutput is not null || Program.ViewOf.Value is not null
+            ? StatOutput.Scoped : StatOutput.Discard;
+    }
+
+    static StatOutput BeginSkillList(Player player)
+    {
+        var output = StatOutputAtGate(player);
+        if (output == StatOutput.Publish || player.SkillListPending) return output;
+        player.PublishedSkillIds ??= player.ClientSkillIds;
+        // Invalidate in place. Removing and recreating the component registers another weak holder each time.
+        if (SentSkillLists.TryGetValue(player, out var sent))
+            lock (sent) (sent.Bytes, sent.Skills) = (null, null);
+        player.SkillListPending = true;
+        return output;
     }
 
     // The last full skill list (0x2bc, no removals) this client was sent: the Rage, charge, aura, Fortification, Onslaught,
@@ -1024,7 +1029,8 @@ public static partial class Game
         bool forceRestore)
     {
         wholeList = false;
-        if (SkipPrivateSkillList(player, skills, out var removals)) return [];
+        var output = BeginSkillList(player);
+        if (output == StatOutput.Discard) return [];
         if (SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas)
         {
             RecordSkillDeltas(player, skills, detonate);
@@ -1036,27 +1042,37 @@ public static partial class Game
         }
         var batches = InstanceEntities.PlayerSkillsChangeBatches(player.Id, skills, [], canDetonateMines: detonate = CanDetonateMines(player));
         byte[] flat = batches.Length == 1 ? batches[0] : [.. batches.SelectMany(p => p)];
+        bool membershipChanged = !player.ClientSkillIds.SetEquals(skills.Select(s => s.Id));
         var sent = SentSkillLists.GetOrCreateValue(player);
         lock (sent)
         {
             if (sent.Bytes is { } last ? last.AsSpan().SequenceEqual(flat)
                 : ReferenceEquals(sent.Skills, skills) && sent.Detonate == detonate) return [];
-            if (player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)) && DeferMomentumChannelSkills(player)) return [];
-            (sent.Bytes, sent.Skills, sent.Detonate) = (flat, skills, detonate);
+            if (!membershipChanged && DeferMomentumChannelSkills(player)) return [];
+            if (output == StatOutput.Publish) (sent.Bytes, sent.Skills, sent.Detonate) = (flat, skills, detonate);
         }
-        // A stat-only presenter can be first to reach the gate after an observer attaches. Keep the
-        // cached list free of one-shot removals and soul changes, just as RecordPlayerSkills does.
-        if (removals is not null)
+        if (!player.HasClient && output == StatOutput.Publish)
         {
-            batches = PlayerSkillsBatchesWithVaalSouls(player, skills, removals);
-            if (FrameStatsOf.TryGetValue(player, out var frame)) frame.SkillIdsBeforeSkip = null;
+            // A stat-only list adds skills but never removes an omitted ID. Only a recovery explicitly
+            // removes missing IDs. Keep one-shot removals and soul changes out of the cached list.
+            if (player.SkillListPending)
+            {
+                var removals = player.PublishedSkillIds!.Except(skills.Select(s => s.Id)).Order().ToList();
+                batches = PlayerSkillsBatchesWithVaalSouls(player, skills, removals);
+                player.PublishedSkillIds = membershipChanged ? [.. skills.Select(s => s.Id)] : null;
+                player.SkillListPending = false;
+            }
+            else if (membershipChanged || player.PublishedSkillIds is not null)
+            {
+                player.PublishedSkillIds ??= new(player.ClientSkillIds);
+                player.PublishedSkillIds.UnionWith(skills.Select(s => s.Id));
+            }
         }
         wholeList = true;
         // Any 0x02bc Actor skill-list update can reset client-side skill bar bindings; schedule a coalesced 0x0053 restore.
         // A skill really joining or leaving can empty a bound slot, so that restore goes out even when the bar reads the
         // same; a list whose skills are all the ones the client holds only changed their stats (live 2026-11-26: those
         // restores replayed the guard's ring several times a second).
-        bool membershipChanged = !player.ClientSkillIds.SetEquals(skills.Select(s => s.Id));
         _ = RestoreSkillBarAfterActorUpdate(player, force: forceRestore || membershipChanged);
         // The replacement also refreshes a held guard's zero-rate entry into counting (0x141ef1573, 11-skills §9), and
         // a re-held entry a couple of frames later still leaves the ring counting for that gap (live 2026-11-26). The
@@ -1071,7 +1087,8 @@ public static partial class Game
         byte[] flat = batches.Length == 1 ? batches[0] : [.. batches.SelectMany(p => p)];
         var sent = SentSkillLists.GetOrCreateValue(player);
         lock (sent) (sent.Bytes, sent.Skills, sent.Detonate) = (flat, skills, CanDetonateMines(player));
-        if (FrameStatsOf.TryGetValue(player, out var frame)) frame.SkillIdsBeforeSkip = null;
+        player.PublishedSkillIds = null;
+        player.SkillListPending = false;
     }
 
     /// <summary>A stat of the skill as the client last received it in the skill list (0 when the skill went without it),
