@@ -207,13 +207,22 @@ public sealed class AreaLife(GameArea area)
     public void Publish()
     {
         area.AssertOwner();
-        area.Delta.DrainRetiredComponents();
-        lock (gate) (pending, publishing) = (publishing, pending);
+        while (true)
+        {
+            area.Delta.DrainRetiredComponents();
+            lock (gate)
+            {
+                if (area.Delta.RetirementPending) continue;
+                (pending, publishing) = (publishing, pending);
+                break;
+            }
+        }
         try { PublishBatch(); }
         finally
         {
             publishing.Pools.Clear();
             publishing.Steps.Clear();
+            area.Delta.DrainRetiredComponents();
         }
     }
 
@@ -252,7 +261,7 @@ public sealed class AreaLife(GameArea area)
                 written[key] = value;
                 // WorldOutput sorts by W. A recovery earlier in that sort must stay behind the damage it follows.
                 if (step.Order.CompareTo(order) > 0) order = step.Order;
-                area.Delta.Add(key.Id, InstanceProtocol.LifeUpdate(key.Id, step.Current, reservation.Flat, key.Pool,
+                area.Delta.AddComponent(key.Id, InstanceProtocol.LifeUpdate(key.Id, step.Current, reservation.Flat, key.Pool,
                     reservation.Bp, step.Reason, order.Key, order.Checkpoint));
             }
         }

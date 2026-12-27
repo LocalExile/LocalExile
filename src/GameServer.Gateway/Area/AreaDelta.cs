@@ -180,8 +180,8 @@ public sealed class AreaDelta(GameArea area)
             if (those.Count != 0) return;
             viewers.Remove(id);
             Volatile.Write(ref viewerCount, viewers.Count);
+            DeferComponentRemoval(id);
         }
-        DeferComponentRemoval(id);
     }
 
     internal bool CanReplay(uint entity, Player player, out long sequence)
@@ -192,9 +192,41 @@ public sealed class AreaDelta(GameArea area)
         sequence = Program.ReplayableEntity(entity) ? area.Objects.CreationOf(entity) ?? 0 : 0;
         lock (viewers)
         {
-            if (viewers.TryGetValue(entity, out var those)) return those.TryGetValue(player, out sequence);
+            if (viewers.TryGetValue(entity, out var those) && !those.TryGetValue(player, out sequence)) return false;
             return !retiredComponents.Contains(entity);
         }
+    }
+
+    // Each publisher drains retirement before taking its input. Only the owner
+    // drains it, so a retirement during this batch vetoes detached values too.
+    // Resolve the lifetime before that check, then never resolve the ID again.
+    internal bool AddComponent(uint entity, byte[] bytes)
+    {
+        var record = Ordered(entity, bytes, null, Kind.World);
+        if (!Program.ReplayableEntity(entity))
+        {
+            Add(record);
+            return true;
+        }
+
+        var sequence = area.Objects.CreationOf(entity);
+        lock (viewers)
+        {
+            if (retiredComponents.Contains(entity)) return false;
+            if (viewers.TryGetValue(entity, out var those))
+            {
+                foreach (var (viewer, original) in those)
+                    QueueForFrame(record with { Only = viewer, CreateSequence = original });
+                return true;
+            }
+        }
+        if (sequence.HasValue)
+        {
+            record = record with { CreateSequence = sequence.Value };
+            area.Objects.Written(record);
+        }
+        QueueForFrame(record);
+        return true;
     }
 
     public int Count => records.Count - cancelled;
@@ -222,6 +254,21 @@ public sealed class AreaDelta(GameArea area)
     // life, so finish that part before it publishes any replacement's queued values.
     readonly HashSet<uint> retiredComponents = [];
     volatile bool retirementPending;
+    internal bool RetirementPending => retirementPending;
+
+    // Values staged after a racing replacement belong to the next publication.
+    // Leave them in the producer queue until the old baseline has been cleared.
+    internal bool TryTakeComponent<T>(System.Collections.Concurrent.ConcurrentDictionary<uint, T> pending,
+        uint entity, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out T value)
+    {
+        if (!Program.ReplayableEntity(entity)) return pending.TryRemove(entity, out value);
+        lock (viewers)
+        {
+            if (!retiredComponents.Contains(entity)) return pending.TryRemove(entity, out value);
+            value = default;
+            return false;
+        }
+    }
 
     internal void DeferComponentRemoval(uint entity)
     {

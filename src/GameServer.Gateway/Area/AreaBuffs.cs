@@ -520,9 +520,9 @@ public sealed class AreaBuffs(GameArea area)
     public void Publish()
     {
         area.AssertOwner();
-        area.Delta.DrainRetiredComponents();
         lock (gate)
         {
+            area.Delta.DrainRetiredComponents();
             if (pending.Count == 0 && expiries.Count == 0) return;
             publishing = true;
             try
@@ -537,7 +537,7 @@ public sealed class AreaBuffs(GameArea area)
                     RemoveWrittenLocked(expired.Key);
                     if (rowObservers?.TryGetValue(expired.Key.Entity, out var changes) == true)
                         Interlocked.Increment(ref changes.Revision);
-                    area.Delta.Add(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
+                    area.Delta.AddComponent(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
                 }
                 // A staged addition can spend a slot released later in pending order.
                 foreach (var (key, staged) in pending)
@@ -550,7 +550,7 @@ public sealed class AreaBuffs(GameArea area)
                     }
                     if (!written.TryGetValue(key, out var old) || (pending[key] is not null && old.Ends > now)) continue;
                     RemoveWrittenLocked(key);
-                    area.Delta.Add(key.Entity, InstanceEntities.RemoveBuff(key.Entity, old.Instance));
+                    area.Delta.AddComponent(key.Entity, InstanceEntities.RemoveBuff(key.Entity, old.Instance));
                 }
                 foreach (var (key, staged) in pending)
                 {
@@ -586,7 +586,7 @@ public sealed class AreaBuffs(GameArea area)
                         timedCount++;
                         expiries.Enqueue((key, instance), ends);
                     }
-                    area.Delta.Add(entity, buff.Add(entity, instance, replace: replace));
+                    area.Delta.AddComponent(entity, buff.Add(entity, instance, replace: replace));
                 }
                 pending.Clear();
                 pendingByEntity.Clear();
@@ -595,6 +595,7 @@ public sealed class AreaBuffs(GameArea area)
             finally
             {
                 publishing = false;
+                area.Delta.DrainRetiredComponents();
             }
         }
     }

@@ -100,27 +100,30 @@ public sealed class AreaStats(GameArea area)
         area.AssertOwner();
         area.Delta.DrainRetiredComponents();
         if (created.IsEmpty && lists.IsEmpty && Volatile.Read(ref singleCount) == 0) return;
-        if (!created.IsEmpty)
-        {
-            foreach (var id in created.Keys)
-            {
-                if (!created.TryRemove(id, out var stats)) continue;
-                var values = written[id] = [];
-                foreach (var (key, value) in stats) values[key] = value;
-                listed[id] = [.. values.Keys];
-            }
-        }
         Dictionary<uint, Dictionary<uint, int>>? pendingSingle = null;
-        if (Volatile.Read(ref singleCount) != 0)
+        while (Volatile.Read(ref singleCount) != 0)
         {
             lock (singleGate)
             {
-                if (single.Count > 0)
+                if (!area.Delta.RetirementPending)
                 {
                     pendingSingle = single;
                     single = [];
                     Volatile.Write(ref singleCount, 0);
+                    break;
                 }
+            }
+            // Retirement takes the pending gate. Drain only after releasing it.
+            area.Delta.DrainRetiredComponents();
+        }
+        if (!created.IsEmpty)
+        {
+            foreach (var id in created.Keys)
+            {
+                if (!area.Delta.TryTakeComponent(created, id, out var stats)) continue;
+                var values = written[id] = [];
+                foreach (var (key, value) in stats) values[key] = value;
+                listed[id] = [.. values.Keys];
             }
         }
         Dictionary<uint, List<(uint Key, int Value)>>? changes = null;
@@ -128,7 +131,7 @@ public sealed class AreaStats(GameArea area)
         {
             foreach (var id in lists.Keys)
             {
-                if (!lists.TryRemove(id, out var stats)) continue;
+                if (!area.Delta.TryTakeComponent(lists, id, out var stats)) continue;
                 // A single-key override wins over the list, including an implicit removal. Compare only
                 // the last value for each key with the previous frame, so observers see no transient changes.
                 var overrides = pendingSingle?.GetValueOrDefault(id);
@@ -151,19 +154,24 @@ public sealed class AreaStats(GameArea area)
                 foreach (var (key, value) in stats)
                     Change(ref changes, id, key, value);
         }
-        if (changes is null || changes.Count == 0) return;
+        if (changes is null || changes.Count == 0)
+        {
+            area.Delta.DrainRetiredComponents();
+            return;
+        }
         publishing = true;
         try
         {
             foreach (var (id, stats) in changes)
             {
-                area.Delta.Add(id, InstanceEntities.StatsUpdate(id, stats));
-                Written?.Invoke(area, id, stats);
+                if (area.Delta.AddComponent(id, InstanceEntities.StatsUpdate(id, stats)))
+                    Written?.Invoke(area, id, stats);
             }
         }
         finally
         {
             publishing = false;
+            area.Delta.DrainRetiredComponents();
         }
     }
 
