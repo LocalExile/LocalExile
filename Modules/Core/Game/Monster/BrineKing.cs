@@ -977,14 +977,26 @@ public static class BrineKing
             bool? stance = action switch { "ChangeToStance2" => true, "ChangeToStance1" => false, _ => null };
             if (viewer is null)
             {
-                if (stance is { } next)
+                if (stance is not { } next)
                 {
-                    stance2 = next;
-                    lock (viewers)
-                        foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && Awake(p)))
-                            ViewerOf(p).Stance = next;
+                    await All(id, record, monster: true);
+                    return;
                 }
-                await All(id, record, monster: true);
+                stance2 = next;
+                List<(Viewer Record, bool? Before)> marked = [];
+                lock (viewers)
+                    foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && Awake(p)))
+                    {
+                        var shown = ViewerOf(p);
+                        marked.Add((shown, shown.Stance));
+                        shown.Stance = next;
+                    }
+                // One broadcast through one sender: refused at its gate (the sender left or slept), no viewer got
+                // it, so each takes back what it had and Bind resyncs it.
+                if (await All(id, record, monster: true)) return;
+                lock (viewers)
+                    foreach (var (shown, before) in marked.Where(m => m.Record.Stance == next))
+                        shown.Stance = before;
             }
             else
             {
@@ -1274,18 +1286,21 @@ public static class BrineKing
         {
             return MonsterShown(player, id) && !MonsterAsleep(player, id);
         }
-        async Task All(uint target, byte[] bytes, bool monster = false, bool create = false, bool remove = false)
+        // Whether the send passed its gate.
+        async Task<bool> All(uint target, byte[] bytes, bool monster = false, bool create = false, bool remove = false)
         {
-            if (stopped) return;
+            if (stopped) return false;
             if ((players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p)) && p.PlayerLife > 0 && !p.Paused)
-                ?? players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p)))) is { } player)
-            {
-                // Send encrypts in place: every recipient needs its own plaintext, including wave/effect broadcasts.
-                bool Current() => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player));
-                if (create) await SendWorldCreate(player, target, [.. bytes], still: Current);
-                else if (remove) await SendWorldRemoval(player, target, still: Current);
-                else await SendWorldRecord(player, target, [.. bytes], null, still: Current);
-            }
+                ?? players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))))
+                is not { } player) return false;
+            // Send encrypts in place: every recipient needs its own plaintext, including wave/effect broadcasts.
+            bool Current() => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player));
+            if (create) return await SendWorldCreate(player, target, [.. bytes], still: Current);
+            if (remove) return await TrySendWorldRemoval(player, target, still: Current);
+            // The gate's last answer: the same send as before, which reports no result of its own.
+            bool admitted = false;
+            await SendWorldRecord(player, target, [.. bytes], null, still: () => admitted = Current());
+            return admitted;
         }
         public void Stop()
         {
