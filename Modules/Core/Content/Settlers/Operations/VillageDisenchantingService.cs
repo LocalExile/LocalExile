@@ -265,10 +265,10 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
 
         var catalog = ItemsFor(player);
         var removed = new List<uint>();
-        host.WithTownTransaction(account, league, () =>
+        using var turn = VillageOutput.Commit(host, player, account, league, () =>
         {
             // Recheck under the transaction gate in case another character picked up or completed a row.
-            if (host.ReadSnapshot(account, league) is not { } currentSnap) return;
+            if (host.ReadSnapshot(account, league) is not { } currentSnap) return null;
             var completed = new Dictionary<long, VillageStore.DisenchantQueueRow>();
             int completedCount = 0;
             foreach (var row in currentSnap.DisenchantQueue)
@@ -277,7 +277,7 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
                 completedCount++;
                 completed.TryAdd(row.ItemId, row);
             }
-            if (completedCount == 0) return;
+            if (completedCount == 0) return null;
             long dust = 0;
             // False only when the grid cannot be read whole (the host refuses): the rows then wait with their items.
             bool read = host.MutateSharedInventory(account, league,
@@ -292,7 +292,7 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
                 });
                 return (removed.Count > 0, true);
             });
-            if (!read) return;
+            if (!read) return null;
             host.MutateSnapshot(account, league, snap =>
             {
                 var resources = snap.Resources.ToDictionary(r => r.ResourceId);
@@ -303,11 +303,13 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
                 return (snap with { Resources = [.. resources.Values.OrderBy(r => r.ResourceId)], DisenchantQueue = queue }, true);
             });
             changed = true;
+            return removed.Count == 0 ? null : [new RowChange(VillageSharedInventories.DisenchantRow, removed, [],
+                $"0x00bf village disenchanted {removed.Count} item(s)")];
         });
 
-        if (removed.Count > 0)
-            await VillageSharedInventories.BroadcastRowChangeAsync(player, account, league, VillageSharedInventories.DisenchantRow,
-                removed, [], $"0x00bf village disenchanted {removed.Count} item(s)");
+        if (turn is null) return changed;
+        await turn.Ready;
+        await turn.SendAllAsync();
         return changed;
     }
 

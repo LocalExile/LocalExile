@@ -116,50 +116,24 @@ public sealed class VillageMappingService(IOperationsHost host)
     static bool IsMapper(VillageStore.WorkerRow worker, int deviceIdx) =>
         worker.Status == 0 && worker.AssignedJob == OperationsData.JobMappingFirst + deviceIdx;
 
-    /// <summary>Commits <paramref name="change"/> in one town transaction. When it returns true, the commit's turn to
-    /// send: see <see cref="TownOutputOrder"/>.</summary>
-    TownOutputOrder.Turn? Commit(string account, string league, Func<bool> change)
-    {
-        TownOutputOrder.Turn? turn = null;
-        try
-        {
-            host.WithTownTransaction(account, league, () =>
-            {
-                if (change()) turn = TownOutputOrder.Take(account, league);
-            });
-            return turn;
-        }
-        catch
-        {
-            turn?.Dispose();
-            throw;
-        }
-    }
+    /// <summary>A run's start or end in row 88: the map's new id. None when the map is not in the row.</summary>
+    static RowChange[] RunRows(int deviceIdx, RunningMapSwap? swap, bool running) => swap is null ? [] :
+        [new(PlayerInventories.KalguurMapping, [swap.OldId],
+            [swap.Item with { Item = WithRunningFlag(swap.Item.Item, running) }],
+            $"0x00bf village mapping slot {swap.Item.X} on device {deviceIdx} running={running}")];
 
-    /// <summary>Sends a commit's output in its turn: the lost workers, the map's row 88 replacement to every client of
-    /// the town, then the device's map name (null: not sent) and <paramref name="then"/>. Each send is on its
-    /// own.</summary>
-    static async Task SendRunChangeAsync(TownOutputOrder.Turn turn, Player player, string account, string league,
-        int deviceIdx, RunningMapSwap? swap, bool running, string? mapName, IReadOnlyList<int>? lostWorkers = null,
-        Func<Task>? then = null)
+    static Task SendMapNameAsync(Player player, int deviceIdx, string mapName) =>
+        TrySendAsync(player, InstanceVillage.MapDeviceCurrentMapName((byte)deviceIdx, mapName),
+            $"0x02c9 village MapDeviceCurrentMapName(device={deviceIdx}, '{mapName}')");
+
+    /// <summary>Tells the player of lost workers by their list indices. The client's next worker command names one by
+    /// its index too, so this waits for no other output.</summary>
+    static async Task SendLostWorkersAsync(Player player, IReadOnlyList<int> lost)
     {
-        using (turn)
-        {
-            await turn.Ready;
-            foreach (int idx in lostWorkers ?? [])
-                if (idx <= byte.MaxValue)
-                    await TrySendAsync(player, InstanceVillage.RemoveWorker((byte)idx),
-                        $"0x02c9[0x06] village RemoveWorker({idx})");
-            if (swap is not null)
-                await VillageSharedInventories.BroadcastRowChangeAsync(player, account, league,
-                    PlayerInventories.KalguurMapping, [swap.OldId],
-                    [swap.Item with { Item = WithRunningFlag(swap.Item.Item, running) }],
-                    $"0x00bf village mapping slot {swap.Item.X} on device {deviceIdx} running={running}");
-            if (mapName is not null)
-                await TrySendAsync(player, InstanceVillage.MapDeviceCurrentMapName((byte)deviceIdx, mapName),
-                    $"0x02c9 village MapDeviceCurrentMapName(device={deviceIdx}, '{mapName}')");
-            if (then is not null) await then();
-        }
+        foreach (int idx in lost)
+            if (idx <= byte.MaxValue)
+                await TrySendAsync(player, InstanceVillage.RemoveWorker((byte)idx),
+                    $"0x02c9[0x06] village RemoveWorker({idx})");
     }
 
     static Task TrySendAsync(Player player, byte[] packet, string label) =>
@@ -338,8 +312,20 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         // Settle the existing devices before the new one starts accruing funded time.
         host.SimulateToNow(account, league);
-        if (await TryStartNextMapAsync(player, account, league, cmd.MapDeviceIndex, clearPause: true))
-            await host.SyncFullVillageStateAsync(player);
+        OperationsData.EnsureLoaded();
+        VillageSharedInventories.EnsureMigrated(player, host);
+        StartedRun? started = null;
+        var turn = VillageOutput.Commit(host, player, account, league, () =>
+            (started = StartNextMap(account, league, cmd.MapDeviceIndex, ItemsFor(player), clearPause: true))?.Rows);
+        if (turn is null) return true;
+        using (turn)
+        {
+            await turn.Ready;
+            await turn.SendAllAsync();
+            if (OperationsSubsystem.IsVillageArea(player))
+                await SendMapNameAsync(player, cmd.MapDeviceIndex, started!.MapName);
+        }
+        await host.SyncFullVillageStateAsync(player);
         return true;
     }
 
@@ -351,7 +337,7 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         var catalog = ItemsFor(player);
         RunningMapSwap? swap = null;
-        var turn = Commit(account, league, () => host.MutateSnapshot(account, league, snap =>
+        bool Stop() => host.MutateSnapshot(account, league, snap =>
         {
             var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == cmd.MapDeviceIndex);
             if (dev is null || dev.State != DeviceStateRunning) return (null, false);
@@ -370,10 +356,17 @@ public sealed class VillageMappingService(IOperationsHost host)
             });
             swap = SwapRunningMap(ref next, cmd.MapDeviceIndex, dev.ActiveMapSlot, catalog);
             return (next, true);
-        }));
+        });
+        var turn = VillageOutput.Commit(host, player, account, league, () =>
+            Stop() ? RunRows(cmd.MapDeviceIndex, swap, running: false) : null);
 
         if (turn is null) return true;
-        await SendRunChangeAsync(turn, player, account, league, cmd.MapDeviceIndex, swap, running: false, mapName: "");
+        using (turn)
+        {
+            await turn.Ready;
+            await turn.SendAllAsync();
+            await SendMapNameAsync(player, cmd.MapDeviceIndex, "");
+        }
         await host.SyncFullVillageStateAsync(player);
         return true;
     }
@@ -491,7 +484,7 @@ public sealed class VillageMappingService(IOperationsHost host)
         RunningMapSwap? swap = null;
         List<int> lost = [];
         // The mappers are lost with the kidnapping they are lost to: a ransom or rescue finds either both or neither.
-        var turn = Commit(account, league, () => host.MutateSnapshot(account, league, snap =>
+        bool Abandon() => host.MutateSnapshot(account, league, snap =>
         {
             if (KidnappedDevice(snap) is not { } dev) return (null, false);
             devIdx = dev.DeviceIndex;
@@ -507,10 +500,18 @@ public sealed class VillageMappingService(IOperationsHost host)
             });
             swap = SwapRunningMap(ref next, devIdx, dev.ActiveMapSlot, catalog);
             return (next, true);
-        }));
+        });
+        var turn = VillageOutput.Commit(host, player, account, league, () =>
+            Abandon() ? RunRows(devIdx, swap, running: false) : null);
 
         if (turn is null) return true;
-        await SendRunChangeAsync(turn, player, account, league, devIdx, swap, running: false, mapName: "", lost);
+        using (turn)
+        {
+            await SendLostWorkersAsync(player, lost);
+            await turn.Ready;
+            await turn.SendAllAsync();
+            await SendMapNameAsync(player, devIdx, "");
+        }
         await host.SyncFullVillageStateAsync(player);
         return true;
     }
@@ -592,24 +593,24 @@ public sealed class VillageMappingService(IOperationsHost host)
                 if (due is not { } finished) break;
                 if (await SettleRunAsync(player, account, league, devIdx, finished) is not double left) break;
                 carry = left;
-                if (!await TryStartNextMapAsync(player, account, league, devIdx, clearPause: false) || carry <= 0)
-                    break;
+                if (carry <= 0) break;
             }
         }
 
         return anyChanged;
     }
 
-    async Task<bool> TryStartNextMapAsync(Player player, string account, string league, int deviceIdx, bool clearPause)
+    sealed record StartedRun(RowChange[] Rows, string MapName);
+
+    /// <summary>Starts the device's next queued map, inside the town transaction of the caller. Null when none
+    /// starts.</summary>
+    StartedRun? StartNextMap(string account, string league, int deviceIdx, ItemCatalog catalog, bool clearPause)
     {
-        OperationsData.EnsureLoaded();
-        VillageSharedInventories.EnsureMigrated(player, host);
-        var catalog = ItemsFor(player);
         RunningMapSwap? swap = null;
         string mapName = "";
 
         // The mappers, the queued map, its slot and the completed count are all read by the commit that starts the run.
-        var turn = Commit(account, league, () => host.MutateSnapshot(account, league, snap =>
+        bool started = host.MutateSnapshot(account, league, snap =>
         {
             var mappers = host.GetWorkersForJob(account, league, (byte)(OperationsData.JobMappingFirst + deviceIdx));
             if (mappers.Count == 0) return (null, false);
@@ -671,18 +672,14 @@ public sealed class VillageMappingService(IOperationsHost host)
                 JsonSerializer.Serialize(mappers.Select(m => m.WorkerId).ToArray()),
                 SerializeSummary(summary, running: true)));
             return (next with { Town = next.Town with { NextMapRunId = next.Town.NextMapRunId + 1 } }, true);
-        }));
-
-        if (turn is null) return false;
-        await SendRunChangeAsync(turn, player, account, league, deviceIdx, swap, running: true,
-            mapName: OperationsSubsystem.IsVillageArea(player) ? mapName : null);
-        return true;
+        });
+        return started ? new(RunRows(deviceIdx, swap, running: true), mapName) : null;
     }
 
     /// <summary>
     /// Settles the finished <paramref name="run"/>: its loot, completion, lost mapper and the map's new id are one
-    /// save. Returns the funded seconds left for the device's next map; null when there is no next map to start (an
-    /// ambush, a pause) or the run is no longer the device's (stopped, or settled by another viewer's tick).
+    /// save, with the start of the device's next map. Returns the funded seconds left for that map; null when none
+    /// started or the run is no longer the device's (stopped, or settled by another viewer's tick).
     /// </summary>
     async Task<double?> SettleRunAsync(Player player, string account, string league, int deviceIdx, MapRun run)
     {
@@ -704,12 +701,15 @@ public sealed class VillageMappingService(IOperationsHost host)
         bool ambushRolled = ambushChance > 0 && rng.NextDouble() < ambushChance;
 
         var catalog = ItemsFor(player);
+        VillageSharedInventories.EnsureMigrated(player, host);
         bool ambushed = false, pauseAfter = false;
         double left = 0;
         int completions = 0;
         List<int> lost = [];
         RunningMapSwap? swap = null;
-        var turn = Commit(account, league, () => host.MutateSnapshot(account, league, snap =>
+        RowChange[] settled = [];
+        StartedRun? started = null;
+        bool Settle() => host.MutateSnapshot(account, league, snap =>
         {
             if (Finished(snap) is not { } dev) return (null, false);
             var summary = ParseSummary(dev.SummaryJson);
@@ -763,30 +763,43 @@ public sealed class VillageMappingService(IOperationsHost host)
             });
             swap = SwapRunningMap(ref next, deviceIdx, dev.ActiveMapSlot, catalog);
             return (next, true);
-        }));
+        });
+        var turn = VillageOutput.Commit(host, player, account, league, () =>
+        {
+            if (!Settle()) return null;
+            settled = RunRows(deviceIdx, swap, running: false);
+            if (!ambushed && !pauseAfter)
+                started = StartNextMap(account, league, deviceIdx, catalog, clearPause: false);
+            return [.. settled, .. started?.Rows ?? []];
+        });
         if (turn is null) return null;
 
         bool inVillage = OperationsSubsystem.IsVillageArea(player);
-        if (ambushed)
+        using (turn)
         {
-            using (turn)
+            await SendLostWorkersAsync(player, lost);
+            await turn.Ready;
+            if (ambushed)
             {
-                await turn.Ready;
                 if (inVillage)
                     await TrySendAsync(player, InstanceVillage.ToastNotificationB(1, (byte)deviceIdx, 1),
                         "0x02c9 village ToastNotificationB(MappersKidnapped)");
+                return null;
             }
-            return null;
-        }
 
-        await SendRunChangeAsync(turn, player, account, league, deviceIdx, swap,
-            running: false, mapName: inVillage ? "" : null, lost,
-            then: () => TrySendAsync(player, InstanceVillage.ToastNotificationB(
+            foreach (var change in settled) await turn.SendAsync(change);
+            if (inVillage) await SendMapNameAsync(player, deviceIdx, "");
+            await TrySendAsync(player, InstanceVillage.ToastNotificationB(
                 completionPct == 100 ? (byte)4 : (byte)5, (byte)deviceIdx, (byte)(completions - 1)),
-                $"0x02c9 village map {deviceIdx} completed {completionPct}%"));
+                $"0x02c9 village map {deviceIdx} completed {completionPct}%");
+            if (started is not null)
+            {
+                foreach (var change in started.Rows) await turn.SendAsync(change);
+                if (inVillage) await SendMapNameAsync(player, deviceIdx, started.MapName);
+            }
+        }
         // The icon check reads the completed count from the state, so the state goes first (the tick's publish
-        // afterwards sends nothing unchanged). The completion is saved: a disconnect here must not keep the device from
-        // starting its next map, which no later tick would do (it only advances running devices).
+        // afterwards sends nothing unchanged). A failed send must not keep the other devices from their settlement.
         if (inVillage)
             await VillageSharedInventories.TryOutputAsync(player, $"map device {deviceIdx} completion state",
                 async () =>
@@ -794,7 +807,7 @@ public sealed class VillageMappingService(IOperationsHost host)
                     await host.SyncFullVillageStateAsync(player);
                     await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
                 });
-        return pauseAfter ? null : left;
+        return started is null ? null : left;
     }
 
     async Task<bool> ReleaseKidnappedDeviceAsync(
@@ -809,6 +822,12 @@ public sealed class VillageMappingService(IOperationsHost host)
     {
         if (host.ReadSnapshot(account, league) is not { } seen || KidnappedDevice(seen) is not { } rolled
             || rolled.DeviceIndex != devIdx) return false;
+        // A payment that cannot be made rolls no loot. The commit checks it again.
+        if (payRansom && !VillageShippingService.CanAffordRansom(host, player, account, league))
+        {
+            onInsufficientGold?.Invoke();
+            return false;
+        }
         var rolledSummary = ParseSummary(rolled.SummaryJson);
         var loot = GenerateMapRunLoot(player, Math.Clamp(rolledSummary.MapTier, 1, 17),
             rolledSummary.MapIIQ + (rescueBonus ? 60 : 0), 100, Random.Shared);
@@ -817,17 +836,17 @@ public sealed class VillageMappingService(IOperationsHost host)
         bool lackedGold = false;
         var catalog = ItemsFor(player);
         RunningMapSwap? swap = null;
-        var turn = Commit(account, league, () =>
+        var turn = VillageOutput.Commit(host, player, account, league, () =>
         {
             // Only the kidnapping the loot was rolled for: an abandon or another release may have ended it.
             if (host.ReadSnapshot(account, league) is not { } now || KidnappedDevice(now) is not { } held
-                || held.DeviceIndex != devIdx || held.MapStartedUtc != rolled.MapStartedUtc) return false;
+                || held.DeviceIndex != devIdx || held.MapStartedUtc != rolled.MapStartedUtc) return null;
             if (payRansom && !host.TrySpendPlayerOrTreasuryGoldInTransaction(player, OperationsData.RansomCost, out goldSpentAfter))
             {
                 lackedGold = true;
-                return false;
+                return null;
             }
-            return host.MutateSnapshot(account, league, snap =>
+            host.MutateSnapshot(account, league, snap =>
             {
                 var dev = KidnappedDevice(snap)!;
                 var summary = ParseSummary(dev.SummaryJson);
@@ -851,6 +870,7 @@ public sealed class VillageMappingService(IOperationsHost host)
                 swap = SwapRunningMap(ref next, devIdx, dev.ActiveMapSlot, catalog);
                 return (next, true);
             });
+            return RunRows(devIdx, swap, running: false);
         });
 
         if (lackedGold) { onInsufficientGold?.Invoke(); return false; }
@@ -861,8 +881,12 @@ public sealed class VillageMappingService(IOperationsHost host)
         bool inVillage = OperationsSubsystem.IsVillageArea(player);
         async Task SendAsync()
         {
-            await SendRunChangeAsync(turn, player, account, league, devIdx, swap, running: false,
-                mapName: inVillage ? "" : null);
+            using (turn)
+            {
+                await turn.Ready;
+                await turn.SendAllAsync();
+                if (inVillage) await SendMapNameAsync(player, devIdx, "");
+            }
             if (!inVillage) return;
             await host.SyncFullVillageStateAsync(player);
             await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
@@ -874,10 +898,7 @@ public sealed class VillageMappingService(IOperationsHost host)
         }
         // A rescue ends inside the hit that killed Sasan, which can hold this client's send gate: waiting there for an
         // earlier turn that sends to the same client would never end.
-        void SendDetached() =>
-            _ = Task.Run(() => VillageSharedInventories.TryOutputAsync(player, "mapper rescue", SendAsync));
-        if (ExecutionContext.IsFlowSuppressed()) SendDetached();
-        else using (ExecutionContext.SuppressFlow()) SendDetached();
+        _ = VillageOutput.Detach(() => VillageSharedInventories.TryOutputAsync(player, "mapper rescue", SendAsync));
         return true;
     }
 
@@ -973,20 +994,17 @@ public sealed class VillageMappingService(IOperationsHost host)
         var (account, league) = VillageStore.ScopeOf(player);
         var catalog = ItemsFor(player);
 
-        var removedIds = new List<uint>();
-        IReadOnlyList<InventoryItem> addedItems = [];
-        int count = 0;
-
-        var turn = Commit(account, league, () =>
+        using var turn = VillageOutput.Commit(host, player, account, league, () =>
         {
             // A run can have settled since the last reward was claimed: its loot is not collected yet.
             if (host.ReadSnapshot(account, league) is not { } snapNow || snapNow.RewardItems.Any(r =>
-                r.SourceKind == VillageRewardsService.SourceMapping && r.SourceIndex == deviceIdx)) return false;
+                r.SourceKind == VillageRewardsService.SourceMapping && r.SourceIndex == deviceIdx)) return null;
             // The completed maps leave the row first: when the row cannot be read whole the host changes nothing, and
             // the device keeps its completions (clearing them alone would turn the completed maps into queued ones).
             var current = snapNow.MapDevices.FirstOrDefault(d => d.DeviceIndex == deviceIdx);
-            count = current is null ? 0 : ParseSummary(current.SummaryJson).CompletionPercents.Length;
-            if (count == 0) return false;
+            int count = current is null ? 0 : ParseSummary(current.SummaryJson).CompletionPercents.Length;
+            if (count == 0) return null;
+            var removedIds = new List<uint>();
             var shiftedItems = new List<InventoryItem>();
 
             bool read = host.MutateSharedInventory(account, league,
@@ -1008,7 +1026,7 @@ public sealed class VillageMappingService(IOperationsHost host)
                 }
                 return (true, true);
             }, persistNow: true);
-            if (!read) return false;
+            if (!read) return null;
 
             host.MutateSnapshot(account, league, snap =>
             {
@@ -1023,17 +1041,15 @@ public sealed class VillageMappingService(IOperationsHost host)
                 }), true);
             });
             // The shifted queue is sent again: a device still running keeps its running map's flag (and its timer).
-            addedItems = MarkRunningMaps(shiftedItems, host.ReadSnapshot(account, league));
-            return true;
+            return [new RowChange(PlayerInventories.KalguurMapping, removedIds,
+                MarkRunningMaps(shiftedItems, host.ReadSnapshot(account, league)),
+                $"0x00bf village mapping cleared {count} completed map(s) on device {deviceIdx}")];
         });
         if (turn is not null)
-            using (turn)
-            {
-                await turn.Ready;
-                await VillageSharedInventories.BroadcastRowChangeAsync(
-                    player, account, league, PlayerInventories.KalguurMapping, removedIds, addedItems,
-                    $"0x00bf village mapping cleared {count} completed map(s) on device {deviceIdx}");
-            }
+        {
+            await turn.Ready;
+            await turn.SendAllAsync();
+        }
 
         if (OperationsSubsystem.IsVillageArea(player))
             await host.SyncFullVillageStateAsync(player);

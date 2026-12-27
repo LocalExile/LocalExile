@@ -158,7 +158,7 @@ public static class KaruiShoresIntro
     public static async Task OnPlayerEnteredAsync(Player player)
     {
         if (!ShouldSyncVillage(player)) return;
-        VillageTownService.TrackPlayer(player);
+        await Operations.VillageSharedInventories.TrackAsync(player, Operations.OperationsSubsystem.Host);
         VillageGoldLedger.ReconcilePendingIfNeeded(player);
         // Expand legacy single-item queues before applying funded offline time.
         Operations.OperationsSubsystem.Disenchanting.ReconcileQueue(player);
@@ -335,6 +335,9 @@ public static class KaruiShoresIntro
         if (!ShouldSyncVillage(player)) return null;
         return async (p, dt) =>
         {
+            // A reload of this module forgets who is here; nobody enters again for it.
+            if (p is { Closed: false, LeavingArea: false } && !VillageTownService.IsTracked(p))
+                await Operations.VillageSharedInventories.TrackAsync(p, Operations.OperationsSubsystem.Host);
             var acc = TickAccumulators.GetOrCreateValue(p);
             acc.Seconds += dt;
             if (acc.Seconds < 1.0) return;

@@ -20,7 +20,9 @@ public static class VillageTownService
     const long MaxNoOfflineStepSeconds = 15L;
 
     static readonly ConcurrentDictionary<TownScope, VillageTownState> States = new();
-    static readonly ConcurrentDictionary<Player, byte> OnlinePlayers = new();
+    // Each tracked player's visit: a new number each time it is tracked after it was not.
+    static readonly ConcurrentDictionary<Player, long> OnlinePlayers = new();
+    static long _visits;
     sealed class StatePublication
     {
         public readonly Lock Gate = new();
@@ -52,7 +54,11 @@ public static class VillageTownService
         OnStateSynced = null;
     }
 
-    public static void TrackPlayer(Player player) => OnlinePlayers[player] = 0;
+    public static void TrackPlayer(Player player) => OnlinePlayers.TryAdd(player, Interlocked.Increment(ref _visits));
+    internal static bool IsTracked(Player player) => OnlinePlayers.ContainsKey(player);
+
+    /// <summary>The number of the player's present visit, 0 while it is not tracked.</summary>
+    internal static long VisitOf(Player player) => OnlinePlayers.GetValueOrDefault(player);
     public static void UntrackPlayer(Player player) => OnlinePlayers.TryRemove(player, out _);
 
     /// <summary>Returns all tracked online players currently belonging to <paramref name="scope"/>.</summary>

@@ -837,7 +837,7 @@ public sealed class VillageShippingService(IOperationsHost host)
         int FailureRow,
         List<VillageStore.PortQuotaRow>? UpdatedQuotas);
 
-    bool CanAffordRansom(Player player, string account, string league)
+    internal static bool CanAffordRansom(IOperationsHost host, Player player, string account, string league)
     {
         uint cost = OperationsData.RansomCost;
         return cost == 0 || PersonalStashOf(player).Gold >= cost || host.GetTreasuryGold(account, league) >= cost;
@@ -860,7 +860,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             reservation = await ReserveTownShippingAsync(entry);
             // Validate the ransom before rolling rewards or running RewardPool callbacks: a rejected payment must not
             // consume RNG or trigger mod side effects.
-            if (payRansom && !CanAffordRansom(player, account, league))
+            if (payRansom && !CanAffordRansom(host, player, account, league))
             {
                 onInsufficientGold?.Invoke();
                 return false;

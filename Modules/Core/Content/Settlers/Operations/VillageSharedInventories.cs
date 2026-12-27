@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameServer.Core.Protocol.Instance;
@@ -192,46 +193,55 @@ public static class VillageSharedInventories
         var catalog = ItemsFor(player);
         var inv = ItemsOf(player);
 
+        var told = new Dictionary<byte, HashSet<uint>>();
         foreach (byte row in new[] { DisenchantRow, MappingRow })
         {
-            var items = host.GetSharedInventoryItems(account, league, row, catalog);
+            var items = RowForClient(account, league, row, host, catalog);
+            told[row] = [.. items.Select(i => i.Id)];
             if (items.Count == 0) continue;
-            if (row == MappingRow) items = VillageMappingService.MarkRunningMaps(items,
-                    host.ReadSnapshot(account, league));
             uint invId = PlayerInventories.InventoryId(row);
             yield return (
                 $"0x00bf shared village row {row} ({items.Count} item(s))",
                 InstanceItems.InventoryChange(invId, inv.NextRevision(row), [], items));
         }
+        EntryRows.AddOrUpdate(player, told);
     }
 
-    /// <summary>Broadcasts a <c>0x00bf</c> delta for shared row 87/88 to the acting player and all other online players in the same <c>(Account, League)</c>.</summary>
-    public static async Task BroadcastRowChangeAsync(
-        Player? actor,
-        string account,
-        string league,
-        byte row,
-        IReadOnlyList<uint> removedIds,
-        IReadOnlyList<InventoryItem> addedItems,
-        string label)
+    // The item ids each entering client was sent, until it is tracked.
+    static readonly ConditionalWeakTable<Player, Dictionary<byte, HashSet<uint>>> EntryRows = new();
+
+    static IReadOnlyList<InventoryItem> RowForClient(string account, string league, byte row, IOperationsHost host,
+        ItemCatalog catalog)
     {
-        if (removedIds.Count == 0 && addedItems.Count == 0) return;
-        uint invId = PlayerInventories.InventoryId(row);
-        var sent = new HashSet<Player>();
+        var items = host.GetSharedInventoryItems(account, league, row, catalog);
+        return row == MappingRow
+            ? VillageMappingService.MarkRunningMaps(items, host.ReadSnapshot(account, league)) : items;
+    }
 
-        // One client's failed send (a disconnect) must not keep the others, or the caller's next step, from going on.
-        if (actor is not null && !actor.Closed && !actor.LeavingArea)
+    /// <summary>Tracks a client for the town's row changes, and sends it those made since its entry messages.</summary>
+    internal static async Task TrackAsync(Player player, IOperationsHost host)
+    {
+        var (account, league) = VillageStore.ScopeOf(player);
+        var catalog = ItemsFor(player);
+        using var turn = VillageOutput.Commit(host, player, account, league, () =>
         {
-            sent.Add(actor);
-            await TrySendAsync(actor);
-        }
-
-        foreach (var peer in VillageTownService.OnlinePlayersInScope(TownScope.Of(account, league)))
-            if (sent.Add(peer)) await TrySendAsync(peer);
-
-        Task TrySendAsync(Player to) => TryOutputAsync(to, label, () =>
-            Send(to, InstanceItems.InventoryChange(invId, ItemsOf(to).NextRevision(row),
-                removedIds, addedItems), label));
+            VillageTownService.TrackPlayer(player);
+            if (!EntryRows.TryGetValue(player, out var told)) return null;
+            EntryRows.Remove(player);
+            var late = new List<RowChange>();
+            foreach (var (row, ids) in told)
+            {
+                var items = RowForClient(account, league, row, host, catalog);
+                uint[] removed = [.. ids.Except(items.Select(i => i.Id))];
+                InventoryItem[] added = [.. items.Where(i => !ids.Contains(i.Id))];
+                if (removed.Length > 0 || added.Length > 0) late.Add(new(row, removed, added,
+                    $"0x00bf shared village row {row}: changes since the entry sync"));
+            }
+            return late.Count > 0 ? late : null;
+        }, ownOnly: true);
+        if (turn is null) return;
+        await turn.Ready;
+        await turn.SendAllAsync();
     }
 
     /// <summary>Sends what a saved change needs to show. A client that is gone is logged: the change stands, and the
@@ -247,29 +257,18 @@ public static class VillageSharedInventories
     }
 
     // Settle the old queue before changing the grid. Save the new queue and inventory together,
-    // before any network sends allow another character to tick or move the same item. A map's change takes a turn in
-    // the town's output, behind the run that last gave the map its id; the caller awaits and disposes it.
-    static TownOutputOrder.Turn? ChangeSharedRow(Player player, byte row, IOperationsHost host,
-        VillageDisenchantingService disenchanting, Action change)
+    // before any network sends allow another character to tick or move the same item.
+    static VillageOutput.Turn? ChangeSharedRow(Player player, byte row, IOperationsHost host,
+        VillageDisenchantingService disenchanting, Func<RowChange?> change)
     {
         var (account, league) = VillageStore.ScopeOf(player);
-        TownOutputOrder.Turn? turn = null;
-        try
+        return VillageOutput.Commit(host, player, account, league, () =>
         {
-            host.WithTownTransaction(account, league, () =>
-            {
-                if (row == DisenchantRow) host.SimulateToNow(account, league);
-                change();
-                if (row == DisenchantRow) disenchanting.ReconcileQueue(player);
-                else turn = TownOutputOrder.Take(account, league);
-            });
-        }
-        catch
-        {
-            turn?.Dispose();
-            throw;
-        }
-        return turn;
+            if (row == DisenchantRow) host.SimulateToNow(account, league);
+            var changed = change();
+            if (row == DisenchantRow) disenchanting.ReconcileQueue(player);
+            return changed is null ? null : [changed];
+        });
     }
 
     /// <summary>Handles C→S <c>0x0028</c> PickUpItem on shared rows 87/88 atomically between account+league storage and the player's cursor.</summary>
@@ -293,7 +292,7 @@ public static class VillageSharedInventories
 
         using var turn = ChangeSharedRow(player, row, host, disenchanting, () =>
         {
-            if (inv.Items(PlayerInventories.Cursor).Count > 0) return;
+            if (inv.Items(PlayerInventories.Cursor).Count > 0) return null;
             picked = host.MutateSharedInventory<InventoryItem?>(account, league, row, catalog, (items, _) =>
             {
                 int idx = items.FindIndex(i => i.Id == pick.ItemId);
@@ -309,13 +308,14 @@ public static class VillageSharedInventories
 
             if (picked is not null && Saves.IsOpen)
                 Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+            return picked is null ? null : new(row, [picked.Id], [],
+                $"0x00bf shared village row {row}: remove item {picked.Id} (picked up)");
         });
 
         if (picked is null) return true;
 
-        if (turn is not null) await turn.Ready;
-        await BroadcastRowChangeAsync(player, account, league, row, [picked.Id], [],
-            $"0x00bf shared village row {row}: remove item {picked.Id} (picked up)");
+        await turn!.Ready;
+        await turn.SendAllAsync();
         await Send(player, InstanceItems.InventoryChange(
             PlayerInventories.InventoryId(PlayerInventories.Cursor),
             inv.NextRevision(PlayerInventories.Cursor), [], [picked]),
@@ -418,14 +418,15 @@ public static class VillageSharedInventories
 
                 if (placed is not null && Saves.IsOpen)
                     Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+                return placed is null ? null : new(row, [], [placed],
+                    $"0x00bf shared village row {row}: add item {placed.Id} at ({placed.X}, {placed.Y}) (quick-move)");
             });
 
             if (placed is null) return true;
-            if (turn is not null) await turn.Ready;
+            await turn!.Ready;
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(from), inv.NextRevision(from), [itemId], []),
                 $"0x00bf row {from}: remove item {itemId} (quick-moved into shared village row {row})");
-            await BroadcastRowChangeAsync(player, account, league, row, [], [placed],
-                $"0x00bf shared village row {row}: add item {placed.Id} at ({placed.X}, {placed.Y}) (quick-move)");
+            await turn.SendAllAsync();
         }
         else
         {
@@ -455,12 +456,13 @@ public static class VillageSharedInventories
 
                 if (stacked is not null && Saves.IsOpen)
                     Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+                return stacked is null ? null : new(row, [itemId], [],
+                    $"0x00bf shared village row {row}: remove item {itemId} (quick-move)");
             });
 
             if (stacked is null) return true;
-            if (turn is not null) await turn.Ready;
-            await BroadcastRowChangeAsync(player, account, league, row, [itemId], [],
-                $"0x00bf shared village row {row}: remove item {itemId} (quick-move)");
+            await turn!.Ready;
+            await turn.SendAllAsync();
             foreach (var (to, st) in stacked)
                 if (st.Any)
                     await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(to), inv.NextRevision(to), st.RemovedIds, st.AddedItems),
@@ -518,9 +520,9 @@ public static class VillageSharedInventories
         using var turn = ChangeSharedRow(player, row, host, disenchanting, () =>
         {
             var cursor = inv.Items(PlayerInventories.Cursor);
-            if (cursor.Count == 0) return;
+            if (cursor.Count == 0) return null;
             var held = cursor[0];
-            if (held.Id != heldCheck.Id) return;
+            if (held.Id != heldCheck.Id) return null;
 
             var ok = host.MutateSharedInventory(account, league, row, catalog, (items, nextId) =>
             {
@@ -559,15 +561,15 @@ public static class VillageSharedInventories
 
             if (ok && Saves.IsOpen)
                 Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+            return placed is null ? null : new(row, displaced is null ? [] : [displaced.Id], [placed],
+                $"0x00bf shared village row {row}: add item {placed.Id} at ({placed.X}, {placed.Y})"
+                + (displaced is null ? "" : $", remove item {displaced.Id}"));
         });
 
         if (placed is null || heldBefore is null) return;
 
-        if (turn is not null) await turn.Ready;
-        uint[] removedFromRow = displaced is not null ? [displaced.Id] : [];
-        await BroadcastRowChangeAsync(player, account, league, row, removedFromRow, [placed],
-            $"0x00bf shared village row {row}: add item {placed.Id} at ({placed.X}, {placed.Y})"
-            + (displaced is null ? "" : $", remove item {displaced.Id}"));
+        await turn!.Ready;
+        await turn.SendAllAsync();
         await Send(player, InstanceItems.InventoryChange(
             PlayerInventories.InventoryId(PlayerInventories.Cursor),
             inv.NextRevision(PlayerInventories.Cursor),
