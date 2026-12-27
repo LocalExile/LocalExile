@@ -546,13 +546,14 @@ public sealed class AreaObjectRecords(GameArea area)
                 objects.Remove(entity);
                 directRecipients.Remove(entity);
                 ClearSnapshotsLocked(entity);
-                if (!area.Owned) area.Delta.DeferComponentRemoval(entity);
+                // Mark the old input before another writer can observe the vacant ID.
+                area.Delta.DeferComponentRemoval(entity);
             }
             // A retained create can be replayed by a later driver. Only an explicit lifetime
             // can follow it there, including when a newer object already left replay too.
             area.RouteRemoval(record, generation);
         }
-        if (retired && area.Owned) area.Delta.RemoveIfAbsent(entity);
+        if (retired && area.Owned) area.Delta.DrainRetiredComponents();
         return true;
     }
 
