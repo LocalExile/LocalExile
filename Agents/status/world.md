@@ -13,6 +13,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   from the tile placements; during the three waves the gates close and the portals show outside them, and clicking
   one walks to the portal and fade-teleports inside (co-op join past closed gates); clearing or wiping hides them
   and unlocks the gates (verified live with two clients; `artifacts/daresso-pit-coop-live-2026-12-18.log`).
+- Daresso's Dream final pit: the shut gates open as a living player approaches them (checked on a client with one
+  player at the west gate; a second player only in a server scene; [act4.md](../docs/game/campaign/act4.md)).
 - Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
@@ -521,8 +523,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Strongboxes: the Vaalsmithed Volcanic Fissure daemon does not act ([roadmap](../roadmap/world.md), "Vaal Vessels").
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
-  Exits the game opens later are not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back) are
-  created open.
+  Exits the game opens later are mostly not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back)
+  are created open, except where an encounter gates them itself or a quest rule (`DisabledTeleportRule`) opens
+  them, for example in the Desert Spring map (`MapWorldsDesertSpring`, `MapAtlasOasis`), where they stay closed
+  until both Shakari bosses are dead.
   An "entranceN" with no object of its own (the portal to Highgate after Malachai, Weylam's boat) is an exit without a
   model at its point, there from the start.
   Quest objects with extra components are sent as plain AreaTransition, so The Twilight Strand's gate appears without

@@ -98,7 +98,7 @@ public static partial class Game
     {
         if (bossOption == 1 && BossOptionUnlockFlags.TryGetValue(1, out int mavenFlag)
             && player.Character.LeagueQuestFlags.Contains(mavenFlag)
-            && IsMavenWitnessableSpecialArea?.Invoke(opening.Area.Hash16) == true)
+            && Volatile.Read(ref IsMavenWitnessableSpecialArea)?.Invoke(opening.Area.Hash16) == true)
             return 1;
         if (!opening.Area.UsesAtlas || !IsBossOptionEligible(bossOption, opening.Area.Tier, opening.Mods.MapRarity))
             return 0;

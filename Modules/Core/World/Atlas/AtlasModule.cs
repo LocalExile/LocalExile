@@ -185,11 +185,11 @@ public sealed class AtlasModule : IModule
         AstrolabesAndVaults.LoadData();
         AtlasAnomalies.LoadData();
         ValdoMaps.LoadData();
-        VoidbornReliquary.LoadData();
+        ReliquaryVaults.LoadData();
     }
 
-    /// <summary>Empties the per-instance tables of the Valdo Maps and the Voidborn Reliquary when this module unloads, so
-    /// a hot reload of the Atlas module does not keep the old load's state (and assembly) alive.</summary>
+    /// <summary>Empties the per-instance tables of the Valdo Maps when this module unloads, so a hot reload of
+    /// the Atlas module does not keep the old load's state (and assembly) alive.</summary>
     sealed class FoilRewardTables : IDisposable
     {
         public void Dispose()
@@ -197,7 +197,6 @@ public sealed class AtlasModule : IModule
             EldritchInfluence.PersistAllActive();
             MavenWitnessing.ClearTables();
             ValdoMaps.ClearTables();
-            VoidbornReliquary.ClearTables();
         }
     }
 
@@ -228,12 +227,15 @@ public sealed class AtlasModule : IModule
         ValdoMaps.Register(module.Manifest.Id);
         NightmareMaps.Register(module.Manifest.Id);
         module.Lifetime.Own(new FoilRewardTables());
-        VoidbornReliquary.Register(module.Manifest.Id);
+        ReliquaryVaults.Register(module.Manifest.Id);
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.MapOpening.Add(module.Manifest.Id, VoidstoneRewards.DeviceOpening);
-        GameEvents.MapOpening.Add(module.Manifest.Id, request => request.OnActivated.Add(MavenWitnessing.ConsumeFearedWitnesses));
+        GameEvents.MapOpening.Add(module.Manifest.Id, MavenWitnessing.PlanInvitation);
+        GameEvents.MapOpening.Add(module.Manifest.Id,
+            request => request.OnActivated.Add(MavenWitnessing.ConsumeInvitationWitnesses));
+        GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) => MavenWitnessing.OnPlayerDied(player));
         GameEvents.AreaPopulated.Add(module.Manifest.Id, VoidstoneRewards.TempleCreated);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
@@ -343,7 +345,8 @@ public sealed class AtlasModule : IModule
             if (EnvoyEncounters.PostBossEnvoyForKill(kill.Player.Layout.Id, kill.VarietyId) is not null)
                 kill.Later(() => EnvoyEncounters.OnBossKilled(kill.Player, monster));
             if (kill.Player.Layout.Id is MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
-                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash))
+                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash)
+                || MavenWitnessing.WatchesConqueror(kill.Player, kill.VarietyId))
                 kill.Later(() => MavenWitnessing.OnMonsterKilled(kill.Player, monster));
         });
         GameEvents.Command(module.Manifest.Id, "atlas_complete", "/atlas_complete <map name or AtlasNode id | all> (dev: mark Atlas maps completed, saved)",

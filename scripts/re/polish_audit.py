@@ -160,7 +160,7 @@ TABLE_CLASSIFICATION: dict[str, tuple[str, str, str]] = {
     "NPCTalk": ("SERVER-DRIVEN: IMPLEMENTED", "0x0084/0x008c", "NPC dialogue options and scripts"),
     "NPCTalkCategory": ("SERVER-DRIVEN: IMPLEMENTED", "NpcCatalog", "NPC dialogue menu categories"),
     "PassiveSkillMasteryEffects": ("SERVER-DRIVEN: IMPLEMENTED", "PassiveTree", "Passive mastery effects"),
-    "RelicItemEffectVariations": ("SERVER-DRIVEN: IMPLEMENTED", "VoidbornReliquary", "Foil item visual byte 1..6"),
+    "RelicItemEffectVariations": ("SERVER-DRIVEN: IMPLEMENTED", "ReliquaryVaults", "Foil item visual byte 0..6"),
     "ShrineVisualArtVariations": ("SERVER-DRIVEN: IMPLEMENTED", "ShrineCatalog", "Shrine visual art variations"),
 
     # --- SERVER-DRIVEN: PARTIAL (4) ---

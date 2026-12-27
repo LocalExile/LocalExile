@@ -402,6 +402,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Native variety weapons, helmets, back attachments, `MonsterArmours` slots, and deterministic non-zero `Actor`
   animation seeds (`+0x21c`) reach ordinary monster inventories/creation; explicit equipment overrides remain
   authoritative. Native appearance references resolve; rendered model parity remains unverified.
+  Bandit armour requires an exact mesh match to keep player meshes off the bandit skeleton.
 
 - Betrayal combos, Hillock's leap and Stitched Brute wheel attacks follow their clip contacts in automated checks.
 - Native ranged actions receive final projectile counts, including `MonsterProjectileSpell` and `rolling_magma`

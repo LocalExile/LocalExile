@@ -626,7 +626,7 @@ internal static class CampaignBossHelpers
         return next;
     }
 
-    static HashSet<(int X, int Y)> GateBarrierCells(Player player, ArenaGate gate)
+    internal static HashSet<(int X, int Y)> GateBarrierCells(Player player, ArenaGate gate)
     {
         if (!string.IsNullOrEmpty(gate.Model))
         {
