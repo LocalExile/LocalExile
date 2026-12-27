@@ -83,6 +83,35 @@ public sealed partial class Connection(Player player)
     // replacement. Departure needs its own admission even after WorldOutput.Close.
     Dictionary<uint, long>? ownedCreates;
 
+    // A direct copy can be visible before this connection is due. Its peers can
+    // finish the broadcast (or the driver can stop) before the first frame.
+    Dictionary<long, AreaDelta.Record>? entryRemovals;
+
+    internal void RetainEntryRemoval(AreaDelta.Record record)
+    {
+        if (Volatile.Read(ref ServerFrame) != 0 || !record.For(player) || record.DirectRemoval is not { } sequence) return;
+        lock (areaPublishedGate)
+            if (ServerFrame == 0 && areaPublishedObjects?.GetValueOrDefault(record.Entity) == sequence)
+                (entryRemovals ??= [])[sequence] = record with { Only = player, Except = null };
+    }
+
+    internal AreaDelta.Record? EntryRemoval(long sequence)
+    {
+        lock (areaPublishedGate)
+            return entryRemovals?.TryGetValue(sequence, out var record) == true ? record : null;
+    }
+
+    internal IReadOnlyList<AreaDelta.Record>? IncludeEntryRemovals(IReadOnlyList<AreaDelta.Record>? delta)
+    {
+        lock (areaPublishedGate)
+            return entryRemovals is { Count: > 0 } ? [.. delta ?? [], .. entryRemovals.Values] : delta;
+    }
+
+    internal void ClearEntryRemovals()
+    {
+        lock (areaPublishedGate) entryRemovals = null;
+    }
+
     internal void OwnAreaCreate(uint id, long sequence)
     {
         lock (areaPublishedGate) (ownedCreates ??= [])[id] = sequence;
@@ -129,6 +158,7 @@ public sealed partial class Connection(Player player)
             if (areaPublishedObjects?.TryGetValue(id, out long seen) == true && (exact ? seen == through : seen <= through))
             {
                 areaPublishedObjects.Remove(id);
+                entryRemovals?.Remove(seen);
                 hiddenObjects?.Remove(id);
                 SkipQueuedCreates(id, seen, seen);
             }

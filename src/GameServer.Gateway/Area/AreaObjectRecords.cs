@@ -481,6 +481,7 @@ public sealed class AreaObjectRecords(GameArea area)
             DirectRemoval = sequence, RemovalThrough = sequence,
             FinalUpdates = finalUpdate is null ? null : [new(finalUpdate, null, WorldOrder.First, SharedView: true)],
         };
+        viewer.Connection.RetainEntryRemoval(record);
         area.RouteRemoval(record, null);
     }
 
@@ -514,18 +515,20 @@ public sealed class AreaObjectRecords(GameArea area)
             }
             if ((record.DirectRemoval ?? current) is not { } original) return pending;
             if (original > record.RemovalThrough) return true;
+            record = record with { RemovalThrough = original, DirectRemoval = original };
             retired = current == original;
             if (retired)
             {
                 rosterCreates.Remove(entity);
                 objects.Remove(entity);
-                directRecipients.Remove(entity);
+                if (directRecipients.Remove(entity, out var recipients))
+                    foreach (var viewer in recipients) viewer.Connection.RetainEntryRemoval(record);
                 ClearSnapshotsLocked(entity);
                 if (!area.Owned) area.Delta.DeferComponentRemoval(entity);
             }
             // A retained create can be replayed by a later driver. Only an explicit lifetime
             // can follow it there, including when a newer object already left replay too.
-            area.RouteRemoval(record with { RemovalThrough = original, DirectRemoval = original }, generation);
+            area.RouteRemoval(record, generation);
         }
         if (retired && area.Owned) area.Delta.RemoveIfAbsent(entity);
         return true;
@@ -545,8 +548,12 @@ public sealed class AreaObjectRecords(GameArea area)
     internal void RecordReconstruction(uint id, Player viewer, long sequence)
     {
         lock (objects)
+        {
             if (objects.TryGetValue(id, out var records) && records[0].CreateSequence == sequence)
                 AddRecipientLocked(id, viewer);
+            else if (rosterCreates.GetValueOrDefault(id) != sequence)
+                RemoveCopy(id, viewer, sequence, null);
+        }
     }
 
     void AddRecipientLocked(uint id, Player viewer)
@@ -593,6 +600,7 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         lock (objects)
         {
+            player.Connection.ClearEntryRemovals();
             List<uint>? empty = null;
             foreach (var (id, set) in directRecipients)
             {

@@ -179,9 +179,9 @@ public partial class Program
             if (record.Kind == OutputRecord.RecordKind.Create)
             {
                 long sequence = target.AreaSequence ??= target.Sequence;
+                if (!framed) player.Connection.NoteAreaCreate(target.Id, sequence);
                 if (sequence == target.Sequence) player.Area.Delta.RegisterPrivate(target.Id, player, sequence);
                 else player.Area.Objects.RecordReconstruction(target.Id, player, sequence);
-                if (!framed) player.Connection.NoteAreaCreate(target.Id, sequence);
             }
             return;
         }
@@ -362,9 +362,9 @@ public partial class Program
                 if (privateView)
                 {
                     long created = sequence ?? WorldObject.NextSequence();
+                    player.Connection.NoteAreaCreate(id, created);
                     if (sequence.HasValue) area.Objects.RecordReconstruction(id, player, created);
                     else area.Delta.RegisterPrivate(id, player, created);
-                    player.Connection.NoteAreaCreate(id, created);
                     return;
                 }
                 area.Objects.RecordDirect(id, Records[0], AreaDelta.Kind.Create, player, log, Registration, null, started);
@@ -385,7 +385,10 @@ public partial class Program
     }
 
     static AreaDelta.Record? PendingRemoval(Player player, uint id) =>
-        player.Connection.FrameCreateOf(id) is { } seen && player.Area.PendingRemoval(seen, player) is { } record
+        player.Connection.FrameCreateOf(id) is { } seen ? PendingRemoval(player, seen) : null;
+
+    static AreaDelta.Record? PendingRemoval(Player player, long sequence) =>
+        (player.Area.PendingRemoval(sequence, player) ?? player.Connection.EntryRemoval(sequence)) is { } record
             && record.For(player) ? record : null;
 
     // The first record is the create, followed by any wake and initial updates. Keep the
@@ -410,7 +413,7 @@ public partial class Program
             if (project() is not { Length: > 0 } records || records[0].Length == 0) return null;
             if (replay is not null) replay.Records = records;
             if (replay is not null && (player.Connection.AreaCreateOf(id) ?? player.Connection.WorldOutput.CreationOf(id)) is { } seen
-                && area.PendingRemoval(seen, player) is { } old && old.For(player))
+                && PendingRemoval(player, seen) is { } old)
             {
                 replay.Replaces = (seen, old.LocalRemoval);
                 if (player.Connection.IsAreaObjectPublished(id))
@@ -880,6 +883,7 @@ public partial class Program
         foreach (var target in frame.Removals)
             connection.ForgetAreaCreate(target.Id, target.AreaSequence ?? long.MaxValue, exact: target.AreaSequence.HasValue);
         connection.PublishFrameViews();
+        if (connection.ServerFrame == 1) connection.ClearEntryRemovals();
         foreach (var birth in frame.Births)
             if (birth.Direct && birth.AreaSequence is { } sequence) connection.NoteAreaCreate(birth.Id, sequence);
         connection.WorldOutput.Written(frame.Births, frame.Removals, frameEnded);
@@ -893,6 +897,7 @@ public partial class Program
     static IReadOnlyList<WorldOutput.Packet> FrameRecords(Player player, ref WorldOutput.Frame frame, IReadOnlyList<AreaDelta.Record>? delta)
     {
         var connection = player.Connection;
+        if (connection.ServerFrame <= 1) delta = connection.IncludeEntryRemovals(delta);
         var own = FilterOwnTalks(player, frame.Packets);
         var delayed = connection.DeferredAreaRecords;
         connection.DeferredAreaRecords = null;
