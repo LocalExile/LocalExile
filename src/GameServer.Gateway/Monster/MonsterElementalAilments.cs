@@ -192,8 +192,9 @@ public sealed class MonsterElementalAilments
         }
     }
 
-    // Damage and kill rewards can settle late. Keep the source and attachment out of history.
-    readonly record struct PastShock(double From, double Until, double Magnitude, int StackLimit, bool OnKill);
+    // Keep only the numeric source of a held shock, never the caster or an attachment.
+    readonly record struct PastShock(double From, double Until, double Magnitude, int StackLimit, bool OnKill,
+        double HeldFrom, uint HeldSource, bool Spread);
     List<PastShock>? elapsedShocks;
     double lastShockEnd = double.NegativeInfinity;
 
@@ -223,11 +224,35 @@ public sealed class MonsterElementalAilments
         double end = Expired(effect, now) ? Math.Max(effect.Until, effect.HeldUntil) : now;
         if (end <= now - 10) return;
         lastShockEnd = Math.Max(lastShockEnd, end);
-        if (effect.ShockStackLimit == 0 && elapsedShocks.Count > 0 && elapsedShocks[^1] is { StackLimit: 0 } previous
+        bool extended = effect.Until < end;
+        if (!extended && effect.ShockStackLimit == 0 && elapsedShocks.Count > 0
+            && elapsedShocks[^1] is { StackLimit: 0, HeldFrom: double.PositiveInfinity } previous
             && previous.Until == effect.From && previous.Magnitude == effect.Magnitude && previous.OnKill == effect.OnKill)
             elapsedShocks[^1] = previous with { Until = end };
         else
-            elapsedShocks.Add(new(effect.From, end, effect.Magnitude, effect.ShockStackLimit, effect.OnKill));
+            elapsedShocks.Add(new(effect.From, end, effect.Magnitude, effect.ShockStackLimit, effect.OnKill,
+                extended ? effect.Until : double.PositiveInfinity, extended ? effect.Source : 0, ReferenceEquals(effect, spreadShock)));
+    }
+
+    /// <summary>Whether a shock with this original deadline still applies solely because its expiry was held.</summary>
+    public bool ShockHeldAt(uint source, double deadline, double at, bool spread)
+    {
+        if (at < deadline) return false;
+        if (spread)
+        {
+            if (spreadShock is { } copy && Matches(copy)) return true;
+        }
+        else if (effects is not null)
+            foreach (var effect in effects)
+                if (Matches(effect)) return true;
+        if (at < lastShockEnd && elapsedShocks is not null)
+            foreach (var past in elapsedShocks)
+                if (past.Spread == spread && past.HeldFrom == deadline && at < past.Until
+                    && (past.HeldSource == 0 || past.HeldSource == source)) return true;
+        return false;
+
+        bool Matches(Effect effect) => effect.Kind == Kind.Shock && effect.Until == deadline
+            && (effect.Source == 0 || effect.Source == source) && !Expired(effect, at);
     }
 
     bool Expired(Effect effect, double now)

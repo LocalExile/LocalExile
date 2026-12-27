@@ -1185,12 +1185,14 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         SetSourceValue(source, stat, value);
     }
 
-    public int StrongestMarkedValue(string key, string stat, double at)
+    public int StrongestMarkedValue(string key, string stat, double at) => StrongestMarkedValue(key, stat, at, null);
+
+    public int StrongestMarkedValue(string key, string stat, double at, Func<SpawnedMonster, uint, double, double, bool>? held)
     {
         int strongest = 0;
         foreach (var (source, name) in sourceMarks.Keys)
         {
-            if (name != key || !SourceMarked(source, key, at)) continue;
+            if (name != key || !SourceMarked(source, key, at, held)) continue;
             int value = sourceValues.GetValueOrDefault((source, stat));
             if (priorValues is not null)
                 foreach (var past in priorValues)
@@ -1226,14 +1228,18 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         else slot = (Math.Min(slot.From, from), Math.Max(slot.Until, until));
     }
     /// <summary>Whether <paramref name="source"/>'s mark of <paramref name="key"/> runs at <paramref name="now"/>.</summary>
-    public bool SourceMarked(uint source, string key, double now)
+    public bool SourceMarked(uint source, string key, double now) => SourceMarked(source, key, now, null);
+
+    public bool SourceMarked(uint source, string key, double now, Func<SpawnedMonster, uint, double, double, bool>? held)
     {
         if (!sourceMarks.TryGetValue((source, key), out var mark)) return false;
-        if (now >= mark.From) return now < mark.Until;
+        if (now >= mark.From) return Active(mark.Until);
         if (priorMarks is not null)
             foreach (var past in priorMarks)
-                if (past.Source == source && past.Key == key && past.From <= now && now < past.Until) return true;
+                if (past.Source == source && past.Key == key && past.From <= now && Active(past.Until)) return true;
         return false;
+
+        bool Active(double until) => now < until || held is not null && held(this, source, until, now);
     }
 
     public void CollectSourceMarkChanges(double from, double until, ref List<double>? cuts)

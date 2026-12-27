@@ -176,20 +176,22 @@ public static partial class Game
             if (effects.Count > 0) lastEnd = effects.Max(effect => effect.Until);
         }
 
-        public bool ActiveFrom(uint source, double at)
+        public bool ActiveFrom(uint source, double at, MonsterElementalAilments? held = null)
         {
-            if (at < firstStart || at >= lastEnd) return false;
+            if (at < firstStart || at >= lastEnd && held is null) return false;
             foreach (var effect in effects)
-                if (effect.Source == source && effect.From <= at && at < effect.Until) return true;
+                if (effect.Source == source && effect.From <= at
+                    && (at < effect.Until || held?.ShockHeldAt(source, effect.Until, at, spread: true) == true)) return true;
             return false;
         }
 
-        public int Strongest(double at)
+        public int Strongest(double at, MonsterElementalAilments? held = null)
         {
-            if (at < firstStart || at >= lastEnd) return 0;
+            if (at < firstStart || at >= lastEnd && held is null) return 0;
             int percent = 0;
             foreach (var effect in effects)
-                if (effect.From <= at && at < effect.Until) percent = Math.Max(percent, effect.Percent);
+                if (effect.From <= at && (at < effect.Until || held?.ShockHeldAt(effect.Source, effect.Until, at, spread: true) == true))
+                    percent = Math.Max(percent, effect.Percent);
             return percent;
         }
 

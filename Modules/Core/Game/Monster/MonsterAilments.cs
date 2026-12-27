@@ -465,13 +465,18 @@ public static partial class Game
     static readonly string[] SpreadOwnInflictedKeys =
         ["spread_own_ignite", "spread_own_chill", "spread_own_freeze", "spread_own_shock"];
 
+    static bool HeldShockMark(SpawnedMonster m, uint source, double until, double at) =>
+        m.Ailments.ShockHeldAt(source, until, at, spread: false);
+
     /// <summary>Whether <paramref name="source"/>'s ailment of <paramref name="type"/>, only their own one when
     /// <paramref name="own"/>, still marks the monster, directly or through a proliferated copy.</summary>
     static bool AilmentMarked(SpawnedMonster m, uint source, AilmentType type, bool own, double now)
     {
-        if (m.SourceMarked(source, (own ? OwnInflictedKeys : InflictedKeys)[(int)type], now)) return true;
+        if (m.SourceMarked(source, (own ? OwnInflictedKeys : InflictedKeys)[(int)type], now,
+            type == AilmentType.Shock ? HeldShockMark : null)) return true;
         if (type is AilmentType.Shock or AilmentType.Freeze && !own && m.HasSourceValue(source, PerAilmentTypeTaken)
-            && SpreadMarks(type).Inflicted.TryGetValue(m, out var marks)) return marks.ActiveFrom(source, now);
+            && SpreadMarks(type).Inflicted.TryGetValue(m, out var marks))
+            return marks.ActiveFrom(source, now, type == AilmentType.Shock ? m.Ailments : null);
         return type <= AilmentType.Shock
             && m.SourceMarked(source, (own ? SpreadOwnInflictedKeys : SpreadInflictedKeys)[(int)type], now);
     }
@@ -612,8 +617,10 @@ public static partial class Game
 
         int Strongest(AilmentType type)
         {
-            int direct = target.StrongestMarkedValue(OwnInflictedKeys[(int)type], ShockedOrFrozenElementalTaken, now);
-            return SpreadMarks(type).Taken.TryGetValue(target, out var spread) ? Math.Max(direct, spread.Strongest(now)) : direct;
+            int direct = target.StrongestMarkedValue(OwnInflictedKeys[(int)type], ShockedOrFrozenElementalTaken, now,
+                type == AilmentType.Shock ? HeldShockMark : null);
+            if (!SpreadMarks(type).Taken.TryGetValue(target, out var spread)) return direct;
+            return Math.Max(direct, spread.Strongest(now, type == AilmentType.Shock ? target.Ailments : null));
         }
     }
 
