@@ -41,6 +41,7 @@ public static partial class Game
     {
         readonly SpawnedMonster.AreaBinding binding = motion.Binding;
         readonly WeakReference<ProjectileSession> shooter = new(session);
+        public GameArea Area => binding.Area;
 
         // A replacement may have started and ended between two sweeps. Once either
         // consumer rejects this recovery, the other cannot resurrect it.
@@ -50,14 +51,14 @@ public static partial class Game
             if (m is not null && ReferenceEquals(m.Binding, binding) && !m.Dead && m.Life > 0
                 && m.ActorActionGeneration == generation && m.FlinchUntil == until && !motion.NewerAction
                 && m.Walk.DisplacementHistoryOwner == motion.Action) return true;
-            motion.PendingFlinch = null;
+            motion.RetireFlinch();
             return false;
         }
 
         public byte[]? Present(Player viewer, SpawnedMonster m)
         {
             if (!Current(m)) return null;
-            motion.PendingFlinch = null;
+            motion.RetireFlinch();
             var packet = ProjectileTakeHit(viewer, binding.Id, m, until, seconds);
             return m.WorldHidden ? null : packet;
         }
@@ -123,18 +124,13 @@ public static partial class Game
         // Native Actor TakeHit recovery (0x1d1), as the melee path sends: a rig-only clip (0x1b2) leaves the client
         // monster walking while the server's estimate has stopped (11-skills.md "Hit reaction").
         // Built in the send gate, which places a lockstep client's recovery in its frames (TakeHitPacket).
-        var motion = MonsterSkills.TravelForFlinch(target);
+        var interrupted = MonsterSkills.TravelForFlinch(target)?.CaptureInterruption();
         if (HitReaction.TryFlinch(target, stun, now, random))
         {
             double until = target.FlinchUntil;
             float stunSeconds = MathF.Max(0.05f, (float)(until - now));
-            TravelFlinch? travel = null;
-            if (motion is not null)
-            {
-                target.Walk.RememberStoppedDisplacement(motion.Action);
-                travel = motion.PendingFlinch = new(motion, target.ActorActionGeneration, until, stunSeconds, session);
-                PendingTravelFlinches.GetOrCreateValue(motion.Binding.Area).Add(travel);
-            }
+            var travel = interrupted?.Queue(until, stunSeconds, session);
+            if (travel is not null) PendingTravelFlinches.GetOrCreateValue(travel.Area).Add(travel);
             session.World(id, () => travel is null
                 ? ProjectileTakeHit(player, id, target, until, stunSeconds) : travel.Present(player, target),
                 GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Projectiles

@@ -1785,7 +1785,9 @@ public static partial class MonsterSkills
 
     internal static bool ReplayTravel(SpawnedMonster m, Player viewer, (int X, int Y) at)
     {
-        if (TravelPath(m) is not { } motion) return false;
+        bool standing = m.Walk.Destination == at;
+        var motion = standing ? TravelHistory(m) : TravelPath(m);
+        if (motion is null || standing && motion.PendingFlinch is null) return false;
         motion.Join(viewer.Id, at);
         return true;
     }
@@ -1796,7 +1798,8 @@ public static partial class MonsterSkills
         if (m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion) || motion.Action != action) return;
         if (motion is ChargeMotion && (m.Dead || m.Life == 0)) motion.Release(now);
         motion.WithdrawMoves();
-        if (!placed) motion.Stop(now);
+        if (placed) motion.PositionPublished = true;
+        else motion.Stop(now);
     }
 
     // A Lockstep stop retains this tick's steps but clears pass-through. The movement pass
@@ -1843,7 +1846,9 @@ public static partial class MonsterSkills
         protected readonly SpawnedMonster m = monster;
         public int Action { get; } = action;
         public SpawnedMonster.AreaBinding Binding { get; } = binding;
-        public TravelFlinch? PendingFlinch { get; set; }
+        public TravelFlinch? PendingFlinch { get; private set; }
+        public bool PositionPublished { get; set; }
+        bool projectileInterrupted;
         protected double until, otherUntil;
 
         protected bool OwnPath(double startedAt)
@@ -1869,7 +1874,7 @@ public static partial class MonsterSkills
 
         sealed class ReplayState((int X, int Y) at)
         {
-            public readonly (int X, int Y) CreatedAt = at;
+            public (int X, int Y) KnownAt = at;
             public double Until;
             public byte[]? Move;
             public bool Moved;
@@ -1885,6 +1890,29 @@ public static partial class MonsterSkills
         }
 
         Dictionary<uint, ReplayState>? replays;
+
+        // A Predictive stop can reconcile the late viewers inside TryFlinch. Keep their
+        // updated cells for unload without registering anything on a failed stun roll.
+        public readonly struct Interruption(TravelMotion motion)
+        {
+            readonly Dictionary<uint, ReplayState>? viewers = motion.replays;
+
+            public TravelFlinch Queue(double until, float seconds, ProjectileSession session)
+            {
+                motion.replays ??= viewers;
+                motion.m.Walk.RememberStoppedDisplacement(motion.Action);
+                motion.projectileInterrupted = true;
+                return motion.PendingFlinch = new(motion, motion.m.ActorActionGeneration, until, seconds, session);
+            }
+        }
+
+        public Interruption CaptureInterruption() => new(this);
+
+        public void RetireFlinch()
+        {
+            PendingFlinch = null;
+            if (!Stopping && m.Walk.DisplacementAction != Action) replays = null;
+        }
 
         public void Join(uint viewer, (int X, int Y) at) => (replays ??= [])[viewer] = new(at);
 
@@ -1918,17 +1946,26 @@ public static partial class MonsterSkills
             return true;
         }
 
-        // TakeHit and death carry no coordinates. Only viewers still standing at their
-        // create cell missed the movement.
-        void StopReplay()
+        // TakeHit and death carry no coordinates. A late viewer that missed the move
+        // needs the checked cell. If unload retired an unsent TakeHit, existing viewers
+        // also need a stop. Address each separately so it waits for that viewer's frame.
+        void StopReplay(bool includeMoving = false)
         {
-            if (replays is not { } viewers || m.WorldHidden || NewerAction) return;
-            replays = null;
+            if (m.WorldHidden || NewerAction || !includeMoving && replays is null) return;
+            var viewers = replays;
+            // A collision can settle while projectile output is still pending.
+            if (PendingFlinch is null) replays = null;
             var at = m.Walk.Destination;
+            byte[]? packet = null;
             foreach (var viewer in frames.Players())
-                if (viewers.TryGetValue(viewer.Id, out var state) && !state.Moved && state.CreatedAt != at
-                    && InstancePresence.IsInGame(viewer))
-                    Binding.Area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, at), only: viewer);
+            {
+                if (!InstancePresence.IsInGame(viewer)) continue;
+                var replay = viewers?.GetValueOrDefault(viewer.Id);
+                if (replay is { Moved: false } ? replay.KnownAt == at : !includeMoving) continue;
+                packet ??= MonsterPositionCorrection(Binding.Id, m, at);
+                Binding.Area.Delta.Add(Binding.Id, packet, only: viewer);
+                if (replay is not null) replay.KnownAt = at;
+            }
         }
 
         // A pull can replace the path without stunning the attacker. Check the order itself
@@ -2013,7 +2050,7 @@ public static partial class MonsterSkills
             // A stop or replacement order has already taken over the path. A pending
             // flinch or death owns its own stop frame even before it changes the walk.
             bool ownsPath = m.Walk.DisplacementAction == Action && !newerAction;
-            bool ownsStop = ownsPath && !m.Dead && m.Life > 0 && now >= m.FlinchUntil;
+            bool ownsStop = ownsPath && !projectileInterrupted && !m.Dead && m.Life > 0 && now >= m.FlinchUntil;
             if (reason == TravelEnd.Wait && (!ownsStop || m.ActionGeneration == Action)) return;
             // A runner can replace the walker during recovery. Conversely, a newer stationary
             // swing can leave the old path intact. Retire each only while we still own it.
@@ -2025,14 +2062,24 @@ public static partial class MonsterSkills
             // this cancels contact without a client order to stop the unfinished travel.
             bool publishStop = reason != TravelEnd.Detach && ownsStop && !m.WorldHidden && !m.Walk.SettledSince(now)
                 && frames.Players().Any(InstancePresence.IsInGame);
+            bool unsent = reason == TravelEnd.Unload && PendingFlinch?.Current(m) == true;
             var at = GroundedMonsterCell(m, m.Walk.Position(now));
             m.Walk.Place(at.X, at.Y, 0);
-            if (publishStop)
+            if (unsent)
+            {
+                if (!m.WorldHidden && !PositionPublished)
+                {
+                    Binding.Area.Delta.DiscardActions(Binding.Id);
+                    StopReplay(includeMoving: true);
+                }
+                RetireFlinch();
+            }
+            else if (publishStop)
             {
                 Binding.Area.Delta.DiscardActions(Binding.Id);
                 Binding.Area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, at));
             }
-            else if (reason != TravelEnd.Detach && (ownsPath || Stopping)) StopReplay();
+            else if (reason != TravelEnd.Detach && (Stopping || ownsPath && !projectileInterrupted)) StopReplay();
         }
     }
 

@@ -282,7 +282,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Lockstep bow and wand repeats release on the contact frame, pending a live check with held Move Only.
   Interrupted leaps land on legal ground. Predictive charge corpses stop at the kill cell.
   Late viewers get the stop cell after collision checks. A charge stops if its monster dies during windup.
-  Monster leaps and charges survive runner changes but stop on a stun even if the shooter leaves before TakeHit.
+  Leap and charge stuns survive runner or shooter departure. Reload sends the stop cell if recovery is pending.
   When the last living player dies, the server sends the stop position of an interrupted monster leap or charge.
   A pull cancels the landing hit and ground effect. Frostblink's same-cell blocker correction preserves both.
   Changing areas clears the old travel path even after a hit recovery.

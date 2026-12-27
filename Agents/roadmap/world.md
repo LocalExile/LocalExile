@@ -268,7 +268,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     Pending live checks cover a reload in flight and Chill or death during a Rhoa charge windup.
     Co-op traces are pending for a stun or kill between a late viewer's monster create and first movement replay.
     They include a blocked last step, a join, a runner change or the shooter leaving between a stun and TakeHit.
-    Reload during the first frame of a charge or leap also needs a live check.
+    Pending live reload checks include the first frame of a charge or leap and a stun waiting for projectile output.
+    The original viewer and a late joiner both need a stop after a blocked step and a runner change.
     A live check remains for the view from the death screen after a monster leap or charge stops mid-action.
     Three-player checks after the target leaves include both join orders, a dead runner and retargeting at contact.
     Live checks are pending for a windup stun, a Predictive charge target with a Lockstep observer,
