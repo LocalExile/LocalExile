@@ -306,7 +306,7 @@ public static partial class Game
         string key = $"{variety.Name}|+{magicExtra}|{spawnTag ?? ""}";
         lock (sharedExtra)
         {
-            var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone: false);
+            var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone: false).ToHashSet();
             if (spawnTag is { } tag) tags.Add(tag);
             bool Fits(MonsterModSet s) => s.Affixes.All(a => rolls.Mods.ByHash(a.Hash) is { } m && m.Level <= level && m.WeightFor(tags) > 0);
             if (sharedExtra.TryGetValue(key, out var existing) && Fits(existing)) return existing;
@@ -340,7 +340,7 @@ public static partial class Game
         if (currentAffixes.Count >= want) return set;
         // Rarity.dat caps magic prefix+suffix at 1+1=2; when a map/cell grants +2 additional magic mods (want=3),
         // draw remaining distinct-family mods from the monster's pool so all requested affixes apply.
-        var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone);
+        var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone).ToHashSet();
         if (spawnTag is { } tag) tags.Add(tag);
         var pool = rolls.Pool(tags, level, rolls.RollUnsupported);
         var chosen = currentAffixes.Select(a => rolls.Mods.ByHash(a.Hash)).OfType<ModCatalog.Mod>().ToList();

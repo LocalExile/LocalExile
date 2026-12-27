@@ -1495,11 +1495,11 @@ public sealed class MonsterModCatalog
         }
         string nameKey = spawnTag is null ? variety.Name : $"{variety.Name}|{spawnTag}";
         if (shared.TryGetValue(nameKey, out var set) && Fits(set)) return set;
-        var tags = TagsOf(variety, MonsterRarity.Magic, alone: false);
-        if (spawnTag is { } tag) tags.Add(tag);
+        var tags = TagsOf(variety, MonsterRarity.Magic, alone: false).ToList();
+        if (spawnTag is { } spawn) tags.Add(spawn);
         string key = nameKey + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
         if (!shared.TryGetValue(key, out set))
-            shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng, spawnTag: spawnTag);
+            shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng, alone: false, count: null, forced: null, spawnTag);
         shared.TryAdd(nameKey, set);
         return set;
     }
