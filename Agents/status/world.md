@@ -282,7 +282,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Lockstep bow and wand repeats release on the contact frame, pending a live check with held Move Only.
   Interrupted leaps land on legal ground. Predictive charge corpses stop at the kill cell.
   Monster leaps and charges continue when another player takes over the area.
-  A forced pull cancels the landing hit and ground effect. Moving to another area clears completed travel.
+  A pull cancels the landing hit and ground effect. Frostblink's same-cell blocker correction preserves both.
+  Changing areas clears the old travel path even after a hit recovery.
   Charge contact follows the published movement speed.
   Leap takeoff, landing and recovery follow changes in action speed.
   Code: `LivingCollision.cs`, `Player.LivingCollision.cs`, `Modules/Core/Game/Combat/LivingCollision.cs`, `InstancePlayers.cs`.
