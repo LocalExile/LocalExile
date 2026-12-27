@@ -448,9 +448,11 @@ public sealed partial class Player
         internal AreaRegistration CurrentStay => owner.TryGetTarget(out var player)
             && player.registration is { } current && current.Entity == Entity ? current : this;
 
-        internal bool CurrentEntity(GameArea area) => owner.TryGetTarget(out var player)
-            && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea
-            && player.registration?.Entity == Entity;
+        /// <summary>The player while this entity still exists, including a temporary roster absence.</summary>
+        public Player? EntityOwner => owner.TryGetTarget(out var player) && player.registration?.Entity == Entity
+            ? player : null;
+        internal bool CurrentEntity(GameArea area) => EntityOwner is { } player
+            && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea;
         internal bool BelongsTo(Player player) => owner.TryGetTarget(out var target) && ReferenceEquals(target, player);
         internal bool Current(GameArea area) => owner.TryGetTarget(out var player)
             && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea

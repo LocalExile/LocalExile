@@ -3,7 +3,7 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     const ushort CycloneStagesBuffRow = 1305;
-    static readonly RuleTable<Player, CycloneStageState> CycloneStages = new();
+    static readonly PlayerEffectTable<CycloneStageState> CycloneStages = new();
 
     sealed class CycloneStageState(Player player, ushort skill, SupportedGem gem, int action, int generation, double at)
     {
@@ -51,7 +51,7 @@ public static partial class Game
 
     internal static void BeginCycloneStages(Player player, ushort skill, SupportedGem gem, int action, int generation, double at)
     {
-        if (gem.Stats.GetValueOrDefault(Stat.CycloneMaxNumberOfStages) <= 0) return;
+        if (gem.Stats.GetValueOrDefault(Stat.CycloneMaxNumberOfStages) <= 0 || !player.CanPublishToArea) return;
         lock (LevelUpdatesFor(player).Gate)
         {
             var state = new CycloneStageState(player, skill, gem, action, generation, at);

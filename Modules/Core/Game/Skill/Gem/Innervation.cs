@@ -13,13 +13,13 @@ public static partial class Game
         public int Minimum, Maximum;
     }
 
-    static readonly RuleTable<Player, Innervation> InnervationBuffs = new();
+    static readonly PlayerEffectTable<Innervation> InnervationBuffs = new();
 
     static void GainInnervationLocked(Player player, SpawnedMonster victim, IReadOnlyDictionary<uint, int>? skill,
         IReadOnlyDictionary<uint, int> playerStats, double now, int sourceEffect)
     {
         if (skill is null || skill.GetValueOrDefault(Stat.SupportInnervateGainBuffOnKillingShockedEnemy) == 0
-            || !victim.Hostile || player.PlayerLife == 0 || player.LeavingArea || !victim.Ailments.ShockedAtDeath(now)) return;
+            || !victim.Hostile || player.PlayerLife == 0 || !player.CanPublishToArea || !victim.Ailments.ShockedAtDeath(now)) return;
 
         int minimum = skill.GetValueOrDefault(Stat.SupportInnervateMinimumAddedLightningDamage);
         int maximum = skill.GetValueOrDefault(Stat.SupportInnervateMaximumAddedLightningDamage);

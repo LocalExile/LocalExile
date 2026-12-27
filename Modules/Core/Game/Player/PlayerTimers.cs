@@ -1,8 +1,30 @@
-using System.Net.Sockets;
-using GameServer.Core.Protocol.Login;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 public static partial class Game
 {
+    // An effect and its expiry timer have the same owner. A roster gap keeps both,
+    // but reusing the connection after its entity was displaced starts neither again.
+    sealed class PlayerEffectTable<T> where T : class
+    {
+        readonly RuleTable<Player.AreaRegistration, T> effects = new();
+
+        public bool TryGetValue(Player player, [NotNullWhen(true)] out T? effect) =>
+            effects.TryGetValue(player.Registration.Entity, out effect);
+
+        public T GetValue(Player player, ConditionalWeakTable<Player.AreaRegistration, T>.CreateValueCallback create) =>
+            effects.GetValue(player.Registration.Entity, create);
+
+        public void AddOrUpdate(Player player, T effect) => effects.AddOrUpdate(player.Registration.Entity, effect);
+        public bool Remove(Player player) => effects.Remove(player.Registration.Entity);
+
+        public IEnumerator<(Player, T)> GetEnumerator()
+        {
+            foreach (var (entity, effect) in effects)
+                if (entity.EntityOwner is { } owner) yield return (owner, effect);
+        }
+    }
+
     /// <summary>
     /// Periodic work of one player on the area's timers (Righteous Fire's burn, the totems' casts): <paramref name="work"/>
     /// runs as the player every <paramref name="ms"/> while <paramref name="keep"/> holds, and the timer lapses once it does
