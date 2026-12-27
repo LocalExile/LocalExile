@@ -95,6 +95,9 @@ public sealed class AreaDelta(GameArea area)
 
     internal void RegisterPrivate(uint id, Player viewer, long sequence)
     {
+        // A viewer-specific reconstruction of a shared body never makes its updates private.
+        if (!Program.ReplayableEntity(id) || area.Objects.CreationOf(id).HasValue
+            || area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) return;
         lock (viewers)
         {
             if (!viewers.TryGetValue(id, out var those))
@@ -326,10 +329,7 @@ public sealed class AreaDelta(GameArea area)
             record = record with { RemovalThrough = WorldObject.LatestSequence };
         // Shared entities replayed to a joining player (peer players 0x20000000, shared monsters 0x08000000,
         // dormant monsters, area objects) must never register that joiner as the entity's sole private viewer.
-        if (record.Kind == Kind.Create && record.Only is { } owner && record.Except is null
-            && (record.Entity & 0xF0000000) != 0x20000000 && (record.Entity & 0xF8000000) != 0x08000000
-            && !area.Monsters.ContainsKey(record.Entity) && !area.DormantRoster.ContainsKey(record.Entity)
-            && !area.Objects.Has(record.Entity))
+        if (record.Kind == Kind.Create && record.Only is { } owner && record.Except is null)
         {
             RegisterPrivate(record.Entity, owner, record.CreateSequence);
         }
