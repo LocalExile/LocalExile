@@ -137,7 +137,7 @@ public static partial class Game
                     bar.FirstOrDefault(i => i.Id == replaced.ItemId), allowLinger: true);
 
             if (player.EntryProtection.End(now, player.Walk.Position(now), action: true) is ushort graceBuff)
-                state.Packets.Add(new(InstanceEntities.RemoveBuff(player.Id, graceBuff),
+                state.QueuePacket(new(InstanceEntities.RemoveBuff(player.Id, graceBuff),
                     "Grace Period ends: tincture activated", WorldId: player.Id));
 
             var local = ItemModStats.Local(current.Item, catalog.Mods);
@@ -162,7 +162,7 @@ public static partial class Game
                     Math.Floor(player.Pools.Mana * recoverManaPct / 100.0), ref manaCarry);
                 RecoveryReport.Pool(player, "mana", "flask", manaBefore, player.PlayerMana, Math.Floor(player.Pools.Mana * recoverManaPct / 100.0));
                 if (player.PlayerMana != manaBefore)
-                    state.Packets.Add(new([], $"0x01b1 player mana {player.PlayerMana} (tincture activation recovery)",
+                    state.QueuePacket(new([], $"0x01b1 player mana {player.PlayerMana} (tincture activation recovery)",
                         Pool: FlaskOutputPool.Mana));
             }
 
@@ -174,20 +174,20 @@ public static partial class Game
 
             // Emit wire-active Tincture component byte (1) in the flask bar without persisting TinctureActive in saves.
             var wireActive = current with { Item = current.Item with { TinctureActive = true } };
-            state.Packets.Add(new(InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Flask),
+            state.QueuePacket(new(InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Flask),
                 items.NextRevision(PlayerInventories.Flask), [current.Id], [wireActive]),
                 $"0x00bf tincture {slot} ({type.Name}): active"));
-            state.Packets.Add(new(InstanceItems.ItemUsed(current.Item.TypeHash,
+            state.QueuePacket(new(InstanceItems.ItemUsed(current.Item.TypeHash,
                 PlayerInventories.InventoryId(PlayerInventories.Flask), current.Id),
                 $"0x0263 tincture {slot} ({type.Name}) activated"));
             if (effects.ParentBuff == 0 && buffs.Parent != 0)
             {
                 effects.ParentBuff = player.NextBuff++;
-                state.Packets.Add(new(InstanceEntities.AddBuff(player.Id, effects.ParentBuff, buffs.Parent, player.Id),
+                state.QueuePacket(new(InstanceEntities.AddBuff(player.Id, effects.ParentBuff, buffs.Parent, player.Id),
                     $"0x01c1 player buff: tincture parent ({buffs.Parent})", WorldId: player.Id));
             }
             if (buffInstance != 0)
-                state.Packets.Add(new(TinctureBuffPacket(player.Id, buffInstance, buffRow, (byte)slot, seconds: null),
+                state.QueuePacket(new(TinctureBuffPacket(player.Id, buffInstance, buffRow, (byte)slot, seconds: null),
                     $"0x01c1 player buff: {type.Name} (tincture {slot})", WorldId: player.Id));
 
             RecomputePoolsAndSpeed(player);
@@ -260,16 +260,16 @@ public static partial class Game
         if (removed is null) return;
 
         if (removed.Buff != 0)
-            state.Packets.Add(new(InstanceEntities.RemoveBuff(player.Id, removed.Buff),
+            state.QueuePacket(new(InstanceEntities.RemoveBuff(player.Id, removed.Buff),
                 $"0x01c2 player buff: {removed.Name} (tincture {removed.Slot}) ends ({why})", WorldId: player.Id));
         if (lingerSeconds > 0 && lingerBuff != 0 && removed.BuffRow != 0)
-            state.Packets.Add(new(TinctureBuffPacket(player.Id, lingerBuff, removed.BuffRow, removed.Slot, lingerSeconds),
+            state.QueuePacket(new(TinctureBuffPacket(player.Id, lingerBuff, removed.BuffRow, removed.Slot, lingerSeconds),
                 $"0x01c1 player buff: {removed.Name} lingers for {lingerSeconds:0.##} s", WorldId: player.Id));
         if (inBar is not null)
         {
             var items = ItemsOf(player);
             var wireInactive = inBar with { Item = inBar.Item with { TinctureActive = false } };
-            state.Packets.Add(new(InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Flask),
+            state.QueuePacket(new(InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Flask),
                 items.NextRevision(PlayerInventories.Flask), [inBar.Id], [wireInactive]),
                 $"0x00bf tincture {inBar.X} ({removed.Name}): inactive ({why})"));
         }
@@ -293,13 +293,13 @@ public static partial class Game
         foreach (var a in removed)
         {
             if (a.Buff != 0)
-                state.Packets.Add(new(InstanceEntities.RemoveBuff(player.Id, a.Buff),
+                state.QueuePacket(new(InstanceEntities.RemoveBuff(player.Id, a.Buff),
                     $"0x01c2 player buff: {a.Name} (tincture {a.Slot}) ends ({why})", WorldId: player.Id));
             deactivatedIds?.Add(a.ItemId);
         }
         foreach (var l in lingering)
             if (l.Buff != 0 && l.BuffRow != 0)
-                state.Packets.Add(new(TinctureBuffPacket(player.Id, l.Buff, l.BuffRow, l.Slot, remaining),
+                state.QueuePacket(new(TinctureBuffPacket(player.Id, l.Buff, l.BuffRow, l.Slot, remaining),
                     $"0x01c1 player buff: {l.Name} lingers for {remaining:0.##} s", WorldId: player.Id));
         ClearTinctureBurnAndParentBuffsLocked(player, why);
     }
@@ -326,7 +326,7 @@ public static partial class Game
         var ended = player.TinctureEffects.EndLingering(endedWhen);
         foreach (var l in ended)
             if (l.Buff != 0)
-                Automation(player).Packets.Add(new(InstanceEntities.RemoveBuff(player.Id, l.Buff),
+                Automation(player).QueuePacket(new(InstanceEntities.RemoveBuff(player.Id, l.Buff),
                     $"0x01c2 player buff: lingering {l.Name} ends ({reason})", WorldId: player.Id));
         return ended.Count > 0;
     }
@@ -337,14 +337,14 @@ public static partial class Game
         var state = Automation(player);
         if (effects.BurnBuff != 0)
         {
-            state.Packets.Add(new(InstanceEntities.RemoveBuff(player.Id, effects.BurnBuff),
+            state.QueuePacket(new(InstanceEntities.RemoveBuff(player.Id, effects.BurnBuff),
                 $"0x01c2 player buff: tincture burn ends ({why})", WorldId: player.Id));
             effects.BurnBuff = 0;
             effects.PresentedBurnStacks = 0;
         }
         if (!effects.AnyEffective && effects.ParentBuff != 0)
         {
-            state.Packets.Add(new(InstanceEntities.RemoveBuff(player.Id, effects.ParentBuff),
+            state.QueuePacket(new(InstanceEntities.RemoveBuff(player.Id, effects.ParentBuff),
                 $"0x01c2 player buff: tincture parent ends ({why})", WorldId: player.Id));
             effects.ParentBuff = 0;
         }
@@ -361,7 +361,7 @@ public static partial class Game
         {
             if (effects.BurnBuff != 0)
             {
-                state.Packets.Add(new(InstanceEntities.RemoveBuff(player.Id, effects.BurnBuff),
+                state.QueuePacket(new(InstanceEntities.RemoveBuff(player.Id, effects.BurnBuff),
                     "0x01c2 player buff: tincture burn cleared", WorldId: player.Id));
                 effects.BurnBuff = 0;
                 effects.PresentedBurnStacks = 0;
@@ -371,11 +371,11 @@ public static partial class Game
         if (effects.BurnBuff != 0 && effects.PresentedBurnStacks == stacks && effects.PresentedLifeBurn == lifeBurn)
             return;
         if (effects.BurnBuff != 0)
-            state.Packets.Add(new(InstanceEntities.RemoveBuff(player.Id, effects.BurnBuff), null, WorldId: player.Id));
+            state.QueuePacket(new(InstanceEntities.RemoveBuff(player.Id, effects.BurnBuff), null, WorldId: player.Id));
         effects.BurnBuff = player.NextBuff++;
         effects.PresentedBurnStacks = stacks;
         effects.PresentedLifeBurn = lifeBurn;
-        state.Packets.Add(new(InstanceEntities.AddBuff(player.Id, effects.BurnBuff, burnRow, player.Id,
+        state.QueuePacket(new(InstanceEntities.AddBuff(player.Id, effects.BurnBuff, burnRow, player.Id,
             stacks: (ushort)Math.Min(stacks, ushort.MaxValue)),
             $"0x01c1 player buff: {(lifeBurn ? "Weeping Wounds" : "Mana Burn")} ({stacks})", WorldId: player.Id));
     }

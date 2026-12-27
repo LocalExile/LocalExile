@@ -358,7 +358,8 @@ public static partial class Game
                 // and apply their own melee and weapon conditions.
                 var weaponStats = WeaponStats(player, weapon, character, defaultMainHandSpeed: defaultSpeed);
                 foreach (var (key, value) in weaponStats)
-                    if (key is Stat.MainHandAttackSpeedPlusPct or Stat.HundredTimesAttacksPerSecond or Stat.HundredTimesDamagePerSecond)
+                    if (key is Stat.MainHandAttackSpeedPlusPct or Stat.OffHandAttackSpeedPlusPct
+                        or Stat.HundredTimesAttacksPerSecond or Stat.HundredTimesDamagePerSecond)
                         (overrides ??= [])[key] = value;
             }
         }

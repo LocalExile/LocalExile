@@ -131,7 +131,7 @@ public static partial class Game
             {
                 var cell = RoundCell(centre + half * ((2d * i + 1) / count - 1));
                 uint part = wall.Objects[i] = i == 0 ? id : Player.TakeObjectId();
-                Player.TrackProjectileObject(part);
+                TrackTemporaryWallObject(part);
                 Create(part, () => wall.Ended ? null : FlameWallObject(part, actor, cell, direction, length),
                     wake: true, log: "Flame Wall");
             }

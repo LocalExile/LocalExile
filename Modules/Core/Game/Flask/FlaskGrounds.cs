@@ -211,9 +211,13 @@ public static partial class Game
         float scale = (float)(radius * (250.0 / 23) / Math.Max(1, art.ArtRadius));
         var effect = new EffectObject(at.X, at.Y, art.Ao) { Flags0 = EffectObject.FixedRotation, Scale = scale };
         var packets = Automation(player).Packets;
-        packets.Add(new(InstanceEntities.CreateObject(obj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()),
-            $"0x02bb create effect 0x{obj:x} {art.Ao} at ({at.X}, {at.Y}), scale {scale:0.###} for radius {radius}", WorldId: obj, CreatesObject: true));
-        packets.Add(new(InstanceProtocol.EnterWakeZone(obj), WorldId: obj));
+        var create = InstanceEntities.CreateObject(obj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
+        lock (packets)
+        {
+            packets.Add(new(create, $"0x02bb create effect 0x{obj:x} {art.Ao} at ({at.X}, {at.Y}), scale {scale:0.###} for radius {radius}",
+                WorldId: obj, CreatesObject: true));
+            packets.Add(new(InstanceProtocol.EnterWakeZone(obj), WorldId: obj));
+        }
         return obj;
     }
 
@@ -223,7 +227,7 @@ public static partial class Game
     // presents them again.
     static void RemoveGroundArtLocked(Player player, FlaskGrounds.Ground ground)
     {
-        if (ground.Object is uint obj) Automation(player).Packets.Add(new(InstanceProtocol.RemoveObject(obj),
+        if (ground.Object is uint obj) Automation(player).QueuePacket(new(InstanceProtocol.RemoveObject(obj),
             $"0x02bd remove effect 0x{obj:x} ({ground.Kind} ends)", WorldId: obj, RemovesObject: true));
     }
 
@@ -525,7 +529,7 @@ public static partial class Game
         bool alive = player.PlayerLife > 0;
         var here = player.Walk.Position(now);
         var (stale, make) = state.Stationary(alive && !player.Walk.Moving(now) && !InTown(player), here);
-        if (stale?.Object is uint old) pending.Packets.Add(new(InstanceProtocol.RemoveObject(old),
+        if (stale?.Object is uint old) pending.QueuePacket(new(InstanceProtocol.RemoveObject(old),
             $"0x02bd remove effect 0x{old:x} (stationary consecrated ground)", WorldId: old, RemovesObject: true));
         if (stale is not null && (stale.Kind == FlaskGrounds.Kind.ConsecratedGround || stale.Kind == FlaskGrounds.Kind.ProfaneGround && stale.GrantsChaoticMight))
             WakeAlliesForGrounds(player);

@@ -703,6 +703,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
+    /// <summary>The summoner a minion's death still costs life, and the share per ten thousand; null once charged or
+    /// dropped. On the body, as <see cref="LifeShareKillPending"/> is, so it outlasts a module reload.</summary>
+    public (uint ParentId, SpawnedMonster Parent, int Permyriad)? LifeShare;
+    /// <summary>Its minions' deaths killed it and the kill has not run yet.</summary>
+    public bool LifeShareKillPending;
     public ItemDrops.Drop? AnimatedStrongboxWeapon;
     /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
     public bool ExcludedFromRemaining;
@@ -1756,26 +1761,141 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public readonly HashSet<uint> ProjectileObjects = [];
     readonly Lock projectileObjectsGate = new();
 
-    // Runtime publication and the asynchronous world-output queue both update this ownership set.
+    // Identity travels with the queued create, including objects without a skill-local visual.
+    // A transfer takes ownership before invalidating the session, even if the transfer is cancelled.
+    public sealed class ProjectileRegistration
+    {
+        internal ProjectileRegistration(uint id, byte[]? finalUpdate) => (Id, FinalUpdate) = (id, finalUpdate);
+        internal byte[]? FinalUpdate { get; }
+        public uint Id { get; }
+        long publishedThrough;
+        public long? PublishedThrough => Volatile.Read(ref publishedThrough) is > 0 and var value ? value : null;
+        /// <summary>Whether this registration still names the viewer's current or queued object.</summary>
+        public bool MatchesOutput(Player player) => PublishedThrough is not { } sequence
+            || (player.Connection.WorldOutput.CreationOf(Id) ?? player.Connection.AreaCreateOf(Id)) == sequence;
+
+        sealed record Retirement(GameArea Area, long Generation, string? Log, byte[]? FinalUpdate, Player? Except);
+        Retirement? pending;
+        internal bool Retiring { get { lock (this) return pending is not null; } }
+
+        // Teardown can win after a create has projected but before it commits replay. Keep
+        // that obligation on the registration itself, including effects with no visual.
+        public void Retire(GameArea area, long generation, string? log = null, byte[]? finalUpdate = null) =>
+            TryRetire(area, generation, log, finalUpdate);
+
+        public bool TryRetire(GameArea area, long generation, string? log = null, byte[]? finalUpdate = null, Player? except = null)
+        {
+            finalUpdate ??= FinalUpdate;
+            lock (this)
+            {
+                if (publishedThrough == 0)
+                {
+                    pending ??= new(area, generation, log, finalUpdate, except);
+                    return false;
+                }
+            }
+            return area.Objects.RetireShared(Id, except, generation, log, publishedThrough, finalUpdate);
+        }
+
+        internal byte[]? UnframedRemoval { get; private set; }
+
+        internal void Published(long sequence, Player? soleRecipient = null)
+        {
+            Retirement? removal;
+            lock (this)
+            {
+                if (publishedThrough != 0) return;
+                Volatile.Write(ref publishedThrough, sequence);
+                removal = pending;
+                pending = null;
+            }
+            if (removal is null) return;
+            // A write overtaken before publication reached one wire and never entered replay.
+            if (soleRecipient is null)
+                removal.Area.Objects.RetireShared(Id, removal.Except, removal.Generation, removal.Log,
+                    sequence, removal.FinalUpdate);
+            else if (removal.Except != soleRecipient && (removal.Area.Driven || removal.Area.Owned))
+                removal.Area.Objects.RemoveCopy(Id, soleRecipient, sequence, removal.Log, removal.FinalUpdate);
+            // With no driver, the predictive writer is the last owner of this late
+            // publication. Travel supplies its own write and excludes that viewer.
+            if (removal.Except is null && !removal.Area.Driven && !removal.Area.Owned)
+            {
+                var remove = InstanceProtocol.RemoveObject(Id, uint.MaxValue, 0);
+                UnframedRemoval = removal.FinalUpdate is { } final ? [.. final, .. remove] : remove;
+            }
+        }
+    }
+
+    readonly Dictionary<uint, ProjectileRegistration> projectileRegistrations = [];
+
+    // Legacy callers can reaffirm the same object while it fades. Only an explicit registration
+    // starts a replacement lifetime and invalidates a queued create.
     public void TrackProjectileObject(uint id)
     {
         lock (projectileObjectsGate)
-            if (!LeavingArea && !Closed) ProjectileObjects.Add(id);
+            if (!projectileRegistrations.ContainsKey(id)) RegisterProjectileObject(id);
     }
 
-    public bool UntrackProjectileObject(uint id)
+    /// <summary>Take over an existing area object's expiry without creating another incarnation.</summary>
+    public ProjectileRegistration? AdoptProjectileObject(uint id)
     {
-        lock (projectileObjectsGate) return ProjectileObjects.Remove(id);
+        var sequence = Area.Objects.CreationOf(id);
+        lock (projectileObjectsGate)
+        {
+            if (projectileRegistrations.TryGetValue(id, out var current)) return current;
+            if (sequence is null || RegisterProjectileObject(id) is not { } registration) return null;
+            registration.Published(sequence.Value);
+            return registration;
+        }
     }
 
-    uint[] TakeProjectileObjects()
+    public ProjectileRegistration? RegisterProjectileObject(uint id) => RegisterProjectileObject(id, null);
+
+    /// <summary>The terminal presentation belongs to the create, even if departure takes over its removal.</summary>
+    public ProjectileRegistration? RegisterProjectileObject(uint id, byte[]? finalUpdate)
     {
         lock (projectileObjectsGate)
         {
-            uint[] snapshot = [.. ProjectileObjects];
-            ProjectileObjects.Clear();
-            return snapshot;
+            if (LeavingArea || Closed) return null;
+            ProjectileObjects.Add(id);
+            return projectileRegistrations[id] = new(id, finalUpdate);
         }
+    }
+
+    public ProjectileRegistration? ProjectileRegistrationFor(uint id)
+    {
+        lock (projectileObjectsGate) return projectileRegistrations.GetValueOrDefault(id);
+    }
+
+    public bool UntrackProjectileObject(uint id) => UntrackProjectileObject(id, null);
+
+    public bool UntrackProjectileObject(uint id, ProjectileRegistration? expected)
+    {
+        lock (projectileObjectsGate)
+        {
+            if (expected is not null && !ReferenceEquals(projectileRegistrations.GetValueOrDefault(id), expected))
+                return false;
+            projectileRegistrations.Remove(id);
+            return ProjectileObjects.Remove(id);
+        }
+    }
+
+    public readonly record struct DepartureObject(uint Id, long Cutoff)
+    {
+        // A create already under the send gate can finish after travel takes the registrations.
+        // Only that exact create can extend the departure's cutoff.
+        internal ProjectileRegistration? Registration { get; init; }
+        internal long Through => Registration?.PublishedThrough ?? Cutoff;
+    }
+
+    DepartureObject[] TakeProjectileObjectsLocked()
+    {
+        var through = WorldObject.LatestSequence;
+        DepartureObject[] snapshot = [.. ProjectileObjects.Select(id =>
+            new DepartureObject(id, through) { Registration = projectileRegistrations.GetValueOrDefault(id) })];
+        ProjectileObjects.Clear();
+        projectileRegistrations.Clear();
+        return snapshot;
     }
 
     public bool ProjectileActive(int epoch)
@@ -1785,21 +1905,39 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public bool TryBeginAreaChange(PendingTransfer transfer, out uint[] projectiles)
     {
+        bool started = TryBeginAreaDeparture(transfer, out var captured);
+        projectiles = [.. captured.Select(item => item.Id)];
+        return started;
+    }
+
+    public bool TryBeginAreaDeparture(PendingTransfer transfer, out DepartureObject[] projectiles) =>
+        TryBeginAreaDeparture(transfer, Task.CompletedTask, out projectiles);
+
+    // Publish the barrier with the ticket. A cancellation or acknowledgement can claim
+    // it immediately, even across a rules reload, but must wait before restoring presence.
+    public Task DepartureCompleted { get; private set; } = Task.CompletedTask;
+
+    internal bool TryBeginAreaDeparture(PendingTransfer transfer, Task departure, out DepartureObject[] projectiles)
+    {
         using (Program.GameLogicOrNull?.ProjectileMutation(this))
         {
             projectiles = [];
             if (Closed || PendingTransfer is not null || LeavingArea) return false;
+            DepartureCompleted = departure;
             PendingTransfer = transfer;
             RampageTransferAt = ProjectileRuntimeState is { Active: true } runtime
                 ? runtime.NowTicks / 120000d : Clock.Elapsed.TotalSeconds;
             ResourceEffectsState?.Freeze(RampageTransferAt.Value);
-            LeavingArea = true;
+            lock (projectileObjectsGate)
+            {
+                LeavingArea = true;
+                projectiles = TakeProjectileObjectsLocked();
+            }
             Instance.RemovePlayer(Id);
             PlayerSkillsCache = null;
             RetireOwnedCombat();
             InvalidateIncomingHits(clear: false);
             ProjectileEpoch++;
-            projectiles = TakeProjectileObjects();
             ProjectileRuntimeState?.Invalidate();
             return true;
         }
@@ -2261,6 +2399,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // 0x0408, the form it has always had.
     public ushort MonsterOrderFlags => Connection.LockstepClient ? (ushort)0 : (ushort)0x0408;
     // Room server objects a quest keeps in the area until its flag is set (The Twilight Strand's force wall), by id.
+    // Lock the dictionary for all accesses. Release it before calling UpdateBarrier or publishing.
     public readonly Dictionary<uint, (string Flag, IReadOnlySet<(int X, int Y)> Cells)> QuestRoomObjects = [];
     // A Trial of Ascendancy's objects in this area (LabyrinthTrials), by id, and the cells its closed doors and risen
     // spike traps close, by id.
@@ -2284,7 +2423,45 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public IReadOnlySet<(int X, int Y)> SightBarrier => Barrier switch { DoorLayers layers => layers.Sight, var walk => walk };
 
+    // DoorBarriers guards both layers. Callers can batch edits before one UpdateBarrier.
+    public void SetDoorBarrier(uint id, IReadOnlySet<(int X, int Y)> walk, IReadOnlySet<(int X, int Y)>? sight = null)
+    {
+        lock (DoorBarriers)
+        {
+            DoorBarriers[id] = walk;
+            if (sight is null) SightDoorBarriers.Remove(id);
+            else SightDoorBarriers[id] = sight;
+        }
+    }
+
+    public bool RemoveDoorBarrier(uint id, IReadOnlySet<(int X, int Y)>? expected = null)
+    {
+        lock (DoorBarriers)
+        {
+            if (expected is not null && !ReferenceEquals(DoorBarriers.GetValueOrDefault(id), expected)) return false;
+            return DoorBarriers.Remove(id) | SightDoorBarriers.Remove(id);
+        }
+    }
+
+    public bool TryAddDoorBarrier(uint id, IReadOnlySet<(int X, int Y)> walk)
+    {
+        lock (DoorBarriers) return DoorBarriers.TryAdd(id, walk);
+    }
+
+    public IReadOnlySet<(int X, int Y)>? DoorBarrier(uint id)
+    {
+        lock (DoorBarriers) return DoorBarriers.GetValueOrDefault(id);
+    }
+
     public void UpdateBarrier()
+    {
+        // Door writers can already hold DoorBarriers. Serialize the rebuild through publication.
+        lock (DoorBarriers)
+        lock (QuestRoomObjects)
+            RebuildBarrier();
+    }
+
+    void RebuildBarrier()
     {
         int questCount = 0;
         foreach (var o in QuestRoomObjects.Values) questCount += o.Cells.Count;

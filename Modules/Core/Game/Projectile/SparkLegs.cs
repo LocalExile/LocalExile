@@ -28,7 +28,7 @@ public sealed class SparkLegs : IProjectileLegs
         this.sequence = sequence; this.index = index;
         this.baseSpeed = baseSpeed;
         this.unpredictable = unpredictable;
-        float life = (float)lifeSeconds, spread = life * Math.Min(randomDurationPercent, 100) / 100f;
+        float life = (float)lifeSeconds, spread = life * Math.Clamp(randomDurationPercent, 0, 100) / 100f;
         Lifetime = Draw(life - spread, life + spread);
     }
 

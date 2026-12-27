@@ -287,11 +287,144 @@ public sealed class GameArea(ulong seed) : IHasComponents
     readonly record struct AreaStoreEntry(Type Type, object Key, object Store, object? Source);
     AreaStoreEntry[] stores = [];
     readonly object storesLock = new();
-    readonly System.Collections.Concurrent.ConcurrentQueue<Action<GameArea>> deferred = new();
+    readonly Queue<(Action<GameArea> Work, bool DriverOnly)> deferred = new();
+    long generation;
+    volatile bool driven;
 
     /// <summary>Runs <paramref name="work"/> at the start of the area's next frame, on its frame (any thread may ask): a
     /// module's setup or removal, what another area or a service sends this one.</summary>
-    public void Defer(Action<GameArea> work) => deferred.Enqueue(work);
+    public void Defer(Action<GameArea> work)
+    {
+        lock (deferred) deferred.Enqueue((work, false));
+    }
+
+    /// <summary>The current driver's lifetime, or zero when no driver runs this area.</summary>
+    public long DriverGeneration { get { lock (deferred) return driven ? generation : 0; } }
+
+    /// <summary>Queues transient output only for this driver. Durable setup uses Defer instead.</summary>
+    public bool TryDeferIfDriven(Action<GameArea> work, long? expectedGeneration = null)
+    {
+        lock (deferred)
+        {
+            if (!driven || expectedGeneration is { } expected && generation != expected) return false;
+            deferred.Enqueue((work, true));
+            return true;
+        }
+    }
+
+    // A replacement can reach its send gate before the driver drains deferred work,
+    // or after that drain but before the frame write. Keep the original removal visible
+    // to those writers until the step after its delta was taken.
+    // A private reconstruction shares its sequence with the broadcast object.
+    // Retiring one viewer must leave both the broadcast and other viewers independent.
+    readonly Dictionary<(long Sequence, Player? Viewer, long Copy),
+        (AreaDelta.Record Record, Player? HeldFor)> pendingRemovals = [];
+    readonly List<(long Sequence, Player? Viewer, long Copy)> takenRemovals = [];
+
+    internal void RouteRemoval(AreaDelta.Record record, long? expectedGeneration)
+    {
+        lock (deferred)
+        {
+            if (expectedGeneration.HasValue && expectedGeneration != (driven ? generation : 0)) return;
+            if (record.Only is { } recipient && !recipient.Connection.CanReceiveArea) return;
+            if (record.Only is { } viewer && record.LocalRemoval is null)
+                record = record with { LocalRemoval = new(viewer, WorldObject.LatestSequence) };
+            var key = (record.DirectRemoval!.Value, record.Only, record.ViewerSequence);
+            if (driven && !pendingRemovals.TryAdd(key, (record, null)))
+            {
+                if (pendingRemovals[key].Record.LocalRemoval?.Consumed != true) return;
+                takenRemovals.Remove(key);
+                pendingRemovals[key] = (record, null);
+            }
+            if (!Owned)
+            {
+                if (driven) deferred.Enqueue((a =>
+                {
+                    // Prune can run between this off-frame retirement and the next step.
+                    if (record.Only is { } target && !target.Connection.CanReceiveArea)
+                        a.TookDelta([record], discarded: true);
+                    else a.Delta.RemoveDirect(record);
+                }, true));
+                return;
+            }
+        }
+        Delta.RemoveDirect(record);
+    }
+
+    internal AreaDelta.Record? PendingRemoval(long sequence, Player? viewer = null)
+    {
+        lock (deferred)
+        {
+            // A new birth must wait for any previous private terminal for this viewer.
+            if (viewer is not null)
+                foreach (var (key, pending) in pendingRemovals)
+                    if (key.Sequence == sequence && key.Viewer == viewer && pending.Record.For(viewer))
+                        return pending.Record;
+            return PendingRemoval(sequence, null, 0);
+        }
+    }
+
+    internal AreaDelta.Record? PendingRemoval(long sequence, Player? viewer, long copy)
+    {
+        lock (deferred)
+        {
+            if (viewer is not null && pendingRemovals.TryGetValue((sequence, viewer, copy), out var local)
+                && local.Record.For(viewer)) return local.Record;
+            return pendingRemovals.TryGetValue((sequence, null, 0), out var shared) ? shared.Record : null;
+        }
+    }
+
+    // Entry cleanup fills a missed broadcast. A removal still queued for
+    // a future frame must keep its place behind the original presentations.
+    internal bool RemovalQueued(AreaDelta.Record record, Player recipient)
+    {
+        var key = (record.DirectRemoval!.Value, record.Only, record.ViewerSequence);
+        lock (deferred)
+            return pendingRemovals.TryGetValue(key, out var pending)
+                && (pending.HeldFor is null || pending.HeldFor == recipient) && !takenRemovals.Contains(key);
+    }
+
+    internal void TookDelta(List<AreaDelta.Record> records, bool discarded = false)
+    {
+        lock (deferred)
+        {
+            if (pendingRemovals.Count == 0) return;
+            // A joining viewer can split a broadcast into an immediate Except and a
+            // held Only. Keep the retirement available until the held copy leaves too.
+            foreach (var record in records)
+            {
+                if (record.DirectRemoval is not { } sequence) continue;
+                var key = (sequence, record.LocalRemoval?.Viewer, record.ViewerSequence);
+                if (!pendingRemovals.TryGetValue(key, out var original)
+                    || !ReferenceEquals(record.LocalRemoval, original.Record.LocalRemoval)) continue;
+                if (record.Only is null && record.Except != original.Record.Except)
+                {
+                    // The immediate part is taken. Only the viewer behind the birth fence is still covered.
+                    pendingRemovals[key] = (original.Record, record.Except);
+                    continue;
+                }
+                if (discarded) pendingRemovals.Remove(key);
+                else takenRemovals.Add(key);
+            }
+        }
+    }
+
+    void DrainDeferred()
+    {
+        lock (deferred)
+        {
+            foreach (var key in takenRemovals) pendingRemovals.Remove(key);
+            takenRemovals.Clear();
+        }
+        while (true)
+        {
+            (Action<GameArea> Work, bool DriverOnly) next;
+            lock (deferred)
+                if (!deferred.TryDequeue(out next)) return;
+            next.Work(this);
+        }
+    }
+
     [ThreadStatic] static GameArea? stepping;
 
     /// <summary>The frame being stepped (the area's frame count).</summary>
@@ -340,7 +473,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
         try
         {
             (Frame, Time) = (frame, time);
-            while (deferred.TryDequeue(out var work)) work(this);
+            DrainDeferred();
             long t1 = Stopwatch.GetTimestamp();
             Commands.Apply(this);
             long t2 = Stopwatch.GetTimestamp();
@@ -366,7 +499,29 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public bool Owned => ReferenceEquals(stepping, this);
 
     /// <summary>Whether a driver runs the area's frames (AreaFrames): its state is then the frame's alone.</summary>
-    public bool Driven { get; set; }
+    public bool Driven
+    {
+        get => driven;
+        set
+        {
+            lock (deferred)
+            {
+                if (driven == value) return;
+                driven = value;
+                if (value) generation++;
+                else
+                {
+                    pendingRemovals.Clear();
+                    takenRemovals.Clear();
+                    for (int i = deferred.Count; i > 0; i--)
+                    {
+                        var item = deferred.Dequeue();
+                        if (!item.DriverOnly) deferred.Enqueue(item);
+                    }
+                }
+            }
+        }
+    }
 
     /// <summary>This thread runs <paramref name="area"/>'s frame from now (null: none); returns the one it ran before.</summary>
     public static GameArea? Own(GameArea? area)

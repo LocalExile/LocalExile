@@ -685,7 +685,7 @@ public static partial class Game
                 if (!player.Connection.LockstepClient)
                     foreach (var record in PlacedThrowRecords(player, id, from, point, flight)) bytes.Presentation(id, record);
             }
-            await SendWorldBatch(player, [], worldAdmission =>
+            await SendPlacedWorldBatch(player, [], bytes =>
                 {
                     if (!PlacedCastStructuralOwnerCurrentLocked(player, admission, action)
                         || (action is not null && !current())) return null;
@@ -777,7 +777,6 @@ public static partial class Game
                     double flight = PlacedFlightSeconds(admission.Mine, Get);
                     var stats = PlacedObjectStats(admission.Mine, flight);
                     AddPlacedInvulnerableStats(playerStats, admission.Mine, stats);
-                    var bytes = new WorldRecordBuilder(player, worldAdmission);
                     if (!admission.Mine && !ReservationBudgetFits(player)) return null;
                     if (trapUse?.State is { } trapCooldown && count > 1)
                     {
@@ -893,11 +892,10 @@ public static partial class Game
             // Publish replacements after the old objects' packet. Sending them together made the client move an old
             // object to the new mine's position instead (live 2026-11-17).
             if (splitBirths)
-                await SendWorldBatch(player, [], worldAdmission =>
+                await SendPlacedWorldBatch(player, [], bytes =>
                 {
                     if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, admission.Area)
                         || !ReferenceEquals(CombatLifetime, admission.Lifetime)) return null;
-                    var bytes = new WorldRecordBuilder(player, worldAdmission);
                     double now = AreaTime(player);
                     foreach (var (id, land, point, create) in born)
                         if (create is not null && player.Placed.All.ContainsKey(id))
@@ -2630,12 +2628,11 @@ public static partial class Game
         if (player.Placed.All.Count == 0 && player.Placed.Grounds.Count == 0 && player.Placed.Leaving.Count == 0) return;
         var area = player.Area;
         List<PlacedTrapBirth>? nestedBirths = null;
-        await SendWorldBatch(player, [], admission =>
+        await SendPlacedWorldBatch(player, [], bytes =>
         {
             using (ProjectileMutation(player))
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return null;
-                var bytes = new WorldRecordBuilder(player, admission);
                 var playerAt = player.Walk.Position(now);
                 DetonateMinesWhileMovingLocked(player, now, playerAt);
                 var pending = player.Placed.All.Values.ToArray();
@@ -2846,9 +2843,8 @@ public static partial class Game
         // Publish child births separately from mine activation and any old trap removals.
         bool Current(PlacedTrapBirth birth) => CurrentGameWork && !player.Closed && !player.LeavingArea
             && ReferenceEquals(area, player.Area) && player.Placed.All.ContainsKey(birth.Id);
-        await SendWorldBatch(player, [], admission =>
+        await SendPlacedWorldBatch(player, [], bytes =>
         {
-            var bytes = new WorldRecordBuilder(player, admission);
             var added = new List<MinionOwnershipChange>(births.Count);
             foreach (var birth in births)
             {
@@ -2914,30 +2910,7 @@ public static partial class Game
     /// <summary>Remove a snapshot of placed object IDs from the area and its join replay when their owner leaves.</summary>
     public static void RetirePlacedObjects(Player player, GameArea area, IReadOnlyCollection<uint> retired)
     {
-        if (retired.Count == 0) return;
-        static byte[] RemoveBytes(uint id)
-        {
-            var remove = InstanceProtocol.RemoveObject(id);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
-            return remove;
-        }
-
-        if (area.Owned)
-        {
-            foreach (uint id in retired)
-                area.Delta.RemoveSharedObject(id, RemoveBytes(id), $"0x02bd area exit removes placed skill object 0x{id:x}");
-            return;
-        }
-
-        // Purge AreaObjectRecords immediately (thread-safe) so returning/joining players never receive orphan traps or
-        // mines whose Parent points at a left player instance.
         foreach (uint id in retired)
-            area.Objects.RecordDirect(id, RemoveBytes(id), AreaDelta.Kind.Remove, player);
-        if (area.Driven)
-            area.Defer(a =>
-            {
-                foreach (uint id in retired)
-                    a.Delta.RemoveSharedObject(id, RemoveBytes(id), $"0x02bd area exit removes placed skill object 0x{id:x}");
-            });
+            area.Objects.RetireOwned(id, player, $"0x02bd area exit removes placed skill object 0x{id:x}");
     }
 }

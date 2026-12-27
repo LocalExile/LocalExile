@@ -1274,10 +1274,14 @@ public static partial class Game
                 c.Dexterity + (player.God ? 1000 : 0), c.Intelligence + (player.God ? 1000 : 0));
             var equipmentValues = EquipmentConditionValues(equipment, catalog, activeItems);
             var itemFlags = QualifiedEquipmentItemFlags(conditionFlags, equipment, catalog, activeItems);
+            bool hasHollowPalmKeystone = raw.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0
+                || passives.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0;
+            bool unencumbered = false;
             WeaponProfile weapons;
             if (activeItems is null)
             {
                 weapons = WeaponProfileFor(player);
+                unencumbered = hasHollowPalmKeystone && weapons.Unarmed && IsUnencumberedSlots(player);
             }
             else
             {
@@ -1297,10 +1301,10 @@ public static partial class Game
                 weapons = WeaponProfileFrom(
                     row => WeaponProfileRow(player, row, inv.Items(row)),
                     SolvedInactive, catalog, activeSet: true, () => false);
+                if (hasHollowPalmKeystone && weapons.Unarmed)
+                    unencumbered = IsUnencumberedSlots(equipment, SolvedInactive);
             }
-            weapons = weapons.WithHollowPalm(
-                raw.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding) != 0
-                || raw.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0 && IsUnencumberedSlots(player));
+            weapons = weapons.WithHollowPalm(hasHollowPalmKeystone && unencumbered);
             bool offHandEmpty = equipment.All(e => e.Row != PlayerInventories.Offhand1);
             bool axe = weapons.Axe;
             var rings = ConditionalRings(equipment, activeItems, catalog.Mods);
@@ -1691,7 +1695,10 @@ public static partial class Game
         ApplyJewelRound5Sources(sources, rawAttributes, sourcesKey.Nodes, tree,
             HasJewelRound5WeaponStanceStat(sources)
                 ? WeaponProfileFrom(row => WeaponProfileRow(player, row, items.Items(row)),
-                inactive.Contains, catalog, activeSet: true, () => false) : null);
+                    inactive.Contains, catalog, activeSet: true, () => false)
+                    .WithHollowPalm(sources.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0
+                        && IsUnencumberedSlots(equipment, inactive.Contains))
+                : null);
         // Per-empty-socket modifiers (The Untouched Soul: Red -> Life, Green -> Accuracy, Blue -> Mana,
         // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
         EmptySocketPools.Apply(equippedActive, sources);
@@ -3071,7 +3078,9 @@ public static partial class Game
         // Detach forbidden self auras before any pool bonus is sampled. No restoration here: it needs completed pools.
         SuspendRestrictedOwnAuras(player, new(sources));
         var activeWeapon = WeaponProfileFor(player, activeSet: true);
-        var weapons = activeWeapon.WithHollowPalm(sources.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding) != 0);
+        var weapons = activeWeapon.WithHollowPalm(
+            sources.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0
+            && sources.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding) != 0);
         // A module's own per-attribute pool stats (GameEvents.PoolSources), on the final attributes the pools will have.
         if (GameEvents.PoolSources.Any)
         {

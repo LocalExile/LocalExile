@@ -236,7 +236,11 @@ public sealed class AreaBuffs(GameArea area)
     public bool TrySet(uint entity, Buff buff)
     {
         if (Prepare(buff) is not { } entry) return false;
-        lock (gate) return Stage(KeyOf(entity, buff), entry);
+        lock (gate)
+        {
+            RemoveRetired(entity);
+            return Stage(KeyOf(entity, buff), entry);
+        }
     }
 
     static Key KeyOf(uint entity, Buff buff) => new(entity, buff.Row, buff.Source, buff.AuraSource, buff.Tag);
@@ -248,7 +252,10 @@ public sealed class AreaBuffs(GameArea area)
         if (Prepare(buff) is not { } entry) return;
         var key = KeyOf(entity, buff);
         lock (gate)
+        {
+            RemoveRetired(entity);
             if (Current(key) is not { } current || !current.Snapshot.SameBesidesDuration(entry.Snapshot)) Stage(key, entry);
+        }
     }
 
     public void Clear(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
@@ -271,7 +278,10 @@ public sealed class AreaBuffs(GameArea area)
         if (key != KeyOf(entity, replacement)) return false;
         if (Prepare(replacement) is not { } entry) return false;
         lock (gate)
+        {
+            RemoveRetired(entity);
             return ReferenceEquals(Current(key)?.Owner, expected) && Stage(key, entry);
+        }
     }
 
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>
@@ -389,10 +399,16 @@ public sealed class AreaBuffs(GameArea area)
             double now = area.Time;
             foreach (var (key, (instance, entry, ends)) in written)
             {
-                if (ends <= now || !area.Delta.CanReplay(key.Entity, player)) continue;
+                if (ends <= now || !area.Delta.CanReplay(key.Entity, player, out long sequence)) continue;
                 var buff = entry.Snapshot;
                 var current = double.IsFinite(ends) ? buff with { U68 = Buff.Seconds((ends - now) * CountdownRate(buff)) } : buff;
-                area.Delta.Add(key.Entity, current.Add(key.Entity, instance), null, only: player);
+                var bytes = current.Add(key.Entity, instance);
+                area.Delta.Add(new(key.Entity, bytes, null, WorldOrder.First,
+                    AreaDelta.Kind.World, Only: player)
+                {
+                    CreateSequence = sequence,
+                    Extra = AreaObjectRecords.CatchupFor(player, key.Entity, bytes),
+                });
             }
         }
     }
@@ -408,7 +424,11 @@ public sealed class AreaBuffs(GameArea area)
             now.Add(KeyOf(entity, buff), entry);
         }
         Dictionary<Key, Buff> snapshot;
-        lock (gate) snapshot = LiveLocked(entity).ToDictionary();
+        lock (gate)
+        {
+            RemoveRetired(entity);
+            snapshot = LiveLocked(entity).ToDictionary();
+        }
 
         var removals = snapshot.Where(pair => group(pair.Value) && !now.ContainsKey(pair.Key)).Select(pair => pair.Key).ToList();
         if (snapshot.Count - removals.Count + now.Keys.Count(key => !snapshot.ContainsKey(key)) > Capacity) return;
@@ -458,6 +478,19 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
+    // Publish takes the buff gate before recording replay. An off-frame retirement
+    // holds the replay lock, so mark it here without taking the gate in reverse order.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> retired = new(1, 1);
+
+    internal void Retire(uint entity) => retired[entity] = 0;
+
+    internal void RemoveRetired(uint entity)
+    {
+        if (!retired.ContainsKey(entity)) return;
+        lock (gate)
+            if (retired.TryRemove(entity, out _)) Removed(entity);
+    }
+
     /// <summary>An entity left the area: its buffs went with its object.</summary>
     public void Removed(uint entity)
     {
@@ -494,6 +527,7 @@ public sealed class AreaBuffs(GameArea area)
         area.AssertOwner();
         lock (gate)
         {
+            area.Delta.DrainRetiredComponents();
             if (pending.Count == 0 && expiries.Count == 0) return;
             publishing = true;
             try
@@ -508,7 +542,8 @@ public sealed class AreaBuffs(GameArea area)
                     RemoveWrittenLocked(expired.Key);
                     if (rowObservers?.TryGetValue(expired.Key.Entity, out var changes) == true)
                         Interlocked.Increment(ref changes.Revision);
-                    area.Delta.Add(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
+                    area.Delta.AddComponent(expired.Key.Entity,
+                        InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
                 }
                 // A staged addition can spend a slot released later in pending order.
                 foreach (var (key, staged) in pending)
@@ -521,7 +556,7 @@ public sealed class AreaBuffs(GameArea area)
                     }
                     if (!written.TryGetValue(key, out var old) || (pending[key] is not null && old.Ends > now)) continue;
                     RemoveWrittenLocked(key);
-                    area.Delta.Add(key.Entity, InstanceEntities.RemoveBuff(key.Entity, old.Instance));
+                    area.Delta.AddComponent(key.Entity, InstanceEntities.RemoveBuff(key.Entity, old.Instance));
                 }
                 foreach (var (key, staged) in pending)
                 {
@@ -557,7 +592,7 @@ public sealed class AreaBuffs(GameArea area)
                         timedCount++;
                         expiries.Enqueue((key, instance), ends);
                     }
-                    area.Delta.Add(entity, buff.Add(entity, instance, replace: replace));
+                    area.Delta.AddComponent(entity, buff.Add(entity, instance, replace: replace));
                 }
                 pending.Clear();
                 pendingByEntity.Clear();
@@ -566,6 +601,7 @@ public sealed class AreaBuffs(GameArea area)
             finally
             {
                 publishing = false;
+                area.Delta.DrainRetiredComponents();
             }
         }
     }

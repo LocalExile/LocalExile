@@ -964,7 +964,9 @@ public sealed class BlightEncounter
         if (VarietyOf(spot.Row) is not { } variety) return;
         byte level = d.Level;
         await RegisterType(player, variety.Row, level, $"0x0020 monster type {variety.Id}@{level}");
-        var states = SpotStates(variety, spot);
+        bool done;
+        lock (d) done = d.Phase is Phase.Won or Phase.Lost;
+        var states = SpotStates(variety, spot, done);
         var (skills, tierSkills, emptyActionId, triggeredTierSkills) = spot.Row > 0
             ? BuildTowerSkills(player, variety, level)
             : ([], [], (ushort)0, []);
@@ -982,14 +984,25 @@ public sealed class BlightEncounter
         uint type = InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level));
         await Shared(player, member => SendWorldCreate(member, spot.Id, () => InstanceEntities.CreateObject(spot.Id, type, blob),
             $"Blight {variety.Name} 0x{spot.Id:x}", wake: true, awaitBirth: false));
+        if (done) return;
+        // A defence that ended during the create sent encounter_done before a client had the object: send it again.
+        lock (d)
+            if (d.Phase is not (Phase.Won or Phase.Lost) || !d.Spots.ContainsKey(spot.Id)) return;
+        states = SpotStates(variety, spot, done: true);
+        await Update(player, spot.Id, () => InstanceEntities.StateMachineUpdate(spot.Id, SpotStateMachine, states),
+            $"Blight 0x{spot.Id:x} encounter_done=1");
     }
 
-    static StateMachineData SpotStates(MonsterCatalog.Variety variety, SpotView spot)
+    // encounter_done (BlightTower.ot shared state) once the defence is over, so the client no longer offers the tower
+    // menu; a tower still rising then stands built, never a partial step with build_pending.
+    static StateMachineData SpotStates(MonsterCatalog.Variety variety, SpotView spot, bool done = false)
     {
         var s = variety.StateMachine!;
+        if (done) s = s.Set("encounter_done", 1);
         if (spot.Row == 0) return s;
         int step = spot.Raising;
-        if (step is > 0 and < RaiseSteps) return s.Set("show_segments", step).Set("building", 1).Set("build_pending", 1);
+        if (!done && step is > 0 and < RaiseSteps)
+            return s.Set("show_segments", step).Set("building", 1).Set("build_pending", 1);
         return s.Set("show_segments", 8).Set("building", spot.Upgrade ? 0 : 1).Set("show_effects", 1).Set("tower_active", 1);
     }
 
@@ -1855,6 +1868,7 @@ public sealed class BlightEncounter
         try
         {
             await BlightTowers.CleanupDefence(player, d, Members);
+            await MarkSpotsDone(player, d);
             foreach (var (id, m) in left)
             {
                 bool sentFailed = false;
@@ -2161,17 +2175,43 @@ public sealed class BlightEncounter
         return true;
     }
 
+    /// <summary>Every foundation and tower left gets encounter_done = 1 when the defence ends (no more building or
+    /// upgrading); a tower still rising stands built, in the live state too, so no later raising step reopens its
+    /// construction.</summary>
+    async Task MarkSpotsDone(Player player, Defence d)
+    {
+        List<(SpotView View, MonsterCatalog.Variety Variety)> spots = [];
+        lock (d)
+            foreach (var spot in d.Spots.Values)
+            {
+                spot.Raising = 0;
+                if (VarietyOf(spot.Row) is { } variety) spots.Add((View(spot), variety));
+            }
+        foreach (var (view, variety) in spots)
+        {
+            var states = SpotStates(variety, view, done: true);
+            await Update(player, view.Id, () => InstanceEntities.StateMachineUpdate(view.Id, SpotStateMachine, states),
+                $"Blight 0x{view.Id:x} encounter_done=1");
+        }
+    }
+
     async Task RaiseTowers(Player player, Defence d, double now)
     {
         List<(SpotView View, MonsterCatalog.Variety Variety)> raising = [];
         lock (d)
+        {
+            // MarkSpotsDone stood every tower at the end: a step now would reopen construction (as a loss in this
+            // tick's Settle could).
+            if (d.Phase is Phase.Won or Phase.Lost) return;
             foreach (var spot in d.Spots.Values.Where(s => s.Raising != 0))
                 if (VarietyOf(spot.Row) is { } variety) raising.Add((View(spot), variety));
+        }
         foreach (var (view, variety) in raising)
         {
             StateMachineData states;
             lock (d)
             {
+                if (d.Phase is Phase.Won or Phase.Lost) return;
                 if (!d.Spots.TryGetValue(view.Id, out var spot) || spot.Raising != view.Raising) continue;
                 states = SpotStates(variety, View(spot));
                 spot.Raising = view.Raising < RaiseSteps ? view.Raising + 1 : 0;

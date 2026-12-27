@@ -1180,6 +1180,7 @@ public static partial class Game
     {
         var (mainLocal, offLocal) = HandLocalStats(player);
         return new(raw, player.Pools.Level, mainLocal.ToFrozenDictionary(), offLocal.ToFrozenDictionary(),
-            WeaponIn(player, ActiveMainHand(player)) is not null, OffhandWeaponFor(player) is not null);
+            WeaponIn(player, ActiveMainHand(player)) is not null,
+            OffhandWeaponFor(player) is { } off && WeaponAttributeDamage.Armed(off));
     }
 }
