@@ -696,7 +696,7 @@ public static partial class Game
             var remove = InstanceProtocol.RemoveObject(visual.Id);
             area.Objects.RecordDirect(visual.Id, remove, AreaDelta.Kind.Remove, Player, log);
             if (area.Owned) area.Delta.RemoveSharedObject(visual.Id, remove, log);
-            else if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(visual.Id, remove, log));
+            else area.TryDeferIfDriven(a => a.Delta.RemoveSharedObject(visual.Id, remove, log));
         }
 
         async Task SendOwnCreate(uint id, Func<byte[]?> create, string? log, bool wake,

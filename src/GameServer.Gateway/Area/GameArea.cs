@@ -287,11 +287,42 @@ public sealed class GameArea(ulong seed) : IHasComponents
     readonly record struct AreaStoreEntry(Type Type, object Key, object Store, object? Source);
     AreaStoreEntry[] stores = [];
     readonly object storesLock = new();
-    readonly System.Collections.Concurrent.ConcurrentQueue<Action<GameArea>> deferred = new();
+    readonly Queue<(Action<GameArea> Work, bool DriverOnly)> deferred = new();
+    long generation;
+    volatile bool driven;
 
     /// <summary>Runs <paramref name="work"/> at the start of the area's next frame, on its frame (any thread may ask): a
     /// module's setup or removal, what another area or a service sends this one.</summary>
-    public void Defer(Action<GameArea> work) => deferred.Enqueue(work);
+    public void Defer(Action<GameArea> work)
+    {
+        lock (deferred) deferred.Enqueue((work, false));
+    }
+
+    /// <summary>The current driver's lifetime, or zero when no driver runs this area.</summary>
+    public long DriverGeneration { get { lock (deferred) return driven ? generation : 0; } }
+
+    /// <summary>Queues transient output only for this driver. Durable setup uses Defer instead.</summary>
+    public bool TryDeferIfDriven(Action<GameArea> work, long? expectedGeneration = null)
+    {
+        lock (deferred)
+        {
+            if (!driven || expectedGeneration is { } expected && generation != expected) return false;
+            deferred.Enqueue((work, true));
+            return true;
+        }
+    }
+
+    void DrainDeferred()
+    {
+        while (true)
+        {
+            (Action<GameArea> Work, bool DriverOnly) next;
+            lock (deferred)
+                if (!deferred.TryDequeue(out next)) return;
+            next.Work(this);
+        }
+    }
+
     [ThreadStatic] static GameArea? stepping;
 
     /// <summary>The frame being stepped (the area's frame count).</summary>
@@ -340,7 +371,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
         try
         {
             (Frame, Time) = (frame, time);
-            while (deferred.TryDequeue(out var work)) work(this);
+            DrainDeferred();
             long t1 = Stopwatch.GetTimestamp();
             Commands.Apply(this);
             long t2 = Stopwatch.GetTimestamp();
@@ -366,7 +397,25 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public bool Owned => ReferenceEquals(stepping, this);
 
     /// <summary>Whether a driver runs the area's frames (AreaFrames): its state is then the frame's alone.</summary>
-    public bool Driven { get; set; }
+    public bool Driven
+    {
+        get => driven;
+        set
+        {
+            lock (deferred)
+            {
+                if (driven == value) return;
+                driven = value;
+                if (value) generation++;
+                else
+                    for (int i = deferred.Count; i > 0; i--)
+                    {
+                        var item = deferred.Dequeue();
+                        if (!item.DriverOnly) deferred.Enqueue(item);
+                    }
+            }
+        }
+    }
 
     /// <summary>This thread runs <paramref name="area"/>'s frame from now (null: none); returns the one it ran before.</summary>
     public static GameArea? Own(GameArea? area)

@@ -288,8 +288,7 @@ public static partial class Game
         {
             if (brineGroundArea is { } area && BrineAreas.TryGetValue(area, out var ground))
             {
-                if (area.Driven && !area.Owned) area.Defer(RemovePatches);
-                else RemovePatches(area);
+                if (area.Owned || !area.TryDeferIfDriven(RemovePatches)) RemovePatches(area);
 
                 void RemovePatches(GameArea a)
                 {
