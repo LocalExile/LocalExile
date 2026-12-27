@@ -233,9 +233,18 @@ public sealed class AreaObjectRecords(GameArea area)
             var record = new AreaDelta.Record(entity, copy, log, order, kind);
             if (kind == AreaDelta.Kind.Create)
             {
+                objects.TryGetValue(entity, out var existing);
+                // A duplicate already in progress when its original retires belongs to
+                // that old lifetime, even if the ID has since been reused with the same bytes.
+                if (attempt?.PreviousBytes is { } previous && attempt.PreviousSequence != existing?[0].CreateSequence
+                    && previous.AsSpan().SequenceEqual(copy))
+                {
+                    RetireLate(attempt);
+                    return;
+                }
                 // Initial area setup can send the same create directly to several peers. Each already
                 // has it, and a repeated send must not erase the component updates for future joiners.
-                if (objects.TryGetValue(entity, out var existing) && existing[0].Bytes.AsSpan().SequenceEqual(copy))
+                if (existing is not null && existing[0].Bytes.AsSpan().SequenceEqual(copy))
                 {
                     AddRecipientLocked(entity, recipient);
                     Published(existing[0].CreateSequence);
@@ -349,10 +358,12 @@ public sealed class AreaObjectRecords(GameArea area)
     }
 
     // Keep successor information only as long as an older send is inside the gate.
-    sealed class DirectCreate(long started, Player.ProjectileRegistration registration)
+    sealed class DirectCreate(long started, Player.ProjectileRegistration registration, AreaDelta.Record? previous)
     {
         internal readonly long Started = started;
         internal readonly Player.ProjectileRegistration Registration = registration;
+        internal readonly byte[]? PreviousBytes = previous?.Bytes;
+        internal readonly long? PreviousSequence = previous?.CreateSequence;
         internal long? Successor;
     }
 
@@ -370,7 +381,7 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects)
         {
             long started = WorldObject.NextSequence();
-            writing[(owner, registration.Id)] = new(started, registration);
+            writing[(owner, registration.Id)] = new(started, registration, objects.GetValueOrDefault(registration.Id)?[0]);
             return started;
         }
     }
