@@ -474,7 +474,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   stun chance, threshold and duration modifiers, with or without the mastery.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
 - Trap, mine, Flicker cuts, mirage, Fiery Impact, Tentacle Whip and Void Shot hits keep the weapon's chill, wither,
-  blind and maim. The projectile hits of totems, traps and mines do not inflict Hallowing Flame yet.
+  blind and maim.
+  The projectile hits of totems, traps, mines and mirages do not inflict Hallowing Flame yet.
   Monsters can block trapped and mined attacks and the item attack novas.
 - Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
   Righteous Fire and the damaging ailments are not checked in game yet.
