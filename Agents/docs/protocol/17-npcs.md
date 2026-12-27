@@ -262,6 +262,9 @@ same selection point, preserving its class-filtered inventory, prerequisite chec
 The inventory packet (`0xc0`) alone does not enable a reward claim. The matching window (`0x87`) does.
 A queued talk page (`0x84`) cannot be advanced by Continue. The page carries its finish flags and script
 until delivery, including when it travels in a world frame. Start and heard flags still belong to the choice.
+This also applies to a scripted next page and to the line before a bandit vote.
+Accepting a player trade while a return to the list is pending sends one terminal close, even if the
+list is already queued in a frame. A list already delivered to the player stays open.
 Native selector `0x141e7d430` (NPCTalk rows laid out as schema `validFor` 1) runs over the NPC's rows in order:
 available (`0x141e7bb90` returns `0x3e`), the `__col32` flag `+0x150` unset, automatic `+0x160` (`__col33`) when its
 fifth argument is set, and pending: QuestFlag4 `+0x54` unset (`0x14015d7e0` counts none as set), else the `__col19`

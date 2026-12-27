@@ -103,7 +103,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Local checks cover interrupted NPC talks, rewards, stations and offer recovery after refused travel or reconnect.
+- Local checks cover talks, list returns, rewards, stations and offer recovery after refused travel or reconnect.
 - Mods can make an NPC speak a voice line by `NPCTextAudio` Id with `VoiceLines.Play` (S→C 0x1c7), including new lines a
   client mod adds with LocalExile-ClientExtender `voiceLines` (row from the server's
   `Client/Mods/.merged-cache/content-row-map.json`; wrong for a client with other client mods).

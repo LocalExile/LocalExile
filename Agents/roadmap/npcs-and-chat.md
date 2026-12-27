@@ -21,6 +21,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Dialogue quest flags and the class gem choices in reward offers 0 and 8 are implemented and live-checked.
   Live-check rapid Sell → Cancel → Sell, switching between a sale and a stash or bench, and walking away during a shop load.
   Replace Sell with /exchange and accept a player trade while Gwennen loads her stock.
+  Accept a player trade before Nessa's list returns and again after it appears.
+  Check rapid Continue on Sin's three pages and Kraityn's vote, then repeat at normal speed.
+  Reopen the Chart Locker, replace it with another panel and check its lid after walking away.
   Interrupt an automatic talk and Nessa's Medicine Chest reward with a short step, then reopen each.
   Check that a trailing dialogue close cannot leave a hidden locker, station, stash or bench usable.
   Check the offer grids and weapon swap. With the offhand wand offered, pick up the main weapon.
