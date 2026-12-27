@@ -3725,6 +3725,9 @@ public sealed class ItemDrops
         return null;
     }
 
+    /// <summary>A unique's drop weight by its rarity, for a reward picked from a fixed list of uniques.</summary>
+    public double UniqueRarityWeight(string name) => StockUniqueWeight(name) is > 0 and var weight ? weight : 0.05;
+
     double StockUniqueWeight(string name) =>
         _uniqueWeightProvider.HasTable
             ? _uniqueWeightProvider.Weight(name, hardMode)

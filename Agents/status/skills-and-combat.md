@@ -20,6 +20,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
+- Charge bonuses and displayed counts use the same stat inputs during overlapping party stat updates.
+
 - Party members can rebuild their charge stats concurrently during a Game module reload.
 - An Endurance Charge gain uses the same stat inputs for its maximum roll and Brine conversion.
 - Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
@@ -229,12 +231,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Movement speed and action speed. Docs: [07](../docs/protocol/07-latency-visibility-movement.md) Â§3.
 - Block and Spell Block. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Endurance, Frenzy, Power, converted, Brine and Blood Charges, including named grant durations, Reap's life cost and
-  mixed-target hits.
+  mixed-target hits. Frenzy and Power gains keep their observed modifiers across a party stat rebuild.
+  Frenzy duration uses the resulting count. The Gluttonous Tide grants arrows for charges actually lost.
   Docs: [11](../docs/protocol/11-skills.md) §15.
 - Exsanguinate and its Transmission variant apply up to three physical damage-over-time stacks. Reap and
   Butchery use the strongest active application and settle Blood Charges when a marked enemy dies.
   Blood tendrils start within a forward cone and follow each beam's chain limit through distinct enemies.
   Vaal Reap spends souls to hit and create boiling blood, and player casts temporarily raise and fill Blood Charges.
+- Charge degeneration counts each interval once during party updates. Invalid clock samples no longer expire charges.
+  A reduced minimum becomes timed charges when the clock resumes.
 - Discharge and Discharge of Misery. Docs: [11](../docs/protocol/11-skills.md) Â§15.
 - Character panel sums. Docs: [11](../docs/protocol/11-skills.md) Â§14.
 - Character-panel leech limits and hit leech. Docs: [20](../docs/protocol/20-damage.md) Â§5b.
@@ -269,6 +274,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
+  end behind a walking target.
 - Vaal Power Siphon and Lightning Arrow totems fire once.
   Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
   [Doc](../docs/game/projectile-skills.md)

@@ -421,7 +421,8 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
    BrutusAreaName 0x169BA21A "The Warden's Quarters", MerveilArenaName "Merveil's Lair"), else (`%areaname%`, no key,
    no table) the area itself as variant 2; no compact int (type 1). `teleportNdisabled` gates (an arena's way in or a
    shortcut back, which the game unlocks; the Upper Prison's only door into Brutus's room is
-   "teleport3disabled-BrutusArenaName") are created open: the encounters that unlock them are not modelled.
+   "teleport3disabled-BrutusArenaName") are created open unless a quest rule names the area (`DisabledTeleportRule`)
+   or an encounter gates them itself (`TransitionShown`); most encounters that unlock them are not modelled.
 6. An enabled `entranceN` that got no object, to an area no other exit leads to, is an exit without a model at its
    point. In the game that is a portal or an NPC's boat that appears there (the way to Highgate after Malachai,
    Weylam's boat at The Beacon and the Brine King's Reef, the ways to Oriath from the Act 9 and Act 10 bosses), or a
