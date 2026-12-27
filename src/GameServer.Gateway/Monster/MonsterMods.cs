@@ -959,7 +959,8 @@ public sealed class MonsterModCatalog
         ModCatalog.Mod[] DomainAffixesSupported,
         ModCatalog.Mod[] DomainAffixesAll,
         ModCatalog.Mod[][] InnateByRarity,
-        System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone, int Level, bool Unsupported, string? SpawnTag), (ModCatalog.Mod Mod, int Weight)[]> Pools,
+        System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone,
+            int Level, bool Unsupported, string? SpawnTag), (ModCatalog.Mod Mod, int Weight)[]> Pools,
         System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone), ModTagBits> VarietyTagBits,
         System.Collections.Concurrent.ConcurrentDictionary<ModTagBits, CachedMonsterNames> RareNames);
 
@@ -1317,7 +1318,8 @@ public sealed class MonsterModCatalog
         int? count = null, IReadOnlyList<ModCatalog.Mod>? forced = null) =>
         Roll(variety, level, rarity, rng, alone, count, forced, spawnTag: null);
 
-    /// <summary><see cref="Roll(MonsterCatalog.Variety, int, MonsterRarity, Random, bool, int?, IReadOnlyList{ModCatalog.Mod}?)"/>
+    /// <summary><see cref="Roll(MonsterCatalog.Variety, int, MonsterRarity, Random, bool, int?,
+    /// IReadOnlyList{ModCatalog.Mod}?)"/>
     /// for a spawn that adds <paramref name="spawnTag"/> to the monster's tags (essence_monster, abyss_monster,
     /// delve_monster).</summary>
     public MonsterModSet Roll(MonsterCatalog.Variety variety, int level, MonsterRarity rarity, Random rng, bool alone,

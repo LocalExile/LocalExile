@@ -45,7 +45,8 @@ public static partial class Game
                 grants ??= BenevolentGrants.GetValue(area, static _ => []);
                 if (grants.Any(grant => ReferenceEquals(grant.Ally, ally))) continue;
                 ally.SetTemporaryStats(BenevolentStatsKey, BenevolentStats);
-                area.Buffs.Set(id, BuffRows.Spec(BenevolentAllyBuff, owner.ObjectId, BenevolentStats, BenevolentDuration));
+                area.Buffs.Set(id, BuffRows.Spec(BenevolentAllyBuff, owner.ObjectId, BenevolentStats,
+                    BenevolentDuration));
                 uint allyId = id, ownerId = owner.ObjectId;
                 var end = new StagedAttack(area, world =>
                 {

@@ -349,8 +349,8 @@ rows have a spawn weight. It can roll when its `Level` is at most the monster's 
 tags that the monster has gives a weight above 0. The monster's tags are its MonsterVarieties `TagsKeys`, `default`,
 `magic` or `rare` (the client adds the same tag when it reads the mods, `0x142205d50`; many mods have `magic` 0, so
 only rares get them) and `not_part_of_pack` for a monster on its own (`/spawn_mob`). A spawn adds `essence_monster`,
-`legion_monster` (a LegionMonsterVarieties row), `delve_monster` (the Azurite Mine) or `abyss_monster`, which some affixes weigh
-0. Each affix is drawn by weight
+`legion_monster` (a LegionMonsterVarieties row), `delve_monster` (the Azurite Mine) or `abyss_monster`, which some
+affixes weigh 0. Each affix is drawn by weight
 from the allowed ones, a ModFamily once, at most Rarity.dat's MaxPrefix / MaxSuffix of each kind; every monster mod
 has a fixed value. The counts are not in the client's data: Rarity.dat's `MinMods` / `MaxMods` (1–2, 4–6) are the
 items', and Monster.ot, MonsterMapDifficulty and WorldAreas have no count. So they follow poewiki's "Rarity" page: a

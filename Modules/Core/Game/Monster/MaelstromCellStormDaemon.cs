@@ -20,6 +20,7 @@ public static partial class Game
         daemon.ExpiresAt = AreaTime(player) + seconds + 1;
         using (ProjectileMutation(player))
             if (MonsterPresent(player, id, daemon))
-                EncounterProjectiles(player).ReleaseHostileStormOrb(id, daemon, attack, daemon.Walk.Position(AreaTime(player)));
+                EncounterProjectiles(player).ReleaseHostileStormOrb(id, daemon, attack,
+                    daemon.Walk.Position(AreaTime(player)));
     }
 }

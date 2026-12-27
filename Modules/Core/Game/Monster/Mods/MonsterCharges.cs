@@ -462,10 +462,12 @@ public static partial class Game
             GrantMonsterChargeCore(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now, AreaRng(player));
     }
 
-    static void GainChargesFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after, double now)
+    static void GainChargesFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after,
+        double now)
     {
         if (after == 0 || after >= before || monster.MaxLife == 0) return;
-        // One charge of a kind a quarter: both stats are flags (Stats.dat Semantics 4; Mods holds 100 or 1), not counts.
+        // One charge of a kind a quarter: both stats are flags (Stats.dat Semantics 4; Mods holds 100 or 1),
+        // not counts.
         bool frenzy = monster.Effects.GainFrenzyChargePerQuarterLifeValue > 0;
         bool power = monster.Effects.GainPowerChargePerQuarterLifeValue > 0;
         if (!frenzy && !power) return;

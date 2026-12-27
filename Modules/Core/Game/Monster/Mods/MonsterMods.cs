@@ -252,7 +252,8 @@ public static partial class Game
     /// <summary>The mods a new monster gets: <paramref name="kept"/> (a monster of a kept instance, a /mob_mods
     /// choice) when it has any, else freshly rolled for its rarity. Area packs pass <paramref name="alone"/> false;
     /// their magic monsters share one roll per monster name in the instance.</summary>
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
         MonsterModSet? kept, bool alone) =>
         MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods: 0);
 
@@ -287,7 +288,8 @@ public static partial class Game
             int count = ActorScale.Saturate(MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
             return rolls.Roll(variety, level, rarity, rng, alone, count, forced: null, spawnTag);
         }
-        if (rarity != MonsterRarity.Magic) return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
+        if (rarity != MonsterRarity.Magic)
+            return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
         if (magicExtra == 0)
         {
             if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
@@ -315,8 +317,8 @@ public static partial class Game
     static HashSet<int> LegionVarietyRows = [];
 
     /// <summary>The tag an area or encounter adds to its monsters' spawn tags: a LegionMonsterVarieties monster is a
-    /// legion_monster (the Faridun soldiers' rows lack the tag), every monster of the Azurite Mine a delve_monster, every
-    /// Abyss monster an abyss_monster. An imprisoned essence monster's essence_monster is passed by its caller.</summary>
+    /// legion_monster (the Faridun soldiers' rows lack the tag), every monster of the Azurite Mine a delve_monster,
+    /// every Abyss monster an abyss_monster. An imprisoned essence monster's essence_monster is passed by its caller.</summary>
     internal static string? MonsterSpawnTag(Player player, MonsterCatalog.Variety variety) =>
         LegionVarietyRows.Contains(variety.Row) ? "legion_monster"
         : player.Layout.Id == "Delve_Main" ? "delve_monster"

@@ -1304,7 +1304,8 @@ public static partial class Game
         var baseDamage = !kingActor && !brine && !atlas && spell
             ? MonsterSpellBaseDamage(nativeStats, baseMin, baseMax, 1.0)
             : DamagePacket.Of(DamageType.Physical, baseMin, baseMax);
-        // A skill with inherent Melee Splash carries the support's "less" damage on its own stat set (MonsterMeleeSplash).
+        // A skill with inherent Melee Splash carries the support's "less" damage on its own stat set
+        // (MonsterMeleeSplash).
         if (NativeMonsterStat(nativeStats, Stat.SupportMeleeSplashDamagePlusPctFinal) is var splashDamage and not 0)
             baseDamage = baseDamage.Scale(Math.Max(0, 1 + splashDamage / 100d));
         if (NativeMonsterStat(nativeStats, Stat.SkillLightningDamagePctToConvertToChaos) is > 0 and var lightningToChaos)
@@ -5475,8 +5476,13 @@ public static partial class Game
                 extraStats: stormDaemon ? [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)] : null,
                 ownedSkills: skills, ownedLooks: doubleLooks, ownedKit: doubleKit,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing || hurricane || stormDaemon || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 || stormDaemon ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane || stormDaemon, instanceOwned: hurricane || healing || stormDaemon,
-                extraKit: holyRelic is not null || summon.Effect >= 0 || stormDaemon || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
+                scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing
+                    || hurricane || stormDaemon || member.Row == EmpireBannerVariety,
+                unrisen: falling is not null || summon.ActorScalePct != 0 || stormDaemon ? false : null,
+                nonBlocking: holyRelic is not null || falling is not null || hurricane || stormDaemon,
+                instanceOwned: hurricane || healing || stormDaemon,
+                extraKit: holyRelic is not null || summon.Effect >= 0 || stormDaemon
+                    || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (spawnedId, summoned) =>
                 {
@@ -5488,13 +5494,15 @@ public static partial class Game
                     if (acts is not null) summoned.Attack = acts;
                     if (stormDaemon)
                     {
-                        // Left out of MonstersNear (NonTargetable: orbs, curses, minions), takes no damage, not counted as left.
+                        // Left out of MonstersNear (NonTargetable: orbs, curses, minions), takes no damage,
+                        // not counted as left.
                         summoned.NonTargetable = summoned.ProjectileUntargetable = true;
                         summoned.DamageImmune = summoned.ExcludedFromRemaining = true;
                         summoned.Attack = null;
                     }
                     spawnedAt = summoned.Walk.Position(now);
-                    if (ringBallista || falling is not null || hurricane || healing || stormDaemon) summonBody = summoned;
+                    if (ringBallista || falling is not null || hurricane || healing || stormDaemon)
+                        summonBody = summoned;
                     if (decoy && acts is not null) RegisterMercenaryDecoyLocked(player.Area, spawnedId, summoned, acts);
                     if (holyRelic is not null)
                         RegisterMercenaryRelicLocked(player, m, spawnedId, summoned, holyRelic);
@@ -7416,7 +7424,8 @@ public static partial class Game
                 int pick = random.Next(i, order.Length);
                 (order[i], order[pick]) = (order[pick], order[i]);
                 var hex = MonsterHitRandomHexes[order[i]];
-                // The skill's own hex of this row (the screech's level 15) stays: a later level 1 entry would replace it.
+                // The skill's own hex of this row (the screech's level 15) stays: a later level 1 entry
+                // would replace it.
                 int own = list.FindIndex(x => x.Row == hex.Buff);
                 if (own >= 0 && own < baseDebuffs.Count + hitDebuffs.Count) continue;
                 var native = ItemCurseStats(skills, hex.Effect, 1);
@@ -7437,7 +7446,8 @@ public static partial class Game
         return list;
     }
 
-    internal static void AddMonsterLevelHex(List<MonsterDebuffSpec> list, SkillCatalog catalog, string effect, int level)
+    internal static void AddMonsterLevelHex(List<MonsterDebuffSpec> list, SkillCatalog catalog, string effect,
+        int level)
     {
         var native = ItemCurseStats(catalog, effect, level);
         if (native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is not (> 0 and var duration)) return;
