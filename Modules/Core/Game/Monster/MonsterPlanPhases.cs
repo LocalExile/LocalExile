@@ -828,8 +828,8 @@ public static partial class Game
         MonsterBrains.SetFleeing(m, false, now);
     }
 
-    /// <summary>Ends a flight whose time is up. Asked before the targeting gate, which skips a monster that lost its
-    /// target and stands outside its notice range.</summary>
+    /// <summary>Ends a flight whose time is up, or one whose monster is no longer Hostile (converted). Asked before the
+    /// targeting gate, which skips a monster that lost its target and stands outside its notice range.</summary>
     static void EndExpiredTricksterFlight(SpawnedMonster m, double now)
     {
         if (TricksterCycles.TryGetValue(m, out var cycle) && cycle.FleeUntil > 0
