@@ -838,7 +838,7 @@ public sealed class AreaDelta(GameArea area)
         if (packet.Length < 2
             || (packet[0] << 8 | packet[1]) != GameServer.Core.Protocol.Instance.InstanceProtocol.MoveToId)
             return false;
-        return Discard(records, ref cancelled) || Discard(held, ref cancelledHeld);
+        return Discard(records, ref cancelled) || Discard(held, ref cancelledHeld) || DiscardReplacement();
 
         bool Discard(List<Record> queue, ref int count)
         {
@@ -849,6 +849,21 @@ public sealed class AreaDelta(GameArea area)
                     count++;
                     return true;
                 }
+            return false;
+        }
+
+        bool DiscardReplacement()
+        {
+            var waiting = replacements;
+            if (waiting is null) return false;
+            foreach (var (entity, queue) in waiting)
+                for (int i = queue.Count - 1; i >= 0; i--)
+                    if (queue[i].Only is not null && ReferenceEquals(queue[i].Bytes, packet))
+                    {
+                        queue.RemoveAt(i);
+                        if (queue.Count == 0) waiting.Remove(entity);
+                        return true;
+                    }
             return false;
         }
     }
