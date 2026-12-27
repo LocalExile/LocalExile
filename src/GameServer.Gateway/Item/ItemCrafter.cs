@@ -695,24 +695,33 @@ public static class ItemCrafter
                 || SocketLayout.Apply(item, type, colours, links, out error, SocketLayout.CapacityOverride) is not { } socketed) return null;
             else item = socketed;
         }
-        // A normal item's "Has # Abyssal Sockets" mod puts those sockets on it, beside the layout it has (given or default).
+        // A normal item's "Has # Abyssal Sockets" mod puts those sockets on it, beside the layout it has (given or
+        // default).
         if (string.IsNullOrWhiteSpace(spec.Unique)) item = WithAbyssSockets(item, type, items);
         error = null;
         return item;
     }
 
-    /// <summary>The item with the abyssal sockets its "Has # Abyssal Sockets" mod gives, as the Hollow Fossil gives them: the
-    /// ordinary sockets and links it has stay (the last ones go when they would not fit beside the abyssal ones), the abyssal
-    /// ones follow, unlinked. An item without the mod, or with "Has No Sockets", is returned as it is.</summary>
+    /// <summary>The item with the abyssal sockets its "Has # Abyssal Sockets" mod gives, as the Hollow Fossil gives
+    /// them: the ordinary sockets and links it has stay (the last ones go when they would not fit beside the abyssal
+    /// ones), the abyssal ones follow, unlinked. "Cannot have non-abyssal sockets" leaves only the abyssal ones. An
+    /// item without the mod, with "Has No Sockets", or on a base that takes no sockets, is returned as it is. The
+    /// capacity is the base's, or the dev flag's when set, as for the layout above.</summary>
     static Item WithAbyssSockets(Item item, ItemCatalog.BaseType type, ItemCatalog items)
     {
         var local = ItemModStats.Local(item, items.Mods);
-        if (local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) <= 0 || local.ContainsKey(Stat.LocalHasNoSockets)) return item;
+        if (local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) <= 0 || local.ContainsKey(Stat.LocalHasNoSockets))
+            return item;
         if (type.Id == AbyssJewels.StygianVise) return AbyssJewels.StygianSockets(item, local);
         int capacity = CurrencyEffects.SocketCapacity(item, type);
+        if (capacity == 0) return item;
+        if (SocketLayout.CapacityOverride is > 0 and var cap) capacity = Math.Min(cap, SocketLayout.MaximumSockets);
         int wanted = Math.Clamp(local[Stat.LocalHasXAbyssSockets], 0, capacity);
-        var ordinary = item.Sockets.Where(s => s.Colour != SocketColour.Abyss).Take(Math.Max(0, capacity - wanted)).ToList();
-        // The link groups of the ordinary sockets, cut where the sockets end (a layout without links is one socket per group).
+        var ordinary = local.ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets)
+            ? []
+            : item.Sockets.Where(s => s.Colour != SocketColour.Abyss).Take(Math.Max(0, capacity - wanted)).ToList();
+        // The link groups of the ordinary sockets, cut where the sockets end (a layout without links is one socket
+        // per group).
         var groups = new List<byte>();
         int left = ordinary.Count;
         foreach (byte group in item.Links ?? [])
