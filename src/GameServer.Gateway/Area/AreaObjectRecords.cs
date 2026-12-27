@@ -11,6 +11,9 @@ using GameServer.Core.Protocol.Instance;
 public sealed class AreaObjectRecords(GameArea area)
 {
     readonly Dictionary<uint, List<AreaDelta.Record>> objects = [];
+    // Summoned bodies use ordinary object IDs, but join from the live roster.
+    // Retain just their sequence until the removal, which can follow roster eviction.
+    readonly Dictionary<uint, long> rosterCreates = [];
     readonly Dictionary<uint, HashSet<Player>> directRecipients = [];
     readonly Dictionary<uint, Dictionary<byte, AreaDelta.Record>> lifeSnapshots = [];
     readonly Dictionary<uint, Dictionary<ushort, AreaDelta.Record>> directBuffs = [];
@@ -31,7 +34,7 @@ public sealed class AreaObjectRecords(GameArea area)
     void InstallLocked(AreaDelta.Record create, Player? recipient = null)
     {
         uint id = create.Entity;
-        if (objects.ContainsKey(id)) area.Delta.DeferComponentRemoval(id);
+        if (rosterCreates.Remove(id) || objects.ContainsKey(id)) area.Delta.DeferComponentRemoval(id);
         objects[id] = [create];
         if (recipient is null) directRecipients.Remove(id);
         else directRecipients[id] = [recipient];
@@ -138,13 +141,19 @@ public sealed class AreaObjectRecords(GameArea area)
 
     internal void Written(AreaDelta.Record record)
     {
-        if (record.Only is not null || record.Except is not null
-            || record.Kind is AreaDelta.Kind.Message or AreaDelta.Kind.Remove || record.Bytes.Length < 12) return;
+        if (record.Kind is AreaDelta.Kind.Message or AreaDelta.Kind.Remove || record.Bytes.Length < 12) return;
+        bool scoped = record.Only is not null || record.Except is not null;
+        if (scoped && record.Kind != AreaDelta.Kind.Create) return;
         uint id = record.Entity;
         if (IsPlayer(id) || IsSharedMonster(id)) return;
         lock (objects)
         {
-            if (area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) return;
+            if (area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id))
+            {
+                if (record.Kind == AreaDelta.Kind.Create) InstallRosterLocked(id, record.CreateSequence);
+                return;
+            }
+            if (scoped) return;
             objects.TryGetValue(id, out var records);
             if (record.Kind == AreaDelta.Kind.Create)
             {
@@ -193,7 +202,16 @@ public sealed class AreaObjectRecords(GameArea area)
                 ClearSnapshotsLocked(entity);
                 return;
             }
-            if (area.Monsters.ContainsKey(entity) || area.DormantRoster.ContainsKey(entity)) return;
+            if (area.Monsters.ContainsKey(entity) || area.DormantRoster.ContainsKey(entity))
+            {
+                if (kind == AreaDelta.Kind.Create)
+                {
+                    long sequence = rosterCreates.TryGetValue(entity, out long shared) ? shared : started ?? WorldObject.NextSequence();
+                    InstallRosterLocked(entity, sequence);
+                    Published(sequence);
+                }
+                return;
+            }
             var copy = bytes.ToArray();
             if (kind == AreaDelta.Kind.Create && copy.Length >= 12)
             {
@@ -299,9 +317,23 @@ public sealed class AreaObjectRecords(GameArea area)
         }
     }
 
+    void InstallRosterLocked(uint id, long sequence)
+    {
+        if (CreationOf(id) is { } prior)
+        {
+            if (prior >= sequence) return;
+            area.Delta.DeferComponentRemoval(id);
+            objects.Remove(id);
+            directRecipients.Remove(id);
+            ClearSnapshotsLocked(id);
+        }
+        rosterCreates[id] = sequence;
+    }
+
     internal long? CreationOf(uint entity)
     {
-        lock (objects) return objects.GetValueOrDefault(entity)?[0].CreateSequence;
+        lock (objects) return rosterCreates.TryGetValue(entity, out var roster)
+            ? roster : objects.GetValueOrDefault(entity)?[0].CreateSequence;
     }
 
     // One direct write per viewer can be inside the send gate. Make the attempt
@@ -372,7 +404,11 @@ public sealed class AreaObjectRecords(GameArea area)
         retired = false;
         lock (objects)
         {
-            var current = objects.GetValueOrDefault(entity)?[0].CreateSequence;
+            var current = CreationOf(entity);
+            // The owner retains its own handle while leaving. If the move fails,
+            // its broadcast restores that sequence without retaining departed bodies.
+            if (record.Except is not null && record.DirectRemoval is null && rosterCreates.Remove(entity))
+                return false;
             bool pending = false;
             if (record.DirectRemoval is null)
             {
@@ -390,6 +426,7 @@ public sealed class AreaObjectRecords(GameArea area)
             retired = current == original;
             if (retired)
             {
+                rosterCreates.Remove(entity);
                 objects.Remove(entity);
                 directRecipients.Remove(entity);
                 ClearSnapshotsLocked(entity);

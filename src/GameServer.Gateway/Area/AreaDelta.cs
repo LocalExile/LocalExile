@@ -191,7 +191,7 @@ public sealed class AreaDelta(GameArea area)
     {
         lock (viewers)
             if (viewers.ContainsKey(entity)) return;
-        if (!area.Objects.Has(entity)) RemoveComponents(entity);
+        if (area.Objects.CreationOf(entity) is null) RemoveComponents(entity);
     }
 
     // The replay entry was already retired by the direct sender. Only viewers of that lifetime
@@ -298,9 +298,19 @@ public sealed class AreaDelta(GameArea area)
             && (recipients.Count > 1 || recipients.Contains(viewer));
     }
 
-    // Both a join replay and a broadcast to everyone except the sender can reuse a direct birth.
-    long CreateSequence(uint id, Player? onlyOrExcept) =>
-        onlyOrExcept is not null && area.Objects.CreationOf(id) is { } shared ? shared : WorldObject.NextSequence();
+    // A join snapshot reconstructs a body from the roster. A returning owner
+    // also keeps its own copy while the other viewers receive the body again.
+    long CreateSequence(Record record)
+    {
+        uint id = record.Entity;
+        if (record.Only is not null || record.Except is not null)
+        {
+            if (area.Objects.CreationOf(id) is { } shared) return shared;
+            if (record.Except?.Connection.OwnedAreaCreate(id) is { } owner
+                && (area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id))) return owner;
+        }
+        return WorldObject.NextSequence();
+    }
 
     /// <summary>A framed update for the exact object the sender observed or admitted.</summary>
     public void AddWorld(WorldObject target, byte[] bytes, string? log, WorldOrder order, Player? only) =>
@@ -311,7 +321,7 @@ public sealed class AreaDelta(GameArea area)
     {
         area.AssertOwner();
         if (record.Kind == Kind.Create && record.CreateSequence == 0)
-            record = record with { CreateSequence = CreateSequence(record.Entity, record.Only ?? record.Except) };
+            record = record with { CreateSequence = CreateSequence(record) };
         if (record.Kind == Kind.Remove && record.RemovalThrough is null)
             record = record with { RemovalThrough = WorldObject.LatestSequence };
         // Shared entities replayed to a joining player (peer players 0x20000000, shared monsters 0x08000000,
