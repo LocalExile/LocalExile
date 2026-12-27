@@ -703,6 +703,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
+    /// <summary>The summoner a minion's death still costs life, and the share per ten thousand; null once charged or
+    /// dropped. On the body, as <see cref="LifeShareKillPending"/> is, so it outlasts a module reload.</summary>
+    public (uint ParentId, SpawnedMonster Parent, int Permyriad)? LifeShare;
+    /// <summary>Its minions' deaths killed it and the kill has not run yet.</summary>
+    public bool LifeShareKillPending;
     public ItemDrops.Drop? AnimatedStrongboxWeapon;
     /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
     public bool ExcludedFromRemaining;

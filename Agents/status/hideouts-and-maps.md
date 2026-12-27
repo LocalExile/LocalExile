@@ -252,6 +252,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   encounters, Lost Shipments, Kalguuran Scarabs, Refiner's Bargain, Prospecting Astrolabe integration, 3 boss arenas
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
+  Map devices show their reward icons independently (verified live).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
   Placed Recombinators in your own hideout open the Recombinator window after walk-up once unlocked (live in 3.29.3d).
   Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
@@ -629,6 +630,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   lanes spawn; opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
   Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
   Cassia's Pride distinguishes damage sources.
+  Once the defence ends, foundations and towers offer no more build or upgrade menu.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
@@ -842,7 +844,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Fumes adds mine guards and a native enrage visual with +50% item quantity on affected monsters; its radius,
     guard placement and exact official combat tuning remain server approximations.
     Entry sends a full snapshot without a zero-gain event; chart opening refreshes its gauge with 0x226.
-    Two unchanged-value updates settle the paused chart and invalidate its label position; the number follows the fill edge.
+    Two updates for an unchanged saved balance settle the paused chart; its number follows the fill edge.
     A third update suppresses the native invalidation. Both the fill and label were verified without client changes.
   - The native HUD gauge is permanent in mine areas (type 27). Niko maps now keep its transient display visible
     with resource refreshes at the real saved balance, without gain popups. Native checks confirmed visibility

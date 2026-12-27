@@ -842,6 +842,11 @@ public static partial class Game
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 if (player.LeavingArea) return;
                 now = ProjectileWorldTime(player);
+                if (!double.IsFinite(now))
+                {
+                    if (player.PlayerLife == 0) session.Die();
+                    return;
+                }
                 session.SettleDegeneration(now);
                 // Idle charges have no deadline to retime; degeneration still settles on its own clock.
                 if (session.TimesCharges)

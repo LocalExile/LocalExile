@@ -21,31 +21,83 @@ public sealed class ChargeDegeneration
     public Item[] Items = [];
     public bool Active;
 
+    internal readonly Lock Gate = new();
+    long lifetime;
+    internal long Lifetime => Volatile.Read(ref lifetime);
+
+    internal static double FiniteOrZero(double value) => double.IsFinite(value) ? value : 0;
+
     public void Clear(double at)
     {
-        At = at; HitUntil = CritUntil = 0; Active = false;
-        Array.Clear(Pending); Array.Clear(TakenCarry); Array.Clear(BypassCarry);
-        Array.Clear(PerMinute); Hosts = []; Items = [];
+        lock (Gate)
+        {
+            Interlocked.Increment(ref lifetime);
+            At = double.IsFinite(at) ? at : double.NaN; HitUntil = CritUntil = 0; Active = false;
+            Array.Clear(Pending); Array.Clear(TakenCarry); Array.Clear(BypassCarry);
+            Array.Clear(PerMinute); Hosts = []; Items = [];
+        }
     }
 
     public void Advance(double now, ChargeSession session, Func<double, double, double> moving) =>
         Advance(now, session, moving, null);
 
-    internal void Advance(double now, ChargeSession session, Func<double, double, double> moving, Func<DamageType, DamageTakenWindow>? taken, Func<uint, int>? stats = null)
+    internal void Advance(double now, ChargeSession session, Func<double, double, double> moving,
+        Func<DamageType, DamageTakenWindow>? taken, Func<uint, int>? stats = null)
     {
-        if (double.IsNaN(At)) { At = now; return; }
-        if (now <= At) return;
+        if (!double.IsFinite(now)) return;
+        Span<double> accrued = stackalloc double[5];
+        Span<int> rates = stackalloc int[3];
+        double start, hit, crit;
+        long? generation = null;
+        while (true)
+        {
+            lock (Gate)
+            {
+                if (!double.IsFinite(At)) { At = now; return; }
+                generation ??= Lifetime;
+                if (generation != Lifetime || now <= At) return;
+                if (PerMinute[0] <= 0 && PerMinute[1] <= 0 && PerMinute[2] <= 0) { At = now; return; }
+                start = At;
+                hit = HitUntil;
+                crit = CritUntil;
+                PerMinute.AsSpan(0, 3).CopyTo(rates);
+            }
+            // Movement, guards and stats can re-enter settlement or wait on another player.
+            // Only commit a complete interval. If another caller won, price just the remaining tail.
+            accrued.Clear();
+            Accrue(start, now, hit, crit, rates, session, moving, taken, stats, accrued);
+            lock (Gate)
+            {
+                if (generation != Lifetime || now <= At) return;
+                if (At != start || !hit.Equals(HitUntil) || !crit.Equals(CritUntil)
+                    || !rates.SequenceEqual(PerMinute.AsSpan(0, 3))) continue;
+                for (int i = 0; i < accrued.Length; i++)
+                {
+                    double sum = FiniteOrZero(Pending[i]) + accrued[i];
+                    if (double.IsFinite(sum)) Pending[i] = sum;
+                }
+                At = now;
+                return;
+            }
+        }
+    }
+
+    static void Accrue(double start, double now, double hit, double crit, ReadOnlySpan<int> rates,
+        ChargeSession session, Func<double, double, double> moving, Func<DamageType, DamageTakenWindow>? taken,
+        Func<uint, int>? stats, Span<double> accrued)
+    {
         for (int i = 0; i < 3; i++)
         {
             var type = i == 0 ? ChargeType.Endurance : i == 1 ? ChargeType.Frenzy : ChargeType.Power;
-            if (PerMinute[i] <= 0 || session.Converted(type)) continue;
-            var limits = session.Limits(type);
-            int minimum = limits.Minimum, count = session.Effective(type);
-            double end = Math.Min(now, i == 0 ? HitUntil : i == 2 ? CritUntil : double.PositiveInfinity);
-            if (end <= At || count <= 0 && minimum <= 0) continue;
+            if (rates[i] <= 0) continue;
+            var (minimum, count, expiry) = session.DegenerationSource(type);
+            double window = i == 0 ? hit : i == 2 ? crit : now;
+            if (!double.IsFinite(window)) continue;
+            double end = Math.Min(now, window);
+            if (end <= start || count <= 0 && minimum <= 0) continue;
             // Only the original frenzy component requires movement. The final damage
             // type determines the guard window, resistance and resource routing.
-            var packet = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(Types[i], PerMinute[i], PerMinute[i]),
+            var packet = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(Types[i], rates[i], rates[i]),
                 stats ?? session.ObservedStat);
             for (int slot = 0; slot < Destinations.Length; slot++)
             {
@@ -53,13 +105,23 @@ public sealed class ChargeDegeneration
                 double rate = packet[target].Min;
                 if (rate <= 0) continue;
                 var damageTime = taken?.Invoke(target) ?? default;
-                double Seconds(double until) => i == 1 ? damageTime.MovingSeconds(At, until, moving) : damageTime.Seconds(At, until);
+                double Seconds(double until) => i == 1
+                    ? damageTime.MovingSeconds(start, until, moving) : damageTime.Seconds(start, until);
                 double seconds = minimum * Seconds(end)
-                    + Math.Max(0, count - minimum) * Seconds(Math.Min(end, session.State.ExpiresAt(type)));
-                Pending[slot] += seconds * rate / 60d;
+                    + Math.Max(0, count - minimum) * Seconds(Math.Min(end, expiry));
+                double sum = accrued[slot] + seconds * rate / 60d;
+                if (double.IsFinite(sum)) accrued[slot] = sum;
             }
         }
-        At = now;
+    }
+
+    internal void Drain(Span<double> amounts)
+    {
+        lock (Gate)
+        {
+            Pending.CopyTo(amounts);
+            Array.Clear(Pending);
+        }
     }
 }
 
@@ -72,26 +134,54 @@ public static partial class Game
     {
         var session = ChargesOf(player); var state = session.Degeneration;
         double now = ResourceEffectsTime(player);
+        if (!double.IsFinite(now)) return;
         var active = worn.Where(w => !inactive.Contains(w.Id)).ToArray();
         var items = active.Select(w => w.Item).ToArray();
-        if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch
-            || !CurrentGameWork || player.Closed || player.RageRetired || player.PlayerLife == 0)
+        bool current = CurrentGameWork;
+        Item[] previous;
+        long generation;
+        lock (state.Gate)
         {
-            state.Clear(now); state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch;
-            state.Items = []; state.Hosts = []; Array.Clear(state.PerMinute);
+            if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch
+                || !current || player.Closed || player.RageRetired || player.PlayerLife == 0)
+            {
+                state.Clear(now);
+                state.Rules = CombatLifetime;
+                state.Epoch = player.ProjectileEpoch;
+            }
+            previous = state.Items;
+            generation = state.Lifetime;
         }
-        if (player.LeavingArea || !CurrentGameWork || player.Closed || player.RageRetired || player.PlayerLife == 0) return;
+        if (player.LeavingArea || !current || player.Closed || player.RageRetired || player.PlayerLife == 0)
+            return;
         session.SettleDegeneration(now);
-        if (items.Length != state.Items.Length || items.Where((item, i) => !ReferenceEquals(item, state.Items[i])).Any())
+        int[]? rates = null;
+        uint[]? hosts = null;
+        if (items.Length != previous.Length || items.Where((item, i) => !ReferenceEquals(item, previous[i])).Any())
         {
             var raw = ItemModStats.Sum(items, ItemsFor(player).Mods);
-            state.PerMinute = ChargeDegeneration.Coefficients.Select(n => Math.Max(0, raw.GetValueOrDefault(n))).ToArray();
-            state.Items = items;
-            state.Hosts = active.Where(w => ItemModStats.Sum([w.Item], ItemsFor(player).Mods)
-                .Any(s => ChargeDegeneration.Coefficients.Contains(s.Key) && s.Value > 0)).Select(w => w.Id).Order().ToArray();
+            rates = ChargeDegeneration.Coefficients.Select(n => Math.Max(0, raw.GetValueOrDefault(n))).ToArray();
+            hosts = active.Where(w => ItemModStats.Sum([w.Item], ItemsFor(player).Mods)
+                .Any(s => ChargeDegeneration.Coefficients.Contains(s.Key) && s.Value > 0))
+                .Select(w => w.Id).Order().ToArray();
         }
-        state.Active = state.Hosts.Length > 0;
-        if (state.Active) ResourceEffectsOf(player);
+        // Even an unchanged loadout may have been retired while settling the previous interval.
+        if (!CurrentGameWork) return;
+        bool enabled;
+        lock (state.Gate)
+        {
+            if (generation != state.Lifetime || !ReferenceEquals(previous, state.Items)
+                || player.PlayerLife == 0 || player.LeavingArea
+                || state.Epoch != player.ProjectileEpoch || player.Closed || player.RageRetired) return;
+            if (rates is not null && hosts is not null)
+            {
+                state.PerMinute = rates;
+                state.Items = items;
+                state.Hosts = hosts;
+            }
+            enabled = state.Active = state.Hosts.Length > 0;
+        }
+        if (enabled) ResourceEffectsOf(player);
     }
 
     static bool ChargeFireDegenerationActive(Player player, double now)
@@ -132,24 +222,51 @@ public static partial class Game
     public static int AdvanceChargeDegenerationLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         var session = ChargesOf(player); var state = session.Degeneration;
-        if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch
-            || player.Closed || player.LeavingArea || player.RageRetired || !CurrentGameWork)
-        { state.Clear(now); return 0; }
-        if (!state.Active && !state.Pending.Any(p => p > 0)) return 0;
+        if (!double.IsFinite(now)) return 0;
+        bool current = CurrentGameWork;
+        long generation;
+        lock (state.Gate)
+        {
+            if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch
+                || player.Closed || player.LeavingArea || player.RageRetired || !current)
+            { state.Clear(now); return 0; }
+            if (!state.Active && !state.Pending.Any(p => p > 0)) return 0;
+            generation = state.Lifetime;
+        }
         int Get(uint name) => GolemStat(stats, name);
         state.Advance(now, session, player.Walk.MovingSeconds, session.DegenerationDamageTime, Get);
         var immune = PlayerImmunities(player, stats);
         var reduction = PlayerDamageReduction(player, stats, hit: false);
+        // Only the owner applies damage. Peers may accrue the next interval during application.
+        Span<double> amounts = stackalloc double[5];
+        lock (state.Gate)
+        {
+            if (generation != state.Lifetime) return 0;
+            state.Drain(amounts);
+        }
         int total = 0;
         for (int i = 0; i < ChargeDegeneration.Destinations.Length; i++)
         {
-            double raw = state.Pending[i]; state.Pending[i] = 0;
+            double raw = amounts[i];
             var type = ChargeDegeneration.Destinations[i];
-            if (raw <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea || !CurrentGameWork
+            if (!double.IsFinite(raw) || raw <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+                || player.RageRetired || !CurrentGameWork
                 || InGracePeriod(player) || InTown(player) || player.Immune || Get(Stat.BaseCannotBeDamaged) != 0 || HardcoreProgressBlocked(player)
                 || immune.Contains(type)) continue;
-            int life = TakeSelfDotComponent(player, type, raw, now, stats, Get, reduction,
-                ref state.TakenCarry[i], ref state.BypassCarry[i]);
+            double taken, bypass;
+            lock (state.Gate)
+            {
+                if (generation != state.Lifetime || state.Epoch != player.ProjectileEpoch) return total;
+                taken = state.TakenCarry[i];
+                bypass = state.BypassCarry[i];
+            }
+            int life = TakeSelfDotComponent(player, type, raw, now, stats, Get, reduction, ref taken, ref bypass);
+            lock (state.Gate)
+            {
+                if (generation != state.Lifetime || state.Epoch != player.ProjectileEpoch) return total;
+                state.TakenCarry[i] = taken;
+                state.BypassCarry[i] = bypass;
+            }
             life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, Get);
             player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
             total = ActorScale.Saturate((long)total + life);
@@ -161,14 +278,33 @@ public static partial class Game
     public static CarriedChargeDegeneration CaptureChargeDegeneration(Player player, double at)
     {
         var session = ChargesOf(player); session.SettleDegeneration(at); var state = session.Degeneration;
-        return new([.. state.Hosts], Math.Max(0, state.HitUntil - at), Math.Max(0, state.CritUntil - at),
-            [.. state.Pending], [.. state.TakenCarry], [.. state.BypassCarry]);
+        lock (state.Gate)
+        {
+            double hit = ChargeDegeneration.FiniteOrZero(state.HitUntil - at);
+            double crit = ChargeDegeneration.FiniteOrZero(state.CritUntil - at);
+            return new([.. state.Hosts], Math.Max(0, hit), Math.Max(0, crit),
+                [.. state.Pending], [.. state.TakenCarry], [.. state.BypassCarry]);
+        }
     }
     public static void RestoreChargeDegeneration(Player player, CarriedChargeDegeneration value, double at)
     {
-        var state = ChargesOf(player).Degeneration; state.Clear(at);
-        state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch; state.Hosts = [.. value.Hosts];
-        state.HitUntil = at + value.HitSeconds; state.CritUntil = at + value.CritSeconds;
-        value.Pending.CopyTo(state.Pending, 0); value.TakenCarry.CopyTo(state.TakenCarry, 0); value.BypassCarry.CopyTo(state.BypassCarry, 0);
+        if (!double.IsFinite(at)) return;
+        var state = ChargesOf(player).Degeneration;
+        lock (state.Gate)
+        {
+            state.Clear(at);
+            state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch; state.Hosts = [.. value.Hosts];
+            state.HitUntil = ChargeDegeneration.FiniteOrZero(at + value.HitSeconds);
+            state.CritUntil = ChargeDegeneration.FiniteOrZero(at + value.CritSeconds);
+            Restore(value.Pending, state.Pending);
+            Restore(value.TakenCarry, state.TakenCarry);
+            Restore(value.BypassCarry, state.BypassCarry);
+        }
+
+        static void Restore(double[] from, double[] to)
+        {
+            for (int i = 0; i < Math.Min(from.Length, to.Length); i++)
+                to[i] = ChargeDegeneration.FiniteOrZero(from[i]);
+        }
     }
 }
