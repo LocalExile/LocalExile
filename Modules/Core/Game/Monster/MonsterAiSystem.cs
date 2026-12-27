@@ -525,6 +525,27 @@ public static partial class Game
         return true;
     }
 
+    // A replacement view keeps the clock running, but join order cannot decide who
+    // the landing hits. Only after a handoff, use the nearest eligible player at contact.
+    // The skill still checks its own reach and applies ground at the original aim.
+    internal static void SelectTravelRecipient(ref Player player, uint originalTarget, SpawnedMonster monster,
+        (int X, int Y) landing)
+    {
+        if (player.Id == originalTarget) return;
+        Player? nearest = null;
+        double best = double.PositiveInfinity;
+        foreach (var peer in player.Frames.Players())
+        {
+            if (!ReferenceEquals(peer.Frames, player.Frames) || !AreaAiPlayerCurrent(peer, out _)
+                || !ReferenceEquals(peer.Area, player.Area) || peer.PlayerLife == 0 || peer.Paused || peer.Immune
+                || !monster.CanFight(peer) || InGracePeriod(peer)) continue;
+            double distance = Dist(landing, peer.Walk.Position(AreaTime(peer)));
+            if (nearest is null || distance < best || distance == best && peer.Id < nearest.Id)
+                (nearest, best) = (peer, distance);
+        }
+        if (nearest is not null) ContinueMonsterAction(ref player, nearest);
+    }
+
     // Work of the area's pass that sends, run as the player's: on their frame waits (AreaUpdateContext) and output guard.
     static async Task AsPlayer(Player player, PlayerUpdatesState updates, Func<Task> work)
     {

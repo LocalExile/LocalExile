@@ -1134,12 +1134,14 @@ public static partial class MonsterSkills
         {
             // The slide and its landing belong to the area even when the original target leaves.
             // A speed change can move the landing earlier than the current wait.
+            uint originalTarget = player.Id;
             do
             {
                 double until = Math.Min(leapMotion.LandsAt, AreaTime(player) + FrameMs / 2000d);
                 if (!ContinueTravel(ref player, m, action, await WaitSharedMonsterAction(player, id, m, action,
                     until, leapMotion.Binding))) return;
             } while (AreaTime(player) < leapMotion.LandsAt);
+            SelectTravelRecipient(ref player, originalTarget, m, target);
         }
         else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * Contact() + warpDelay)) return;
         switch (use.Shape)
@@ -1988,6 +1990,7 @@ public static partial class MonsterSkills
         SpawnedMonster m, int action, MonsterAttack a, int bonusPct, int throughDistance, IReadOnlyDictionary<uint, int> stats)
     {
         if (m.Binding is not { } binding) return;
+        uint originalTarget = player.Id;
         int ownPct = m.Mods.Effects.MovementPct;
         var motion = new ChargeMotion(m, action, binding,
             Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct), player.LockstepActionTail, ownPct);
@@ -2066,7 +2069,9 @@ public static partial class MonsterSkills
 
         if (!a.Damage.IsZero && ReferenceEquals(m.Binding, binding) && MonsterActionCurrent(player, id, m, action))
         {
-            double fraction = Math.Clamp(Dist(from, m.Walk.Position(AreaTime(player))) / ChargeDistance, 0, 1);
+            var landing = m.Walk.Position(AreaTime(player));
+            SelectTravelRecipient(ref player, originalTarget, m, landing);
+            double fraction = Math.Clamp(Dist(from, landing) / ChargeDistance, 0, 1);
             double more = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ShieldChargeDamagePlusPctMaximum) * fraction / 100);
             await MonsterContact(player, id, m, action, seq, a with
             {
