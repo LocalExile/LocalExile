@@ -548,6 +548,36 @@ public sealed class AreaBuffs(GameArea area)
         return null;
     }
 
+    static bool Hidden(Entry entry) => entry.PlayerOwner?.Entity.AwaitingBuffCreate == true;
+
+    /// <summary>Count down buffs during bootstrap without sending them ahead of the shared create.</summary>
+    public void BeforePlayerCreate(Player player)
+    {
+        lock (gate)
+            if (CanPublishHere(player)) player.Registration.Entity.AwaitingBuffCreate = true;
+    }
+
+    /// <summary>The player's create has been queued. Publish surviving rows to everyone after it.</summary>
+    public void AfterPlayerCreate(Player player)
+    {
+        lock (gate)
+        {
+            var owner = player.Registration.Entity;
+            if (!owner.AwaitingBuffCreate || !CanPublishHere(player)) return;
+            owner.AwaitingBuffCreate = false;
+            if (!writtenByEntity.TryGetValue(player.Id, out var keys)) return;
+            foreach (var key in keys.ToArray())
+            {
+                var row = written[key];
+                if (row.Entry.PlayerOwner?.Entity != owner) continue;
+                if (row.Ends > area.Time && !pending.ContainsKey(key))
+                    StageValidated(key, row.Entry with { Deadline = row.Ends });
+                RemoveWrittenLocked(key);
+            }
+            CompactExpiriesLocked();
+        }
+    }
+
     /// <summary>A client that joins the area is written every buff the area's entities have, with their instances.</summary>
     public void Join(Player player)
     {
@@ -557,7 +587,7 @@ public sealed class AreaBuffs(GameArea area)
             double now = area.Time;
             foreach (var (key, (instance, entry, ends)) in written)
             {
-                if (ends <= now || entry.PlayerOwner is { } owner && !owner.CurrentEntity(area)
+                if (ends <= now || Hidden(entry) || entry.PlayerOwner is { } owner && !owner.CurrentEntity(area)
                     || !area.Delta.CanReplay(key.Entity, player)) continue;
                 var buff = entry.Snapshot;
                 var current = double.IsFinite(ends) ? buff with { U68 = Buff.Seconds((ends - now) * CountdownRate(buff)) } : buff;
@@ -669,7 +699,11 @@ public sealed class AreaBuffs(GameArea area)
     {
         lock (gate)
         {
-            if (creating is not null && !CanPublishHere(creating)) return false;
+            if (creating is not null)
+            {
+                if (!CanPublishHere(creating)) return false;
+                creating.Registration.Entity.AwaitingBuffCreate = true;
+            }
             if (rowObservers?.Remove(entity, out var weak) == true && weak.TryGetTarget(out var changes))
                 Invalidate(changes);
             var live = creating is null ? null : CreationGrants(creating);
@@ -734,7 +768,9 @@ public sealed class AreaBuffs(GameArea area)
                     RemoveWrittenLocked(expired.Key);
                     if (Observer(expired.Key.Entity) is { } changes)
                         Interlocked.Increment(ref changes.Revision);
-                    area.Delta.Add(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
+                    if (!Hidden(current.Entry))
+                        area.Delta.Add(expired.Key.Entity,
+                            InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
                 }
                 // A staged addition can spend a slot released later in pending order.
                 foreach (var (key, staged) in pending)
@@ -748,7 +784,8 @@ public sealed class AreaBuffs(GameArea area)
                     }
                     if (!written.TryGetValue(key, out var old) || (pending[key] is not null && old.Ends > now)) continue;
                     RemoveWrittenLocked(key);
-                    area.Delta.Add(key.Entity, InstanceEntities.RemoveBuff(key.Entity, old.Instance));
+                    if (!Hidden(old.Entry))
+                        area.Delta.Add(key.Entity, InstanceEntities.RemoveBuff(key.Entity, old.Instance));
                 }
                 foreach (var (key, staged) in pending)
                 {
@@ -789,7 +826,7 @@ public sealed class AreaBuffs(GameArea area)
                         timedCount++;
                         expiries.Enqueue((key, instance), ends);
                     }
-                    area.Delta.Add(entity, buff.Add(entity, instance, replace: replace));
+                    if (!Hidden(entry)) area.Delta.Add(entity, buff.Add(entity, instance, replace: replace));
                 }
                 pending.Clear();
                 pendingByEntity.Clear();

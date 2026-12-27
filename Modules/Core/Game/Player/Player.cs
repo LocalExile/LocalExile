@@ -3267,6 +3267,7 @@ public static partial class Game
 
     public static async Task SendPlayer(Player player)
     {
+        player.Area.Buffs.BeforePlayerCreate(player);
         RestoreFortification(player);
         PrepareHideoutWaypoint(player);
         PrepareKaruiBridgeGates(player);

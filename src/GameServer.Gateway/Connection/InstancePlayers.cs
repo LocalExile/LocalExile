@@ -423,6 +423,7 @@ public sealed partial class Player
     {
         readonly WeakReference<Player> owner;
         internal bool WorldEntered;
+        internal bool AwaitingBuffCreate;
         internal int PendingEffects;
         internal Dictionary<object, IReadOnlyDictionary<uint, int>>? EntryStats;
         // Only the viewer's frame changes which cross-world objects it has been shown.

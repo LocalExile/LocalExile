@@ -523,6 +523,7 @@ public static partial class Game
         var records = PlayerCreate(player, player, now).ToArray();
         foreach (var (bytes, kind) in records)
             player.Area.Delta.Add(player.Id, bytes, kind == AreaDelta.Kind.Create ? log : null, kind, except: player);
+        player.Area.Buffs.AfterPlayerCreate(player);
         foreach (var other in peers)
         {
             if (ReferenceEquals(other.Area, player.Area)) continue;
