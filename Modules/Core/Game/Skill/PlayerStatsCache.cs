@@ -170,7 +170,7 @@ public static partial class Game
         // Now: the clock the time is on (StatsChangeAt); null for the connection's.
         // A step may read effects on several clocks: one time per clock (the connection's, then each other by identity).
         public readonly Dictionary<PlayerStatStep, List<(double At, Func<double>? Now)>> Timed = [];
-        public readonly List<PlayerStatStep> DueTimedSteps = [];
+        public readonly List<(PlayerStatStep Step, double At, Func<double>? Now)> TimedChecks = [];
         // The conditions of life, mana and moving the steps read, as last marked; when moving next changes by itself.
         public long Conditions = -1;
         public double MovingCheckAt = double.PositiveInfinity;
@@ -260,14 +260,52 @@ public static partial class Game
     // The earliest time for the running step on that clock.
     static void AddTimed(FrameStats frame, double at, Func<double>? now)
     {
+        if (!double.IsFinite(at)) return;
         lock (frame.Timed)
         {
             if (!frame.Timed.TryGetValue(runningStep, out var times)) frame.Timed[runningStep] = times = [];
-            int i = times.FindIndex(t => t.Now == now);
-            if (i < 0) times.Add((at, now));
-            else if (at < times[i].At) times[i] = (at, now);
+            for (int i = 0; i < times.Count; i++)
+            {
+                if (times[i].Now != now) continue;
+                if (at < times[i].At) times[i] = (at, now);
+                return;
+            }
+            times.Add((at, now));
         }
     }
+
+    // The frame owns the scratch list. Verifiers may run concurrently and take their own copy. A clock
+    // can call back into the game, so read it outside the timer lock and only in the Stats phase or a verifier.
+    static bool CheckTimedSteps(FrameStats frame, double clock, StatGraph? mark = null)
+    {
+        var checks = mark is null ? new List<(PlayerStatStep, double, Func<double>?)>() : frame.TimedChecks;
+        lock (frame.Timed)
+            foreach (var (step, times) in frame.Timed)
+                foreach (var (at, now) in times) checks.Add((step, at, now));
+        PlayerStatStep? due = null;
+        try
+        {
+            foreach (var (step, at, now) in checks)
+            {
+                if (step == due) continue;
+                double time;
+                try { time = now is null ? clock : now(); }
+                catch (Exception e)
+                {
+                    ServerLog.EnqueueDiagnostic($"[stats] timed clock failed for {step}: {ServerLog.Describe(e)}");
+                    time = double.PositiveInfinity;
+                }
+                if (time < at) continue;
+                if (mark is null) return true;
+                // Running the marked rule clears all its old deadlines and schedules the next ones.
+                mark.MarkRule((int)step);
+                due = step;
+            }
+            return due is not null;
+        }
+        finally { checks.Clear(); }
+    }
+
     static readonly ConditionalWeakTable<Player, FrameStats> FrameStatsOf = new();
 
     // The steps each change marks (PlayerStatChange).
@@ -482,27 +520,7 @@ public static partial class Game
             }
             frame.Area = area;
         }
-        lock (frame.Timed)
-        {
-            if (frame.Timed.Count > 0)
-            {
-                frame.DueTimedSteps.Clear();
-                foreach (var (step, times) in frame.Timed)
-                {
-                    for (int i = 0; i < times.Count; i++)
-                    {
-                        var (at, nowFn) = times[i];
-                        if ((nowFn is null ? clock : nowFn()) >= at) { frame.DueTimedSteps.Add(step); break; }
-                    }
-                }
-                for (int i = 0; i < frame.DueTimedSteps.Count; i++)
-                {
-                    var step = frame.DueTimedSteps[i];
-                    frame.Timed.Remove(step);
-                    graph.MarkRule((int)step);
-                }
-            }
-        }
+        CheckTimedSteps(frame, clock, graph);
         if (clock >= frame.MovingCheckAt) PlayerStatInputChanged(player, StatInput.Walk);
         var items = ItemsOfUnread(player);
         // A world reload, mod fx overlay, or quantity formula change can affect granted skills, panel derivations, and kill rolls on identical equipment.
@@ -581,6 +599,7 @@ public static partial class Game
         if (frame.BuffRows is { } buffRows && buffRows.Version != frame.BuffRowVersion)
             graph.MarkRule((int)PlayerStatStep.Recovery);
         frame.Outputs.PassTailHands = null;
+        var outer = runningFrame;
         runningFrame = frame;
         bool built;
         long statProbe = ConnectionPerformance.ProbeStart();
@@ -588,7 +607,7 @@ public static partial class Game
         try { built = graph.Step(); }
         finally
         {
-            runningFrame = null;
+            runningFrame = outer;
             frame.Outputs.PassTailHands = null;
             // Step's result only reports published changes. A recomputation can produce the same values.
             if (statProbe != 0 && graph.RuleRuns != previousRuns)
@@ -910,9 +929,7 @@ public static partial class Game
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return false;
         if (graph.MarksPending) return true;
-        double clock = AreaTime(player);
-        lock (frame.Timed)
-            return frame.Timed.Values.Any(times => times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At));
+        return CheckTimedSteps(frame, AreaTime(player));
     }
 
     // Game_STATS_FRAME_VERIFY=1: the graph's values against every step run in order now; what differs is a change no
@@ -924,9 +941,7 @@ public static partial class Game
         var fresh = CharacterPlayerStatsSnapshot(player, out _, out _);
         // A change made on another thread after the step, or a timed end reached since, is the next step's: its mark waits.
         if (graph.MarksPending) return;
-        double clock = AreaTime(player);
-        lock (frame.Timed)
-            if (frame.Timed.Values.Any(times => times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At))) return;
+        if (CheckTimedSteps(frame, AreaTime(player))) return;
         var wrong = fresh.Keys.Union(kept.Keys).Where(k => fresh.GetValueOrDefault(k) != kept.GetValueOrDefault(k))
             .Select(k => $"{Stats.Name(k)} {kept.GetValueOrDefault(k)}->{fresh.GetValueOrDefault(k)}").Order().ToArray();
         if (wrong.Length == 0) return;
