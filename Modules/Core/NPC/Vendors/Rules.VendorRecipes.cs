@@ -854,7 +854,8 @@ sealed partial class VendorRecipes
             spend("Orb of Fusing", 1);
 
         while (has("Orb of Fusing", 1)
-            && FindNamed("Feastbind", allowCorrupted: false) is { } feast && FindNamed("Faminebind", allowCorrupted: false) is { } famine
+            && FindNamed("Feastbind", allowCorrupted: false) is { } feast
+            && FindNamed("Faminebind", allowCorrupted: false) is { } famine
             && Award("The Retch", [feast, famine]))
             spend("Orb of Fusing", 1);
 

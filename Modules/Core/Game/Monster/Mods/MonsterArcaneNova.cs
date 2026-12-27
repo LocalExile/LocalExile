@@ -12,7 +12,8 @@ public static partial class Game
     // Shared with the stolen mod (UniqueBelts).
     public const int ArcaneNovaRadius = 30; // GeometryAttack 891
     public const double ArcaneNovaCooldownSeconds = 2.5; // GrantedEffectsPerLevel 49255
-    public const string ArcaneNovaAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/arcane_guarded_es_burst.ao";
+    public const string ArcaneNovaAo =
+        "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/arcane_guarded_es_burst.ao";
 
     sealed class ArcaneNovaQueue
     {
@@ -55,10 +56,12 @@ public static partial class Game
             uint id = monster.ObjectId;
             double now = AreaTime(player);
             // A shield emptied by the killing blow leaves no one to set the nova off.
-            if (monster.Dead || monster.Life == 0 || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)) continue;
+            if (monster.Dead || monster.Life == 0
+                || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)) continue;
             var state = ArcaneNovaCooldowns.GetOrCreateValue(monster);
             if (now < state.NextAt
-                || NativeMonsterSkillStats(SkillsFor(player), ArcaneNovaEffect, monster.Level) is not { } stats) continue;
+                || NativeMonsterSkillStats(SkillsFor(player), ArcaneNovaEffect, monster.Level)
+                    is not { } stats) continue;
             state.NextAt = now + ArcaneNovaCooldownSeconds;
 
             var at = monster.Walk.Position(now);
@@ -73,9 +76,16 @@ public static partial class Game
             };
             await ShowArcaneNova(player, queue, at, now + 1.0);
             foreach (var member in instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray())
-                await ArenaHazards.Hit(member, id, monster, attack,
-                    cell => Dist(cell, at) <= radius,
-                    () => CurrentGameWork && ReferenceEquals(member.Area, area));
+                try
+                {
+                    await ArenaHazards.Hit(member, id, monster, attack,
+                        cell => Dist(cell, at) <= radius,
+                        () => CurrentGameWork && ReferenceEquals(member.Area, area));
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[monster] Arcane nova hit on {member.Id} failed: {ex}");
+                }
         }
     }
 

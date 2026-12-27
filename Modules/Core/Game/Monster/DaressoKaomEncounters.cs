@@ -451,15 +451,18 @@ public static class DaressoKaomEncounters
             }
             if (skullSpawnerObjects.Count == 0)
                 for (int i = 0; i < count; i++)
-                    await SpawnAdd(runner, KaomSkull, boss.Level, RingSpot(runner, center, rng.NextDouble() * Math.Tau, 24),
+                    await SpawnAdd(runner, KaomSkull, boss.Level,
+                        RingSpot(runner, center, rng.NextDouble() * Math.Tau, 24),
                         bossId, adds, ownedCurrent: () => !stopped && !cleaned);
             // Each wave also brings an archer and a fire add.
             var aSpot = archerSpawners.Count > 0
                 ? archerSpawners[rng.Next(archerSpawners.Count)]
                 : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 28);
-            await SpawnAdd(runner, KaomArcher, boss.Level, aSpot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
+            await SpawnAdd(runner, KaomArcher, boss.Level, aSpot, bossId, adds,
+                ownedCurrent: () => !stopped && !cleaned);
             var fSpot = RingSpot(runner, center, rng.NextDouble() * Math.Tau, 20);
-            await SpawnAdd(runner, KaomFireAdd, boss.Level, fSpot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
+            await SpawnAdd(runner, KaomFireAdd, boss.Level, fSpot, bossId, adds,
+                ownedCurrent: () => !stopped && !cleaned);
             if (TraceEnabled)
                 Console.WriteLine($"[gateway] Kaom wave {wavesTriggered}/3 spawned");
         }

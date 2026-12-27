@@ -6,7 +6,8 @@ public static partial class Game
     /// contact point, none on the first (assumed, as is the player's Shock Nova radius as the base).</summary>
     internal static int ExpandingNovaRadius(Func<uint, int> stat, int contact) =>
         SkillArea.Radius(ShockNovaRadius, key => key == SkillArea.Increase
-            ? stat(key) + contact * stat(Stat.ShockNovaSkillAreaOfEffectPlusPctPerContactPoint) : stat(key), spell: true);
+            ? stat(key) + contact * stat(Stat.ShockNovaSkillAreaOfEffectPlusPctPerContactPoint)
+            : stat(key), spell: true);
 
     // BreachShockNovaExpanding: one cast, one nova on each contact of breach_nova, each larger than the last. The ring
     // Shock Nova casts before its nova deals newshocknova_first_ring_damage_+%_final -100 here, so only the novas hit.
@@ -24,11 +25,12 @@ public static partial class Game
         for (int contact = 0; contact < contacts.Length; contact++)
         {
             double due = startedAt + seconds * contacts[contact];
-            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, due))) return;
+            if (!ContinueMonsterAction(ref player,
+                await WaitSharedMonsterAction(player, id, monster, action, due))) return;
             double radius = ExpandingNovaRadius(stats.GetValueOrDefault, contact) * monster.Effects.AreaScaleFactor;
             var hit = attack with { AreaRadius = radius, Projectile = null, Release = null };
-            await Task.WhenAll(AreaPlayers(player).ToArray().Select(peer => MonsterPeerAreaHit(peer, area, id, monster, hit,
-                centre, radius, sequence, current: Current)));
+            await Task.WhenAll(AreaPlayers(player).ToArray().Select(peer => MonsterPeerAreaHit(
+                peer, area, id, monster, hit, centre, radius, sequence, current: Current)));
         }
     }
 }

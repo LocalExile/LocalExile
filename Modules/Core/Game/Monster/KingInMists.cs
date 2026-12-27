@@ -1923,18 +1923,22 @@ public static partial class KingInMists
 
         // The central HugeRitualShrine01_01.ao actor is a room object, not a doodad: the official server creates
         // RitualPillar2 at the arena.arm object point (mapboss-relative (0, -12)). Its active_pillars state is the
-        // number of completed fetish rituals, so its first update is the shrine's start animation. The shrine outlives a
-        // fight (form swap, re-entry, reload): the area's retained create holds the value, and a new fight takes it over.
+        // number of completed fetish rituals, so its first update is the shrine's start
+        // animation. The shrine outlives a fight (form swap, re-entry, reload): the area's
+        // retained create holds the value, and a new fight takes it over.
         async Task SpawnCentralShrine()
         {
             if (_centralShrine is not null) return;
             var (x, y) = player.Layout.Near((_origin.X, _origin.Y - 12));
-            var obj = new RitualPillarObject(x, y, 0f, CentralShrineModel, new StateMachineData([0], 0, ["active_pillars"]));
+            var obj = new RitualPillarObject(x, y, 0f, CentralShrineModel,
+                new StateMachineData([0], 0, ["active_pillars"]));
             uint type = InstanceEntities.ObjectTypeHash(CentralShrine);
             foreach (var (kept, keptType, blob) in player.Area.Objects.SnapshotCreates())
             {
-                // Where it was built, not where this fight would put it: without a KingOrigin the origin follows the boss.
-                if (keptType != type || player.Area.Objects.StaticPosition(kept, new HashSet<uint> { type }) is not { } at)
+                // Where it was built, not where this fight would put it: without a KingOrigin
+                // the origin follows the boss.
+                if (keptType != type || player.Area.Objects.StaticPosition(kept,
+                        new HashSet<uint> { type }) is not { } at)
                     continue;
                 for (int value = 0; value <= 3; value++)
                 {
@@ -1965,7 +1969,9 @@ public static partial class KingInMists
             _centralShrineObject = obj;
             player.Area.Objects.ReplaceCreate(shrineId,
                 InstanceEntities.CreateObject(shrineId, InstanceEntities.ObjectTypeHash(CentralShrine), obj.Blob()));
-            await Game.SendWorldRecord(player, shrineId, InstanceEntities.StateMachineUpdate(shrineId, RitualPillarObject.StateMachineComponentIndex, obj.States),
+            await Game.SendWorldRecord(player, shrineId,
+                InstanceEntities.StateMachineUpdate(shrineId,
+                    RitualPillarObject.StateMachineComponentIndex, obj.States),
                 $"0x02bc central HugeRitualShrine 0x{shrineId:x} active_pillars = {value}");
         }
 
