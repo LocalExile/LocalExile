@@ -1329,7 +1329,7 @@ public static partial class Game
         m.Ailments.SettleEndedHolds(until);
         for (double at = m.Ailments.NextChangeAt(from); at < until; at = m.Ailments.NextChangeAt(at))
             (cuts ??= []).Add(at);
-        if (m.HasSourceValues)
+        if (m.HasSourceValues || m.HasPriorSourceValues)
         {
             m.CollectSourceMarkChanges(from, until, ref cuts);
             if (SpreadShockTaken.TryGetValue(m, out var taken)) taken.CollectChanges(from, until, ref cuts);

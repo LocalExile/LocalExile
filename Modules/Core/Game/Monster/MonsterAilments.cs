@@ -580,7 +580,8 @@ public static partial class Game
     static void OwnAilmentValueLocked(SpawnedMonster m, uint source, AilmentType type, double from, double until, string key,
         int value)
     {
-        m.SetSourceValue(source, key, value);
+        if (type is AilmentType.Shock or AilmentType.Freeze) m.SetSourceValue(source, key, value, from);
+        else m.SetSourceValue(source, key, value);
         if (value != 0) m.MarkSource(source, OwnInflictedKeys[(int)type], from, until);
     }
 
@@ -603,15 +604,23 @@ public static partial class Game
     /// among the players whose own shock or freeze is still on the monster.</summary>
     static int ShockedOrFrozenElementalTakenPct(SpawnedMonster target, double now)
     {
-        if (!target.HasSourceValues || !target.HasSourceValue(ShockedOrFrozenElementalTaken)) return 0;
+        if (!target.HasPriorSourceValues && (!target.HasSourceValues || !target.HasSourceValue(ShockedOrFrozenElementalTaken)))
+            return 0;
         bool shocked = AilmentOn(target, AilmentType.Shock, now), frozen = AilmentOn(target, AilmentType.Freeze, now);
         if (!shocked && !frozen) return 0;
         int strongest = shocked && SpreadShockTaken.TryGetValue(target, out var spread) ? spread.Strongest(now) : 0;
-        foreach (var (source, value) in target.SourceValues(ShockedOrFrozenElementalTaken))
-            if (shocked && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Shock], now)
-                || frozen && AilmentMarked(target, source, AilmentType.Freeze, own: true, now))
-                strongest = Math.Max(strongest, value);
+        if (shocked) strongest = Math.Max(strongest, Direct(AilmentType.Shock));
+        if (frozen)
+        {
+            strongest = Math.Max(strongest, Direct(AilmentType.Freeze));
+            strongest = Math.Max(strongest, target.StrongestMarkedValue(SpreadOwnInflictedKeys[(int)AilmentType.Freeze],
+                ShockedOrFrozenElementalTaken, now));
+        }
+
         return strongest;
+
+        int Direct(AilmentType type) => target.StrongestMarkedValue(OwnInflictedKeys[(int)type],
+            ShockedOrFrozenElementalTaken, now);
     }
 
     /// <summary><see cref="InflictedLocked(Player, SpawnedMonster, AilmentType, double)"/> for a chill, freeze or
