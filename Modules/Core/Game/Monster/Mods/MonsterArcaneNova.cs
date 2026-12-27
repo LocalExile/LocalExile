@@ -82,6 +82,7 @@ public static partial class Game
                         cell => Dist(cell, at) <= radius,
                         () => CurrentGameWork && ReferenceEquals(member.Area, area));
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
                     Console.Error.WriteLine($"[monster] Arcane nova hit on {member.Id} failed: {ex}");
