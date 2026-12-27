@@ -2929,6 +2929,13 @@ public static partial class Game
             gone = player.ClientSkillIds.Except(skills.Select(s => s.Id)).Order().ToList();
             added = skills.Select(s => s.Id).Where(id => !player.ClientSkillIds.Contains(id)).ToList();
             player.ClientSkillIds = [.. skills.Select(s => s.Id)];
+            // Keep the same gated reconciliation, effect teardown, bar persistence and model fan-out.
+            // Only the private Actor encoding can be omitted for a peer without a receiving client.
+            if (SkipPrivateSkillList(player))
+            {
+                VaalSoulChanges(player);
+                return [];
+            }
             // Only stat values changed and nothing else needs the list: the changed skills as 0x1b4 (SkillStatDeltas), the
             // Vaal soul budgets (not stats) behind them as one small 0x2bc record. An unchanged renewal has
             // nothing to resend; an explicit refresh still resyncs the whole list.

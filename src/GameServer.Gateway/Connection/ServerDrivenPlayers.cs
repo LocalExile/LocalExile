@@ -9,10 +9,16 @@ public sealed record ServerDriven(bool EarnsProgress = false, bool Listed = fals
 
 public partial class Program
 {
-    static readonly ConditionalWeakTable<ConnectionCiphers, object> Unwired = new();
+    static readonly ConditionalWeakTable<ConnectionCiphers, Func<byte[], string?, Task>> Unwired = new();
 
     /// <summary>Whether these are the ciphers of a player with no client: what is written to them goes nowhere.</summary>
     internal static bool HasNoWire(ConnectionCiphers ciphers) => Unwired.TryGetValue(ciphers, out _);
+
+    /// <summary>True only for a server-driven session still using its original sink with no packet observer.</summary>
+    public static bool HasDroppedOutbox(Player player) =>
+        !player.HasClient && Outgoing is null && !GameServer.Core.Diagnostics.ServerTrace.Packets
+        && player.Connection.Session is { Stream: null, Ciphers: { } ciphers }
+        && Unwired.TryGetValue(ciphers, out var sink) && ReferenceEquals(player.Connection.Outbox, sink);
 
     /// <summary>
     /// Makes a player the server drives: one with no client (<see cref="Player.HasClient"/>). It counts as connected, so the
@@ -23,9 +29,11 @@ public partial class Program
     public static void DriveByServer(Player player, string name, ServerDriven? takesPartIn = null)
     {
         var ciphers = new ConnectionCiphers(new byte[64], isClient: false);
-        Unwired.Add(ciphers, new());
+        string remote = $"server:{name}";
+        Func<byte[], string?, Task> sink = (bytes, log) => Send(remote, null!, ciphers, bytes, log);
+        Unwired.Add(ciphers, sink);
         player.Connection.Driven = takesPartIn ?? new();
-        player.Connection.Session = new($"server:{name}", null!, ciphers);
-        player.Connection.Outbox = (bytes, log) => Send(player.Connection.Session.Remote, null!, ciphers, bytes, log);
+        player.Connection.Session = new(remote, null!, ciphers);
+        player.Connection.Outbox = sink;
     }
 }

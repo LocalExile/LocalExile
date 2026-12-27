@@ -147,6 +147,7 @@ public static partial class Game
     sealed class FrameStats
     {
         public bool ByFrame;
+        public volatile bool Unframed, SkippedSkills;
         public StatGraph? Graph;
         public readonly PlayerStepOutputs Outputs = new();
         // Null until the Sources step finishes, so an event racing a rebuild always schedules another pass.
@@ -454,11 +455,15 @@ public static partial class Game
     /// <summary>The player's part of the Stats phase.</summary>
     internal static void StepPlayerStats(Player player) => StepPlayerStats(player, null);
 
-    /// <summary>The player's part of the Stats phase, using <paramref name="currentArea"/> for unframed peers.</summary>
+    /// <summary>For an unframed peer the caller supplies the area whose roster it just read.</summary>
     internal static void StepPlayerStats(Player player, GameArea? currentArea)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
             || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;
+        // A transfer can invalidate that roster. Use the same area as PlayerStatSnapshotCurrent, never a
+        // foreign area's clock or Life component. Timed marks are still consumed only by the Stats phase.
+        var area = player.Frames.Area;
+        if (currentArea is not null && !ReferenceEquals(currentArea, area)) return;
         StepOwnAuras(player);
         var frame = FrameStatsOf.GetValue(player, _ => new());
         double clock = AreaTime(player);
@@ -466,7 +471,7 @@ public static partial class Game
         var graph = frame.Graph ??= PlayerStatGraph(player, frame);
         CheckMomentumPresentation(player, clock);
         RefreshDoubleStrikeMomentum(player, clock);
-        var area = currentArea ?? player.Frames.Area;
+        frame.Unframed = currentArea is not null;
         if (!ReferenceEquals(frame.Area, area))
         {
             if (frame.Area is not null)
@@ -649,11 +654,15 @@ public static partial class Game
             Array.Clear(frame.StepRuns);
             frame.Steps = frame.Builds = frame.Published = 0;
         }
+        // Presenters also drive buffs, quests, minions and flask triggers. Only the discarded private bytes
+        // are optional. Check again in their gated builders, where the sink may have changed since this step.
         RunStatPresentations(player);
+        bool resync = frame.SkippedSkills && !DropPrivateStatOutput(player, frame);
         PlayerStatChange? why;
         bool renewedAura;
         lock (frame)
         {
+            if (resync) frame.Publish ??= PlayerStatChange.Sources;
             if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsDynamicChanged)
                 frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
@@ -661,7 +670,8 @@ public static partial class Game
             why = renewedAura ? PlayerStatChange.Auras : frame.Publish;
             frame.Publish = null;
             frame.RenewedAura = frame.PublishValues = false;
-            frame.Published++;
+            if (resync) frame.SkippedSkills = false;
+            if (!DropPrivateStatOutput(player, frame)) frame.Published++;
         }
         frame.Publishing = AsPlayer(player, updates, () => why is { } asked
             ? PublishCharacterStats(player, asked, renewedAura)
@@ -928,6 +938,22 @@ public static partial class Game
 
     // ---- the skill list ----
 
+    static bool DropPrivateStatOutput(Player player, FrameStats frame) =>
+        frame.Unframed && !player.Connection.WorldOutput.Started && !player.Connection.LockstepClient
+        && !VerifyPresentations && QuestKillCommitOutput is null && Program.ViewOf.Value is null
+        && Program.HasDroppedOutbox(player);
+
+    // Keep the gameplay list and its membership. There is no client baseline for a subsequent delta once
+    // this player gains an observer, so the next visible refresh must send the whole list.
+    static bool SkipPrivateSkillList(Player player)
+    {
+        if (player.HasClient || !FrameStatsOf.TryGetValue(player, out var frame)
+            || !DropPrivateStatOutput(player, frame)) return false;
+        SentSkillLists.Remove(player);
+        frame.SkippedSkills = true;
+        return true;
+    }
+
     // The last full skill list (0x2bc, no removals) this client was sent: the Rage, charge, aura, Fortification, Onslaught,
     // Rampage and Antiquarian refreshes resend it whole, about 32 KB, at every change of theirs, also when not one skill
     // changed. An unchanged list is left out. The full refresh (SendCharacterStats) always sends and records it.
@@ -970,6 +996,7 @@ public static partial class Game
         bool forceRestore)
     {
         wholeList = false;
+        if (SkipPrivateSkillList(player)) return [];
         if (SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas)
         {
             RecordSkillDeltas(player, skills, detonate);
