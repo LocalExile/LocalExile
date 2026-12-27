@@ -2927,15 +2927,7 @@ public static partial class Game
             return;
         }
 
-        // Purge AreaObjectRecords immediately (thread-safe) so returning/joining players never receive orphan traps or
-        // mines whose Parent points at a left player instance.
         foreach (uint id in retired)
-            area.Objects.RecordDirect(id, RemoveBytes(id), AreaDelta.Kind.Remove, player);
-        if (area.Driven)
-            area.Defer(a =>
-            {
-                foreach (uint id in retired)
-                    a.Delta.RemoveSharedObject(id, RemoveBytes(id), $"0x02bd area exit removes placed skill object 0x{id:x}");
-            });
+            area.Objects.RetireOwned(id, player, $"0x02bd area exit removes placed skill object 0x{id:x}");
     }
 }

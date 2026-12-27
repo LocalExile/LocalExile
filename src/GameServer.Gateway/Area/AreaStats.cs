@@ -65,7 +65,20 @@ public sealed class AreaStats(GameArea area)
     public void Removed(uint id)
     {
         area.AssertOwner();
-        written.Remove(id); listed.Remove(id); lists.TryRemove(id, out _); created.TryRemove(id, out _);
+        RemoveWritten(id);
+        RemovePending(id);
+    }
+
+    internal void RemoveWritten(uint id)
+    {
+        written.Remove(id);
+        listed.Remove(id);
+    }
+
+    internal void RemovePending(uint id)
+    {
+        lists.TryRemove(id, out _);
+        created.TryRemove(id, out _);
         lock (singleGate)
         {
             if (single.Remove(id)) Volatile.Write(ref singleCount, single.Count);
@@ -84,6 +97,7 @@ public sealed class AreaStats(GameArea area)
     public void Publish()
     {
         area.AssertOwner();
+        area.Delta.DrainRetiredComponents();
         if (created.IsEmpty && lists.IsEmpty && Volatile.Read(ref singleCount) == 0) return;
         if (!created.IsEmpty)
         {

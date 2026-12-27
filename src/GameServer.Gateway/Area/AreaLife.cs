@@ -189,17 +189,25 @@ public sealed class AreaLife(GameArea area)
     public void Removed(uint id)
     {
         area.AssertOwner();
+        RemoveWritten(id);
+        RemovePending(id);
+    }
+
+    internal void RemoveWritten(uint id)
+    {
+        for (byte pool = LifePool; pool <= EnergyShieldPool; pool++) written.Remove((id, pool));
+    }
+
+    internal void RemovePending(uint id)
+    {
         lock (gate)
-            for (byte pool = LifePool; pool <= EnergyShieldPool; pool++)
-            {
-                written.Remove((id, pool));
-                pending.Pools.Remove((id, pool));
-            }
+            for (byte pool = LifePool; pool <= EnergyShieldPool; pool++) pending.Pools.Remove((id, pool));
     }
 
     public void Publish()
     {
         area.AssertOwner();
+        area.Delta.DrainRetiredComponents();
         lock (gate) (pending, publishing) = (publishing, pending);
         try { PublishBatch(); }
         finally

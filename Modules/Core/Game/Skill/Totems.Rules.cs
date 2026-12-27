@@ -1328,19 +1328,16 @@ public static partial class Game
             return;
         }
 
-        // Purge AreaObjectRecords immediately (thread-safe) so returning/joining players never see ghost totems even if
-        // this was the last player in the area and the frame driver stops before any deferred callback runs.
+        long generation = area.DriverGeneration;
         foreach (uint id in retired)
-            area.Objects.RecordDirect(id, RemoveBytes(id), AreaDelta.Kind.Remove, player);
-        if (area.Driven)
-            area.Defer(a =>
+            area.Objects.RetireOwned(id, player, $"0x02bd area exit removes totem object 0x{id:x}");
+        if (rosterChanges.Length > 0 && !player.Closed)
+            area.TryDeferIfDriven(a =>
             {
-                foreach (uint id in retired)
-                    a.Delta.RemoveSharedObject(id, RemoveBytes(id), $"0x02bd area exit removes totem object 0x{id:x}");
-                if (rosterChanges.Length > 0 && !player.Closed && ReferenceEquals(player.Area, a))
+                if (!player.Closed && ReferenceEquals(player.Area, a))
                     a.Delta.Add(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, rosterChanges,
                         canDetonateMines), only: player);
-            });
+            }, generation);
     }
 
     static void SyncReceivedTotemAuraLocked(Player player, double now, WorldRecordBuilder bytes)

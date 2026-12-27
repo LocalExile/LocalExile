@@ -91,9 +91,8 @@ public sealed class AreaDelta(GameArea area)
         lock (viewers)
         {
             if (viewers.TryGetValue(entity, out var those)) return those.Contains(player);
-            if (!retiredComponents.Contains(entity)) return true;
+            return !retiredComponents.Contains(entity);
         }
-        return area.Objects.Has(entity);
     }
 
     public int Count => records.Count - cancelled;
@@ -116,28 +115,42 @@ public sealed class AreaDelta(GameArea area)
         Add(Ordered(entity, bytes, log, Kind.Remove) with { PublishedOnly = publishedOnly });
     }
 
-    // Component state survives parking. A first join can precede the next deferred drain,
-    // so exclude pending retirements from replay as soon as the object is gone.
+    // Detach queued input at retirement. Only the frame can erase published stats and
+    // life, so finish that part before it publishes any replacement's queued values.
     readonly HashSet<uint> retiredComponents = [];
+    volatile bool retirementPending;
 
     internal void DeferComponentRemoval(uint entity)
     {
         lock (viewers)
         {
-            if (!retiredComponents.Add(entity) || retiredComponents.Count > 1) return;
+            if (viewers.ContainsKey(entity)) return;
+            area.Stats.RemovePending(entity);
+            area.Life.RemovePending(entity);
+            area.Buffs.Retire(entity);
+            retiredComponents.Add(entity);
+            if (retirementPending) return;
+            retirementPending = true;
         }
         area.Defer(static a => a.Delta.DrainRetiredComponents());
     }
 
-    void DrainRetiredComponents()
+    internal void DrainRetiredComponents()
     {
+        if (!retirementPending) return;
         uint[] ids;
         lock (viewers)
         {
             ids = [.. retiredComponents];
             retiredComponents.Clear();
+            retirementPending = false;
         }
-        foreach (uint id in ids) RemoveIfAbsent(id);
+        foreach (uint id in ids)
+        {
+            area.Stats.RemoveWritten(id);
+            area.Life.RemoveWritten(id);
+            area.Buffs.RemoveRetired(id);
+        }
     }
 
     internal void RemoveIfAbsent(uint entity)
@@ -149,12 +162,12 @@ public sealed class AreaDelta(GameArea area)
 
     // The replay entry was already retired by the direct sender. Only viewers of that lifetime
     // should receive the delta. A new private view must never be promoted to a broadcast here.
-    internal void RemoveDirect(uint entity, Player? except, long original, long through, string? log, byte[]? finalUpdate)
+    internal void RemoveDirect(uint entity, Player? except, long original, string? log, byte[]? finalUpdate)
     {
         area.AssertOwner();
         var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
         var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Remove, Except: except)
-            { RemovalThrough = through, DirectRemoval = original, FinalUpdate = finalUpdate };
+            { RemovalThrough = original, DirectRemoval = original, FinalUpdate = finalUpdate };
         if (!HoldForCreate(record)) Enqueue(records, record);
     }
 
@@ -235,7 +248,8 @@ public sealed class AreaDelta(GameArea area)
     {
         area.AssertOwner();
         if (record.Kind == Kind.Create && record.CreateSequence == 0)
-            record = record with { CreateSequence = WorldObject.NextSequence() };
+            record = record with { CreateSequence = record.Only is not null && area.Objects.CreationOf(record.Entity) is { } shared
+                ? shared : WorldObject.NextSequence() };
         if (record.Kind == Kind.Remove && record.RemovalThrough is null)
             record = record with { RemovalThrough = WorldObject.LatestSequence };
         // Shared entities replayed to a joining player (peer players 0x20000000, shared monsters 0x08000000,

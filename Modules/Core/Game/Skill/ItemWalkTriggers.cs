@@ -511,14 +511,7 @@ public static partial class Game
             return;
         }
         foreach (uint obj in ids)
-            area.Objects.RecordDirect(obj, InstanceProtocol.RemoveObject(obj), AreaDelta.Kind.Remove, player);
-        if (area.Driven)
-            area.Defer(a =>
-            {
-                foreach (uint obj in ids)
-                    a.Delta.RemoveSharedObject(obj, InstanceProtocol.RemoveObject(obj),
-                        $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
-            });
+            area.Objects.RetireOwned(obj, player, $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
     }
 
     static void ClearArcaneWake(Player player)

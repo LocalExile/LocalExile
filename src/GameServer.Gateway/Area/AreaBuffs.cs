@@ -159,6 +159,7 @@ public sealed class AreaBuffs(GameArea area)
 
     bool Stage(Key key, Entry? buff)
     {
+        RemoveRetired(key.Entity);
         if (buff is not null)
         {
             if (!Valid(buff.Value.Snapshot)) return false;
@@ -248,7 +249,10 @@ public sealed class AreaBuffs(GameArea area)
         if (Prepare(buff) is not { } entry) return;
         var key = KeyOf(entity, buff);
         lock (gate)
+        {
+            RemoveRetired(entity);
             if (Current(key) is not { } current || !current.Snapshot.SameBesidesDuration(entry.Snapshot)) Stage(key, entry);
+        }
     }
 
     public void Clear(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
@@ -408,7 +412,11 @@ public sealed class AreaBuffs(GameArea area)
             now.Add(KeyOf(entity, buff), entry);
         }
         Dictionary<Key, Buff> snapshot;
-        lock (gate) snapshot = LiveLocked(entity).ToDictionary();
+        lock (gate)
+        {
+            RemoveRetired(entity);
+            snapshot = LiveLocked(entity).ToDictionary();
+        }
 
         var removals = snapshot.Where(pair => group(pair.Value) && !now.ContainsKey(pair.Key)).Select(pair => pair.Key).ToList();
         if (snapshot.Count - removals.Count + now.Keys.Count(key => !snapshot.ContainsKey(key)) > Capacity) return;
@@ -458,6 +466,19 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
+    // Publish takes the buff gate before recording replay. An off-frame retirement
+    // holds the replay lock, so mark it here without taking the gate in reverse order.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> retired = new();
+
+    internal void Retire(uint entity) => retired[entity] = 0;
+
+    internal void RemoveRetired(uint entity)
+    {
+        if (!retired.ContainsKey(entity)) return;
+        lock (gate)
+            if (retired.TryRemove(entity, out _)) Removed(entity);
+    }
+
     /// <summary>An entity left the area: its buffs went with its object.</summary>
     public void Removed(uint entity)
     {
@@ -492,6 +513,7 @@ public sealed class AreaBuffs(GameArea area)
     public void Publish()
     {
         area.AssertOwner();
+        area.Delta.DrainRetiredComponents();
         lock (gate)
         {
             if (pending.Count == 0 && expiries.Count == 0) return;

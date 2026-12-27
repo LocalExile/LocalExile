@@ -287,37 +287,43 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects) return objects.GetValueOrDefault(entity)?[0].CreateSequence;
     }
 
-    /// <summary>Retire replay immediately, then notify the other viewers on the originating driver.</summary>
+    /// <summary>Retire the departing owner's copy, including a shared create still waiting for its first frame.</summary>
+    public void RetireOwned(uint entity, Player owner, string? log = null)
+    {
+        var original = owner.Connection.AreaCreateOf(entity) ?? CreationOf(entity);
+        if (original.HasValue) RetireShared(entity, null, area.DriverGeneration, log, original);
+    }
+
+    /// <summary>Retire replay immediately, then notify viewers of that exact create.</summary>
     public bool RetireShared(uint entity, Player? except, long generation, string? log = null, long? through = null) =>
         RetireShared(entity, except, generation, log, through, null);
 
     /// <summary>A final order-zero presentation travels with the removal through each viewer's birth fence.</summary>
     public bool RetireShared(uint entity, Player? except, long generation, string? log, long? through, byte[]? finalUpdate)
     {
-        long limit = through ?? WorldObject.LatestSequence;
         long original;
         bool retired;
         lock (objects)
         {
-            if (!objects.TryGetValue(entity, out var records)) return false;
-            original = records[0].CreateSequence;
-            retired = original <= limit;
+            var current = objects.GetValueOrDefault(entity)?[0].CreateSequence;
+            if ((through ?? current) is not { } sequence) return false;
+            original = sequence;
+            retired = current == original;
             if (retired)
             {
                 objects.Remove(entity);
                 directRecipients.Remove(entity);
                 ClearSnapshotsLocked(entity);
-                // A concurrent join must see either the create or the component retirement.
                 if (!area.Owned) area.Delta.DeferComponentRemoval(entity);
             }
-            else if (through is { } previous) original = previous;
-            else return false;
         }
         if (retired && area.Owned) area.Delta.RemoveIfAbsent(entity);
-        // Even when a replacement already owns replay, notify viewers of the original.
-        // Only a caller that retired replay can take over any further cleanup by ID.
-        if (area.Owned && generation == area.DriverGeneration) area.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate);
-        else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate), generation);
+        // A retained create can be replayed by a later driver. Only an explicit lifetime
+        // can follow it there, including when a newer object already left replay too.
+        if (area.Owned && (through.HasValue || generation == area.DriverGeneration))
+            area.Delta.RemoveDirect(entity, except, original, log, finalUpdate);
+        else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, original, log, finalUpdate),
+            through.HasValue ? null : generation);
         return retired;
     }
 
@@ -405,6 +411,7 @@ public sealed class AreaObjectRecords(GameArea area)
     public void Join(Player player)
     {
         area.AssertOwner();
+        area.Delta.DrainRetiredComponents();
         List<(uint Id, List<(uint Stat, int Value)> Stats)>? replayStats = null;
         List<(uint Id, ushort Instance, AreaDelta.Record Record)>? replayBuffs = null;
         List<AreaDelta.Record>? replayLife = null;
