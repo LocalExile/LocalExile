@@ -284,6 +284,72 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public AreaTimers Timers => timers ??= new(Entities);
     AreaTimers? timers;
 
+    // The same player can leave the roster and resume a failed transfer without losing
+    // its gameplay state. A different player reusing the id starts with empty stores,
+    // even if the old connection is still framed or has already left the roster.
+    internal readonly Lock PlayerEntityGate = new();
+    readonly Dictionary<EntityId, Player.AreaRegistration> playerEntities = [];
+
+    internal Player.AreaRegistration? PlayerEntity(EntityId id)
+    {
+        lock (PlayerEntityGate) return playerEntities.GetValueOrDefault(id);
+    }
+
+    // Several players may have joined the instance before its world was seeded.
+    internal void SeedPlayerEntities(Player first)
+    {
+        lock (PlayerEntityGate)
+        {
+            foreach (var player in first.Instance?.PlayersSnapshot ?? [])
+                if (ReferenceEquals(player.Frames.Area, this) && player.CanPublishToArea)
+                    playerEntities.TryAdd(new(player.Id), player.Registration);
+            if (first.CanPublishToArea) playerEntities.TryAdd(new(first.Id), first.Registration);
+        }
+    }
+
+    internal Action? AdmitEntity(Player player)
+    {
+        lock (PlayerEntityGate)
+        {
+            var id = new EntityId(player.Id);
+            var previous = playerEntities.GetValueOrDefault(id);
+            if (previous?.BelongsTo(player) == true) return null;
+            playerEntities[id] = player.Registration;
+            if (previous is null) return null;
+            Entities.ClearComponents(id);
+            return timers?.DetachOwner(id);
+        }
+    }
+
+    // Unframed players may never reach Prune. Only remember an absent occupant
+    // while it has effects for a subsequent admission to retire.
+    internal void ReleaseEntity(Player player)
+    {
+        if (player.LeavingArea && !player.Closed) return;
+        lock (PlayerEntityGate)
+        {
+            var id = new EntityId(player.Id);
+            if (playerEntities.GetValueOrDefault(id)?.BelongsTo(player) == true
+                && !Entities.HasComponents(id) && timers?.HasOwner(id) != true)
+                playerEntities.Remove(id);
+        }
+    }
+
+    internal Action? RetireEntity(Player player)
+    {
+        lock (Buffs.PlayerRemovalGate)
+        lock (PlayerEntityGate)
+        {
+            var id = new EntityId(player.Id);
+            if (!Buffs.CanRetire(player, local: true)
+                || playerEntities.GetValueOrDefault(id)?.BelongsTo(player) == false) return null;
+            playerEntities.Remove(id);
+            Zones.DropOwner(id);
+            Entities.ClearComponents(id, removePlayer: true);
+            return timers?.DetachOwner(id);
+        }
+    }
+
     readonly record struct AreaStoreEntry(Type Type, object Key, object Store, object? Source);
     AreaStoreEntry[] stores = [];
     readonly object storesLock = new();

@@ -30,6 +30,7 @@ public sealed class InstancePresence
 
     bool Register(Player player, bool replace)
     {
+        Action? displaced;
         lock (_snapshotGate)
         {
             _players.TryGetValue(player.Id, out var previous);
@@ -43,13 +44,15 @@ public sealed class InstancePresence
             }
             _transferring.TryRemove(player.Id, out _);
             if (ReferenceEquals(previous, player)) return true;
+            displaced = player.Frames.Area?.AdmitEntity(player);
             _players[player.Id] = player;
             player.HasJoinedInstance = true;
             RegistrationChanged(previous);
             // A creation snapshot can publish rows without ever joining this roster.
             player.Frames.Area?.Buffs.AdmitPlayer(player);
-            return true;
         }
+        displaced?.Invoke();
+        return true;
     }
 
     internal void Resume(Player player)
@@ -76,7 +79,11 @@ public sealed class InstancePresence
             else if (_transferring.TryGetValue(id, out var existing) && (owner is null || ReferenceEquals(existing, owner))
                 && (existing.Closed || !existing.LeavingArea))
                 _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
-            if (removed is not null) RegistrationChanged(removed);
+            if (removed is not null)
+            {
+                removed.Frames.Area?.ReleaseEntity(removed);
+                RegistrationChanged(removed);
+            }
         }
     }
 
@@ -389,6 +396,8 @@ public sealed partial class Player
     {
         readonly WeakReference<Player> owner;
         internal AreaRegistration(Player player) => owner = new(player);
+        internal bool BelongsTo(Player player) => owner.TryGetTarget(out var target) && ReferenceEquals(target, player);
+        internal bool SamePlayer(AreaRegistration other) => owner.TryGetTarget(out var player) && other.BelongsTo(player);
         internal bool Current(GameArea area) => owner.TryGetTarget(out var player)
             && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea
             && ReferenceEquals(this, player.registration);

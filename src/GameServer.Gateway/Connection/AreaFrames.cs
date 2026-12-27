@@ -330,6 +330,7 @@ public sealed class AreaFrames
             {
                 if (Area is null) Area = new GameArea(player.Seed); else Area.Seed = player.Seed;
                 Area.League = Program.LeagueFor(player);
+                Area.SeedPlayerEntities(player);
                 Rng = new AreaSeededRandom(player.Seed);
                 areaReady.TrySetResult(started = Area);
                 seeded = true;
@@ -1061,18 +1062,9 @@ public sealed class AreaFrames
             {
                 foreach (var m in gone)
                 {
-                    var id = new EntityId(m.Player.Id);
-                    // A replacement can already be using this entity, even before its first
-                    // frame. Only the departing connection's private subscriptions always go.
-                    bool retire;
-                    lock (owned.Buffs.PlayerRemovalGate)
-                    {
-                        retire = owned.Buffs.CanRetire(m.Player, local: true);
-                        if (retire) owned.Zones.DropOwner(id);
-                    }
-                    // Entity removal cancels its timers. Run their callbacks outside the buff
-                    // lock, including when the player left before its first entity step.
-                    if (retire && !owned.Entities.Remove(id)) owned.Timers.DropOwner(id);
+                    // The successor may already own the entity. Private subscriptions
+                    // always leave with this connection.
+                    owned.RetireEntity(m.Player)?.Invoke();
                     owned.Delta.RemoveViewer(m.Player);
                     owned.Objects.RemoveRecipient(m.Player);
                     owned.Life.RemovePlayer(m.Player);

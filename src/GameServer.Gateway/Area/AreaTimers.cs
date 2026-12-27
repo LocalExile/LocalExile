@@ -47,13 +47,15 @@ public sealed class AreaTimer
         set => Volatile.Write(ref scheduler, value);
     }
 
-    public void Cancel()
+    public void Cancel() => TakeCancellation()?.Invoke();
+
+    internal Action? TakeCancellation()
     {
-        if (Interlocked.CompareExchange(ref state, StateCancelled, StateActive) != StateActive) return;
+        if (Interlocked.CompareExchange(ref state, StateCancelled, StateActive) != StateActive) return null;
         Volatile.Read(ref scheduler)?.Retire(this);
         var cancel = onCancel;
         ClearCallbacks();
-        cancel?.Invoke();
+        return cancel;
     }
 
     internal Action<AreaTimer>? TryComplete()
@@ -251,16 +253,30 @@ public sealed class AreaTimers
     }
 
     /// <summary>Cancels every timer owned by <paramref name="owner"/> and releases its callbacks immediately.</summary>
-    public void DropOwner(EntityId owner)
+    public void DropOwner(EntityId owner) => DetachOwner(owner)?.Invoke();
+
+    internal bool HasOwner(EntityId owner)
+    {
+        lock (gate)
+            foreach (var timer in active)
+                if (timer.Owner == owner) return true;
+        return false;
+    }
+
+    // Mark cancelled before reusing an id, but invoke the callbacks outside the roster
+    // and component locks. TakeCancellation removes the timer from active.
+    internal Action? DetachOwner(EntityId owner)
     {
         List<AreaTimer>? dropped = null;
+        Action? callbacks = null;
         lock (gate)
         {
             foreach (var timer in active)
                 if (timer.Owner == owner) (dropped ??= []).Add(timer);
+            if (dropped is not null)
+                foreach (var timer in dropped) callbacks += timer.TakeCancellation();
         }
-        if (dropped is not null)
-            foreach (var timer in dropped) timer.Cancel();
+        return callbacks;
     }
 
     /// <summary>Cancels every timer <paramref name="source"/> made (a module unloading).</summary>
