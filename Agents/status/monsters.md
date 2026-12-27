@@ -710,9 +710,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Checked live on 3.29.3d (`d68d54dcdc`, 2026-12-25: Brutus kit vs skeletons, Sentinel of Purity `SentinelHolySlam`,
   clean aggro handoff back to player; taunt-cooldown expiry edge verified by code/metadata audit).
   Code: `GolemDamage.cs`, `Luminary.cs`, `MinionTactics.cs`.
-- Water elemental bosses gain a Power charge per quarter of life lost and cast faster per charge (headless checks).
-- Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless checks).
 
+- Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless checks).
 - Benevolent rares give allies within 50 five seconds of damage immunity every six seconds (not seen on the client).
 - A Marketplace statue, Marceus the Emperor Radiant statue or a Perandus guard under Tempest Shield lashes back
   with lightning on a block (headless only).

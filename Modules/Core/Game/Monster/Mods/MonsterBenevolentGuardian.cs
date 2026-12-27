@@ -55,8 +55,8 @@ public static partial class Game
                 });
                 var grant = new BenevolentGrant(owner, ally, now + BenevolentDuration, end);
                 grants.Add(grant);
-                // The step only comes every 15 frames: end the stat when the buff runs out. The step's expiry
-                // stays for a delay that is lost with its player.
+                // The step only comes every 15 frames: end the stat when the buff runs out. The step's own
+                // expiry backs this delayed end up.
                 var held = grants;
                 MonsterAreaAfter(player, area, BenevolentDuration, () =>
                 {
