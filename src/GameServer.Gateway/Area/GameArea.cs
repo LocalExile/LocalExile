@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameServer.Core.Diagnostics;
 
 /// <summary>
 /// An area instance's world as one object the area owns: its entities and their data (stores), its timers, events,
@@ -378,8 +379,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
 
             void Release(GameArea area)
             {
-                if (limit != 0) area.Zones.DropOwner(id, limit)?.Invoke();
-                cancelled?.Invoke();
+                if (limit != 0) AreaCleanup.Run(area.Zones.DropOwner(id, limit));
+                AreaCleanup.Run(cancelled);
             }
         }
     }
@@ -459,7 +460,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
             if (playerEntities.TryRemove(id, out var previous)) previous.RetireEntity();
             var released = Zones.DropOwner(id);
             Entities.ClearComponents(id, removePlayer: true);
-            return released + timers?.DetachOwner(id);
+            var callbacks = released + timers?.DetachOwner(id);
+            return callbacks is null ? null : () => AreaCleanup.Run(callbacks);
         }
     }
 
@@ -595,5 +597,34 @@ public sealed class GameArea(ulong seed) : IHasComponents
             if (absentOwners is not null)
                 foreach (var id in absentOwners.ToArray()) EffectEnded(id);
         }
+    }
+}
+
+// Detachment is final. A failing subscriber cannot prevent the other owners from releasing
+// their effects, including other subscribers to the same zone or cancellation.
+internal static class AreaCleanup
+{
+    public static void Run(Action? callbacks)
+    {
+        foreach (var callback in Delegate.EnumerateInvocationList(callbacks))
+        {
+            try { callback(); }
+            catch (Exception ex) { Report(ex); }
+        }
+    }
+
+    public static void Notify(Action<EntityId> callbacks, EntityId member)
+    {
+        foreach (var callback in Delegate.EnumerateInvocationList(callbacks))
+        {
+            try { callback(member); }
+            catch (Exception ex) { Report(ex); }
+        }
+    }
+
+    static void Report(Exception error)
+    {
+        try { ServerLog.EnqueueDiagnostic($"[area] cleanup failed: {ServerLog.Describe(error)}"); }
+        catch { /* A custom exception can itself throw while formatting. */ }
     }
 }

@@ -230,7 +230,7 @@ public sealed class AreaZones(AreaGrid grid)
                 if (zone.NotifyOnOwnerRemoval && zone.Left is { } changed && zone.inside.Count > 0)
                 {
                     var members = zone.inside.ToArray();
-                    released += () => { foreach (var id in members) changed(id); };
+                    released += () => { foreach (var id in members) AreaCleanup.Notify(changed, id); };
                 }
                 Detach(zone);
                 zones.RemoveAt(i);
@@ -239,7 +239,7 @@ public sealed class AreaZones(AreaGrid grid)
             {
                 // A replacement at the same point must enter surviving zones afresh.
                 added = true;
-                if (zone.Left is { } left) released += () => left(owner);
+                if (zone.Left is { } left) released += () => AreaCleanup.Notify(left, owner);
             }
         }
         return released;

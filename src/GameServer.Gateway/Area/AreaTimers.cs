@@ -264,7 +264,7 @@ public sealed class AreaTimers
     }
 
     /// <summary>Cancels every timer owned by <paramref name="owner"/> and releases its callbacks immediately.</summary>
-    public void DropOwner(EntityId owner) => DetachOwner(owner)?.Invoke();
+    public void DropOwner(EntityId owner) => AreaCleanup.Run(DetachOwner(owner));
 
     internal bool HasOwner(EntityId owner)
     {
@@ -300,6 +300,6 @@ public sealed class AreaTimers
                 if (ReferenceEquals(timer.Source, source)) (dropped ??= []).Add(timer);
         }
         if (dropped is not null)
-            foreach (var timer in dropped) timer.Cancel();
+            foreach (var timer in dropped) AreaCleanup.Run(timer.TakeCancellation());
     }
 }
