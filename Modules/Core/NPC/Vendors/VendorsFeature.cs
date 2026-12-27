@@ -968,6 +968,7 @@ static class VendorsFeature
                 || player.NpcRewardOffer is not null || player.InNpcTalk) return;
             toList = toList && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
             end = toList ? new(player, talkingId, revision) : NpcDialogue.Close(player);
+            if (!toList) sale.ClosedDialogueRevision = end.Revision;
         }
         if (toList) ReturnToNpcListAfterSale(end);
         else await end.SendClose("0x0084 object 0: npc dialogue closed (sale over)");

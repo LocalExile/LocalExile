@@ -128,7 +128,7 @@ public static partial class Game
         lock (player.Npcs)
         {
             // A closing subscriber may have ended the sale and sent Talk(0) itself.
-            if (sale is not null && player.NpcClosedRevision == dialogue.Revision + 1
+            if (sale?.ClosedDialogueRevision == player.NpcClosedRevision
                 && player.NpcDialogueRevision == player.NpcClosedRevision && !HasActiveNpcPanel(player))
             {
                 var closed = new NpcDialogue(player, 0, player.NpcClosedRevision, action);

@@ -479,6 +479,8 @@ public sealed class NpcSale(SpawnedNpc npc, uint mine, uint theirs)
     public IReadOnlyList<Item> QuotedRewards = [];
     public string? QuoteError;
     public uint MineRevision, TheirsRevision;
+    // Set under Player.Npcs only if this sale also closed its speaker.
+    public uint? ClosedDialogueRevision;
 }
 
 // An open shop tab: the NPC, its inventory id (manager 1), the items left by id and the tab's 0xbf revision.
