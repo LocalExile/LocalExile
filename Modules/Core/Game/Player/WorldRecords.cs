@@ -294,7 +294,10 @@ public static partial class Game
             byte[][]? Project()
             {
                 var batch = records();
-                admitted = batch is not null && batch.Any(p => p.Length > 0);
+                // A concurrent flush can reject the projection before the wire batch appends it.
+                if (batch is not null && batch.Any(p => p.Length > 0)
+                    && !Program.AfterWireBatchProjection(player, () => admitted = true))
+                    admitted = true;
                 return batch;
             }
             if (QuestKillCommitOutput is not null || PresentVerifyTag.Value is not null)
