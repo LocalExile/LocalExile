@@ -122,7 +122,10 @@ public sealed class BreachBosses
             var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
             if (rec is not null)
             {
-                try { await RemoveWildBossAdds(instance, area, rec, members); }
+                var liveMembers = instance.PlayersExcept(0)
+                    .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
+                        && ReferenceEquals(p.Area, area)).ToList();
+                try { await RemoveWildBossAdds(instance, area, rec, liveMembers); }
                 catch (Exception e)
                 {
                     Console.WriteLine($"[breach] Vruun 0x{bossId:x}: fallback add cleanup failed: {e.Message}");
@@ -221,8 +224,8 @@ public sealed class BreachBosses
         var area = runner.Area;
         double spawnAt = area.Driven && area.Frame > 0 ? area.Time : AreaTime(runner);
         uint presetId = instance.World.NewMonsterId();
-        state.BossStates.TryAdd(presetId, 0);
         state.InFlightSpawns.TryAdd(presetId, 0);
+        state.BossStates.TryAdd(presetId, 0);
         bool admitted = false;
         uint id;
         void CleanOrphan()
@@ -256,11 +259,6 @@ public sealed class BreachBosses
                     .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
                         && ReferenceEquals(p.Area, area)).ToList();
                 await SendRemovalToMembers(instance, area, liveMembers, presetId, presetId);
-            }
-            else
-            {
-                state.InFlightSpawns.TryRemove(presetId, out _);
-                state.BossStates.TryRemove(presetId, out _);
             }
             throw;
         }
@@ -452,7 +450,8 @@ public sealed class BreachBosses
                 }
                 // A runner gone during a bell's spawn steps nothing more (the next runner takes over).
                 if (stale || state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
-                if (retiring) continue;
+                if (retiring || (state.BossStates.TryGetValue(rec.BossId, out var postBellState)
+                    && postBellState == 2)) continue;
                 if (now < rec.NextMechanicAt) continue;
                 rec.NextMechanicAt = now + 7.5;
                 dirty = true;
