@@ -668,8 +668,7 @@ public static partial class Game
             var registration = expected ?? Player.ProjectileRegistrationFor(id);
             if (registration is null || !Player.UntrackProjectileObject(id, registration)) return;
             var area = Player.Area;
-            registration.Retire(area, area.DriverGeneration);
-            if (!area.Driven && !Player.LeavingArea && !Player.Closed && registration.PublishedThrough.HasValue)
+            if (registration.TryRetire(area, area.DriverGeneration) && !area.Driven && !Player.LeavingArea && !Player.Closed)
                 Player.RetiredCombatObjects.Add(id);
         }
 
@@ -716,13 +715,12 @@ public static partial class Game
             // on reload: a departing player may never run the replacement combat worker.
             if (visual.Registration is null || !Player.UntrackProjectileObject(visual.Id, visual.Registration)
                 || !made || !visual.ClaimRemoval()) return;
-            RemoveFromArea(visual, log);
-            if (!visual.Area.Driven && !Player.Closed && !Player.LeavingArea)
+            if (RemoveFromArea(visual, log) && !visual.Area.Driven && !Player.Closed && !Player.LeavingArea)
                 Player.RetiredCombatObjects.Add(visual.Id);
         }
 
-        static void RemoveFromArea(Visual visual, string? log = null) =>
-            visual.Registration?.Retire(visual.Area, visual.Area.DriverGeneration, log);
+        static bool RemoveFromArea(Visual visual, string? log = null) =>
+            visual.Registration?.TryRetire(visual.Area, visual.Area.DriverGeneration, log) == true;
 
         async Task SendOwnCreate(uint id, Player.ProjectileRegistration? registration, Func<byte[]?> create,
             string? log, bool wake, Func<IReadOnlyList<byte[]>?>? afterCreation = null)

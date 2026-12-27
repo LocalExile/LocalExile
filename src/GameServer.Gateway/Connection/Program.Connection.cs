@@ -1084,6 +1084,12 @@ public partial class Program
             sentId = (ushort)(bytes[0] << 8 | bytes[1]);
             await WritePacketDirect(remote, stream, ciphers, bytes, log, null, ownedBytes: false).ConfigureAwait(false);
             replay?.Commit();
+            if (replay?.Registration is { UnframedRemoval: { } removal, PublishedThrough: { } original }
+                && currentSession?.Invoke() == true)
+            {
+                await WritePacketDirect(remote, stream, ciphers, removal, null, null, ownedBytes: false).ConfigureAwait(false);
+                replay.RemovedAfterWrite(original);
+            }
             followUp = projected;
             if (sync is not null) performance.SyncPublished(sync);
             return true;

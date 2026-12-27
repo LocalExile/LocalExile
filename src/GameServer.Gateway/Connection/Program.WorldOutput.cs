@@ -232,6 +232,12 @@ public partial class Program
             if (started != 0) area.Objects.EndCreate(player, started);
         }
 
+        public void RemovedAfterWrite(long original)
+        {
+            player.Connection.ForgetAreaCreate(id, original, exact: true);
+            player.Connection.WorldOutput.RemovedDirect(id, original);
+        }
+
         public static DirectReplay? Capture(Player player, uint id, string? log, bool remove = false)
         {
             bool local = ViewOf.Value is not null;

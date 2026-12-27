@@ -1786,6 +1786,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             return area.Objects.RetireShared(Id, except, generation, log, publishedThrough, finalUpdate);
         }
 
+        internal byte[]? UnframedRemoval { get; private set; }
+
         internal void Published(long sequence)
         {
             Retirement? removal;
@@ -1796,8 +1798,15 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 removal = pending;
                 pending = null;
             }
-            if (removal is not null)
-                removal.Area.Objects.RetireShared(Id, removal.Except, removal.Generation, removal.Log, sequence, removal.FinalUpdate);
+            if (removal is null) return;
+            removal.Area.Objects.RetireShared(Id, removal.Except, removal.Generation, removal.Log, sequence, removal.FinalUpdate);
+            // With no driver, the predictive writer is the last owner of this late
+            // publication. Travel supplies its own write and excludes that viewer.
+            if (removal.Except is null && !removal.Area.Driven && !removal.Area.Owned)
+            {
+                var remove = InstanceProtocol.RemoveObject(Id, uint.MaxValue, 0);
+                UnframedRemoval = removal.FinalUpdate is { } final ? [.. final, .. remove] : remove;
+            }
         }
     }
 
