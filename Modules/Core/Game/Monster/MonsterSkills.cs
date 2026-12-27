@@ -1814,8 +1814,17 @@ public static partial class MonsterSkills
         {
             Unsubscribe();
             if (!ReferenceEquals(m.Binding, Binding)) return;
+            // Unlike detach, reload keeps the viewers. The wait may already have released
+            // its shared action, but the original path can still be carrying the monster.
+            bool stopping = m.ActionGeneration == Action && m.Walk.DisplacementAction == Action
+                && !m.Dead && m.Life > 0 && !m.WorldHidden && !m.Walk.SettledSince(area.Time);
             EndTravel(area.Time, leaving: true);
             Release(area.Time);
+            if (stopping)
+            {
+                area.Delta.DiscardActions(Binding.Id);
+                area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, m.Walk.Position(area.Time)));
+            }
         }
 
         void OnLeave(bool replaced)
