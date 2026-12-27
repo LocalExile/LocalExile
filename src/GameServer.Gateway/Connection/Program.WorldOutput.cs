@@ -224,13 +224,12 @@ public partial class Program
         public void BeginCreate()
         {
             if (privateView) return;
-            started = WorldObject.NextSequence();
-            player.Connection.WritingCreate = Registration ??= new(id, null);
+            started = area.Objects.BeginCreate(player, Registration ??= new(id, null));
         }
 
         public void EndCreate()
         {
-            if (!privateView) player.Connection.WritingCreate = null;
+            if (started != 0) area.Objects.EndCreate(player, started);
         }
 
         public static DirectReplay? Capture(Player player, uint id, string? log, bool remove = false)

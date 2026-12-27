@@ -304,20 +304,42 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects) return objects.GetValueOrDefault(entity)?[0].CreateSequence;
     }
 
+    // One direct write per viewer can be inside the send gate. Make the attempt
+    // visible to area teardown without publishing replay before the write succeeds.
+    readonly Dictionary<Player, (long Started, Player.ProjectileRegistration Registration)> writing = [];
+
+    internal long BeginCreate(Player owner, Player.ProjectileRegistration registration)
+    {
+        lock (objects)
+        {
+            long started = WorldObject.NextSequence();
+            writing[owner] = (started, registration);
+            return started;
+        }
+    }
+
+    internal void EndCreate(Player owner, long started)
+    {
+        lock (objects)
+            if (writing.GetValueOrDefault(owner).Started == started) writing.Remove(owner);
+    }
+
     /// <summary>Retire the departing owner's copy, including a shared create still waiting for its first frame.</summary>
     public void RetireOwned(uint entity, Player owner, string? log = null)
     {
         long? original;
-        Player.ProjectileRegistration? writing;
+        Player.ProjectileRegistration? pending;
         lock (objects)
         {
             original = owner.Connection.OwnedAreaCreate(entity);
-            writing = owner.Connection.WritingCreate;
-            if (!original.HasValue && writing?.Id != entity)
-                writing = owner.Connection.WorldOutput.PendingRegistration(entity);
+            pending = writing.GetValueOrDefault(owner).Registration;
+            if (pending?.Id != entity) pending = owner.Connection.WorldOutput.PendingRegistration(entity);
         }
+        // An older removal can still be waiting for its frame while this owner
+        // writes a replacement. Both lifetimes must finish their own retirement.
         if (original.HasValue) RetireShared(entity, null, area.DriverGeneration, log, original);
-        else if (ReferenceEquals(owner.Area, area)) writing?.Retire(area, area.DriverGeneration, log);
+        if (ReferenceEquals(owner.Area, area) && (original is null || pending?.PublishedThrough != original))
+            pending?.Retire(area, area.DriverGeneration, log);
     }
 
     /// <summary>Retire replay immediately, then notify viewers of that exact create.</summary>
@@ -351,7 +373,19 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects)
         {
             var current = objects.GetValueOrDefault(entity)?[0].CreateSequence;
-            if ((record.DirectRemoval ?? current) is not { } original) return false;
+            bool pending = false;
+            if (record.DirectRemoval is null)
+            {
+                // An unstamped shared removal covers creates already projecting at
+                // admission. A stamped removal belongs only to its original lifetime.
+                foreach (var (started, registration) in writing.Values)
+                    if (registration.Id == entity && started <= record.RemovalThrough && registration.PublishedThrough is null)
+                    {
+                        registration.TryRetire(area, area.DriverGeneration, record.Log, except: record.Except);
+                        pending = true;
+                    }
+            }
+            if ((record.DirectRemoval ?? current) is not { } original) return pending;
             if (original > record.RemovalThrough) return true;
             retired = current == original;
             if (retired)

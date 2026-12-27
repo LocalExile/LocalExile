@@ -83,10 +83,6 @@ public sealed partial class Connection(Player player)
     // replacement. Departure needs its own admission even after WorldOutput.Close.
     Dictionary<uint, long>? ownedCreates;
 
-    // At most one immediate create is inside this connection's send gate. A cleanup
-    // racing its projection or write attaches to this attempt, never the next use of the ID.
-    internal volatile Player.ProjectileRegistration? WritingCreate;
-
     internal void OwnAreaCreate(uint id, long sequence)
     {
         lock (areaPublishedGate) (ownedCreates ??= [])[id] = sequence;
