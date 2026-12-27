@@ -482,7 +482,7 @@ public static class BrineKing
                     if (waveState != 1)
                         await Private(player, () => SendWorldRecord(player, waveId, InstanceEntities.TransitionableUpdate(waveId, 3, waveState), null));
                 }
-                else RegisterWaveObject(player);
+                else RegisterWaveObject(player, waveId);
             }
             await SyncBar(player);
         }
@@ -1029,11 +1029,11 @@ public static class BrineKing
                     InstanceEntities.StateMachineUpdate(id, (byte)component, ViewStates(p, current)), null));
         }
 
-        void RegisterWaveObject(Player player)
+        void RegisterWaveObject(Player player, uint id)
         {
             if (QuestObjectTypes.Find(Wave) is { } info)
                 lock (player.QuestObjects)
-                    player.QuestObjects[waveId] = (new Quests.ObjectRule(player.Layout.Id, Wave, null), new(Wave, "", center.X, center.Y, 0, null, 0), info);
+                    player.QuestObjects[id] = (new Quests.ObjectRule(player.Layout.Id, Wave, null), new(Wave, "", center.X, center.Y, 0, null, 0), info);
         }
 
         async Task WaveState(Player runner, byte state)
@@ -1050,12 +1050,12 @@ public static class BrineKing
                         ["Positioned", "BaseEvents", "Animated", "Transitionable"], TransitionState: state).Blob()),
                     $"[Brine King] tidal wall {state} at {center}", wake: true, awaitBirth: false))
                 {
-                    waveId = 0;
+                    if (waveId == created) waveId = 0;
                     return;
                 }
                 foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea))
                 {
-                    RegisterWaveObject(peer);
+                    RegisterWaveObject(peer, created);
                     lock (viewers) ViewerOf(peer).WaveShown = true;
                 }
             }
