@@ -147,7 +147,8 @@ public static partial class Game
     sealed class FrameStats
     {
         public bool ByFrame;
-        public volatile bool Unframed, SkippedSkills;
+        public volatile bool Unframed;
+        public volatile IReadOnlySet<ushort>? SkillIdsBeforeSkip;
         public StatGraph? Graph;
         public readonly PlayerStepOutputs Outputs = new();
         // Null until the Sources step finishes, so an event racing a rebuild always schedules another pass.
@@ -678,11 +679,15 @@ public static partial class Game
         // are optional. Check again in their gated builders, where the sink may have changed since this step.
         RunStatPresentations(player);
         bool dropPrivate = DropPrivateStatOutput(player, frame);
+        // Momentum requests a refresh on release. Keep the missing list pending without forcing a panel
+        // each frame or queuing a second refresh while the first waits at the send gate.
+        bool restoreSkills = !dropPrivate && frame.Publishing.IsCompleted && frame.SkillIdsBeforeSkip is not null
+            && !DeferMomentumChannelSkills(player);
         PlayerStatChange? why;
         bool renewedAura;
         lock (frame)
         {
-            if (frame.SkippedSkills && !dropPrivate) frame.Publish ??= PlayerStatChange.Sources;
+            if (restoreSkills) frame.Publish ??= PlayerStatChange.Sources;
             if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsDynamicChanged)
                 frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
@@ -959,14 +964,20 @@ public static partial class Game
         && !VerifyPresentations && QuestKillCommitOutput is null && Program.ViewOf.Value is null
         && Program.HasDroppedOutbox(player);
 
-    // Keep the gameplay list and its membership. There is no client baseline for a subsequent delta once
-    // this player gains an observer, so the next visible refresh must send the whole list.
-    static bool SkipPrivateSkillList(Player player)
+    // ClientSkillIds is replaced on each gameplay refresh. Keep the set from before the first skip:
+    // even a whole Actor list only removes IDs explicitly named by the next visible update.
+    static bool SkipPrivateSkillList(Player player, IReadOnlyList<GrantedSkill> skills, out List<ushort>? removals)
     {
-        if (player.HasClient || !FrameStatsOf.TryGetValue(player, out var frame)
-            || !DropPrivateStatOutput(player, frame)) return false;
+        removals = null;
+        if (player.HasClient || !FrameStatsOf.TryGetValue(player, out var frame)) return false;
+        if (!DropPrivateStatOutput(player, frame))
+        {
+            if (frame.SkillIdsBeforeSkip is { } visible)
+                removals = visible.Except(skills.Select(s => s.Id)).Order().ToList();
+            return false;
+        }
+        frame.SkillIdsBeforeSkip ??= player.ClientSkillIds;
         SentSkillLists.Remove(player);
-        frame.SkippedSkills = true;
         return true;
     }
 
@@ -1012,7 +1023,7 @@ public static partial class Game
         bool forceRestore)
     {
         wholeList = false;
-        if (SkipPrivateSkillList(player)) return [];
+        if (SkipPrivateSkillList(player, skills, out var removals)) return [];
         if (SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas)
         {
             RecordSkillDeltas(player, skills, detonate);
@@ -1031,6 +1042,13 @@ public static partial class Game
                 : ReferenceEquals(sent.Skills, skills) && sent.Detonate == detonate) return [];
             if (player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)) && DeferMomentumChannelSkills(player)) return [];
             (sent.Bytes, sent.Skills, sent.Detonate) = (flat, skills, detonate);
+        }
+        // A stat-only presenter can be first to reach the gate after an observer attaches. Keep the
+        // cached list free of one-shot removals and soul changes, just as RecordPlayerSkills does.
+        if (removals is not null)
+        {
+            batches = PlayerSkillsBatchesWithVaalSouls(player, skills, removals);
+            if (FrameStatsOf.TryGetValue(player, out var frame)) frame.SkillIdsBeforeSkip = null;
         }
         wholeList = true;
         // Any 0x02bc Actor skill-list update can reset client-side skill bar bindings; schedule a coalesced 0x0053 restore.
@@ -1052,7 +1070,7 @@ public static partial class Game
         byte[] flat = batches.Length == 1 ? batches[0] : [.. batches.SelectMany(p => p)];
         var sent = SentSkillLists.GetOrCreateValue(player);
         lock (sent) (sent.Bytes, sent.Skills, sent.Detonate) = (flat, skills, CanDetonateMines(player));
-        if (FrameStatsOf.TryGetValue(player, out var frame)) frame.SkippedSkills = false;
+        if (FrameStatsOf.TryGetValue(player, out var frame)) frame.SkillIdsBeforeSkip = null;
     }
 
     /// <summary>A stat of the skill as the client last received it in the skill list (0 when the skill went without it),

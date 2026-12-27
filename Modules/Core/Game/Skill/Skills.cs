@@ -2928,10 +2928,10 @@ public static partial class Game
             }
             gone = player.ClientSkillIds.Except(skills.Select(s => s.Id)).Order().ToList();
             added = skills.Select(s => s.Id).Where(id => !player.ClientSkillIds.Contains(id)).ToList();
+            // Only the wire removals span missed updates. Effect teardown and bar changes use this refresh's diff.
+            bool skip = SkipPrivateSkillList(player, skills, out var removals);
             player.ClientSkillIds = [.. skills.Select(s => s.Id)];
-            // Keep the same gated reconciliation, effect teardown, bar persistence and model fan-out.
-            // Only the private Actor encoding can be omitted for a peer without a receiving client.
-            if (SkipPrivateSkillList(player))
+            if (skip)
             {
                 // Reconcile the sources without advancing the client's last-sent soul balances.
                 RefreshVaalSouls(player);
@@ -2948,7 +2948,7 @@ public static partial class Game
                 return souls is null ? deltas : [.. deltas, souls];
             }
             RecordPlayerSkills(player, skills);
-            return PlayerSkillsBatchesWithVaalSouls(player, skills, gone);
+            return PlayerSkillsBatchesWithVaalSouls(player, skills, removals ?? gone);
         }, "0x02bc player Actor: current skill stats");
         if (!CurrentGameRules) return;
         await SendNativeCooldownRefresh(player);
