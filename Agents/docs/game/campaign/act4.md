@@ -364,9 +364,9 @@ STEPS = [
 ### Gates
 - `1_4_5_1`, `1_4_5_2` EndQuestFlags `a4q2-UsedBanner`; `DreamPortal` as in a4q3.
 - `AreaTransitionToggleableReverse` (Transitionable) inside The Grand Arena: the four in-area arena exits keep their
-  native Transitionable subtype and are usable from area entry in LocalExile (observed server behavior, not verified
-  against the original game). They are not gated by clearing an arena or by `a4q4-FinishedArenas`; their destinations
-  are in-level.
+  native Transitionable subtype and are created at state 2. The client's untransitioned script disables targeting, so
+  state 2 is the transitioned state that makes them usable from area entry. They are not gated by clearing an arena or
+  by `a4q4-FinishedArenas`; their destinations are in-level. Original-game parity is not verified.
 
 ### Rewards
 None of its own (offer 29 in a4q1).
