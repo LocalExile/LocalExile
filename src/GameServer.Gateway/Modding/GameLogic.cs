@@ -14,6 +14,9 @@ public interface IGameLogic
     /// <summary>Settle any work that depends on the old walk while its path is still readable.</summary>
     void BeforeMonsterPathChange(SpawnedMonster monster, double at) { }
 
+    /// <summary>Close source-owned intervals when the source leaves a monster's area.</summary>
+    void BeforeMonsterForgetsSource(SpawnedMonster monster, uint source, double at) { }
+
     /// <summary>Adjust the incoming ailment limit using the target's current stats.</summary>
     int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) => limit;
 

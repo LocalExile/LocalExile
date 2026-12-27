@@ -141,7 +141,7 @@ public static partial class Game
     /// <summary>This player's Yoke of Suffering value on a monster, as their enemy-debuff step sets it (0 while they do
     /// not wear it, are dead or the monster is not a living enemy): only their own entry changes.</summary>
     public static void KeepPerAilmentTypeTakenLocked(Player player, SpawnedMonster m, int value) =>
-        m.SetSourceValue(player.Id, PerAilmentTypeTaken, value);
+        m.SetSourceValue(player.Id, PerAilmentTypeTaken, value, AreaTime(player));
 
     /// <summary>A leaving player's per-source values come off the instance's monsters (SpawnedMonster.ForgetSource);
     /// the other participants' stay.</summary>
@@ -163,7 +163,7 @@ public static partial class Game
             bool hadProfaneMalediction = m.HasSourceValues && (m.HasSourceValue(player.Id, ProfaneMaledictionSourceKey)
                 || m.HasSourceValue(player.Id, NearbyMaledictionSourceKey));
             bool hadBlindMalediction = RemoveBlindMaledictionOwner(m, player);
-            m.ForgetSource(player.Id);
+            m.ForgetSource(player.Id, now);
             // Leaving drops the owner's zones before their next aura step, including on dormant monsters.
             if (m.PlayerAuras.Count != 0)
                 foreach (var key in m.PlayerAuras.Keys.Where(key => key.Peer == player.Id).ToArray())
@@ -1676,7 +1676,8 @@ public static partial class Game
         bool anyPresence = scope.TrackPresence && living
             && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone);
         m.StepPresence(player.Id, now, anyPresence);
-        KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
+        if (scope.PerAilmentType != 0 || m.HasSourceValues && m.HasSourceValue(player.Id, PerAilmentTypeTaken))
+            KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
         // Ground coverage belongs to the area. An unrelated player refreshing their own debuffs cannot remove it.
         if (!living && m is { Hostile: true, Dead: false, Life: > 0 })
             consecrated = ConsecratedEnemyDamageTaken(player, id);

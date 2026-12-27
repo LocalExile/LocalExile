@@ -729,6 +729,9 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
             Rules.SettleMovingIgnite(monster, at);
     }
 
+    public void BeforeMonsterForgetsSource(SpawnedMonster monster, uint source, double at) =>
+        Rules.ForgetAilmentSource(monster, source, at);
+
     public int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) =>
         kind == PlayerElementalAilments.Kind.Shock
             ? (int)Math.Clamp((long)limit + get(Stat.ShockMaximumMagnitudePlusPctOnSelf), 0, int.MaxValue)

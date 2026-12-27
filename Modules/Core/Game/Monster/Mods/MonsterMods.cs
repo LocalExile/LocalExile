@@ -1362,10 +1362,10 @@ public static partial class Game
         m.Ailments.SettleEndedHolds(until);
         for (double at = m.Ailments.NextChangeAt(from); at < until; at = m.Ailments.NextChangeAt(at))
             (cuts ??= []).Add(at);
+        SpreadChill.CollectChanges(m, from, until, ref cuts);
         if (m.HasSourceValues || m.HasPriorSourceValues)
         {
             m.CollectSourceMarkChanges(from, until, ref cuts);
-            SpreadChill.CollectChanges(m, from, until, ref cuts);
             SpreadShock.CollectChanges(m, from, until, ref cuts);
             SpreadFreeze.CollectChanges(m, from, until, ref cuts);
             // Poison also affects chaos resistance independently of increased damage per ailment.

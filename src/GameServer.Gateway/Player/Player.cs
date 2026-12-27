@@ -1150,7 +1150,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     readonly Dictionary<(uint Source, string Stat), int> sourceValues = [];
     readonly Dictionary<(uint Source, string Key), (double From, double Until)> sourceMarks = [];
     List<(uint Source, string Key, double From, double Until)>? priorMarks;
-    List<(uint Source, string Stat, double Until, int Value)>? priorValues;
+    List<(uint Source, string Stat, double From, double Until, int Value)>? priorValues;
     public bool HasPriorSourceValues => priorValues is { Count: > 0 };
     /// <summary>Whether any source keeps a value on it.</summary>
     public bool HasSourceValues => sourceValues.Count > 0;
@@ -1168,6 +1168,41 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         foreach (var ((source, key), value) in sourceValues) if (key == stat) yield return (source, value);
     }
+
+    /// <summary>Whether any source held a nonzero value at the time being paid, without allocating an iterator.</summary>
+    public bool HasSourceValue(string stat, double at)
+    {
+        if (priorValues is null) return HasSourceValues && HasSourceValue(stat);
+        foreach (var (source, key) in sourceValues.Keys)
+            if (key == stat && SourceValueAt(source, stat, at) != 0) return true;
+        foreach (var past in priorValues)
+            if (past.Stat == stat && past.From <= at && at < past.Until && past.Value != 0) return true;
+        return false;
+    }
+
+    /// <summary>Values at an earlier payment, including sources removed in the meantime.</summary>
+    public IEnumerable<(uint Source, int Value)> SourceValues(string stat, double at)
+    {
+        foreach (var (source, key) in sourceValues.Keys)
+        {
+            if (key != stat) continue;
+            int value = SourceValueAt(source, stat, at);
+            if (value != 0) yield return (source, value);
+        }
+        if (priorValues is not null)
+            foreach (var past in priorValues)
+                if (past.Stat == stat && past.From <= at && at < past.Until && past.Value != 0
+                    && !HasSourceValue(past.Source, stat)) yield return (past.Source, past.Value);
+    }
+
+    int SourceValueAt(uint source, string stat, double at)
+    {
+        if (priorValues is not null)
+            foreach (var past in priorValues)
+                if (past.Source == source && past.Stat == stat && at < past.Until) return past.Value;
+        return sourceValues.GetValueOrDefault((source, stat));
+    }
+
     /// <summary>Sets <paramref name="source"/>'s value of <paramref name="stat"/> on it; 0 removes the entry.</summary>
     public void SetSourceValue(uint source, string stat, int value)
     {
@@ -1179,10 +1214,16 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         int previous = sourceValues.GetValueOrDefault((source, stat));
         if (previous == value) return;
+        double from = double.NegativeInfinity;
         if (priorValues is not null)
             for (int i = priorValues.Count - 1; i >= 0; i--)
-                if (priorValues[i].Until <= at - 10) priorValues.RemoveAt(i);
-        if (previous != 0 || HasPriorSourceValues) (priorValues ??= []).Add((source, stat, at, previous));
+            {
+                var past = priorValues[i];
+                if (past.Until <= at - 10) priorValues.RemoveAt(i);
+                else if (past.Source == source && past.Stat == stat) from = Math.Max(from, past.Until);
+            }
+        if (from < at && (previous != 0 || at > 0))
+            (priorValues ??= []).Add((source, stat, from, at, previous));
         SetSourceValue(source, stat, value);
     }
 
@@ -1194,15 +1235,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         foreach (var (source, name) in sourceMarks.Keys)
         {
             if (name != key || !SourceMarked(source, key, at, held)) continue;
-            int value = sourceValues.GetValueOrDefault((source, stat));
-            if (priorValues is not null)
-                foreach (var past in priorValues)
-                    if (past.Source == source && past.Stat == stat && at < past.Until)
-                    {
-                        value = past.Value;
-                        break;
-                    }
-            strongest = Math.Max(strongest, value);
+            strongest = Math.Max(strongest, SourceValueAt(source, stat, at));
         }
         return strongest;
     }
@@ -1228,6 +1261,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         }
         else slot = (Math.Min(slot.From, from), Math.Max(slot.Until, until));
     }
+
+    public bool HasSourceMark(uint source, string key) => sourceMarks.ContainsKey((source, key));
+
     /// <summary>Whether <paramref name="source"/>'s mark of <paramref name="key"/> runs at <paramref name="now"/>.</summary>
     public bool SourceMarked(uint source, string key, double now) => SourceMarked(source, key, now, null);
 
@@ -1285,13 +1321,26 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         foreach (var entry in sourceMarks.Keys)
             if (entry.Key == key) sourceMarks.Remove(entry);
     }
-    /// <summary>Removes every value and mark <paramref name="source"/> keeps on it (the source left the instance).</summary>
-    public void ForgetSource(uint source)
+    /// <summary>Ends the departing source's values and marks, retaining timed history for damage already earned.</summary>
+    public void ForgetSource(uint source) => ForgetSource(source, ActiveArea?.Time ?? double.NegativeInfinity);
+
+    public void ForgetSource(uint source, double now)
     {
-        foreach (var key in sourceValues.Keys.Where(k => k.Source == source).ToList()) sourceValues.Remove(key);
-        foreach (var key in sourceMarks.Keys.Where(k => k.Source == source).ToList()) sourceMarks.Remove(key);
-        priorMarks?.RemoveAll(mark => mark.Source == source);
-        priorValues?.RemoveAll(entry => entry.Source == source);
+        Program.GameLogicOrNull?.BeforeMonsterForgetsSource(this, source, now);
+        foreach (var key in sourceValues.Keys)
+            if (key.Source == source) sourceValues.Remove(key);
+        foreach (var (key, mark) in sourceMarks)
+        {
+            if (key.Source != source) continue;
+            if (double.IsFinite(mark.From) && mark.From < now)
+                sourceMarks[key] = (mark.From, Math.Min(mark.Until, now));
+            else sourceMarks.Remove(key);
+        }
+        if (!double.IsFinite(now))
+        {
+            priorMarks?.RemoveAll(mark => mark.Source == source);
+            priorValues?.RemoveAll(entry => entry.Source == source);
+        }
         presenceTimers?.Remove(source);
     }
     // Pride's more Physical Damage taken, ramped by the time this monster has stayed in the aura (EnemyDebuffsTick).
