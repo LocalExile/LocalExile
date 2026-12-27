@@ -30,7 +30,7 @@ public sealed class MonsterContagion
         public double Until => Expiry.Until;
     }
     readonly List<Application> instances = [];
-    // Applications that ended in the last Advance: a death inside that Advance may still have been affected by one.
+    // A delayed kill from another effect can precede several nonlethal advances.
     readonly List<Application> ended = [];
     double previous, last, carry;
     double expiryRate = 1;
@@ -157,7 +157,7 @@ public sealed class MonsterContagion
     {
         dealer = null;
         damageAt = now;
-        ended.Clear();
+        if (ended.Count > 0) ended.RemoveAll(i => i.Until <= now - 10);
         if (instances.Count == 0 || !(now > last)) return 0;
         bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, t = last;
@@ -191,7 +191,8 @@ public sealed class MonsterContagion
         }
         previous = last;
         last = now;
-        ended.AddRange(instances.Where(i => i.Until <= now));
+        foreach (var effect in instances)
+            if (effect.Until <= now) ended.Add(effect);
         instances.RemoveAll(i => i.Until <= now);
         int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = instances.Count == 0 ? 0 : damage - whole;

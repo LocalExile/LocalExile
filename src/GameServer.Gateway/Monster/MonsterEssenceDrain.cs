@@ -32,8 +32,8 @@ public sealed class MonsterEssenceDrain
     // The strongest instance it had when it died (Clear), with its expiry, for Contagion's spread on death.
     Application? diedWith;
     double? deathAt;
-    // The eligible cast may expire during the advance that kills the target.
-    Application? lethalSpread;
+    // Other effects can still be paying for time before these applications expired.
+    List<Application>? ended;
 
     /// <summary>The strongest instance affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => ActiveAt(last);
@@ -47,6 +47,9 @@ public sealed class MonsterEssenceDrain
         DegenLootSource? earliest = null;
         foreach (var effect in instances)
             earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
+        if (ended is not null)
+            foreach (var effect in ended)
+                earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
         return earliest;
     }
 
@@ -143,7 +146,7 @@ public sealed class MonsterEssenceDrain
     {
         dealer = null;
         DamageLoot = null;
-        lethalSpread = null;
+        ended?.RemoveAll(i => i.Until <= now - 10);
         if (instances.Count == 0 || !(now > last)) return (0, 0);
         bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, leech = 0, t = last;
@@ -191,8 +194,8 @@ public sealed class MonsterEssenceDrain
             t = next;
         }
         last = now;
-        if (dealer is not null && RecoveryPool.SnapWholePoint(damage) >= damageToKill)
-            lethalSpread = Strongest(Math.BitDecrement(DamageLootAt), spreadOnly: true, remainingAt: DamageLootAt);
+        foreach (var effect in instances)
+            if (effect.Until <= now) (ended ??= []).Add(effect);
         instances.RemoveAll(i => i.Until <= now);
         int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = instances.Count == 0 ? 0 : damage - whole;
@@ -202,9 +205,8 @@ public sealed class MonsterEssenceDrain
     public void Clear(double damageEnd)
     {
         deathAt = damageEnd;
-        diedWith = damageEnd == DamageLootAt && lethalSpread is not null
-            ? lethalSpread : Strongest(Math.BitDecrement(damageEnd), spreadOnly: true, remainingAt: damageEnd);
-        lethalSpread = null;
+        diedWith = Strongest(Math.BitDecrement(damageEnd), spreadOnly: true, remainingAt: damageEnd);
+        ended?.Clear();
         instances.Clear();
         carry = 0;
     }
@@ -212,6 +214,7 @@ public sealed class MonsterEssenceDrain
     public void Clear()
     {
         if (Strongest(last, spreadOnly: true) is { } strongest) diedWith = strongest;
+        ended?.Clear();
         instances.Clear();
         carry = 0;
     }
@@ -225,7 +228,7 @@ public sealed class MonsterEssenceDrain
         double at = deathAt ?? now;
         double sample = deathAt.HasValue ? Math.BitDecrement(at) : at;
         deathAt = null;
-        lethalSpread = null;
+        ended?.Clear();
         diedWith = null;
         instances.Clear();
         carry = 0;
@@ -238,15 +241,21 @@ public sealed class MonsterEssenceDrain
     {
         Application? best = null;
         double bestDps = double.NegativeInfinity;
-        foreach (var i in instances)
-        {
-            if (i.Start > t || i.Until <= t || spreadOnly && !i.Cast.CanSpread
-                || remainingAt is double at && i.Expiry.Remaining(at, t) <= 0) continue;
-            double dps = i.Cast.DamagePerSecond * (casterFactor?.Invoke(i.Cast) ?? 1);
-            if (dps <= bestDps) continue;
-            best = i;
-            bestDps = dps;
-        }
+        Consider(instances);
+        if (remainingAt.HasValue && ended is not null) Consider(ended);
         return best;
+
+        void Consider(List<Application> candidates)
+        {
+            foreach (var i in candidates)
+            {
+                if (i.Start > t || i.Until <= t || spreadOnly && !i.Cast.CanSpread
+                    || remainingAt is double at && i.Expiry.Remaining(at, t) <= 0) continue;
+                double dps = i.Cast.DamagePerSecond * (casterFactor?.Invoke(i.Cast) ?? 1);
+                if (dps <= bestDps) continue;
+                best = i;
+                bestDps = dps;
+            }
+        }
     }
 }
