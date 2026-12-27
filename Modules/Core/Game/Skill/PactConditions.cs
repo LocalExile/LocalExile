@@ -139,12 +139,7 @@ public static partial class Game
             UpdatePactConditionStats(player, state);
         }
 
-        if (player.Frames.Running)
-        {
-            long frames = Math.Max(1, (long)Math.Ceiling(chosen.Seconds * 1000 / Program.FrameMs));
-            InArea(player, a => a.Timers.After(a.Frame, frames, _ => Expire(),
-                owner: new EntityId(player.Id), source: CombatLifetime));
-        }
+        if (player.Frames.Running) AfterSeconds(player, chosen.Seconds, Expire);
         else session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(chosen.Seconds), () => true, Expire);
     }
 

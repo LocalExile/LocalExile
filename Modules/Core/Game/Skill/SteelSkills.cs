@@ -300,11 +300,10 @@ public static partial class Game
         }
         if (player.Frames.Running)
         {
-            long frames = (long)Math.Ceiling(SteelwormBuffSeconds * 1000 / Program.FrameMs);
-            InArea(player, owner => owner.Timers.After(owner.Frame, frames, _ =>
+            AfterSeconds(player, SteelwormBuffSeconds, () =>
             {
-                if (CurrentGameWork && !player.Closed && ReferenceEquals(player.Area, area)) Expire();
-            }, owner: entity, source: CombatLifetime));
+                if (ReferenceEquals(player.Area, area)) Expire();
+            });
         }
         else session.Runtime.Schedule(expires, () => { if (session.Active) Expire(); });
     }
@@ -440,11 +439,10 @@ public static partial class Game
             // A failed area transfer retires projectiles but keeps the connection and its area buffs.
             // The area's timer still clears this ward when its duration ends.
             var area = player.Area;
-            long frames = Math.Max(1, (long)Math.Ceiling(duration * 1000 / Program.FrameMs));
-            InArea(player, owner => owner.Timers.After(owner.Frame, frames, _ =>
+            AfterSeconds(player, duration, () =>
             {
-                if (CurrentGameWork && !player.Closed && ReferenceEquals(player.Area, area)) Expire();
-            }, owner: new EntityId(player.Id), source: CombatLifetime));
+                if (ReferenceEquals(player.Area, area)) Expire();
+            });
         }
         else session.Runtime.Schedule(expires, () => { if (session.Active) Expire(); });
     }

@@ -1014,6 +1014,7 @@ public static partial class Game
         {
             double FallbackTime() => !double.IsNaN(frames.Time) ? frames.Time : now + offset;
             long delayFrames = AreaDelayFrames(delay);
+            var owner = player.Registration.Entity;
             InArea(player, a =>
             {
                 var timer = new AreaTimer
@@ -1037,7 +1038,7 @@ public static partial class Game
                     OnCancel = () => PruneStack(FallbackTime()),
                 };
                 stack.Timer = timer;
-                a.Timers.Add(timer, a.Frame);
+                a.AddPlayerTimer(owner, timer);
             });
         }
 

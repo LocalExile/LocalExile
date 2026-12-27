@@ -14,12 +14,13 @@ public static partial class Game
         int interval = Math.Max(1, (int)Math.Round(ms / (double)Program.FrameMs));
         Task pass = Task.CompletedTask;
         Func<Task> run = () => work(player);
-        InArea(player, a => a.Timers.Add(new AreaTimer
+        var owner = player.Registration.Entity;
+        InArea(player, a => a.AddPlayerTimer(owner, new AreaTimer
         {
             Interval = interval,
             OnTick = timer =>
             {
-                if (player.Closed || !keep())
+                if (player.Closed || player.Registration.Entity != owner || !keep())
                 {
                     timer.Cancel();
                     return;
@@ -32,7 +33,7 @@ public static partial class Game
             OnCancel = stopped,
             Owner = new EntityId(player.Id),
             Source = CombatLifetime,
-        }, a.Frame));
+        }));
     }
 
     /// <summary>The player's work of every frame of the area (the fixed update): <paramref name="work"/> runs as the player
@@ -51,7 +52,14 @@ public static partial class Game
     static void AfterSeconds(Player player, double seconds, Action work)
     {
         long frames = AreaDelayFrames(seconds);
-        InArea(player, a => a.Timers.After(a.Frame, frames, _ => { if (!player.Closed && CurrentGameWork) work(); }, owner: new EntityId(player.Id), source: CombatLifetime));
+        var owner = player.Registration.Entity;
+        InArea(player, a => a.AddPlayerTimer(owner, new AreaTimer
+        {
+            EndFrame = a.Frame + frames,
+            OnEnd = _ => { if (!player.Closed && player.Registration.Entity == owner && CurrentGameWork) work(); },
+            Owner = new EntityId(player.Id),
+            Source = CombatLifetime,
+        }));
     }
 
     /// <summary>Runs <paramref name="work"/> once as the player on the area's timers in <paramref name="seconds"/>, while
@@ -103,6 +111,7 @@ public static partial class Game
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         long frames = AreaDelayFrames(seconds);
         EntityId? owner = playerOwned ? new EntityId(player.Id) : null;
+        var registration = playerOwned ? player.Registration.Entity : null;
         AreaTimer? scheduled = null;
         CancellationTokenRegistration reg = default;
         if (stopping.CanBeCanceled)
@@ -110,7 +119,7 @@ public static partial class Game
         InArea(player, a =>
         {
             if (stopping.IsCancellationRequested || (playerOwned && player.Closed)) { reg.Dispose(); return; }
-            Volatile.Write(ref scheduled, ScheduleAreaDelay(a, frames, done, reg, owner, CombatLifetime));
+            Volatile.Write(ref scheduled, ScheduleAreaDelay(a, frames, done, reg, owner, registration, CombatLifetime));
             if (stopping.IsCancellationRequested) Volatile.Read(ref scheduled)?.Cancel();
         });
         return done.Task;
@@ -118,15 +127,18 @@ public static partial class Game
 
     // Separate closure scope so the timer's OnEnd/OnCancel delegates never hoist Player from AreaDelayCore's InArea callback.
     static AreaTimer ScheduleAreaDelay(GameArea area, long frames, TaskCompletionSource done,
-        CancellationTokenRegistration reg, EntityId? owner, object? source) =>
-        area.Timers.Add(new AreaTimer
+        CancellationTokenRegistration reg, EntityId? owner, Player.AreaRegistration? registration, object? source)
+    {
+        var timer = new AreaTimer
         {
             EndFrame = area.Frame + frames,
             OnEnd = _ => { reg.Dispose(); done.TrySetResult(); },
             OnCancel = reg.Dispose,
             Owner = owner,
             Source = source,
-        }, area.Frame);
+        };
+        return registration is null ? area.Timers.Add(timer, area.Frame) : area.AddPlayerTimer(registration, timer);
+    }
 
     // In the area's frame, once its world exists (a player's updates start before the frames' first member joined): at once
     // when this is the frame (a timer added now counts from this frame, not the next one).

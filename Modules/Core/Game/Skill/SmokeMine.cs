@@ -97,7 +97,7 @@ public static partial class Game
         var stats = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = speed };
         area.SetStatBuff(entity, state, stats);
         ushort source = GemSkillEffects(player).Any(g => g.Id == mine.Skill && g.Effect == mine.Effect) ? mine.Skill : (ushort)0;
-        area.Buffs.Set(player.Id, BuffRows.Spec(SmokeMineSpeedRow, player.Id, stats, seconds) with { SourceSkill = source });
+        area.Buffs.SetForEntity(player, BuffRows.Spec(SmokeMineSpeedRow, player.Id, stats, seconds) with { SourceSkill = source });
         AfterSeconds(player, seconds, () =>
         {
             if (ReferenceEquals(player.Area, area) && state.Refresh == refresh) ClearSmokeMineSpeed(player);
@@ -109,6 +109,6 @@ public static partial class Game
         if (!SmokeMineSpeedBuffs.TryGetValue(player, out var state)) return;
         state.Refresh++;
         player.Area.RemoveStatBuff(new EntityId(player.Id), state);
-        player.Area.Buffs.Clear(player.Id, SmokeMineSpeedRow, player.Id);
+        player.Area.Buffs.ClearForPlayer(player, SmokeMineSpeedRow, player.Id);
     }
 }

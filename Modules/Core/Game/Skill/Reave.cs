@@ -105,9 +105,10 @@ public static partial class Game
 
     static void UpdateReaveStages(Player player, int cap, int minimum = 0)
     {
+        var owner = player.Registration.Entity;
         InArea(player, area =>
         {
-            if (!CurrentGameWork || !player.CanPublishToArea || player.PlayerLife == 0) return;
+            if (!CurrentGameWork || player.Registration.Entity != owner || !player.CanPublishToArea || player.PlayerLife == 0) return;
             var counter = ReaveCounters.GetValue(player, _ => new(area));
             if (!ReferenceEquals(counter.Area, area) || counter.Timer is { Cancelled: true })
             {
@@ -124,7 +125,11 @@ public static partial class Game
 
             long Frames(double seconds) => (long)Math.Ceiling(seconds / FrameSeconds);
             AreaTimer Schedule(double seconds) =>
-                area.Timers.After(area.Frame, Frames(seconds), Decay, new EntityId(player.Id), CombatLifetime);
+                area.AddPlayerTimer(owner, new AreaTimer
+                {
+                    EndFrame = area.Frame + Frames(seconds), OnEnd = Decay,
+                    Owner = new EntityId(player.Id), Source = CombatLifetime,
+                });
             void Decay(AreaTimer _)
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
