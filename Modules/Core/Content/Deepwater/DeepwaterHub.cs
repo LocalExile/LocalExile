@@ -39,6 +39,9 @@ public sealed partial class DeepwaterModule
             && await DeepwaterCrafting.TryOpenOption(module, player, talk, HubOwner(player))
             && await DeepwaterProgression.OnNpcOption(module, player, talk, HubOwner(player))
             && await ValerieOption(module, player, talk));
+        // Velka's row cannot be selected again once the league flags commit. Finish the
+        // character's hand-in even if another click interrupts the line before it starts.
+        GameEvents.NpcLeagueFlagsApplied.Add(id, DeepwaterProgression.FinishHandIn);
         // A row's talk ended: the hand-ins and cues that its Script runs after FinishNPCChat (DeepwaterProgression).
         GameEvents.NpcTalkScript.Add(id, (player, _, _, talk) => DeepwaterProgression.OnTalkEnded(module, player, talk,
             onVesperAwoke: async c =>

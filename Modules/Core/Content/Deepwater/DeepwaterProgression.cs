@@ -641,12 +641,16 @@ public static class DeepwaterProgression
         return true;
     }
 
+    internal static Task FinishHandIn(Player player, NpcCatalog.Talk talk) =>
+        talk.Row == 3975 && HasLeagueFlag(player, VelkaFlameGivenLqf)
+            ? ReviveVesper(player) : Task.CompletedTask;
+
     /// <summary><c>GameEvents.NpcTalkScript</c>: a Deepwater row's talk ended (FinishNPCChat already closed it). Runs what
     /// its Script does then: "The Allflame's Power" (#3964/#3972) hands in Fairgraves' Allflame, completes Q210 (LQF 1859,
     /// 1891) and plays give_flame = 1, Vesper's cansee = 1 and the Stage 1 bench's disable_targetable = 1 (the
-    /// DirtyStateMachine calls); "Velka's Allflame" (#3975) hands in Velka's Allflame, completes Q211 (LQF 1885, 1888) and
-    /// plays revive_vesper = 1 and the CorpseBattery's open = 1; "Velka's Barrier" (#3911) adds VelkaFightableBuff for 2 s
-    /// after 0.5 s. False for any other row.</summary>
+    /// DirtyStateMachine calls). After the Q211 hand-in, "Velka's Allflame" (#3975) plays revive_vesper = 1 and the
+    /// CorpseBattery's open = 1. "Velka's Barrier" (#3911) adds VelkaFightableBuff for 2 s after 0.5 s.
+    /// False for any other row.</summary>
     public static async Task<bool> OnTalkEnded(IModuleContext module, Player player, NpcCatalog.Talk talk, Func<Player, Task>? onVesperAwoke = null)
     {
         if (talk.Npc is < ValerieRow or > VesperCraftingRow) return false;
@@ -670,7 +674,10 @@ public static class DeepwaterProgression
         if (talk.Row == 3975)
         {
             if (player.Closed || player.LeavingArea) return true;
-            await ReviveVesper(player);
+            // A line already playing at module reload may still have its item.
+            if (ClientHasQuestFlag(player, HaveBossAllflameFlag)
+                || QuestItems.Carried(ItemsOf(player)).Any(c => c.Item.Item.TypeHash == VelkaAllflameHash))
+                await ReviveVesper(player);
             if (Scenes.TryGetValue(player, out var scene))
             {
                 if (scene.DeckValerieId != 0 && scene.DeckValerieNpc?.Row == ValerieVesperReviveRow)

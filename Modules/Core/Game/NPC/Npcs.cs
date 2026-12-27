@@ -562,7 +562,11 @@ public static partial class Game
         {
             var toSet = talk.LeagueFlagsSet.Where(f => f is > 1 and <= Quests.League.Count).ToList();
             if (talk.StartLeagueFlag is int slf && !toSet.Contains(slf)) toSet.Add(slf);
-            if (toSet.Count > 0) await SetLeagueQuestFlags(player, toSet);
+            if (toSet.Count > 0)
+            {
+                await SetLeagueQuestFlags(player, toSet);
+                foreach (var complete in GameEvents.NpcLeagueFlagsApplied.For(player)) await complete(player, talk);
+            }
             if (!dialogue.Current()) return true;
         }
         if (talk.RewardOffer is null && talk.Category != "QuestReward")
