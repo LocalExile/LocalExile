@@ -195,7 +195,7 @@ public static partial class Game
 
             var byRow = BuffMaps().ByRow;
             var activeRows = new HashSet<ushort>();
-            player.Area.Buffs.CopyActiveRows(player.Id, activeRows);
+            player.Area.Buffs.CopyActiveRows(player, activeRows);
             foreach (ushort row in activeRows)
                 if (byRow.TryGetValue(row, out string? id)) AddBuff(id, _ => 0, NoSourceData);
         }

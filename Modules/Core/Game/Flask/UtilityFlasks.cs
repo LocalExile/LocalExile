@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -34,7 +35,7 @@ public static partial class Game
         // server backstop, emitting S→C 0x0263 ItemErrorItemUnusable 0x04b3 on manual presses as retail does).
         if (MagebloodBlocksFlaskUse(player, flask.Item))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, Mageblood's magic utility flasks cannot be used");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, Mageblood's magic utility flasks cannot be used");
             if (signal is null)
                 await Send(player, InstanceItems.ItemUsed(flask.Item.TypeHash,
                     PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id, result: InstanceItems.ItemErrorItemUnusable),
@@ -51,7 +52,7 @@ public static partial class Game
         int Get(uint key) => character.GetValueOrDefault(key);
         if (MagebloodBlocksFlaskUse(player, flask.Item, Get))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, magic utility flasks cannot be used");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, magic utility flasks cannot be used");
             if (signal is null)
                 await Send(player, InstanceItems.ItemUsed(flask.Item.TypeHash,
                     PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id, result: InstanceItems.ItemErrorItemUnusable),
@@ -60,12 +61,12 @@ public static partial class Game
         }
         if (Get(Stat.DisableUtilityFlasks) != 0)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, utility flasks are disabled");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, utility flasks are disabled");
             return false;
         }
         if (IsFlaskSlotBlockedByAffix((uint)slot, Get))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, fifth flask slot cannot be used");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, fifth flask slot cannot be used");
             return false;
         }
         var local = ItemModStats.Local(flask.Item, ItemsFor(player).Mods);
@@ -73,7 +74,7 @@ public static partial class Game
         if (UtilityFlasks.Refusal(player.PlayerLife == 0, player.UtilityFlaskEffects.Of(flask.Id), flask.Item, charges,
                 AreaTime(player)) is { } refused)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, {refused}");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, {refused}");
             return false;
         }
         var (stats, seconds, effectPower, selfChaosRate, flatSelfChaosRate) =
@@ -149,10 +150,12 @@ public static partial class Game
             if (UtilityFlasks.RestoreWardAfterPaidUse(player.Ward, name => local.GetValueOrDefault(name), now))
             {
                 WardRestoredLocked(player, now);
-                Console.WriteLine($"[gateway] Ward restored on paid {type.Name}: {player.Ward.Current}/{player.Ward.Maximum}");
+                if (ServerTrace.Combat)
+                    ServerLog.EnqueueDiagnostic($"[gateway] Ward restored on paid {type.Name}: {player.Ward.Current}/{player.Ward.Maximum}");
             }
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): {utility.BuffId} for {seconds:0.##} s: " +
-                string.Join(", ", stats.Select(s => $"{s.Stat} {s.Value}")) + $"; walk estimate {player.Walk.Speed:0.##} cells/s");
+            if (ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): {utility.BuffId} for {seconds:0.##} s: " +
+                    string.Join(", ", stats.Select(s => $"{s.Stat} {s.Value}")) + $"; walk estimate {player.Walk.Speed:0.##} cells/s");
             state.QueuePacket(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
                 PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used"));
             state.QueuePacket(new([], $"0x01c1 player buff: {type.Name} (flask {slot}), {seconds:0.##} s",

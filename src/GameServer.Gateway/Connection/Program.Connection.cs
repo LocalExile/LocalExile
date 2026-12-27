@@ -610,7 +610,7 @@ public partial class Program
                     // What follows must run whatever the rules do, or the player stays in the instance.
                     try { if (!left.BuildFinalized) Logic.Left(left); }
                     catch (Exception e) { Console.WriteLine($"[gateway] {remote} leaving failed: {ServerLog.Describe(e)}"); }
-                    left.Instance.RemovePlayer(left.Id);
+                    left.Instance.Presence.RemovePlayerIfCurrent(left);
                     left.Instance.Ground.ReleaseOwner(left);
                 }
                 if (attached is not null) await attached.Run(Leave); else Leave();
@@ -788,6 +788,7 @@ public partial class Program
     // Projectile impacts commit their short locked damage mutation inside this gate before relocation.
     // A factory samples clock-sensitive state and constructs its packet after earlier sends; null sends nothing.
     /// <summary>Sees every message before it is encrypted and written (a test's or a tool's observer); it must copy what it keeps.</summary>
+    /// <remarks>An immediate world batch for a server-driven player uses one observer for all its records.</remarks>
     public static Action<Player, byte[]>? Outgoing;
     /// <summary>The player each connection's ciphers send for (Player.Session), for <see cref="Outgoing"/>.</summary>
     internal static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConnectionCiphers, Player> PlayersByCiphers = new();
@@ -1068,6 +1069,7 @@ public partial class Program
         try
         {
             Action? projected = null;
+            Action<Player, byte[]>? observer = null;
             using (still is not null || atGate is not null || ProjectileOutputGuard.Value is not null
                 ? new SendCallback(ciphers) : null)
             {
@@ -1079,6 +1081,7 @@ public partial class Program
                 if (still is not null && !still()) return false;
                 if (atGate is not null)
                 {
+                    observer = ProjectionObserver(ciphers);
                     if (ProjectSend(ciphers, atGate, out projected) is not { } current) return false;
                     bytes = current;
                 }
@@ -1087,7 +1090,7 @@ public partial class Program
             if (bytes.Length == 0 || currentSession is not null && !currentSession()) return false;
             if (replay?.WithdrawUnpublished() == true) return true;
             sentId = (ushort)(bytes[0] << 8 | bytes[1]);
-            await WritePacketDirect(remote, stream, ciphers, bytes, log, null, ownedBytes: false).ConfigureAwait(false);
+            await WritePacketDirect(remote, stream, ciphers, bytes, log, null, ownedBytes: false, observer).ConfigureAwait(false);
             replay?.Commit();
             if (replay?.Registration is { UnframedRemoval: { } removal, PublishedThrough: { } original }
                 && currentSession?.Invoke() == true)
@@ -1139,29 +1142,29 @@ public partial class Program
         WritePacketCore(remote, stream, ciphers, bytes, log, record, ownedBytes: true);
 
     static Task WritePacketCore(string remote, NetworkStream stream, ConnectionCiphers ciphers,
-        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes)
+        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes, Action<Player, byte[]>? observer = null)
     {
         if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(ciphers, stream))
         {
-            if (wireBatch.TryQueue(remote, bytes, log))
+            if (wireBatch.TryQueue(remote, bytes, log, observer: observer))
             {
                 RecordBatchedSend(ciphers, bytes);
                 return Task.CompletedTask;
             }
             // The batch paused or disposed after IsActiveFor: its send gate is released, so reacquire it before writing.
             return TrackBatchedWriteAsync(
-                WritePacketDirectGatedAsync(remote, stream, ciphers, bytes, log, record, ownedBytes),
+                WritePacketDirectGatedAsync(remote, stream, ciphers, bytes, log, record, ownedBytes, observer),
                 ciphers, bytes);
         }
-        return WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes);
+        return WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes, observer);
     }
 
     // Called under the send gate: the caller already owns the wire order (SendAsync, a batch, or a single-record path).
     static Task WritePacketDirect(string remote, NetworkStream stream, ConnectionCiphers ciphers,
-        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes)
+        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes, Action<Player, byte[]>? observer = null)
     {
         SupersedeQueuedTalks(ciphers, bytes);
-        string? trace = Written(remote, ciphers, bytes, log, record);
+        string? trace = Written(remote, ciphers, bytes, log, record, observer: observer);
         Task write = WriteCore(stream, ciphers, bytes, ownedBytes);
         if (!write.IsCompletedSuccessfully) return FinishWritePacketAsync(write, trace);
         if (trace is not null) Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
@@ -1170,11 +1173,11 @@ public partial class Program
 
     // Fallback when a WireBatch stopped being active before a send could queue: take the send gate and write directly.
     static async Task WritePacketDirectGatedAsync(string remote, NetworkStream stream, ConnectionCiphers ciphers,
-        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes)
+        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes, Action<Player, byte[]>? observer = null)
     {
         var gate = SendGates.GetValue(ciphers, static _ => new(1, 1));
         await gate.WaitAsync().ConfigureAwait(false);
-        try { await WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes).ConfigureAwait(false); }
+        try { await WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes, observer).ConfigureAwait(false); }
         finally { gate.Release(); }
     }
 
@@ -1206,7 +1209,7 @@ public partial class Program
         WritePackets(remote, stream, ciphers, packets, trailingPong: null);
 
     internal static async Task WritePackets(string remote, NetworkStream stream, ConnectionCiphers ciphers,
-        IReadOnlyList<(byte[] Bytes, string? Log, WorldOutput.Packet? Record)> packets, DeferredPong? trailingPong)
+        IReadOnlyList<(byte[] Bytes, string? Log, WorldOutput.Packet? Record)> packets, DeferredPong? trailingPong, Action<Player, byte[]>? observer = null)
     {
         int length = 0;
         for (int i = 0; i < packets.Count; i++) length += packets[i].Bytes.Length;
@@ -1218,7 +1221,7 @@ public partial class Program
             for (int i = 0; i < packets.Count; i++)
             {
                 var (bytes, log, record) = packets[i];
-                if (Written(remote, ciphers, bytes, log, record, recordHistory: false) is { } trace)
+                if (Written(remote, ciphers, bytes, log, record, recordHistory: false, observer: observer) is { } trace)
                     Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
             }
             if (trailingPong is { } p)
@@ -1243,7 +1246,7 @@ public partial class Program
             for (int i = 0; i < packets.Count; i++)
             {
                 var (bytes, log, record) = packets[i];
-                if (Written(remote, ciphers, bytes, log, record, recordHistory: false) is { } trace)
+                if (Written(remote, ciphers, bytes, log, record, recordHistory: false, observer: observer) is { } trace)
                     Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
                 Buffer.BlockCopy(bytes, 0, rented, at, bytes.Length);
                 at += bytes.Length;
@@ -1283,14 +1286,16 @@ public partial class Program
 
     // What a packet's write tells the rest of the server before the wire: its log line, the history, the mirror to the
     // instance's other clients. Its move trace, if traced, for after the write.
-    static string? Written(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, WorldOutput.Packet? record, bool recordHistory = true)
+    static string? Written(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, WorldOutput.Packet? record, bool recordHistory = true,
+        Action<Player, byte[]>? observer = null)
     {
-        WrittenEffects(remote, ciphers, bytes, log, recordHistory);
+        WrittenEffects(remote, ciphers, bytes, log, recordHistory, observer);
         return MoveTrace && bytes.Length >= 6 && (bytes[0] << 8 | bytes[1]) is 0x01ab or 0x01b7 or 0x01ba
             ? Convert.ToHexString(bytes) : null;
     }
 
-    static void WrittenEffects(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, bool recordHistory = true)
+    static void WrittenEffects(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, bool recordHistory = true,
+        Action<Player, byte[]>? observer = null)
     {
         if (log is not null)
         {
@@ -1302,15 +1307,19 @@ public partial class Program
         if (ServerTrace.Packets && PacketHistory.Kept(sent: true, PacketHistory.IdOf(bytes)))
             Console.WriteLine($"[packets] {remote} => 0x{PacketHistory.IdOf(bytes):x4} {bytes.Length} B: {Convert.ToHexString(bytes)}");
         if (recordHistory) HistoryFor(ciphers).Sent(bytes);   // before Write, which encrypts the bytes in place
-        NotifyOutgoing(ciphers, bytes);
+        NotifyOutgoing(ciphers, bytes, observer);
     }
+
+    static Action<Player, byte[]>? ProjectionObserver(ConnectionCiphers ciphers) =>
+        Outgoing is { } observer && HasNoWire(ciphers) ? observer : null;
 
     // What the wire is about to send for a connection: the benchmark/observer hook and, under the lag probe only, the
     // lockstep request -> action record write timing. Both the direct packet paths and SendBatched call this once.
-    static void NotifyOutgoing(ConnectionCiphers ciphers, byte[] bytes)
+    static void NotifyOutgoing(ConnectionCiphers ciphers, byte[] bytes, Action<Player, byte[]>? observer = null)
     {
         bool traceLockstep = ConnectionPerformance.TraceLockstep;
-        if (Outgoing is null && !traceLockstep) return;
+        observer ??= Outgoing;
+        if (observer is null && !traceLockstep) return;
         if (!PlayersByCiphers.TryGetValue(ciphers, out var player)) return;
         if (traceLockstep && bytes.Length >= 6)
         {
@@ -1319,7 +1328,7 @@ public partial class Program
                 && BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) == player.Id)
                 player.Connection.Performance.LockstepResponse(id);
         }
-        if (Outgoing is { } outgoing)
+        if (observer is { } outgoing)
             using (new SendCallback(ciphers)) outgoing(player, bytes);
     }
 
@@ -1358,9 +1367,16 @@ public partial class Program
             lock (gate) closed = true;
         }
 
-        public BatchedSend[] Take()
+        public BatchedSend[] Take(bool final = false)
         {
-            lock (gate) return [.. items];
+            lock (gate)
+            {
+                // An async child may retain the batch after its owner abandoned it.
+                if (closed && !final) return [];
+                var pending = items.ToArray();
+                items.Clear();
+                return pending;
+            }
         }
     }
     static readonly AsyncLocal<SendBatch?> CurrentSendBatch = new();
@@ -1386,8 +1402,22 @@ public partial class Program
             CurrentSendBatch.Value = null;
             batch.Close();
         }
-        var items = batch.Take();
-        if (items.Length == 0) return result;
+        await FlushSendBatch(remote, stream, ciphers, batch.Take(final: true));
+        return result;
+    }
+
+    /// <summary>Run queued gate callbacks before their caller uses the results. Flush the entire prefix
+    /// in order, leaving the rest of the tick free to batch again.</summary>
+    public static Task FlushSendBatch(Player player)
+    {
+        var (remote, stream, ciphers) = player.Connection.Session;
+        return CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, ciphers)
+            ? FlushSendBatch(remote, stream, ciphers, batch.Take()) : Task.CompletedTask;
+    }
+
+    static async Task FlushSendBatch(string remote, NetworkStream stream, ConnectionCiphers ciphers, BatchedSend[] items)
+    {
+        if (items.Length == 0) return;
         var gate = SendGates.GetValue(ciphers, _ => new SemaphoreSlim(1, 1));
         var performance = MetricsFor(ciphers);
         long waitingAt = Stopwatch.GetTimestamp();
@@ -1409,6 +1439,7 @@ public partial class Program
                 if (item.Still is not null && !item.Still()) continue;
                 var bytes = item.Bytes;
                 Action? projected = null;
+                var observer = item.AtGate is null ? null : ProjectionObserver(ciphers);
                 if (item.AtGate is not null)
                 {
                     if (ProjectSend(ciphers, item.AtGate, out projected) is not { } current) continue;
@@ -1424,7 +1455,7 @@ public partial class Program
                     else PacketSummaries.Value.Write(line);
                 }
                 HistoryFor(ciphers).Sent(bytes);
-                NotifyOutgoing(ciphers, bytes);
+                NotifyOutgoing(ciphers, bytes, observer);
                 all.AddRange(bytes);
                 followUp += projected;
                 if (item.Replay is { } entry) (replay ??= []).Add(entry);
@@ -1438,7 +1469,6 @@ public partial class Program
             performance.Elapsed(LatencyPhase.SendHold, heldAt);
         }
         followUp?.Invoke();
-        return result;
     }
 
     // Temporary lag instrumentation: the async method whose builder published nothing, from its state machine type.
@@ -1499,7 +1529,7 @@ public partial class Program
         List<DirectReplay>? replay;
 
         internal bool TryQueue(string remote, byte[] bytes, string? log, long? expectedVersion = null,
-            DirectReplay? entry = null)
+            DirectReplay? entry = null, Action<Player, byte[]>? observer = null)
         {
             lock (sync)
             {
@@ -1516,7 +1546,7 @@ public partial class Program
                     buffer = next;
                 }
                 SupersedeQueuedTalks(Ciphers, bytes);
-                WrittenEffects(remote, Ciphers, bytes, log);
+                WrittenEffects(remote, Ciphers, bytes, log, observer: observer);
                 if (entry is not null) (replay ??= []).Add(entry);
                 if (bytes.Length > 0)
                 {

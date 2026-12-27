@@ -14,7 +14,7 @@ public static partial class Game
         public double Until, Duration;
     }
 
-    static readonly RuleTable<Player, BeheadBuff> BeheadBuffs = new();
+    static readonly PlayerEffectTable<BeheadBuff> BeheadBuffs = new();
     static readonly object MinionBeheadBuffSource = new();
 
     static void BeheadOnStrikeLocked(Player player, SpawnedMonster victim, IReadOnlyDictionary<uint, int> skill,
@@ -22,7 +22,7 @@ public static partial class Game
     {
         int durationMs = skill.GetValueOrDefault(Stat.SupportExecutionerGainOneRareMonsterModOnKillMs);
         if (durationMs <= 0 || !victim.Hostile || victim.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
-            || player.PlayerLife == 0 || player.LeavingArea) return;
+            || player.PlayerLife == 0 || !player.CanPublishToArea) return;
 
         var area = player.Area;
         double now = area.Time;
@@ -30,7 +30,7 @@ public static partial class Game
         if (killingBlow && meleeWeapon && victim.Rarity == MonsterRarity.Rare
             && BeheadAffixStats(player, victim) is { } stats)
         {
-            if (!active)
+            if (!active || now + durationMs / 1000d < state!.Until)
             {
                 ClearBeheadBuff(player);
                 state = new(area, player.Id);

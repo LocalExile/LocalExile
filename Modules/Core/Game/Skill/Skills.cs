@@ -575,7 +575,8 @@ public static partial class Game
             if (index < 0) stats.Add((flag, 1));
             else if (stats[index].Item2 == 0) stats[index] = (flag, 1);
         }
-        player.Area.Stats.SetAll(player.Id, stats);
+        if (!player.CanPublishToArea) return [];
+        player.Area.Stats.SetAllForPlayer(player, stats);
         RefreshPeerScale(player, stats.Single(s => s.Item1 == ActorScale.Final).Item2);
         // The ground around a stationary player follows the stats the client was told (the stat presentations).
         int Sent(uint key) => stats.FirstOrDefault(s => s.Item1 == key).Item2;
@@ -1337,7 +1338,8 @@ public static partial class Game
             // Compute them before writing skill_area_of_effect_+%, or the base increase would count twice.
             if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey) stats[scaleKey] = radiusPercent;
             if (Stat.SkillAreaOfEffectPlusPct is var areaKey) stats[areaKey] = increased;
-            Console.WriteLine($"[gateway] Cyclone area: base {baseRadius}, radius {radius}, increased area {increased}%, radius scale {radiusPercent}%");
+            if (ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] Cyclone area: base {baseRadius}, radius {radius}, increased area {increased}%, radius scale {radiusPercent}%");
         }
         // Molten Strike's client ballistic/explosion builders read 0x1591 (0x14193efd0) for both scatter range and
         // explosion radius; its StatSet omits active_skill_base_area_of_effect_radius, whose base is 9 (0x141b6baa0).
@@ -1861,7 +1863,7 @@ public static partial class Game
             // Per gem, every time a stat rebuild walks the bar: 1264 lines (up to 64 in one second) in a 3-minute
             // fight, ~45 KB/s of log, which the rebuild then waited on. Only under Game_TRACE=skills.
             if (ServerTrace.Skills)
-                Console.WriteLine($"[gateway] gem skill 0x{skill.Id:x4} {name} level {level} quality {quality} (effect {effect}): GEPL {skill.EffectsPerLevelRow}, " +
+                ServerLog.EnqueueDiagnostic($"[gateway] gem skill 0x{skill.Id:x4} {name} level {level} quality {quality} (effect {effect}): GEPL {skill.EffectsPerLevelRow}, " +
                     $"GESSPL {skill.StatSetsPerLevelRow}, " + string.Join(", ", own.Select(kv => $"{Stats.Name(kv.Key)} {kv.Value}")));
             statsOut = stats;
             return skill with { Supports = [.. supported.Supports.Select(s => SkillsFor(player).FindByRow(0, s.Effect.Row, s.Gem.Level))
@@ -1910,7 +1912,17 @@ public static partial class Game
     // its skill's own default, AttackInPlaceDefaults). The default attack goes on slot 0 (left mouse button) only when
     // nothing at all was saved for that slot; nothing is sent without a saved bar, so the client keeps its own default.
     public static Task SendSkillBar(Player player) =>
-        Send(player, [], "0x0053 current skill bar", atGate: () => SkillBarRecord(player));
+        Send(player, [], "0x0053 current skill bar", atGate: () => SkillBarAtGate(player));
+
+    static byte[]? SkillBarAtGate(Player player, byte[]? prepared = null)
+    {
+        if (!player.HasClient && QuestKillCommitOutput is null && Program.ViewOf.Value is null && !VerifyPresentations)
+        {
+            player.SkillBarPending = Program.HasDroppedOutbox(player);
+            if (player.SkillBarPending) return null;
+        }
+        return prepared ?? SkillBarRecord(player);
+    }
 
     // A 0x2bc Actor skill update is queued into the current lockstep frame (WorldOutput) and processed by the client
     // when it steps that frame, whereas 0x0053 is an instance packet handled immediately on receipt. Wait two lockstep
@@ -1984,7 +1996,7 @@ public static partial class Game
                 // The copy is what the compare above needs: the send writes into the packet's own buffer (the client
                 // receives it encrypted), so an array kept past the send no longer holds the bar (live 2026-11-25).
                 HeldSkillBar.AddOrUpdate(player, bar.ToArray());
-                await Send(player, bar, "0x0053 current skill bar (held)");
+                await Send(player, [], "0x0053 current skill bar (held)", atGate: () => SkillBarAtGate(player, bar));
                 // A rebuild re-creates every slot's cooldown entry at the skill's own rate, so the held entry follows
                 // it. Only a rebuild: the entry repeats with nothing to replay it, and a repeated entry replays the
                 // bar's animation too (11-skills §9).
@@ -2162,7 +2174,7 @@ public static partial class Game
             List<(int Slot, string Entry)> allAdded = seeded.Count > 0 ? [.. seeded, .. added] : added;
             if (allAdded.Count + discarded.Count > 0) CharacterSaves.UpdateSkillBar(character, discarded, allAdded, weaponSet);
             if (allAdded.Count > 0)
-                Console.WriteLine($"[gateway] {character} skill bar (set {weaponSet + 1}): {string.Join(", ", allAdded.Select(a => $"{a.Entry} on slot {a.Slot}"))}");
+                ServerLog.EnqueueDiagnostic($"[gateway] {character} skill bar (set {weaponSet + 1}): {string.Join(", ", allAdded.Select(a => $"{a.Entry} on slot {a.Slot}"))}");
             return allAdded.Count + discarded.Count > 0;
         }
     }
@@ -2916,11 +2928,11 @@ public static partial class Game
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
         }
         List<ushort> gone = [], added = [];
-        bool deferred = false;
+        bool deferred = false, discarded = false, restoring = false;
         // Built at the send gate, as every full stat and Actor refresh is (SendPlayerStatSnapshot): the packet that is
         // written last is then the one built last, the own-aura records it depends on go with it, and a lockstep client
         // gets it as a world record of the player.
-        await SendPlayerStatSnapshot(player, () =>
+        await SendSkillSnapshot(player, () =>
         {
             var skills = PlayerSkills(player);
             if (player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)) && DeferMomentumChannelSkills(player))
@@ -2930,19 +2942,34 @@ public static partial class Game
             }
             gone = player.ClientSkillIds.Except(skills.Select(s => s.Id)).Order().ToList();
             added = skills.Select(s => s.Id).Where(id => !player.ClientSkillIds.Contains(id)).ToList();
+            // Only the wire removals span missed updates. Effect teardown and bar changes use this refresh's diff.
+            var output = BeginSkillList(player);
             player.ClientSkillIds = [.. skills.Select(s => s.Id)];
+            if (output == StatOutput.Discard)
+            {
+                // Reconcile the sources without advancing the client's last-sent soul balances.
+                discarded = true;
+                RefreshVaalSouls(player);
+                return [];
+            }
             // Only stat values changed and nothing else needs the list: the changed skills as 0x1b4 (SkillStatDeltas), the
             // Vaal soul budgets (not stats) behind them as one small 0x2bc record. An unchanged renewal has
             // nothing to resend; an explicit refresh still resyncs the whole list.
-            if (gone.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas
+            var removals = player.PublishedSkillIds?.Except(player.ClientSkillIds).Order().ToList() ?? gone;
+            if (gone.Count == 0 && removals.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas
                 && (deltas.Length > 0 || renewedAura))
             {
                 var souls = VaalSoulRecordAtGate(player);
                 RecordSkillDeltas(player, skills, detonate);
                 return souls is null ? deltas : [.. deltas, souls];
             }
-            RecordPlayerSkills(player, skills);
-            return PlayerSkillsBatchesWithVaalSouls(player, skills, gone);
+            var batches = PlayerSkillsBatchesWithVaalSouls(player, skills, removals);
+            if (output == StatOutput.Publish)
+            {
+                restoring = player.SkillListPending;
+                RecordPlayerSkills(player, skills);
+            }
+            return batches;
         }, "0x02bc player Actor: current skill stats");
         if (!CurrentGameRules) return;
         await SendNativeCooldownRefresh(player);
@@ -2968,6 +2995,13 @@ public static partial class Game
         // slot itself (C→S 0x4e), and the bar sent now would clear it there. A new gem skill gets an empty slot of the saved
         // bar first (FillSkillBar: the right mouse button, then Q W E R T …), so it goes out with the bar.
         bool filled = FillSkillBar(player);
+        // Keep the saved bindings current. The pending Actor list restores the private bar
+        // when output resumes, so an unobserved refresh needs no bar comparison or packet.
+        if (discarded)
+        {
+            await SendModelIfHandsChanged(player);
+            return;
+        }
         byte activeWeaponSet = ItemsOf(player).WeaponSet;
         var save = CharacterSaves.Load(CharacterName(player));
         var savedSet = CharacterSaves.SkillBarForSet(save, activeWeaponSet);
@@ -2984,14 +3018,14 @@ public static partial class Game
         // by the rebuild its own stat-only start sent). A pure stat refresh (a guard or self buff starting/ending, an
         // aura's stats recalculated) adds and removes nothing, so the slots keep their entries. `added.All` is true on an
         // empty list, so the change gate comes first. Transient league skills are not part of the saved bar.
-        if (GameEvents.ExtraSkills(player).Count > 0
+        if (restoring || GameEvents.ExtraSkills(player).Count > 0
             || barChanged
             || (gone.Count > 0 || added.Count > 0)
                 && added.All(id => resolvedBar is not null && Array.IndexOf(resolvedBar, id) >= 0
                     || SkillEffectId(player, id) is { } effect
                         && (effect == BuiltInDetonateMinesEffect || saved.Contains(effect))))
             // A skill really joining or leaving (or a weapon set swap) can empty/swap bound slots: force 0x0053.
-            await RestoreSkillBarAfterActorUpdate(player, force: weaponSetChanged || gone.Count > 0 || added.Count > 0);
+            await RestoreSkillBarAfterActorUpdate(player, force: restoring || weaponSetChanged || gone.Count > 0 || added.Count > 0);
         // The same recalculation may have changed which worn weapons qualify.
         await SendModelIfHandsChanged(player);
     }

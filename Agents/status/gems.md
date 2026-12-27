@@ -111,8 +111,8 @@ Nothing yet.
   for gems in their source item, independently of links; automated tests cover their addition and removal.
   Ruthless counts released uses. Cascade waves, Arrow Nova order and support DoT conditions need native checks.
   Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, scaling hits, resistance
-  penetration and damaging ailments from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each
-  counter's buff carries its amount, which fills the Resonance ring.
+  penetration and damaging ailments from the lowest counter ([25](../docs/protocol/25-gem-supports.md)).
+  Hits read the exact counters. The Resonance ring and lowest-counter stat update in steps of five.
   Local socketed level/quality bonuses apply to physical gems, including support gems, without raising requirements.
   Cast when Damage Taken checks its level cap against an equipment-granted skill's level; Varunastra fits one-hand
   melee skill and support restrictions.

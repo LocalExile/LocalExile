@@ -41,17 +41,34 @@ public static partial class Game
                     PlayerStatBuffsChanged(peer);
             }
         }, source);
+        Dictionary<uint, WeakReference<Player>>? unframed = null;
         area.Systems.Add("stats", AreaPhase.Stats, _ =>
         {
             // Players first, in the order they joined; then server-driven players in this area; then the monsters.
             var framed = frames.Players();
+            // An unframed peer can leave without a connection teardown. Detach its subscription even if a
+            // mod keeps the player alive. A peer joining the frames keeps its own observer.
+            if (unframed is { Count: > 0 })
+                foreach (var (id, weak) in unframed)
+                {
+                    if (weak.TryGetTarget(out var previous) && Array.IndexOf(framed, previous) < 0)
+                    {
+                        if (ReferenceEquals(instance.Player(id), previous) && !previous.Connection.WorldOutput.Closed
+                            && ReferenceEquals(previous.Frames.Area, area)) continue;
+                        area.Buffs.StopObservingRows(id, previous);
+                    }
+                    unframed.Remove(id);
+                }
             for (int i = 0; i < framed.Length; i++) StepPlayerStats(framed[i]);
             var peers = instance.PlayersSnapshot;
             for (int i = 0; i < peers.Length; i++)
             {
                 var peer = peers[i];
-                if (UnframedServerDrivenInArea(peer, area, framed))
-                    StepPlayerStats(peer, area);
+                if (!UnframedServerDrivenInArea(peer, area, framed)) continue;
+                unframed ??= [];
+                if (!unframed.TryGetValue(peer.Id, out var weak) || !weak.TryGetTarget(out var current)
+                    || !ReferenceEquals(current, peer)) unframed[peer.Id] = new(peer);
+                StepPlayerStats(peer, area);
             }
             foreach (var m in monsters.TakeMarked())
             {

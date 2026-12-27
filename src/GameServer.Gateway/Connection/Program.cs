@@ -238,6 +238,7 @@ while (!cts.IsCancellationRequested)
 listener.Stop();
 await stopSignal;
 SaveUnsavedProgressNow("the Gateway stopped");
+GameServer.Core.Diagnostics.ServerLog.DrainDiagnostics(TimeSpan.FromSeconds(2));
 Console.WriteLine("[gateway] stopped");
 return 0;
 

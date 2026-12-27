@@ -593,7 +593,9 @@ public static partial class Game
     static async Task SendConsumedCorpseCharges(Player player)
     {
         if (Interlocked.Exchange(ref player.IgnitedCorpsesConsumed, 0) is not (int corpses and > 0)) return;
-        Console.WriteLine($"[gateway] {player.Connection.Remote} {corpses} ignited corpse(s) consumed: flask charges");
+        if (ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} {corpses} ignited corpse(s) consumed: "
+                + $"flask charges (t={AreaTime(player):0.000})");
         await GainFlaskCharges(player,
             (_, local) => corpses * local.GetValueOrDefault(Stat.LocalFlaskGainXChargesOnConsumingIgnitedCorpse),
             "consumed ignited corpse");
