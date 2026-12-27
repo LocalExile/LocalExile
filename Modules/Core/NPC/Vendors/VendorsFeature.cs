@@ -882,8 +882,16 @@ static class VendorsFeature
                     try { paid = VendorSales.Reveal(paid, Game.AreaRng(player), player); }
                     catch (InvalidOperationException ex) { refused = ex.Message; }
                 var offeredInPlace = refused is null ? items.OfferedInPlace() : [];
-                if (refused is null && (added = items.Sell(paid, ShapeOf)) is null)
-                    refused = "Not enough room in your inventory for the complete vendor reward.";
+                if (refused is null)
+                {
+                    lock (player.Npcs)
+                    {
+                        if (player.Sale != sale || player.NpcDialogueRevision != revision || !player.NpcWindowOpen
+                            || player.TalkingTo != talkingId || player.Npcs.GetValueOrDefault(talkingId) != sale.Npc) return;
+                        if ((added = items.Sell(paid, ShapeOf)) is null)
+                            refused = "Not enough room in your inventory for the complete vendor reward.";
+                    }
+                }
                 if (refused is not null)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} sale refused: {refused}");
@@ -937,28 +945,17 @@ static class VendorsFeature
         // The client is still talking to the NPC (session +0xd7c0 = 2, +0xd7c4 = the NPC, live 2026-10-19) and the player cannot
         // move until 0x84 with object 0 ends the talk (which also plays the NPC's NPCAudios2 farewell, FUN_142150700).
         // Neither Cancel nor Accept sends 0x85 for it, so end it here; the player's own Cancel goes back to the options.
+        NpcDialogue end;
         lock (player.Npcs)
         {
             if (player.TalkingTo != talkingId || player.NpcDialogueRevision != revision
                 || player.Sale is not null || player.Shop is not null
                 || player.NpcRewardOffer is not null || player.InNpcTalk) return;
             toList = toList && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
-            if (!toList)
-            {
-                ClearNpcDialogueState(player);
-                revision = player.NpcDialogueRevision;
-            }
+            end = toList ? new(player, talkingId, revision) : NpcDialogue.Close(player);
         }
-        if (toList)
-        {
-            ReturnToNpcListAfterSale(new NpcDialogue(player, talkingId, revision));
-            return;
-        }
-        await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (sale over)",
-            still: () =>
-            {
-                lock (player.Npcs) return player.NpcDialogueRevision == revision && !HasActiveNpcPanel(player);
-            });
+        if (toList) ReturnToNpcListAfterSale(end);
+        else await end.SendClose("0x0084 object 0: npc dialogue closed (sale over)");
     }
 
     // Sell Items: two empty offer inventories (manager 1: the player's offer, the NPC's), then S→C 0xb8 with no other party
@@ -1055,11 +1052,10 @@ static class VendorsFeature
             {
                 if (player.Sale is not null || dialogue.TryClose() is not { } closing) return;
                 closed = closing;
-                player.Shop = null;
             }
             if (player.Character.Ssf && player.Commands is { } cmds)
                 await cmds.Reply("Async-trade merchant shops are unavailable in Solo Self-Found.");
-            await Send(player, InstanceNpcs.Talk(0), "0x0084 close dialogue (no merchant visit)", still: closed.Current);
+            await closed.SendClose("0x0084 close dialogue (no merchant visit)");
             return;
         }
         var catalog = ItemsFor(player);

@@ -58,7 +58,8 @@ public static partial class Game
         lock (player.Npcs)
         {
             ClearPendingTalk534(player);
-            player.NpcDialogueRevision++;
+            player.NpcClosedRevision = ++player.NpcDialogueRevision;
+            player.Shop = null;
             player.TalkingTo = 0;
             player.InNpcTalk = false;
             player.NpcWindowOpen = false;
@@ -84,23 +85,23 @@ public static partial class Game
     public static Task CloseNpcForOtherPanel(Player player, string log) =>
         CloseNpcForOtherPanel(player, log, null);
 
-    internal static async Task CloseNpcForOtherPanel(Player player, string log, int? action)
+    internal static async Task<NpcDialogue?> CloseNpcForOtherPanel(Player player, string log, int? action,
+        NpcDialogue? expected = null)
     {
         NpcDialogue dialogue;
-        OpenShop? shop;
         NpcSale? sale;
         lock (player.Npcs)
         {
-            dialogue = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
-            if (!dialogue.Current()) return;
+            dialogue = expected is null ? new(player, player.TalkingTo, player.NpcDialogueRevision, action)
+                : expected with { Action = action ?? expected.Action };
+            if (!dialogue.Current()) return null;
             if (!HasActiveNpcPanel(player))
             {
                 // A service can close its dialogue before loading its screen. An unrelated
                 // panel also supersedes that pending continuation when no speaker remains.
-                player.NpcDialogueRevision++;
-                return;
+                return new(player, 0, ++player.NpcDialogueRevision, action);
             }
-            shop = player.Shop;
+            player.Shop = null;
             sale = player.Sale;
             player.NpcWindowOpen = false;
             player.NpcListReturn = null;
@@ -109,23 +110,23 @@ public static partial class Game
         }
         await GameEvents.RunNpcDialogueClosing(player, Closing);
         lock (player.Npcs)
-            if (!Closing() || player.Sale is not null) return;
+            if (!Closing() || player.Sale is not null) return null;
         await FlushPendingNpcFinishFlags(dialogue);
         await FlushPendingTalk534OnTeardown(dialogue);
         lock (player.Npcs)
         {
-            if (!Closing() || player.Sale is not null) return;
-            dialogue = NpcDialogue.Close(player);
-            player.Shop = null;
+            if (!Closing() || player.Sale is not null) return null;
+            dialogue = NpcDialogue.Close(player) with { Action = action };
         }
-        await Send(player, InstanceNpcs.Talk(0), log, still: dialogue.Current);
+        await dialogue.SendClose(log);
+        return dialogue.Current() ? dialogue : null;
 
         // An option can replace the original window without starting another walk or changing speakers.
         bool Closing()
         {
             lock (player.Npcs)
                 return dialogue.Current() && !player.NpcOptionPicked && !player.NpcWindowOpen
-                    && (player.Sale is null || player.Sale == sale) && (player.Shop is null || player.Shop == shop);
+                    && (player.Sale is null || player.Sale == sale) && player.Shop is null;
         }
     }
 
@@ -188,8 +189,7 @@ public static partial class Game
             }
             if (closed is not null)
             {
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc window closed by walking off",
-                    still: closed.Current);
+                await closed.SendClose("0x0084 object 0: npc window closed by walking off");
                 return;
             }
             await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (window closed)",
@@ -237,7 +237,7 @@ public static partial class Game
         if (closed is not null)
         {
             if (!player.Closed && !player.LeavingArea)
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 quest reward claimed: dialogue ended", still: closed.Current);
+                await closed.SendClose("0x0084 quest reward claimed: dialogue ended");
             return;
         }
         // First the list, always: it hides the reward window, which still listens to the old inventory 0x600. Another

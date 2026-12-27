@@ -635,7 +635,7 @@ public static partial class AtlasAnomalies
         else
         {
             if (dialogue.TryClose() is { } closed)
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue", still: closed.Current);
+                await closed.SendClose("0x0084 close Anomaly dealer dialogue");
         }
         return true;
     }

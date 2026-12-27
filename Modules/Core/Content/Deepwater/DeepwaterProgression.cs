@@ -857,7 +857,7 @@ public static class DeepwaterProgression
     internal static async Task<NpcDialogue?> CloseTalk(NpcDialogue dialogue, string log)
     {
         if (dialogue.TryClose() is not { } closed) return null;
-        await Send(dialogue.Player, InstanceNpcs.Talk(0), log, still: closed.Current);
+        await closed.SendClose(log);
         return closed.Current() ? closed : null;
     }
 

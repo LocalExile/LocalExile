@@ -194,17 +194,26 @@ public static partial class Game
         {
             lock (Player.Npcs)
             {
-                if (!Current()) return null;
-                var closed = Close(Player);
+                if (!Current() || Player.Sale is not null) return null;
+                var closed = Close(Player) with { Action = Action ?? Player.ActionCount };
                 if (OptionGuard is not null) GameEvents.ContinueNpcOption(Player, closed.Current);
                 return closed;
             }
         }
 
+        // A panel taking over after teardown invalidates the continuation, but still needs the
+        // preceding Talk(0). A new conversation (including a reopen of this speaker) retires both.
+        public Task SendClose(string log) => SendImmediate(Player, InstanceNpcs.Talk(0), log, still: () =>
+        {
+            lock (Player.Npcs)
+                return Player.NpcClosedRevision == Revision && !HasActiveNpcPanel(Player);
+        });
+
         public bool CanList()
         {
             lock (Player.Npcs)
-                return Current() && !Player.InNpcTalk && !Player.NpcWindowOpen && Player.Shop is null
+                return Id != 0 && Current() && !Player.Closed && !Player.LeavingArea && Player.PendingTransfer is null
+                    && !Player.InNpcTalk && !Player.NpcWindowOpen && Player.Shop is null
                     && Player.Sale is null && Player.NpcRewardOffer is null
                     && !HasCompetingPanelForNpcList(Player, includeModuleWindow: true);
         }
@@ -213,7 +222,7 @@ public static partial class Game
         {
             lock (Player.Npcs)
                 return Player.TalkingTo == Id && Player.NpcDialogueRevision == Revision
-                    && (Action is not int action || PlayerActionCurrent(Player, action))
+                    && (Action is not int action || Player.PendingTransfer is null && PlayerActionCurrent(Player, action))
                     && (OptionGuard is null || OptionGuard());
         }
     }
@@ -274,6 +283,9 @@ public static partial class Game
         await RefreshBenchBalance(player, clear: true, still: previous.Current);
         if (!previous.Current()) return;
         await GameEvents.RunNpcDialogueClosing(player, Closing);
+        if (closingSale && previous.Current() && ActiveNpcSale(player) is null)
+            await SendImmediate(player, InstanceNpcs.Talk(0), "0x0084 close sale before talking to another NPC",
+                still: previous.Current);
         lock (player.Npcs)
         {
             if (!Closing()) return;
@@ -313,9 +325,9 @@ public static partial class Game
             }
         }
         await Send(player, InstanceNpcs.Talk(id), $"0x0084 talk to npc 0x{id:x} {npc.Npc.Name}",
-            still: dialogue.Current);
+            still: dialogue.CanList);
 
-        // Cancelling the original sale performs its own full teardown before the remaining callbacks.
+        // A closing subscriber may have completed a full teardown of the original sale.
         bool Closing()
         {
             lock (player.Npcs)
@@ -336,7 +348,7 @@ public static partial class Game
         lock (player.Npcs)
         {
             if (NpcListReturning(player)) return;   // the same window's second close: its list is on the way
-            hasList = NpcWindowHasList(player);
+            hasList = player.Sale is null && NpcWindowHasList(player);
             id = player.TalkingTo;
             dialogue = new(player, id, player.NpcDialogueRevision);
         }
@@ -375,7 +387,7 @@ public static partial class Game
             }
             if (!dialogue.Current() || await ContinueQuestConversation(dialogue, onClick: false)) return;
             await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)",
-                still: dialogue.Current);
+                still: dialogue.CanList);
             return;
         }
         await FlushPendingNpcFinishFlags(dialogue);
@@ -401,7 +413,7 @@ public static partial class Game
             if (!dialogue.Current()) return;
             dialogue = NpcDialogue.Close(player);
         }
-        await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (0x85)", still: dialogue.Current);
+        await dialogue.SendClose("0x0084 object 0: npc dialogue closed (0x85)");
     }
 
     // The NPC's pending talk (the "!" over it) after a talk.
@@ -465,15 +477,27 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0082 npc {npc.Npc.Name} option {index}: " +
             (talk is null ? "no NPCTalk row" : $"NPCTalk row {talk.Row} \"{talk.Option}\" ({talk.Category}), text audio [{string.Join(", ", talk.TextAudio)}]"));
         if (talk is null) return;
+        bool replacing;
         lock (player.Npcs)
         {
             if (!dialogue.Current()) return;
             // Picking another option can replace a pending callback without changing the speaker.
             dialogue = new(player, id, ++player.NpcDialogueRevision);
+            replacing = player.NpcWindowOpen || player.Shop is not null || player.Sale is not null
+                || player.NpcRewardOffer is not null;
             player.NpcListReturn = null;
             player.NpcWindowOpen = false;
             player.NpcOptionPicked = true;
+            player.NpcRewardOffer = null;
+            player.NpcRewardItems.Clear();
+            player.Shop = null;
             ForgetNpcWalkOff(player);
+        }
+        if (replacing)
+        {
+            await GameEvents.RunNpcDialogueClosing(player, dialogue.Current);
+            lock (player.Npcs)
+                if (!dialogue.Current() || player.Sale is not null) return;
         }
         await ExecuteQuestConversation(dialogue, npc, talk, onClick: false);
     }

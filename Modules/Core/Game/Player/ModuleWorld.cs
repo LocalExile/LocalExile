@@ -69,13 +69,22 @@ public static partial class Game
         public Task OpenWindow(string owner, byte ui, string log) =>
             OpenWindow(player, owner, InstanceWaypoints.OpenUi(ui), log);
 
-        internal static async Task OpenWindow(Player player, string owner, byte[] packet, string log)
+        internal static async Task OpenWindow(Player player, string owner, byte[] packet, string log,
+            NpcDialogue? request = null)
         {
-            var dialogue = NpcDialogue.ForOption(player);
+            var dialogue = request ?? NpcDialogue.ForOption(player);
+            if (HasActiveNpcPanel(player))
+            {
+                if (await CloseNpcForOtherPanel(player, $"0x0084 close NPC dialogue for {owner}",
+                    player.ActionCount, dialogue) is not { } closed) return;
+                dialogue = closed;
+            }
             var here = player.Walk.Position(AreaTime(player));
             lock (player.Npcs)
             {
-                if (!dialogue.Current()) return;
+                if (!dialogue.Current() || player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+                // A station can take over while a service that already closed its speaker is loading.
+                dialogue = new(player, 0, ++player.NpcDialogueRevision, player.ActionCount);
                 player.BenchOpen = false;
                 player.ModuleWindow = owner;
                 player.ModuleWindowAnchor = (owner, here.X, here.Y);
@@ -307,7 +316,7 @@ public static partial class Game
         public Task NpcClose(string log)
         {
             return NpcDialogue.ForOption(player).TryClose() is { } closed
-                ? Program.Send(player, InstanceNpcs.Talk(0), log, still: closed.Current)
+                ? closed.SendClose(log)
                 : Task.CompletedTask;
         }
 

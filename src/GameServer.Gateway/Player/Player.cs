@@ -2622,6 +2622,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public volatile uint TalkingTo;
     // Under Npcs. A full teardown invalidates pending closes, even if the player talks to the same NPC again.
     public uint NpcDialogueRevision;
+    // A replacement panel can supersede a follow-up screen while the client still needs the close.
+    public uint NpcClosedRevision;
     // Whether the open dialogue shows an NPCTalk row's talk (0x84 with its index) rather than the option list.
     public volatile bool InNpcTalk;
     public uint TutorialSceneId, TutorialChestId;

@@ -54,7 +54,6 @@ public static partial class Game
                     {
                         deferredTalk534 = TakePendingTalk534ForTeardown(player);
                         closed = NpcDialogue.Close(player);
-                        player.Shop = null;
                     }
                 }
 
@@ -102,11 +101,7 @@ public static partial class Game
                 if (deferredTalk534 is not null)
                     await ReconcilePendingTalk534(player, deferredTalk534);
                 await GameEvents.RunNpcDialogueClosing(player, closed.Current);
-                await Send(player, InstanceNpcs.Talk(0),
-                    "0x0084 object 0: npc interaction closed (moved out of range)", still: () =>
-                    {
-                        lock (player.Npcs) return closed.Current() && !HasActiveNpcPanel(player);
-                    });
+                await closed.SendClose("0x0084 object 0: npc interaction closed (moved out of range)");
             }
             if (clearBench)
                 await RefreshBenchBalance(player, clear: true, still: () => !player.BenchOpen);

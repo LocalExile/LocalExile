@@ -235,7 +235,6 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || player.Sale is not null
                 || dialogue.TryClose() is not { } closing) return;
             closed = closing;
-            player.Shop = null;
             player.StashOpen = false;
             player.GuildStashOpen = false;
             player.BenchOpen = false;
@@ -244,7 +243,7 @@ public static partial class Game
         }
         bool Current() => closed.Current() && PlayerActionCurrent(player, action)
             && !player.StashOpen && !player.GuildStashOpen && !player.BenchOpen && player.ModuleWindow is null;
-        await Send(player, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue for async-trade stash", still: closed.Current);
+        await closed.SendClose("0x0084 close NPC dialogue for async-trade stash");
         if (player.Character.Ssf)
         {
             await Send(player, InstanceChat.ChatLine("Merchant shop is unavailable in Solo Self-Found."),

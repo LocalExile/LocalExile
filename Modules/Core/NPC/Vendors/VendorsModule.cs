@@ -63,17 +63,22 @@ public sealed class VendorsModule : IModule
         });
         GameEvents.NpcDialogueClosing.Add(module.Manifest.Id, async player =>
         {
-            uint revision;
+            NpcDialogue dialogue;
             NpcSale? sale;
             OpenShop? shop;
-            lock (player.Npcs) (revision, sale, shop) = (player.NpcDialogueRevision, player.Sale, player.Shop);
+            lock (player.Npcs)
+            {
+                dialogue = new(player, player.TalkingTo, player.NpcDialogueRevision);
+                (sale, shop) = (player.Sale, player.Shop);
+            }
             await FinishLillyGemIntroduction(player);
             lock (player.Npcs)
             {
-                if (revision != player.NpcDialogueRevision || player.Shop != shop || player.Sale != sale) return;
+                if (!dialogue.Current() || player.Shop != shop || player.Sale != sale) return;
                 player.Shop = null;
             }
-            if (sale is not null) await CloseSale(player, accepted: false, expected: sale);
+            // The caller owns the dialogue close or the replacement option. Only retire the grids here.
+            if (sale is not null) await CloseSale(player, accepted: false, expected: sale, continuing: dialogue);
         });
         GameEvents.InventoryPick.Add(module.Manifest.Id, async (player, pick) =>
         {

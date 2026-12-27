@@ -521,21 +521,16 @@ public static partial class Game
         if (!closes && !hasPostActions) return false;
         if (closes)
         {
-            lock (player.Npcs)
-            {
-                if (!dialogue.Current()) return true;
-                player.TalkingTo = 0;
-                player.InNpcTalk = false;
-                player.NpcFinishFlag = null;
-                player.NpcFinishLeagueFlag = null;
-                player.NpcTalkScript = null;
-            }
-            var closed = dialogue with { Id = 0 };
-            await Send(player, InstanceNpcs.Talk(0), $"0x0084 object 0: {npc.Npc.Name}'s dialogue ends (FinishNPCChat, NPCTalk {talk.Row})",
-                still: closed.Current);
-            if (!closed.Current()) return true;
+            if (dialogue.TryClose() is not { } closed) return true;
+            dialogue = closed;
+            await closed.SendClose($"0x0084 object 0: {npc.Npc.Name}'s dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
+            if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return true;
         }
+        // Hand-ins finish work committed when the row began, even if another interaction has
+        // taken the screen during the close. Travel and presentation still belong to the row.
+        if (talk.GoToKingsmarch && !dialogue.Current()) return true;
         if (await GameEvents.RunNpcTalkScript(player, npcId, npc, talk)) return true;
+        if (!dialogue.Current()) return true;
         if (talk.UnlocksHideout)
         {
             string claimArea = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
@@ -602,7 +597,7 @@ public static partial class Game
                 }
                 else
                     await Send(player, InstanceWaypoints.OpenUi(kind, screenArg),
-                        $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})");
+                        $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})", still: dialogue.Current);
             }
             else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenScreen({screen}) is not mapped");
         }

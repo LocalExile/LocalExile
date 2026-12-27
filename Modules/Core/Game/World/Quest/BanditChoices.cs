@@ -300,7 +300,7 @@ public static partial class BanditChoices
             && !player.Closed && !player.LeavingArea;
         bool Eligible() => CanChoose(player, bandit, talk) && talk.Available(Quests.Names(PlayerQuestFlags(player)));
         if (!Present() || !Eligible() || dialogue.TryClose() is not { } closed) return true;
-        await Send(player, InstanceNpcs.Talk(0), $"0x0084 close {bandit.Name}'s dialogue", still: closed.Current);
+        await closed.SendClose($"0x0084 close {bandit.Name}'s dialogue");
         if (!Present() || !closed.Current()
             || NearbyLeader(player, bandit, id) is not { } leader || !Eligible()) return true;
 

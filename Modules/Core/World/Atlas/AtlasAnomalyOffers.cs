@@ -314,7 +314,7 @@ public static partial class AtlasAnomalies
                 "0x00bf Anomaly offer: the other items removed", still: active.Dialogue.Current);
             await TransitionAnomalyDealerAsync(player, active.Corrupted ? VaalUniqueDealerPath : NamelessSeerPath);
             if (active.Dialogue.TryClose() is { } closed)
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue after the gift", still: closed.Current);
+                await closed.SendClose("0x0084 close Anomaly dealer dialogue after the gift");
             await ClearInstanceAnomaly(player, state);
             await PlayerOf(player).Tell(active.Corrupted ? "Ipaatiki grants you a twice corrupted Vaal gift." : "The Nameless Seer grants you a gift.");
         }

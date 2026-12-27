@@ -129,12 +129,11 @@ public sealed class CurrencyExchangeModule : IModule
         var raw = PlayerOf(player);
         var dialogue = global::Game.NpcDialogue.ForOption(raw);
         bool unlocked = IsUnlocked(raw);
-        if (shortcut || dialogue.Id != 0 && unlocked)
+        if (shortcut || unlocked)
         {
-            if (dialogue.TryClose() is not { } closed) return;
+            if (await CloseNpcForOtherPanel(raw, "0x0084 close NPC dialogue for the Currency Exchange",
+                raw.ActionCount, dialogue) is not { } closed) return;
             dialogue = closed;
-            await Send(raw, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue for the Currency Exchange", still: closed.Current);
-            if (!closed.Current()) return;
         }
         if (!unlocked)
         {
@@ -148,7 +147,8 @@ public sealed class CurrencyExchangeModule : IModule
             raw.GuildStashOpen = false;
             raw.TradeStashOpen = false;
         }
-        await WorldOf(player).OpenWindow(Window, Wire.WindowUi, "0x007b open the Currency Exchange");
+        await ModuleWorld.OpenWindow(raw, Window, InstanceWaypoints.OpenUi(Wire.WindowUi),
+            "0x007b open the Currency Exchange", dialogue);
     }
 
     ExchangeItems ItemsOf(IPlayer player) => ExchangeItems.For(WorldOf(player).Crafting);

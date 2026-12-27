@@ -176,7 +176,7 @@ static partial class QuestobjectsRules
         if (available.Count == 0)
         {
             if (dialogue.TryClose() is { } closed)
-                await Send(player, InstanceNpcs.Talk(0), $"0x0084 lore {npc.Npc.Id}: no available text", still: closed.Current);
+                await closed.SendClose($"0x0084 lore {npc.Npc.Id}: no available text");
             return true;
         }
         NpcCatalog.Talk? talk;
