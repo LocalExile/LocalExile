@@ -159,7 +159,6 @@ public sealed class AreaBuffs(GameArea area)
 
     bool Stage(Key key, Entry? buff)
     {
-        RemoveRetired(key.Entity);
         if (buff is not null)
         {
             if (!Valid(buff.Value.Snapshot)) return false;
@@ -237,7 +236,11 @@ public sealed class AreaBuffs(GameArea area)
     public bool TrySet(uint entity, Buff buff)
     {
         if (Prepare(buff) is not { } entry) return false;
-        lock (gate) return Stage(KeyOf(entity, buff), entry);
+        lock (gate)
+        {
+            RemoveRetired(entity);
+            return Stage(KeyOf(entity, buff), entry);
+        }
     }
 
     static Key KeyOf(uint entity, Buff buff) => new(entity, buff.Row, buff.Source, buff.AuraSource, buff.Tag);
@@ -275,7 +278,10 @@ public sealed class AreaBuffs(GameArea area)
         if (key != KeyOf(entity, replacement)) return false;
         if (Prepare(replacement) is not { } entry) return false;
         lock (gate)
+        {
+            RemoveRetired(entity);
             return ReferenceEquals(Current(key)?.Owner, expected) && Stage(key, entry);
+        }
     }
 
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>
@@ -468,7 +474,7 @@ public sealed class AreaBuffs(GameArea area)
 
     // Publish takes the buff gate before recording replay. An off-frame retirement
     // holds the replay lock, so mark it here without taking the gate in reverse order.
-    readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> retired = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> retired = new(1, 1);
 
     internal void Retire(uint entity) => retired[entity] = 0;
 

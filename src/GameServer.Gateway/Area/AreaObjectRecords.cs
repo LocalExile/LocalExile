@@ -26,6 +26,18 @@ public sealed class AreaObjectRecords(GameArea area)
         directStats.Remove(id);
     }
 
+    // A different producer can replace the retained create before the old owner
+    // retires it. Detach the old rows now, before the replacement publishes its own.
+    void InstallLocked(AreaDelta.Record create, Player? recipient = null)
+    {
+        uint id = create.Entity;
+        if (objects.ContainsKey(id)) area.Delta.DeferComponentRemoval(id);
+        objects[id] = [create];
+        if (recipient is null) directRecipients.Remove(id);
+        else directRecipients[id] = [recipient];
+        ClearSnapshotsLocked(id);
+    }
+
     bool RecordSnapshotLocked(uint id, AreaDelta.Record record, bool fromAreaDelta)
     {
         ushort message = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes);
@@ -135,7 +147,7 @@ public sealed class AreaObjectRecords(GameArea area)
         {
             if (record.Kind == AreaDelta.Kind.Remove) { objects.Remove(id); directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
             if (area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) return;
-            if (record.Kind == AreaDelta.Kind.Create) { objects[id] = [record]; directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
+            if (record.Kind == AreaDelta.Kind.Create) { InstallLocked(record); return; }
             if (!objects.TryGetValue(id, out var records)) return;
             if (RecordSnapshotLocked(id, record, fromAreaDelta: true)) return;
             // The latest of a kind replaces the one before (a component update by its component).
@@ -203,9 +215,7 @@ public sealed class AreaObjectRecords(GameArea area)
                     return;
                 }
                 long sequence = WorldObject.NextSequence();
-                objects[entity] = [record with { CreateSequence = sequence }];
-                directRecipients[entity] = [recipient];
-                ClearSnapshotsLocked(entity);
+                InstallLocked(record with { CreateSequence = sequence }, recipient);
                 Published(sequence);
                 return;
             }
@@ -245,9 +255,7 @@ public sealed class AreaObjectRecords(GameArea area)
         {
             if (IsPlayer(entity) || IsSharedMonster(entity) || area.Monsters.ContainsKey(entity) || area.DormantRoster.ContainsKey(entity))
                 return false;
-            objects[entity] = [record with { CreateSequence = WorldObject.NextSequence() }];
-            directRecipients.Remove(entity);
-            ClearSnapshotsLocked(entity);
+            InstallLocked(record with { CreateSequence = WorldObject.NextSequence() });
             return true;
         }
     }
