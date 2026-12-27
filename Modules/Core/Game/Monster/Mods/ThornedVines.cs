@@ -108,13 +108,16 @@ public static partial class Game
         try
         {
             int shown = 0;
+            (uint Source, int Slow, int Chaos) sent = default;
             while (CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
                 && ReferenceEquals(player.Area, area))
             {
                 double moving = Math.Max(0, player.Walk.ObserveTravel(AreaTime(player)).Moving - state.MovedBase);
                 int stacks = Math.Clamp(state.Initial - (int)(moving / GraspingVineBreakSeconds), 0, ushort.MaxValue);
                 if (stacks == 0) break;
-                if (stacks != shown)
+                // A new use can bring the count back to the shown one with different values: resend then.
+                if (stacks != shown || sent.Source != state.Source || sent.Slow != state.SlowPerVine
+                    || sent.Chaos != state.ChaosPerMinute)
                 {
                     await HoldStackedPlayerDebuff(player, holder, ThornedVinesBuffRow, state.Source,
                         new Dictionary<uint, int>
@@ -123,6 +126,7 @@ public static partial class Game
                             [Stat.BaseChaosDamageTakenPerMinute] = state.ChaosPerMinute,
                         }, (ushort)stacks);
                     shown = stacks;
+                    sent = (state.Source, state.SlowPerVine, state.ChaosPerMinute);
                 }
                 await AreaDelay(player, .05);
             }
