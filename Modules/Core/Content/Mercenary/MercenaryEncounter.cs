@@ -444,28 +444,67 @@ public sealed partial class MercenaryModule
         IReadOnlyList<VisibleItem> gear)
     {
         if (MercenaryTables.EncounterRulesRow is not { } encounter) return;
+        var area = player.Area;
+        long epoch = CurrentAreaEpoch(player);
+        Func<bool> still = () => SameOpenArea(player, area, epoch);
+        if (!still()) return;
+
+        var dataToken = new object();
         lock (sentEncounterData)
         {
             if (sentEncounterData.TryGetValue(player, out _)) return;
-            sentEncounterData.Add(player, new object());
+            sentEncounterData.Add(player, dataToken);
         }
-        var area = player.Area;
-        long epoch = CurrentAreaEpoch(player);
-        await EnsureAreaRulesSent(player, still: () => SameOpenArea(player, area, epoch));
-
-        bool firstForPlayer;
-        lock (toldEncounter)
+        object? encounterToken = null;
+        bool encounterSent = false;
+        bool completed = false;
+        try
         {
-            firstForPlayer = !toldEncounter.TryGetValue(player, out _);
-            if (firstForPlayer) toldEncounter.Add(player, new object());
-        }
-        if (firstForPlayer)
-            await Send(player, InstanceProtocol.AddRuleset(encounter), $"0x001f ruleset MercenaryEncounterRules (row {encounter})");
+            await EnsureAreaRulesSent(player, still: still);
+            if (!still()) return;
 
-        // Sub 0: visual overrides (7 bytes per entry)
-        var visuals = MercenaryGear.Visuals(gear).Select(v => new InstanceMercenaries.MercenaryVisualOverride(v)).ToArray();
-        await Send(player, InstanceMercenaries.EncounterVisuals(MercenaryGear.Attributes(kind), visuals),
-            $"0x02c9 ruleset 0xa1 sub 0 ({visuals.Length} visuals)");
+            lock (toldEncounter)
+            {
+                if (!toldEncounter.TryGetValue(player, out _))
+                {
+                    encounterToken = new object();
+                    toldEncounter.Add(player, encounterToken);
+                }
+            }
+            if (encounterToken is not null)
+            {
+                await Send(player, InstanceProtocol.AddRuleset(encounter),
+                    $"0x001f ruleset MercenaryEncounterRules (row {encounter})", still: still);
+                if (!still()) return;
+                encounterSent = true;
+            }
+
+            // Sub 0: visual overrides (7 bytes per entry)
+            var visuals = MercenaryGear.Visuals(gear)
+                .Select(v => new InstanceMercenaries.MercenaryVisualOverride(v)).ToArray();
+            await Send(player, InstanceMercenaries.EncounterVisuals(MercenaryGear.Attributes(kind), visuals),
+                $"0x02c9 ruleset 0xa1 sub 0 ({visuals.Length} visuals)", still: still);
+            completed = still();
+        }
+        finally
+        {
+            if (!encounterSent && encounterToken is not null)
+            {
+                lock (toldEncounter)
+                {
+                    if (toldEncounter.TryGetValue(player, out var current) && ReferenceEquals(current, encounterToken))
+                        toldEncounter.Remove(player);
+                }
+            }
+            if (!completed)
+            {
+                lock (sentEncounterData)
+                {
+                    if (sentEncounterData.TryGetValue(player, out var current) && ReferenceEquals(current, dataToken))
+                        sentEncounterData.Remove(player);
+                }
+            }
+        }
     }
 
     /// <summary>Sends the manager-1 encounter gear &amp; rucksack inventories and ruleset <c>0xa1</c> sub 1
