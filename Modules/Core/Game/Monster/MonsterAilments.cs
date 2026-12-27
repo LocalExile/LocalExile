@@ -573,7 +573,7 @@ public static partial class Game
         if (!ignited && !chilled) return 0;
         int weakestResistance = 0;
         foreach (var (source, value) in target.SourceValues(IgnitedOrChilledResistance))
-            if (ignited && AilmentMarked(target, source, AilmentType.Ignite, own: true, now)
+            if (ignited && target.Ignites.InflictedBy(source, now, own: true)
                 || chilled && AilmentMarked(target, source, AilmentType.Chill, own: true, now))
                 weakestResistance = Math.Min(weakestResistance, value);
         return weakestResistance;

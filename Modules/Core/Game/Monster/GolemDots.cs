@@ -565,8 +565,8 @@ public static partial class Game
     public static void PresentTransferredGolemDotBuffsLocked(Player player, GolemState.Golem golem, double now)
     {
         var m = golem.Monster;
-        if (m.Ignites.Until > now)
-            ShowGolemIgniteLocked(player, golem, m.Ignites.BuffSource, now);
+        if (m.Ignites.TryGetStrongestActorSource(now, out uint igniteSource))
+            ShowGolemIgniteLocked(player, golem, igniteSource, now);
         if (m.Bleeds.Until > now && LabyrinthTrials.BleedingBuffRow is ushort bleedRow)
             ShowGolemDotBuffLocked(player, golem, ref m.Bleeds.Buff, ref m.Bleeds.BuffSource, bleedRow,
                 m.Bleeds.BuffSource, m.Bleeds.Until - now);

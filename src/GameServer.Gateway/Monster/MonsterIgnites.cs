@@ -533,7 +533,7 @@ public sealed class MonsterIgnites
         else { last = now; carry = chaosCarry = default; }
     }
 
-    void FoldAt(double time)
+    void MergeDueAt(double time)
     {
         if (incoming is { Count: > 0 })
             for (int i = incoming.Count - 1; i >= 0; i--)
@@ -544,6 +544,11 @@ public sealed class MonsterIgnites
                 chaosCarry = chaosCarry.Merge(item.Secondary);
                 incoming.RemoveAt(i);
             }
+    }
+
+    void FoldAt(double time)
+    {
+        MergeDueAt(time);
         if (WholePoints(carry.Amount) > 0) Earn(ref carry, false, time, time, 0, carry.Owner, carry.Loot);
         if (WholePoints(chaosCarry.Amount) > 0) Earn(ref chaosCarry, true, time, time, 0, chaosCarry.Owner, chaosCarry.Loot);
     }
@@ -1162,6 +1167,9 @@ public sealed class MonsterIgnites
             RememberElapsed(effect, until);
             return true;
         });
+        // A transfer due at this exact expiry shares the ending stream's fraction. Keep the
+        // combined balance unsnapped until payment, just as for an interval ending mid-effect.
+        MergeDueAt(until);
         hasTakenAsChaos = active.Exists(static i => i.TakenAsChaos);
         if (!hasTakenAsChaos && WholePoints(chaosCarry.Amount) == 0) chaosCarry = default;
         if (!active.Exists(static i => !i.TakenAsChaos) && WholePoints(carry.Amount) == 0) carry = default;
@@ -1177,7 +1185,7 @@ public sealed class MonsterIgnites
         carried = null;
         hasTakenAsChaos = hasConcurrentIgnites = false;
         carry = chaosCarry = default;
-        incoming?.Clear();
+        // Later incoming balances were earned on another clock. They remain due at their own cutoffs.
     }
 
     /// <summary>Ends a dead monster's ignites. <paramref name="burnt"/>: its ignite killed it, so it died ignited even if
