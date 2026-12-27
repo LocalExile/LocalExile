@@ -245,8 +245,8 @@ public sealed class MonsterPoisons
         Player? Owner, bool SourceIsPlayer = true, bool Inflicted = true);
     readonly List<Poison> active = [];
     // A later degeneration pass can sample a cut already retired by the poison pass.
-    // Keep only the interval and source ID, never the caster or damage.
-    List<(double From, double Until, uint? Source)>? elapsed;
+    // Keep the loot modifiers and source ID without retaining the player.
+    List<(double From, double Until, uint? Source, KillLootSupport Loot)>? elapsed;
     double latestEnd = double.NegativeInfinity;
 
     public bool InflictedBy(uint source, double at)
@@ -489,7 +489,7 @@ public sealed class MonsterPoisons
             if (stack.Until > until) return false;
             if (stack.Until > until - 10)
             {
-                (elapsed ??= []).Add((stack.From, stack.Until, stack.Inflicted ? stack.Owner?.Id : null));
+                (elapsed ??= []).Add((stack.From, stack.Until, stack.Inflicted ? stack.Owner?.Id : null, stack.Loot));
                 latestEnd = Math.Max(latestEnd, stack.Until);
             }
             return true;
@@ -507,6 +507,7 @@ public sealed class MonsterPoisons
     public void Clear()
     {
         elapsed?.Clear();
+        latestEnd = double.NegativeInfinity;
         active.Clear(); lifeRegenerationBlocks = null; carry = 0;
         cleared = advancedDeath = null; DiedPoisoned = false;
     }
@@ -539,6 +540,9 @@ public sealed class MonsterPoisons
         DegenLootSource? earliest = null;
         foreach (var poison in active)
             earliest = DegenLootSource.Include(earliest, poison.From, poison.Until, now, poison.Loot);
+        if (now < latestEnd && elapsed is not null)
+            foreach (var poison in elapsed)
+                earliest = DegenLootSource.Include(earliest, poison.From, poison.Until, now, poison.Loot);
         return earliest;
     }
 
@@ -557,7 +561,9 @@ public sealed class MonsterPoisons
         Poison? strongest = null;
         double remaining = 0;
         int count = 0;
-        Poison? first = null;
+        DegenLootSource? loot = null;
+        Player? owner = null;
+        double first = double.PositiveInfinity;
         foreach (var poison in active)
         {
             if (poison.From <= at && at < poison.Until)
@@ -568,15 +574,16 @@ public sealed class MonsterPoisons
                 remaining += Math.Max(0, rem);
             }
             if (!(poison.From <= sample && sample < poison.Until)) continue;
-            if (first is not { } earlier || new DegenLootSource(poison.From, poison.Loot)
-                .Precedes(new(earlier.From, earlier.Loot))) first = poison;
+            // Simultaneous stacks keep application order for kill credit. Loot has its own tie-break.
+            if (poison.From < first) (first, owner) = (poison.From, poison.Owner);
+            loot = DegenLootSource.Earliest(loot, new(poison.From, poison.Loot));
             count++;
             if (strongest is not { } old || poison.DamagePerSecond > old.DamagePerSecond
                 || poison.DamagePerSecond == old.DamagePerSecond && poison.Until > old.Until)
                 strongest = poison;
         }
-        return strongest is { } best && first is { } source
-            ? new(at, remaining, (best.DamagePerSecond, best.Until), count, new(source.From, source.Loot), source.Owner) : null;
+        return strongest is { } best && loot is { } source
+            ? new(at, remaining, (best.DamagePerSecond, best.Until), count, source, owner) : null;
     }
 
     /// <summary>The highest damage stack still running at <paramref name="now"/>, or the one the death that cleared the

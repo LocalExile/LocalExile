@@ -18,7 +18,7 @@ public readonly record struct KillLootSupport(int Quantity, int Rarity)
 /// <summary>The originating loot modifiers of a degeneration effect and the time it started on this victim.</summary>
 public readonly record struct DegenLootSource(double Started, KillLootSupport Loot)
 {
-    internal bool Precedes(DegenLootSource other) =>
+    bool Precedes(DegenLootSource other) =>
         Started != other.Started ? Started < other.Started
         : Loot.Quantity != other.Loot.Quantity ? Loot.Quantity > other.Loot.Quantity
         : Loot.Rarity > other.Loot.Rarity;

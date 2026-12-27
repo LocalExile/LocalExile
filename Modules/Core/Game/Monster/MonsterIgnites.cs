@@ -744,7 +744,7 @@ public static partial class Game
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     else CollectPartyVaalSoulsAtDeathLocked(player, m, spreadOwner);
                     EndDotBuffLocked(player, id, set);
-                    RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
+                    RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : Math.BitDecrement(set.DamageLootAt), set.DamageLoot);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);

@@ -470,7 +470,7 @@ public static partial class Game
                         if (credited is not null) CollectVaalSoulAtDeathLocked(credited, m);
                         else CollectPartyVaalSoulsAtDeathLocked(player, m, source);
                         dots.ClearAtDeath(now, poisonDeath: !leechReflection);
-                        RecordDegenLoot(player.Area, m, dots.DeathLootAt ?? now, dots.DeathLoot);
+                        RecordDegenLoot(player.Area, m, dots.DeathLootAt is { } at ? Math.BitDecrement(at) : now, dots.DeathLoot);
                         TryProliferateIgniteOnDotKillLocked(player, credited, m, now);
                     }
                     ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
