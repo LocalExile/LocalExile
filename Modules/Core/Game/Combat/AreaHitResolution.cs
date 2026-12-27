@@ -426,7 +426,8 @@ public static partial class Game
         Func<uint, int> skillGet = key => skillStats.GetValueOrDefault(key);
         var sweepBlind = WithWeaponHandBlind(
             BlindHitInput.Capture(playerStats, skillStats, local).WithWeapon(offHandLocal),
-            playerStats, skillStats, overlay.OffHandWeapon || offHandLocal is not null);
+            playerStats, skillStats, overlay.OffHandWeapon || state.Hand == AttackHand.Off
+                || offHandLocal is not null);
         double ailmentArea = AilmentArea(playerGet, skillGet, state.Spell);
         var ailmentContext = BuildHitAilmentContext(player, playerStats, skillStats, ailmentSkillStats,
             sweepBlind, weaponWitherChance, state.Spell, skillId, ailmentArea,
