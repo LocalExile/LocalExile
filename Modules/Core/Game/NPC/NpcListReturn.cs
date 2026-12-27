@@ -10,11 +10,13 @@ public static partial class Game
     const double NextNpcRewardSeconds = .05;
     // A module reload drops the timer: after this, another 0x85 is answered as usual.
     const double NpcListReturnExpirySeconds = 1;
-    // Recent walk or object click while an NPC window was open (covers moves arriving just before 0x85/0xb1).
+    // Recent walk, object click or answered close (covers moves arriving just before 0x85/0xb1).
     sealed class NpcWalkOffMark
     {
         public double At;
         public uint? ClosedRevision;
+        // A station handoff whose speaker close already went out; a companion 0x85 cancels it.
+        public NpcDialogue? Answered;
     }
     static readonly Store<Player, NpcWalkOffMark> NpcWalkOffAt = new();
 
@@ -145,7 +147,9 @@ public static partial class Game
                 && player.NpcDialogueRevision == player.NpcClosedRevision && !HasActiveNpcPanel(player))
             {
                 var closed = new NpcDialogue(player, 0, ++player.NpcDialogueRevision, action);
-                return closing?.CloseRequested != true && closed.Current() ? closed : null;
+                if (closing?.CloseRequested == true || !closed.Current()) return null;
+                MarkAnsweredNpcDeparture(player, closed);
+                return closed;
             }
             if (!Closing() || player.Sale is not null) return null;
         }
@@ -160,9 +164,12 @@ public static partial class Game
             // Trade can also supersede the station while that terminal response waits for output.
             terminal = NpcDialogue.Close(player);
             successor = closing?.CloseRequested == true ? null : new(player, 0, ++player.NpcDialogueRevision, action);
+            if (successor is not null) MarkAnsweredNpcDeparture(player, successor);
         }
         await terminal.SendClose(log);
-        return successor?.Current() == true ? successor : null;
+        if (successor is { } pending && pending.Current()) return pending;
+        if (successor is not null) RetireAnsweredNpcDeparture(player, successor.Revision);
+        return null;
 
         // An option can replace the original window without starting another walk or changing speakers.
         bool Closing()
@@ -191,10 +198,37 @@ public static partial class Game
     static NpcWalkOffMark? RecentNpcWalk(Player player) => NpcWalkOffAt.TryGetValue(player, out var walked)
         && AreaTime(player) - walked.At is >= 0 and < NpcSaleCloseSeconds ? walked : null;
 
-    // Under Npcs. Movement may already have sent the terminal response for this same window.
+    // Under Npcs. A station successor needs its speaker's answered departure until it opens or is replaced.
+    static void MarkAnsweredNpcDeparture(Player player, NpcDialogue successor)
+    {
+        var mark = NpcWalkOffAt.GetOrCreateValue(player);
+        mark.At = AreaTime(player);
+        mark.Answered = successor;
+    }
+
+    static void RetireAnsweredNpcDeparture(Player player, uint revision)
+    {
+        if (NpcWalkOffAt.TryGetValue(player, out var mark) && mark.Answered?.Revision == revision)
+            NpcWalkOffAt.Remove(player);
+    }
+
+    // Under Npcs. Movement or a station handoff may already have sent the terminal response for this departure.
     static bool DuplicateNpcClose(Player player)
     {
         if (player.TalkingTo == 0 && RecentNpcWalk(player)?.ClosedRevision == player.NpcDialogueRevision) return true;
+        if (player.TalkingTo == 0 && NpcWalkOffAt.TryGetValue(player, out var walk)
+            && walk.Answered is { } answered && answered.Revision == player.NpcDialogueRevision)
+        {
+            if (!answered.Current()) { walk.Answered = null; }
+            else
+            {
+                // The companion close cancels the pending station without another hook or Talk(0).
+                walk.Answered = null;
+                walk.At = AreaTime(player);
+                walk.ClosedRevision = ++player.NpcDialogueRevision;
+                return true;
+            }
+        }
         if (player.NpcListReturn is not { ListShown: false } pending) return false;
         if (!pending.WalkedOff && pending.Npc == player.TalkingTo
             && AreaTime(player) - pending.At < NpcListReturnExpirySeconds)
@@ -255,14 +289,8 @@ public static partial class Game
 
     internal static void ReturnToNpcListAfterSale(NpcDialogue dialogue) => ReturnToNpcList(dialogue, NpcSaleCloseSeconds);
 
-    static NpcDialogue CloseWalkedOffWindow(Player player)
-    {
-        var closed = NpcDialogue.Close(player);
-        var mark = NpcWalkOffAt.GetOrCreateValue(player);
-        mark.At = AreaTime(player);
-        mark.ClosedRevision = closed.Revision;
-        return closed;
-    }
+    // Movement and timer walk-offs share the closed-revision marker recorded by NpcDialogue.Close.
+    static NpcDialogue CloseWalkedOffWindow(Player player) => NpcDialogue.Close(player);
 
     // Once the window timer has queued a list, the walk itself must retire it. A claimed
     // reward still needs its list to hide the old grid unless a close came with the walk.

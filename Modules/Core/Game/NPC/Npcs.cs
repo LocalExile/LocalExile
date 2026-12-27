@@ -185,7 +185,12 @@ public static partial class Game
             lock (player.Npcs)
             {
                 ClearNpcDialogueState(player);
-                return new(player, 0, player.NpcDialogueRevision);
+                var closed = new NpcDialogue(player, 0, player.NpcDialogueRevision);
+                var mark = NpcWalkOffAt.GetOrCreateValue(player);
+                mark.At = AreaTime(player);
+                mark.ClosedRevision = closed.Revision;
+                mark.Answered = null;
+                return closed;
             }
         }
 
@@ -219,6 +224,7 @@ public static partial class Game
                     || HasCompetingPanelForNpcList(Player, includeModuleWindow: true)
                     || still is not null && !still()) return false;
                 open?.Invoke();
+                if (open is not null) RetireAnsweredNpcDeparture(Player, Revision);
                 return true;
             }
         }

@@ -53,7 +53,7 @@ public static partial class Game
                     if (npc is null || BeyondCloseRange(here, movingTo, (npc.X, npc.Y), size))
                     {
                         deferredTalk534 = TakePendingTalk534ForTeardown(player);
-                        closed = NpcDialogue.Close(player);
+                        closed = CloseWalkedOffWindow(player);
                     }
                 }
 
