@@ -216,12 +216,22 @@ public static partial class Game
         return weapon;
     }
 
-    // The off-hand weapon of a dual-wielded attack (the active set's Offhand1), with the same values WeaponIn gives the main
-    // hand. Null when there is nothing to swing with there (empty, a shield, a quiver) or the main hand holds no weapon.
+    static readonly RuleTable<SkillCatalog,
+        System.Collections.Concurrent.ConcurrentDictionary<int, SkillCatalog.Unarmed>> UnarmedOffHands = new();
+
+    internal static SkillCatalog.Unarmed UnarmedOffHandFor(SkillCatalog skills, int classRow) =>
+        UnarmedOffHands.GetOrCreateValue(skills).GetOrAdd(classRow,
+            static (row, s) => s.UnarmedFor(row) with { OffHand = true }, skills);
+
+    // The off-hand weapon of a dual-wielded attack (the active set's Offhand1), with the same values WeaponIn gives
+    // the main hand. Null when there is nothing to swing with there (empty, a shield, a quiver) or the main hand
+    // holds no weapon, except unencumbered Hollow Palm Technique which alternates unarmed main-hand and off-hand.
     public static SkillCatalog.Unarmed? OffhandWeaponFor(Player player)
     {
         var main = ActiveMainHand(player);
-        if (main?.Type is not { } type || SkillsFor(player).WeaponBase(type.Row) is null) return null;
+        if (main?.Type is not { } type || SkillsFor(player).WeaponBase(type.Row) is null)
+            return main is null && ActiveOffHand(player) is null && IsHollowPalmUnencumbered(player)
+                ? UnarmedOffHandFor(SkillsFor(player), player.Character.ClassRow) : null;
         var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
         return WeaponIn(player, off, isMain: false, isOff: true);
     }

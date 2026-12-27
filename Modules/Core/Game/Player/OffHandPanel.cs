@@ -49,7 +49,10 @@ public static partial class Game
         bool elusiveActive, int extraCriticalMultiplier, int meleeCriticalMore,
         Func<SkillCatalog.Unarmed>? mainHandWeapon = null)
     {
-        if (offhandWeapon() is not { } offWeapon || activeOffHand() is not { Type: { } offType }) return null;
+        if (offhandWeapon() is not { } offWeapon) return null;
+        bool armed = WeaponAttributeDamage.Armed(offWeapon);
+        var offType = armed ? activeOffHand()?.Type : null;
+        if (armed && offType is null) return null;
         var pools = currentPools();
         int Player(uint key) => player.GetValueOrDefault(key);
         int Own(uint key) => own?.GetValueOrDefault(key) ?? 0;
@@ -79,8 +82,17 @@ public static partial class Game
             : ActorScale.Saturate(((long)(blindLess == 0 ? rating : PlayerAccuracyModifiers.Selected(pools, accuracyProfile, n => Own(n),
                 Player(PlayerAccuracyModifiers.BootsMore), localDifference, 0, flatDifference, increaseDifference)) / 150 - pools.Accuracy / 150) * per150);
         // Critical chance: the off-hand weapon's base with its local mods, the same override and global increases.
-        int weaponBase = OffHandWeaponCriticalBase(catalog.WeaponCritical(offType), offLocal, player);
-        int basis = AttackBaseCriticalStrike.OfMainHand(true, weaponBase, Player);
+        int basis;
+        if (armed)
+        {
+            int weaponBase = OffHandWeaponCriticalBase(catalog.WeaponCritical(offType!), offLocal, player);
+            basis = AttackBaseCriticalStrike.OfMainHand(true, weaponBase, Player);
+        }
+        else
+        {
+            basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(false, 0, Player)
+                + OffHandWeaponCriticalBase(0, null, player));
+        }
         if (own is not null && elusiveActive
             && Own(Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) is int elusiveBase and not 0)
             basis = ActorScale.Saturate((long)basis + elusiveBase);
@@ -109,7 +121,8 @@ public static partial class Game
             (Stat.OffHandChanceToHitEvasiveMonstersPct, accuracy.Chance(Monsters.BaseEvasiveEvasion(pools.Level) ?? 0, false, false)),
             // The attack's final off-hand speed: the shared bucket plus off-hand-only increased speed (scaled by any
             // inherent dual-wield more multiplier). MainHandAttackSpeedPlusPct does not carry local_attack_speed_+%.
-            (Stat.OffHandAttackSpeedPlusPct, DefaultOffHandAttackSpeedPct(pools, profile, offWeapon, player, mainHandAttackSpeedPct, accuracySpeedDelta)),
+            (Stat.OffHandAttackSpeedPlusPct, DefaultOffHandAttackSpeedPct(pools, profile, offWeapon, player,
+                mainHandAttackSpeedPct, accuracySpeedDelta, includeUnarmedMelee: false)),
             (Stat.OffHandCriticalStrikeChance, chance),
             (Stat.OffHandCriticalStrikeMultiplier, multiplier),
         ];
