@@ -11,10 +11,35 @@ using GameServer.Core.Protocol.Instance;
 public sealed class AreaObjectRecords(GameArea area)
 {
     // Bootstrap can write the create and its initial presentations separately.
-    // Only the installing handle can finish that snapshot, until the first update.
+    // During that batch, newer writes supersede just their own snapshot keys.
     sealed class Replay : List<AreaDelta.Record>
     {
         internal long Initializer;
+        internal bool Refreshed;
+        internal HashSet<(ushort Message, uint Key)>? Updated;
+
+        internal bool Accept(ushort message, uint key, bool initial)
+        {
+            if (Initializer == 0) return !initial;
+            if (!initial)
+            {
+                (Updated ??= []).Add((message, key));
+                return true;
+            }
+            return !(Refreshed && message == InstanceEntities.ComponentUpdateId)
+                && Updated?.Contains((message, key)) != true;
+        }
+    }
+
+    internal void FinishInitialization(IReadOnlyList<WorldObject> births)
+    {
+        lock (objects)
+            foreach (var birth in births)
+                if (objects.TryGetValue(birth.Id, out var replay) && replay.Initializer == birth.Sequence)
+                {
+                    replay.Initializer = 0;
+                    replay.Updated = null;
+                }
     }
 
     readonly Dictionary<uint, Replay> objects = [];
@@ -52,46 +77,56 @@ public sealed class AreaObjectRecords(GameArea area)
         ClearSnapshotsLocked(id);
     }
 
-    bool RecordSnapshotLocked(uint id, AreaDelta.Record record, bool fromAreaDelta)
+    void StoreLocked(Replay records, AreaDelta.Record record, bool fromAreaDelta, bool initial = false)
     {
-        ushort message = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes);
-        switch (message)
+        uint id = record.Entity;
+        var kind = Kind(record);
+        switch (kind.Message)
         {
             case InstanceProtocol.LifeUpdateId:
                 if (record.Bytes.Length > 20)
                 {
                     byte pool = record.Bytes[20];
+                    if (!records.Accept(kind.Message, pool, initial)) return;
                     if (!lifeSnapshots.TryGetValue(id, out var pools)) lifeSnapshots[id] = pools = [];
                     pools[pool] = record;
                 }
-                return true;
+                return;
             case InstanceEntities.AddBuffId:
-                if ((!fromAreaDelta || !area.Buffs.IsPublishing) && record.Bytes.Length >= 14)
+            case InstanceEntities.RemoveBuffId:
+                if (record.Bytes.Length < 14) return;
+                ushort instance = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes.AsSpan(12));
+                if (!records.Accept(InstanceEntities.AddBuffId, instance, initial)
+                    || fromAreaDelta && area.Buffs.IsPublishing) return;
+                if (kind.Message == InstanceEntities.AddBuffId)
                 {
-                    ushort instance = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes.AsSpan(12));
                     if (!directBuffs.TryGetValue(id, out var buffs)) directBuffs[id] = buffs = [];
                     buffs[instance] = record;
                 }
-                return true;
-            case InstanceEntities.RemoveBuffId:
-                if ((!fromAreaDelta || !area.Buffs.IsPublishing) && record.Bytes.Length >= 14)
-                {
-                    ushort instance = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes.AsSpan(12));
-                    if (directBuffs.TryGetValue(id, out var buffs) && buffs.Remove(instance) && buffs.Count == 0)
-                        directBuffs.Remove(id);
-                }
-                return true;
+                else if (directBuffs.TryGetValue(id, out var active) && active.Remove(instance) && active.Count == 0)
+                    directBuffs.Remove(id);
+                return;
             case InstanceEntities.StatsUpdateId:
-                if ((!fromAreaDelta || !area.Stats.IsPublishing) && record.Bytes.Length > 12
-                    && TryReadStatsUpdate(record.Bytes.AsSpan(12), out var pairs) && pairs.Count > 0)
+                bool managed = fromAreaDelta && area.Stats.IsPublishing;
+                if (managed && records.Initializer == 0) return;
+                if (record.Bytes.Length <= 12 || !TryReadStatsUpdate(record.Bytes.AsSpan(12), out var pairs)) return;
+                foreach (var (stat, value) in pairs)
                 {
+                    if (!records.Accept(kind.Message, stat, initial) || managed) continue;
                     if (!directStats.TryGetValue(id, out var stats)) directStats[id] = stats = [];
-                    foreach (var (stat, value) in pairs) stats[stat] = value;
+                    stats[stat] = value;
                 }
-                return true;
-            default:
-                return false;
+                return;
         }
+
+        if (!records.Accept(kind.Message, kind.Component, initial)) return;
+        for (int i = 1; i < records.Count; i++)
+            if (Kind(records[i]) == kind)
+            {
+                records[i] = record;
+                return;
+            }
+        records.Add(record);
     }
 
     static bool TryReadStatsUpdate(ReadOnlySpan<byte> payload, out List<(uint Stat, int Value)> pairs)
@@ -172,14 +207,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 return;
             }
             if (records is null || record.CreateSequence != 0 && record.CreateSequence != records[0].CreateSequence) return;
-            records.Initializer = 0;
-            if (RecordSnapshotLocked(id, record, fromAreaDelta: true)) return;
-            // The latest of a kind replaces the one before (a component update by its component).
-            int same = -1;
-            var recordKind = Kind(record);
-            for (int i = 1; i < records.Count; i++)
-                if (Kind(records[i]) == recordKind) { same = i; break; }
-            if (same >= 0) records[same] = record; else records.Add(record);
+            StoreLocked(records, record, fromAreaDelta: true);
         }
     }
 
@@ -282,15 +310,7 @@ public sealed class AreaObjectRecords(GameArea area)
             }
             if (!objects.TryGetValue(entity, out var records)) return;
             if (initial && records.Initializer != target?.Sequence) return;
-            if (!initial) records.Initializer = 0;
-            if (!RecordSnapshotLocked(entity, record, fromAreaDelta: false))
-            {
-                int same = -1;
-                var recordKind = Kind(record);
-                for (int i = 1; i < records.Count; i++)
-                    if (Kind(records[i]) == recordKind) { same = i; break; }
-                if (same >= 0) records[same] = record; else records.Add(record);
-            }
+            StoreLocked(records, record, fromAreaDelta: false, initial);
             AddRecipientLocked(entity, recipient);
         }
 
@@ -617,7 +637,7 @@ public sealed class AreaObjectRecords(GameArea area)
             BinaryPrimitives.WriteUInt32BigEndian(copy.AsSpan(6), uint.MaxValue);
             BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(10), 0);
             records[0] = records[0] with { Bytes = copy, Log = log ?? records[0].Log };
-            records.Initializer = 0;
+            records.Refreshed = true;
             NotePublicationLocked(entity, records[0].CreateSequence, copy);
             for (int i = records.Count - 1; i >= 1; i--)
                 if (BinaryPrimitives.ReadUInt16BigEndian(records[i].Bytes) == InstanceEntities.ComponentUpdateId)

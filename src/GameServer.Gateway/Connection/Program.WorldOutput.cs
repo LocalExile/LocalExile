@@ -165,7 +165,11 @@ public partial class Program
                     return true;
                 }
                 catch { if (admitted) FailWorldOutput(player); throw; }
-                finally { gate.Release(); }
+                finally
+                {
+                    gate.Release();
+                    if (admitted && admission.Births.Count != 0) area.Objects.FinishInitialization(admission.Births);
+                }
             }
             finally { if (quest) player.Character.QuestGate.Release(); }
         }
