@@ -617,7 +617,8 @@ public sealed class MonsterPoisons
             var (until, rate) = expiry.At(sample == at ? at : Math.BitDecrement(at));
             double rem = dps * Math.Max(0, until - at) * rate;
             if (Quantities.HasOverrides)
-                rem = Quantities.OfDouble("poison_remaining_damage", rem, RemainingDamageInputs, [dps, until, at, rate]);
+                rem = Quantities.OfDouble("poison_remaining_damage", rem, RemainingDamageInputs,
+                    [dps, until, at, rate]);
             remaining += Math.Max(0, rem);
             // Simultaneous stacks keep application order for kill credit. Loot has its own tie-break.
             if (from < first) (first, owner) = (from, by);

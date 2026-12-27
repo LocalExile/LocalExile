@@ -242,7 +242,8 @@ public sealed class MonsterElementalAilments
             elapsedShocks[^1] = previous with { Until = end };
         else
             elapsedShocks.Add(new(effect.From, end, effect.Magnitude, effect.ShockStackLimit, effect.OnKill,
-                extended ? effect.Until : double.PositiveInfinity, extended ? effect.CreditedSource : 0, ReferenceEquals(effect, spreadShock)));
+                extended ? effect.Until : double.PositiveInfinity, extended ? effect.CreditedSource : 0,
+                    ReferenceEquals(effect, spreadShock)));
     }
 
     /// <summary>Whether a shock with this original deadline still applies solely because its expiry was held.</summary>
@@ -629,7 +630,8 @@ public sealed class MonsterElementalAilments
             {
                 ArchiveEffect(effect, now);
                 list[i] = effect with { From = now, Until = now + effect.Duration / expiryRate };
-                if (MarkedTarget is { } target) Program.GameLogicOrNull?.MonsterAilmentChanged(target, effect.Kind, now, list[i]);
+                if (MarkedTarget is { } target)
+                    Program.GameLogicOrNull?.MonsterAilmentChanged(target, effect.Kind, now, list[i]);
             }
         }
     }

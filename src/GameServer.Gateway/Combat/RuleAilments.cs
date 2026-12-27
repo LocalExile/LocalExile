@@ -201,7 +201,8 @@ public sealed class RuleAilments
             added = new Instance(kind, now, now + duration, magnitude) { AllowsExtraInstance = allowsExtraInstance, Source = source };
             instances.RemoveAll(e =>
             {
-                if (e.Until > now && (e.AllowsExtraInstance || allowsExtraInstance || e.Kind != kind || e.Source != source
+                if (e.Until > now && (e.AllowsExtraInstance || allowsExtraInstance || e.Kind != kind
+                    || e.Source != source
                     || e.Magnitude > magnitude || e.Until > added.Until)) return false;
                 Archive(e, now);
                 return true;

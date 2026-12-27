@@ -1286,7 +1286,8 @@ public sealed class MonsterIgnites
             double a = 0, b = 0;
             Player? primaryOwner = null, secondaryOwner = null;
             if (live is not null)
-                DealingSplit(live, primaryFactor, secondaryFactor, extra, out a, out b, out primaryOwner, out secondaryOwner);
+                DealingSplit(live, primaryFactor, secondaryFactor, extra, out a, out b,
+                    out primaryOwner, out secondaryOwner);
             else if (fire || chaos)
             {
                 var effect = active[0];

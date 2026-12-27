@@ -278,7 +278,8 @@ public static partial class Game
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             bool notChilledBefore = wasNotChilledBefore ?? PreHitNotChilledLocked(target, now);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate,
-                countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore, appliedAt: now);
+                countAsInflicted: true, playerStats: playerStats,
+                    wasNotChilledBefore: notChilledBefore, appliedAt: now);
             if (target.Hostile)
             {
                 player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);

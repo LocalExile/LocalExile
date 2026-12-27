@@ -843,7 +843,8 @@ public static partial class Game
         m.SetSourceValue(source, ShockedOrFrozenElementalTaken, 0, now);
     }
 
-    static readonly SpreadAilmentMarks SpreadIgnite = new(), SpreadChill = new(), SpreadFreeze = new(), SpreadShock = new();
+    static readonly SpreadAilmentMarks SpreadIgnite = new(), SpreadChill = new(),
+        SpreadFreeze = new(), SpreadShock = new();
     static SpreadAilmentMarks SpreadMarks(AilmentType type) => type switch
     {
         AilmentType.Chill => SpreadChill,
@@ -924,7 +925,8 @@ public static partial class Game
 
     static readonly AilmentType[] ElementalAilmentTypes = [AilmentType.Chill, AilmentType.Freeze, AilmentType.Shock];
 
-    internal static void UpdateAilmentMarks(SpawnedMonster m, Kind kind, double now, MonsterElementalAilments.Effect? refreshed)
+    internal static void UpdateAilmentMarks(SpawnedMonster m, Kind kind, double now,
+        MonsterElementalAilments.Effect? refreshed)
     {
         var type = TypeOf(kind);
         if (refreshed is null)
@@ -1152,7 +1154,8 @@ public static partial class Game
         // Whose ailments Best and ColdTaken are, for the copies that spread on (ProliferatedCopiesSpread).
         public object? Holder, ColdHolder;
 
-        public void Offer(SpawnedMonster? origin, MonsterElementalAilments.Effect effect, object holder, bool relay = false)
+        public void Offer(SpawnedMonster? origin, MonsterElementalAilments.Effect effect,
+            object holder, bool relay = false)
         {
             if (Best is null || (effect.Magnitude, effect.Until).CompareTo((Best.Magnitude, Best.Until)) > 0)
                 (Origin, Best, Holder, Relay) = (origin, effect, holder, relay);
@@ -1419,7 +1422,8 @@ public static partial class Game
                         if (source == owner.Id) ownUntil = Math.Min(ownUntil, mark);
                     foreach (var (source, value) in origin.SourceValues(IgnitedOrChilledResistance, now))
                         if (source == owner.Id && value < 0)
-                            SpreadIgnite.Taken.GetOrCreateValue(m).Add(now, ownUntil, ActorScale.Saturate(-(long)value), source);
+                            SpreadIgnite.Taken.GetOrCreateValue(m).Add(now, ownUntil,
+                                ActorScale.Saturate(-(long)value), source);
                 }
             }
             if (best is { PreventsWitherExpiry: true } witherSpread)

@@ -105,7 +105,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
 
     /// <summary>Raised after a team transition changes whether the monster is hostile.</summary>
     public event Action<SpawnedMonster, double>? MonsterHostilityChanged;
-    internal void NotifyMonsterHostilityChanged(SpawnedMonster monster, double at) => MonsterHostilityChanged?.Invoke(monster, at);
+    internal void NotifyMonsterHostilityChanged(SpawnedMonster monster, double at) =>
+        MonsterHostilityChanged?.Invoke(monster, at);
 
     /// <summary>Notifies area motion caches (e.g. blocker frame samples) that a monster's sleep/motion state changed.</summary>
     public void NoteMonsterMotion() => MonsterMotionRevision++;

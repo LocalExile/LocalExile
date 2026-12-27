@@ -10,7 +10,8 @@ public static partial class Game
         if (CompanionScorchContacts.TryGetValue(companion, out var previous))
         {
             int kind = (int)AlternateKind.Scorch;
-            foreach (var monster in previous) monster.RuleAilments.Release(kind, companion.EntityId, monster.ActiveArea?.Time ?? double.NaN);
+            foreach (var monster in previous)
+                monster.RuleAilments.Release(kind, companion.EntityId, monster.ActiveArea?.Time ?? double.NaN);
             CompanionScorchContacts.Remove(companion);
         }
         CompanionBootTrails.Remove(companion);
@@ -22,7 +23,8 @@ public static partial class Game
         if (GuardianScorchContacts.TryGetValue(guardian, out var previous))
         {
             int kind = (int)AlternateKind.Scorch;
-            foreach (var monster in previous) monster.RuleAilments.Release(kind, guardian.Id, monster.ActiveArea?.Time ?? double.NaN);
+            foreach (var monster in previous)
+                monster.RuleAilments.Release(kind, guardian.Id, monster.ActiveArea?.Time ?? double.NaN);
             GuardianScorchContacts.Remove(guardian);
         }
         GuardianBootTrails.Remove(guardian);
