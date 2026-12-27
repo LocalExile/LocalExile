@@ -84,6 +84,19 @@ public static class MavenWitnessing
     static Dictionary<string, ushort> _standInWitnessByBoss = [];
     static Dictionary<string, string> _arenaIdByKey = new(StringComparer.Ordinal);
 
+    /// <summary>One of her heals or guards on a boss, until it ends. <see cref="Shown"/> is set, under the map
+    /// state's lock, when its <c>0x01c1</c> passes a carrier's send gate: only a shown buff gets a <c>0x01c2</c>, and
+    /// a buff whose entry is gone before then is never sent.</summary>
+    sealed class HelpEffect(double until, uint target, SpawnedMonster monster, ushort buffInstance, string statsKey)
+    {
+        public readonly double Until = until;
+        public readonly uint Target = target;
+        public readonly SpawnedMonster Monster = monster;
+        public readonly ushort BuffInstance = buffInstance;
+        public readonly string StatsKey = statsKey;
+        public bool Shown;
+    }
+
     sealed class MapWitnessState
     {
         public bool FirstWitness;
@@ -97,13 +110,12 @@ public static class MavenWitnessing
         public int BossSearchVersion = -1;
         public int BossPhase;
         // Her help to the watched boss: when she may act next, each skill's next ready time, her heals on that boss
-        // so far and the effects still running (until, boss, buff instance, temporary-stats key).
+        // so far and the effects still running.
         public double NextHelpAt = double.NegativeInfinity;
         public readonly Dictionary<string, double> HelpReadyAt = new(StringComparer.Ordinal);
         public int HealCasts;
         public uint HealTarget;
-        public readonly List<(double Until, uint Target, SpawnedMonster Monster, ushort BuffInstance, string StatsKey)>
-            HelpEffects = [];
+        public readonly List<HelpEffect> HelpEffects = [];
         public bool ExtraBossesSpawned;
         public bool Completed;
     }
@@ -886,12 +898,12 @@ public static class MavenWitnessing
         }
         bool heal = skill == MavenHealStats;
         double seconds = heal ? MavenHealSeconds : MavenGuardSeconds;
-        ushort buffInst = p.NextBuff++;
+        var effect = new HelpEffect(now + seconds, targetKey, boss, p.NextBuff++, skill);
         // Listed and set under one lock, so an unload (ClearTables) sees every stat to take off, and none comes after.
         lock (state)
         {
             if (_unloaded) return;
-            state.HelpEffects.Add((now + seconds, targetKey, boss, buffInst, skill));
+            state.HelpEffects.Add(effect);
             boss.SetTemporaryStats(skill, heal
                 ? new Dictionary<uint, int>
                 {
@@ -904,24 +916,29 @@ public static class MavenWitnessing
                     [Stat.ResistAllPct] = MavenGuardReductionPct,
                 });
         }
-        // An unload after the lock took her stats off again: no buff for the client then. The buff is the area's
-        // record, so if this player left meanwhile, or a send fails, another one in the map carries it.
-        if (_unloaded) return;
-        // Buff.Add fills the fields the row's client behaviour reads: maven_quick_guard (QuickGuardBuff) reads one
-        // list word, its remaining absorb, and the client crashes without it.
-        var carrier = await SendHelpRecord(p, instance, [], targetKey,
-            new Buff(heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId, U68: Buff.Seconds(seconds))
-                .Add(targetKey, buffInst),
-            $"0x01c1 Maven {(heal ? "heal" : "guard")} on boss 0x{targetKey:x} for {seconds} s");
-        if (carrier is null)
+        // The buff is the area's record, so if this player left meanwhile, or a send fails, another one in the map
+        // carries it. Buff.Add fills the fields the row's client behaviour reads: maven_quick_guard (QuickGuardBuff)
+        // reads one list word, its remaining absorb, and the client crashes without it.
+        byte[] buff = new Buff(heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId,
+            U68: Buff.Seconds(seconds)).Add(targetKey, effect.BuffInstance);
+        // Checked at each carrier's send gate: once the effect ended (expiry, unload) before its buff went out, no
+        // carrier sends it, so no 0x01c1 can follow its end with nothing left to take it off.
+        var carrier = await SendHelpRecord(p, instance, [], targetKey, () =>
         {
-            // Nobody left in the map got the buff: her stats come off now instead of at expiry.
             lock (state)
             {
-                int i = state.HelpEffects.FindIndex(e =>
-                    e.BuffInstance == buffInst && ReferenceEquals(e.Monster, boss));
-                if (i < 0) return;
-                state.HelpEffects.RemoveAt(i);
+                if (!state.HelpEffects.Contains(effect)) return null;
+                effect.Shown = true;
+                return buff;
+            }
+        }, $"0x01c1 Maven {(heal ? "heal" : "guard")} on boss 0x{targetKey:x} for {seconds} s");
+        if (carrier is null)
+        {
+            // Nobody left in the map got the buff: her stats come off now instead of at expiry. A buff that passed
+            // a send gate before that send failed stays listed, so its expiry still sends the 0x01c2.
+            lock (state)
+            {
+                if (effect.Shown || !state.HelpEffects.Remove(effect)) return;
                 boss.RemoveTemporaryStats(skill);
             }
             return;
@@ -936,7 +953,7 @@ public static class MavenWitnessing
 
     static async Task ExpireHelpEffects(Player p, InstanceState instance, MapWitnessState state, double now)
     {
-        List<(double Until, uint Target, SpawnedMonster Monster, ushort BuffInstance, string StatsKey)>? due = null;
+        List<HelpEffect>? due = null;
         lock (state)
         {
             for (int i = state.HelpEffects.Count - 1; i >= 0; i--)
@@ -951,31 +968,45 @@ public static class MavenWitnessing
         foreach (var effect in due) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
         // Shared over the removals, so a carrier whose send failed is not picked again for the next one.
         HashSet<Player> failed = [];
+        // Shown is final now: it is only set under the lock while the effect is listed. A buff never shown gets no
+        // 0x01c2, and its own send finds the effect gone at the gate and is dropped.
         foreach (var effect in due)
-            if (await SendHelpRecord(p, instance, failed, effect.Target,
-                    InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
+        {
+            if (!effect.Shown) continue;
+            byte[] removal = InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance);
+            if (await SendHelpRecord(p, instance, failed, effect.Target, () => removal,
                     $"0x01c2 Maven help buff ended on 0x{effect.Target:x}") is null)
                 return;
+        }
     }
 
-    /// <summary>Sends one of her help records (a buff or its removal: the area's record) to <paramref name="preferred"/>
-    /// if still live in <paramref name="instance"/>, else to another live player there, moving on to the next one
-    /// when a send fails. Every player whose send failed joins <paramref name="failed"/> and is skipped from then on,
-    /// even while its socket still looks open. Returns the player that got it, or null when none is left.</summary>
+    /// <summary>Sends one of her help records (a buff or its removal: the area's record) to
+    /// <paramref name="preferred"/> if still live in <paramref name="instance"/>, else to another live player there,
+    /// moving on to the next one when a send throws or is not delivered (closed session, area left, gate refused).
+    /// Every such player joins <paramref name="failed"/> and is skipped from then on, even while its socket still
+    /// looks open. <paramref name="record"/> runs at the send gate; null there withdraws the record and stops. Returns
+    /// the player that got it, or null when it was withdrawn or no player is left.</summary>
     static async Task<Player?> SendHelpRecord(Player preferred, InstanceState instance, HashSet<Player> failed,
-        uint target, byte[] record, string log)
+        uint target, Func<byte[]?> record, string log)
     {
+        bool withdrawn = false;
+        byte[]? AtGate() => record() is { } bytes ? bytes : Withdraw();
+        byte[]? Withdraw()
+        {
+            withdrawn = true;
+            return null;
+        }
         while (HelpCarrier(preferred, instance, failed) is { } carrier)
         {
-            try
-            {
-                await global::Game.SendWorldRecord(carrier, target, record, log);
-                return carrier;
-            }
+            bool sent;
+            try { sent = await global::Game.SendWorldRecord(carrier, target, AtGate, log); }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
             {
-                failed.Add(carrier);
+                sent = false;
             }
+            if (sent) return carrier;
+            if (withdrawn) return null;
+            failed.Add(carrier);
         }
         return null;
     }
