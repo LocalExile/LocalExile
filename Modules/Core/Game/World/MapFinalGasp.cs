@@ -134,6 +134,7 @@ public static class MapFinalGasp
         s.Deadline = now + WindowSeconds;
         s.NextNova = now;
         m.DamageImmune = true;
+        NotifyConduitTargetChanged(m, now);
         var at = m.Walk.Position(now);
         m.Walk.Order(at.X, at.Y, now);
         m.LastTarget = null;

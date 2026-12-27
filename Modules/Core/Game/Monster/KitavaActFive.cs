@@ -654,7 +654,7 @@ static class KitavaActFive
             using (ProjectileMutation(p))
             {
                 now = Math.Max(now, ProjectileWorldTime(p));
-                Interlocked.Increment(ref p.ActionCount);
+                BumpPlayerAction(p);
                 p.HeldMove = null;
                 p.LockstepCastWindow = null;
                 p.LockstepHold.Clear();

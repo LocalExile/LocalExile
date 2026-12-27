@@ -24,7 +24,7 @@ public static partial class Game
                 ? player.Connection.LockstepFrame?.Start ?? checkNow
                 : checkNow;
             if (player.Connection.LockstepClient) StepWalkers(player, now);
-            int action = Interlocked.Increment(ref player.ActionCount);
+            int action = BumpPlayerAction(player);
             SetChannelSkill(player, 0, now);
             var (here, stop, arrive) = centreRange ? player.Walk.Approach(x, y, reach, now, tolerance) : player.Walk.WalkUpTo(x, y, (int)reach, now);
             started = (action, now, here, stop, arrive);
@@ -129,7 +129,7 @@ public static partial class Game
                 gem.Name is null ? null : CooldownForSkill(player, use.SkillId), false,
                 () =>
                 {
-                    Interlocked.Increment(ref player.ActionCount);
+                    BumpPlayerAction(player);
                     self = player.Walk.Position(at);
                     aim = recipient.Walk.Position(at);
                     player.Walk.Order(self.X, self.Y, at);
@@ -508,7 +508,7 @@ public static partial class Game
             double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start : at;
             if (lockstep) StepWalkers(player, actionAt);
             CancelMeleeRepeats(player, at);
-            action = Interlocked.Increment(ref player.ActionCount);
+            action = BumpPlayerAction(player);
             (px, py) = player.Walk.Position(actionAt);
             if (target is not null) aim = target.Walk.Position(actionAt);
             if (lockstep) player.Walk.Cancel(actionAt);

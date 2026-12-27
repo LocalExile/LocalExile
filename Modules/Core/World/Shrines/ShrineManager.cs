@@ -305,7 +305,7 @@ public static class ShrineManager
         finally { state.Area.Gate.Release(); }
         if (shrine is null) return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         double now = AreaTime(player);
         int objectSize = shrine.Definition.Lesser ? 2 : ShrinePlacement.ObjectSize;
         var (here, stop, arrive) = player.Walk.WalkUpTo(shrine.At.X, shrine.At.Y, objectSize, now);

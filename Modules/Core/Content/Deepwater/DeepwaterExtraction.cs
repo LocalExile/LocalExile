@@ -1174,7 +1174,7 @@ internal static class DeepwaterExtraction
                         continue;
                     }
                     var to = member.Layout.Near((at.X + 4 * i, at.Y));
-                    Interlocked.Increment(ref member.ActionCount);
+                    BumpPlayerAction(member);
                     // Avoid double-freezing when BeginBathysphereExtraction already froze riders.
                     if (!actionsFrozen && !member.Closed && !member.LeavingArea)
                     {

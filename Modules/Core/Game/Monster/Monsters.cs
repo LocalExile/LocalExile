@@ -6978,7 +6978,7 @@ public static partial class Game
             if (KnockbackDestination(pushFrom, here, cells, (x, y) =>
                 player.Layout.WalkableFor(x, y, targetSize) && !player.Barrier.Contains((x, y))) is { } pushTo)
             {
-                Interlocked.Increment(ref player.ActionCount);
+                BumpPlayerAction(player);
                 SetChannelSkill(player, 0, now);
                 player.Walk.Teleport(pushTo.X, pushTo.Y, now);
                 int speed = NativeMonsterStat(pushStats, Stat.BaseKnockbackSpeedPlusPct);
@@ -7146,7 +7146,7 @@ public static partial class Game
             stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         }
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
-        int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
+        int action = uninterruptible ? player.ActionCount : BumpPlayerAction(player);
         bool wasCharging = IsShieldChargeActive(player);
         if (!uninterruptible)
         {

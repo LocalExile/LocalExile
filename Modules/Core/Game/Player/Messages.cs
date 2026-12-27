@@ -738,7 +738,7 @@ public static partial class Game
                             {
                                 at = Math.Max(at, ProjectileWorldTime(player));
                                 CancelMeleeRepeats(player, at);
-                                walkAction = Interlocked.Increment(ref player.ActionCount);
+                                walkAction = BumpPlayerAction(player);
                                 if (player.Connection.LockstepClient) player.Walk.Order(use.X, use.Y, at);
                                 else arrive = player.Walk.Approach(use.X, use.Y, walkRange, at, tolerance, projectile?.Precision ?? 1).At;
                                 SetChannelSkill(player, 0, at);
@@ -850,7 +850,7 @@ public static partial class Game
                     if (chargeBonus == 0) EndShieldChargeIfInterrupted(player, isMove: actionName == "Move");
                     CancelMeleeRepeats(player, at);
                     int previousAction = Volatile.Read(ref player.ActionCount);
-                    action = Interlocked.Increment(ref player.ActionCount);
+                    action = BumpPlayerAction(player);
                     if (canContinueChargeMove)
                         MarkShieldChargeMoveCancel(player, previousAction, action);
                     // Predictive starts a Move at input time. A queued order must see the bodies at

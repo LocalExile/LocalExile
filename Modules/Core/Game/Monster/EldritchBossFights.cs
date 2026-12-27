@@ -79,7 +79,7 @@ internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player p
     static async Task CrossMire(Player peer, (int X, int Y) at)
     {
         if (peer.Closed || peer.LeavingArea) return;
-        Interlocked.Increment(ref peer.ActionCount);
+        BumpPlayerAction(peer);
         using (ProjectileMutation(peer))
             peer.Walk.Teleport(at.X, at.Y, ProjectileWorldTime(peer));
         try

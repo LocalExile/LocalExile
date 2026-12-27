@@ -129,7 +129,7 @@ public static partial class Game
                 double now = ProjectileWorldTime(player);
                 if (PlayerActionBlocked(player, now, now)) return null;
                 player.HeldMove = null;
-                Interlocked.Increment(ref player.ActionCount);
+                BumpPlayerAction(player);
                 var from = player.Walk.Order(use.X, use.Y, Math.Max(player.HitRecovery.Until, now - MonsterAiCadence.StepSeconds));
                 SetChannelSkill(player, 0, now);
                 return InstanceProtocol.ActionStarted(player.Id, from.X, from.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags);

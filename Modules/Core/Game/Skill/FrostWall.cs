@@ -95,7 +95,7 @@ public static partial class Game
                     var centre = new ProjectileVector(section.At.X, section.At.Y);
                     if (!Covers(at) || FrostWallDisplacement(peer, at, centre, section.Normal, LivingCollision.PlayerSize) is not { } to)
                         return null;
-                    Interlocked.Increment(ref peer.ActionCount);
+                    BumpPlayerAction(peer);
                     if (peer.Connection.LockstepClient) peer.LockstepSkill.Interrupt();
                     SetChannelSkill(peer, 0, now);
                     peer.Walk.Teleport(to.X, to.Y, now);

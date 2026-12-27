@@ -1042,7 +1042,7 @@ public static partial class Game
                 || PlayerActionBlocked(player, requestedAt, now)) return;
             requestedAt = Math.Max(requestedAt, player.ProjectileRuntime?.Runtime.Now / 120000d ?? requestedAt);
             player.TutorialGettingUp = true;
-            action = Interlocked.Increment(ref player.ActionCount);
+            action = BumpPlayerAction(player);
             // The client plays its class's getup clip in place (0x141c6fd70, speed 1) and takes nothing else until it
             // ends (0x141c6fe10): hold provisionally here and anchor to the send frame's countdown in atGate so a Move
             // sent during getup never arrives before the client finishes getting up (which would discard its path).
