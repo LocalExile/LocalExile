@@ -563,7 +563,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   leap_slam_always_knockback_within_range.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
-  application deals more damage. Each spread keeps its remaining duration. Affected monsters show the debuff.
+  application deals more damage. Death spreads keep the caster and duration left at death. Monsters show the debuff.
   All combat kill paths spread it once; Transference spreads on hit and Subsiding keeps 75% per spread.
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.

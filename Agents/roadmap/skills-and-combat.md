@@ -42,6 +42,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Compare kill credit for simultaneous poisons and chained ignites with different item rarity bonuses.
   Check Herald of Thunder and Storm Weaver when Lightning Conduit ends between damage ticks.
   Check Reap charges and loot when Bane, Fleshrend or a Toxic Rain pod expires before a delayed kill settles.
+  Check Contagion and Berek's Respite after a second cast, and Withered recovery after a pull out of a pod.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
