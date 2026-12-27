@@ -436,14 +436,14 @@ public static partial class Game
         bool floor = walk.Slides || walk.Floor(cell.X, cell.Y);
         if (!floor)
         {
-            walk.StopAt(at);
+            StopBlockedWalk(first, id, walk, at);
             return false;
         }
         if (walk.ChargesThrough && !walk.Slides)
         {
             if (ShieldChargeStepBlocked(first, id, walk, at, cell))
             {
-                walk.StopAt(at);
+                StopBlockedWalk(first, id, walk, at);
                 return false;
             }
             bodies.Move(id, cell.X, cell.Y);
@@ -454,7 +454,7 @@ public static partial class Game
             walk.Size + 1, walk.Size + 4);
         if (body && !walk.WalksThrough && !walk.Slides)
         {
-            walk.StopAt(at);
+            StopBlockedWalk(first, id, walk, at);
             return false;
         }
         if (!body) walk.WalksThrough = false;

@@ -1759,12 +1759,20 @@ public static partial class MonsterSkills
         m.SharedActionGeneration == m.ActionGeneration && m.Walk.DisplacementAction == m.ActionGeneration;
 
     // A new viewer has the monster's current cell but missed the skill order.
-    internal static bool ReplayTravel(SpawnedMonster m, Player viewer)
+    internal static bool ReplayTravel(SpawnedMonster m, Player viewer, (int X, int Y) at)
     {
         if (!TravelPending(m) || m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion)
             || motion.Action != m.ActionGeneration) return false;
-        motion.Join(viewer.Id);
+        motion.Join(viewer.Id, at);
         return true;
+    }
+
+    // A frame-bound stop can commit after the travel wait has already finished.
+    internal static void TravelStopped(SpawnedMonster m, int action, double now)
+    {
+        if (m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion) || motion.Action != action) return;
+        if (motion is ChargeMotion && (m.Dead || m.Life == 0)) motion.Release(now);
+        motion.StopReplay();
     }
 
     internal static void CancelDisplacedTravel(GameArea area, SpawnedMonster m, int action)
@@ -1806,9 +1814,26 @@ public static partial class MonsterSkills
             m.Walk.DisplacementAction = Action;
         }
 
-        Dictionary<uint, double>? replayedUntil;
+        readonly record struct ReplayState((int X, int Y) CreatedAt, double Until);
+        Dictionary<uint, ReplayState>? replays;
 
-        public void Join(uint viewer) => (replayedUntil ??= [])[viewer] = 0;
+        public void Join(uint viewer, (int X, int Y) at) => (replays ??= [])[viewer] = new(at, 0);
+
+        bool NewerAction => m.SwingGeneration is { } swing && swing != Action
+            || m.QueuedActionGeneration is { } queued && queued != Action;
+
+        // TakeHit and death carry no coordinates. Only viewers still standing at their
+        // create cell missed the movement. The stop includes the final Lockstep steps.
+        public void StopReplay()
+        {
+            if (replays is not { } viewers || m.WorldHidden || NewerAction) return;
+            replays = null;
+            var at = m.Walk.Destination;
+            foreach (var viewer in frames.Players())
+                if (viewers.TryGetValue(viewer.Id, out var state) && state.Until == 0 && state.CreatedAt != at
+                    && InstancePresence.IsInGame(viewer))
+                    Binding.Area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, at), only: viewer);
+        }
 
         // A pull can replace the path without stunning the attacker. Check the order itself
         // before replaying movement or applying effects, even at the same destination.
@@ -1820,13 +1845,13 @@ public static partial class MonsterSkills
                 CancelDisplacedTravel(player.Area, m, Action);
                 return false;
             }
-            if (replayedUntil is not null && !m.WorldHidden) Replay(player, replayedUntil);
+            if (replays is not null && !m.WorldHidden) Replay(player, replays);
             return true;
         }
 
         // The shared wait follows takeoff and changes of speed. A late viewer gets the
         // remaining flight, then the actual landing, without restarting the skill.
-        void Replay(Player player, Dictionary<uint, double> viewers)
+        void Replay(Player player, Dictionary<uint, ReplayState> viewers)
         {
             double now = AreaTime(player), arrival = m.Walk.ArrivesAt;
             bool landed = now >= arrival;
@@ -1837,13 +1862,13 @@ public static partial class MonsterSkills
                 if (!viewers.TryGetValue(viewer.Id, out var sent) || !InstancePresence.IsInGame(viewer)
                     || !ReferenceEquals(viewer.Frames, player.Frames)) continue;
                 // A move ordered in the create frame would start one frame late.
-                if (!landed && (sent == arrival || Binding.Area.Delta.Holds(Binding.Id, viewer))) continue;
+                if (!landed && (sent.Until == arrival || Binding.Area.Delta.Holds(Binding.Id, viewer))) continue;
                 var packet = landed ? MonsterPositionCorrection(Binding.Id, m, to)
                     : InstanceProtocol.MoveTo(Binding.Id, to.X, to.Y, (float)(arrival - now), InstanceProtocol.FollowTerrain);
                 Binding.Area.Delta.Add(Binding.Id, packet, only: viewer);
-                viewers[viewer.Id] = arrival;
+                viewers[viewer.Id] = sent with { Until = arrival };
             }
-            if (landed) replayedUntil = null;
+            if (landed) replays = null;
         }
 
         void Unsubscribe() => Binding.Ended -= OnLeave;
@@ -1886,12 +1911,11 @@ public static partial class MonsterSkills
 
         void EndTravel(double now, TravelEnd reason)
         {
-            bool newerAction = m.SwingGeneration is { } swing && swing != Action
-                || m.QueuedActionGeneration is { } queued && queued != Action;
+            bool newerAction = NewerAction;
             // A stop or replacement order has already taken over the path. A pending
             // flinch or death owns its own stop frame even before it changes the walk.
-            bool ownsStop = m.Walk.DisplacementAction == Action && !newerAction
-                && !m.Dead && m.Life > 0 && now >= m.FlinchUntil;
+            bool ownsPath = m.Walk.DisplacementAction == Action && !newerAction;
+            bool ownsStop = ownsPath && !m.Dead && m.Life > 0 && now >= m.FlinchUntil;
             if (reason == TravelEnd.Wait && (!ownsStop || m.ActionGeneration == Action)) return;
             // A runner can replace the walker during recovery. Conversely, a newer stationary
             // swing can leave the old path intact. Retire each only while we still own it.
@@ -1910,6 +1934,7 @@ public static partial class MonsterSkills
                 Binding.Area.Delta.DiscardActions(Binding.Id);
                 Binding.Area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, at));
             }
+            else if (reason != TravelEnd.Detach && ownsPath) StopReplay();
         }
     }
 
@@ -2015,16 +2040,22 @@ public static partial class MonsterSkills
         {
             // A flinch can already have returned the borrowed speed while the stop frame is pending.
             if (m.SharedActionGeneration != Action || m.SwingGeneration is { } swing && swing != Action) return;
-            m.SharedActionGeneration = null;
-            if (m.ActionGeneration != Action)
+            bool dead = m.Dead || m.Life == 0;
+            if ((dead || m.ActionGeneration != Action) && m.Walk.DisplacementAction == Action && m.Walk.ChargesThrough)
             {
-                if (m.BusyUntil == until) m.BusyUntil = until = Math.Max(swingUntil, otherUntil);
-                // Cancel a pending run before dropping ChargesThrough. Once moving, the flinch
-                // packet still owns the stop frame and its final steps.
-                double at = m.Walk.FrameOf?.Invoke(now)?.Start ?? now;
-                if (m.Walk.DisplacementAction == Action && m.Walk.ChargesThrough && at < m.Walk.ArrivesAt && !m.Walk.Moving(at))
-                    m.Walk.Cancel(now);
+                // Death need not change the generation. Cancel a windup before clearing
+                // ChargesThrough, but keep an active run's speed until the death frame.
+                var frame = m.Walk.FrameOf?.Invoke(now);
+                double at = frame?.Start ?? now;
+                if (m.Walk.Moving(at))
+                {
+                    if (dead && frame.HasValue) return;
+                }
+                else if (at < m.Walk.ArrivesAt) m.Walk.Cancel(now);
             }
+            m.SharedActionGeneration = null;
+            if (m.ActionGeneration != Action && m.BusyUntil == until)
+                m.BusyUntil = until = Math.Max(swingUntil, otherUntil);
             if (m.Ailments.WalkFactor > 0)
                 m.Walk.SetSpeed(Baseline * m.Ailments.WalkFactor, now);
             else m.WalkSpeedAtZeroFactor = Baseline;

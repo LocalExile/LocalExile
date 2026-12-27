@@ -844,28 +844,34 @@ public static partial class Game
             if (stopImmediately) walk.StopAt(now);
             else walk.Cancel(now);
         }
-        if (!walk.Slides) { Stop(); return; }
-        InterruptMonsterSlide(m, now, Stop);
+        if (!walk.Slides && walk.DisplacementAction is null) { Stop(); return; }
+        InterruptMonsterTravel(m, now, Stop);
     }
 
     // Death also commits the corpse clock when it stops the walk. Keep the original landing
     // until the stop frame's last step has been checked, even if the frame began on the bank.
-    static void InterruptMonsterSlide(SpawnedMonster m, double now, Action stop)
+    static void InterruptMonsterTravel(SpawnedMonster m, double now, Action stop)
     {
         var walk = m.Walk;
-        var here = walk.Position(now);
-        var landing = walk.Destination;
-        var ground = GroundedMonsterCell(m, here);
-        stop();
-        if (ground == here)
+        int? action = walk.DisplacementAction;
+        if (walk.Slides)
         {
-            var stopped = walk.Destination;
-            ground = GroundedMonsterCell(m, stopped, landing);
-            if (ground == stopped) return;
+            var here = walk.Position(now);
+            var landing = walk.Destination;
+            var ground = GroundedMonsterCell(m, here);
+            stop();
+            bool overGap = ground != here;
+            if (!overGap) ground = GroundedMonsterCell(m, walk.Destination, landing);
+            if (overGap || ground != walk.Destination)
+            {
+                walk.Teleport(ground.X, ground.Y, now);
+                if (m.Binding is { } binding)
+                    binding.Area.Delta.Add(binding.Id, MonsterPositionCorrection(binding.Id, m, ground));
+                return;
+            }
         }
-        walk.Teleport(ground.X, ground.Y, now);
-        if (m.Binding is { } binding)
-            binding.Area.Delta.Add(binding.Id, MonsterPositionCorrection(binding.Id, m, ground));
+        else stop();
+        if (action is int owner) MonsterSkills.TravelStopped(m, owner, now);
     }
 
     internal static bool HasLockstepViewer(Player player) =>

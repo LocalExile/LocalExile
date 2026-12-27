@@ -265,7 +265,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     A Lockstep observer should see Bear Trap stop a charge.
     On 3.29.3d, Void Sphere pulls during windup and flight interrupted Fetid Maw's leap before it hit.
     Live checks remain for a Shield Charge push, Chain Hook of Angling and Frostblink on the landing frame.
-    Pending live checks cover a late join or reload in flight and Chill changing during a Rhoa charge windup.
+    Pending live checks cover a reload in flight and Chill or death during a Rhoa charge windup.
+    Co-op traces are pending for a stun or kill between a late viewer's monster create and first movement replay.
     A live check remains for the view from the death screen after a monster leap or charge stops mid-action.
     Three-player checks after the target leaves include both join orders, a dead runner and retargeting at contact.
     Live checks are pending for a windup stun, a Predictive charge target with a Lockstep observer,

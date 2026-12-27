@@ -6037,8 +6037,8 @@ public static partial class Game
     {
         if (!player.CorpseAwaitsDeathOf(id) || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m)) return;
         StepWalkers(player, frame.Start);
-        if (m.Walk.Slides)
-            InterruptMonsterSlide(m, frame.Start, () => player.CorpseDied(id, frame));
+        if (m.Walk.Slides || m.Walk.DisplacementAction is not null)
+            InterruptMonsterTravel(m, frame.Start, () => player.CorpseDied(id, frame));
         else player.CorpseDied(id, frame);
     }
 

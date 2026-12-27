@@ -511,6 +511,16 @@ public static partial class Game
         m.ClientChase = null;
     }
 
+    // Terrain can change after charge admission. A body can also stop the last
+    // step after a flinch has removed the charge's pass-through flag.
+    static void StopBlockedWalk(Player player, uint id, PlayerWalk walk, double at)
+    {
+        int? action = walk.DisplacementAction;
+        walk.StopAt(at);
+        if (action is int owner && player.Area.Monsters.TryGetValue(id, out var m) && ReferenceEquals(m.Walk, walk))
+            MonsterSkills.TravelStopped(m, owner, at);
+    }
+
     // One step of a walk, as the client checks it: false when it was blocked and ended the walk.
     static bool Step(Player player, Player.MonsterBlockerFrame bodies, uint id, GameServer.Core.World.PlayerWalk walk, double at, (int X, int Y) cell)
     {
@@ -518,14 +528,14 @@ public static partial class Game
         bool floor = walk.Slides || walk.Floor(cell.X, cell.Y);
         if (!floor)
         {
-            walk.StopAt(at);
+            StopBlockedWalk(player, id, walk, at);
             return false;
         }
         if (walk.ChargesThrough && !walk.Slides)
         {
             if (ShieldChargeStepBlocked(player, id, walk, at, cell))
             {
-                walk.StopAt(at);
+                StopBlockedWalk(player, id, walk, at);
                 return false;
             }
             if (id == player.Id) bodies.MovePlayer(cell.X, cell.Y);
@@ -538,7 +548,7 @@ public static partial class Game
             cell.X, cell.Y, walk.Size + 1, walk.Size + 4);
         if (body && !walk.WalksThrough && !walk.Slides)
         {
-            walk.StopAt(at);
+            StopBlockedWalk(player, id, walk, at);
             return false;
         }
         if (!body) walk.WalksThrough = false;

@@ -281,6 +281,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Predictive Leap Slam acknowledges without the old source-cell echo; the Delve follow-up live check is pending.
   Lockstep bow and wand repeats release on the contact frame, pending a live check with held Move Only.
   Interrupted leaps land on legal ground. Predictive charge corpses stop at the kill cell.
+  The server sends late viewers the stop cell for interrupted travel and cancels charges on death in windup.
   Monster leaps and charges continue when another player takes over the area.
   When the last living player dies, the server sends the stop position of an interrupted monster leap or charge.
   A pull cancels the landing hit and ground effect. Frostblink's same-cell blocker correction preserves both.
