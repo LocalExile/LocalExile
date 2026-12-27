@@ -265,6 +265,10 @@ until delivery, including when it travels in a world frame. Start and heard flag
 This also applies to a scripted next page and to the line before a bandit vote.
 Accepting a player trade while a return to the list is pending sends one terminal close, even if the
 list is already queued in a frame. A list already delivered to the player stays open.
+Movement and the accompanying close can arrive in either order. After a reward claim, movement alone
+still lets the list hide the old reward grid and stops the next automatic offer.
+When a station replaces a speaker, accepting a trade can cancel the station while the client still needs
+the speaker's terminal close.
 Native selector `0x141e7d430` (NPCTalk rows laid out as schema `validFor` 1) runs over the NPC's rows in order:
 available (`0x141e7bb90` returns `0x3e`), the `__col32` flag `+0x150` unset, automatic `+0x160` (`__col33`) when its
 fifth argument is set, and pending: QuestFlag4 `+0x54` unset (`0x14015d7e0` counts none as set), else the `__col19`
