@@ -12,6 +12,7 @@ public static partial class Game
     {
         public readonly int Slow = slow, Cap = cap;
         public readonly double From = from, Until = until;
+        public double PaidThrough = from;
         public readonly double? Withered = withered;
         public readonly uint? Source = source;
         public readonly int WitheredResistances = witheredResistances;
@@ -114,6 +115,7 @@ public static partial class Game
         sealed class PodExposure
         {
             public double? Since;
+            public double ChangedAt;
             public List<(double From, double Until)>? Closed;
         }
 
@@ -147,38 +149,60 @@ public static partial class Game
 
         readonly List<(double At, (int X, int Y) Cell)> podSteps = [];
 
+        // Other effects can pay before a pulse, and a new order discards the old steps.
+        // Walk every crossing once, including an exit and return within the same pulse.
+        void WalkAcrossPods(SpawnedMonster monster, double now)
+        {
+            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.NonTargetable) return;
+            foreach (var (pod, victims) in podVictims)
+                if (pod.PaidThrough < now)
+                    WalkAcrossPod(pod, victims, monster, Math.Min(now, pod.Until));
+        }
+
+        void WalkAcrossPod(ToxicPod pod, Dictionary<SpawnedMonster, PodExposure> victims, SpawnedMonster monster, double now)
+        {
+            double from = pod.PaidThrough;
+            if (victims.TryGetValue(monster, out var visit)) from = Math.Max(from, visit.ChangedAt);
+            if (from >= now || monster.Walk.ArrivesAt <= from) return;
+            monster.Walk.Steps(from, now, podSteps);
+            foreach (var step in podSteps)
+            {
+                bool inside = pod.Covers(step.Cell);
+                if (inside != (visit?.Since is not null))
+                    visit = SetPodCoverage(pod, victims, monster, step.At, visit, inside);
+            }
+        }
+
         PodExposure? UpdatePodVisit(ToxicPod pod, Dictionary<SpawnedMonster, PodExposure> victims,
-            SpawnedMonster monster, double now, double? previousPulse = null)
+            SpawnedMonster monster, double now)
         {
             bool eligible = monster.Hostile && !monster.Dead && monster.Life > 0 && !monster.NonTargetable;
-            bool inside = eligible && pod.Covers(monster, now);
+            if (eligible && monster.Walk.HasPath) WalkAcrossPod(pod, victims, monster, now);
             victims.TryGetValue(monster, out var visit);
+            if (visit is not null && now < visit.ChangedAt) return visit;
+            bool inside = eligible && pod.Covers(monster, now);
             if (inside == (visit?.Since is not null)) return visit;
+            return SetPodCoverage(pod, victims, monster, now, visit, inside);
+        }
 
-            // A normal step still has its path. Use the cell crossing, not the
-            // beginning or end of the projectile pulse, for a change of coverage.
-            if (eligible && previousPulse is double previous && previous < now && monster.Walk.HasPath)
-            {
-                monster.Walk.Steps(Math.Max(previous, monster.Walk.LastDisplacementAt), now, podSteps);
-                foreach (var step in podSteps)
-                    if (pod.Covers(step.Cell) == inside) { now = step.At; break; }
-            }
+        static PodExposure SetPodCoverage(ToxicPod pod, Dictionary<SpawnedMonster, PodExposure> victims,
+            SpawnedMonster monster, double now, PodExposure? visit, bool inside)
+        {
+            visit ??= victims[monster] = new();
+            visit.ChangedAt = now;
             if (inside)
             {
-                visit ??= victims[monster] = new();
                 visit.Since = now;
                 AnyToxicVines = true;
                 var vines = ToxicVines.GetOrCreateValue(monster);
                 lock (vines.Pods) vines.Enter(pod, now);
                 if (pod.Withered is not null) monster.PresentationChanged?.Invoke();
             }
-            else if (visit?.Since is double from)
+            else if (visit.Since is double from)
             {
-                if (eligible && pod.Loot is not null && from < now)
-                    (visit.Closed ??= []).Add((from, now));
+                if (pod.Loot is not null && from < now) (visit.Closed ??= []).Add((from, now));
                 visit.Since = null;
                 LeavePod(pod, monster, now);
-                if (!eligible || visit.Closed is not { Count: > 0 }) victims.Remove(monster);
             }
             return visit;
         }
@@ -196,6 +220,7 @@ public static partial class Game
             if (podVictims.Count == 0 && podArea is { } area)
             {
                 area.MonsterPlaced -= MoveAcrossPods;
+                area.MonsterWalking -= WalkAcrossPods;
                 podArea = null;
             }
             double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -224,6 +249,7 @@ public static partial class Game
             {
                 podArea = Player.Area;
                 podArea.MonsterPlaced += MoveAcrossPods;
+                podArea.MonsterWalking += WalkAcrossPods;
             }
             var victims = podVictims[pod] = [];
             void Tick()
@@ -235,25 +261,41 @@ public static partial class Game
                     return;
                 }
                 double at = now / (double)ProjectileRuntime.QuantaPerSecond;
-                double previousPulse = previous / (double)ProjectileRuntime.QuantaPerSecond;
-                previous = now;
                 foreach (var (id, monster) in Player.Area.Monsters.ToArray())
                 {
-                    var visit = UpdatePodVisit(pod, victims, monster, at, previousPulse);
-                    if (visit is null || dps <= 0 || monster.Dead || monster.Life == 0 || monster.NonTargetable) continue;
+                    var visit = UpdatePodVisit(pod, victims, monster, at);
+                    if (visit is null) continue;
+                    if (monster.Dead || monster.Life == 0 || monster.NonTargetable || !monster.Hostile)
+                    {
+                        victims.Remove(monster);
+                        continue;
+                    }
+                    if (dps <= 0)
+                    {
+                        if (visit.Since is null && visit.ChangedAt <= at) victims.Remove(monster);
+                        continue;
+                    }
                     var carry = dotRemainders.GetOrCreateValue(monster);
                     if (visit.Closed is { Count: > 0 } closed)
                     {
-                        foreach (var (from, until) in closed)
-                            carry.Damage.Accrue(monster, from, until, DamageType.Chaos, dps, Player);
-                        closed.Clear();
+                        // A walk observed on the area clock can run ahead of this projectile pulse.
+                        int paid = 0;
+                        while (paid < closed.Count && closed[paid].From < at)
+                        {
+                            var (from, until) = closed[paid];
+                            carry.Damage.Accrue(monster, from, Math.Min(at, until), DamageType.Chaos, dps, Player);
+                            if (until > at) { closed[paid] = (at, until); break; }
+                            paid++;
+                        }
+                        closed.RemoveRange(0, paid);
                     }
-                    if (visit.Since is double since)
+                    if (visit.Since is double since && since < at)
                     {
-                        if (since < at) carry.Damage.Accrue(monster, since, at, DamageType.Chaos, dps, Player);
+                        carry.Damage.Accrue(monster, since, at, DamageType.Chaos, dps, Player);
                         visit.Since = at;
                     }
-                    else victims.Remove(monster);
+                    // Keep the crossing cursor visible during Accrue, which samples the same walk.
+                    if (visit.Since is null && visit.ChangedAt <= at) victims.Remove(monster);
                     int damage = carry.Damage.Take(monster, DamageType.Chaos, out _, out double damageEnd);
                     if (damage == 0) continue;
                     uint lifeBefore = monster.Life;
@@ -278,6 +320,7 @@ public static partial class Game
                         World(id, InstanceProtocol.LifeUpdate(id, life));
                     ReportMonsterDotLocked(Player, id, monster, DamageType.Chaos, damage, lifeBefore, shieldBefore, at);
                 }
+                pod.PaidThrough = at;
                 if (now < end) Runtime.Schedule(Math.Min(end, now + ProjectileRuntime.QuantaPerSecond / 10), Tick);
                 else
                 {

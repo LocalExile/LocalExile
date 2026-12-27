@@ -1363,7 +1363,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
 
     void PathEnding(double at)
     {
-        if (life == 0 || binding is null) return;
+        if (life == 0 || binding is not { } current) return;
+        current.Area.SampleMonsterPath(this, at);
         Program.GameLogicOrNull?.BeforeMonsterPathChange(this, at);
     }
 

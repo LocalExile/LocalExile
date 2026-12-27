@@ -1258,6 +1258,7 @@ public static partial class Game
 
     static void CollectWitherChanges(SpawnedMonster m, double from, double until, ref List<double>? cuts)
     {
+        if (m.Walk.HasPath) m.ActiveArea?.SampleMonsterPath(m, until);
         if (WitherHistories.TryGetValue(m, out var history) && from < history.Since)
         {
             if (history.Since < until) (cuts ??= []).Add(history.Since);
