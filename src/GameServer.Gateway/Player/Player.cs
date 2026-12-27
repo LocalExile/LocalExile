@@ -1173,6 +1173,94 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         foreach (var ((source, key), value) in sourceValues) if (key == stat) yield return (source, value);
     }
 
+    // Copied resistance intervals stay out of sourceValues so an expired copy does not keep
+    // the source-value fast paths off. The source marks carry the same key and deadline.
+    readonly Dictionary<(uint Source, string Key), (double From, double Until, int Value)> copiedValues = [];
+    List<(uint Source, string Key, double From, double Until, int Value)>? priorCopiedValues;
+    public bool HasCopiedValues => copiedValues.Count > 0 || priorCopiedValues is { Count: > 0 };
+    public int StrongestCopiedValue(string key, double at)
+    {
+        int strongest = 0;
+        foreach (var (entry, current) in copiedValues)
+            if (entry.Key == key && current.From <= at && at < current.Until && current.Value > strongest)
+                strongest = current.Value;
+        if (priorCopiedValues is not null)
+            foreach (var past in priorCopiedValues)
+                if (past.Key == key && past.From <= at && at < past.Until && past.Value > strongest)
+                    strongest = past.Value;
+        return strongest;
+    }
+    public void SetCopiedValue(uint source, string key, int value, double from, double until)
+    {
+        if (value == 0 || !(until > from)) return;
+        var entry = (source, key);
+        if (copiedValues.TryGetValue(entry, out var current))
+        {
+            if (current.Value == value && from <= current.Until && current.From <= until)
+            {
+                if (from <= current.From && until >= current.Until) return;
+                if (from >= current.From && until >= current.Until)
+                {
+                    if (until != current.Until) copiedValues[entry] = (current.From, until, value);
+                    return;
+                }
+                if (from > current.From)
+                {
+                    double oldEnd = Math.Min(current.Until, from);
+                    if (oldEnd > current.From) RememberCopied(source, key, current.From, oldEnd, current.Value, from);
+                    copiedValues[entry] = (from, until, value);
+                    return;
+                }
+                copiedValues[entry] = (from, Math.Max(until, current.Until), value);
+                return;
+            }
+            double end = Math.Min(current.Until, from);
+            if (end > current.From) RememberCopied(source, key, current.From, end, current.Value, from);
+        }
+        copiedValues[entry] = (from, until, value);
+    }
+    void RememberCopied(uint source, string key, double from, double until, int value, double now)
+    {
+        if (!(until > from)) return;
+        if (priorCopiedValues is null) priorCopiedValues = [];
+        else
+            for (int i = priorCopiedValues.Count - 1; i >= 0; i--)
+                if (priorCopiedValues[i].Until <= now - 10) priorCopiedValues.RemoveAt(i);
+        priorCopiedValues.Add((source, key, from, until, value));
+    }
+    public void EndCopiedValues(string key, double now)
+    {
+        if (copiedValues.Count == 0) return;
+        List<(uint Source, string Key)>? remove = null;
+        foreach (var (entry, current) in copiedValues)
+            if (entry.Key == key)
+            {
+                double end = Math.Min(current.Until, now);
+                if (end > current.From) RememberCopied(entry.Source, key, current.From, end, current.Value, now);
+                (remove ??= []).Add(entry);
+            }
+        if (remove is not null) foreach (var entry in remove) copiedValues.Remove(entry);
+    }
+    public void RetireUnmarkedCopiedValues(string key, double now)
+    {
+        if (copiedValues.Count == 0) return;
+        List<(uint Source, string Key)>? remove = null;
+        foreach (var (entry, current) in copiedValues)
+            if (entry.Key == key && !SourceMarked(entry.Source, key, now))
+            {
+                double end = Math.Min(current.Until, now);
+                if (end > current.From) RememberCopied(entry.Source, key, current.From, end, current.Value, now);
+                (remove ??= []).Add(entry);
+            }
+        if (remove is not null) foreach (var entry in remove) copiedValues.Remove(entry);
+    }
+    public void ForgetCopiedValue(uint source, string key, double now)
+    {
+        if (!copiedValues.Remove((source, key), out var current)) return;
+        double end = Math.Min(current.Until, now);
+        if (end > current.From) RememberCopied(source, key, current.From, end, current.Value, now);
+    }
+
     /// <summary>Whether any source held a nonzero value at the time being paid, without allocating an iterator.</summary>
     public bool HasSourceValue(string stat, double at)
     {
@@ -1289,6 +1377,17 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         if (priorValues is not null)
             foreach (var past in priorValues)
                 if (from < past.Until && past.Until < until) (cuts ??= []).Add(past.Until);
+        foreach (var (_, current) in copiedValues)
+        {
+            if (from < current.From && current.From < until) (cuts ??= []).Add(current.From);
+            if (from < current.Until && current.Until < until) (cuts ??= []).Add(current.Until);
+        }
+        if (priorCopiedValues is not null)
+            foreach (var past in priorCopiedValues)
+            {
+                if (from < past.From && past.From < until) (cuts ??= []).Add(past.From);
+                if (from < past.Until && past.Until < until) (cuts ??= []).Add(past.Until);
+            }
         foreach (var (_, mark) in sourceMarks)
         {
             if (double.IsNegativeInfinity(mark.From)) continue;
@@ -1342,6 +1441,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         Program.GameLogicOrNull?.BeforeMonsterForgetsSource(this, source, now);
         foreach (var key in sourceValues.Keys)
             if (key.Source == source) sourceValues.Remove(key);
+        foreach (var entry in copiedValues.Keys)
+            if (entry.Source == source) copiedValues.Remove(entry);
         foreach (var (key, mark) in sourceMarks)
         {
             if (key.Source != source) continue;
@@ -1354,6 +1455,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         {
             priorMarks?.RemoveAll(mark => mark.Source == source);
             priorValues?.RemoveAll(entry => entry.Source == source);
+            priorCopiedValues?.RemoveAll(entry => entry.Source == source);
         }
         presenceTimers?.Remove(source);
     }

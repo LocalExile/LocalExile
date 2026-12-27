@@ -934,7 +934,8 @@ public static partial class Game
                 }
             if (reached)
                 InflictedLocked(player, m, m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, .3, now,
-                    _ => 0, n => m.Effects[n], stated: 10), countAsInflicted: false, ownAilment: own);
+                    _ => 0, n => m.Effects[n], 1, stated: 10, default(MonsterElementalAilments.ShockRules), own),
+                    countAsInflicted: false, ownAilment: own);
         }
     }
 

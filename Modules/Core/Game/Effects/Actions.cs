@@ -785,6 +785,7 @@ public static partial class Game
                             m.EndSourceMarks(InflictedKeys[(int)AilmentType.Ignite], now);
                             m.EndSourceMarks(OwnInflictedKeys[(int)AilmentType.Ignite], now);
                             EndSpreadMarks(m, AilmentType.Ignite, now);
+                            EndCopiedResistance(m, AilmentType.Ignite, now);
                             if (WitherExpiryFloors.TryGetValue(m, out _))
                             {
                                 RecordTimedWitherUntil(m, now);

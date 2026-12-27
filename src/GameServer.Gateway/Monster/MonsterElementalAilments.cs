@@ -1065,7 +1065,8 @@ public sealed class MonsterElementalAilments
             - target.BaseAllAilmentDurationOnSelfPlus);
     }
 
-    Effect? ApplyPlain(Effect effect, MonsterModEffects target, HitRules rules, bool scaleDuration = true, bool? wasChilled = null, uint sourceOverride = 0)
+    Effect? ApplyPlain(Effect effect, MonsterModEffects target, HitRules rules, bool scaleDuration = true,
+        bool? wasChilled = null, uint sourceOverride = 0, bool ownAilment = true)
     {
         if (effect.Magnitude <= 0) { return null; }
         if (Grace) return null;
@@ -1135,6 +1136,7 @@ public sealed class MonsterElementalAilments
         effect.SetComputed(magnitude, until, seconds, source, freezeDamageTakenPct,
             thawChillMagnitude, thawChillSeconds, shockStackLimit, physicalToLightning,
             castSpeedPct, movementSpeedPct, startsChill);
+        effect.OwnAilment = ownAilment;
         AddEffect(effect, now);
         int preventionMs = kind switch
         {
@@ -1156,12 +1158,20 @@ public sealed class MonsterElementalAilments
         bool coldTakenFromChill, int chillSpread, int freezeSpread, int shockSpread,
         int freezeChanceBase, int shockChanceBase) =>
         InflictPlain(added, damage, critical, threshold, now, random, freezeDamageMultiplier, rules, target,
-            coldTakenFromChill, chillSpread, freezeSpread, shockSpread, freezeChanceBase, shockChanceBase, 0);
+            coldTakenFromChill, chillSpread, freezeSpread, shockSpread, freezeChanceBase, shockChanceBase, 0, true);
 
     public void InflictPlain(List<Effect> added, DamagePacket damage, bool critical, double threshold, double now,
         Random random, double freezeDamageMultiplier, HitRules rules, MonsterModEffects target,
         bool coldTakenFromChill, int chillSpread, int freezeSpread, int shockSpread,
-        int freezeChanceBase, int shockChanceBase, uint sourceOverride)
+        int freezeChanceBase, int shockChanceBase, uint sourceOverride) =>
+        InflictPlain(added, damage, critical, threshold, now, random, freezeDamageMultiplier, rules, target,
+            coldTakenFromChill, chillSpread, freezeSpread, shockSpread, freezeChanceBase, shockChanceBase,
+            sourceOverride, true);
+
+    public void InflictPlain(List<Effect> added, DamagePacket damage, bool critical, double threshold, double now,
+        Random random, double freezeDamageMultiplier, HitRules rules, MonsterModEffects target,
+        bool coldTakenFromChill, int chillSpread, int freezeSpread, int shockSpread,
+        int freezeChanceBase, int shockChanceBase, uint sourceOverride, bool ownAilment)
     {
         if (threshold <= 0) { return; }
         int critAvoid = critical ? Math.Max(0, target.AvoidAilmentsFromCritPct) : 0;
@@ -1182,7 +1192,7 @@ public sealed class MonsterElementalAilments
                 {
                     ColdTaken = coldTakenFromChill,
                     Spread = chillSpread,
-                }, target, rules, wasChilled: wasChilled, sourceOverride: sourceOverride);
+                }, target, rules, wasChilled: wasChilled, sourceOverride: sourceOverride, ownAilment: ownAilment);
                 if (chilled is not null) added.Add(chilled);
             }
         }
@@ -1195,7 +1205,9 @@ public sealed class MonsterElementalAilments
             {
                 int avoidance = ActorScale.Saturate((long)critAvoid + target.BaseAvoidFreezeValue
                     + target.AvoidFreezeValue + target.AvoidAllElementalStatusValue);
-                if (!RandomRolls.Chance(avoidance, 100, random) && ApplyPlain(freeze, target, rules, sourceOverride: sourceOverride) is { } frozen)
+                if (!RandomRolls.Chance(avoidance, 100, random)
+                    && ApplyPlain(freeze, target, rules, sourceOverride: sourceOverride,
+                        ownAilment: ownAilment) is { } frozen)
                     added.Add(frozen);
             }
         }
@@ -1210,7 +1222,9 @@ public sealed class MonsterElementalAilments
                 int avoidance = ActorScale.Saturate((long)critAvoid + target.BaseAvoidShockValue
                     + target.AvoidShockValue + target.AvoidAllElementalStatusValue
                     + (wasChilled ? target.AvoidShockWhileChilledValue : 0));
-                if (!RandomRolls.Chance(avoidance, 100, random) && ApplyPlain(shock, target, rules, sourceOverride: sourceOverride) is { } shocked)
+                if (!RandomRolls.Chance(avoidance, 100, random)
+                    && ApplyPlain(shock, target, rules, sourceOverride: sourceOverride,
+                        ownAilment: ownAilment) is { } shocked)
                     added.Add(shocked);
             }
         }
@@ -1221,7 +1235,14 @@ public sealed class MonsterElementalAilments
     public void InflictInto(List<Effect> added, DamagePacket damage, bool critical, double threshold, double now,
         Func<uint, int> attacker, Func<uint, int> target, Random random, double area,
         bool coldTakenFromChill, double freezeDamageMultiplier, HitRules rules, DamagePacket? maceChillDamage,
-        int? chillSpread = null, int? freezeSpread = null, int? shockSpread = null)
+        int? chillSpread = null, int? freezeSpread = null, int? shockSpread = null) =>
+        InflictInto(added, damage, critical, threshold, now, attacker, target, random, area, coldTakenFromChill,
+            freezeDamageMultiplier, rules, maceChillDamage, chillSpread, freezeSpread, shockSpread, true);
+
+    public void InflictInto(List<Effect> added, DamagePacket damage, bool critical, double threshold, double now,
+        Func<uint, int> attacker, Func<uint, int> target, Random random, double area,
+        bool coldTakenFromChill, double freezeDamageMultiplier, HitRules rules, DamagePacket? maceChillDamage,
+        int? chillSpread, int? freezeSpread, int? shockSpread, bool ownAilment)
     {
         if (threshold <= 0 || attacker(Stat.NeverAnyAilment) != 0) { return; }
         // Elemental Overload: ailments never count as being from critical strikes. Perfect Agony: non-critical strikes
@@ -1249,7 +1270,7 @@ public sealed class MonsterElementalAilments
                 _ => 0,
             };
             if (effect.Magnitude <= 0 || RandomRolls.Chance(avoidance, 100, random)) return;
-            if (Apply(effect, attacker, target, rules) is { } e) added.Add(e);
+            if (Apply(effect, attacker, target, rules, ownAilment: ownAilment) is { } e) added.Add(e);
         }
         bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0
             && attacker(Stat.CannotFreezeShockIgniteOnCritical) == 0
@@ -1260,7 +1281,7 @@ public sealed class MonsterElementalAilments
         if (!RandomRolls.Chance(ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct)
                 + target(Stat.AvoidAllElementalStatusPct)), 100, random)
             && ChillFromHit(damage, critical, threshold, now, attacker, target, area, chillIncreasesColdTaken,
-                includeAllDamage: false, source: 0, maceChillDamage, chillSpread) is { } chilled)
+                includeAllDamage: false, source: 0, maceChillDamage, chillSpread, ownAilment) is { } chilled)
             added.Add(chilled);
         // The chance rolls first, so a prohibition leaves the random sequence of the hits after it unchanged.
         int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct)
@@ -1326,9 +1347,15 @@ public sealed class MonsterElementalAilments
         bool includeAllDamage = false, uint source = 0) =>
         ChillFromHit(damage, critical, threshold, now, attacker, target, area, coldTakenFromChill, includeAllDamage, source, null, null);
 
+    public Effect? ChillFromHit(DamagePacket damage, bool critical, double threshold, double now,
+        Func<uint, int> attacker, Func<uint, int> target, double area, bool coldTakenFromChill,
+        bool includeAllDamage, uint source, DamagePacket? maceChillDamage, int? spreadRadius) =>
+        ChillFromHit(damage, critical, threshold, now, attacker, target, area, coldTakenFromChill, includeAllDamage,
+            source, maceChillDamage, spreadRadius, true);
+
     Effect? ChillFromHit(DamagePacket damage, bool critical, double threshold, double now,
         Func<uint, int> attacker, Func<uint, int> target, double area, bool coldTakenFromChill,
-        bool includeAllDamage, uint source, DamagePacket? maceChillDamage, int? spreadRadius)
+        bool includeAllDamage, uint source, DamagePacket? maceChillDamage, int? spreadRadius, bool ownAilment)
     {
         if (threshold <= 0 || attacker(Stat.NeverAnyAilment) != 0 || CannotInflict("chill", attacker)) { return null; }
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
@@ -1352,7 +1379,7 @@ public sealed class MonsterElementalAilments
             ColdTaken = coldTakenFromChill,
             LessDealt = attacker(Stat.EnemiesChilledByHitsDealDamageLessenedByChillEffect) != 0,
             Spread = spreadRadius ?? SpreadRadius(Kind.Chill, attacker, area), Source = source,
-        }, attacker, target);
+        }, attacker, target, ownAilment: ownAilment);
         return result;
     }
 
@@ -1467,8 +1494,12 @@ public sealed class MonsterElementalAilments
 
     public Effect? Freeze(double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
         double area, FreezeRules rules) =>
+        Freeze(seconds, now, attacker, target, area, rules, true);
+
+    public Effect? Freeze(double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
+        double area, FreezeRules rules, bool ownAilment) =>
         Apply(new(Kind.Freeze, now, now + seconds, 100) { Spread = SpreadRadius(Kind.Freeze, attacker, area) },
-            attacker, target, new(default, rules));
+            attacker, target, new(default, rules), ownAilment: ownAilment);
 
     /// <summary>Shatter: the monster left no corpse, so its ailments end with it (the next presentation takes their buffs
     /// off) and none spreads.</summary>
@@ -1486,7 +1517,7 @@ public sealed class MonsterElementalAilments
     /// ("reducing their Action Speed by 30%"). It spreads by the player's area modifier <paramref name="area"/>.</summary>
     public Effect? WithoutDamage(Kind kind, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
         double area = 1, int? stated = null) =>
-        WithoutDamage(kind, seconds, now, attacker, target, area, stated, default);
+        WithoutDamage(kind, seconds, now, attacker, target, area, stated, rules: default);
 
     public Effect? WithoutDamage(Kind kind, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
         double area, int? stated, ShockRules rules) =>
@@ -1494,12 +1525,16 @@ public sealed class MonsterElementalAilments
 
     public Effect? WithoutDamage(Kind kind, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
         double area, int? stated, ShockRules rules, object? attachment) =>
+        WithoutDamage(kind, seconds, now, attacker, target, area, stated, rules, attachment, true);
+
+    public Effect? WithoutDamage(Kind kind, double seconds, double now, Func<uint, int> attacker,
+        Func<uint, int> target, double area, int? stated, ShockRules rules, object? attachment, bool ownAilment) =>
         Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated, rules))
             {
                 Attachment = attachment,
                 Spread = SpreadRadius(kind, attacker, area),
                 ColdTaken = kind == Kind.Chill && attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
-            }, attacker, target, new(rules, default));
+            }, attacker, target, new(rules, default), ownAilment: ownAilment);
 
     public void ApplyAura(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
         int? stated = null) => ApplyAura(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill: false);
@@ -1619,8 +1654,13 @@ public sealed class MonsterElementalAilments
         ShockOnKill(now, attacker, target, area, default);
 
     public Effect? ShockOnKill(double now, Func<uint, int> attacker, Func<uint, int> target, double area, ShockRules rules) =>
+        ShockOnKill(now, attacker, target, area, rules, true);
+
+    public Effect? ShockOnKill(double now, Func<uint, int> attacker, Func<uint, int> target, double area,
+        ShockRules rules, bool ownAilment) =>
         Apply(new(Kind.Shock, now, now + ShockBaseSeconds, BaseWithoutDamage(Kind.Shock, attacker, target, shock: rules))
-            { Spread = SpreadRadius(Kind.Shock, attacker, area), OnKill = true }, attacker, target, new(rules, default));
+            { Spread = SpreadRadius(Kind.Shock, attacker, area), OnKill = true }, attacker, target,
+            new(rules, default), ownAilment: ownAilment);
 
     // "Shock/Chill/Freeze Enemies as though dealing X% more Damage" (PoB CalcOffence: the ailment's damage times each
     // <Ailment>AsThoughDealing more): the damage the magnitude or the freeze duration reads, not the hit's, nor the chance.
@@ -1716,7 +1756,7 @@ public sealed class MonsterElementalAilments
             }, attacker, target, scaleDuration: false);
 
     Effect? Apply(Effect effect, Func<uint, int> attacker, Func<uint, int> target, HitRules rules = default,
-        bool scaleDuration = true)
+        bool scaleDuration = true, bool ownAilment = true)
     {
         if (effect.Magnitude <= 0) { return null; }
         if (Grace) { return null; }
@@ -1788,6 +1828,7 @@ public sealed class MonsterElementalAilments
         effect.SetComputed(magnitude, until, seconds, source, freezeDamageTakenPct,
             thawChillMagnitude, thawChillSeconds, shockStackLimit, physicalToLightning,
             castSpeedPct, movementSpeedPct, startsChill);
+        effect.OwnAilment = ownAilment;
         AddEffect(effect, now);
         int preventionMs = target(kind switch
         {
@@ -1848,6 +1889,7 @@ public sealed class MonsterElementalAilments
                     && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
                     && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds
                     && (kind != Kind.Chill || e.Source == effect.Source)
+                    && e.OwnAilment == effect.OwnAilment
                     && e.AuraSource == effect.AuraSource && ReferenceEquals(e.Attachment, effect.Attachment))
                 {
                     ArchiveEffect(e, now);

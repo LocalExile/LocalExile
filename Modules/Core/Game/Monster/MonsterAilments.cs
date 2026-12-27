@@ -595,11 +595,11 @@ public static partial class Game
     static int IgnitedOrChilledResistancePct(SpawnedMonster target, double now)
     {
         bool direct = target.HasSourceValue(IgnitedOrChilledResistance, now);
-        if (!direct && !target.HasSourceValues && !target.HasPriorSourceValues) return 0;
+        if (!direct && !target.HasSourceValues && !target.HasPriorSourceValues && !target.HasCopiedValues) return 0;
         string cold = SpreadOwnInflictedKeys[(int)AilmentType.Chill];
         string fire = SpreadOwnInflictedKeys[(int)AilmentType.Ignite];
-        int copiedChill = target.StrongestMarkedValue(cold, cold, now);
-        int copiedIgnite = target.StrongestMarkedValue(fire, fire, now);
+        int copiedChill = target.StrongestCopiedValue(cold, now);
+        int copiedIgnite = target.StrongestCopiedValue(fire, now);
         if (!direct && copiedChill == 0 && copiedIgnite == 0) return 0;
         bool chilled = AilmentOn(target, AilmentType.Chill, now);
         bool ignited = AilmentOn(target, AilmentType.Ignite, now);
@@ -813,8 +813,14 @@ public static partial class Game
         double now, double until)
     {
         string key = SpreadOwnInflictedKeys[(int)type];
-        target.SetSourceValue(source, key, ActorScale.Saturate(-(long)value), now);
+        target.SetCopiedValue(source, key, ActorScale.Saturate(-(long)value), now, until);
         target.MarkSource(source, key, now, until);
+    }
+
+    internal static void EndCopiedResistance(SpawnedMonster m, AilmentType type, double now)
+    {
+        if (type is AilmentType.Ignite or AilmentType.Chill)
+            m.EndCopiedValues(SpreadOwnInflictedKeys[(int)type], now);
     }
 
     // The copy can change sources without changing magnitude. Keep the actual
@@ -844,8 +850,8 @@ public static partial class Game
 
     internal static void ForgetAilmentSource(SpawnedMonster m, uint source, double now)
     {
-        m.SetSourceValue(source, SpreadOwnInflictedKeys[(int)AilmentType.Ignite], 0, now);
-        m.SetSourceValue(source, SpreadOwnInflictedKeys[(int)AilmentType.Chill], 0, now);
+        m.ForgetCopiedValue(source, SpreadOwnInflictedKeys[(int)AilmentType.Ignite], now);
+        m.ForgetCopiedValue(source, SpreadOwnInflictedKeys[(int)AilmentType.Chill], now);
         SpreadChill.End(m, now, source);
         SpreadFreeze.End(m, now, source);
         SpreadShock.End(m, now, source);
@@ -951,6 +957,7 @@ public static partial class Game
             m.EndSourceMarks(OwnInflictedKeys[(int)type], now);
             SpreadMarks(type).End(m, now);
             EndSpreadMarks(m, type, now);
+            EndCopiedResistance(m, type, now);
             return;
         }
         Extend(InflictedKeys[(int)type]);
@@ -997,7 +1004,7 @@ public static partial class Game
             SpreadShockOnKillLocked(player, m, now, playerKill: true, ownAilment);
         if (Get(Stat.EnemyShockOnKill) != 0
             && m.Ailments.ShockOnKill(now, Get, name => m.Effects[name],
-                AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get)) is { } killShock)
+                AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get), ownAilment) is { } killShock)
         {
             InflictedLocked(player, m, killShock, countAsInflicted: true, ownAilment: ownAilment);
             player.ProjectileRuntime?.GalvanicOnShock(m, now);
@@ -1229,6 +1236,8 @@ public static partial class Game
                     EndSpreadMarks(m, TypeOf(kind), now);
                 }
                 if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, chosen, now);
+                if (!m.Dead && kind == Kind.Chill)
+                    m.RetireUnmarkedCopiedValues(SpreadOwnInflictedKeys[(int)AilmentType.Chill], now);
             }
         }
 
@@ -1437,6 +1446,7 @@ public static partial class Game
                             MarkCopiedResistance(m, AilmentType.Ignite, source, value, now, ownUntil);
                 }
             }
+            if (!m.Dead) m.RetireUnmarkedCopiedValues(SpreadOwnInflictedKeys[(int)AilmentType.Ignite], now);
             if (best is { PreventsWitherExpiry: true } witherSpread)
                 ExtendWitherThroughIgniteLocked(m, now, witherSpread.Until);
             if (!started || showing) continue;
@@ -1885,17 +1895,20 @@ public static partial class Game
             m.Ailments.InflictPlain(added, taken, critical, ailmentThreshold, now, random,
                 freezeDamageMultiplier, context.HitRules, m.Effects, coldTakenFromChill,
                 context.ChillSpread, context.FreezeSpread, context.ShockSpread,
-                context.PlainFreezeChance, context.PlainShockChance, playerAilmentOwned ? player.Id : 0);
+                context.PlainFreezeChance, context.PlainShockChance, playerAilmentOwned ? player.Id : 0,
+                playerAilmentOwned);
         else
             m.Ailments.InflictInto(added, taken, critical, ailmentThreshold, now, attacker, targetGet, random,
                 ailmentArea, coldTakenFromChill: coldTakenFromChill,
-                freezeDamageMultiplier: freezeDamageMultiplier, rules: context?.HitRules ?? MonsterHitAilmentRules(attacker), maceChillDamage: maceChillDamage,
-                chillSpread: context?.ChillSpread, freezeSpread: context?.FreezeSpread, shockSpread: context?.ShockSpread);
+                freezeDamageMultiplier: freezeDamageMultiplier,
+                rules: context?.HitRules ?? MonsterHitAilmentRules(attacker), maceChillDamage: maceChillDamage,
+                chillSpread: context?.ChillSpread, freezeSpread: context?.FreezeSpread,
+                shockSpread: context?.ShockSpread, ownAilment: playerAilmentOwned);
         if (!spell && !secondaryHit && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", attacker)
             && m.Ailments.WithoutDamage(Kind.Chill, chillMs / 1000d, now, attacker, targetGet,
-                ailmentArea) is { } weaponChill)
+                ailmentArea, null, default(MonsterElementalAilments.ShockRules), playerAilmentOwned) is { } weaponChill)
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = context?.AlternateAilmentsPossible == false && !m.Effects.AlternateWhenHitPossible

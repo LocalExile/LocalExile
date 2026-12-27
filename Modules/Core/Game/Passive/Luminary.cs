@@ -824,9 +824,10 @@ public static partial class Game
                 && m.Effects[Stat.ChillEnemyWhenHitDurationMs] is > 0 and var chillMs)
             {
                 int SourceStat(uint key) => m.Effects[key];
-                InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
-                    SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30),
-                    countAsInflicted: true, ownAilment: false);
+                InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
+                    chillMs / 1000d, now, SourceStat, key => source.Effects[key],
+                    AilmentArea(SourceStat, _ => 0, spell: false), stated: 30,
+                    default(MonsterElementalAilments.ShockRules), false), countAsInflicted: true, ownAilment: false);
             }
             if (comp.IsPermanent && MinionMayTarget(source)
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
