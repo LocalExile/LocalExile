@@ -949,23 +949,28 @@ public static partial class Game
         string why = "changed")
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired) return;
-        var skills = PlayerSkills(player);
-        if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)))
-        {
-            await PublishCharacterStats(player, PlayerStatChange.Sources);
-            return;
-        }
+        bool membershipChanged = false;
         await SendPlayerStatSnapshot(player, () =>
         {
+            // A full refresh ahead of this one at the gate may already have removed a skill.
+            var skills = PlayerSkills(player);
+            if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)))
+            {
+                membershipChanged = true;
+                return [];
+            }
             byte[] statsPacket = PublishPlayerStats(player);
             byte[][] skillPackets = PlayerSkillsBatchesIfChanged(player, skills);
+            if (!player.HasClient && !player.SkillListPending && VaalSoulPresentation(player) is { } souls)
+                skillPackets = [.. skillPackets, souls];
             if (statsPacket.Length == 0) return skillPackets;
             if (skillPackets.Length == 0) return [statsPacket];
             var combined = new byte[1 + skillPackets.Length][];
             combined[0] = statsPacket;
             Array.Copy(skillPackets, 0, combined, 1, skillPackets.Length);
             return combined;
-        }, $"0x01b3 player stats + {skills.Count} skill(s) ({why})");
-        await SendPlayerEnergyShield(player);
+        }, $"0x01b3 player stats + skills ({why})");
+        if (membershipChanged) await PublishCharacterStats(player, PlayerStatChange.Sources);
+        else await SendPlayerEnergyShield(player);
     }
 }

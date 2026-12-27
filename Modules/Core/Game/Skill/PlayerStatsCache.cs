@@ -684,20 +684,24 @@ public static partial class Game
         bool restoreSkills = !dropPrivate && frame.Publishing.IsCompleted && player.SkillListPending
             && !DeferMomentumChannelSkills(player);
         PlayerStatChange? why;
-        bool renewedAura;
+        bool renewedAura, soulsOnly;
         lock (frame)
         {
             // A stat-only presenter ahead of us at the gate can already have restored the list.
             if (restoreSkills || built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsDynamicChanged)
                 frame.PublishValues = true;
-            if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
+            if (!frame.Publishing.IsCompleted) return;
+            // An isolated hidden gain leaves the skill list current. On visibility, send just the balance
+            // through the same single in-flight task, even when the stat graph has nothing to publish.
+            soulsOnly = frame.Publish is null && !frame.PublishValues;
+            if (soulsOnly && (dropPrivate || player.HasClient || player.SkillListPending || !VaalSoulsUnpresented(player))) return;
             renewedAura = frame.RenewedAura && frame.Publish is null;
             why = renewedAura ? PlayerStatChange.Auras : frame.Publish;
             frame.Publish = null;
             frame.RenewedAura = frame.PublishValues = false;
-            if (!dropPrivate) frame.Published++;
+            if (!dropPrivate && !soulsOnly) frame.Published++;
         }
-        frame.Publishing = AsPlayer(player, updates, () => why is { } asked
+        frame.Publishing = AsPlayer(player, updates, () => soulsOnly ? SendVaalSouls(player) : why is { } asked
             ? PublishCharacterStats(player, asked, renewedAura)
             : PublishStatValues(player));
     }
