@@ -642,8 +642,16 @@ public static partial class Game
     {
         var ignites = monster.Ignites;
         if (!ignites.IgnitedAt(now)) return;
-        if (MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(ignites.AccruedThrough, now))
-            foreach (double boundary in maim.Boundaries(ignites.AccruedThrough, now).Distinct().Order())
+        AccrueIgniteLocked(monster, now);
+        ignites.Refresh(now);
+    }
+
+    static void AccrueIgniteLocked(SpawnedMonster monster, double now)
+    {
+        var ignites = monster.Ignites;
+        if (!ignites.Burning) return;
+        if (MonsterDotTakenBoundaries(monster, ignites.AccruedThrough, now) is { } cuts)
+            foreach (double boundary in cuts)
             {
                 double at = Math.BitDecrement(boundary);
                 ignites.Accrue(boundary, MonsterDotTaken(monster, DamageType.Fire, at),
@@ -652,7 +660,6 @@ public static partial class Game
         double sample = Math.BitDecrement(now);
         ignites.Accrue(now, MonsterDotTaken(monster, DamageType.Fire, sample),
             chaosFactor: ignites.HasTakenAsChaos ? MonsterDotTaken(monster, DamageType.Chaos, sample) : 0);
-        ignites.Refresh(now);
     }
 
     public static Task BurnIgnited(Player player) =>
@@ -695,21 +702,17 @@ public static partial class Game
                 if (m.Dead || m.Life == 0) set.Clear();
                 else
                 {
-                    double sample = now;
+                    double sample = now > set.AccruedThrough ? Math.BitDecrement(now) : now;
                     if (settle is not null) settle(m, now);
-                    else if (MaimDotTaken.TryGetValue(m, out var maim))
-                    {
-                        if (maim.Overlaps(set.AccruedThrough, now))
-                            foreach (double boundary in maim.Boundaries(set.AccruedThrough, now).Distinct().Order())
-                            {
-                                double at = Math.BitDecrement(boundary);
-                                if (chaosFactor is not null)
-                                    set.Accrue(boundary, factor(m, at), chaosFactor: set.HasTakenAsChaos ? chaosFactor(m, at) : 0);
-                                else
-                                    set.Accrue(boundary, factor(m, at));
-                            }
-                        sample = Math.BitDecrement(now);
-                    }
+                    else if (MonsterDotTakenBoundaries(m, set.AccruedThrough, now) is { } cuts)
+                        foreach (double boundary in cuts)
+                        {
+                            double at = Math.BitDecrement(boundary);
+                            if (chaosFactor is not null)
+                                set.Accrue(boundary, factor(m, at), chaosFactor: set.HasTakenAsChaos ? chaosFactor(m, at) : 0);
+                            else
+                                set.Accrue(boundary, factor(m, at));
+                        }
                     beforeAdvance?.Invoke(m, now);
                     var projection = MonsterDotProjection(m, type);
                     double primary = factor(m, sample);

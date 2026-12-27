@@ -234,7 +234,8 @@ public static partial class Game
         if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;
         var e = target.Effects;
         double duration = settings.Seconds * IncomingDamagingAilments.SelfDuration(key => e[key], bleed: true);
-        if (!target.Bleeds.TryApply(settings with { Chance = 100, Seconds = duration }, critical, now,
+        if (!target.Bleeds.TryApply(settings with
+            { Chance = 100, Seconds = duration, KillCreditOnly = settings.KillCreditOnly || !playerOwned }, critical, now,
                 ActorScale.Saturate(
                     CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]),
                 CannotGainBleeding(e), player.IgniteRandom, damageTakenPct: 0, out double perSecond,
@@ -401,9 +402,9 @@ public static partial class Game
             SetBleedingExpiryRate(target, now);
             return;
         }
-        if (MaimDotTaken.TryGetValue(target, out var maim) && maim.Overlaps(target.Bleeds.AccruedThrough, now))
+        if (MonsterDotTakenBoundaries(target, target.Bleeds.AccruedThrough, now) is { } cuts)
         {
-            foreach (double boundary in maim.Boundaries(target.Bleeds.AccruedThrough, now).Distinct().Order())
+            foreach (double boundary in cuts)
                 SettleBleedingAcrossElementalAilments(target, boundary);
         }
         SettleBleedingAcrossElementalAilments(target, now);

@@ -765,9 +765,29 @@ public static partial class Game
                     {
                         var m = enemy.Monster;
                         bool changed = false;
-                        if (all || what == "bleeding") { m.Bleeds.Clear(); changed = true; }
-                        if (all || what == "poison") { m.Poisons.Clear(); changed = true; }
-                        if (elemental || what == "ignite") { m.Ignites.EndSpreadingCopy(); m.Ignites.Clear(); changed = true; }
+                        if (all || what == "bleeding")
+                        {
+                            SettleBleeding(m, now);
+                            m.Bleeds.RemoveActive(now);
+                            m.ClearSourceMarks(InflictedKeys[(int)AilmentType.Bleed]);
+                            changed = true;
+                        }
+                        if (all || what == "poison")
+                        {
+                            m.Poisons.EndAt(now);
+                            m.ClearSourceMarks(InflictedKeys[(int)AilmentType.Poison]);
+                            changed = true;
+                        }
+                        if (elemental || what == "ignite")
+                        {
+                            AccrueIgniteLocked(m, now);
+                            m.Ignites.RemoveActive(now);
+                            m.ClearSourceMarks(InflictedKeys[(int)AilmentType.Ignite]);
+                            m.ClearSourceMarks(OwnInflictedKeys[(int)AilmentType.Ignite]);
+                            ClearSpreadMarks(m, AilmentType.Ignite);
+                            WitherExpiryFloors.Remove(m);
+                            changed = true;
+                        }
                         if (elemental || what == "chill_freeze")
                         {
                             changed |= m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now);

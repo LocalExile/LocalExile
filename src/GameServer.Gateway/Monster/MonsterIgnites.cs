@@ -240,6 +240,26 @@ public sealed class MonsterIgnites
         return false;
     }
     readonly List<Ignite> active = [];
+    List<(double From, double Until, uint? Source, bool Own)>? elapsed;
+
+    void RememberElapsed(Ignite effect, double now)
+    {
+        double end = Math.Min(effect.Until, now);
+        if (end <= effect.From || end <= now - 10) return;
+        (elapsed ??= []).Add((effect.From, end, effect.KillCreditOnly ? null : effect.SpreadOwner?.Id, effect.OwnAilment));
+    }
+
+    public bool InflictedBy(uint source, double at, bool own = false)
+    {
+        foreach (var effect in active)
+            if (!effect.KillCreditOnly && effect.SpreadOwner?.Id == source && (!own || effect.OwnAilment)
+                && effect.From <= at && at < effect.Until) return true;
+        if (elapsed is not null && at < last)
+            foreach (var effect in elapsed)
+                if (effect.Source == source && (!own || effect.Own) && effect.From <= at && at < effect.Until) return true;
+        return false;
+    }
+
     long nextId;
     // The spreading ignites it had when it died: a corpse goes on spreading them until they end (wiki Ignite
     // Proliferation Support: the aura continues through death on intact corpses). They deal no damage.
@@ -602,6 +622,8 @@ public sealed class MonsterIgnites
         target.chaosCarry = target.chaosCarry.Merge(chaosCarry);
         target.last = start;
         target.active.AddRange(active);
+        if (elapsed is not null) (target.elapsed ??= []).AddRange(elapsed);
+        elapsed = null;
         target.carried ??= carried;
         carried = null;
         target.nextId = Math.Max(target.nextId, nextId);
@@ -771,6 +793,9 @@ public sealed class MonsterIgnites
     /// <summary>Whether this monster or its intact corpse still has an unexpired ignite.</summary>
     public bool IgnitedAt(double now)
     {
+        if (elapsed is not null && now < last)
+            foreach (var effect in elapsed)
+                if (effect.From <= now && now < effect.Until) return true;
         if (active.Count == 0)
         {
             if (now < corpseIgnitedUntil) return true;
@@ -791,6 +816,10 @@ public sealed class MonsterIgnites
     public double NextChangeAt(double now)
     {
         double next = double.PositiveInfinity;
+        if (elapsed is not null && now < last)
+            foreach (var effect in elapsed)
+                if (effect.From > now) next = Math.Min(next, effect.From);
+                else if (effect.Until > now) next = Math.Min(next, effect.Until);
         foreach (var ignite in active)
             if (ignite.From > now) next = Math.Min(next, ignite.From);
             else if (ignite.Until > now) next = Math.Min(next, ignite.Until);
@@ -1109,7 +1138,13 @@ public sealed class MonsterIgnites
             }
             last = end;
         }
-        active.RemoveAll(i => i.Until <= until);
+        elapsed?.RemoveAll(effect => effect.Until <= until - 10);
+        active.RemoveAll(effect =>
+        {
+            if (effect.Until > until) return false;
+            RememberElapsed(effect, until);
+            return true;
+        });
         hasTakenAsChaos = active.Exists(static i => i.TakenAsChaos);
         if (!hasTakenAsChaos) chaosCarry = default;
         if (!active.Exists(static i => !i.TakenAsChaos)) carry = default;
@@ -1120,6 +1155,7 @@ public sealed class MonsterIgnites
     public void RemoveActive(double now)
     {
         FoldAt(now);
+        foreach (var effect in active) RememberElapsed(effect, now);
         active.Clear();
         carried = null;
         hasTakenAsChaos = hasConcurrentIgnites = false;
@@ -1131,6 +1167,7 @@ public sealed class MonsterIgnites
     /// that ignite ran out in the same advance.</summary>
     public void Clear(bool burnt = false)
     {
+        elapsed?.Clear();
         DiedBurning |= burnt || Burning;
         if (active.Count > 0 || carried is not null)
         {

@@ -428,7 +428,10 @@ public static partial class Game
     }
 
     static bool AilmentInflictedBy(SpawnedMonster monster, uint source, AilmentType type, double now) =>
-        type >= AilmentType.Scorch ? monster.RuleAilments.ActiveFrom(AlternateAilmentKey(type), source, now)
+        type == AilmentType.Bleed ? monster.Bleeds.InflictedBy(source, now)
+            : type == AilmentType.Poison ? monster.Poisons.InflictedBy(source, now)
+            : type == AilmentType.Ignite ? monster.Ignites.InflictedBy(source, now)
+            : type >= AilmentType.Scorch ? monster.RuleAilments.ActiveFrom(AlternateAilmentKey(type), source, now)
             : AilmentMarked(monster, source, type, own: false, now) && AilmentOn(monster, type, now);
 
     static int AlternateAilmentKey(AilmentType type) => (int)AlternateKind.Scorch + (int)type - (int)AilmentType.Scorch;
@@ -464,7 +467,7 @@ public static partial class Game
         if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return 0;
         int conversion = 0;
         foreach (var (source, value) in target.SourceValues(PoisonedPhysicalToChaos))
-            if (target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
+            if (target.Poisons.InflictedBy(source, now))
                 conversion = Math.Max(conversion, value);
         return Math.Min(100, conversion);
     }
@@ -547,7 +550,7 @@ public static partial class Game
         if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return 0;
         int weakestResistance = 0;
         foreach (var (source, value) in target.SourceValues(PoisonedChaosResistance))
-            if (target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
+            if (target.Poisons.InflictedBy(source, now))
                 weakestResistance = Math.Min(weakestResistance, value);
         return weakestResistance;
     }

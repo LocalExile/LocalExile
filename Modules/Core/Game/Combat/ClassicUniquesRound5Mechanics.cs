@@ -107,6 +107,7 @@ public static partial class Game
                 continue;
             if (other.Ignites.Add(now, dps, duration, loot, spreadOwner: player))
             {
+                other.Ignites.SetLastOwnAilment(ownAilment);
                 if (takenAsChaos) other.Ignites.SetLastTakenAsChaos();
                 if (preventsWitherExpiry)
                     ExtendWitherThroughIgniteLocked(other, now, now + duration / other.Ignites.ExpiryRate);

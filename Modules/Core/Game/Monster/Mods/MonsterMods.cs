@@ -1278,14 +1278,64 @@ public static partial class Game
         double now = double.NaN) => MonsterBurn(m, burn, seconds, now, m.Burn);
 
     static (int Damage, double Carry) MonsterBurn(SpawnedMonster m, DamageOverTime burn, double seconds,
-        double now, double carry) =>
-        (burn with { DamagePerSecond = burn.DamagePerSecond * MonsterDotTakenOver(m, burn.Type, now - seconds, now, now) })
-            .Tick(seconds, carry);
+        double now, double carry)
+    {
+        if (burn.Expired) return (0, 0);
+        double duration = Math.Clamp(seconds, 0, burn.RemainingSeconds);
+        if (duration == 0) return (0, carry);
+        double from = now - seconds;
+        double factor = MonsterDotTakenOver(m, burn.Type, from, from + duration, now);
+        // The caller has the duration before subtraction of two large area timestamps loses precision.
+        double total = Math.FusedMultiplyAdd(Math.Max(0, burn.DamagePerSecond) * factor, duration, carry);
+        int damage = (int)Math.Clamp(Math.Floor(total + 1e-10), 0, int.MaxValue);
+        return (damage, total >= int.MaxValue ? 0 : total - damage);
+    }
 
-    static double MonsterDotTakenOver(SpawnedMonster monster, DamageType type, double from, double until, double sample) =>
-        from < until && MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(from, until)
-            ? maim.Average(from, until, taken => MonsterDotTaken(monster, type, sample, taken))
-            : MonsterDotTaken(monster, type, sample, maimTaken: 0);
+    static List<double>? MonsterDotTakenBoundaries(SpawnedMonster m, double from, double until)
+    {
+        if (!(from < until)) return null;
+        List<double>? cuts = null;
+        if (MaimDotTaken.TryGetValue(m, out var maim) && maim.Overlaps(from, until))
+            foreach (double cut in maim.Boundaries(from, until)) (cuts ??= []).Add(cut);
+        m.Ailments.SettleEndedHolds(until);
+        for (double at = m.Ailments.NextChangeAt(from); at < until; at = m.Ailments.NextChangeAt(at))
+            (cuts ??= []).Add(at);
+        if (m.HasSourceValues)
+        {
+            // Poison also affects chaos resistance independently of increased damage per ailment.
+            m.Poisons.CollectChanges(from, until, ref cuts);
+            for (double at = m.Bleeds.NextChangeAt(from); at < until; at = m.Bleeds.NextChangeAt(at))
+                (cuts ??= []).Add(at);
+            for (double at = m.Ignites.NextChangeAt(from); at < until; at = m.Ignites.NextChangeAt(at))
+                (cuts ??= []).Add(at);
+        }
+        if (cuts is { Count: > 1 })
+        {
+            cuts.Sort();
+            int write = 1;
+            for (int i = 1; i < cuts.Count; i++)
+                if (cuts[i] != cuts[write - 1]) cuts[write++] = cuts[i];
+            cuts.RemoveRange(write, cuts.Count - write);
+        }
+        return cuts;
+    }
+
+    static double MonsterDotTakenOver(SpawnedMonster monster, DamageType type, double from, double until, double sample)
+    {
+        if (!(from < until)) return MonsterDotTaken(monster, type, sample, maimTaken: 0);
+        var cuts = MonsterDotTakenBoundaries(monster, from, until);
+        double final = MonsterDotTaken(monster, type, Math.BitDecrement(until));
+        if (cuts is null) return final;
+        // Accumulate differences so a uniform factor survives arbitrarily many irrelevant cuts.
+        double start = from, delta = 0;
+        foreach (double cut in cuts)
+        {
+            double factor = MonsterDotTaken(monster, type, Math.BitDecrement(cut));
+            delta += (factor - final) * (cut - start);
+            start = cut;
+        }
+        return final + delta / (until - from);
+    }
 
     /// <summary>The share of damage over time of this type a monster takes (Righteous Fire's burn, ignites): less its
     /// resistance (its type's base and its mods', as for hits, without penetration) and with its damage taken

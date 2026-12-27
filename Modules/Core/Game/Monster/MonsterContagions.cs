@@ -487,7 +487,7 @@ static partial class Game
                 var previous = row is PestilentStrikeDamageRow or SoulrendBuffRow or DarktongueKissBuffRow ? dot.Active : null;
                 int damage = 0;
                 if (m.Dead || m.Life == 0) dot.Clear();
-                else if (MaimDotTaken.TryGetValue(m, out _))
+                else if (m.HasSourceValues || MaimDotTaken.TryGetValue(m, out _))
                     damage = dot.Advance(now, (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now));
                 else damage = dot.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now));
                 if (damage > 0)

@@ -458,7 +458,7 @@ static partial class Game
                         sum += dealt;
                         if (dealt > 0) lastDamaging = cast;
                         if (winner is null && sum >= before) winner = cast;
-                    }, MaimDotTaken.TryGetValue(m, out _)
+                    }, m.HasSourceValues || MaimDotTaken.TryGetValue(m, out _)
                         ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
                         : null, damageToKill, m.Invulnerable ? null : (cast, earned) =>
                         {

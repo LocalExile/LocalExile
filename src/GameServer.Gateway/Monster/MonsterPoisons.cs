@@ -241,8 +241,49 @@ public sealed class MonsterPoisons
     public static double SelfDuration(Func<uint, int> target) =>
         IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
-    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner, bool SourceIsPlayer = true);
+    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot,
+        Player? Owner, bool SourceIsPlayer = true, bool Inflicted = true);
     readonly List<Poison> active = [];
+    // A later degeneration pass can sample a cut already retired by the poison pass.
+    // Keep only the interval and source ID, never the caster or damage.
+    List<(double From, double Until, uint? Source)>? elapsed;
+    double latestEnd = double.NegativeInfinity;
+
+    public bool InflictedBy(uint source, double at)
+    {
+        foreach (var stack in active)
+            if (stack.Inflicted && stack.Owner?.Id == source && stack.From <= at && at < stack.Until) return true;
+        if (elapsed is not null && at < latestEnd)
+            foreach (var stack in elapsed)
+                if (stack.Source == source && stack.From <= at && at < stack.Until) return true;
+        return false;
+    }
+
+    public void CollectChanges(double from, double until, ref List<double>? cuts)
+    {
+        foreach (var stack in active) Collect(stack.From, stack.Until, ref cuts);
+        if (elapsed is not null && from < latestEnd)
+            foreach (var stack in elapsed) Collect(stack.From, stack.Until, ref cuts);
+
+        void Collect(double start, double end, ref List<double>? result)
+        {
+            if (from < start && start < until) (result ??= []).Add(start);
+            if (from < end && end < until) (result ??= []).Add(end);
+        }
+    }
+
+    // Clipping leaves the part before the cleanse payable by the regular poison pass.
+    public void EndAt(double now)
+    {
+        for (int i = active.Count - 1; i >= 0; i--)
+            if (active[i].From >= now) active.RemoveAt(i);
+            else if (active[i].Until > now) active[i] = active[i] with { Until = now };
+        if (lifeRegenerationBlocks is { } blocks)
+            for (int i = blocks.Count - 1; i >= 0; i--)
+                if (blocks[i].From >= now) blocks.RemoveAt(i);
+                else if (blocks[i].Until > now) blocks[i] = (blocks[i].From, now);
+    }
+
     List<(double From, double Until)>? lifeRegenerationBlocks;
     double last, carry;
 
@@ -258,6 +299,10 @@ public sealed class MonsterPoisons
     {
         if (ReferenceEquals(this, target)) return;
         target.active.AddRange(active);
+        if (elapsed is not null) (target.elapsed ??= []).AddRange(elapsed);
+        target.latestEnd = Math.Max(target.latestEnd, latestEnd);
+        elapsed = null;
+        latestEnd = double.NegativeInfinity;
         target.lifeRegenerationBlocks = lifeRegenerationBlocks;
         lifeRegenerationBlocks = null;
         target.last = last;
@@ -311,6 +356,9 @@ public sealed class MonsterPoisons
         int count = 0;
         foreach (var p in active)
             if (p.From <= now && now < p.Until) count++;
+        if (elapsed is not null && now < latestEnd)
+            foreach (var stack in elapsed)
+                if (stack.From <= now && now < stack.Until) count++;
         return count;
     }
 
@@ -347,7 +395,11 @@ public sealed class MonsterPoisons
         Add(now, perSecond, seconds, loot, owner, preventsLifeRegeneration, sourceIsPlayer: true);
 
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner,
-        bool preventsLifeRegeneration, bool sourceIsPlayer)
+        bool preventsLifeRegeneration, bool sourceIsPlayer) =>
+        Add(now, perSecond, seconds, loot, owner, preventsLifeRegeneration, sourceIsPlayer, sourceIsPlayer);
+
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner,
+        bool preventsLifeRegeneration, bool sourceIsPlayer, bool inflicted)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         double until = now + seconds / expiryRate;
@@ -356,7 +408,7 @@ public sealed class MonsterPoisons
         if (!double.IsFinite(until) || until <= now) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer));
+        active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer, inflicted));
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));
         return true;
@@ -431,7 +483,17 @@ public sealed class MonsterPoisons
             damage += stepDamage;
         }
         last = until;
-        active.RemoveAll(p => p.Until <= until);
+        elapsed?.RemoveAll(stack => stack.Until <= until - 10);
+        active.RemoveAll(stack =>
+        {
+            if (stack.Until > until) return false;
+            if (stack.Until > until - 10)
+            {
+                (elapsed ??= []).Add((stack.From, stack.Until, stack.Inflicted ? stack.Owner?.Id : null));
+                latestEnd = Math.Max(latestEnd, stack.Until);
+            }
+            return true;
+        });
         if (!round)
         {
             carry = 0;
@@ -444,6 +506,7 @@ public sealed class MonsterPoisons
 
     public void Clear()
     {
+        elapsed?.Clear();
         active.Clear(); lifeRegenerationBlocks = null; carry = 0;
         cleared = advancedDeath = null; DiedPoisoned = false;
     }
@@ -505,7 +568,8 @@ public sealed class MonsterPoisons
                 remaining += Math.Max(0, rem);
             }
             if (!(poison.From <= sample && sample < poison.Until)) continue;
-            if (first is null || poison.From < first.Value.From) first = poison;
+            if (first is not { } earlier || new DegenLootSource(poison.From, poison.Loot)
+                .Precedes(new(earlier.From, earlier.Loot))) first = poison;
             count++;
             if (strongest is not { } old || poison.DamagePerSecond > old.DamagePerSecond
                 || poison.DamagePerSecond == old.DamagePerSecond && poison.Until > old.Until)
