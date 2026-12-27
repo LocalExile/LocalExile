@@ -285,7 +285,10 @@ public sealed class PlayerWalk
     {
         bool atWaypoint = false;
         if (from is { } tick && WaypointIn(tick, until) is { } waypoint) (until, atWaypoint) = (waypoint, true);
-        if (HasPath) PathEnding?.Invoke(until, until);
+        // A stop scheduled at the start of a frame keeps its pending steps. Collision
+        // can still reject them, so only settle through the already elapsed part.
+        double elapsed = from is { } start ? Math.Min(start, until) : until;
+        if (HasPath) PathEnding?.Invoke(elapsed, elapsed);
         _facing = PathFacing(until);
         var kept = new List<Segment>();
         double last = _segments.Count > 0 ? _segments[0].T0 : until;
