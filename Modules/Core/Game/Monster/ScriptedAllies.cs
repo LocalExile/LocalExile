@@ -427,8 +427,8 @@ public static partial class Game
             if (conditions.ElementalChance != 0)
                 ignite = ignite with { Chance = ActorScale.Saturate((long)ignite.Chance + conditions.ElementalChance) };
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
-                && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, default, out _,
-                    playerIgnite: false, ailmentOwned: false) is not null
+                && IgniteOnHitLocked(player, targetId, target, ignite with { KillCreditOnly = true }, critical, now,
+                    default, out _, playerIgnite: false, ailmentOwned: false) is not null
                 && player.Companion?.EntityId == sourceId)
             {
                 if (CompanionEvents.TryGetValue(source, out var recent)) recent.Record(StatConditions.IgnitedEnemy, now);
@@ -437,13 +437,13 @@ public static partial class Game
             }
             if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
             {
-                var hitBleed = conditions.BleedChance == 0 ? bleed : bleed with
+                var hitBleed = (conditions.BleedChance == 0 ? bleed : bleed with
                 {
                     Chance = ActorScale.Saturate((long)bleed.Chance + conditions.BleedChance),
                     CriticalChance = ActorScale.Saturate((long)bleed.CriticalChance + conditions.BleedChance),
-                };
+                }) with { KillCreditOnly = true };
                 BleedOnHitLocked(player, targetId, target, hitBleed, critical, now, reflect: false,
-                    playerOwned: false, physicalHit: true, attackHit: true);
+                    playerOwned: false, physicalHit: true, attackHit: true, spreadOwner: player);
             }
             if (poison.Seconds > 0)
                 TryPoisonOnHitLocked(player, target, rolled, attack.Spell && !attack.Secondary, critical,

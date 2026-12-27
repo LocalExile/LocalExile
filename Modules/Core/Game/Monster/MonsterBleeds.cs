@@ -195,7 +195,7 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false,
-        bool? ownHit = null, ulong impaleToken = 0, int ignitedBleedChance = 0)
+        bool? ownHit = null, ulong impaleToken = 0, int ignitedBleedChance = 0, Player? spreadOwner = null)
     {
         if (target.Invulnerable || target.NonTargetable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -235,8 +235,10 @@ public static partial class Game
         var e = target.Effects;
         double duration = settings.Seconds * IncomingDamagingAilments.SelfDuration(key => e[key], bleed: true);
         if (!target.Bleeds.TryApply(settings with { Chance = 100, Seconds = duration }, critical, now,
-                ActorScale.Saturate(CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]), CannotGainBleeding(e),
-                player.IgniteRandom, out double perSecond)) return null;
+                ActorScale.Saturate(
+                    CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]),
+                CannotGainBleeding(e), player.IgniteRandom, damageTakenPct: 0, out double perSecond,
+                spreadOwner: playerOwned ? spreadOwner ?? player : spreadOwner)) return null;
         if (target.Hostile && !BleedAreas.TryGetValue(target, out _))
             BleedAreas.AddOrUpdate(target, new(player.Area, player.Instance, new(player)));
         player.Area.ActiveBleedMonsters.Add(id);
@@ -311,11 +313,11 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool? ownHit = null,
-        ulong impaleToken = 0, int ignitedBleedChance = 0, bool exerted = false)
+        ulong impaleToken = 0, int ignitedBleedChance = 0, bool exerted = false, Player? spreadOwner = null)
     {
         if (BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
-            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, exerted, ownHit: ownHit, impaleToken: impaleToken,
-            ignitedBleedChance: ignitedBleedChance)
+            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, exerted, ownHit: ownHit,
+            impaleToken: impaleToken, ignitedBleedChance: ignitedBleedChance, spreadOwner: spreadOwner)
             is { Count: > 0 } packets)
             QueueDotBuff(session, packets, BleedingLog(id, target, critical, now));
     }

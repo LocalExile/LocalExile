@@ -2461,7 +2461,7 @@ public static partial class Game
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
                     attackHit: shot.DirectAttackContact, exerted: shotExertWarcries > 0, ownHit: ownHit, impaleToken: impaleToken,
-                    ignitedBleedChance: ignitedBleedChance);
+                    ignitedBleedChance: ignitedBleedChance, spreadOwner: Player);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,

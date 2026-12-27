@@ -214,6 +214,7 @@ public sealed class MonsterIgnites
         public double BaseSeconds { get; init; }
         public bool TakenAsChaos { get; init; }
         public bool KillCreditOnly { get; init; }
+        public bool OwnAilment { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         // Whose ignite a proliferated copy comes from, over every monster it passed.
         public MonsterIgnites? Holder { get; init; }
@@ -225,6 +226,7 @@ public sealed class MonsterIgnites
         public bool Malediction { get; init; }
         public bool TakenAsChaos { get; init; }
         public bool KillCreditOnly { get; init; }
+        public bool OwnAilment { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         /// <summary>The ignites it is one of, for the copies of it that spread on.</summary>
         public MonsterIgnites? Holder { get; init; }
@@ -638,6 +640,11 @@ public sealed class MonsterIgnites
         hasTakenAsChaos = true;
     }
 
+    public void SetLastOwnAilment(bool own)
+    {
+        if (active.Count > 0) active[^1] = active[^1] with { OwnAilment = own };
+    }
+
     /// <summary>The ignite just added prevents Withered from expiring on its target.</summary>
     public void SetLastPreventsWitherExpiry()
     {
@@ -868,6 +875,10 @@ public sealed class MonsterIgnites
 
     public bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, bool malediction) =>
         Add(now, perSecond, seconds, aggravated, spread, damageTakenPct, 1, default, spreadOwner: null, malediction: malediction);
+
+    public bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct,
+        bool malediction, Player? spreadOwner) =>
+        Add(now, perSecond, seconds, aggravated, spread, damageTakenPct, 1, default, spreadOwner, malediction);
 
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
         Add(now, perSecond, seconds, loot, spreadOwner: null);
@@ -1190,7 +1201,7 @@ public sealed class MonsterIgnites
             if (CanSpread(i, now))
                 yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
                 { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos, PreventsWitherExpiry = i.PreventsWitherExpiry,
-                    Holder = this, KillCreditOnly = i.KillCreditOnly };
+                    Holder = this, KillCreditOnly = i.KillCreditOnly, OwnAilment = i.OwnAilment };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -1214,7 +1225,7 @@ public sealed class MonsterIgnites
             var current = active[at];
             if (source is { } same && radius == current.Spread && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
                 && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
-                && same.KillCreditOnly == current.KillCreditOnly
+                && same.KillCreditOnly == current.KillCreditOnly && same.OwnAilment == current.OwnAilment
                 && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
                 && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry
                 && (radius <= 0 || ReferenceEquals(same.Holder, current.Holder)))
@@ -1227,7 +1238,7 @@ public sealed class MonsterIgnites
         active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
-                PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly });
+                PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly, OwnAilment = s.OwnAilment });
         if (radius > 0) carried = active[^1];
         hasTakenAsChaos |= s.TakenAsChaos;
         return true;

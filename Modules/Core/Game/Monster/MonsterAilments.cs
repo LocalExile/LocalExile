@@ -1122,6 +1122,16 @@ public static partial class Game
         first.Add(ailment);
     }
 
+    // Use the same tie-break on the first hop and when reconstructing a chained copy.
+    static int CompareIgniteSpread(MonsterIgnites.SpreadingIgnite a, MonsterIgnites.SpreadingIgnite b)
+    {
+        int byStrength = (a.DamagePerSecond, a.Until, a.Radius, a.DamageTakenPct, a.Malediction, !a.TakenAsChaos)
+            .CompareTo((b.DamagePerSecond, b.Until, b.Radius, b.DamageTakenPct, b.Malediction, !b.TakenAsChaos));
+        return byStrength != 0 ? byStrength
+            : (a.PreventsWitherExpiry, a.OwnAilment, !a.KillCreditOnly, a.Loot.Quantity, a.Loot.Rarity, a.Owner?.Id)
+                .CompareTo((b.PreventsWitherExpiry, b.OwnAilment, !b.KillCreditOnly, b.Loot.Quantity, b.Loot.Rarity, b.Owner?.Id));
+    }
+
     // Which of a holder's ailments a copy is of: the strongest no stronger than it, else the weakest; of equal ones the
     // one with its radius, then the longest.
     static bool CloserToCopy((double Strength, int Radius, double Until) one, (double Strength, int Radius, double Until) other,
@@ -1177,7 +1187,11 @@ public static partial class Game
                     var own = first[range.Start];
                     for (int i = range.Start + 1; i < range.Start + range.Count; i++)
                         if (CloserToCopy((first[i].Ignite.DamagePerSecond, first[i].Ignite.Radius, first[i].Ignite.Until),
-                            (own.Ignite.DamagePerSecond, own.Ignite.Radius, own.Ignite.Until), (copy.DamagePerSecond, copy.Radius))) own = first[i];
+                            (own.Ignite.DamagePerSecond, own.Ignite.Radius, own.Ignite.Until), (copy.DamagePerSecond, copy.Radius))
+                            || first[i].Ignite.DamagePerSecond == own.Ignite.DamagePerSecond
+                                && first[i].Ignite.Radius == own.Ignite.Radius && first[i].Ignite.Until == own.Ignite.Until
+                                && (CompareIgniteSpread(first[i].Ignite, own.Ignite), first[i].Conversion)
+                                    .CompareTo((0, own.Conversion)) > 0) own = first[i];
                     Spread(sourceId, source, own.From, own.Ignite, own.Conversion);
                 }
         area.HasProliferatedIgnites = choices.Count != 0;
@@ -1200,7 +1214,7 @@ public static partial class Game
                     || Dist(at, target.Walk.Position(now)) > ignite.Radius || CannotBeIgnited(target.Effects)) continue;
                 affected.Add(id);
                 if (!choices.TryGetValue(id, out var old)
-                    || (ignite.DamagePerSecond, ignite.Until).CompareTo((old.Ignite.DamagePerSecond, old.Ignite.Until)) > 0)
+                    || (CompareIgniteSpread(ignite, old.Ignite), physical, from).CompareTo((0, old.Conversion, old.From)) > 0)
                     choices[id] = (from, ignite, physical);
             }
         }
@@ -1237,7 +1251,7 @@ public static partial class Game
             {
                 m.MarkSource(owner.Id, SpreadInflictedKeys[(int)AilmentType.Ignite], spread.Until);
                 // Only the owner's own ignite carries their value on, not one an ally inflicted for them.
-                if (player.Area.Monsters.GetValueOrDefault(from) is { } origin
+                if (spread.OwnAilment && player.Area.Monsters.GetValueOrDefault(from) is { } origin
                     && origin.SourceMarked(owner.Id, OwnInflictedKeys[(int)AilmentType.Ignite], now))
                 {
                     // The owner's own ignite or chill on this monster keeps the value it brought.

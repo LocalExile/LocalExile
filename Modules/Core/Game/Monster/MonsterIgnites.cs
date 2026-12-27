@@ -78,15 +78,23 @@ public static partial class Game
         if (!m.Ignites.Add(now, ignite.DamagePerSecond, ignite.RemainingSeconds,
                 aggravated: false, spread: 0, damageTakenPct: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat),
                 malediction: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
-                    || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0)) return null;
+                    || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0,
+                spreadOwner: player)) return null;
+        player.Area.ActiveIgniteMonsters.Add(id);
+        player.Area.RecentlyIgnitedMonsters.Add(id);
         if (PlayerStat(player, Stat.EnemiesYouIgniteTakeChaosDamageFromIgniteInstead) != 0) m.Ignites.SetLastTakenAsChaos();
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
-        InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds / m.Ignites.ExpiryRate);
+        if (m.Hostile && PlayerStat(player, Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0)
+        {
+            m.Ignites.SetLastPreventsWitherExpiry();
+            ExtendWitherThroughIgniteLocked(m, now, now + ignite.RemainingSeconds / m.Ignites.ExpiryRate);
+        }
+        m.Ignites.SetLastOwnAilment(true);
+        double igniteUntil = now + ignite.RemainingSeconds / m.Ignites.ExpiryRate;
+        InflictedLocked(player, m, AilmentType.Ignite, igniteUntil);
         if (m.Hostile)
         {
-            if (PlayerStat(player, Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0)
-                ExtendWitherThroughIgniteLocked(m, now, now + ignite.RemainingSeconds / m.Ignites.ExpiryRate);
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             ApplyPolaricAshOnIgniteLocked(player, m, now);
             DraugurflameOnIgniteLocked(player, now, ignite.DamagePerSecond);
@@ -359,7 +367,8 @@ public static partial class Game
         List<uint>? expired = null;
         foreach (uint id in set)
         {
-            if (player.Area.Monsters.TryGetValue(id, out var m) && m.Ignites.LastApplied > 0 && m.Ignites.LastApplied >= cutoff)
+            if (player.Area.Monsters.TryGetValue(id, out var m)
+                && double.IsFinite(m.Ignites.LastApplied) && m.Ignites.LastApplied >= cutoff)
                 count++;
             else
                 (expired ??= []).Add(id);
@@ -501,17 +510,19 @@ public static partial class Game
         if (playerIgnite)
             target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         if (controlledBlaze is not null) ControlledBlazeIgnitesLocked(player, controlledBlaze, now, record: true);
-        bool notChilledBefore = PreHitNotChilledLocked(target, now);
-        // The ignite lasts its duration over the monster's debuff expiry rate, and so do its marks (as bleeding's do).
-        InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds / target.Ignites.ExpiryRate,
-            countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore,
-            ownAilment: ailmentOwned);
+        if (!settings.KillCreditOnly)
+        {
+            target.Ignites.SetLastOwnAilment(ailmentOwned);
+            InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds / target.Ignites.ExpiryRate,
+                countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: PreHitNotChilledLocked(target, now),
+                ownAilment: ailmentOwned);
+        }
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (target.Hostile && settings.PreventsWitherExpiry)
             ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds / target.Ignites.ExpiryRate);
         // The kill already spread what the monster burned with (ShockOnKillLocked): the killing hit's own ignite if stronger.
         // spreadsOnKill false: a minion's hit, whose kill spreads nothing.
-        if (killed && spreadsOnKill && target.Hostile && target.Ignites.StrongestDamagePerSecond(now) > burning)
+        if (killed && spreadsOnKill && !settings.KillCreditOnly && target.Hostile && target.Ignites.StrongestDamagePerSecond(now) > burning)
             IgniteOnKillProliferateLocked(player, target, playerStats ?? StatSourceValues(player), now, ownAilment: ailmentOwned);
         if (playerIgnite && target.Hostile)
         {

@@ -1684,7 +1684,8 @@ public static partial class Game
                             igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
                 }
                 if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0 && !m.Ailments.Shattered)
-                    foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
+                    foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now,
+                        reflect: false, playerOwned: false, spreadOwner: player) ?? [])
                         session.World(id, packet);
             }
             if (hex is not null && id == hexblastTarget)
