@@ -1438,11 +1438,13 @@ public static partial class Game
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, state), _ => content.Run(FrameSeconds),
             needsWork: () => content.NeedsTick, stopped: () =>
             {
-                if (!player.HasClient && !player.LeavingArea && !player.CanPublishToArea
-                    && PlayerUpdatesCurrent(player, state) && state.Entity is { } owner)
+                if (!player.HasClient && ReferenceEquals(player.PlayerUpdatesState, state)
+                    && state.Entity is { } owner && (owner.EntityOwner != player || !player.CanPublishToArea))
                 {
-                    // Release the worker's lifetime lease even if this bot never returns.
-                    InterruptedUpdates.GetOrCreateValue(owner);
+                    // Release the lease on both displacement and absence. Only an interrupted
+                    // stay of the same entity may resume in the Stats phase.
+                    if (!player.LeavingArea && PlayerUpdatesCurrent(player, state))
+                        InterruptedUpdates.GetOrCreateValue(owner);
                     player.RetirePlayerUpdates();
                 }
                 else state.Clear();
