@@ -425,6 +425,7 @@ public static partial class Game
         if (state.WardOwner != owner)
         {
             state.WardOwner = owner;
+            state.WardDisplay = null;
             state.Wards.Clear();
         }
         long now = session.Runtime.Now;
@@ -452,6 +453,11 @@ public static partial class Game
             AfterSeconds(player, duration, () =>
             {
                 if (ReferenceEquals(player.Area, area)) Expire();
+            }, cancelled: () =>
+            {
+                if (state.WardOwner != owner || state.Wards.Count == 0) return;
+                state.Wards.Clear();
+                RemoveSteelWard(area, player.Id, state, owner);
             }, recipient: owner);
         }
         else session.Runtime.Schedule(expires, () => { if (session.Active) Expire(); });
@@ -464,9 +470,7 @@ public static partial class Game
         int stacks = state.Wards.Count;
         if (stacks == 0)
         {
-            if (state.WardDisplay is { } display) area.Buffs.ClearIfCurrent(player.Id, display);
-            state.WardDisplay = null;
-            area.RemoveStatBuff(new EntityId(player.Id), state, owner);
+            RemoveSteelWard(area, player.Id, state, owner);
             return;
         }
         int total = ActorScale.Saturate(state.Wards.Sum(ward => (long)ward.Block));
@@ -475,9 +479,19 @@ public static partial class Game
         double remaining = (maxExpires - nowTicks) / (double)ProjectileRuntime.QuantaPerSecond;
         var stats = new Dictionary<uint, int> { [Stat.AdditionalBlockChanceAgainstProjectilesPct] = total };
         area.SetStatBuffForEntity(new(player.Id), owner, state, stats);
-        state.WardDisplay = BuffRows.Spec(SteelWardBuff, player.Id, stats,
+        var display = BuffRows.Spec(SteelWardBuff, player.Id, stats,
             remaining > 0 ? remaining : (double?)null) with { Stacks = (ushort)stacks };
-        area.Buffs.SetForEntity(player, state.WardDisplay, owner);
+        // The retained row can still be visible to peers during a roster gap.
+        if (state.WardDisplay is { } previous && area.Buffs.TryReplaceIfCurrent(player.Id, previous, display)
+            || area.Buffs.TrySetForEntity(player, display, owner))
+            state.WardDisplay = display;
+    }
+
+    static void RemoveSteelWard(GameArea area, uint id, SteelState state, Player.AreaRegistration owner)
+    {
+        if (state.WardDisplay is { } display) area.Buffs.ClearIfCurrent(id, display);
+        state.WardDisplay = null;
+        area.RemoveStatBuff(new(id), state, owner);
     }
 
     static void ClearSteelBuffsOnDeath(Player player)

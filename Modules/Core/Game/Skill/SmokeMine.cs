@@ -101,18 +101,23 @@ public static partial class Game
         var display = BuffRows.Spec(SmokeMineSpeedRow, player.Id, stats, seconds) with { SourceSkill = source };
         state.Display = display;
         area.Buffs.SetForEntity(player, display, owner);
-        AfterSeconds(player, seconds, () =>
-        {
-            if (ReferenceEquals(player.Area, area) && ReferenceEquals(state.Display, display)) ClearSmokeMineSpeed(player);
-        }, recipient: owner);
+        // The rule table may already have been emptied by the time a reload drops timers.
+        void End() => RemoveSmokeMineSpeed(area, entity, owner, state, display);
+        AfterSeconds(player, seconds, End, cancelled: End, recipient: owner);
     }
 
     static void ClearSmokeMineSpeed(Player player)
     {
-        if (!SmokeMineSpeedBuffs.TryGetValue(player, out var state)) return;
-        if (state.Display is not { } display) return;
+        if (SmokeMineSpeedBuffs.TryGetValue(player, out var state) && state.Display is { } display)
+            RemoveSmokeMineSpeed(player.Area, new(player.Id), player.Registration.Entity, state, display);
+    }
+
+    static void RemoveSmokeMineSpeed(GameArea area, EntityId id, Player.AreaRegistration owner,
+        SmokeMineSpeed state, Buff display)
+    {
+        if (!ReferenceEquals(state.Display, display)) return;
         state.Display = null;
-        player.Area.RemoveStatBuff(new EntityId(player.Id), state, player.Registration.Entity);
-        player.Area.Buffs.ClearIfCurrent(player.Id, display);
+        area.RemoveStatBuff(id, state, owner);
+        area.Buffs.ClearIfCurrent(id.Value, display);
     }
 }

@@ -333,6 +333,9 @@ public sealed class AreaBuffs(GameArea area)
         StageBuff(player.Id, buff, keep, player, retain: true);
 
     public void SetForEntity(Player player, Buff buff, Player.AreaRegistration entity) =>
+        TrySetForEntity(player, buff, entity);
+
+    public bool TrySetForEntity(Player player, Buff buff, Player.AreaRegistration entity) =>
         StageBuff(player.Id, buff, false, player, retain: true, expected: entity);
 
     bool StageBuff(uint entity, Buff buff, bool keep, Player? owner, bool retain = false,
