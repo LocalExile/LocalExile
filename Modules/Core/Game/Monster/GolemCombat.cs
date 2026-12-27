@@ -1475,7 +1475,7 @@ public static partial class Game
             stuck.StuckSince = double.NaN;
             return;
         }
-        // Each 0.5 s retry can start a path whose first step a body then blocks. Give the step
+        // Each retry can start a path whose first step a body then blocks. Give the step
         // a chance to land, but keep the stall time until the follower actually makes progress.
         if (walk.Moving(now) && walk.Destination != here) return;
         if (double.IsNaN(stuck.StuckSince)) stuck.StuckSince = now;
@@ -1602,7 +1602,9 @@ public static partial class Game
         }
         ConsumeMinionMoveBudget(player);
         FlushPendingFlinchTeardownLocked(player, g);
-        g.NextMove = now + .5;
+        // A cut leg can end before the half-second clock: allow the next order at its arrival (at most .5 s).
+        // The caller decides whether to send one (following: only over 18 cells away). An uncut order: now + .5.
+        g.NextMove = m.Leg is null ? now + .5 : Math.Min(now + .5, m.Walk.ArrivesAt);
         m.LastTarget = to; int gen = ++m.ActionGeneration;
         player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(g.Id, from.X, from.Y, aim.X, aim.Y,
             0x2909, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags), null, g.Id, m, Action: gen, WorldId: g.Id));
@@ -1649,6 +1651,11 @@ public static partial class Game
             m.NextChaseRetryAt = at + MonsterAiCadence.RetrySeconds;
             return null;
         }
+        // The same cut-leg stand: clamp NextMove to the leg's arrival. A caller that gave a generation
+        // does not move a NextMove a newer order set.
+        if (m.Leg is not null && OwnedFighter(player, id) is { } fighter
+            && (expectedGeneration == 0 || m.ActionGeneration == expectedGeneration))
+            fighter.NextMove = Math.Min(fighter.NextMove, m.Walk.ArrivesAt);
         if (player.Connection.LockstepClient) ConsumeMinionMoveBudget(player);
         m.ClientChase = null;
         m.ClientActionWalkStop = null;

@@ -824,6 +824,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Ice Cyclone leaves chilled ground along the minion's path; Chaos/Meteor golem hazards scale with typed DoT/duration
   modifiers, Maelström omits cascade, Scavenging empowers at full life, and socketed-golem buff/speed/ES mods apply.
   Flame Golem of the Meteor lands on clear terrain within its summoner's skill range.
+  A minion walking a long order in legs may be ordered on at a leg's end (following: only over 18 cells away).
 - Straight minion projectiles need a clear shot. The Wretched Defiler spectre fires its timed spiral and supports Spell Echo and Returning Projectiles.
 - Hydra spectres fire Barrage in sequence ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Spectre roars grant native charges ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
