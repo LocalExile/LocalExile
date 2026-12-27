@@ -737,9 +737,22 @@ public static partial class MapHarbinger
                         if (source is not null)
                         {
                             foreach (var member in members)
-                                await ArenaHazards.Hit(member, hazard.SourceId, source, hit,
-                                    at => Distance(at, hazard.At) <= hazard.Radius,
-                                    () => !player.Closed && !player.LeavingArea);
+                            {
+                                try
+                                {
+                                    await ArenaHazards.Hit(member, hazard.SourceId, source, hit,
+                                        at => Distance(at, hazard.At) <= hazard.Radius,
+                                        () => !player.Closed && !player.LeavingArea);
+                                }
+                                catch (OperationCanceledException) { throw; }
+                                catch (Exception ex)
+                                {
+                                    if (GameServer.Core.Diagnostics.ServerTrace.Combat
+                                        || GameServer.Core.Diagnostics.ServerTrace.Ai)
+                                        Console.WriteLine($"[map-content] hazard hit failed 0x{hazard.SourceId:x}: "
+                                            + $"{ex.GetType().Name}: {ex.Message}");
+                                }
+                            }
                         }
                     }
                 }
@@ -751,8 +764,9 @@ public static partial class MapHarbinger
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                Console.WriteLine($"[map-content] hazard tick failed for actor 0x{hazard.SourceId:x}: "
-                    + $"{ex.GetType().Name}: {ex.Message}");
+                if (GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Ai)
+                    Console.WriteLine($"[map-content] hazard tick failed for actor 0x{hazard.SourceId:x}: "
+                        + $"{ex.GetType().Name}: {ex.Message}");
             }
         }
 
