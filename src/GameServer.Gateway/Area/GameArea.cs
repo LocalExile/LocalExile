@@ -312,8 +312,49 @@ public sealed class GameArea(ulong seed) : IHasComponents
         }
     }
 
+    // A replacement can reach its send gate before the driver drains deferred work,
+    // or after that drain but before the frame write. Keep the original removal visible
+    // to those writers until the step after its delta was taken.
+    readonly Dictionary<long, AreaDelta.Record> pendingRemovals = [];
+    readonly List<long> takenRemovals = [];
+
+    internal void RouteRemoval(AreaDelta.Record record, long? expectedGeneration)
+    {
+        lock (deferred)
+        {
+            if (expectedGeneration.HasValue && expectedGeneration != (driven ? generation : 0)) return;
+            if (driven && !pendingRemovals.TryAdd(record.DirectRemoval!.Value, record)) return;
+            if (!Owned)
+            {
+                if (driven) deferred.Enqueue((a => a.Delta.RemoveDirect(record), true));
+                return;
+            }
+        }
+        Delta.RemoveDirect(record);
+    }
+
+    internal AreaDelta.Record? PendingRemoval(long sequence)
+    {
+        lock (deferred) return pendingRemovals.TryGetValue(sequence, out var record) ? record : null;
+    }
+
+    internal void TookDelta(List<AreaDelta.Record> records)
+    {
+        lock (deferred)
+        {
+            if (pendingRemovals.Count == 0) return;
+            foreach (var record in records)
+                if (record.DirectRemoval is { } sequence) takenRemovals.Add(sequence);
+        }
+    }
+
     void DrainDeferred()
     {
+        lock (deferred)
+        {
+            foreach (long sequence in takenRemovals) pendingRemovals.Remove(sequence);
+            takenRemovals.Clear();
+        }
         while (true)
         {
             (Action<GameArea> Work, bool DriverOnly) next;
@@ -408,11 +449,15 @@ public sealed class GameArea(ulong seed) : IHasComponents
                 driven = value;
                 if (value) generation++;
                 else
+                {
+                    pendingRemovals.Clear();
+                    takenRemovals.Clear();
                     for (int i = deferred.Count; i > 0; i--)
                     {
                         var item = deferred.Dequeue();
                         if (!item.DriverOnly) deferred.Enqueue(item);
                     }
+                }
             }
         }
     }

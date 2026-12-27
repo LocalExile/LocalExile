@@ -252,6 +252,10 @@ public partial class Program
         }
     }
 
+    static AreaDelta.Record? PendingRemoval(Player player, uint id) =>
+        player.Connection.AreaCreateOf(id) is { } seen && player.Area.PendingRemoval(seen) is { } record
+            && record.For(player) ? record : null;
+
     // The first record is the create, followed by any wake and initial updates. Keep the
     // original registration even if departure captures it while the write is in progress.
     public static Task<bool> TrySendDirectCreate(Player player, uint id, Func<byte[][]?> project,
@@ -273,6 +277,8 @@ public partial class Program
         {
             if (project() is not { Length: > 0 } records || records[0].Length == 0) return null;
             if (replay is not null) replay.Records = records;
+            if (PendingRemoval(player, id) is { } old && player.Connection.IsAreaObjectPublished(id))
+                records = old.FinalUpdate is { } final ? [final, old.Bytes, .. records] : [old.Bytes, .. records];
             if (records.Length == 1) return records[0];
             int length = 0;
             foreach (var record in records) length = checked(length + record.Length);
@@ -614,13 +620,29 @@ public partial class Program
         var own = FilterOwnTalks(player, frame.Packets);
         foreach (var target in frame.Removals)
             player.Connection.ForgetAreaCreate(target.Id);
-        if (delta is not { Count: > 0 }) return own;
+        if (delta is not { Count: > 0 } && frame.Births.Count == 0) return own;
+        delta ??= [];
         var shared = new List<WorldOutput.Packet>(delta.Count);
         List<WorldObject>? removals = null;
         Dictionary<uint, WorldOutput.Packet>? beforeCreate = null;
+        // A local create can beat the area's next step to this gate. Consume only
+        // this viewer's copy. The deferred broadcast still serves the other viewers.
+        foreach (var birth in frame.Births)
+            if (PendingRemoval(player, birth.Id) is { } prior && player.Connection.TakeAreaRecord(prior))
+            {
+                if (prior.FinalUpdate is { } update) shared.Add(new(update, null, WorldOrder.First, SharedView: true));
+                (beforeCreate ??= [])[birth.Id] = new(prior.Bytes, prior.Log, prior.Order, SharedView: true);
+            }
         for (int i = 0; i < delta.Count; i++)
         {
             var record = delta[i];
+            if (record.Kind == AreaDelta.Kind.Create && record.For(player)
+                && PendingRemoval(player, record.Entity) is { } old && old.DirectRemoval != record.CreateSequence
+                && player.Connection.TakeAreaRecord(old))
+            {
+                if (old.FinalUpdate is { } terminal) shared.Add(new(terminal, null, WorldOrder.First, SharedView: true));
+                shared.Add(new(old.Bytes, old.Log, old.Order, SharedView: true));
+            }
             bool beforeLocalCreate = false;
             if (record.Kind == AreaDelta.Kind.Remove && record.For(player))
             {

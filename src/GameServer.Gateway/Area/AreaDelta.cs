@@ -36,6 +36,9 @@ public sealed class AreaDelta(GameArea area)
 
     List<Record> records = [], held = [];
     readonly HashSet<uint> created = [];
+    // A held removal owns the next frame's last phase before a replacement can
+    // use that ID. Keep its successor and all of the successor's records together.
+    Dictionary<uint, List<Record>>? replacements;
     readonly Dictionary<uint, List<Player>> createdFor = [];
     readonly Dictionary<uint, List<(List<Record> Queue, int Slot)>> actions = [];
     int cancelled, cancelledHeld;
@@ -101,7 +104,8 @@ public sealed class AreaDelta(GameArea area)
     /// that will be written to <paramref name="player"/> when this frame ends.</summary>
     public bool HasCreateFor(uint entity, Player player) =>
         createdFor.GetValueOrDefault(entity)?.Contains(player) == true
-        || (created.Contains(entity) && records.Any(r => r.Kind == Kind.Create && r.Entity == entity && r.For(player)));
+        || (created.Contains(entity) && records.Any(r => r.Kind == Kind.Create && r.Entity == entity && r.For(player)))
+        || replacements?.GetValueOrDefault(entity)?.Any(r => r.Kind == Kind.Create && r.For(player)) == true;
 
     /// <summary>Remove a shared object even when its replay was sent only to individual joining players.</summary>
     public void RemoveSharedObject(uint entity, byte[] bytes, string? log = null) =>
@@ -162,13 +166,10 @@ public sealed class AreaDelta(GameArea area)
 
     // The replay entry was already retired by the direct sender. Only viewers of that lifetime
     // should receive the delta. A new private view must never be promoted to a broadcast here.
-    internal void RemoveDirect(uint entity, Player? except, long original, string? log, byte[]? finalUpdate)
+    internal void RemoveDirect(Record record)
     {
         area.AssertOwner();
-        var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
-        var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Remove, Except: except)
-            { RemovalThrough = original, DirectRemoval = original, FinalUpdate = finalUpdate };
-        if (!HoldForCreate(record)) Enqueue(records, record);
+        QueueForFrame(record);
     }
 
     /// <summary>Retire just one client's copy, preserving the object's replay, components and private viewers.</summary>
@@ -177,7 +178,7 @@ public sealed class AreaDelta(GameArea area)
         area.AssertOwner();
         var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
         var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Hide, Only: viewer);
-        if (!HoldForCreate(record)) Enqueue(records, record);
+        QueueForFrame(record);
     }
 
     /// <summary>Forgets a departed player from every private-entity viewer list and purges any pending <see cref="Record.Only"/>
@@ -208,6 +209,8 @@ public sealed class AreaDelta(GameArea area)
         Compact();
         records.RemoveAll(r => ReferenceEquals(r.Only, player));
         held.RemoveAll(r => ReferenceEquals(r.Only, player));
+        if (replacements is not null)
+            foreach (var queue in replacements.Values) queue.RemoveAll(r => ReferenceEquals(r.Only, player));
         foreach (var (id, list) in createdFor)
             if (list.Remove(player) && list.Count == 0) createdFor.Remove(id);
         Reindex();
@@ -222,6 +225,7 @@ public sealed class AreaDelta(GameArea area)
         cancelled = cancelledHeld = 0;
         records.Clear();
         held.Clear();
+        replacements = null;
         created.Clear();
         createdFor.Clear();
     }
@@ -292,16 +296,31 @@ public sealed class AreaDelta(GameArea area)
                 }
         }
         area.Objects.Written(record);
+        // Private quest views can share a fixed ID. Only the last removal retires its components.
+        if (record.Kind == Kind.Remove && !stillViewed) RemoveComponents(record.Entity);
+        QueueForFrame(record);
+    }
+
+    void QueueForFrame(Record record)
+    {
+        if (replacements is not null && replacements.TryGetValue(record.Entity, out var pending))
+        {
+            pending.Add(record);
+            return;
+        }
         if (record.Kind == Kind.Create)
         {
+            if ((created.Contains(record.Entity) || createdFor.ContainsKey(record.Entity))
+                && HasHeldRemoval(record.Entity))
+            {
+                (replacements ??= [])[record.Entity] = [record];
+                return;
+            }
             if (record.Only is { } only) CreatedFor(record.Entity, only);
             else created.Add(record.Entity);
         }
-        // An object removed takes its components with it (its id may come back as another object).
-        else if (record.Kind == Kind.Remove)
+        else if (record.Kind is Kind.Remove or Kind.Hide)
         {
-            // Private quest views can share a fixed id. Only the last removal retires its components.
-            if (!stillViewed) RemoveComponents(record.Entity);
             // A removal in the same frame as the object's create waits for the next frame so it never precedes
             // or drops below any AfterBirth/World records held for that frame (matching WorldOutput).
             if (HoldForCreate(record)) return;
@@ -311,6 +330,24 @@ public sealed class AreaDelta(GameArea area)
         else if (record.Kind != Kind.Message && record.Order.CompareTo(WorldOrder.Last) < 0 && HoldForCreate(record))
             return;
         Enqueue(records, record);
+    }
+
+    bool HasHeldRemoval(uint entity)
+    {
+        foreach (var record in held)
+            if (record.Entity == entity && record.Kind is Kind.Remove or Kind.Hide) return true;
+        return false;
+    }
+
+    void BeginNextFrame()
+    {
+        Reindex();
+        if (replacements is not { } waiting) return;
+        replacements = null;
+        // Replay and component changes were committed at admission. Apply only the
+        // scheduling rules again, including the new create's own birth fence.
+        foreach (var queue in waiting.Values)
+            foreach (var record in queue) QueueForFrame(record);
     }
 
     bool HoldForCreate(Record record)
@@ -379,6 +416,8 @@ public sealed class AreaDelta(GameArea area)
     public void DiscardActions(uint entity)
     {
         area.AssertOwner();
+        replacements?.GetValueOrDefault(entity)?.RemoveAll(static r => r.Kind == Kind.World && r.Bytes.Length >= 2
+            && (r.Bytes[0] << 8 | r.Bytes[1]) == GameServer.Core.Protocol.Instance.InstanceProtocol.ActionStartedId);
         if (!actions.Remove(entity, out var slots)) return;
         // Only this generation's existing slots. New actions under the same id start a new list.
         foreach (var (queue, slot) in slots)
@@ -398,7 +437,8 @@ public sealed class AreaDelta(GameArea area)
         held = [];
         created.Clear();
         createdFor.Clear();
-        Reindex();
+        area.TookDelta(taken);
+        BeginNextFrame();
         return taken;
     }
 
@@ -444,7 +484,8 @@ public sealed class AreaDelta(GameArea area)
         }
         records = nextRecords;
         held = nextHeld;
-        Reindex();
+        area.TookDelta(taken);
+        BeginNextFrame();
         return taken;
     }
 

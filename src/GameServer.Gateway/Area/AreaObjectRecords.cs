@@ -301,13 +301,12 @@ public sealed class AreaObjectRecords(GameArea area)
     /// <summary>A final order-zero presentation travels with the removal through each viewer's birth fence.</summary>
     public bool RetireShared(uint entity, Player? except, long generation, string? log, long? through, byte[]? finalUpdate)
     {
-        long original;
+        long limit = through ?? WorldObject.LatestSequence;
         bool retired;
         lock (objects)
         {
             var current = objects.GetValueOrDefault(entity)?[0].CreateSequence;
-            if ((through ?? current) is not { } sequence) return false;
-            original = sequence;
+            if ((through ?? current) is not { } original || original > limit) return false;
             retired = current == original;
             if (retired)
             {
@@ -316,14 +315,14 @@ public sealed class AreaObjectRecords(GameArea area)
                 ClearSnapshotsLocked(entity);
                 if (!area.Owned) area.Delta.DeferComponentRemoval(entity);
             }
+            // A retained create can be replayed by a later driver. Only an explicit lifetime
+            // can follow it there, including when a newer object already left replay too.
+            var bytes = InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
+            var record = new AreaDelta.Record(entity, bytes, log, WorldOrder.Last, AreaDelta.Kind.Remove, Except: except)
+                { RemovalThrough = original, DirectRemoval = original, FinalUpdate = finalUpdate };
+            area.RouteRemoval(record, through.HasValue ? null : generation);
         }
         if (retired && area.Owned) area.Delta.RemoveIfAbsent(entity);
-        // A retained create can be replayed by a later driver. Only an explicit lifetime
-        // can follow it there, including when a newer object already left replay too.
-        if (area.Owned && (through.HasValue || generation == area.DriverGeneration))
-            area.Delta.RemoveDirect(entity, except, original, log, finalUpdate);
-        else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, original, log, finalUpdate),
-            through.HasValue ? null : generation);
         return retired;
     }
 
