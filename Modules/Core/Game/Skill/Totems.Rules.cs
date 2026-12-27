@@ -1670,7 +1670,7 @@ public static partial class Game
             if (!m.Invulnerable && attack && SkillsFor(player).HasType(skill.Effect, "Melee"))
                 HallowOnMeleeHit(player, m, ailmentSkillStats, now, caster, actor: totem.Id);
             else if (!m.Invulnerable && attack && !inputs.Secondary)
-                HallowOnWeaponHitLocked(player, m, ailmentSkillStats, now, caster);
+                HallowOnWeaponHitLocked(player, m, ailmentSkillStats, now, caster, totem.Id);
             if (damage > 0)   // a killing hit inflicts its ailments too
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),

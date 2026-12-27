@@ -1252,11 +1252,11 @@ public static partial class Game
     /// combines it with Hallow Support and Marshal of Divinity in HallowOnMeleeHit). On-hit can land on a killing hit,
     /// like Hallow Support's.</summary>
     static void HallowOnWeaponHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
-        IReadOnlyDictionary<uint, int> playerStats)
+        IReadOnlyDictionary<uint, int> playerStats, uint? actor = null)
     {
         if (skill is null || skill.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) == 0
             || m is not { Hostile: true, Invulnerable: false }) return;
-        InflictHallowingFlameLocked(player, m, playerStats, skill, now);
+        InflictHallowingFlameLocked(player, m, playerStats, skill, now, actor: actor);
     }
 
     static readonly string[] s_hallowingFlameAddedFirePctInputs = ["magnitude_pct"];

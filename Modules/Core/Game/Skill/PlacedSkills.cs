@@ -2492,7 +2492,7 @@ public static partial class Game
                 decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap),
                 who: placed.Mine ? CombatActors.Mine : CombatActors.Trap, secondaryHit: secondary);
             if (attack && !secondary && offenseSnapshot?.WeaponLocal is not null)
-                HallowOnWeaponHitLocked(player, m, hitStats, now, playerStats);
+                HallowOnWeaponHitLocked(player, m, hitStats, now, playerStats, placed.Id);
             if (removeChillOnHit && m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now))
                 EndGlacialCageChills(m, now);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
