@@ -1047,10 +1047,14 @@ public sealed partial class DelveModule : IModule
 
     async Task OpenChart(IModuleContext module, IPlayer player)
     {
+        var raw = PlayerOf(player);
+        var current = GameEvents.NpcOptionGuard(raw);
+        if (current is not null && !current()) return;
         if (_states.TryGetValue(player, out var st)) st.GeneratorOpen = false;
         if (player.AreaId is HubId or MineId) PrepareNikoTunnel(player);
         await PublishChart(module, player);
-        await player.Send(InstanceWaypoints.OpenUi(InstanceNpcs.DelveMapUi, 1), "Open Delve chart at saved checkpoint");
+        await Send(raw, InstanceWaypoints.OpenUi(InstanceNpcs.DelveMapUi, 1), "Open Delve chart at saved checkpoint",
+            still: current);
     }
 
     async Task PublishChart(IModuleContext module, IPlayer player)

@@ -262,45 +262,46 @@ public static partial class BanditChoices
         }
 
         if (talk.TextAudio.Count == 0)
-            return await OpenVote(player, id, npc, talk);
+            return await OpenVote(dialogue, npc, talk);
 
         lock (player.Npcs)
         {
-            if (player.TalkingTo != id) return true;
+            if (!dialogue.Current()) return true;
             player.InNpcTalk = true;
             player.NpcTalkScript = talk;
             player.NpcFinishFlag = null;
             player.NpcFinishLeagueFlag = null;
         }
-        await SendTo(player, InstanceNpcs.Talk(id, (byte)talk.Index),
-            $"0x0084 {bandit.Name}'s rivals (NPCTalk {talk.Row})");
+        await Send(player, InstanceNpcs.Talk(id, (byte)talk.Index),
+            $"0x0084 {bandit.Name}'s rivals (NPCTalk {talk.Row})", still: dialogue.Current);
         return true;
     }
 
-    public static async Task<bool> OpenVote(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk)
+    public static Task<bool> OpenVote(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk) =>
+        OpenVote(NpcDialogue.Capture(player, id), npc, talk);
+
+    internal static async Task<bool> OpenVote(NpcDialogue dialogue, SpawnedNpc npc, NpcCatalog.Talk talk)
     {
+        var player = dialogue.Player;
         if (In(player) is not { } bandit || npc.Npc.Id != bandit.Variety || !CallsVote(talk)) return false;
         if (player.Instance is not { } instance) return true;
-        if (instance.World.Area.Owned) return await OpenVoteOnFrame(instance, player, id, bandit, talk);
+        if (instance.World.Area.Owned) return await OpenVoteOnFrame(instance, dialogue, bandit, talk);
         if (!instance.World.Frames.Running) return true;
-        return await instance.World.Frames.Run(() => OpenVoteOnFrame(instance, player, id, bandit, talk));
+        return await instance.World.Frames.Run(() => OpenVoteOnFrame(instance, dialogue, bandit, talk));
     }
 
-    static async Task<bool> OpenVoteOnFrame(InstanceState instance, Player player, uint id,
+    static async Task<bool> OpenVoteOnFrame(InstanceState instance, NpcDialogue dialogue,
         Bandit bandit, NpcCatalog.Talk talk)
     {
+        var player = dialogue.Player;
+        uint id = dialogue.Id;
         // A stopped driver drains queued work off-frame. Never close a dialogue from a later visit.
         bool Present() => instance.World.Area.Owned && ReferenceEquals(player.Instance, instance)
             && !player.Closed && !player.LeavingArea;
         bool Eligible() => CanChoose(player, bandit, talk) && talk.Available(Quests.Names(PlayerQuestFlags(player)));
-        if (!Present() || !Eligible()) return true;
-        lock (player.Npcs)
-        {
-            if (player.TalkingTo != id) return true;
-            ClearNpcDialogueState(player);
-        }
-        await SendTo(player, InstanceNpcs.Talk(0), $"0x0084 close {bandit.Name}'s dialogue");
-        if (!Present() || player.TalkingTo != 0
+        if (!Present() || !Eligible() || dialogue.TryClose() is not { } closed) return true;
+        await Send(player, InstanceNpcs.Talk(0), $"0x0084 close {bandit.Name}'s dialogue", still: closed.Current);
+        if (!Present() || !closed.Current()
             || NearbyLeader(player, bandit, id) is not { } leader || !Eligible()) return true;
 
         var humans = InstanceHumans(instance, include: player);
@@ -311,9 +312,10 @@ public static partial class BanditChoices
 
         VoteBroadcast? broadcast = null;
         bool startFight = false;
+        lock (player.Npcs)
         lock (VoteGate)
         {
-            if (instance.HasState(Fight)) return true;
+            if (!closed.Current() || instance.HasState(Fight)) return true;
             if (ActiveVotes.TryGetValue(instance, out var existing) && !existing.Resolved)
             {
                 EnsureObserverLocked(existing, player);

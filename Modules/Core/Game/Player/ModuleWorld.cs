@@ -66,7 +66,10 @@ public static partial class Game
         public Task<bool> WalkUpToStation(uint objectId, double requestedAt) => StationAt(objectId) is { } at
             ? WalkUpTo(at.X, at.Y, (int)player.StationaryInteractionSize(objectId), requestedAt) : Task.FromResult(false);
 
-        public async Task OpenWindow(string owner, byte ui, string log)
+        public Task OpenWindow(string owner, byte ui, string log) =>
+            OpenWindow(player, owner, InstanceWaypoints.OpenUi(ui), log);
+
+        internal static async Task OpenWindow(Player player, string owner, byte[] packet, string log)
         {
             var dialogue = NpcDialogue.ForOption(player);
             var here = player.Walk.Position(AreaTime(player));
@@ -77,9 +80,12 @@ public static partial class Game
                 player.ModuleWindow = owner;
                 player.ModuleWindowAnchor = (owner, here.X, here.Y);
             }
-            bool Current() => dialogue.Current() && player.ModuleWindow == owner;
+            bool Current()
+            {
+                lock (player.Npcs) return dialogue.Current() && player.ModuleWindow == owner;
+            }
             await RefreshBenchBalance(player, clear: true, still: Current);
-            await Program.Send(player, InstanceWaypoints.OpenUi(ui), log, still: Current);
+            await Program.Send(player, packet, log, still: Current);
         }
 
         public string? OpenWindowOwner => player.ModuleWindow;

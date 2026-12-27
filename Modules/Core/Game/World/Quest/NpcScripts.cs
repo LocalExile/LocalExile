@@ -495,7 +495,7 @@ public static partial class Game
     {
         var player = dialogue.Player;
         uint npcId = dialogue.Id;
-        if (!dialogue.Current() || await BanditChoices.OpenVote(player, npcId, npc, talk)) return true;
+        if (!dialogue.Current() || await BanditChoices.OpenVote(dialogue, npc, talk)) return true;
         if (!dialogue.Current()) return true;
         if (talk.NextChat is int next && Npcs.TalkOf(npc.Npc, next) is { } page)
         {
