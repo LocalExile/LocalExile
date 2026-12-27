@@ -1026,6 +1026,14 @@ public static partial class Game
                         shieldCharge: chargeBonus != 0);
                 Func<Task> echo = async () =>
                 {
+                    // Both lockstep players and observers can discard a raw out-of-range leap
+                    // (live 2026-12-01, 128 cells). Use the client's variant-specific aim clamp.
+                    byte[] StartRecord()
+                    {
+                        var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
+                            SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
+                        return InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
+                    }
                     string echoPrefix = predictedMovement
                         ? $"0x01ac predicted {gem.Name} acknowledged"
                         : "0x01ab action started";
@@ -1047,8 +1055,7 @@ public static partial class Game
                         await Send(player, [], echoLog, still: EchoStill, atGate: () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                            byte[] reply = [.. InstanceProtocol.ActionStarted(player.Id, px, py, use.X, use.Y, use.SkillId, use.Slot, use.Flags),
-                                .. cast ? InstanceProtocol.ActionEnded(player.Id) : []];
+                            byte[] reply = [.. StartRecord(), .. cast ? InstanceProtocol.ActionEnded(player.Id) : []];
                             return LeapSlamAcknowledgement(player, reply);
                         });
                     else
@@ -1060,12 +1067,7 @@ public static partial class Game
                                 if (StopLockstepDefaultAttack(player, action, delayActionAt) is not { } stop) return null;
                                 (px, py) = stop.From;
                             }
-                            // A Leap Slam aimed beyond its range is sent with the in-range point it lands toward (LeapSlam.Target,
-                            // the client's own clamp): a lockstep client did not play the action at the far aim a zoomed-out
-                            // camera allows, and stood still while the server landed it (live 2026-12-01, aim 128 cells away).
-                            var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
-                                SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
-                            var started = InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
+                            var started = StartRecord();
                             if (flicker && flickerTo is { } to)
                             {
                                 using (ProjectileMutation(player, phase: "send"))

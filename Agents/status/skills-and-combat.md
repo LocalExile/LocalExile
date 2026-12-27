@@ -557,7 +557,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   including when Generosity makes the aura ally-only. The aura ends when the last qualifying minion is gone.
 
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-  A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
+  Lockstep players and observers receive the in-range Leap Slam aim, including Groundbreaking's shorter range.
   Other attacks can start at landing, and Predictive repeats use the remaining clip time after skipping startup.
   A rejected Predictive leap stops an unfinished walk at the same cell for the player and observers.
   Leap Slam and its variants (including Groundbreaking) force landing knockback through
