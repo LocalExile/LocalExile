@@ -422,13 +422,14 @@ public sealed class AreaObjectRecords(GameArea area)
 
         void Published(long sequence, bool obsolete = false)
         {
-            if (recipient.Connection.CanReceiveArea && Volatile.Read(ref recipient.Connection.ServerFrame) == 0)
+            bool receive = recipient.Connection.CanReceiveArea;
+            if (receive && Volatile.Read(ref recipient.Connection.ServerFrame) == 0)
             {
                 entering.Add(recipient);
                 entrySnapshots.GetValueOrDefault(recipient)?.Remove(sequence);
             }
             if (target is not null) target.AreaSequence = sequence;
-            if (!obsolete)
+            if (!obsolete && receive)
             {
                 recipient.Connection.OwnAreaCreate(entity, sequence);
                 AddOwnerLocked(entity, recipient);
@@ -443,6 +444,7 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         lock (objects)
         {
+            if (!owner.Connection.CanReceiveArea) return;
             owner.Connection.OwnAreaCreate(id, sequence);
             AddOwnerLocked(id, owner);
         }
@@ -450,6 +452,7 @@ public sealed class AreaObjectRecords(GameArea area)
 
     void AddOwnerLocked(uint id, Player owner)
     {
+        if (!owner.Connection.CanReceiveArea) return;
         if (!ownedBy.TryGetValue(id, out var primary))
         {
             ownedBy[id] = owner;
