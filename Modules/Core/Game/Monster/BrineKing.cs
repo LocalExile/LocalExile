@@ -369,11 +369,15 @@ public static class BrineKing
         async Task SyncPad(Player player, string why)
         {
             bool locked = Holds && player.Instance is { } instance && CampaignBossHelpers.IsStarted(instance, PhaseKey);
-            bool? sent;
-            lock (viewers) sent = viewers.TryGetValue(player, out var viewer) ? viewer.PadLocked : null;
-            if (sent == locked) return;
+            // Recorded before the send, from the same state the send reads (no await in between): a record written
+            // after it could hold a value older than a send that overtook it, and Leaving drops the record of a
+            // player whose send was refused, so the next Bind sends again.
+            lock (viewers)
+            {
+                if ((viewers.TryGetValue(player, out var viewer) ? viewer.PadLocked : null) == locked) return;
+                ViewerOf(player).PadLocked = locked;
+            }
             await UpdateDisabledTransitions(player, IsArenaPad, why);
-            lock (viewers) ViewerOf(player).PadLocked = locked;
         }
         async Task ArenaGateChanged(Player runner, string why)
         {
