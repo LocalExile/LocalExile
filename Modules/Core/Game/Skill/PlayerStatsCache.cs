@@ -518,6 +518,10 @@ public static partial class Game
                 // The previous list may still be staged under the old registration.
                 // Publish the current values once even if no threshold changed.
                 lock (frame) frame.PublishValues = true;
+                if (frame.Registration.Entity != registration.Entity && ReferenceEquals(frame.Area, area))
+                    PlayerStatBuffsChanged(player);
+                area?.Life.Changed(player);
+                PresentReave(player);
                 graph.MarkRule((int)PlayerStatStep.Resonance);
                 PresentStats(player);
             }

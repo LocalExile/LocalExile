@@ -150,11 +150,11 @@ public static partial class Game
             : ActorScale.Saturate((long)Math.Round((100.0 + basePct) * Math.Max(0, 100 + finalPct) / 100.0) - 100);
         if (player.Frames.Running && player.Area.Stats.HasWritten(player.Id))
         {
-            player.Area.Stats.Set(player.Id, Stat.MovementVelocityPlusPct, publishedPct);
-            player.Area.Stats.Set(player.Id, Stat.CycloneMovementSpeedPlusPctFinal, finalPct);
-            player.Area.Stats.Set(player.Id, Stat.VirtualMovementVelocityPlusPctFinal, finalPct);
-            player.Area.Stats.Set(player.Id, Stat.IsChannelling, active ? 1 : 0);
-            player.Area.Stats.Set(player.Id, Stat.CannotBeKnockedBack,
+            player.Area.Stats.SetForPlayer(player, Stat.MovementVelocityPlusPct, publishedPct);
+            player.Area.Stats.SetForPlayer(player, Stat.CycloneMovementSpeedPlusPctFinal, finalPct);
+            player.Area.Stats.SetForPlayer(player, Stat.VirtualMovementVelocityPlusPctFinal, finalPct);
+            player.Area.Stats.SetForPlayer(player, Stat.IsChannelling, active ? 1 : 0);
+            player.Area.Stats.SetForPlayer(player, Stat.CannotBeKnockedBack,
                 active ? 1 : CharacterPlayerStats(player).GetValueOrDefault(Stat.CannotBeKnockedBack));
         }
         player.ApplyMovementSpeedAt(at, forceRelay: true, movementPctOverride: publishedPct);
@@ -203,11 +203,11 @@ public static partial class Game
 
     static void PublishCycloneStages(Player player, int count)
     {
-        player.Area.Stats.Set(player.Id, Stat.CycloneCurrentNumberOfStages, count);
+        player.Area.Stats.SetForPlayer(player, Stat.CycloneCurrentNumberOfStages, count);
         if (count > 0)
-            player.Area.Buffs.Set(player.Id, new(CycloneStagesBuffRow, player.Id, Stacks: (ushort)count, KeepInstance: true));
+            player.Area.Buffs.SetForPlayer(player, new(CycloneStagesBuffRow, player.Id, Stacks: (ushort)count, KeepInstance: true));
         else
-            player.Area.Buffs.Clear(player.Id, CycloneStagesBuffRow, player.Id);
+            player.Area.Buffs.ClearForPlayer(player, CycloneStagesBuffRow, player.Id);
         SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
     }
 

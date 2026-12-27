@@ -65,7 +65,7 @@ public static partial class Game
     static bool IsReave(string? effect) => effect is "Reave" or "ReaveAltX" or "ReaveAltY" or VaalReaveEffect;
 
     public static int ReaveStages(Player player) => ReaveCounters.TryGetValue(player, out var counter)
-        && ReferenceEquals(counter.Area, player.Area) ? counter.Stages : 0;
+        && ReferenceEquals(counter.Area, player.Area) && counter.Timer is { Cancelled: false } ? counter.Stages : 0;
 
     static ReaveArc ReaveArea((int X, int Y) from, (int X, int Y) to, int radius, int rotation, int repeat)
     {
@@ -120,13 +120,11 @@ public static partial class Game
                 timer.EndFrame = area.Frame + Frames(ReaveIdleSeconds);
             else
                 counter.Timer = Schedule(ReaveIdleSeconds);
-            Present();
+            PresentReave(player);
 
             long Frames(double seconds) => (long)Math.Ceiling(seconds / FrameSeconds);
             AreaTimer Schedule(double seconds) =>
                 area.Timers.After(area.Frame, Frames(seconds), Decay, new EntityId(player.Id), CombatLifetime);
-            void Present() => area.Buffs.SetForPlayer(player,
-                new(ReaveCounterRow, player.Id, Stacks: (ushort)counter.Stages), keep: true);
             void Decay(AreaTimer _)
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
@@ -136,9 +134,15 @@ public static partial class Game
                     return;
                 }
                 counter.Timer = Schedule(ReaveDecaySeconds);
-                Present();
+                PresentReave(player);
             }
         });
+    }
+
+    static void PresentReave(Player player)
+    {
+        if (ReaveStages(player) is > 0 and var stages)
+            player.Area.Buffs.SetForEntity(player, new(ReaveCounterRow, player.Id, Stacks: (ushort)stages), keep: true);
     }
 
     internal static void ClearReaveStages(Player player)
