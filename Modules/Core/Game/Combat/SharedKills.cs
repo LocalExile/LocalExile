@@ -178,6 +178,9 @@ public static partial class Game
     // A hit has an exact killing skill. On a degeneration death, the oldest active effect supplies the loot modifiers.
     static void RecordDegenLoot(GameArea area, SpawnedMonster monster, double at, DegenLootSource? expiring = null)
     {
+        // The ordinary death snapshot uses the payment frame. A delayed kill can
+        // precede either edge of Shock, including one already removed from presentation.
+        monster.ShockedAtDeath = monster.Ailments.ShockedAtDeath(at);
         var loot = DegenLootSource.Earliest(expiring, monster.Ignites.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.HeraldBurns.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Bleeds.EarliestLootAt(at));

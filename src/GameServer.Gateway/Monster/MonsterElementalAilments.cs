@@ -192,8 +192,8 @@ public sealed class MonsterElementalAilments
         }
     }
 
-    // History only participates in damage sampling. Keep the source and attachment out of it.
-    readonly record struct PastShock(double From, double Until, double Magnitude, int StackLimit);
+    // Damage and kill rewards can settle late. Keep the source and attachment out of history.
+    readonly record struct PastShock(double From, double Until, double Magnitude, int StackLimit, bool OnKill);
     List<PastShock>? elapsedShocks;
     double lastShockEnd = double.NegativeInfinity;
 
@@ -210,10 +210,10 @@ public sealed class MonsterElementalAilments
         if (end <= now - 10) return;
         lastShockEnd = Math.Max(lastShockEnd, end);
         if (effect.ShockStackLimit == 0 && elapsedShocks.Count > 0 && elapsedShocks[^1] is { StackLimit: 0 } previous
-            && previous.Until == effect.From && previous.Magnitude == effect.Magnitude)
+            && previous.Until == effect.From && previous.Magnitude == effect.Magnitude && previous.OnKill == effect.OnKill)
             elapsedShocks[^1] = previous with { Until = end };
         else
-            elapsedShocks.Add(new(effect.From, end, effect.Magnitude, effect.ShockStackLimit));
+            elapsedShocks.Add(new(effect.From, end, effect.Magnitude, effect.ShockStackLimit, effect.OnKill));
     }
 
     bool Expired(Effect effect, double now)
@@ -484,7 +484,14 @@ public sealed class MonsterElementalAilments
     public bool FrozenAtDeath(double now) => Shattered || Magnitude(Kind.Freeze, now) > 0;
 
     /// <summary>Whether it was shocked when it died: Within the Tempest's shock on its corpse does not count.</summary>
-    public bool ShockedAtDeath(double now) => ShockAtDeath(now) is not null;
+    public bool ShockedAtDeath(double now)
+    {
+        if (ShockAtDeath(now) is not null) return true;
+        if (now < lastShockEnd && elapsedShocks is not null)
+            foreach (var past in elapsedShocks)
+                if (!past.OnKill && past.Magnitude > 0 && past.From <= now && now < past.Until) return true;
+        return false;
+    }
 
     /// <summary>The strongest shock it had when it died, or null: Within the Tempest's on its corpse does not count.</summary>
     public Effect? ShockAtDeath(double now)
