@@ -46,6 +46,7 @@ public sealed class AreaLife(GameArea area)
     {
         lock (gate)
         {
+            if (player is not null && !player.CanPublishToArea) return;
             ref var p = ref CollectionsMarshal.GetValueRefOrAddDefault(pending.Pools, (id, pool), out _);
             // An id may be reused between removal and publication.
             if (monster != null && p.Monster != null && monster != p.Monster
@@ -109,7 +110,9 @@ public sealed class AreaLife(GameArea area)
     {
         lock (gate)
         {
+            if (!player.CanPublishToArea) return;
             ref var p = ref CollectionsMarshal.GetValueRefOrAddDefault(pending.Pools, (player.Id, LifePool), out _);
+            if (p.Player != null && p.Player != player) p = default;
             p.Player = player;
             p.Loss = (player.PlayerLife, reason, order == default ? new(player.Id) : order);
         }
@@ -158,6 +161,7 @@ public sealed class AreaLife(GameArea area)
     {
         lock (gate)
         {
+            if (!player.CanPublishToArea) return;
             player.LifeAheadOfWire = true;
             pending.Pools.Remove((player.Id, LifePool));
         }
@@ -183,7 +187,8 @@ public sealed class AreaLife(GameArea area)
     {
         lock (gate)
             for (byte pool = LifePool; pool <= EnergyShieldPool; pool++)
-                pending.Pools.Remove((player.Id, pool));
+                if (pending.Pools.TryGetValue((player.Id, pool), out var queued) && ReferenceEquals(queued.Player, player))
+                    pending.Pools.Remove((player.Id, pool));
     }
 
     public void Removed(uint id)
@@ -219,7 +224,7 @@ public sealed class AreaLife(GameArea area)
             (uint Flat, ushort Bp) reservation = default;
             if (player != null)
             {
-                if (player.Closed || !ReferenceEquals(player.Frames.Area, area) || !player.Connection.PlayerSent) continue;
+                if (!player.CanPublishToArea || !ReferenceEquals(player.Frames.Area, area) || !player.Connection.PlayerSent) continue;
                 if (key.Pool == LifePool)
                 {
                     reservation = Volatile.Read(ref ReservedLifeWire)?.Invoke(player) ?? (player.PlayerReservedLife, (ushort)0);

@@ -46,6 +46,8 @@ public sealed class InstancePresence
             _players[player.Id] = player;
             player.HasJoinedInstance = true;
             RegistrationChanged(previous);
+            // A creation snapshot can publish rows without ever joining this roster.
+            player.Frames.Area?.Buffs.AdmitPlayer(player);
             return true;
         }
     }
@@ -386,8 +388,25 @@ public sealed partial class Player
     /// <summary>Remains true after removal, distinguishing a departed player from one still entering.</summary>
     public bool HasJoinedInstance { get => Volatile.Read(ref field); internal set => Volatile.Write(ref field, value); }
     public bool CanPublishToArea => Instance?.Presence.CanPublish(Id, this) ?? (!Closed && !LeavingArea);
-    // Identifies guarded buff writes without keeping a departed player alive.
-    internal readonly object BuffOwner = new();
+    /// <summary>Identifies one stay in the area, including its initial creation snapshot.
+    /// A retained player gets a fresh identity after leaving, even if it returns under the same id.</summary>
+    public sealed class AreaRegistration
+    {
+        readonly WeakReference<Player> owner;
+        internal AreaRegistration(Player player) => owner = new(player);
+        internal bool Current(GameArea area) => owner.TryGetTarget(out var player)
+            && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea
+            && ReferenceEquals(this, player.registration);
+    }
+    volatile AreaRegistration? registration;
+    public AreaRegistration Registration => registration ?? StartRegistration();
+    AreaRegistration StartRegistration()
+    {
+        var next = new AreaRegistration(this);
+        return Interlocked.CompareExchange(ref registration, next, null) ?? next;
+    }
+    internal void EndRegistration() => registration = null;
+
     public PlayerObject? PeerTemplate;
     /// <summary>The auras this player shares with its allies, set when its stats change (RefreshPeerScale).</summary>
     public IReadOnlyList<SharedAura> SharedAuras = [];

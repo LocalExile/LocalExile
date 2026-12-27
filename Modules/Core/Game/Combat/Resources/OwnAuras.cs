@@ -595,8 +595,17 @@ public static partial class Game
         if (!player.Connection.PlayerObjectCreated && !player.Connection.PlayerSent) return snapshot();
         var packets = new List<byte[]>();
         var buffPub = AuraBuffPublishCaches.GetOrCreateValue(player);
-        var receivedRecords = ReconcileReceivedAuraRecordsLocked(player,
-            restore: player.ReceivedAuras.Count > 0 && !buffPub.RowsCurrent(player.Area));
+        // Claim the rows before staging even the first received aura. Pool recalculation can
+        // run callbacks, including retirement of the previous owner, before our own auras follow.
+        bool rowsCurrent = buffPub.RowsCurrent(player.Area);
+        var rows = buffPub.BuffRows;
+        long clearVer = buffPub.BuffClearVersion;
+        if (!rowsCurrent)
+        {
+            rows = player.Area.Buffs.ObserveRows(player.Id, player, out clearVer, roster);
+            if (rows is null) return [];
+        }
+        var receivedRecords = ReconcileReceivedAuraRecordsLocked(player, restore: !rowsCurrent);
         if (receivedRecords.Length > 0) packets.AddRange(receivedRecords);
         ClampReservedResources(player);
         // The player's own aura buffs are its auras now (both buffs of each, Generosity's too: its received one only has
@@ -618,7 +627,7 @@ public static partial class Game
         }
         FlushTemporaryAuraRenewalsLocked(player);
         bool buffsMatch = !mutated && !replay && !player.AuraStatsDirty && receivedRecords.Length == 0
-            && !hasTempDue && buffPub.RowsCurrent(player.Area)
+            && !hasTempDue && rowsCurrent && buffPub.RowsCurrent(player.Area)
             && buffPub.AuraAreaPct == auraAreaPct
             && buffPub.FleshAreaPct == fleshAreaPct
             && buffPub.Auras.Length == player.Auras.Count;
@@ -634,8 +643,6 @@ public static partial class Game
         buffPub.Valid = false;
         if (!buffsMatch)
         {
-            var rows = player.Area.Buffs.ObserveRows(player.Id, player, out long clearVer, roster);
-            if (rows is null) return [];
             var skills = SkillsFor(player);
             int RadiusOf(AuraCatalog.Aura aura) => AuraRadius.Of(aura,
                 auraAreaPct + (AuraCatalog.Family(aura.EffectId) == StanceCatalog.FleshAndStone ? fleshAreaPct : 0),

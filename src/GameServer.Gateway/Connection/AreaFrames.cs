@@ -1062,9 +1062,17 @@ public sealed class AreaFrames
                 foreach (var m in gone)
                 {
                     var id = new EntityId(m.Player.Id);
-                    owned.Timers.DropOwner(id);
-                    owned.Zones.DropOwner(id);
-                    owned.Entities.Remove(id);
+                    // A replacement can already be using this entity, even before its first
+                    // frame. Only the departing connection's private subscriptions always go.
+                    bool retire;
+                    lock (owned.Buffs.PlayerRemovalGate)
+                    {
+                        retire = owned.Buffs.CanRetire(m.Player, local: true);
+                        if (retire) owned.Zones.DropOwner(id);
+                    }
+                    // Entity removal cancels its timers. Run their callbacks outside the buff
+                    // lock, including when the player left before its first entity step.
+                    if (retire && !owned.Entities.Remove(id)) owned.Timers.DropOwner(id);
                     owned.Delta.RemoveViewer(m.Player);
                     owned.Objects.RemoveRecipient(m.Player);
                     owned.Life.RemovePlayer(m.Player);
