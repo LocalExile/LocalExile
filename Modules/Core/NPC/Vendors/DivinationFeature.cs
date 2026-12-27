@@ -69,13 +69,16 @@ static class DivinationFeature
 
     internal static bool Current(Player player)
     {
-        lock (player.Npcs)
-            return !player.Closed && !player.LeavingArea && player.PlayerLife > 0
-                && player.Sale is null && player.Trade is null
-                && player.ModuleWindow == Owner && Sessions.TryGetValue(player, out var session)
-                && player.TalkingTo == session.Id && player.Npcs.TryGetValue(session.Id, out var npc)
-                && ReferenceEquals(npc, session.Npc);
+        lock (player.Npcs) return CurrentLocked(player);
     }
+
+    // Move and turn-in hold the NPC lock across the save transaction, including this session check.
+    static bool CurrentLocked(Player player) =>
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+        && player.Sale is null && player.Trade is null
+        && player.ModuleWindow == Owner && Sessions.TryGetValue(player, out var session)
+        && player.TalkingTo == session.Id && player.Npcs.TryGetValue(session.Id, out var npc)
+        && ReferenceEquals(npc, session.Npc);
 
     static bool CanDeposit(Player player) => Current(player)
         && ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault() is { } held
@@ -83,9 +86,10 @@ static class DivinationFeature
 
     static void Close(Player player)
     {
-        Sessions.Remove(player);
-        if (player.ModuleWindow == Owner)
+        lock (player.Npcs)
         {
+            Sessions.Remove(player);
+            if (player.ModuleWindow != Owner) return;
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
@@ -149,13 +153,14 @@ static class DivinationFeature
         var prefSlot = items.Items(Row).FirstOrDefault();
         (int Limit, int FullLimit)? clickedLimits = prefClicked is null ? null : PlayerInventories.ResolveStackLimits(prefClicked.Item, ShapeOf);
         (int Limit, int FullLimit)? slotLimits = prefSlot is null ? null : PlayerInventories.ResolveStackLimits(prefSlot.Item, ShapeOf);
-        return Saves.Atomically<IReadOnlyList<Change>>(() => MoveLocked(player, request, expandedAllowed, prefClicked, clickedLimits, prefSlot, slotLimits));
+        lock (player.Npcs)
+            return Saves.Atomically(() => MoveLocked(player, request, expandedAllowed, prefClicked, clickedLimits, prefSlot, slotLimits));
     }
 
     static IReadOnlyList<Change> MoveLocked(Player player, InstanceDivination.Move request, bool expandedAllowed,
         InventoryItem? prefClicked, (int Limit, int FullLimit)? clickedLimits, InventoryItem? prefSlot, (int Limit, int FullLimit)? slotLimits)
     {
-        if (!Current(player) || !expandedAllowed) return [];
+        if (!CurrentLocked(player) || !expandedAllowed) return [];
         var items = ItemsOf(player);
         byte main = PlayerInventories.MainInventory;
         byte source = request.IntoWindow ? (request.Expanded ? PlayerInventories.ExpandedInventory : main) : Row;
@@ -225,9 +230,15 @@ static class DivinationFeature
     internal static InventoryItem? TurnIn(Player player, Random? random = null) =>
         TurnInWithCard(player, random)?.Changed;
 
-    internal static (InventoryItem Changed, uint CardTypeHash)? TurnInWithCard(Player player, Random? random = null) => Saves.Atomically<(InventoryItem, uint)?>(() =>
+    internal static (InventoryItem Changed, uint CardTypeHash)? TurnInWithCard(Player player, Random? random = null)
     {
-        if (!Current(player)) return null;
+        lock (player.Npcs)
+            return Saves.Atomically(() => TurnInLocked(player, random));
+    }
+
+    static (InventoryItem Changed, uint CardTypeHash)? TurnInLocked(Player player, Random? random)
+    {
+        if (!CurrentLocked(player)) return null;
         var items = ItemsOf(player);
         var slot = items.Items(Row);
         if (slot.Count != 1 || items.Offered().Any(i => i.Id == slot[0].Id)
@@ -239,5 +250,5 @@ static class DivinationFeature
         var result = DivinationRewards.Create(reward, ItemsFor(player), UniquesFor(player), RollsFor(player),
             random ?? AreaRng(player), player.Pools.Level, LeagueFor(player).HardMode);
         return result is null ? null : items.Change(Row, slot[0].Id, _ => result) is { } changed ? (changed, cardTypeHash) : null;
-    });
+    }
 }
