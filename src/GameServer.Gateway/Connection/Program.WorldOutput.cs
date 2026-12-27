@@ -183,7 +183,8 @@ public partial class Program
             if (record.Kind == OutputRecord.RecordKind.Create)
             {
                 long sequence = target.AreaSequence ??= target.Sequence;
-                if (!framed) player.Connection.NoteAreaCreate(target.Id, sequence);
+                target.ViewerSequence = target.Sequence;
+                if (!framed) player.Connection.NoteAreaCreate(target.Id, sequence, target.ViewerSequence);
                 if (sequence == target.Sequence) player.Area.Delta.RegisterPrivate(target.Id, player, sequence);
                 else player.Area.Objects.RecordReconstruction(target.Id, player, sequence);
             }
@@ -285,12 +286,14 @@ public partial class Program
         public Player.ProjectileRegistration? Registration;
 
         long started;
+        readonly long? observedCopy = sequence.HasValue ? player.Connection.ViewerCreateOf(id) : null;
         WorldObject? predecessor;
         public void BeginCreate()
         {
             predecessor = player.Connection.WorldOutput.DirectPredecessor(id);
             if (privateView)
             {
+                started = WorldObject.NextSequence();
                 sequence = area.Objects.CreationOf(id);
                 return;
             }
@@ -299,13 +302,13 @@ public partial class Program
 
         public void EndCreate()
         {
-            if (started != 0) area.Objects.EndCreate(player, id, started);
+            if (!privateView && started != 0) area.Objects.EndCreate(player, id, started);
         }
 
         public void RemovedAfterWrite(long original)
         {
             player.Connection.ForgetAreaCreate(id, original, exact: true);
-            player.Connection.WorldOutput.RemovedDirect(id, original);
+            if (predecessor is not null) player.Connection.WorldOutput.RemovedDirect(id, original, predecessor);
         }
 
         public static DirectReplay? Capture(Player player, uint id, string? log, bool remove = false)
@@ -332,10 +335,12 @@ public partial class Program
         {
             if (CreatesObject) return true;
             if (!ReferenceEquals(player.Area, area)) return false;
+            if (removal.HasValue) predecessor = player.Connection.WorldOutput.DirectPredecessor(id);
             var current = (removal.HasValue ? player.Connection.WorldOutput.CreationOf(id) : null)
                 ?? player.Connection.AreaCreateOf(id) ?? (privateView ? area.Delta.PrivateCreationOf(id, player) : area.Objects.CreationOf(id));
             sequence ??= current;
-            return sequence == current;
+            return sequence == current
+                && (observedCopy is null || observedCopy == player.Connection.ViewerCreateOf(id));
         }
 
         // A predictive owner may withdraw its shared create before the first frame writes.
@@ -351,7 +356,7 @@ public partial class Program
 
         void Retire(long original, long generation)
         {
-            player.Connection.WorldOutput.RemovedDirect(id, original);
+            if (predecessor is not null) player.Connection.WorldOutput.RemovedDirect(id, original, predecessor);
             if (privateView) area.Delta.RetirePrivate(id, player, original);
             else area.Objects.RetireWithUpdates(id, player, generation, log, original, FinalUpdates);
         }
@@ -366,8 +371,8 @@ public partial class Program
                     player.Connection.WorldOutput.RemovedDirect(id, prior, predecessor);
                 if (privateView)
                 {
-                    long created = sequence ?? WorldObject.NextSequence();
-                    player.Connection.NoteAreaCreate(id, created);
+                    long created = sequence ?? started;
+                    player.Connection.NoteAreaCreate(id, created, started);
                     if (sequence.HasValue) area.Objects.RecordReconstruction(id, player, created);
                     else area.Delta.RegisterPrivate(id, player, created);
                     return;
@@ -389,11 +394,13 @@ public partial class Program
     }
 
     static AreaDelta.Record? PendingRemoval(Player player, uint id) =>
-        player.Connection.FrameCreateOf(id) is { } seen ? PendingRemoval(player, seen) : null;
+        player.Connection.FrameCreateOf(id) is { } seen ? PendingRemoval(player, id, seen) : null;
 
-    static AreaDelta.Record? PendingRemoval(Player player, long sequence) =>
-        (player.Area.PendingRemoval(sequence, player) ?? player.Connection.EntryRemoval(sequence)) is { } record
-            && record.For(player) ? record : null;
+    static AreaDelta.Record? PendingRemoval(Player player, uint id, long sequence) =>
+        (player.Area.PendingRemoval(sequence, player, player.Connection.FrameViewerOf(id))
+            ?? player.Connection.EntryRemoval(sequence)) is { } record
+            && record.For(player)
+            && (record.Only is null || record.ViewerSequence == player.Connection.FrameViewerOf(id)) ? record : null;
 
     // The first record is the create, followed by any wake and initial updates. Keep the
     // original registration even if departure captures it while the write is in progress.
@@ -417,7 +424,7 @@ public partial class Program
             if (project() is not { Length: > 0 } records || records[0].Length == 0) return null;
             if (replay is not null) replay.Records = records;
             if (replay is not null && (player.Connection.AreaCreateOf(id) ?? player.Connection.WorldOutput.CreationOf(id)) is { } seen
-                && PendingRemoval(player, seen) is { } old)
+                && PendingRemoval(player, id, seen) is { } old)
             {
                 replay.Replaces = (seen, old.LocalRemoval);
                 if (player.Connection.IsAreaObjectPublished(id))
@@ -721,8 +728,11 @@ public partial class Program
                     ? target.AreaSequence ?? player.Connection.AreaCreateOf(target.Id) : null;
                 if (record.Kind == OutputRecord.RecordKind.Create && target is not null)
                 {
-                    if (only is not null && player.Area.Objects.CreationOf(target.Id) is { } shared)
-                        target.AreaSequence = shared;
+                    if (only is not null)
+                    {
+                        target.ViewerSequence = target.Sequence;
+                        if (player.Area.Objects.CreationOf(target.Id) is { } shared) target.AreaSequence = shared;
+                    }
                     sequence = target.AreaSequence;
                 }
                 delta.Add(new(target?.Id ?? 0, record.Bytes, record.Log,
@@ -735,6 +745,7 @@ public partial class Program
                     }, Only: only)
                 {
                     CreateSequence = sequence ?? 0,
+                    ViewerSequence = only is null ? 0 : target?.ViewerSequence ?? 0,
                     DirectRemoval = record.Kind == OutputRecord.RecordKind.Remove ? sequence : null,
                     LocalRemoval = record.Kind == OutputRecord.RecordKind.Remove
                         && only is not null && target is not null
@@ -892,7 +903,8 @@ public partial class Program
         connection.PublishFrameViews();
         if (connection.ServerFrame == 1) connection.Player.Area.Objects.FinishEntry(connection.Player);
         foreach (var birth in frame.Births)
-            if (birth.Direct && birth.AreaSequence is { } sequence) connection.NoteAreaCreate(birth.Id, sequence);
+            if (birth.Direct && birth.AreaSequence is { } sequence)
+                connection.NoteAreaCreate(birth.Id, sequence, birth.ViewerSequence);
         connection.WorldOutput.Written(frame.Births, frame.Removals, frameEnded);
     }
 
@@ -935,8 +947,9 @@ public partial class Program
             if (record.Kind == AreaDelta.Kind.Create && connection.SkipAreaCreate(record))
             {
                 // An equal predictive copy can satisfy a birth admitted during its write.
-                if (connection.FrameCreateOf(id) == record.CreateSequence)
-                    connection.WorldOutput.PrepareAreaCreate(id, record.CreateSequence, ref births, ref removals);
+                if (connection.FrameCreateOf(id) == record.CreateSequence
+                    && connection.FrameViewerOf(id) == record.ViewerSequence)
+                    connection.WorldOutput.PrepareAreaCreate(record, ref births, ref removals);
                 continue;
             }
             bool afterLocalCreate = false;
@@ -967,6 +980,8 @@ public partial class Program
             if (record.Kind == AreaDelta.Kind.Create
                 && PendingRemoval(player, record.Entity) is { } old && old.DirectRemoval != record.CreateSequence)
                 Deliver(old);
+            if (record.LocalRemoval is not null && record.ViewerSequence != connection.FrameViewerOf(record.Entity))
+                return;
             bool beforeLocalCreate = false;
             if (record.Kind == AreaDelta.Kind.Remove
                 && !connection.WorldOutput.PrepareAreaRemoval(record, connection.FrameCreateOf(record.Entity),
@@ -975,7 +990,7 @@ public partial class Program
             if (record.LocalRemoval is { } local) local.Consumed = true;
             if (!visible || !connection.TakeHitRecord(record, shared)) return;
             if (record.Kind == AreaDelta.Kind.Create)
-                connection.WorldOutput.PrepareAreaCreate(record.Entity, record.CreateSequence, ref births, ref removals);
+                connection.WorldOutput.PrepareAreaCreate(record, ref births, ref removals);
             // Local packets win equal-order ties in the merge below. Splice the entire
             // end phase of the old lifetime ahead of its local successor, including destroy.
             var end = shared;

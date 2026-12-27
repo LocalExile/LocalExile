@@ -31,6 +31,7 @@ public sealed class AreaDelta(GameArea area)
         internal bool PublishedOnly { get; init; }
         internal WorldOutput.Packet[]? FinalUpdates { get; init; }
         internal long CreateSequence { get; init; }
+        internal long ViewerSequence { get; init; }
         internal QueuedCreate? Delivery { get; init; }
         internal ViewerRemoval? LocalRemoval { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player))
@@ -62,6 +63,7 @@ public sealed class AreaDelta(GameArea area)
     {
         internal readonly uint Id = record.Entity;
         internal readonly long Sequence = record.CreateSequence;
+        internal readonly long ViewerSequence = record.ViewerSequence;
         internal readonly Player? Only = record.Only, Except = record.Except;
         internal HashSet<Player>? Skipped;
     }
@@ -78,17 +80,18 @@ public sealed class AreaDelta(GameArea area)
             queue.Add(copy);
         }
         if (record.Only is { } viewer && viewer.Connection.AreaCreateOf(copy.Id) > copy.Sequence)
-            SkipQueued(viewer, copy.Id, copy.Sequence, copy.Sequence);
+            SkipQueued(viewer, copy.Id, copy.Sequence, copy.Sequence, long.MaxValue);
         return record with { Delivery = copy };
     }
 
-    internal void SkipQueued(Player viewer, uint id, long from, long through)
+    internal void SkipQueued(Player viewer, uint id, long from, long through, long viewerThrough)
     {
         lock (deliveries)
         {
             if (!deliveries.TryGetValue(id, out var queue)) return;
             foreach (var copy in queue)
                 if (copy.Sequence >= from && copy.Sequence <= through
+                    && (copy.Sequence < through || copy.ViewerSequence <= viewerThrough)
                     && copy.Except != viewer && (copy.Only is null || copy.Only == viewer))
                     (copy.Skipped ??= []).Add(viewer);
         }
@@ -336,20 +339,18 @@ public sealed class AreaDelta(GameArea area)
     {
         player.Connection.AreaDetached = true;
         List<uint>? empty = null;
-        if (Volatile.Read(ref viewerCount) != 0)
+        // A first registration may already be under this lock, before publishing viewerCount.
+        lock (viewers)
         {
-            lock (viewers)
+            foreach (var (entity, list) in viewers)
             {
-                foreach (var (entity, list) in viewers)
-                {
-                    if (list.Remove(player) && list.Count == 0)
-                        (empty ??= []).Add(entity);
-                }
-                if (empty is not null)
-                {
-                    foreach (uint entity in empty) viewers.Remove(entity);
-                    Volatile.Write(ref viewerCount, viewers.Count);
-                }
+                if (list.Remove(player) && list.Count == 0)
+                    (empty ??= []).Add(entity);
+            }
+            if (empty is not null)
+            {
+                foreach (uint entity in empty) viewers.Remove(entity);
+                Volatile.Write(ref viewerCount, viewers.Count);
             }
         }
         // A disconnect has no Remove record. Retire components when the last private view vanishes.
@@ -443,7 +444,10 @@ public sealed class AreaDelta(GameArea area)
     /// <summary>A framed update for the exact object the sender observed or admitted.</summary>
     public void AddWorld(WorldObject target, byte[] bytes, string? log, WorldOrder order, Player? only) =>
         Add(new(target.Id, bytes, log, order, Kind.World, Only: only)
-            { CreateSequence = Program.ReplayableEntity(target.Id) ? target.AreaSequence ?? 0 : 0 });
+            {
+                CreateSequence = Program.ReplayableEntity(target.Id) ? target.AreaSequence ?? 0 : 0,
+                ViewerSequence = only is null ? 0 : target.ViewerSequence,
+            });
 
     public void Add(Record record)
     {

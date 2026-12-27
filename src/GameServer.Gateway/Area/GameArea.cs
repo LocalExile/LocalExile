@@ -317,9 +317,9 @@ public sealed class GameArea(ulong seed) : IHasComponents
     // to those writers until the step after its delta was taken.
     // A private reconstruction shares its sequence with the broadcast object.
     // Retiring one viewer must leave both the broadcast and other viewers independent.
-    readonly Dictionary<(long Sequence, Player? Viewer),
+    readonly Dictionary<(long Sequence, Player? Viewer, long Copy),
         (AreaDelta.Record Record, Player? HeldFor)> pendingRemovals = [];
-    readonly List<(long Sequence, Player? Viewer)> takenRemovals = [];
+    readonly List<(long Sequence, Player? Viewer, long Copy)> takenRemovals = [];
 
     internal void RouteRemoval(AreaDelta.Record record, long? expectedGeneration)
     {
@@ -329,13 +329,10 @@ public sealed class GameArea(ulong seed) : IHasComponents
             if (record.Only is { } recipient && !recipient.Connection.CanReceiveArea) return;
             if (record.Only is { } viewer && record.LocalRemoval is null)
                 record = record with { LocalRemoval = new(viewer, WorldObject.LatestSequence) };
-            var key = (record.DirectRemoval!.Value, record.Only);
+            var key = (record.DirectRemoval!.Value, record.Only, record.ViewerSequence);
             if (driven && !pendingRemovals.TryAdd(key, (record, null)))
             {
-                // A second private reconstruction can retire before the first
-                // removal drains. Both records stay in their original frame order.
-                if (pendingRemovals[key].Record.LocalRemoval is not { } prior
-                    || !prior.Consumed && prior.Through == record.LocalRemoval?.Through) return;
+                if (pendingRemovals[key].Record.LocalRemoval?.Consumed != true) return;
                 takenRemovals.Remove(key);
                 pendingRemovals[key] = (record, null);
             }
@@ -358,17 +355,30 @@ public sealed class GameArea(ulong seed) : IHasComponents
     {
         lock (deferred)
         {
-            if (viewer is not null && pendingRemovals.TryGetValue((sequence, viewer), out var local)
+            // A new birth must wait for any previous private terminal for this viewer.
+            if (viewer is not null)
+                foreach (var (key, pending) in pendingRemovals)
+                    if (key.Sequence == sequence && key.Viewer == viewer && pending.Record.For(viewer))
+                        return pending.Record;
+            return PendingRemoval(sequence, null, 0);
+        }
+    }
+
+    internal AreaDelta.Record? PendingRemoval(long sequence, Player? viewer, long copy)
+    {
+        lock (deferred)
+        {
+            if (viewer is not null && pendingRemovals.TryGetValue((sequence, viewer, copy), out var local)
                 && local.Record.For(viewer)) return local.Record;
-            return pendingRemovals.TryGetValue((sequence, null), out var shared) ? shared.Record : null;
+            return pendingRemovals.TryGetValue((sequence, null, 0), out var shared) ? shared.Record : null;
         }
     }
 
     // Entry cleanup fills a missed broadcast. A removal still queued for
     // a future frame must keep its place behind the original presentations.
-    internal bool RemovalQueued(long sequence, Player? viewer, Player recipient)
+    internal bool RemovalQueued(AreaDelta.Record record, Player recipient)
     {
-        var key = (sequence, viewer);
+        var key = (record.DirectRemoval!.Value, record.Only, record.ViewerSequence);
         lock (deferred)
             return pendingRemovals.TryGetValue(key, out var pending)
                 && (pending.HeldFor is null || pending.HeldFor == recipient) && !takenRemovals.Contains(key);
@@ -384,7 +394,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
             foreach (var record in records)
             {
                 if (record.DirectRemoval is not { } sequence) continue;
-                var key = (sequence, record.LocalRemoval?.Viewer);
+                var key = (sequence, record.LocalRemoval?.Viewer, record.ViewerSequence);
                 if (!pendingRemovals.TryGetValue(key, out var original)
                     || !ReferenceEquals(record.LocalRemoval, original.Record.LocalRemoval)) continue;
                 if (record.Only is null && record.Except != original.Record.Except)

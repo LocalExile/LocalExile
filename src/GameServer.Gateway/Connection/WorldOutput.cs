@@ -22,6 +22,7 @@ public sealed class WorldObject
     internal readonly long Sequence = NextSequence();
     internal Player.ProjectileRegistration? Registration;
     // Shared and direct births can both own replay before their first frame reaches the viewer.
+    internal long ViewerSequence;
     long areaSequence;
     internal long? AreaSequence
     {
@@ -280,7 +281,11 @@ public sealed class WorldOutput
             // A record may name an ID whose create is still queued behind it (a pickup racing a drop). Keep a
             // placeholder that the real create retires, so the record can still be admitted without blocking that create.
             var placeholder = new WorldObject(this, id, true, placeholder: true);
-            if (Program.ReplayableEntity(id)) placeholder.AreaSequence = viewer?.Connection.AreaCreateOf(id);
+            if (Program.ReplayableEntity(id) && viewer is not null)
+            {
+                placeholder.AreaSequence = viewer.Connection.AreaCreateOf(id);
+                placeholder.ViewerSequence = viewer.Connection.ViewerCreateOf(id);
+            }
             objects.Add(id, placeholder); return placeholder;
         }
     }
@@ -768,15 +773,23 @@ public sealed class WorldOutput
 
     // A shared birth is admissible to the area immediately. Other producers wait
     // until this viewer actually receives it. A replacement also ends any older handle.
-    internal void PrepareAreaCreate(uint id, long sequence, ref List<WorldObject>? births, ref List<WorldObject>? removals)
+    internal void PrepareAreaCreate(AreaDelta.Record record, ref List<WorldObject>? births,
+        ref List<WorldObject>? removals)
     {
+        uint id = record.Entity;
+        long sequence = record.CreateSequence;
         lock (sync)
         {
             if (!objects.TryGetValue(id, out var target)) return;
-            if (target.Placeholder) target.AreaSequence ??= sequence;
+            if (target.Placeholder)
+            {
+                target.AreaSequence ??= sequence;
+                target.ViewerSequence = record.ViewerSequence;
+            }
             if (target.AreaSequence == sequence)
             {
-                if (target.State == WorldObject.BirthState.Admitted) (births ??= []).Add(target);
+                if (target.State == WorldObject.BirthState.Admitted && target.ViewerSequence == record.ViewerSequence)
+                    (births ??= []).Add(target);
             }
             else if (target.AreaSequence < sequence && !target.RemovalRequested)
             {
@@ -795,12 +808,12 @@ public sealed class WorldOutput
     }
 
     // A predictive write can finish a shared incarnation without another frame for its sender.
-    internal void RemovedDirect(uint id, long sequence, WorldObject? expected = null)
+    internal void RemovedDirect(uint id, long sequence, WorldObject expected)
     {
         lock (sync)
         {
             if (!objects.TryGetValue(id, out var target) || target.State == WorldObject.BirthState.Reserved
-                || expected is not null && target != expected
+                || target != expected
                 || target.RemovalRequested || !target.Placeholder && target.AreaSequence != sequence) return;
             target.RemovalRequested = true;
             target.Invalidated.TrySetResult(false);

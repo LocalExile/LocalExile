@@ -502,6 +502,7 @@ public sealed class AreaObjectRecords(GameArea area)
             WorldOrder.Last, AreaDelta.Kind.Remove, Only: viewer)
         {
             DirectRemoval = sequence, RemovalThrough = sequence,
+            ViewerSequence = viewer.Connection.ViewerCreateOf(id),
             FinalUpdates = finalUpdate is null ? null : [new(finalUpdate, null, WorldOrder.First, SharedView: true)],
         };
         viewer.Connection.RetainEntryRemoval(record);

@@ -81,7 +81,9 @@ public sealed partial class Connection(Player player)
     // change for other viewers. Its real removal forgets the id without a second remove on this wire.
     HashSet<uint>? hiddenObjects;
     readonly Lock areaPublishedGate = new();
-    Dictionary<uint, long>? areaPublishedObjects;
+    // Private reconstructions have their own wire incarnation even when they borrow the same area lifetime.
+    readonly record struct Copy(long Sequence, long Viewer);
+    Dictionary<uint, Copy>? areaPublishedObjects;
     // A producer can disconnect before its first frame, or later see another producer's
     // replacement. Departure needs its own admission even after WorldOutput.Close.
     Dictionary<uint, long>? ownedCreates;
@@ -98,7 +100,7 @@ public sealed partial class Connection(Player player)
         bool queued = WorldOutput.CreationOf(record.Entity) == sequence;
         lock (areaPublishedGate)
             if (CanReceiveArea && ServerFrame == 0
-                && (queued || areaPublishedObjects?.GetValueOrDefault(record.Entity) == sequence))
+                && (queued || areaPublishedObjects?.GetValueOrDefault(record.Entity).Sequence == sequence))
                 (entryRemovals ??= [])[sequence] = record;
     }
 
@@ -114,8 +116,8 @@ public sealed partial class Connection(Player player)
         {
             if (entryRemovals is null) return delta;
             List<AreaDelta.Record>? result = null;
-            foreach (var (sequence, record) in entryRemovals)
-                if (!player.Area.RemovalQueued(sequence, record.Only, player))
+            foreach (var record in entryRemovals.Values)
+                if (!player.Area.RemovalQueued(record, player))
                     (result ??= [.. delta ?? []]).Add(record with { Only = player, Except = null });
             return result ?? delta;
         }
@@ -147,18 +149,24 @@ public sealed partial class Connection(Player player)
     // Only the viewer's emitted lifetime. A pending local create lives on its WorldObject.
     internal long? AreaCreateOf(uint id)
     {
-        lock (areaPublishedGate) return areaPublishedObjects?.TryGetValue(id, out long sequence) == true ? sequence : null;
+        lock (areaPublishedGate) return areaPublishedObjects?.TryGetValue(id, out var copy) == true
+            ? copy.Sequence : null;
     }
 
-    internal void NoteAreaCreate(uint id, long sequence, bool direct = true)
+    internal long ViewerCreateOf(uint id)
+    {
+        lock (areaPublishedGate) return areaPublishedObjects?.GetValueOrDefault(id).Viewer ?? 0;
+    }
+
+    internal void NoteAreaCreate(uint id, long sequence, long viewerSequence = 0, bool direct = true)
     {
         lock (areaPublishedGate)
         {
             hiddenObjects?.Remove(id);
-            (areaPublishedObjects ??= [])[id] = sequence;
+            (areaPublishedObjects ??= [])[id] = new(sequence, viewerSequence);
             // A direct write also supersedes a queued join of this very lifetime.
             // A frame publishing its own copy only supersedes older deliveries.
-            SkipQueuedCreates(id, 0, direct ? sequence : sequence - 1);
+            SkipQueuedCreates(id, 0, direct ? sequence : sequence - 1, viewerSequence);
             if (ownedCreates?.TryGetValue(id, out long owned) == true && owned < sequence) ownedCreates.Remove(id);
             if (cancelledCreates?.GetValueOrDefault(id) < sequence) cancelledCreates.Remove(id);
         }
@@ -169,12 +177,13 @@ public sealed partial class Connection(Player player)
         lock (areaPublishedGate)
         {
             if (ownedCreates?.TryGetValue(id, out long owned) == true && owned <= through) ownedCreates.Remove(id);
-            if (areaPublishedObjects?.TryGetValue(id, out long seen) == true && (exact ? seen == through : seen <= through))
+            if (areaPublishedObjects?.TryGetValue(id, out var seen) == true
+                && (exact ? seen.Sequence == through : seen.Sequence <= through))
             {
                 areaPublishedObjects.Remove(id);
-                entryRemovals?.Remove(seen);
+                entryRemovals?.Remove(seen.Sequence);
                 hiddenObjects?.Remove(id);
-                SkipQueuedCreates(id, seen, seen);
+                SkipQueuedCreates(id, seen.Sequence, seen.Sequence, seen.Viewer);
             }
         }
     }
@@ -198,29 +207,33 @@ public sealed partial class Connection(Player player)
         }
     }
 
-    void SkipQueuedCreates(uint id, long from, long through)
+    void SkipQueuedCreates(uint id, long from, long through, long viewerThrough = long.MaxValue)
     {
         if (!Program.ReplayableEntity(id)) return;
-        player.Area.Delta.SkipQueued(player, id, from, through);
+        player.Area.Delta.SkipQueued(player, id, from, through, viewerThrough);
         // Copies deferred behind a local birth now belong to this send gate alone.
         if (DeferredAreaRecords is not { } delayed) return;
         for (int i = delayed.Count - 1; i >= 0; i--)
         {
             var record = delayed[i];
             if (record.Kind == AreaDelta.Kind.Create && record.Entity == id
-                && record.CreateSequence >= from && record.CreateSequence <= through)
+                && record.CreateSequence >= from && record.CreateSequence <= through
+                && (record.CreateSequence < through || record.ViewerSequence <= viewerThrough))
                 delayed.RemoveAt(i);
         }
     }
 
     // Only the send gate reads these changes until the frame write succeeds. Later
     // records in the same frame need the new view, other producers still see the old one.
-    readonly record struct FrameView(long? Sequence, bool Hidden, long? Retired = null);
+    readonly record struct FrameView(long? Sequence, bool Hidden, long? Retired = null, long Viewer = 0);
     Dictionary<uint, FrameView>? frameViews;
     internal List<AreaDelta.Record>? DeferredAreaRecords;
 
     internal long? FrameCreateOf(uint id) =>
         frameViews?.TryGetValue(id, out var view) == true ? view.Sequence : AreaCreateOf(id);
+
+    internal long FrameViewerOf(uint id) =>
+        frameViews?.TryGetValue(id, out var view) == true ? view.Viewer : ViewerCreateOf(id);
 
     bool FrameHidden(uint id) => frameViews?.TryGetValue(id, out var view) == true
         ? view.Hidden : hiddenObjects?.Contains(id) == true;
@@ -237,7 +250,7 @@ public sealed partial class Connection(Player player)
             foreach (var (id, view) in frameViews)
             {
                 if (view.Retired is { } through) ForgetAreaCreate(id, through);
-                if (view.Sequence is { } sequence) NoteAreaCreate(id, sequence, direct: false);
+                if (view.Sequence is { } sequence) NoteAreaCreate(id, sequence, view.Viewer, direct: false);
                 if (view.Hidden) (hiddenObjects ??= []).Add(id);
             }
             frameViews.Clear();
@@ -249,7 +262,8 @@ public sealed partial class Connection(Player player)
         if (!record.For(player)) return false;
         uint id = record.Entity;
         if (record.Kind is AreaDelta.Kind.World or AreaDelta.Kind.Hide && record.CreateSequence != 0
-            && !afterLocalCreate && FrameCreateOf(id) != record.CreateSequence) return false;
+            && !afterLocalCreate && (FrameCreateOf(id) != record.CreateSequence
+                || record.ViewerSequence != 0 && FrameViewerOf(id) != record.ViewerSequence)) return false;
         if (cancelledCreates is not null)
             lock (areaPublishedGate)
                 if (cancelledCreates.TryGetValue(id, out long through)
@@ -258,12 +272,12 @@ public sealed partial class Connection(Player player)
         if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
         if (record.Kind == AreaDelta.Kind.Create)
         {
-            (frameViews ??= [])[id] = new(record.CreateSequence, false);
+            (frameViews ??= [])[id] = new(record.CreateSequence, false, Viewer: record.ViewerSequence);
             return true;
         }
         bool hidden = !afterLocalCreate && FrameHidden(id);
         if (record.Kind == AreaDelta.Kind.Hide)
-            (frameViews ??= [])[id] = new(FrameCreateOf(id), true);
+            (frameViews ??= [])[id] = new(FrameCreateOf(id), true, Viewer: FrameViewerOf(id));
         else if (record.Kind == AreaDelta.Kind.Remove)
             (frameViews ??= [])[id] = new(null, false, record.RemovalThrough ?? long.MaxValue);
         return !hidden;
