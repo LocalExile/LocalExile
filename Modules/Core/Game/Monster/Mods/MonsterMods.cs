@@ -1370,7 +1370,6 @@ public static partial class Game
             at = m.RuleAilments.NextChangeAt(at, IsAlternateElementalAilment))
             (cuts ??= []).Add(at);
         SpreadChill.CollectChanges(m, from, until, ref cuts);
-        SpreadIgnite.CollectChanges(m, from, until, ref cuts);
         if (m.HasSourceValues || m.HasPriorSourceValues)
         {
             m.CollectSourceMarkChanges(from, until, ref cuts);

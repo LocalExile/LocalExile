@@ -1345,7 +1345,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         foreach (var (key, mark) in sourceMarks)
         {
             if (key.Source != source) continue;
-            if (double.IsFinite(mark.From) && mark.From < now)
+            // Keep the key for earlier visits even if the source leaves on the exact frame of re-entry.
+            if (double.IsFinite(mark.From) && mark.From <= now)
                 sourceMarks[key] = (mark.From, Math.Min(mark.Until, now));
             else sourceMarks.Remove(key);
         }

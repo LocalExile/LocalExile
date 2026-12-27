@@ -784,8 +784,7 @@ public static partial class Game
                             m.Ignites.RemoveActive(now);
                             m.EndSourceMarks(InflictedKeys[(int)AilmentType.Ignite], now);
                             m.EndSourceMarks(OwnInflictedKeys[(int)AilmentType.Ignite], now);
-                            SpreadIgnite.End(m, now);
-                            ClearSpreadMarks(m, AilmentType.Ignite);
+                            EndSpreadMarks(m, AilmentType.Ignite, now);
                             if (WitherExpiryFloors.TryGetValue(m, out _))
                             {
                                 RecordTimedWitherUntil(m, now);
