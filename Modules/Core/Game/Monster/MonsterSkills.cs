@@ -1761,16 +1761,22 @@ public static partial class MonsterSkills
 
     // Between stun and TakeHit the attack is invalid but the old displacement still owns
     // the walk. A runner change or a new viewer must follow it through its last checked step.
-    static TravelMotion? TravelPath(SpawnedMonster m) =>
+    static TravelMotion? TravelHistory(SpawnedMonster m) =>
         m.Walk.DisplacementHistoryOwner is int owner && m.Binding is { } binding
         && Travels.TryGetValue(binding, out var motion) && motion.Action == owner && !motion.NewerAction
-        && (m.Walk.DisplacementAction == owner || motion.Stopping) ? motion : null;
+            ? motion : null;
+
+    static TravelMotion? TravelPath(SpawnedMonster m) =>
+        TravelHistory(m) is { } motion && (m.Walk.DisplacementAction == motion.Action || motion.Stopping)
+            ? motion : null;
 
     internal static bool CarryTravel(SpawnedMonster m) =>
         TravelPending(m) || TravelPath(m) is { } motion && (motion.Stopping || motion.Action != m.ActionGeneration);
 
-    internal static bool InterruptedTravel(SpawnedMonster m) =>
-        m.Walk.DisplacementAction is int owner && owner != m.ActionGeneration && TravelPath(m) is not null;
+    // Collision may already have stopped this order while its TakeHit was waiting.
+    internal static bool InterruptedTravel(SpawnedMonster m, int? interruptedAction = null) =>
+        (interruptedAction ?? m.Walk.DisplacementAction) is int owner && owner != m.ActionGeneration
+        && TravelHistory(m)?.Action == owner;
 
     internal static bool ReplayTravel(SpawnedMonster m, Player viewer, (int X, int Y) at)
     {
