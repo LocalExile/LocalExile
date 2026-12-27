@@ -1412,6 +1412,7 @@ public sealed partial class MercenaryModule
         var expectedInstance = player.Instance;
         var mapStats = MercenaryEquipment.MapStatsOf(player);
         var members = Members(player).ToArray();
+        long[] memberEpochs = Array.ConvertAll(members, CurrentAreaEpoch);
         Func<bool> still = () => SameOpenArea(player, area, epoch);
         // Authoritative victory notification runs once before any fallible presentation or departure checks.
         if (outcome is not null)
@@ -1455,21 +1456,30 @@ public sealed partial class MercenaryModule
         }
 
         // Clean up encounter manager-1 inventories on the clients that were sent them (at their first talk)
-        foreach (var member in members)
+        for (int i = 0; i < members.Length && !unloaded; i++)
         {
+            var member = members[i];
             if (!GotEncounterInventories(member)) continue;
-            Func<bool> memberStill = () => !member.Closed && !member.LeavingArea
+            long memberEpoch = memberEpochs[i];
+            Func<bool> memberStill = () => !unloaded && !member.Closed && !member.LeavingArea
                 && ReferenceEquals(member.Area, area)
-                && ReferenceEquals(member.Instance, expectedInstance);
+                && ReferenceEquals(member.Instance, expectedInstance)
+                && CurrentAreaEpoch(member) == memberEpoch;
             if (!memberStill()) continue;
-            await Send(member, InstanceInventories.RemoveInventory(
-                MercenaryWire.EncounterGearInventoryId, InstanceMercenaries.EncounterInventoryManager),
-                "0x00c1 remove encounter gear inventory", still: memberStill);
-            if (run.RucksackItems.Count > 0)
+            try
+            {
                 await Send(member, InstanceInventories.RemoveInventory(
-                    MercenaryWire.EncounterRucksackInventoryId,
-                    InstanceMercenaries.EncounterInventoryManager),
-                    "0x00c1 remove encounter rucksack inventory", still: memberStill);
+                    MercenaryWire.EncounterGearInventoryId, InstanceMercenaries.EncounterInventoryManager),
+                    "0x00c1 remove encounter gear inventory", still: memberStill);
+                if (run.RucksackItems.Count > 0)
+                    await Send(member, InstanceInventories.RemoveInventory(
+                        MercenaryWire.EncounterRucksackInventoryId,
+                        InstanceMercenaries.EncounterInventoryManager),
+                        "0x00c1 remove encounter rucksack inventory", still: memberStill);
+            }
+            catch (Exception ex) when (IsOutputFailure(member, ex))
+            {
+            }
         }
 
         if (!IsDuelInitiator(player, run) || !still()) return;
