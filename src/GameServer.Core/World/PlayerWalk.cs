@@ -926,8 +926,9 @@ public sealed class PlayerWalk
     /// <summary>Move the start of a pending charge without reissuing its line or changing its step speed.</summary>
     public void RetimeChargeStart(double now, double start)
     {
+        if (!double.IsFinite(now) || !double.IsFinite(start)) return;
         var path = _segments;
-        if (!ChargesThrough || path.Count != 1 || path[0].T0 <= now || start < now || !double.IsFinite(start)) return;
+        if (!ChargesThrough || path.Count != 1 || path[0].T0 <= now || start < now) return;
         _segments = [path[0] with { T0 = start }];
     }
 
@@ -1088,7 +1089,9 @@ public sealed class PlayerWalk
     /// future times to the current frame. No steps are due while the actor is winding up.</summary>
     public void SlideAfter(int x, int y, double delay, double seconds, double now)
     {
+        if (!double.IsFinite(now) || !double.IsFinite(delay) || !double.IsFinite(seconds)) return;
         now = Frame(now);
+        if (!double.IsFinite(now)) return;
         var here = At(now, out _);
         var cells = ClientPathfinder.LineRest(here, (x, y));
         if (cells.Length == 0 || seconds <= 0)
@@ -1108,7 +1111,7 @@ public sealed class PlayerWalk
     public void RetimeSlide(double now, double timeScale)
     {
         var segments = _segments;
-        if (!Slides || segments.Count == 0 || now >= segments[^1].End || timeScale == 1
+        if (!double.IsFinite(now) || !Slides || segments.Count == 0 || now >= segments[^1].End || timeScale == 1
             || !(timeScale > 0) || !double.IsFinite(timeScale)) return;
         var retimed = new List<Segment>(segments.Count + 1);
         foreach (var segment in segments)
