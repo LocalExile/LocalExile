@@ -443,17 +443,39 @@ public partial class Program
         return true;
     }
 
+    /// <summary>Leave exactly once before any departure write can close the connection.</summary>
+    public static async Task<bool> BeginAreaDeparture(Player player, PendingTransfer transfer)
+    {
+        var area = player.Area;
+        long generation = area.DriverGeneration;
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            if (!player.TryBeginAreaDeparture(transfer, completed.Task, out var objects)) return false;
+            await SendDepartureRemovals(player, area, generation, objects, notifyLeaving: true);
+            return true;
+        }
+        finally { completed.TrySetResult(); }
+    }
+
     /// <summary>Remove the departing connection's captured objects before the area change.
     /// Its peers receive the same lifetime's removal through the old area's driver.</summary>
     public static async Task SendDepartureRemovals(Player player, GameArea area, long generation,
-        IReadOnlyList<Player.DepartureObject> objects)
+        IReadOnlyList<Player.DepartureObject> objects, bool notifyLeaving = false)
     {
         // Take responsibility before the first fallible write. An in-flight create will
         // discharge this same retirement when it publishes under the send gate.
         foreach (var item in objects)
             item.Registration?.TryRetire(area, generation, "departed object", except: player);
-        await CancelActionHits(player).ConfigureAwait(false);
-        if (objects.Count != 0) await RemoveCapturedObjects(player, area, objects).ConfigureAwait(false);
+        try
+        {
+            if (notifyLeaving) await GameEvents.RunPlayerLeaving(player, "left the area");
+        }
+        finally
+        {
+            await CancelActionHits(player).ConfigureAwait(false);
+            if (objects.Count != 0) await RemoveCapturedObjects(player, area, objects).ConfigureAwait(false);
+        }
     }
 
     static async Task RemoveCapturedObjects(Player player, GameArea area,

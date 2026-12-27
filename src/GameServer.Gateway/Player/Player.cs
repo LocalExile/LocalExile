@@ -1881,12 +1881,20 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         return started;
     }
 
-    public bool TryBeginAreaDeparture(PendingTransfer transfer, out DepartureObject[] projectiles)
+    public bool TryBeginAreaDeparture(PendingTransfer transfer, out DepartureObject[] projectiles) =>
+        TryBeginAreaDeparture(transfer, Task.CompletedTask, out projectiles);
+
+    // Publish the barrier with the ticket. A cancellation or acknowledgement can claim
+    // it immediately, even across a rules reload, but must wait before restoring presence.
+    public Task DepartureCompleted { get; private set; } = Task.CompletedTask;
+
+    internal bool TryBeginAreaDeparture(PendingTransfer transfer, Task departure, out DepartureObject[] projectiles)
     {
         using (Program.GameLogicOrNull?.ProjectileMutation(this))
         {
             projectiles = [];
             if (Closed || PendingTransfer is not null || LeavingArea) return false;
+            DepartureCompleted = departure;
             PendingTransfer = transfer;
             RampageTransferAt = ProjectileRuntimeState is { Active: true } runtime
                 ? runtime.NowTicks / 120000d : Clock.Elapsed.TotalSeconds;
