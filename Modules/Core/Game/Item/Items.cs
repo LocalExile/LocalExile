@@ -69,10 +69,8 @@ public static partial class Game
 
     // Private inventory changes can follow the trade close during departure. The world no longer
     // accepts equipment updates then. A refused transfer needs a fresh snapshot in the retained area.
-    static readonly RuleTable<Player, object> PendingEquipmentRefresh = new();
-
     internal static Task RefreshReturnedWeapon(Player player) =>
-        PendingEquipmentRefresh.Remove(player) && !player.Closed
+        Interlocked.Exchange(ref player.PendingEquipmentRefresh, 0) != 0 && !player.Closed
             ? SendEquipment(player, ItemsOf(player)) : Task.CompletedTask;
 
     internal static async Task SendOffhandPromotion(Player player, byte row, InventoryItem promoted, bool hidden = false)
@@ -86,7 +84,7 @@ public static partial class Game
         {
             if (player.LeavingArea)
             {
-                PendingEquipmentRefresh.GetOrCreateValue(player);
+                Interlocked.Exchange(ref player.PendingEquipmentRefresh, 1);
                 // Cancellation may have resumed the player while the refresh was being registered.
                 if (!player.LeavingArea) await RefreshReturnedWeapon(player);
             }
