@@ -730,9 +730,11 @@ public static class MavenWitnessing
         return async (p, _) =>
         {
             if (p.Closed || p.LeavingArea) return;
-            if (!MapStates.TryGetValue(p.Instance, out var state)) return;
+            // One read: the map state and every help record below name this same instance.
+            var instance = p.Instance;
+            if (instance is null || !MapStates.TryGetValue(instance, out var state)) return;
             // Before the early return: a help still running when the map's boss dies must still end.
-            await ExpireHelpEffects(p, state, AreaTime(p));
+            await ExpireHelpEffects(p, instance, state, AreaTime(p));
             if (!state.Active || state.Completed) return;
             await EnsureMavenSpectatorSpawned(p, state);
             uint cachedBossId;
@@ -816,15 +818,15 @@ public static class MavenWitnessing
                             double angle = 2.0 * Math.PI * i / count;
                             var pos = p.Layout.Near((origin.X + (int)Math.Round(Math.Cos(angle) * 16), origin.Y + (int)Math.Round(Math.Sin(angle) * 16)));
                             uint extraId = await global::Game.SpawnMonster(p, chosen, lvl, MonsterRarity.Unique, pos.X, pos.Y, log: true, alone: false, unrisen: false, bulk: true,
-                                owned: (id, _) => AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, id));
-                            if (extraId != 0) AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, extraId);
+                                owned: (id, _) => AtlasKeystoneMechanics.MarkDestructivePlayBoss(instance, id));
+                            if (extraId != 0) AtlasKeystoneMechanics.MarkDestructivePlayBoss(instance, extraId);
                         }
                         await PlayMavenDialog(p, "MavenReleaseBossIntoArena", state.SpectatorId);
                     }
                 }
             }
 
-            if (boss.Life < boss.MaxLife) await HelpWatchedBoss(p, state, targetKey, boss);
+            if (boss.Life < boss.MaxLife) await HelpWatchedBoss(p, instance, state, targetKey, boss);
         };
     }
 
@@ -858,9 +860,9 @@ public static class MavenWitnessing
     const int MavenGuardReductionPct = 75;
     const string MavenHealStats = "maven_boss_heal", MavenGuardStats = "maven_quick_guard";
 
-    static async Task HelpWatchedBoss(Player p, MapWitnessState state, uint targetKey, SpawnedMonster boss)
+    static async Task HelpWatchedBoss(Player p, InstanceState instance, MapWitnessState state, uint targetKey,
+        SpawnedMonster boss)
     {
-        var instance = p.Instance;
         double now = AreaTime(p);
         string skill;
         lock (state)
@@ -906,7 +908,7 @@ public static class MavenWitnessing
         if (_unloaded) return;
         // Buff.Add fills the fields the row's client behaviour reads: maven_quick_guard (QuickGuardBuff) reads one
         // list word, its remaining absorb, and the client crashes without it.
-        var carrier = instance is null ? null : await SendHelpRecord(p, instance, [], targetKey,
+        var carrier = await SendHelpRecord(p, instance, [], targetKey,
             new Buff(heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId, U68: Buff.Seconds(seconds))
                 .Add(targetKey, buffInst),
             $"0x01c1 Maven {(heal ? "heal" : "guard")} on boss 0x{targetKey:x} for {seconds} s");
@@ -931,7 +933,7 @@ public static class MavenWitnessing
             await PlayMavenDialog(p, heal ? "MavenHealSkill" : "MavenGuardSkill", state.SpectatorId);
     }
 
-    static async Task ExpireHelpEffects(Player p, MapWitnessState state, double now)
+    static async Task ExpireHelpEffects(Player p, InstanceState instance, MapWitnessState state, double now)
     {
         List<(double Until, uint Target, SpawnedMonster Monster, ushort BuffInstance, string StatsKey)>? due = null;
         lock (state)
@@ -944,10 +946,8 @@ public static class MavenWitnessing
                 }
         }
         if (due is null) return;
-        var instance = p.Instance;
         // Every stat comes off before any send, so a send that fails cannot leave one behind.
         foreach (var effect in due) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
-        if (instance is null) return;
         // Shared over the removals, so a carrier whose send failed is not picked again for the next one.
         HashSet<Player> failed = [];
         foreach (var effect in due)
