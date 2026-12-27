@@ -105,10 +105,16 @@ public sealed class AreaBuffs(GameArea area)
 
     /// <summary>The same subscription for all readers of one entity. A new owner of the same id invalidates
     /// the old readers without removing any buffs belonging to the replacement.</summary>
-    public RowChanges ObserveRows(uint entity, object? owner, out long clearVersion)
+    public RowChanges ObserveRows(uint entity, object? owner, out long clearVersion) =>
+        ObserveRows(entity, owner, out clearVersion, null)!;
+
+    /// <summary>Check roster ownership under the same lock as detach and same-id replacement.</summary>
+    public RowChanges? ObserveRows(uint entity, object? owner, out long clearVersion, InstancePresence? roster)
     {
         lock (gate)
         {
+            clearVersion = 0;
+            if (roster is not null && !ReferenceEquals(roster.Player(entity), owner)) return null;
             rowObservers ??= [];
             PruneObservers();
             var changes = Observer(entity);
@@ -447,7 +453,11 @@ public sealed class AreaBuffs(GameArea area)
 
     /// <summary>The entity's buffs of one kind (<paramref name="group"/>: a player's own auras, say) are these now, kept as
     /// <see cref="Keep"/> keeps one; the others of that kind end.</summary>
-    public void Replace(uint entity, Func<Buff, bool> group, IEnumerable<Buff> buffs)
+    public void Replace(uint entity, Func<Buff, bool> group, IEnumerable<Buff> buffs) =>
+        Replace(entity, group, buffs, null);
+
+    /// <summary>For roster-owned updates, recheck the owner after enumerating the buffs outside the lock.</summary>
+    public void Replace(uint entity, Func<Buff, bool> group, IEnumerable<Buff> buffs, Player? requiredOwner)
     {
         Dictionary<Key, Entry> now = [];
         foreach (var buff in buffs)
@@ -464,6 +474,7 @@ public sealed class AreaBuffs(GameArea area)
 
         lock (gate)
         {
+            if (requiredOwner is not null && !ReferenceEquals(requiredOwner.Instance.Player(entity), requiredOwner)) return;
             // The predicate may have changed this entity, including replacing a buff under the same key.
             int count = 0;
             foreach (var (key, buff) in LiveLocked(entity))

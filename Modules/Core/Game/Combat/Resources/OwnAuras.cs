@@ -576,6 +576,10 @@ public static partial class Game
 
     public static byte[][] WithOwnAuraRecords(Player player, Func<byte[][]> snapshot, bool replay = false)
     {
+        // A server-driven peer can leave the roster while its worker is still waiting at the send gate.
+        var roster = !player.HasClient && FrameStatsOf.TryGetValue(player, out var frame) && frame.Unframed
+            ? player.Instance?.Presence : null;
+        if (roster is not null && !ReferenceEquals(roster.Player(player.Id), player)) return [];
         // At-gate builders are synchronous and hold Monsters. Do not inherit the input handler's
         // older scope across its await; resolve each supported skill once for this snapshot.
         using var skillScope = new PlayerStatScope(player, fresh: true);
@@ -630,7 +634,8 @@ public static partial class Game
         buffPub.Valid = false;
         if (!buffsMatch)
         {
-            var rows = player.Area.Buffs.ObserveRows(player.Id, player, out long clearVer);
+            var rows = player.Area.Buffs.ObserveRows(player.Id, player, out long clearVer, roster);
+            if (rows is null) return [];
             var skills = SkillsFor(player);
             int RadiusOf(AuraCatalog.Aura aura) => AuraRadius.Of(aura,
                 auraAreaPct + (AuraCatalog.Family(aura.EffectId) == StanceCatalog.FleshAndStone ? fleshAreaPct : 0),
@@ -644,7 +649,7 @@ public static partial class Game
                             // a hex on the player: its tag is a running number, which can be one of these two
                 player.Auras.Values.SelectMany(aura =>
                     AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
-                    auraRadius: (byte)Math.Clamp(RadiusOf(aura), 1, 255))));
+                    auraRadius: (byte)Math.Clamp(RadiusOf(aura), 1, 255))), roster is null ? null : player);
             buffPub.Area = player.Area;
             buffPub.BuffRows = rows;
             buffPub.BuffClearVersion = clearVer;

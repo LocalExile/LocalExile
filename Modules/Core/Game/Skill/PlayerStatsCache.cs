@@ -230,7 +230,8 @@ public static partial class Game
         // A rule may build a different player's stats while the outer frame is running.
         if (runningFrame is not { } frame || !FrameStatsOf.TryGetValue(player, out var own)
             || !ReferenceEquals(frame, own)) return;
-        frame.BuffRows = needed ? player.Area.Buffs.ObserveRows(player.Id, player, out _) : null;
+        frame.BuffRows = needed ? player.Area.Buffs.ObserveRows(player.Id, player, out _,
+            frame.Unframed ? player.Instance?.Presence : null) : null;
         frame.BuffRowVersion = frame.BuffRows?.Version ?? 0;
     }
 
