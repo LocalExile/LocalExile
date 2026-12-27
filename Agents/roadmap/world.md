@@ -253,6 +253,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - **Predictive desync:** Shield Charge's first step and the map device walk need tracing. Two monsters can
   swap places when racing for one cell ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
+  Live checks on 3.29.3d still need to cover held Leap Slam after skipped startup and a rejected leap mid-walk.
+  Observer traces are pending for long-range Groundbreaking and Whirling Blades on crossing targets beside walls.
 - **Lockstep network mode:** the server decides every action and the client plays it back by server frames, each
   action start putting the client on the server's cell, which ends the parted copies of a crowd.
   It is the default way of playing (a client is served in it until it sends predictive messages); network parity is not verified
@@ -266,6 +268,24 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     two players.
     `PerfBench` covers dense area hits, stat refresh and lockstep request/frame response against retail figures;
     the reported Dunes stall near a strongbox still needs a matching trace.
+    A 3.29.3d trace is pending for held Move Only past barrels, quest chests, strongboxes and Rhoa nests,
+    through Goatmen and Dreadwheels, and during repeated default attacks.
+    Check Move queued at contact on repeated forced bow and wand shots.
+    Co-op cases include a stun or kill over a gap and leaving during a leap, charge or recovery.
+    In a 3.29.3d Predictive replay the server landed Fetid Maw earlier when Chill expired in windup or flight.
+    Live checks remain for 30% Hinder starting or expiring during a charge with a 75% movement bonus.
+    A Lockstep observer should see Bear Trap stop a charge.
+    On 3.29.3d, Void Sphere pulls during windup and flight interrupted Fetid Maw's leap before it hit.
+    Live checks remain for a Shield Charge push, Chain Hook of Angling and Frostblink on the landing frame.
+    Pending live checks cover a reload in flight and Chill or death during a Rhoa charge windup.
+    Co-op traces are pending for a stun or kill between a late viewer's monster create and first movement replay.
+    They include a blocked last step, a join, a runner change or the shooter leaving between a stun and TakeHit.
+    Pending live reload checks include the first frame of a charge or leap and a stun waiting for projectile output.
+    The original viewer and a late joiner both need a stop after a blocked step and a runner change.
+    A live check remains for the view from the death screen after a monster leap or charge stops mid-action.
+    Three-player checks after the target leaves include both join orders, a dead runner and retargeting at contact.
+    Live checks are pending for a windup stun, a Predictive charge target with a Lockstep observer,
+    charges interrupted by Vaal Cyclone and corpse removal inside Void Sphere.
     Left: the same measurements on 3.29.3c; steps that fall exactly on a frame's end (the client decides them with
     its float accumulator); two places where the generated walk grid is not the client's; the King in the Mists,
     which moves during its skills on the client; monsters' and minions' hits, still written at the frame's start;

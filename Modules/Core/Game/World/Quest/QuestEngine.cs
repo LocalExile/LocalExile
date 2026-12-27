@@ -1023,8 +1023,8 @@ public static partial class Game
             uint next = player.TakeObjectId();
             lock (player.QuestChests) { player.QuestChests.Remove(id); player.QuestChests[next] = (rule, at); }
             player.RemoveBlocker(id);
-            player.SetObjectBlocker(next, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true,
-                collisionRadius: null, blocks: null, phased: true);
+            StationaryCollision.Chest(rule.ChestType, QuestChestSize).Place(player, next, at.X, at.Y,
+                QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
             await Private(player, async () =>
             {
                 await HideQuestObjectMinimapIcon(player, id, rule.ChestType);
@@ -1041,8 +1041,8 @@ public static partial class Game
             uint next = player.TakeObjectId();
             lock (player.GlyphNests) { player.GlyphNests.Remove(id); player.GlyphNests[next] = nest; }
             player.RemoveBlocker(id);
-            player.SetObjectBlocker(next, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true,
-                collisionRadius: null, blocks: null, phased: true);
+            StationaryCollision.Chest(nest.Type, GlyphQuest.NestSize).Place(player, next, nest.At.X, nest.At.Y,
+                QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true);
             await Private(player, async () =>
             {
                 await HideQuestObjectMinimapIcon(player, id, nest.Type);
@@ -1061,8 +1061,8 @@ public static partial class Game
         bool opened = collected || player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player));
         uint id = player.TakeObjectId();
         lock (player.QuestChests) player.QuestChests[id] = (rule, at);
-        player.SetObjectBlocker(id, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true,
-            collisionRadius: null, blocks: null, phased: true);
+        StationaryCollision.Chest(rule.ChestType, QuestChestSize).Place(player, id, at.X, at.Y,
+            QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
         bool pending = !opened && rule.Guards is not null && !QuestChestReady(player, rule);
         await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, opened, hideMinimapIcon: collected)),
             $"0x02bb quest chest 0x{id:x} {rule.ChestType} at ({at.X}, {at.Y}), opened={opened}" + (rule.OpensWith is { } f ? $", opens with {f}" : ""), wake: true, awaitBirth: false));
@@ -1081,17 +1081,22 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} {rule.ChestType}: cannot be opened before {needs}");
             return;
         }
-        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, QuestChestSize, out var objectWalk)) return;
+        int chestSize = StationaryCollision.Chest(rule.ChestType, QuestChestSize).Size;
+        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, chestSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         if (!use.Started)   // a lockstep client got its start from the frame pass
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
                 $"0x01ab player opens quest chest 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s",
                 still: () => PlayerActionCurrent(player, action));
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return;
-        if (!GameServer.Core.World.PlayerWalk.InReach(stop, (at.X, at.Y), QuestChestSize, player.Layout.Walkable) || !player.Instance.OpenChest(at.X, at.Y, QuestChestOwner(player)))
+        if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife <= 0)
+            return;
+        var current = player.Walk.Position(AreaTime(player));
+        if (!GameServer.Core.World.PlayerWalk.InReach(current, (at.X, at.Y), chestSize, player.Layout.Walkable)
+            || !player.Instance.OpenChest(at.X, at.Y, QuestChestOwner(player)))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} {rule.ChestType}: out of reach from ({stop.X}, {stop.Y})");
+            Console.WriteLine(
+                $"[gateway] {player.Connection.Remote} {rule.ChestType}: out of reach from ({current.X}, {current.Y})");
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
             return;
         }

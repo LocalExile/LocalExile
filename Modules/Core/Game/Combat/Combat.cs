@@ -117,24 +117,31 @@ public static partial class Game
     public static int MonsterAdditionalEvasion(SpawnedMonster target, int hitChance) =>
         (int)Math.Clamp((long)hitChance - target.Effects[Stat.ChanceToEvadeAttacksPct], 5, 100);
 
-    // A ground ranged shot reserves pacing, its action token and stationary walk together with the input-time gate.
+    // A ground ranged shot reserves pacing and its action token at admission. Only a forced
+    // lockstep shot defers the stop until the frame carrying its echo.
     public static bool TryBeginRangedAttack(Player player, double requestedAt, double duration,
         ushort skill, ushort sequence, out (int Action, int X, int Y, SkillCriticalRoll CriticalRoll) started,
-        int? walkAction = null)
+        int? walkAction = null) =>
+        TryBeginRangedAttack(player, requestedAt, duration, skill, sequence, out started, walkAction, deferStop: false);
+
+    static bool TryBeginRangedAttack(Player player, double requestedAt, double duration,
+        ushort skill, ushort sequence, out (int Action, int X, int Y, SkillCriticalRoll CriticalRoll) started,
+        int? walkAction, bool deferStop)
     {
         started = default;
         using (ProjectileMutation(player))
         {
             double now = ProjectileWorldTime(player);
+            double start = deferStop ? LockstepScheduledAt(player, now) : now;
             if (player.Closed || player.LeavingArea || player.RageRetired || player.Paused || player.PlayerLife == 0
                 || walkAction.HasValue && player.ActionCount != walkAction.Value
                 || PlayerActionBlocked(player, requestedAt, now)
-                || !AttackReadyAt(player, now, player.NextAttackAt, duration)) return false;
+                || !AttackReadyAt(player, start, player.NextAttackAt, duration)) return false;
             requestedAt = Math.Max(requestedAt, player.ProjectileRuntime?.Runtime.Now / 120000d ?? requestedAt);
-            player.NextAttackAt = AttackTiming.After(now, player.NextAttackAt, duration);
+            player.NextAttackAt = AttackTiming.After(start, player.NextAttackAt, duration);
             int action = BumpPlayerAction(player);
             var (x, y) = player.Walk.Position(requestedAt);
-            player.Walk.Order(x, y, requestedAt);
+            if (!deferStop) player.Walk.Order(x, y, requestedAt);
             SetChannelSkill(player, skill, requestedAt);
             player.ChannelSkillSequence = sequence;
             started = (action, x, y, CaptureSkillCriticalRoll(player, skill));
@@ -1546,8 +1553,13 @@ public static partial class Game
     // first, so the server walks its estimate too and only echoes the swing — and pays the skill's cost — on arrival. Before
     // 2026-10-25 the attack cast at the click from out of reach: the mana was gone at once and the hit landed around the
     // player, hitting nothing. CastGemSkill pays the cost and runs the skill's effect (projectile, area hit, aura, self-cast).
-    public static async Task CastOn(Player player,
-        InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt, bool walkedUp = false)
+    public static Task CastOn(Player player,
+        InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt, bool walkedUp = false) =>
+        CastOn(player, use, m, requestedAt, walkedUp, rawRequestedAt: null);
+
+    static async Task CastOn(Player player,
+        InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt, bool walkedUp,
+        double? rawRequestedAt, WhirlingBladesInput? bufferedWhirl = null)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
         string? effectId = SkillsFor(player).EffectId(gem.Effect);
@@ -1680,24 +1692,11 @@ public static partial class Game
                 || shieldCharge || whirlingBlades || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
         ((int X, int Y) From, (int X, int Y) Aim, (int X, int Y) Landing, double WalkAt)? sampledWhirlingBlades = null;
-        bool ImmediateAttackReady(out double seconds)
-        {
-            if (!player.Connection.LockstepClient && whirlingBlades)
-            {
-                double t = ProjectileWorldTime(player);
-                double wbAt = Math.Max(requestedAt, t);
-                var wbFrom = player.Walk.Position(wbAt);
-                var wbAim = m.Walk.Position(t);
-                var wbLanding = MovementLanding(player, gem.Effect, wbFrom, wbAim, use.SkillId, use.Flags);
-                sampledWhirlingBlades = (wbFrom, wbAim, wbLanding, wbAt);
-                seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), wbFrom,
-                    wbLanding);
-                return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt,
-                    seconds);
-            }
-            return AttackReady(player, use.SkillId, gem.Effect, gem.Level, out seconds, use.Sequence);
-        }
-        if (immediateAttack && !ImmediateAttackReady(out double immediateAttackSeconds))
+        bool moves = gem.Name is not null && !shieldCharge && LandsAtAim(player, gem.Effect)
+            && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
+        bool predictiveWhirl = immediateAttack && moves && whirlingBlades && !player.Connection.LockstepClient;
+        if (immediateAttack && !predictiveWhirl
+            && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double immediateAttackSeconds, use.Sequence))
         {
             if (shieldCharge && QueueChargeAfterBash(player, use.SkillId, target: use)) return;
             ClearShieldChargeFollowUp(player, disable: false);
@@ -1719,8 +1718,6 @@ public static partial class Game
         double castAt = AreaTime(player);
         int castAction = 0;
         (int X, int Y) aim = default, stand = default, landing = default;
-        bool moves = gem.Name is not null && !shieldCharge && LandsAtAim(player, gem.Effect)
-            && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
         if (gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
         {
             (int X, int Y) dashAim;
@@ -1797,7 +1794,8 @@ public static partial class Game
             {
                 (aim, landing) = fd;
                 // A Flame Dash that plays its start-up moves at its contact (FlameDashMoveDelay).
-                dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Sequence, actionAt) : 0;
+                dashMoveDelay = flameDash
+                    ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Sequence, actionAt, castAction) : 0;
                 if (dashMoveDelay > 0)
                 {
                     var (dashTo, moving) = (landing, castAction);
@@ -1820,9 +1818,38 @@ public static partial class Game
         CooldownUseTicket? spellUse;
         bool admitted;
         if (leapSkill)
+        {
             admitted = TryBeginAttackUse(player, use.SkillId, gem.Effect, requestedAt,
                 _ => StartCast(), out spellUse,
-                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at, use.Sequence)) is not null);
+                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at,
+                    use.Sequence)) is not null,
+                use.Sequence, out var beforeLeap);
+            if (!admitted)
+                await ReconcileRejectedPredictiveLeap(player, gem.Effect, use.Sequence, beforeLeap);
+        }
+        else if (predictiveWhirl)
+        {
+            // Sample once under the movement lock. Reserve this slide's duration before StartCast moves the
+            // player, so the cast pipeline never rechecks readiness against a later position in the pack.
+            using (ProjectileMutation(player))
+            {
+                double now = ProjectileWorldTime(player);
+                double walkAt = Math.Max(requestedAt, now);
+                var from = player.Walk.Position(walkAt);
+                if (bufferedWhirl is { } input && !ReferenceEquals(input.Binding, m.Binding)) return;
+                var point = bufferedWhirl is { } held ? (from.X + held.Offset.X, from.Y + held.Offset.Y)
+                    : WhirlingBladesAim(player.Walk, m.Walk, from, now, rawRequestedAt);
+                var to = MovementLanding(player, gem.Effect, from, point, use.SkillId, use.Flags);
+                travelAt = now;
+                sampledWhirlingBlades = (from, point, to, walkAt);
+                double duration = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), from, to);
+                admitted = TryBeginCooldownUseCore(player, gem.Effect, CooldownForSkill(player, use.SkillId), false,
+                    StartCast, out spellUse, null, true, now, use.SkillId,
+                    () => WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, from, point, atObject: true),
+                    reserveAttack: true, triggered: false, advanceProjectiles: false, attackDuration: duration);
+                if (!admitted) ClearShieldChargeFollowUp(player, disable: false);
+            }
+        }
         else if (resolvedTravel)
             admitted = TryBeginResolvedTravelUse(player, use.SkillId, gem.Effect, use.Flags, requestedAt,
                 t => m.Walk.Position(t),
@@ -1855,9 +1882,6 @@ public static partial class Game
                 }
                 : IsWhirlingBlades(moveEffect) ? () =>
                 {
-                    if (sampledWhirlingBlades is { } wb)
-                        return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, wb.From, wb.Aim,
-                            atObject: true);
                     double t = LockstepFrameStartOr(player, ProjectileWorldTime(player));
                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
                     return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect,
@@ -1891,8 +1915,19 @@ public static partial class Game
         byte[][] ActionRecords()
         {
             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-            var started = InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, aim.X, aim.Y,
-                use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId);
+            // A peer resolving the monster again can reverse the dash after it crosses the player.
+            // Only the action echo uses ground aim. Combat still owns the original target.
+            var echo = aim;
+            if (predictiveWhirl)
+            {
+                // If terrain rules out every equivalent ground ray, place peers at the actual landing.
+                if (WhirlingBladesPeerAim(player, use.SkillId, use.Sequence, gem.Effect, stand, aim) is not { } point)
+                    return [InstanceProtocol.ActionEnded(player.Id),
+                        InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ)];
+                echo = point;
+            }
+            var started = InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, echo.X, echo.Y,
+                use.SkillId, use.Sequence, use.Flags, targetObjectId: predictiveWhirl ? null : use.TargetId);
             if (flickers)
             {
                 using (ProjectileMutation(player, phase: "send"))
@@ -1925,13 +1960,16 @@ public static partial class Game
         }
         else if (predictedMovement)
             await Send(player, [], acknowledgement, still: Acknowledge,
-                atGate: () => LeapSlamAcknowledgement(player, [.. ActionRecords().SelectMany(p => p)]));
+                atGate: () => LeapSlamAcknowledgement(player,
+                    predictiveWhirl && player.Instance?.PlayersSnapshot.Length is not > 1
+                        ? null : [.. ActionRecords().SelectMany(p => p)]));
         else
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;
         if (spellAcknowledged && (leap is not null || flameDash && travelTo is not null))
             StartMovementSkillDelay(player, use.Sequence, delayActionAt,
-                MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Sequence, leap is not null));
+                MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Sequence, leap is not null),
+                spellUse?.ActionToken ?? castAction);
         if (flickers && spellAcknowledged)
             await FlickerArt(player, gem.Gem, stand, landing);
         if (flicker && spellAcknowledged) await GrantFlickerSpeed(player, use.SkillId);
@@ -5606,6 +5644,7 @@ public static partial class Game
         if (!uninterruptible)
         {
             CancelMeleeRepeats(player, now);
+            ClearLeapRecovery(player);
             EndShieldChargeIfInterrupted(player);
             SetChannelSkill(player, 0, now); player.NextAttackAt = now;
             // A lockstep client's held channel starts again after the recovery: the server repeats a held key.
@@ -5882,6 +5921,9 @@ public static partial class Game
         bool kept = KeepCorpseLocked(player, id, m);
         if (!kept)
         {
+            // A non-blocking corpse has no death-clip callback to stop its displacement.
+            if ((m.Walk.Slides || m.Walk.ChargesThrough) && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m))
+                InterruptMonsterWalk(m, AreaTime(player));
             // Match the variety's native remove_collidability clip timing on predictive clients instead of delaying
             // varieties without one by a fixed 165 ms.
             double delay = PredictiveCorpseDelay(m);
@@ -5902,30 +5944,40 @@ public static partial class Game
     // to keep, or its death was written and its body is gone again. Under conn.Monsters.
     static bool KeepCorpseLocked(Player player, uint id, SpawnedMonster m)
     {
+        if (m.Binding is not { } binding || binding.Id != id || !ReferenceEquals(binding.Area, player.Area)) return false;
         if (player.CorpseWalks(id, m)) return true;
         int ticks = CorpseBodyTicks(m.Variety is { } variety ? Monsters.CorpseUnblockMs(variety.Id) : 150);
         if (!player.RetainCorpseBody(id, m, ticks) || player.CorpseDeath(id, m) is not { } death) return false;
+        bool Current() => ReferenceEquals(m.Binding, binding) && ReferenceEquals(player.CorpseDeath(id, m), death);
+        // Consumption can remove the body before Life publishes a death. Release this visit
+        // on detach, before the id or even the same monster can be used again.
+        void OnLeave(GameArea area, uint entity)
+        {
+            if (entity != id || !ReferenceEquals(area, binding.Area)) return;
+            m.LeftArea -= OnLeave;
+            if (ReferenceEquals(player.CorpseDeath(id, m), death)) player.ReleaseCorpseBody(id, m);
+        }
+        m.LeftArea += OnLeave;
         _ = AreaFrames.Start(async () =>
         {
             try
             {
+                if (!Current()) return;
                 using var delayCts = new CancellationTokenSource();
                 var waitTask = PlayerAreaDelay(player, CorpseDeathWaitSeconds, delayCts.Token);
                 var winner = await Task.WhenAny(death, waitTask);
                 delayCts.Cancel();
-                if (winner != death)
-                    if (player.Connection.LockstepFrame is { } frame && player.CorpseAwaitsDeathOf(id))
-                    {
-                        StepWalkers(player, frame.Start);
-                        player.CorpseDied(id, frame);
-                    }
+                if (!Current()) return;
+                if (winner != death && player.Connection.LockstepFrame is { } frame)
+                    FinishCorpseWalk(player, id, m, frame);
                 if (!death.IsCompletedSuccessfully) return;
                 // The clear waits for the frame that starts at the death plus its clip's frames.
                 for (double at = death.Result + ticks * (FrameMs / 1000d); AreaTime(player) < at - 1e-6 && !player.Closed && !player.LeavingArea;)
                     await AreaWait(PlayerUpdateRole.MonsterAction, FrameMs);
-                await CorpseCleared(player, id, m);
+                if (Current()) await CorpseCleared(player, id, m);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+            finally { m.LeftArea -= OnLeave; }
         });
         return true;
     }
@@ -5968,9 +6020,12 @@ public static partial class Game
     public static void CorpseDeathsWritten(Player player, IReadOnlyList<AreaDelta.Record> delta)
     {
         if (player.Connection.LockstepFrame is not { } frame) return;
-        foreach (var record in delta)
+        // Grounding a stopped slide can append a placement to this very frame.
+        int count = delta.Count;
+        for (int i = 0; i < count; i++)
         {
-            if (!record.For(player) || record.Bytes.Length < 21) continue;
+            var record = delta[i];
+            if (!record.For(player) || record.Bytes is not { Length: >= 21 }) continue;
             if (System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(record.Bytes) != InstanceProtocol.LifeUpdateId) continue;
             if (record.Bytes[20] != AreaLife.LifePool) continue;
             uint life = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(record.Bytes.AsSpan(12));
@@ -5983,9 +6038,16 @@ public static partial class Game
         if (!player.Area.Monsters.TryGetValue(id, out var m)) return;
         bool kept = life == 0 && !player.DeathWritten(id, m) && KeepCorpseLocked(player, id, m);
         player.NoteLifeWritten(id, m, life);
-        if (!kept || !player.CorpseAwaitsDeathOf(id)) return;
+        if (kept) FinishCorpseWalk(player, id, m, frame);
+    }
+
+    static void FinishCorpseWalk(Player player, uint id, SpawnedMonster m, (double Start, double End) frame)
+    {
+        if (!player.CorpseAwaitsDeathOf(id) || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m)) return;
         StepWalkers(player, frame.Start);
-        player.CorpseDied(id, frame);
+        if (m.Walk.Slides || m.Walk.DisplacementAction is not null)
+            InterruptMonsterTravel(m, frame.Start, () => player.CorpseDied(id, frame));
+        else player.CorpseDied(id, frame);
     }
 
     // A monster died (its life reached 0 from the player's attack or skill): the player gains its experience when near

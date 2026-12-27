@@ -172,6 +172,7 @@ static partial class Game
         if (area is not null) CancelMonsterAction(area, m);
         else
         {
+            MonsterSkills.InterruptTravel(m, now);
             m.SwingGeneration = null;
             m.QueuedActionGeneration = null;
         }

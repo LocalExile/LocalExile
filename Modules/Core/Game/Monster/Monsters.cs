@@ -3104,7 +3104,7 @@ public static partial class Game
         return false;
     }
 
-    const int MonsterActionRecheckMs = 100;
+    internal const int MonsterActionRecheckMs = 100;
 
     public static async Task<bool> WaitMonsterActionTime(Player player, uint id, SpawnedMonster m, int action, double until)
     {
@@ -3249,10 +3249,16 @@ public static partial class Game
     static double PublishedFlinchUntil(SpawnedMonster monster) =>
         PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Until : double.NegativeInfinity;
 
+    // A Lockstep stun may be presented after a Predictive runner took over the path.
+    static void StopForTakeHit(SpawnedMonster m, double now)
+    {
+        if (m.Walk.OnFrames(now) || MonsterSkills.InterruptedTravel(m)) InterruptMonsterWalk(m, now);
+    }
+
     public static byte[] TakeHitPacket(Player player, uint id, SpawnedMonster m, double until, double now)
     {
         float seconds = (float)(until - now);
-        if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        StopForTakeHit(m, now);
         double publishedUntil = until;
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && m.FlinchUntil == until)
             m.FlinchUntil = publishedUntil = LockstepRecoveryEnds(frame, seconds);
@@ -6108,8 +6114,9 @@ public static partial class Game
         uint id, SpawnedMonster m, int action, ushort sequence = MonsterActionSequence, MonsterAttack? use = null) =>
         MonsterContact(player, id, m, action, sequence, use, hammerAim: null);
 
-    static async Task MonsterContact(Player player, uint id, SpawnedMonster m, int action, ushort sequence,
-        MonsterAttack? use, (int X, int Y)? hammerAim, uint? arcMinion = null, (int X, int Y)? strikeAim = null)
+    internal static async Task MonsterContact(Player player, uint id, SpawnedMonster m, int action, ushort sequence,
+        MonsterAttack? use, (int X, int Y)? hammerAim, uint? arcMinion = null, (int X, int Y)? strikeAim = null,
+        SpawnedMonster.AreaBinding? binding = null)
     {
         if ((use ?? m.Attack) is not { } a) return;
         if (a.Effect == MercenarySmite)
@@ -6123,7 +6130,8 @@ public static partial class Game
         (int X, int Y)? doubleAt = null;
         bool sent = await SendMonsterAction(player, id, m, action, () =>
         {
-            // Entry protection: the player standing protected on the arrival cell takes no hit.
+            // A monster removed and reattached under the same id no longer owns the original contact.
+            if (binding is not null && !ReferenceEquals(binding, m.Binding)) return null;
             if (InGracePeriod(player)) return null;
             // The contact time is the later of the projectile runtime's committed time (a buffered input cannot rewrite
             // that history) and the connection clock: the runtime is not advanced at this gate, so its time can lag a
@@ -7210,6 +7218,7 @@ public static partial class Game
         if (!uninterruptible)
         {
             CancelMeleeRepeats(player, now);
+            ClearLeapRecovery(player);
             EndShieldChargeIfInterrupted(player);
             SetChannelSkill(player, 0, now); player.NextAttackAt = now;
             // A lockstep client's held channel starts again after the recovery: the server repeats a held key.

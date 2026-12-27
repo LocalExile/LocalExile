@@ -77,6 +77,17 @@ public static partial class MonsterSkills
 
     static bool IsDash(int effect) => Dashes.Contains(effect);
 
+    // Goatman: leave_ground at 233 ms and hit_ground at 866 ms of 1233 ms. Scale the selected clip
+    // to the admitted action duration. Without a takeoff cue, estimate one fifth of the action.
+    internal static (double Leave, double Land) LeapCues(SkillCatalog.MonsterClipContact? clip, double contact)
+    {
+        double land = clip is { LengthMs: > 0 } && clip.FirstEvent("hit_ground") is { Ms: > 0 } hit
+            ? Math.Min(1, (double)hit.Ms / clip.LengthMs) : contact;
+        double leave = clip is { LengthMs: > 0 } && clip.FirstEvent("leave_ground") is { Ms: >= 0 } start
+            ? (double)start.Ms / clip.LengthMs : .2;
+        return (leave < land ? leave : land / 3, land);
+    }
+
     /// <summary>The skill's own skill_travel_distance_+% at the monster's level (ExileQuickDodge's 20: its Dash goes 36
     /// cells, where the player's base Dash goes 30). StatsOf leaves skill_ stats out of a use's stats.</summary>
     static int TravelPct(Player player, int effect, byte level) =>
@@ -988,13 +999,26 @@ public static partial class MonsterSkills
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
         (uint Id, SpawnedMonster Monster)? recipient = null;
+        bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
+        bool timedLeap = use.Shape == MonsterSkillShape.Travel && !isDash && !corpseWarp && a.Effect is int leapEffect
+            && SkillCatalog.ActionTypeId(leapEffect) is "LeapSlam" or "DashToTarget" or "WhirlingLeap";
+        using var leapMotion = timedLeap && m.Binding is { } visit ? new LeapMotion(m, action, visit, player.Frames) : null;
+        if (timedLeap && leapMotion is null) return;
+        double Contact() => CustomAnimationContact(player, m, a, seq)
+            ?? (string.IsNullOrEmpty(a.AnimationKey)
+                ? blackguardStrike && m.Variety is { } blackguard
+                    ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
+                    : a.Effect == AxisLeapSlamFireEffect ? 700d / 1000
+                    : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
+                    : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact // dash_slam_01, slam
+                : .6);
         bool allyThorns = a.Effect is int thornsEffect && AllyThornsRow(thornsEffect) != 0;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
             if (a.Effect is int allyEffect && TargetsMonsterAlly(allyEffect) && (recipient = BuffRecipient(player, id, m, allyEffect, now)) is null)
                 return null;
-            bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
+            if (leapMotion is not null && !ReferenceEquals(m.Binding, leapMotion.Binding)) return null;
             (int X, int Y) preTarget = default;
             if (use.Shape == MonsterSkillShape.Travel)
             {
@@ -1028,7 +1052,7 @@ public static partial class MonsterSkills
                 if (delayedWarp && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
             }
             // The AI selected this leap as its ordinary attack. Use the same action speed as the planner.
-            bool nativeLeap = !lyciaSlam && landingHit is not null && ReferenceEquals(a, m.Attack);
+            bool nativeLeap = !lyciaSlam && (timedLeap || landingHit is not null) && ReferenceEquals(a, m.Attack);
             if (MonsterSwingOrderLocked(player, m, a, action, nativeLeap, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             from = order.From;
@@ -1046,7 +1070,19 @@ public static partial class MonsterSkills
                 int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(from, target) / m.Walk.Speed);
                 warpDelay = .1 + SkillDurationModifiers.Seconds(walkMs, key => m.Effects[key], key => own.GetValueOrDefault(key));
             }
-            else if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
+            else if (isDash)
+            {
+                m.ClientActionWalkStop = null;
+                m.Walk.Slide(target.X, target.Y, seconds, startedAt);
+            }
+            else if (leapMotion is not null)
+            {
+                var clip = m.Variety is { } leaper ? SkillsFor(player).MonsterContact(leaper.Id,
+                    string.IsNullOrEmpty(a.AnimationKey) ? "LeapSlam" : a.AnimationKey, seq, "LeapSlam") : null;
+                var (leave, land) = LeapCues(clip, Contact());
+                if (!leapMotion.Begin(target, startedAt, seconds, leave, land, MonsterActionFactor(m, now),
+                    player.LockstepActionTail)) return null;
+            }
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             if (use.Shape == MonsterSkillShape.Travel && a.Effect == MercenaryWhirlingBlades)
                 ScheduleHostileVenomGyreRelease(player, id, m, action, from, target, startedAt, seconds);
@@ -1100,16 +1136,20 @@ public static partial class MonsterSkills
             await TravelSpin(player, id, m, action, a, startedAt, seconds, seq, target);
             return;
         }
-        double? customAnimContact = CustomAnimationContact(player, m, a, seq);
-        double contact = customAnimContact
-            ?? (string.IsNullOrEmpty(a.AnimationKey)
-                ? blackguardStrike && m.Variety is { } blackguard
-                    ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
-                    : a.Effect == AxisLeapSlamFireEffect ? 700d / 1000
-                    : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
-                    : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact // dash_slam_01, slam
-                : .6);
-        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact + warpDelay)) return;
+        if (leapMotion is not null)
+        {
+            // The slide and its landing belong to the area even when the original target leaves.
+            // A speed change can move the landing earlier than the current wait.
+            uint originalTarget = player.Id;
+            do
+            {
+                double until = Math.Min(leapMotion.LandsAt, AreaTime(player) + FrameMs / 2000d);
+                if (!leapMotion.Continue(ref player, await WaitSharedMonsterAction(player, id, m, action,
+                    until, leapMotion.Binding))) return;
+            } while (AreaTime(player) < leapMotion.LandsAt);
+            SelectTravelRecipient(ref player, originalTarget, m, target);
+        }
+        else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * Contact() + warpDelay)) return;
         switch (use.Shape)
         {
             case MonsterSkillShape.Travel:
@@ -1744,6 +1784,479 @@ public static partial class MonsterSkills
     /// <summary>How much later than its order a lockstep client's monster starts its charge (seconds, measured).</summary>
     internal const double ChargeStartDelay = .085;
 
+    internal static bool TravelPending(SpawnedMonster m) =>
+        m.SharedActionGeneration == m.ActionGeneration && m.Walk.DisplacementAction == m.ActionGeneration;
+
+    // Between stun and TakeHit the attack is invalid but the old displacement still owns
+    // the walk. A runner change or a new viewer must follow it through its last checked step.
+    static TravelMotion? TravelHistory(SpawnedMonster m) =>
+        m.Walk.DisplacementHistoryOwner is int owner && m.Binding is { } binding
+        && Travels.TryGetValue(binding, out var motion) && motion.Action == owner && !motion.NewerAction
+            ? motion : null;
+
+    static TravelMotion? TravelPath(SpawnedMonster m) =>
+        TravelHistory(m) is { } motion && (m.Walk.DisplacementAction == motion.Action || motion.Stopping)
+            ? motion : null;
+
+    internal static bool CarryTravel(SpawnedMonster m) =>
+        TravelPending(m) || TravelPath(m) is { } motion && (motion.Stopping || motion.Action != m.ActionGeneration);
+
+    // Capture the order before a Predictive stop or a charge windup cancellation places
+    // the walker. A longer stun can also replace a recovery that hasn't been sent yet.
+    internal static TravelMotion? TravelForFlinch(SpawnedMonster m) =>
+        TravelHistory(m) is { } motion
+        && (m.Walk.DisplacementAction == motion.Action || motion.PendingFlinch is not null)
+            ? motion : null;
+
+    internal static bool InterruptedTravel(SpawnedMonster m) =>
+        m.Walk.DisplacementAction is int owner && owner != m.ActionGeneration && TravelHistory(m)?.Action == owner;
+
+    internal static bool ReplayTravel(SpawnedMonster m, Player viewer, (int X, int Y) at)
+    {
+        bool standing = m.Walk.Destination == at;
+        var motion = standing ? TravelHistory(m) : TravelPath(m);
+        if (motion is null || standing && motion.PendingFlinch is null) return false;
+        motion.Join(viewer.Id, at);
+        return true;
+    }
+
+    // A frame-bound stop can commit after the travel wait has already finished.
+    internal static void TravelStopped(SpawnedMonster m, int action, double now, bool placed = false)
+    {
+        if (m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion) || motion.Action != action) return;
+        if (motion is ChargeMotion && (m.Dead || m.Life == 0)) motion.Release(now);
+        motion.WithdrawMoves();
+        if (placed) motion.PositionPublished = true;
+        else motion.Stop(now);
+    }
+
+    // A Lockstep stop retains this tick's steps but clears pass-through. The movement pass
+    // can still cut that path short, even after TakeHit or life zero has gone on the wire.
+    static readonly Store<GameArea, List<TravelMotion>> StoppingTravels = new();
+
+    internal static void SettleTravelStops(GameArea area, double steppedTo)
+    {
+        if (!StoppingTravels.TryGetValue(area, out var stops)) return;
+        for (int i = stops.Count - 1; i >= 0; i--)
+            if (stops[i].SettleStop(steppedTo)) stops.RemoveAt(i);
+    }
+
+    internal static void CancelDisplacedTravel(GameArea area, SpawnedMonster m, int action)
+    {
+        if (m.ActionGeneration != action || m.SharedActionGeneration != action) return;
+        m.ActionGeneration++;
+        CancelMonsterAction(area, m);
+        m.SharedActionGeneration = null;
+        m.LastTarget = null;
+    }
+
+    // The contact wait can end before recovery. Keep one owner of the visit's travel
+    // history until another order replaces it or the body leaves the area's clock.
+    static readonly RuleTable<SpawnedMonster.AreaBinding, TravelMotion> Travels = new();
+
+    internal static void RemoveMonsterTravelOnUnload()
+    {
+        // The host stopped the lifetime first. An admission that saw it active must
+        // finish registering before this snapshot, even if it was laying the path.
+        KeyValuePair<SpawnedMonster.AreaBinding, TravelMotion>[] snapshot;
+        lock (Travels) snapshot = [.. Travels];
+        foreach (var (binding, motion) in snapshot)
+        {
+            var area = binding.Area;
+            if (area.Driven && !area.Owned) area.Defer(motion.OnUnload);
+            else motion.OnUnload(area);
+        }
+    }
+
+    internal abstract class TravelMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding,
+        AreaFrames frames)
+    {
+        protected readonly SpawnedMonster m = monster;
+        public int Action { get; } = action;
+        public SpawnedMonster.AreaBinding Binding { get; } = binding;
+        public TravelFlinch? PendingFlinch { get; private set; }
+        public bool PositionPublished { get; set; }
+        bool projectileInterrupted;
+        protected double until, otherUntil;
+
+        protected bool OwnPath(double startedAt)
+        {
+            m.SharedActionGeneration = Action;
+            m.Walk.DisplacementAction = Action;
+            lock (Travels)
+            {
+                if (CurrentGameRules)
+                {
+                    if (Travels.TryGetValue(Binding, out var previous)) previous.Unsubscribe();
+                    Travels.AddOrUpdate(Binding, this);
+                    Binding.Ended += OnLeave;
+                    return true;
+                }
+            }
+            // The path was laid while the module retired. No order or movement stat
+            // has gone out yet, so unwind it without publishing a stop or subscribing.
+            EndTravel(startedAt, TravelEnd.Detach);
+            Release(startedAt, replaced: true);
+            return false;
+        }
+
+        sealed class ReplayState((int X, int Y) at)
+        {
+            public (int X, int Y) KnownAt = at;
+            public double Until;
+            public byte[]? Move;
+            public bool Moved;
+
+            // A queued move can still be waiting for this viewer's frame. A speed
+            // change replaces only that packet, never a move already on the wire.
+            public void Withdraw(AreaDelta delta)
+            {
+                if (Move is null) return;
+                if (!delta.DiscardMove(Move)) Moved = true;
+                Move = null;
+            }
+        }
+
+        Dictionary<uint, ReplayState>? replays;
+
+        // A Predictive stop can reconcile the late viewers inside TryFlinch. Keep their
+        // updated cells for unload without registering anything on a failed stun roll.
+        public readonly struct Interruption(TravelMotion motion)
+        {
+            readonly Dictionary<uint, ReplayState>? viewers = motion.replays;
+
+            public TravelFlinch Queue(double until, float seconds, ProjectileSession session)
+            {
+                motion.replays ??= viewers;
+                motion.m.Walk.RememberStoppedDisplacement(motion.Action);
+                motion.projectileInterrupted = true;
+                return motion.PendingFlinch = new(motion, motion.m.ActorActionGeneration, until, seconds, session);
+            }
+        }
+
+        public Interruption CaptureInterruption() => new(this);
+
+        public void RetireFlinch()
+        {
+            PendingFlinch = null;
+            if (!Stopping && m.Walk.DisplacementAction != Action) replays = null;
+        }
+
+        public void Join(uint viewer, (int X, int Y) at) => (replays ??= [])[viewer] = new(at);
+
+        public void WithdrawMoves()
+        {
+            if (replays is not null)
+                foreach (var replay in replays.Values) replay.Withdraw(Binding.Area.Delta);
+        }
+
+        public bool NewerAction => m.SwingGeneration is { } swing && swing != Action
+            || m.QueuedActionGeneration is { } queued && queued != Action;
+
+        public bool Stopping { get; private set; }
+
+        public void Stop(double now)
+        {
+            if (m.Walk.DisplacementHistoryOwner == Action && !m.Walk.SettledSince(now))
+            {
+                Stopping = true;
+                StoppingTravels.GetOrCreateValue(Binding.Area).Add(this);
+            }
+            else StopReplay();
+        }
+
+        public bool SettleStop(double steppedTo)
+        {
+            if (!ReferenceEquals(m.Binding, Binding) || !ReferenceEquals(TravelPath(m), this)) return true;
+            if (m.Walk.ArrivesAt > steppedTo) return false;
+            Stopping = false;
+            StopReplay();
+            return true;
+        }
+
+        // TakeHit and death carry no coordinates. A late viewer that missed the move
+        // needs the checked cell. If unload retired an unsent TakeHit, existing viewers
+        // also need a stop. Address each separately so it waits for that viewer's frame.
+        void StopReplay(bool includeMoving = false)
+        {
+            if (m.WorldHidden || NewerAction || !includeMoving && replays is null) return;
+            var viewers = replays;
+            // A collision can settle while projectile output is still pending.
+            if (PendingFlinch is null) replays = null;
+            var at = m.Walk.Destination;
+            byte[]? packet = null;
+            foreach (var viewer in frames.Players())
+            {
+                if (!InstancePresence.IsInGame(viewer)) continue;
+                var replay = viewers?.GetValueOrDefault(viewer.Id);
+                if (replay is { Moved: false } ? replay.KnownAt == at : !includeMoving) continue;
+                packet ??= MonsterPositionCorrection(Binding.Id, m, at);
+                Binding.Area.Delta.Add(Binding.Id, packet, only: viewer);
+                if (replay is not null) replay.KnownAt = at;
+            }
+        }
+
+        // A pull can replace the path without stunning the attacker. Check the order itself
+        // before replaying movement or applying effects, even at the same destination.
+        public bool Continue(ref Player player, Player? next)
+        {
+            if (!ContinueMonsterAction(ref player, next) || m.ActionGeneration != Action) return false;
+            if (m.Walk.DisplacementAction != Action)
+            {
+                CancelDisplacedTravel(player.Area, m, Action);
+                return false;
+            }
+            if (replays is not null && !m.WorldHidden) Replay(player, replays);
+            return true;
+        }
+
+        // The shared wait follows takeoff and changes of speed. A late viewer gets the
+        // remaining flight, then the actual landing, without restarting the skill.
+        void Replay(Player player, Dictionary<uint, ReplayState> viewers)
+        {
+            double now = AreaTime(player), arrival = m.Walk.ArrivesAt;
+            bool landed = now >= arrival;
+            if (!landed && !m.Walk.Moving(now)) return;
+            var to = m.Walk.Destination;
+            foreach (var viewer in player.Instance.PlayersSnapshot)
+            {
+                if (!viewers.TryGetValue(viewer.Id, out var sent) || !InstancePresence.IsInGame(viewer)
+                    || !ReferenceEquals(viewer.Frames, player.Frames)) continue;
+                // A move ordered in the create frame would start one frame late.
+                if (!landed && (sent.Until == arrival || Binding.Area.Delta.Holds(Binding.Id, viewer))) continue;
+                sent.Withdraw(Binding.Area.Delta);
+                var packet = landed ? MonsterPositionCorrection(Binding.Id, m, to)
+                    : InstanceProtocol.MoveTo(Binding.Id, to.X, to.Y, (float)(arrival - now), InstanceProtocol.FollowTerrain);
+                Binding.Area.Delta.Add(Binding.Id, packet, only: viewer);
+                if (!landed) (sent.Move, sent.Until) = (packet, arrival);
+            }
+            if (landed) replays = null;
+        }
+
+        void Unsubscribe() => Binding.Ended -= OnLeave;
+
+        // Once this module is gone there is no listener to retire the old path on transfer.
+        public void OnUnload(GameArea area)
+        {
+            Unsubscribe();
+            if (!ReferenceEquals(m.Binding, Binding)) return;
+            EndTravel(area.Time, TravelEnd.Unload);
+            Release(area.Time);
+        }
+
+        void OnLeave(bool replaced)
+        {
+            EndTravel(Binding.Area.Time, TravelEnd.Detach);
+            Release(Binding.Area.Time, replaced);
+            Travels.Remove(Binding);
+        }
+
+        public void Finish(double now)
+        {
+            if (!ReferenceEquals(m.Binding, Binding) || !Travels.TryGetValue(Binding, out var current)
+                || !ReferenceEquals(current, this)) return;
+            EndTravel(now, TravelEnd.Wait);
+            Release(now);
+            if (m.Walk.DisplacementHistoryOwner != Action && m.BusyUntil != until)
+            {
+                Unsubscribe();
+                Travels.Remove(Binding);
+            }
+        }
+
+        public virtual void Release(double now, bool replaced = false)
+        {
+            if (m.SharedActionGeneration == Action) m.SharedActionGeneration = null;
+        }
+
+        enum TravelEnd { Wait, Detach, Unload }
+
+        void EndTravel(double now, TravelEnd reason)
+        {
+            WithdrawMoves();
+            bool newerAction = NewerAction;
+            // A stop or replacement order has already taken over the path. A pending
+            // flinch or death owns its own stop frame even before it changes the walk.
+            bool ownsPath = m.Walk.DisplacementAction == Action && !newerAction;
+            bool ownsStop = ownsPath && !projectileInterrupted && !m.Dead && m.Life > 0 && now >= m.FlinchUntil;
+            if (reason == TravelEnd.Wait && (!ownsStop || m.ActionGeneration == Action)) return;
+            // A runner can replace the walker during recovery. Conversely, a newer stationary
+            // swing can leave the old path intact. Retire each only while we still own it.
+            if (!newerAction && m.BusyUntil == until) m.BusyUntil = otherUntil > now ? otherUntil : 0;
+            if (m.SwingGeneration == Action) m.SwingGeneration = null;
+            if (m.QueuedActionGeneration == Action) m.QueuedActionGeneration = null;
+            if (m.Walk.DisplacementHistoryOwner != Action) return;
+            // The last living player can die and still watch the monster. Like a reload,
+            // this cancels contact without a client order to stop the unfinished travel.
+            bool publishStop = reason != TravelEnd.Detach && ownsStop && !m.WorldHidden && !m.Walk.SettledSince(now)
+                && frames.Players().Any(InstancePresence.IsInGame);
+            bool unsent = reason == TravelEnd.Unload && PendingFlinch?.Current(m) == true;
+            var at = GroundedMonsterCell(m, m.Walk.Position(now));
+            m.Walk.Place(at.X, at.Y, 0);
+            if (unsent)
+            {
+                if (!m.WorldHidden && !PositionPublished)
+                {
+                    Binding.Area.Delta.DiscardActions(Binding.Id);
+                    StopReplay(includeMoving: true);
+                }
+                RetireFlinch();
+            }
+            else if (publishStop)
+            {
+                Binding.Area.Delta.DiscardActions(Binding.Id);
+                Binding.Area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, at));
+            }
+            else if (reason != TravelEnd.Detach && (Stopping || ownsPath && !projectileInterrupted)) StopReplay();
+        }
+    }
+
+    internal static void RetimeTravel(SpawnedMonster m, double now, int actionSpeedPercent)
+    {
+        if (m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion)) return;
+        double rate = Math.Max(.01, 1 + actionSpeedPercent / 100d);
+        if (motion is LeapMotion leap) leap.Retime(now, rate);
+        else if (motion is ChargeMotion charge) charge.RetimeWindup(now, rate);
+    }
+
+    sealed class LeapMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames)
+        : TravelMotion(monster, action, binding, frames), IDisposable
+    {
+        public double LandsAt { get; private set; }
+        ActionTimeClock? clock;
+        double contact, duration, tail;
+
+        public bool Begin((int X, int Y) target, double startedAt, double seconds, double leave, double land,
+            double initialRate, double recoveryTail)
+        {
+            // The admitted duration already includes action speed. Settle subsequent changes
+            // in animation time, leaving the network tail in area seconds.
+            double rate = Math.Max(.01, Math.Round(initialRate * 100) / 100);
+            clock = new(startedAt, rate);
+            contact = seconds * land * rate;
+            LandsAt = clock.Deadline(contact);
+            until = m.BusyUntil;
+            tail = recoveryTail;
+            duration = (until - startedAt - tail) * rate;
+            m.ClientActionWalkStop = null;
+            m.Walk.SlideAfter(target.X, target.Y, seconds * leave, seconds * (land - leave), startedAt);
+            // Even a leap in place owns its landing until contact.
+            return OwnPath(startedAt);
+        }
+
+        public void Retime(double now, double rate)
+        {
+            if (clock is null || m.ActionGeneration != Action || m.SwingGeneration != Action
+                || m.Dead || clock.Elapsed(now) >= duration || clock.Rate == rate) return;
+            double scale = clock.Rate / rate;
+            clock.SetRate(now, rate);
+            if (now < LandsAt && m.Walk.DisplacementAction == Action)
+            {
+                m.Walk.RetimeSlide(now, scale);
+                LandsAt = clock.Deadline(contact);
+            }
+            if (m.BusyUntil != until) otherUntil = m.BusyUntil;
+            m.BusyUntil = until = Math.Max(otherUntil, clock.Deadline(duration) + tail);
+        }
+
+        public void Dispose() => Finish(Binding.Area.Time);
+    }
+
+    sealed class ChargeMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames,
+        double scale, double tail, int ownPct) : TravelMotion(monster, action, binding, frames)
+    {
+        public double Baseline { get; set; }
+
+        // Hinder can make the product fractional. Apply the same rounded modifier as
+        // the packet without folding the charge bonus into the ordinary walk factor.
+        public int SetSpeed(int pct, double walk, double now)
+        {
+            int shown = (int)Math.Round((100 + pct) * scale) - 100;
+            if (walk > 0) m.Walk.SetSpeed(Baseline * walk * MonsterMovementRatio(m, pct, shown), now);
+            else m.WalkSpeedAtZeroFactor = Baseline;
+            return shown;
+        }
+
+        double runsFrom, windupRate, swingUntil;
+
+        public bool Begin(double startedAt, double delay, double rate)
+        {
+            runsFrom = startedAt + delay;
+            windupRate = rate;
+            swingUntil = until = m.BusyUntil;
+            return OwnPath(startedAt);
+        }
+
+        // Only a ChargeStart clip uses action time. The fallback delay is in area
+        // seconds. The walk speed update that follows also refreshes recovery.
+        public void RetimeWindup(double now, double rate)
+        {
+            if (windupRate == 0 || windupRate == rate || now >= runsFrom || m.Dead
+                || m.ActionGeneration != Action || m.Walk.DisplacementAction != Action) return;
+            runsFrom = now + (runsFrom - now) * windupRate / rate;
+            windupRate = rate;
+            m.Walk.RetimeChargeStart(now, runsFrom);
+        }
+
+        // The swing and any independent hold are floors. Only our own travel deadline can
+        // shrink when a slow expires, even if another hold was later overtaken by the charge.
+        public double Retime()
+        {
+            double arrival = Math.Max(runsFrom, m.Walk.ArrivesAt);
+            if (m.BusyUntil != until) otherUntil = m.BusyUntil;
+            m.BusyUntil = until = Math.Max(Math.Max(swingUntil, otherUntil), arrival + tail);
+            return arrival;
+        }
+
+        public override void Release(double now, bool replaced = false)
+        {
+            // A flinch can already have returned the borrowed speed while the stop frame is pending.
+            if (m.SharedActionGeneration != Action || m.SwingGeneration is { } swing && swing != Action) return;
+            bool dead = m.Dead || m.Life == 0;
+            if ((dead || m.ActionGeneration != Action) && m.Walk.DisplacementAction == Action && m.Walk.ChargesThrough)
+            {
+                // Death need not change the generation. Cancel a windup before clearing
+                // ChargesThrough, but keep an active run's speed until the death frame.
+                var frame = m.Walk.FrameOf?.Invoke(now);
+                double at = frame?.Start ?? now;
+                if (m.Walk.Moving(at))
+                {
+                    if (dead && frame.HasValue) return;
+                }
+                else if (at < m.Walk.ArrivesAt) m.Walk.Cancel(now);
+            }
+            m.SharedActionGeneration = null;
+            if (m.ActionGeneration != Action && m.BusyUntil == until)
+                m.BusyUntil = until = Math.Max(swingUntil, otherUntil);
+            if (m.Ailments.WalkFactor > 0)
+                m.Walk.SetSpeed(Baseline * m.Ailments.WalkFactor, now);
+            else m.WalkSpeedAtZeroFactor = Baseline;
+            m.Walk.ChargesThrough = false;
+            if (!m.Dead && !replaced)
+                Binding.Area.Stats.Set(Binding.Id, Stat.MovementVelocityPlusPct,
+                    m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct);
+        }
+    }
+
+    // A stun can be committed a frame before TakeHit. No queued replay should
+    // start in between. A charge also returns its borrowed speed before a new swing.
+    internal static void InterruptTravel(SpawnedMonster m, double now)
+    {
+        if (m.SharedActionGeneration is null || m.Binding is not { } binding
+            || !Travels.TryGetValue(binding, out var motion) || motion.Action == m.ActionGeneration) return;
+        motion.WithdrawMoves();
+        if (motion is ChargeMotion charge) charge.Release(now);
+    }
+
+    internal static int? SyncChargeMovement(SpawnedMonster m, int pct, double walk, double now)
+    {
+        if (!m.Walk.ChargesThrough || m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion)
+            || motion is not ChargeMotion charge || charge.Action != m.ActionGeneration) return null;
+        int shown = charge.SetSpeed(pct, walk, now);
+        charge.Retime();
+        return shown;
+    }
+
     /// <summary>A charge (Shield Charge): the client runs it as a walk at the actor's own movement speed (0x141e827a0
     /// reads movement_velocity_+% from its Stats), so its length is the distance over that speed, not the attack time.
     /// The skill's movement bonus goes to the client as the monster's movement_velocity_+% (0xf5) while it runs, the
@@ -1751,15 +2264,17 @@ public static partial class MonsterSkills
     static async Task Charge(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack a, int bonusPct, int throughDistance, IReadOnlyDictionary<uint, int> stats)
     {
+        if (m.Binding is not { } binding) return;
+        uint originalTarget = player.Id;
         int ownPct = m.Mods.Effects.MovementPct;
-        double walkSpeed, chargeSpeed;
-        walkSpeed = m.Walk.Speed;
-        chargeSpeed = walkSpeed / Math.Max(.01, 1 + ownPct / 100.0) * Math.Max(.01, 1 + (ownPct + bonusPct) / 100.0);
+        var motion = new ChargeMotion(m, action, binding, player.Frames,
+            Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct), player.LockstepActionTail, ownPct);
         double startedAt = 0, arrives = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
-        bool sent = await SendMonsterAction(player, id, m, action, () =>
+        byte[]? Order()
         {
+            if (!ReferenceEquals(m.Binding, binding)) return null;
             if (MonsterSwingOrderLocked(player, m, a, action, false, a.Seconds, AreaTime(player), seq) is not { } order) return null;
             (startedAt, seq) = (order.StartedAt, order.Sequence);
             from = order.From;
@@ -1773,41 +2288,70 @@ public static partial class MonsterSkills
             // server's run stopped at, 1 to 10 cells along).
             foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, target))
                 if (player.Barrier.Contains(cell) || (cell != from && !m.Walk.Floor(cell.X, cell.Y))) return null;
-            // Only apply the charge movement bonus once the charge is actually admitted at the gate.
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, ownPct + bonusPct)]);
+            // Sample the unmodified speed at admission so a slow that changes during the run
+            // is applied to the original walking speed when this action releases it.
+            double walkSpeed = m.Walk.Speed;
+            motion.Baseline = m.Ailments.WalkFactor > 0 ? walkSpeed / m.Ailments.WalkFactor
+                : m.WalkSpeedAtZeroFactor > 0 ? m.WalkSpeedAtZeroFactor : walkSpeed;
+            int movement = m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct;
+            int shown = motion.SetSpeed(movement, m.Ailments.WalkFactor, startedAt);
             // A lockstep client starts the run later than the order (ten charges, sync trace 2026-11-17: it left its cell
             // and arrived 85 ms after the server's walk on average, 12-169 ms), so the walk and the impact wait for it.
-            double runsFrom = startedAt + (player.Connection.LockstepClient ? ChargeStartDelay : 0);
-            m.Walk.SetSpeed(chargeSpeed, runsFrom);
-            m.Walk.Charge(target.X, target.Y, ChargeDistance, runsFrom);
+            // A Predictive target shares the same path and collision with Lockstep observers.
+            bool lockstep = HasLockstepViewer(player);
+            double delay = lockstep ? ChargeStartDelay : 0, rate = 0;
+            if (lockstep && m.Variety is { } charger
+                && SkillsFor(player).MonsterContact(charger.Id, "ChargeStart", seq) is { LengthMs: > 0 } clip)
+            {
+                rate = Math.Max(.01, Math.Round(MonsterActionFactor(m, startedAt) * 100) / 100);
+                delay = clip.LengthMs / 1000d / rate;
+            }
+            m.ClientActionWalkStop = null;
+            m.Walk.ChargeAfter(target.X, target.Y, ChargeDistance, startedAt, delay);
             // The client runs a monster's charge past other bodies; terrain still ends it (sync traces 2026-11-17, Jonah
             // Unchained: with walk body checks 22 of 23 charges ended 2-25 cells from the client's, run through 15 of 19
             // matched and the rest were within 4 cells but one).
             m.Walk.ChargesThrough = true;
-            arrives = Math.Max(m.Walk.ArrivesAt, runsFrom);
-            m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
-            NotifyEnemyTravelLocked(player, m, from, runsFrom);
+            if (!motion.Begin(startedAt, delay, rate)) return null;
+            arrives = motion.Retime();
+            SetStats(player, id, [(Stat.MovementVelocityPlusPct, shown)]);
+            NotifyEnemyTravelLocked(player, m, from, startedAt + delay);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
-        }, $"0x01ab monster 0x{id:x} ({m.Label}) charges with skill 0x{a.SkillId:x4} at {ownPct + bonusPct:+0;-0}% movement speed");
-        if (!sent) return;
-        Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) charge from {from} to {target}: arrives in {arrives - startedAt:0.00} s");
-        bool arrived = await WaitMonsterActionTime(player, id, m, action, arrives);
-        // The step pass runs on frames, so the walk can be a cell or two short at its arrival time; it ends as a charge only
-        // once the pass has stepped past the arrival, or a body next to the end stops its last step (sync traces
-        // 2026-11-17: 2 cells short of the client's beside the player; then, waiting only for the walk's own clock, 1 to 3
-        // cells short a second after 8 of 29 charges, until the next action).
-        for (double until = AreaTime(player) + .25; arrived && !player.Closed;)
-        {
-            if (!MonsterActionCurrent(player, id, m, action) || player.WalkersSteppedTo >= m.Walk.ArrivesAt
-                || AreaTime(player) >= until) break;
-            await AreaWait(PlayerUpdateRole.MonsterAction, 16);
         }
-        m.Walk.SetSpeed(walkSpeed, AreaTime(player)); m.Walk.ChargesThrough = false;
-        if (!player.Closed && !m.Dead)
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, ownPct)]);
-        if (arrived && !a.Damage.IsZero)
+
+        try
         {
-            double fraction = Math.Clamp(Dist(from, m.Walk.Position(AreaTime(player))) / ChargeDistance, 0, 1);
+            if (!await SendMonsterAction(player, id, m, action, Order,
+                $"0x01ab monster 0x{id:x} ({m.Label}) charges with skill 0x{a.SkillId:x4} at {ownPct + bonusPct:+0;-0}% movement speed"))
+                return;
+            Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) charge from {from} to {target}: arrives in {arrives - startedAt:0.00} s");
+            // Unlike a fixed contact, a slow expiring can bring arrival forward on any frame.
+            // Wake on the next frame, including while waiting for the final step pass.
+            while (true)
+            {
+                double now = AreaTime(player);
+                double until = Math.Min(now + FrameMs / 2000d, now < arrives ? arrives : arrives + .25);
+                if (!motion.Continue(ref player, await WaitSharedMonsterAction(player, id, m, action, until, binding)))
+                    return;
+                arrives = motion.Retime();
+                now = AreaTime(player);
+                if (now < arrives) continue;
+                // In Predictive the monster runner steps the shared path. The living player
+                // hosting this wait may have no movement of their own to advance.
+                var runner = player.Instance?.World.Runner ?? player;
+                if (runner.WalkersSteppedTo >= arrives || now >= arrives + .25) break;
+            }
+        }
+        finally
+        {
+            motion.Finish(AreaTime(player));
+        }
+
+        if (!a.Damage.IsZero && ReferenceEquals(m.Binding, binding) && MonsterActionCurrent(player, id, m, action))
+        {
+            var landing = m.Walk.Position(AreaTime(player));
+            SelectTravelRecipient(ref player, originalTarget, m, landing);
+            double fraction = Math.Clamp(Dist(from, landing) / ChargeDistance, 0, 1);
             double more = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ShieldChargeDamagePlusPctMaximum) * fraction / 100);
             await MonsterContact(player, id, m, action, seq, a with
             {
@@ -1815,7 +2359,7 @@ public static partial class MonsterSkills
                 Use = null,
                 Damage = a.Damage.Scale(more),
                 StunDurationIncrease = stats.GetValueOrDefault(Stat.ShieldChargeStunDurationPlusPctMaximum) * fraction,
-            });
+            }, hammerAim: null, binding: binding);
         }
     }
 

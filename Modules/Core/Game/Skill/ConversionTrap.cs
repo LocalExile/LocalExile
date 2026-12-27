@@ -137,7 +137,7 @@ public static partial class Game
     {
         // Hostility observers read the position immediately. Stop on the last accepted
         // cell while the old team still owns the elapsed walk.
-        monster.Walk.StopAt(now);
+        Game.InterruptMonsterWalk(monster, now, stopImmediately: true);
         monster.SetTemporaryAllyUntil(until, now);
         if (until > 0) ConvertedMonsters.GetOrCreateValue(player.Area).Add(id);
         else if (ConvertedMonsters.TryGetValue(player.Area, out var active)) active.Remove(id);

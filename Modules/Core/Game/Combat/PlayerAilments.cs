@@ -270,6 +270,7 @@ public static partial class Game
             player.FreezeGeneration++;
             player.FreezeHeldUntil = frozenUntil;
             CancelMeleeRepeats(player, now);
+            ClearLeapRecovery(player, now);
             BumpPlayerAction(player);
             SetChannelSkill(player, 0, now);
             // A held channel starts again when the freeze ends, as after a stun.

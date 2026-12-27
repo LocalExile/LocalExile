@@ -131,8 +131,8 @@ static partial class QuestobjectsRules
         uint id = player.TakeObjectId();
         var map = ActiveTrickChests.GetOrCreateValue(player);
         lock (map) map[id] = chest;
-        player.SetObjectBlocker(id, chest.X, chest.Y, info.Size, info.ActorOrChest,
-            collisionRadius: null, blocks: null, phased: true);
+        StationaryCollision.Chest(rule.ChestType, info.Size).Place(player, id, chest.X, chest.Y,
+            info.ActorOrChest);
         await SendWorldCreate(player, id,
             InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), TrickChestBlob(chest, info, opened)),
             $"0x02bb trick chest 0x{id:x} {rule.ChestType} at ({chest.X}, {chest.Y}), opened={opened}");
@@ -151,7 +151,8 @@ static partial class QuestobjectsRules
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
             return true;
         }
-        if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, info.Size, out var walk)) return true;
+        int chestSize = StationaryCollision.Chest(chest.Rule.ChestType, info.Size).Size;
+        if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, chestSize, out var walk)) return true;
         var (action, now, here, stop, arrive) = walk;
         if (!use.Started)
             await SendWorldRecord(player, player.Id,
@@ -159,12 +160,15 @@ static partial class QuestobjectsRules
                 $"0x01ab player opens trick chest 0x{use.TargetId:x} {chest.Rule.ChestType} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s",
                 still: () => PlayerActionCurrent(player, action));
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return true;
+        if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife <= 0)
+            return true;
         try
         {
-            if (!PlayerWalk.InReach(stop, (chest.X, chest.Y), info.Size, player.Layout.Walkable))
+            var current = player.Walk.Position(AreaTime(player));
+            if (!PlayerWalk.InReach(current, (chest.X, chest.Y), chestSize, player.Layout.Walkable))
             {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} {chest.Rule.ChestType}: out of reach from ({stop.X}, {stop.Y})");
+                Console.WriteLine($"[gateway] {player.Connection.Remote} {chest.Rule.ChestType}: "
+                    + $"out of reach from ({current.X}, {current.Y})");
                 return true;
             }
             await OpenTrickChestCore(player, use.TargetId, chest, info);
@@ -225,8 +229,8 @@ static partial class QuestobjectsRules
             map[openedId] = chest;
         }
         player.RemoveBlocker(oldId);
-        player.SetObjectBlocker(openedId, chest.X, chest.Y, info.Size, info.ActorOrChest,
-            collisionRadius: null, blocks: null, phased: true);
+        StationaryCollision.Chest(chest.Rule.ChestType, info.Size).Place(player, openedId, chest.X, chest.Y,
+            info.ActorOrChest);
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
         try

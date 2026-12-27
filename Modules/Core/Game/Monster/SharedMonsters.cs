@@ -71,9 +71,20 @@ public static partial class Game
         foreach (var (id, m) in world.Area.Monsters.Concat(world.Area.DormantRoster).OrderBy(e => e.Key))
         {
             if (!world.MonsterOrigins.ContainsKey(id)) continue;
-            var at = m.Walk.Position(now);
+            bool completingTravel = MonsterSkills.CarryTravel(m);
+            var previous = m.Walk;
+            var stopped = previous.DisplacementAction is null ? MonsterSkills.TravelForFlinch(m) : null;
+            var at = previous.Position(now);
             m.Walk = player.NewMonsterWalk(id, at.X, at.Y, m.Walk.Speed, Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127),
                 m.Rarity == MonsterRarity.Unique, m.Movement.ThroughBodies);
+            // An admitted displacement already belongs to the instance. Keep its steps on the new runner's grid.
+            // A landing can still be waiting for contact or the step pass after its scheduled arrival.
+            if (previous.OrderBodies is null && (completingTravel
+                || (previous.Slides || previous.ChargesThrough) && !previous.SettledSince(now)))
+                m.Walk.Restore(previous.Save());
+            // A collision can settle before the shooter's output. Carry only the stopped
+            // order while that recovery is pending, without replaying its checked steps.
+            else if (stopped is not null) m.Walk.RememberStoppedDisplacement(stopped.Action);
             (m.Aggro, m.Leg, m.LastTarget) = (m.TemporarilyAllied, null, null);
             if (MonsterBrains.Find(m) is { } brain) brain.Aggro = m.TemporarilyAllied;
             count++;
@@ -112,7 +123,7 @@ public static partial class Game
         double now = AreaTime(left);
         foreach (var (_, m) in area.Monsters.Concat(area.DormantRoster))
         {
-            var at = m.Walk.Position(now);
+            var at = GroundedMonsterCell(m, m.Walk.Position(now));
             m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
             (m.Aggro, m.Leg, m.LastTarget, m.Target) = (m.TemporarilyAllied, null, null, null);
             if (MonsterBrains.Find(m) is { } brain) { brain.Aggro = m.TemporarilyAllied; brain.Target = null; }
@@ -247,7 +258,7 @@ public static partial class Game
             EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
-                m.Walk.StopAt(now);
+                InterruptMonsterWalk(m, now, stopImmediately: true);
                 m.Leg = null;
                 m.ClientChase = null;
                 m.LastTarget = null;
@@ -598,7 +609,8 @@ public static partial class Game
             area.Delta.Add(id, warriorDisplay, null, only: only, except: except);
         SettleBleeding(m, now);
         var to = m.Walk.Destination;
-        if (!dormant && to != at)
+        // Even a stationary create may be waiting on a travel recovery during reload.
+        if (!dormant && (only is null || !MonsterSkills.ReplayTravel(m, only, at)) && to != at)
             area.Delta.Add(id, InstanceProtocol.ActionStarted(id, at.X, at.Y, to.X, to.Y, 0x2909, 0xffff, 0x0408), null, only: only, except: except);
     }
 

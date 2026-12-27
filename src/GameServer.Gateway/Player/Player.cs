@@ -930,14 +930,35 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         public GameArea Area { get; } = area;
         public uint Id { get; } = id;
+
+        // Before the next grid samples this body, even if it joins before the old table removes it.
+        // The argument is true when a different body is taking over this id in the same table.
+        public event Action<bool>? Ended;
+        internal void End(bool replaced)
+        {
+            foreach (var action in Delegate.EnumerateInvocationList(Ended))
+            {
+                try { action(replaced); }
+                catch (Exception ex) { Console.Error.WriteLine($"[monster] AreaBinding.Ended failed: {ex.GetType().FullName}"); }
+            }
+            Ended = null;
+        }
     }
     volatile AreaBinding? binding;
-    internal void Bind(AreaBinding? next)
+    internal void Bind(AreaBinding? next, bool replaced = false)
     {
-        if (binding is null && next is not null) { Walk.Placed += Placed; Walk.PathChanged += TrackPath; }
-        if (binding is not null && next is null) { Walk.Placed -= Placed; Walk.PathChanged -= TrackPath; }
+        if (binding is { } previous)
+        {
+            Walk.Placed -= Placed;
+            Walk.PathChanged -= TrackPath;
+            binding = null;
+            previous.End(replaced);
+        }
+        if (next is null) return;
+        Walk.Placed += Placed;
+        Walk.PathChanged += TrackPath;
         binding = next;
-        if (next is not null && Walk.HasPath) TrackPath();
+        if (Walk.HasPath) TrackPath();
     }
     public AreaBinding? Binding => binding;
     public GameArea? ActiveArea => binding?.Area;
@@ -1056,6 +1077,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int ActionGeneration;
     // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
     public int RecipientDeathInvalidations { get; internal set; }
+    // Changes of recipient invalidate incoming hits without starting a new order on the actor.
+    internal int RecipientInvalidations;
+    public int ActorActionGeneration => unchecked(ActionGeneration - RecipientInvalidations);
     public int? SwingGeneration;
     /// <summary>Tracks <see cref="ActionGeneration"/> for one-shot <c>QueueMonsterAction</c> calls so interrupts reset
     /// their <see cref="BusyUntil"/> deadline just like ordinary swings.</summary>
@@ -2058,6 +2082,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 || monster.Target is { PlayerLife: > 0, Closed: false, LeavingArea: false } other
                     && !ReferenceEquals(other, this) && ReferenceEquals(other.Frames, Frames))) continue;
             monster.ActionGeneration++;
+            monster.RecipientInvalidations++;
             if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;
             monster.SwingGeneration = null;
             monster.QueuedActionGeneration = null;
@@ -2279,13 +2304,19 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         RetireResourceEffects();
     }
 
+    /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past without runtime flooring.</summary>
+    public double RawClockAt(long timestamp)
+    {
+        double now = Clock.Elapsed.TotalSeconds;
+        return timestamp == 0 || Paused ? now
+            : Math.Max(0, now - System.Diagnostics.Stopwatch.GetElapsedTime(timestamp).TotalSeconds);
+    }
+
     /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past (a socket read); now when 0 or paused.</summary>
     public double ClockAt(long timestamp)
     {
-        double now = Clock.Elapsed.TotalSeconds;
-        double at = timestamp == 0 || Paused ? now : Math.Max(0, now - System.Diagnostics.Stopwatch.GetElapsedTime(timestamp).TotalSeconds);
         // A buffered input cannot rewrite motion in history already consumed by projectile collision.
-        return Math.Max(at, ProjectileRuntimeState?.NowTicks / 120000d ?? 0);
+        return Math.Max(RawClockAt(timestamp), ProjectileRuntimeState?.NowTicks / 120000d ?? 0);
     }
     // The server's copy of the client-predicted walk (reported in each 0x1ab): the client's own pathfinder and stepping.
     public PlayerWalk Walk => _walk ??= WithMarks(NewPlayerWalk());

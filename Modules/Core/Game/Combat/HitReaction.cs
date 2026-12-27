@@ -215,7 +215,7 @@ public static class HitReaction
         if (nextUntil <= m.FlinchUntil) return false;
         // A walker on frames walks on until its client has the 0x1d1: the stop is placed in the frame that is written in
         // (Game.TakeHitPacket), which is a later one when the hit was committed ahead of its output (a projectile's).
-        if (!m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        if (!m.Walk.OnFrames(now)) Game.InterruptMonsterWalk(m, now);
         m.LastTarget = null;   // after recovery the chase must acquire a fresh path, even to the same target cell
         Game.ReleaseInterruptedAction(m, now);
         m.ActionGeneration++;
@@ -578,7 +578,7 @@ public static partial class Game
         if (!MonsterPresent(player, id, m)) { return 0; }
         if (!HitReaction.TryFlinch(m, stun, now, random, triggerStunEvents)) { return 0; }
         float seconds = (float)Math.Max(0, m.FlinchUntil - now);
-        if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        if (m.Walk.OnFrames(now)) InterruptMonsterWalk(m, now);
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame)
             m.FlinchUntil = LockstepRecoveryEnds(frame, seconds);
         ushort ms = (ushort)Math.Clamp((int)Math.Round(seconds * 1000f, MidpointRounding.AwayFromZero), 1, ushort.MaxValue);

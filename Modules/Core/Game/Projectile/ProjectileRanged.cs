@@ -39,10 +39,8 @@ public static partial class Game
     {
         var session = ProjectilesFor(player);
         session.Advance();
-        // A lockstep client's shot leaves on its own frame tick (LockstepShotAt), counted from the start of the frame its
-        // action began in: a walk-up's swing frame, else the frame now being sent, which the echo after this goes in. The
-        // hit then lands with the client's release, and a hit recovery, freeze or death before it cancels both; the lead
-        // is only for a predictive client's server object.
+        // The attack clock starts with the swing. Only the release is rounded to a lockstep frame,
+        // so hit recovery, freeze or death before that frame still cancels the shot.
         bool lockstep = player.Connection.LockstepClient;
         double acceptedAt = swingAt ?? (lockstep ? LockstepFrameStart(player) : AreaTime(player));
         if (projectileId == OrdinaryRangedAttack.Arrow)
@@ -58,7 +56,8 @@ public static partial class Game
         {
             int ordinal = repeat;
             double started = acceptedAt + ordinal * attackSeconds;
-            session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(started, delay) : started + AttackReleaseDelay(delay)),
+            double due = lockstep ? LockstepRangedShotAt(player, started, delay) : started + AttackReleaseDelay(delay);
+            session.Schedule(ProjectileRuntime.Time(due),
                 () => OrdinaryRangedReleaseCurrent(player, action, epoch)
                     && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId
                     && (ordinal == 0 || DefaultRangedAttackRepeats(CharacterPlayerStats(player)) >= ordinal),
@@ -411,6 +410,17 @@ public static partial class Game
             try { await SendSkills(player); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         });
+    }
+
+    // A queued swing can start partway through a frame. Count that fraction with the contact delay
+    // before rounding, or a Move on the release tick can cancel a shot the client has already fired.
+    // The swing can belong to an earlier frame (a walk-up) or a later one (a repeat).
+    static double LockstepRangedShotAt(Player player, double started, double delay)
+    {
+        double frame = FrameMs / 1000d;
+        double origin = player.Connection.LockstepFrame?.Start ?? started;
+        double start = origin + Math.Floor((started - origin) / frame + 1e-6) * frame;
+        return LockstepShotAt(start, started - start + delay);
     }
 
     // The start of the lockstep frame now being sent, which a player action echoed now begins in.
