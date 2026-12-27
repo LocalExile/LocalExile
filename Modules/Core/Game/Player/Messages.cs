@@ -1836,6 +1836,7 @@ public static partial class Game
                     if (LabyrinthTrials.For(player.Layout.Id) is not null && !player.Character.HasQuestFlag(Quests.LabyrinthQuestReceived))
                         await SetQuestFlags(player, [Quests.LabyrinthQuestReceived]);
                     await SendPlayer(player);
+                    if (!player.Connection.PlayerObjectCreated || !player.CanPublishToArea) return;
                     await PlayerEnteredArea(player);
                     // Record the area visit after 0x2bb PlayerObject is sent: the client's CharacterAudioController
                     // (0x140108c80) snapshots the 0x2bb quest flags as its baseline, so the new area's StartQuestFlags
@@ -1891,7 +1892,7 @@ public static partial class Game
                     if (generates) await GameEvents.RunAreaGenerated(player);
                     if (generates) player.Area.GeneratedBy = null;
                     await EnterAreaFixtures(player);
-                    player.Instance.AddPlayer(player);
+                    if (!player.CanPublishToArea || !player.Instance.Presence.TryJoin(player)) return;
                     await GameEvents.RunPlayerEntered(player);
                     _ = player.RampageWorld;
                     if (player.OwnedCombatState is RampageWorld world) EnsureRampageWorker(player, world);

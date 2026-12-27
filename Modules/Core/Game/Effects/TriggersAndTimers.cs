@@ -382,7 +382,7 @@ public static partial class Game
         }
         foreach (var (id, _, _, _) in ActiveTimedBuffs(player, now))
             if (id.Equals(key, StringComparison.OrdinalIgnoreCase)) return true;
-        return BuffMaps().ById.TryGetValue(key, out ushort row) && player.Area.Buffs.HasActiveRow(player.Id, row);
+        return BuffMaps().ById.TryGetValue(key, out ushort row) && player.Area.Buffs.HasActiveRow(player, row);
     }
 
     /// <summary><c>item_is</c>: checks one or more semicolon-separated property predicates (<c>rarity=...</c>,

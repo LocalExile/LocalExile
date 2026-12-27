@@ -8,10 +8,11 @@ public static partial class Game
     const int ShapersPresenceExpiry = -20;
     const int ShapersPresenceRadius = 60;
 
-    sealed class ShapersPresenceWindow(GameArea area)
+    sealed class ShapersPresenceWindow(GameArea area, Player.AreaRegistration owner)
     {
         public readonly GameArea Area = area;
-        public readonly HashSet<EntityId> Recipients = [];
+        public readonly Player.AreaRegistration Owner = owner;
+        public readonly Dictionary<EntityId, Buff> Recipients = [];
         public Zone? Zone;
         public int Refresh;
     }
@@ -34,11 +35,13 @@ public static partial class Game
 
     static void ApplyShapersPresence(Player player, GameArea area)
     {
-        var window = ShapersPresenceWindows.GetValue(player, _ => new(area));
-        if (!ReferenceEquals(window.Area, area))
+        var owner = player.Registration.Entity;
+        if (!player.CanPublishToArea || !ReferenceEquals(player.Frames.Area, area)) return;
+        var window = ShapersPresenceWindows.GetValue(player, _ => new(area, owner));
+        if (window.Area != area || window.Owner != owner)
         {
             ClearShapersPresence(player);
-            ShapersPresenceWindows.AddOrUpdate(player, window = new(area));
+            ShapersPresenceWindows.AddOrUpdate(player, window = new(area, owner));
         }
         var self = new EntityId(player.Id);
         if (window.Zone is null)
@@ -46,38 +49,75 @@ public static partial class Game
             window.Zone = area.Zones.Add(new Zone
             {
                 Follows = self,
+                ReenterOnReplacement = true,
                 At = player.Walk.Position(AreaTime(player)),
                 Radius = () => ShapersPresenceRadius,
                 Reach = ReachesAlliesBut(player, player.Id),
                 Entered = id => SetShapersPresenceRecipient(player, window, id, true),
                 Left = id => SetShapersPresenceRecipient(player, window, id, false),
+                OwnerRemoved = () =>
+                {
+                    if (ShapersPresenceWindows.TryGetValue(player, out var current) && ReferenceEquals(current, window))
+                        ClearShapersPresence(player);
+                },
             }, CombatLifetime);
-            SetShapersPresenceRecipient(player, window, self, true);
         }
-        area.Buffs.Set(player.Id, BuffRows.Spec(ShapersPresenceRow, player.Id, ShapersPresenceStats, ShapersPresenceSeconds));
+        SetShapersPresenceRecipient(player, window, self, true);
         int refresh = ++window.Refresh;
-        AfterSeconds(player, ShapersPresenceSeconds, () =>
+        // An off-frame grant can lose ownership before its timer is installed.
+        // Rejection and cancellation must release the same window as normal expiry.
+        InArea(player, a => a.AddPlayerTimer(owner, new AreaTimer
+        {
+            Owner = self, Source = CombatLifetime,
+            EndFrame = a.Frame + AreaDelayFrames(ShapersPresenceSeconds),
+            OnEnd = _ => Expire(),
+            OnCancel = () =>
+            {
+                if (area.Driven && !area.Owned) area.Defer(_ => Expire());
+                else Expire();
+            },
+        }));
+
+        void Expire()
         {
             if (ShapersPresenceWindows.TryGetValue(player, out var current) && ReferenceEquals(current, window)
                 && window.Refresh == refresh) ClearShapersPresence(player);
-        });
+        }
     }
 
     static void SetShapersPresenceRecipient(Player player, ShapersPresenceWindow window, EntityId entity, bool active)
     {
-        if (!(active ? window.Recipients.Add(entity) : window.Recipients.Remove(entity))) return;
         var area = window.Area;
+        bool self = entity.Value == player.Id;
+        if (active)
+        {
+            var buff = BuffRows.Spec(ShapersPresenceRow, player.Id, ShapersPresenceStats,
+                self ? ShapersPresenceSeconds : null);
+            bool added = window.Recipients.TryAdd(entity, buff);
+            if (self)
+            {
+                window.Recipients[entity] = buff;
+                area.Buffs.SetForEntity(player, buff);
+            }
+            else if (added) area.Buffs.Set(entity.Value, buff);
+            if (!added) return;
+        }
+        else
+        {
+            if (!window.Recipients.Remove(entity, out var old)) return;
+            area.Buffs.ClearIfCurrent(entity.Value, old);
+        }
         var recipients = ShapersPresenceRecipients.GetOrCreateValue(area);
         int count = recipients.GetValueOrDefault(entity) + (active ? 1 : -1);
         if (count > 0) recipients[entity] = count;
         else recipients.Remove(entity);
-        if (entity.Value != player.Id && active)
-            area.Buffs.Set(entity.Value, BuffRows.Spec(ShapersPresenceRow, player.Id, ShapersPresenceStats));
-        if (!active) area.Buffs.Clear(entity.Value, ShapersPresenceRow, player.Id);
-        if (count != (active ? 1 : 0)) return;
+        // A new caster under the same id has an empty stat store even if removal
+        // of the old caster's zone is still queued on the area frame.
+        if (!(active && self) && count != (active ? 1 : 0)) return;
         if (IsPlayerId(entity.Value))
         {
-            if (active) area.SetStatBuff(entity, ShapersPresenceStatOwner, ShapersPresenceStats);
+            if (active && self) area.SetStatBuffForPlayer(player, ShapersPresenceStatOwner, ShapersPresenceStats);
+            else if (active) area.SetStatBuff(entity, ShapersPresenceStatOwner, ShapersPresenceStats);
             else area.RemoveStatBuff(entity, ShapersPresenceStatOwner);
         }
         else if (area.Monsters.GetValueOrDefault(entity.Value) is { } minion)
@@ -92,6 +132,6 @@ public static partial class Game
         if (!ShapersPresenceWindows.TryGetValue(player, out var window)) return;
         ShapersPresenceWindows.Remove(player);
         if (window.Zone is { } zone) window.Area.Zones.Remove(zone);
-        foreach (var entity in window.Recipients.ToArray()) SetShapersPresenceRecipient(player, window, entity, false);
+        foreach (var entity in window.Recipients.Keys.ToArray()) SetShapersPresenceRecipient(player, window, entity, false);
     }
 }

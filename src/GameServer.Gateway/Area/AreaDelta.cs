@@ -541,6 +541,64 @@ public sealed class AreaDelta(GameArea area)
         createdFor.Clear();
     }
 
+    // Failed transfers change stays, but the client keeps its view until a removal is staged.
+    public bool TryIntroducePeer(Player viewer, uint id, Player.AreaRegistration peer)
+    {
+        area.AssertOwner();
+        var known = viewer.Registration.Entity.VisiblePeers ??= [];
+        if (known.TryGetValue(id, out var previous))
+        {
+            if (previous == peer.PeerIdentity) return false;
+            RemovePeer(viewer, id, previous, null);
+        }
+        known[id] = peer.PeerIdentity;
+        return true;
+    }
+
+    public void ReconcilePeers(Player viewer, Player[] present)
+    {
+        area.AssertOwner();
+        if (viewer.Registration.Entity.VisiblePeers is not { } known) return;
+        foreach (var (id, previous) in known)
+            if (!present.Any(p => p.Id == id && p.Registration.PeerIdentity == previous))
+                RemovePeer(viewer, id, previous, null);
+    }
+
+    public void RemovePeer(Player viewer, uint id, Player.AreaRegistration peer, string? log) =>
+        RemovePeer(viewer, id, peer.PeerIdentity, log);
+
+    void RemovePeer(Player viewer, uint id, WeakReference<Player> peer, string? log)
+    {
+        area.AssertOwner();
+        if (viewer.Registration.Entity.VisiblePeers is not { } known || known.GetValueOrDefault(id) != peer) return;
+        known.Remove(id);
+        if (createdFor.TryGetValue(id, out var recipients) && recipients.Remove(viewer))
+        {
+            // This private introduction has not left the frame. Withdraw the create
+            // and its held equipment together so a later create cannot precede a held remove.
+            if (recipients.Count == 0) createdFor.Remove(id);
+            Compact();
+            records.RemoveAll(r => r.Entity == id && r.Only == viewer && r.Kind == Kind.Create);
+            held.RemoveAll(r => r.Entity == id && r.Only == viewer);
+            Reindex();
+            return;
+        }
+        var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(id, uint.MaxValue, 0);
+        Enqueue(records, new(id, bytes, log, WorldOrder.Last, Kind.Remove, Only: viewer));
+    }
+
+    /// <summary>Commit the local player's removal and retire its components together, after any waiting
+    /// ownership change.</summary>
+    public void RemovePlayer(Player player, byte[] bytes, string? log)
+    {
+        lock (area.Buffs.PlayerRemovalGate)
+            if (area.Buffs.CanRetire(player))
+            {
+                if (player.LeavingArea && !player.Closed) area.Buffs.WithdrawForTransfer(player);
+                Add(player.Id, bytes, log, Kind.Remove, except: player);
+            }
+    }
+
     void RemoveComponents(uint entity)
     {
         area.Buffs.Removed(entity);

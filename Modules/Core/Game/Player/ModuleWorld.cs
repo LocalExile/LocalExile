@@ -216,32 +216,47 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || targetObjectId == 0 || seconds <= 0 || !double.IsFinite(seconds))
                 return false;
             bool isPlayer = targetObjectId == player.Id;
-            if (!isPlayer && !player.Area.Monsters.ContainsKey(targetObjectId)) return false;
+            var area = player.Area;
+            var recipient = isPlayer ? player.Registration.Entity : null;
+            if (isPlayer ? !player.CanPublishToArea : !area.Monsters.ContainsKey(targetObjectId)) return false;
 
             bool stacks = buffRow != 0 && BuffRows.Of(buffRow)?.Stacks == true;
             ushort tag = stacks ? (ushort)Math.Max(1, Interlocked.Increment(ref _timedBuffTag) & 0xFFFF) : (ushort)0;
             uint source = sourceObjectId != 0 ? sourceObjectId : player.Id;
+            Buff? buff = null;
             if (buffRow != 0)
-                player.Area.Buffs.Set(targetObjectId, BuffRows.Spec(buffRow, source, stats, seconds, tag));
+            {
+                buff = BuffRows.Spec(buffRow, source, stats, seconds, tag);
+                if (recipient is not null) area.Buffs.TrySetTimedGrant(player, buff, recipient);
+                else area.Buffs.Set(targetObjectId, buff);
+            }
 
             if (stats is { Count: > 0 })
             {
                 var owner = new object();
                 var entity = new EntityId(targetObjectId);
-                var copy = new Dictionary<uint, int>(stats);
-                player.Area.SetStatBuff(entity, owner, copy);
-                _ = AreaFrames.Start(async () =>
+                if (recipient is not null) area.SetStatBuffForEntity(entity, recipient, owner, stats);
+                else area.SetStatBuff(entity, owner, stats);
+
+                // Dropping a script delay deliberately abandons its continuation. An already
+                // committed grant needs its cleanup on cancellation as well as expiry.
+                void Remove(GameArea world)
                 {
-                    try
+                    if (buff is not null) world.Buffs.ClearIfCurrent(targetObjectId, buff);
+                    world.RemoveStatBuff(entity, owner, recipient);
+                }
+                if (player.Frames.Running) CommitAfter(area, seconds, Remove);
+                else
+                {
+                    var stopping = CombatLifetime?.Stopping ?? default;
+                    _ = AreaFrames.Start(async () =>
                     {
-                        await AreaDelay(player, seconds);
-                    }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
-                    finally
-                    {
-                        player.Area.RemoveStatBuff(entity, owner);
-                    }
-                });
+                        try { await AreaDelay(player, seconds, stopping); }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                            or InvalidOperationException or OperationCanceledException) { }
+                        finally { Remove(area); }
+                    });
+                }
             }
             await Task.CompletedTask;
             return true;
