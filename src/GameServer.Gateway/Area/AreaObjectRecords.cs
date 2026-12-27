@@ -296,11 +296,13 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         long limit = through ?? WorldObject.LatestSequence;
         long original;
+        bool retired;
         lock (objects)
         {
             if (!objects.TryGetValue(entity, out var records)) return false;
             original = records[0].CreateSequence;
-            if (original > limit)
+            retired = original <= limit;
+            if (!retired)
             {
                 // The replacement already owns replay. Old viewers still need the removal
                 // for the caller's exact create, never for the replacement.
@@ -313,6 +315,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 ClearSnapshotsLocked(entity);
             }
         }
+        if (retired) area.Delta.RetireComponents(entity);
         if (area.Owned && generation == area.DriverGeneration) area.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate);
         else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate), generation);
         return true;

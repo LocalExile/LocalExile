@@ -28,6 +28,7 @@ public sealed class AreaDelta(GameArea area)
         internal QueuedActionHit? Hit { get; init; }
         internal long? RemovalThrough { get; init; }
         internal long? DirectRemoval { get; init; }
+        internal bool PublishedOnly { get; init; }
         internal byte[]? FinalUpdate { get; init; }
         internal long CreateSequence { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player));
@@ -87,8 +88,12 @@ public sealed class AreaDelta(GameArea area)
 
     internal bool CanReplay(uint entity, Player player)
     {
-        if (Volatile.Read(ref viewerCount) == 0) return true;
-        lock (viewers) return !viewers.TryGetValue(entity, out var those) || those.Contains(player);
+        lock (viewers)
+        {
+            if (viewers.TryGetValue(entity, out var those)) return those.Contains(player);
+            if (!retiredComponents.Contains(entity)) return true;
+        }
+        return area.Objects.Has(entity);
     }
 
     public int Count => records.Count - cancelled;
@@ -100,12 +105,47 @@ public sealed class AreaDelta(GameArea area)
         || (created.Contains(entity) && records.Any(r => r.Kind == Kind.Create && r.Entity == entity && r.For(player)));
 
     /// <summary>Remove a shared object even when its replay was sent only to individual joining players.</summary>
-    public void RemoveSharedObject(uint entity, byte[] bytes, string? log = null)
+    public void RemoveSharedObject(uint entity, byte[] bytes, string? log = null) =>
+        RemoveSharedObject(entity, bytes, log, publishedOnly: false);
+
+    public void RemoveSharedObject(uint entity, byte[] bytes, string? log, bool publishedOnly)
     {
         area.AssertOwner();
         if (Volatile.Read(ref viewerCount) != 0)
             lock (viewers) { if (viewers.Remove(entity)) Volatile.Write(ref viewerCount, viewers.Count); }
-        Add(entity, bytes, log, Kind.Remove);
+        Add(Ordered(entity, bytes, log, Kind.Remove) with { PublishedOnly = publishedOnly });
+    }
+
+    // Component state survives parking. A first join can precede the next deferred drain,
+    // so exclude pending retirements from replay as soon as the object is gone.
+    readonly HashSet<uint> retiredComponents = [];
+
+    internal void RetireComponents(uint entity)
+    {
+        if (area.Owned) { RemoveIfAbsent(entity); return; }
+        lock (viewers)
+        {
+            if (!retiredComponents.Add(entity) || retiredComponents.Count > 1) return;
+        }
+        area.Defer(static a => a.Delta.DrainRetiredComponents());
+    }
+
+    void DrainRetiredComponents()
+    {
+        uint[] ids;
+        lock (viewers)
+        {
+            ids = [.. retiredComponents];
+            retiredComponents.Clear();
+        }
+        foreach (uint id in ids) RemoveIfAbsent(id);
+    }
+
+    void RemoveIfAbsent(uint entity)
+    {
+        lock (viewers)
+            if (viewers.ContainsKey(entity)) return;
+        if (!area.Objects.Has(entity)) RemoveComponents(entity);
     }
 
     // The replay entry was already retired by the direct sender. Only viewers of that lifetime
@@ -113,11 +153,6 @@ public sealed class AreaDelta(GameArea area)
     internal void RemoveDirect(uint entity, Player? except, long original, long through, string? log, byte[]? finalUpdate)
     {
         area.AssertOwner();
-        // A replacement can exist already while some peers still hold the retired copy.
-        // Leave its components and private viewers intact. Delivery checks the individual create.
-        bool privateView;
-        lock (viewers) privateView = viewers.ContainsKey(entity);
-        if (!privateView && !area.Objects.Has(entity)) RemoveComponents(entity);
         var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
         var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Remove, Except: except)
             { RemovalThrough = through, DirectRemoval = original, FinalUpdate = finalUpdate };
@@ -301,7 +336,10 @@ public sealed class AreaDelta(GameArea area)
     /// <summary>A world record (u16 id, u32 object, u32 order key, u16 checkpoint) as it is: its order from its header.
     /// Active lockstep creates and removals always carry key 0xffffffff (WorldOrder.Last) so they sort in the client's
     /// create/remove phase regardless of caller defaults.</summary>
-    public void Add(uint entity, byte[] bytes, string? log = null, Kind kind = Kind.World, Player? except = null, Player? only = null)
+    public void Add(uint entity, byte[] bytes, string? log = null, Kind kind = Kind.World, Player? except = null, Player? only = null) =>
+        Add(Ordered(entity, bytes, log, kind, except, only));
+
+    static Record Ordered(uint entity, byte[] bytes, string? log, Kind kind, Player? except = null, Player? only = null)
     {
         if (kind == Kind.Create && bytes.Length >= 12
             && (System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)) != uint.MaxValue
@@ -317,9 +355,9 @@ public sealed class AreaDelta(GameArea area)
             bytes = bytes.ToArray();
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
         }
-        Add(new(entity, bytes, log, kind == Kind.Message || bytes.Length < 12 ? WorldOrder.First
+        return new(entity, bytes, log, kind == Kind.Message || bytes.Length < 12 ? WorldOrder.First
             : new(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
-                System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10))), kind, except, only));
+                System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10))), kind, except, only);
     }
 
     /// <summary>Drops any queued <c>ActionStarted</c> (<c>0x01ab</c>) records for <paramref name="entity"/> that have not

@@ -1003,8 +1003,11 @@ public static partial class MapStrongboxes
             body.Dead = true; body.Life = 0; body.ActionGeneration++;
             world.Monsters.Remove(id);
             instance?.World.MonsterOrigins.TryRemove(id, out _);
-            if (generation == world.DriverGeneration && (generation != 0 || world.Owned))
-                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), log);
+            // A returning viewer may have joined from this same body before deferred cleanup
+            // ran. Across a driver restart retire only copies that the new driver presented.
+            if (world.Owned)
+                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), log,
+                    publishedOnly: generation != world.DriverGeneration);
         }
         if (generation != 0 && !area.Owned) area.Defer(Drop);
         else Drop(area);

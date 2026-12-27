@@ -709,7 +709,7 @@ public sealed class WorldOutput
         out bool beforeLocalCreate)
     {
         beforeLocalCreate = false;
-        if (seen > record.RemovalThrough) return false;
+        if (seen > record.RemovalThrough || record.PublishedOnly && !seen.HasValue) return false;
         lock (sync)
         {
             objects.TryGetValue(record.Entity, out var target);
