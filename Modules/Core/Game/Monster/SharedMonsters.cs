@@ -458,7 +458,7 @@ public static partial class Game
     {
         // The first broadcast may drain while entry is still waiting on AreaGenerated. A later
         // joiner needs the same player in the roster by the time that broadcast goes out.
-        if (!CurrentGameWork || player.Instance is null || !player.Instance.Presence.TryJoin(player)) return;
+        if (!CurrentGameWork || player.Instance is null || player.Instance.Presence.BeginWorldEntry(player) is not { } peers) return;
         var area = player.Area;
         var world = player.Instance.World;
         double now = AreaTime(player);
@@ -480,7 +480,7 @@ public static partial class Game
             if (!m.WorldHidden && ((!m.Dead && m.Life > 0) || corpse || scriptedZeroLife) && m.OwnerId != player.Id)
                 AddMonsterCreate(player, id, m, now, only: player);
         }
-        foreach (var peer in player.Instance.PlayersExcept(player.Id))
+        foreach (var peer in peers)
             if (peer is { } other && other.Connection.PlayerSent && !other.Closed && !other.LeavingArea && other.PeerTemplate is not null)
             {
                 // A peer joining this same frame broadcasts its own create below. A later join will
@@ -495,7 +495,7 @@ public static partial class Game
                     other.ProjectileRuntime?.ReplaySuppressedStormOrbsTo(player);
             }
         var selfAt = player.Walk.Position(now);
-        ShowPlayer(player, now,
+        ShowPlayer(player, peers, now,
             $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) at ({selfAt.X}, {selfAt.Y})");
         // The area's objects as the others have them, then what the area's entities have now: their buffs and the stats
         // written since their creates.
@@ -514,19 +514,25 @@ public static partial class Game
 
     // A player's object as every other client of the instance is shown it: this area's clients in its frame (all but
     // its own), and an SSF town's other solo worlds in theirs.
-    static void ShowPlayer(Player player, double now, string log)
+    static void ShowPlayer(Player player, Player[] peers, double now, string log)
     {
         if (player.PeerTemplate is null) return;
         var records = PlayerCreate(player, player, now).ToArray();
         foreach (var (bytes, kind) in records)
             player.Area.Delta.Add(player.Id, bytes, kind == AreaDelta.Kind.Create ? log : null, kind, except: player);
-        foreach (var other in OtherWorlds(player))
+        foreach (var other in peers)
+        {
+            if (ReferenceEquals(other.Area, player.Area)) continue;
+            var source = player.Registration;
+            var recipient = other.Registration;
             _ = other.Frames.Run(() =>
             {
-                if (other.Closed || other.LeavingArea || !other.Area.Owned) return;
+                if (player.Registration != source || other.Registration != recipient
+                    || !player.CanPublishToArea || !other.CanPublishToArea || !other.Area.Owned) return;
                 foreach (var (bytes, kind) in records)
                     other.Area.Delta.Add(player.Id, bytes, kind == AreaDelta.Kind.Create ? log : null, kind, only: other);
             });
+        }
     }
 
     // A monster's create and what goes with it (awake, its stance, its walk; its buffs: AreaBuffs.Join), as the area
@@ -681,9 +687,9 @@ public static partial class Game
     /// frame, after the player is no longer leaving.</summary>
     public static void ReturnToArea(Player player)
     {
-        if (player.Instance is null || !player.Area.Owned || !player.Instance.Presence.TryJoin(player)) return;
+        if (player.Instance is null || !player.Area.Owned || player.Instance.Presence.BeginWorldEntry(player) is not { } peers) return;
         double now = AreaTime(player);
-        ShowPlayer(player, now, $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) again after a failed area change");
+        ShowPlayer(player, peers, now, $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) again after a failed area change");
         foreach (uint id in player.MinionOrigins.Keys)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.WorldHidden) continue;

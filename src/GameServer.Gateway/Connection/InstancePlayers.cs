@@ -55,6 +55,21 @@ public sealed class InstancePresence
         return true;
     }
 
+    /// <summary>Only the later of two entrants in separate worlds introduces the pair, in both
+    /// directions. The roster may already include either one before its first frame.</summary>
+    public Player[]? BeginWorldEntry(Player player)
+    {
+        if (!TryJoin(player)) return null;
+        lock (_snapshotGate)
+        {
+            var registration = player.Registration;
+            if (!CanPublish(player.Id, player) || registration.WorldEntered) return null;
+            registration.WorldEntered = true;
+            return [.. PlayersExcept(player.Id).Where(peer =>
+                ReferenceEquals(peer.Instance, player.Instance) || peer.Registration.WorldEntered)];
+        }
+    }
+
     internal void Resume(Player player)
     {
         lock (_snapshotGate)
@@ -395,6 +410,7 @@ public sealed partial class Player
     public sealed class AreaRegistration
     {
         readonly WeakReference<Player> owner;
+        internal bool WorldEntered;
         internal AreaRegistration(Player player) => owner = new(player);
         internal bool BelongsTo(Player player) => owner.TryGetTarget(out var target) && ReferenceEquals(target, player);
         internal bool SamePlayer(AreaRegistration other) => owner.TryGetTarget(out var player) && other.BelongsTo(player);
