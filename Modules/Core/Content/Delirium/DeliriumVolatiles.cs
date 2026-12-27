@@ -949,8 +949,9 @@ public static class DeliriumVolatiles
             state.Volatiles.Cores.Clear();
             state.Volatiles.AmbientIds.Clear();
         }
-        // The server records go from the area captured at entry whether or not the runner stayed; the packets go
-        // only to a runner that is still here (the way DetonateCore's cleanup does it).
+        // The server records go from the area captured at entry whether or not the runner stayed; the removal
+        // packets go to a player still in that area and instance, picked per id the way DetonateCore's cleanup
+        // picks its viewer. Nobody there: nothing is sent.
         var area = player.Area;
         var instance = player.Instance;
         foreach (uint id in ids)
@@ -965,6 +966,20 @@ public static class DeliriumVolatiles
                     monster.ActionGeneration++;
                 }
                 instance.World.MonsterOrigins.TryRemove(id, out _);
+                var viewer = InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c, area, instance));
+                if (viewer is not null)
+                {
+                    try
+                    {
+                        await SendWorldRemoval(viewer, id, $"0x02bd Delirium volatile/pod 0x{id:x} cleared",
+                            still: () => CurrentGameWork && Here(viewer, area, instance));
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Console.WriteLine($"[delirium] volatile/pod 0x{id:x} cleared removal send failed: "
+                            + ServerLog.Describe(ex));
+                    }
+                }
                 continue;
             }
             RemoveEntity(player, id);
