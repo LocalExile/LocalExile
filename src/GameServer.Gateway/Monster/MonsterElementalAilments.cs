@@ -176,15 +176,20 @@ public sealed class MonsterElementalAilments
         }
     }
 
-    public void SettleEndedHolds(double now)
+    public void SettleEndedHolds(double now) => SettleExpiryHolds(now, includeActive: false);
+
+    // A displacement replaces the walker's path. Record active coverage on the old path
+    // before that happens, keeping valid holds eligible to continue at the destination.
+    public void SettleExpiryHolds(double now, bool includeActive)
     {
         if (expiryHolds is not { Count: > 0 } holds) return;
         for (int i = holds.Count - 1; i >= 0; i--)
-            if (now >= holds[i].From && !holds[i].Current(now))
-            {
-                SettleHold(holds[i], now);
-                holds.RemoveAt(i);
-            }
+        {
+            if (!(now >= holds[i].From)) continue;
+            bool active = holds[i].Current(now);
+            if (!active || includeActive) SettleHold(holds[i], now);
+            if (!active) holds.RemoveAt(i);
+        }
     }
 
     // History only participates in damage sampling. Keep the source and attachment out of it.
@@ -1441,7 +1446,7 @@ public sealed class MonsterElementalAilments
 
     public void RemoveAura(Kind kind, ulong source) => RemoveAura(kind, source, double.NaN);
 
-    void RemoveAura(Kind kind, ulong source, double now)
+    public void RemoveAura(Kind kind, ulong source, double now)
     {
         if (effects is not { } list) return;
         for (int i = list.Count - 1; i >= 0; i--)

@@ -242,7 +242,7 @@ public static partial class Game
             if (now >= ground.Until)
             {
                 foreach (var m in ground.Contacts)
-                    m.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource);
+                    m.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource, now);
                 ground.Contacts.Clear();
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.ObjectId), null,
                     WorldId: ground.ObjectId, RemovesObject: true));
@@ -277,7 +277,7 @@ public static partial class Game
 
         foreach (var prior in ground.Contacts)
             if (!standing.Contains(prior))
-                prior.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource);
+                prior.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource, now);
         ground.Contacts.Clear();
         (ground.Contacts, ground.Scratch) = (standing, ground.Contacts);
     }

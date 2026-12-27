@@ -143,12 +143,12 @@ public static partial class Game
         public HashSet<SpawnedMonster> Contacts = [];
         public HashSet<SpawnedMonster> Scratch = [];
 
-        public void Clear(SpawnedMonster monster) =>
-            monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, SourceId);
+        public void Clear(SpawnedMonster monster, double now) =>
+            monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, SourceId, now);
 
-        public void ClearContacts()
+        public void ClearContacts(double now)
         {
-            foreach (var monster in Contacts) Clear(monster);
+            foreach (var monster in Contacts) Clear(monster, now);
             Contacts.Clear();
             Scratch.Clear();
         }
@@ -171,7 +171,8 @@ public static partial class Game
     internal static void ClearItemShockedGrounds(Player player)
     {
         if (!ItemShockedGrounds.TryGetValue(player, out var patches)) return;
-        foreach (var patch in patches) patch.ClearContacts();
+        double now = AreaTime(player);
+        foreach (var patch in patches) patch.ClearContacts(now);
         patches.Clear();
         ItemShockedGrounds.Remove(player);
     }
@@ -891,7 +892,7 @@ public static partial class Game
             var patch = list[i];
             if (!player.ProjectileActive(patch.Epoch) || now >= patch.EndsAt)
             {
-                patch.ClearContacts();
+                patch.ClearContacts(now);
                 list.RemoveAt(i);
                 continue;
             }
@@ -915,7 +916,7 @@ public static partial class Game
                 standing.Add(monster);
         }
         foreach (var monster in patch.Contacts)
-            if (!standing.Contains(monster)) patch.Clear(monster);
+            if (!standing.Contains(monster)) patch.Clear(monster, now);
         patch.Contacts.Clear();
         (patch.Contacts, patch.Scratch) = (standing, patch.Contacts);
     }

@@ -1271,7 +1271,7 @@ public static class BlightTowers
                     }
                     foreach (uint id in patch.Targets)
                         if (!covered.Contains(id) && player.Area.Monsters.TryGetValue(id, out var previous))
-                            previous.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, patch.Id);
+                            previous.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, patch.Id, now);
                     if (!active)
                     {
                         expired.Add(patch.Id);

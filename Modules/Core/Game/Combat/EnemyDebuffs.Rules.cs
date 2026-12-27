@@ -257,15 +257,15 @@ public static partial class Game
             EndGlacialCageAuraChill(target, player.Id, ChillSource, now);
         }
 
-        public void RemoveNearbyFlaskShock(SpawnedMonster target) =>
-            target.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, FlaskShockSource);
+        public void RemoveNearbyFlaskShock(SpawnedMonster target, double now) =>
+            target.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, FlaskShockSource, now);
 
         public void ClearNearbyChills()
         {
             double now = AreaTime(player);
             foreach (var target in NearbyChills.Values) RemoveNearbyChill(target, now);
             NearbyChills.Clear();
-            foreach (var target in NearbyFlaskShocks.Values) RemoveNearbyFlaskShock(target);
+            foreach (var target in NearbyFlaskShocks.Values) RemoveNearbyFlaskShock(target, now);
             NearbyFlaskShocks.Clear();
         }
     }
@@ -1341,7 +1341,7 @@ public static partial class Game
                 {
                     lock (steps.Gate) steps.Touched.Remove(id);
                     if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
-                    if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock);
+                    if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock, now);
                     if (player.Area.DormantRoster.TryGetValue(id, out var dormant))
                     {
                         ForgetMalignantMadnessSource(player, dormant, now);
@@ -1410,7 +1410,7 @@ public static partial class Game
             bool covered = living && scope.FlaskShockStats is not null && In(NearbyFlaskShockZone);
             if (steps.NearbyFlaskShocks.TryGetValue(id, out var previousShock) && (!covered || !ReferenceEquals(m, previousShock)))
             {
-                steps.RemoveNearbyFlaskShock(previousShock);
+                steps.RemoveNearbyFlaskShock(previousShock, now);
                 steps.NearbyFlaskShocks.Remove(id);
             }
             if (covered && scope.FlaskShockStats is { } shockStats)

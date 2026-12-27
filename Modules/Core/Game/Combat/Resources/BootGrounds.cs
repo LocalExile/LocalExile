@@ -107,10 +107,10 @@ public static partial class Game
         public readonly HashSet<SpawnedMonster> Contacts = [];
         public ulong AuraSource => (1UL << 32) | Object;
 
-        public void Release(SpawnedMonster monster)
+        public void Release(SpawnedMonster monster, double now)
         {
             if (Ailment is { } ailment) monster.RuleAilments.Release((int)ailment.Kind, Object);
-            else monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, AuraSource);
+            else monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, AuraSource, now);
         }
     }
 
@@ -300,7 +300,7 @@ public static partial class Game
             var ground = grounds[i];
             if (now >= ground.Until)
             {
-                foreach (var monster in ground.Contacts) ground.Release(monster);
+                foreach (var monster in ground.Contacts) ground.Release(monster, now);
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), null,
                     WorldId: ground.Object, RemovesObject: true));
                 grounds.RemoveAt(i);
@@ -327,7 +327,7 @@ public static partial class Game
                 standing.Add(monster);
             }
             foreach (var monster in ground.Contacts)
-                if (!standing.Contains(monster)) ground.Release(monster);
+                if (!standing.Contains(monster)) ground.Release(monster, now);
             ground.Contacts.Clear();
             ground.Contacts.UnionWith(standing);
         }
