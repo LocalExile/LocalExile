@@ -720,7 +720,9 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     public IModuleLifetime? Lifetime { get; }
     public void BeforeMonsterPathChange(SpawnedMonster monster, double at)
     {
-        if (monster.Bleeds.Burning && monster.Bleeds.AccruedThrough < at && !monster.NonTargetable)
+        // Allied actors have a separate damage pass with their own mitigation.
+        if (monster.Bleeds.Burning && monster.Bleeds.AccruedThrough < at && !monster.NonTargetable
+            && monster.Binding is { } binding && binding.Area.ActiveBleedMonsters.Contains(binding.Id))
             Rules.SettleBleeding(monster, at);
     }
 

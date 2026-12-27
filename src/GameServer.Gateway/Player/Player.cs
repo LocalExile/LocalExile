@@ -920,8 +920,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     volatile AreaBinding? binding;
     internal void Bind(AreaBinding? next)
     {
-        if (binding is null && next is not null) WatchWalk(Walk);
-        if (binding is not null && next is null) UnwatchWalk(Walk);
+        if (binding is null && next is not null) { Walk.Placed += Placed; Walk.PathChanged += TrackPath; }
+        if (binding is not null && next is null) { Walk.Placed -= Placed; Walk.PathChanged -= TrackPath; }
         binding = next;
         if (next is not null && Walk.HasPath) TrackPath();
     }
@@ -930,6 +930,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public event Action<GameArea, uint>? LeftArea;
     internal void OnLeftArea(GameArea area, uint id)
     {
+        if (binding is null) StopWatchingPath();
         foreach (var action in Delegate.EnumerateInvocationList(LeftArea))
         {
             try { action(area, id); }
@@ -1342,29 +1343,28 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (binding is { } current)
             {
                 if (field.HasPath) PathEnding(current.Area.Time);
-                UnwatchWalk(field);
-                WatchWalk(value);
-                current.Area.MonsterMotionRevision++;
-                if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
+                StopWatchingPath();
+                field.Placed -= Placed;
+                field.PathChanged -= TrackPath;
+                value.Placed += Placed;
+                value.PathChanged += TrackPath;
                 field = value;
+                if (value.HasPath) TrackPath();
+                else current.Area.MonsterMotionRevision++;
                 Relocate(value.Position(current.Area.Time), current.Area.Time);
             }
             else field = value;
         }
     } = walk;
 
-    void WatchWalk(PlayerWalk walk)
+    // Attach on the first tracked path. A transfer can bind the body in its
+    // new area before the old table delivers OnLeftArea.
+    PlayerWalk? watchedPath;
+    void StopWatchingPath()
     {
-        walk.Placed += Placed;
-        walk.PathChanged += TrackPath;
-        walk.PathEnding += PathEnding;
-    }
-
-    void UnwatchWalk(PlayerWalk walk)
-    {
-        walk.Placed -= Placed;
-        walk.PathChanged -= TrackPath;
-        walk.PathEnding -= PathEnding;
+        if (watchedPath is null) return;
+        watchedPath.PathEnding -= PathEnding;
+        watchedPath = null;
     }
 
     void PathEnding(double at)
@@ -1378,6 +1378,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         if (binding is not { } current) return;
         current.Area.MonsterMotionRevision++;
+        if (watchedPath is null && Walk.HasPath)
+        {
+            watchedPath = Walk;
+            watchedPath.PathEnding += PathEnding;
+        }
         current.Area.Grid.TrackPath(new(current.Id), Walk);
     }
 
