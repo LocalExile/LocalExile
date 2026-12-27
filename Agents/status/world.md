@@ -135,7 +135,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Local tests cover ordered object replacement, fresh component state and effect cleanup on travel and reload.
+- Local tests cover replacement during join, owner cleanup, fresh components and effect expiry on travel and reload.
 
 - Chests, breakables, quest containers and strongboxes drop loot the frame after they open (not checked live).
 - Both temple plates unlock one [Twilight's End](../docs/game/campaign/act8.md) reward per character.
