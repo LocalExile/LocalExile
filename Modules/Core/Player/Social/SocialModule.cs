@@ -413,10 +413,10 @@ static class SocialFeature
                 await WithdrawRequest(trade);
                 return;
             }
-            // Reward claims, shop checkout and trade promotion share the same boundary.
-            // Close only the windows that were open when this request became a trade.
-            static NpcDialogue? OfferedWindow(Player c) => c.Shop is null && c.NpcRewardOffer is null
-                ? null : NpcDialogue.Capture(c, c.TalkingTo);
+            // A service can still be loading its stock, or keep it outside the ordinary shop.
+            // Retire only the conversation present when this request became a trade.
+            static NpcDialogue? OfferedWindow(Player c) => HasActiveNpcPanel(c)
+                ? NpcDialogue.Capture(c, c.TalkingTo) : null;
             var first = player.Id < other.Id ? player : other;
             NpcDialogue? playerWindow, otherWindow;
             lock (first.Npcs)

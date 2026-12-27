@@ -231,7 +231,7 @@ public static class ExpeditionVendor
         ActiveVendorShop? previous, bool forceRefresh = false)
     {
         var player = dialogue.Player;
-        if (!dialogue.Current()) return;
+        if (!dialogue.Current() || player.Trade is not null) return;
         // Retail level 35 gate (ClientStrings[5864] ErrorTooLowLevelForExpeditionShop).
         if (player.Pools.Level < MinVendorLevel)
         {
@@ -243,7 +243,8 @@ public static class ExpeditionVendor
 
         await ExpeditionLocker.SyncBalancesAsync(player);
         if (player.Closed || player.LeavingArea || player.PlayerLife <= 0
-            || !dialogue.Current() || GetActiveShop(player) != previous || player.Pools.Level < MinVendorLevel)
+            || player.Trade is not null || !dialogue.Current() || GetActiveShop(player) != previous
+            || player.Pools.Level < MinVendorLevel)
             return;
 
         var offers = LoadOrRollPersistedStock(player, kind, forceRefresh, Random.Shared);
@@ -273,7 +274,7 @@ public static class ExpeditionVendor
         var active = new ActiveVendorShop(kind, dialogue, npc, ShopTabId, byId);
         lock (player.Npcs)
         {
-            if (!dialogue.Current() || GetActiveShop(player) != previous
+            if (!dialogue.Current() || player.Trade is not null || GetActiveShop(player) != previous
                 || player.Sale is not null || player.Shop is not null
                 || !ReferenceEquals(player.Npcs.GetValueOrDefault(dialogue.Id), npc)) return;
             ActiveShops.GetOrCreateValue(player).Value = active;
@@ -288,8 +289,8 @@ public static class ExpeditionVendor
         bool Current()
         {
             lock (player.Npcs)
-                return dialogue.Current() && player.NpcWindowOpen && player.Shop is null && player.Sale is null
-                    && GetActiveShop(player) == active;
+                return dialogue.Current() && player.NpcWindowOpen && player.Trade is null
+                    && player.Shop is null && player.Sale is null && GetActiveShop(player) == active;
         }
 
         await Send(player,
