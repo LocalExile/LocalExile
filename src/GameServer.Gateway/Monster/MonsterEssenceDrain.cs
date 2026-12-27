@@ -153,7 +153,8 @@ public sealed class MonsterEssenceDrain
             {
                 double dealtBasis = strongest.Cast.DamagePerSecond * (casterFactor?.Invoke(strongest.Cast) ?? 1) * (next - t);
                 double segment = dealtBasis * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
-                if (segment > 0 && damage < damageToKill)
+                bool alive = RecoveryPool.SnapWholePoint(damage) < damageToKill;
+                if (segment > 0 && alive)
                 {
                     dealer = strongest.Cast;
                     DamageLoot = EarliestLootAt(t);
@@ -162,7 +163,7 @@ public sealed class MonsterEssenceDrain
                         : Quantities.OfDouble("essence_drain_kill_time", killAt, s_essenceDrainKillTimeInputs,
                             [t, next, damageToKill, damage, segment]);
                 }
-                if (regenerate is not null && damage < damageToKill && strongest.Cast.PlayerRegenerationPerSecond > 0)
+                if (regenerate is not null && alive && strongest.Cast.PlayerRegenerationPerSecond > 0)
                 {
                     double aliveFraction = segment > 0 ? Math.Min(1, (damageToKill - damage) / segment) : 1;
                     regenerate(strongest.Cast, (next - t) * aliveFraction * strongest.Cast.PlayerRegenerationPerSecond);
@@ -181,7 +182,7 @@ public sealed class MonsterEssenceDrain
         }
         last = now;
         instances.RemoveAll(i => i.Until <= now);
-        int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
+        int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = instances.Count == 0 ? 0 : damage - whole;
         return (whole, leech);
     }

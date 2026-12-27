@@ -475,7 +475,7 @@ public sealed class MonsterPoisons
             double stepDamage = mitigated * seconds;
             // Preserve the stacks at the lethal contact, even when this advance also expires them. Death callbacks
             // run after the step and cannot recover that state from the live list.
-            if (advancedDeath is null && lifeAtStart is > 0 && mitigated > 0 && damage + stepDamage >= lifeAtStart.Value)
+            if (advancedDeath is null && lifeAtStart is > 0 && mitigated > 0 && RecoveryPool.SnapWholePoint(damage + stepDamage) >= lifeAtStart.Value)
             {
                 double at = cuts[k - 1] + Math.Clamp((lifeAtStart.Value - damage) / mitigated, 0, seconds);
                 advancedDeath = CaptureDeath(at, mid);
@@ -499,7 +499,7 @@ public sealed class MonsterPoisons
             carry = 0;
             return damage;
         }
-        int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
+        int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = active.Count == 0 ? 0 : damage - whole;
         return whole;
     }

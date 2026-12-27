@@ -170,7 +170,7 @@ public sealed class MonsterContagion
                 if (hasOverrides)
                     seg = Quantities.OfDouble("contagion_segment_damage", seg, s_contagionSegmentDamageInputs,
                         [strongest.Cast.DamagePerSecond, next - t, segFactor]);
-                if (seg > 0 && damage < damageToKill)
+                if (seg > 0 && RecoveryPool.SnapWholePoint(damage) < damageToKill)
                 {
                     dealer = strongest.Cast;
                     damageAt = damage + seg >= damageToKill
@@ -184,7 +184,7 @@ public sealed class MonsterContagion
         last = now;
         ended.AddRange(instances.Where(i => i.Until <= now));
         instances.RemoveAll(i => i.Until <= now);
-        int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
+        int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = instances.Count == 0 ? 0 : damage - whole;
         return whole;
     }
