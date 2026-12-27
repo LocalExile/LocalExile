@@ -461,7 +461,8 @@ public static partial class Game
         if (QuestKillCommitOutput is { } output)
             output.Add(new([], "current quest flags", Kind: PlayerMinions.OutputKind.QuestFlags));
         else
-            await SendWorldRecord(player, player.Id, [], "0x02bc player quest flags (current)", atGate: () => QuestFlagPresentation(player));
+            await SendWorldRecord(player, player.Id, [], "0x02bc player quest flags (current)",
+                atGate: () => QuestFlagPresentation(player));
         await PublishQuestFlagsAfterRecord(player, change.Changed, change.Effective, on, change.Removed,
             change.RemovedFlags);
     }
