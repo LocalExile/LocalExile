@@ -1204,13 +1204,6 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
                     if (until != current.Until) copiedValues[entry] = (current.From, until, value);
                     return;
                 }
-                if (from > current.From)
-                {
-                    double oldEnd = Math.Min(current.Until, from);
-                    if (oldEnd > current.From) RememberCopied(source, key, current.From, oldEnd, current.Value, from);
-                    copiedValues[entry] = (from, until, value);
-                    return;
-                }
                 copiedValues[entry] = (from, Math.Max(until, current.Until), value);
                 return;
             }
