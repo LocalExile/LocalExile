@@ -942,11 +942,10 @@ static class VendorsFeature
                 {
                     await CloseSaleWindow(player, sale, accepted: false);
                     if (!player.Closed && !player.LeavingArea)
-                    {
                         await SendImmediate(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
                             InstanceProtocol.BackendErrorId.TradeCancelled), "0x0018 vendor trade cancelled");
-                        await RestoreOfferView(player);
-                    }
+                    // A refused transfer keeps this inventory, including every locked imprint.
+                    if (!player.Closed) await RestoreOfferView(player);
                 }
                 finally { await ReleaseOffers(player); }
             }
