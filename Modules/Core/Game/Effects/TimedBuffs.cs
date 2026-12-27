@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.Text.Json;
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -184,7 +185,7 @@ public static partial class Game
             foreach (var (id, row) in ended)
             {
                 RefreshTimedRow(player, set, row, now);
-                Console.WriteLine($"[gateway] buff {id} ended (timed buff)");
+                if (ServerTrace.Combat) ServerLog.EnqueueDiagnostic($"[gateway] buff {id} ended (timed buff)");
             }
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
@@ -192,7 +193,7 @@ public static partial class Game
         {
             foreach (var (id, row, started, remaining) in updates)
             {
-                if (started) Console.WriteLine($"[gateway] buff {id} started (timed buff)");
+                if (started && ServerTrace.Combat) ServerLog.EnqueueDiagnostic($"[gateway] buff {id} started (timed buff)");
                 RefreshTimedRow(player, set, row, now);
                 // Its end is a change of state nothing else announces: the presentations run again then.
                 PresentIn(player, remaining);
