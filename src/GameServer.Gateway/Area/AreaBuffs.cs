@@ -613,7 +613,7 @@ public sealed class AreaBuffs(GameArea area)
     /// <summary>An entity left the area: its buffs went with its object.</summary>
     public void Removed(uint entity) => Remove(entity, null);
 
-    /// <summary>A new player object starts without buffs. Reject an obsolete create before resetting its id.</summary>
+    /// <summary>Reset the object's wire instances, retaining live grants made to this entrant.</summary>
     public bool TryResetForCreation(Player player) => Remove(player.Id, player);
 
     bool Remove(uint entity, Player? creating)
@@ -623,13 +623,33 @@ public sealed class AreaBuffs(GameArea area)
             if (creating is not null && !CanPublishHere(creating)) return false;
             if (rowObservers?.Remove(entity, out var weak) == true && weak.TryGetTarget(out var changes))
                 Invalidate(changes);
+            var owner = creating?.Registration.Entity;
             if (writtenByEntity.Remove(entity, out var wKeys))
             {
-                foreach (var key in wKeys) RemoveWrittenLocked(key);
+                foreach (var key in wKeys)
+                {
+                    var (_, entry, ends) = written[key];
+                    RemoveWrittenLocked(key);
+                    // A pending refresh or removal wins over the published version.
+                    if (owner is null || !entry.Retained || entry.PlayerOwner != owner
+                        || pending.ContainsKey(key) || ends <= area.Time) continue;
+                    var buff = entry.Snapshot;
+                    if (double.IsFinite(ends))
+                        buff = buff with { U68 = Buff.Seconds((ends - area.Time) * CountdownRate(buff)) };
+                    StageValidated(key, entry with { Snapshot = buff });
+                }
                 CompactExpiriesLocked();
             }
-            if (pendingByEntity.Remove(entity, out var pKeys))
-                foreach (var key in pKeys) pending.Remove(key);
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+            {
+                pKeys.RemoveWhere(key =>
+                {
+                    if (owner is not null && pending[key] is { Retained: true } entry
+                        && entry.PlayerOwner == owner) return false;
+                    return pending.Remove(key);
+                });
+                if (pKeys.Count == 0) pendingByEntity.Remove(entity);
+            }
             return true;
         }
     }
