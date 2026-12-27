@@ -27,6 +27,9 @@ public sealed class MonsterEssenceDrain
     double last, carry, expiryRate = 1;
     // The strongest instance it had when it died (Clear), with its expiry, for Contagion's spread on death.
     (Cast Cast, double Start, double Until)? diedWith;
+    double? deathAt;
+    // The eligible cast may expire during the advance that kills the target.
+    (Cast Cast, double Start, double Until)? lethalSpread;
 
     /// <summary>The strongest instance affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => ActiveAt(last);
@@ -134,6 +137,7 @@ public sealed class MonsterEssenceDrain
     {
         dealer = null;
         DamageLoot = null;
+        lethalSpread = null;
         if (instances.Count == 0 || !(now > last)) return (0, 0);
         bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, leech = 0, t = last;
@@ -181,10 +185,22 @@ public sealed class MonsterEssenceDrain
             t = next;
         }
         last = now;
+        if (dealer is not null && RecoveryPool.SnapWholePoint(damage) >= damageToKill)
+            lethalSpread = Strongest(Math.BitDecrement(DamageLootAt), spreadOnly: true);
         instances.RemoveAll(i => i.Until <= now);
         int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = instances.Count == 0 ? 0 : damage - whole;
         return (whole, leech);
+    }
+
+    public void Clear(double damageEnd)
+    {
+        deathAt = damageEnd;
+        diedWith = damageEnd == DamageLootAt && lethalSpread is not null
+            ? lethalSpread : Strongest(Math.BitDecrement(damageEnd), spreadOnly: true);
+        lethalSpread = null;
+        instances.Clear();
+        carry = 0;
     }
 
     public void Clear()
@@ -200,6 +216,9 @@ public sealed class MonsterEssenceDrain
     public Cast? TakeSpread(double now)
     {
         var taken = Strongest(now, spreadOnly: true) ?? Strongest(last, spreadOnly: true) ?? diedWith;
+        now = deathAt ?? now;
+        deathAt = null;
+        lethalSpread = null;
         diedWith = null;
         instances.Clear();
         carry = 0;

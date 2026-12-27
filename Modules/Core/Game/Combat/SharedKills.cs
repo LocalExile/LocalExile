@@ -185,6 +185,7 @@ public static partial class Game
         monster.WitherStacksAtDeath = ReadWithered(monster, sample).Count;
         RecordDegenLoot(area, monster, sample, expiring);
         monster.Contagion.Clear(damageEnd);
+        if (monster.Contagion.HasPendingSpread) monster.EssenceDrain.Clear(damageEnd);
         monster.Dead = true;
         CleanupDeadMonsterLocked(area, id, monster, reapDamageEnd: damageEnd);
     }

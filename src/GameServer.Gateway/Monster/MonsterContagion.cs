@@ -23,10 +23,12 @@ public sealed class MonsterContagion
         public int HinderChaosTakenPct { get; init; }
     }
 
-    // Each application counts from Start (when it landed) to Until.
-    readonly List<(Cast Cast, double Start, double Until)> instances = [];
+    // Replacement can cut the paid interval short. A death before that replacement
+    // still spreads the time the original application would have had left.
+    readonly record struct Application(Cast Cast, double Start, double Until, double? OriginalUntil = null);
+    readonly List<Application> instances = [];
     // Applications that ended in the last Advance: a death inside that Advance may still have been affected by one.
-    readonly List<(Cast Cast, double Start, double Until)> ended = [];
+    readonly List<Application> ended = [];
     double previous, last, carry;
     double expiryRate = 1;
     // What spreads on death: the cast with its remaining base duration already set as Seconds.
@@ -126,9 +128,9 @@ public sealed class MonsterContagion
             if (existing.Until <= last || replaced && existing.Start == start)
                 instances.RemoveAt(i);
             else if (replaced && existing.Start < start && existing.Until > start)
-                instances[i] = existing with { Until = start };
+                instances[i] = existing with { Until = start, OriginalUntil = existing.OriginalUntil ?? existing.Until };
         }
-        instances.Add((cast, start, until));
+        instances.Add(new(cast, start, until));
     }
 
     /// <summary>The whole chaos damage dealt from the last advance to <paramref name="now"/> by the strongest application at
@@ -220,7 +222,11 @@ public sealed class MonsterContagion
     {
         if (instances.Count == 0 && ended.Count == 0) return;
         var strongest = Strongest(instances.Concat(ended), sample, spreadsOnHit: false);
-        if (strongest is { } s && s.Until > at) diedWith = s.Cast with { Seconds = (s.Until - at) * expiryRate };
+        if (strongest is { } s)
+        {
+            double until = s.OriginalUntil ?? s.Until;
+            if (until > at) diedWith = s.Cast with { Seconds = (until - at) * expiryRate };
+        }
         instances.Clear();
         ended.Clear();
         carry = 0;
@@ -239,10 +245,10 @@ public sealed class MonsterContagion
         return cast;
     }
 
-    static (Cast Cast, double Start, double Until)? Strongest(IEnumerable<(Cast Cast, double Start, double Until)> list,
+    static Application? Strongest(IEnumerable<Application> list,
         double t, bool? spreadsOnHit = null)
     {
-        (Cast Cast, double Start, double Until)? best = null;
+        Application? best = null;
         foreach (var i in list)
             if (i.Start <= t && i.Until > t && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)
                 && (spreadsOnHit is null || (i.Cast.SpreadOnHitChance > 0) == spreadsOnHit.Value)) best = i;
