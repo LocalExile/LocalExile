@@ -82,7 +82,12 @@ public sealed partial class Connection(Player player)
 
     /// <summary>Whether this connection has delivered a shared-area create for <paramref name="id"/> that has not
     /// been hidden for this viewer or removed.</summary>
-    public bool IsAreaObjectPublished(uint id) => AreaCreateOf(id) is not null && !WorldOutput.PendingDirectCreate(id);
+    public bool IsAreaObjectPublished(uint id)
+    {
+        lock (areaPublishedGate)
+            if (areaPublishedObjects?.ContainsKey(id) != true || hiddenObjects?.Contains(id) == true) return false;
+        return !WorldOutput.PendingDirectCreate(id);
+    }
 
     // Include an admitted direct birth here so a removal arriving in its frame can wait behind it.
     internal long? AreaCreateOf(uint id)
@@ -94,6 +99,7 @@ public sealed partial class Connection(Player player)
     {
         lock (areaPublishedGate)
         {
+            hiddenObjects?.Remove(id);
             (areaPublishedObjects ??= [])[id] = sequence;
             if (cancelledCreates?.GetValueOrDefault(id) < sequence) cancelledCreates.Remove(id);
         }
@@ -102,7 +108,11 @@ public sealed partial class Connection(Player player)
     internal void ForgetAreaCreate(uint id, long through = long.MaxValue)
     {
         lock (areaPublishedGate)
-            if (areaPublishedObjects?.GetValueOrDefault(id) <= through) areaPublishedObjects.Remove(id);
+            if (areaPublishedObjects?.TryGetValue(id, out long seen) == true && seen <= through)
+            {
+                areaPublishedObjects.Remove(id);
+                hiddenObjects?.Remove(id);
+            }
     }
 
     // A shared create can still be in the area's delta when an immediate departure write wins
@@ -123,21 +133,21 @@ public sealed partial class Connection(Player player)
         if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
         if (record.Kind == AreaDelta.Kind.Hide)
         {
-            lock (areaPublishedGate) areaPublishedObjects?.Remove(record.Entity);
-            return (hiddenObjects ??= []).Add(record.Entity);
+            // Keep the sequence until the real removal retires the hidden lifetime.
+            lock (areaPublishedGate) return (hiddenObjects ??= []).Add(record.Entity);
         }
         if (record.Kind == AreaDelta.Kind.Create)
         {
-            hiddenObjects?.Remove(record.Entity);
             NoteAreaCreate(record.Entity, record.CreateSequence);
             return true;
         }
         if (record.Kind == AreaDelta.Kind.Remove)
         {
-            lock (areaPublishedGate) areaPublishedObjects?.Remove(record.Entity);
-            if (hiddenObjects is { Count: > 0 } && hiddenObjects.Remove(record.Entity))
-                return false;
-            return true;
+            lock (areaPublishedGate)
+            {
+                areaPublishedObjects?.Remove(record.Entity);
+                return hiddenObjects?.Remove(record.Entity) != true;
+            }
         }
         return hiddenObjects is not { Count: > 0 } || !hiddenObjects.Contains(record.Entity);
     }

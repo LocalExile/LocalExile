@@ -346,8 +346,9 @@ public partial class Program
             {
                 if (item.Registration?.PublishedThrough is { } sequence)
                     area.Objects.RetireShared(item.Id, player, generation, "departed object", sequence);
+                var seen = connection.AreaCreateOf(item.Id);
                 if (player.Closed || output.Closed || !ReferenceEquals(player.Area, area)
-                    || !ReferenceEquals(connection.Session, wire) || connection.AreaCreateOf(item.Id) > item.Through
+                    || !ReferenceEquals(connection.Session, wire) || seen > item.Through
                     || player.ProjectileRegistrationFor(item.Id) is not null) continue;
                 bool written = output.PrepareDeparture(item, discard, out var target);
                 if (!written && target is not { State: WorldObject.BirthState.Retired }) continue;
@@ -359,7 +360,8 @@ public partial class Program
                 connection.ForgetAreaCreate(item.Id, item.Through);
                 if (!written) continue;
                 if (target is not null) removed.Add(target);
-                if (published || target is { Direct: true })
+                // A direct object with no area record is private. A hidden shared copy was already removed.
+                if (published || seen is null && target is { Direct: true })
                     bytes.AddRange(InstanceProtocol.RemoveObject(item.Id, uint.MaxValue, 0));
             }
             output.DiscardDepartureRecords(discard);
