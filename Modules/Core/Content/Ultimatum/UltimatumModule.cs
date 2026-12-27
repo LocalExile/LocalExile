@@ -961,18 +961,13 @@ public sealed partial class UltimatumModule : IModule
         var begun = begunBossTransfers.GetOrCreateValue(transfer);
         live.BossTransferPlayer = p;
         bool disconnected = false;
-        // ChangeArea sets LeavingArea = true before RunPlayerLeaving; never match LeavingArea as a disconnect.
+        // Only OutputWriteFailedException comes from socket writes; hook exceptions propagate.
         try
         {
             Keep(p, live);
             await Pause(p, live);
             try { await ChangeArea(p, transfer, "Trialmaster final round"); }
-            catch (Exception e) when (e is System.Net.Sockets.SocketException
-                || ConnectionEnded(p) && e is IOException or ObjectDisposedException
-                    or OperationCanceledException or InvalidOperationException)
-            {
-                disconnected = true;
-            }
+            catch (OutputWriteFailedException) { disconnected = true; }
         }
         catch
         {
@@ -1395,8 +1390,6 @@ public sealed partial class UltimatumModule : IModule
         }
         if (early) await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken");
     }
-
-    sealed class OutputWriteFailedException(Exception inner) : Exception(inner.Message, inner);
 
     static async Task SendChecked(Player p, Func<Task> send)
     {
