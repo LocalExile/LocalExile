@@ -3200,7 +3200,7 @@ public static partial class Game
         var statList = stats.Select(kv => (kv.Key, kv.Value)).ToList();
         var weaponStats = WeaponStats(player, weapon, stats);
         // The new player object starts with exactly these (PlayerStatsWithCleared clears from here).
-        if (player.CanPublishToArea) player.Area.Stats.Created(player.Id, [.. statList, .. weaponStats]);
+        if (player.CanPublishToArea) player.Area.Stats.CreatedForPlayer(player, [.. statList, .. weaponStats]);
         int reservedMana = ReservedMana(player);
         _ = ReservedLife(player); // Reconcile the usable cap before snapshotting current life.
         var lifeWire = ReservedLifeWire(player);

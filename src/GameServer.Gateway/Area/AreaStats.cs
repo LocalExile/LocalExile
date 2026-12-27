@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
+using StatList = System.Collections.Generic.IReadOnlyList<(uint Key, int Value)>;
 
 /// <summary>
 /// The Stats component of the area's entities (S→C 0x1b3: the stats the client keeps of an object). Systems set an
@@ -16,11 +17,15 @@ public sealed class AreaStats(GameArea area)
     readonly Dictionary<uint, Dictionary<uint, int>> written = [];
     // The keys of each entity's last whole list: a key missing from the next one is cleared.
     readonly Dictionary<uint, HashSet<uint>> listed = [];
-    readonly ConcurrentDictionary<uint, IReadOnlyList<(uint Key, int Value)>> lists = new();
-    readonly Lock singleGate = new();
-    Dictionary<uint, Dictionary<uint, int>> single = [];
+    readonly record struct Pending<T>(T Value, Player.AreaRegistration? Owner)
+    {
+        public bool Current(GameArea area) => Owner is null || Owner.Current(area);
+    }
+
+    readonly ConcurrentDictionary<uint, Pending<StatList>> lists = new(), created = new();
+    readonly Lock stageGate = new();
+    Dictionary<uint, Dictionary<uint, Pending<int>>> single = [];
     int singleCount;
-    readonly ConcurrentDictionary<uint, IReadOnlyList<(uint Key, int Value)>> created = new();
     volatile bool publishing;
 
     /// <summary>True while <see cref="Publish"/> is emitting area-managed stat updates into <see cref="GameArea.Delta"/>.</summary>
@@ -30,16 +35,18 @@ public sealed class AreaStats(GameArea area)
     internal bool HasWrittenKey(uint id, uint key) => written.TryGetValue(id, out var values) && values.ContainsKey(key);
 
     /// <summary>The stats the entity's create carried: later changes are written against them.</summary>
-    public void Created(uint id, IReadOnlyList<(uint Key, int Value)> stats) => created[id] = stats;
+    public void Created(uint id, StatList stats) => created[id] = new(stats, null);
+    public void CreatedForPlayer(Player player, StatList stats) => Stage(created, player, stats);
 
     /// <summary>Whether the area has recorded baseline or published stats for <paramref name="id"/>.</summary>
-    public bool HasWritten(uint id) => written.ContainsKey(id) || created.ContainsKey(id);
+    public bool HasWritten(uint id) => written.ContainsKey(id) || created.TryGetValue(id, out var entry) && entry.Current(area);
 
     /// <summary>The last published (or creation-baseline) value of <paramref name="key"/> for <paramref name="id"/>, or 0.</summary>
     public int WrittenValue(uint id, uint key)
     {
-        if (created.TryGetValue(id, out var initial))
+        if (created.TryGetValue(id, out var entry) && entry.Current(area))
         {
+            var initial = entry.Value;
             int found = 0;
             for (int i = 0; i < initial.Count; i++)
                 if (initial[i].Key == key) found = initial[i].Value;
@@ -49,20 +56,28 @@ public sealed class AreaStats(GameArea area)
     }
 
     /// <summary>The entity's whole list of stats now; what its last list had and this one has not goes to 0.</summary>
-    public void SetAll(uint id, IReadOnlyList<(uint Key, int Value)> stats) => lists[id] = stats;
+    public void SetAll(uint id, StatList stats) => lists[id] = new(stats, null);
+    public void SetAllForPlayer(Player player, StatList stats) => Stage(lists, player, stats);
+
+    void Stage(ConcurrentDictionary<uint, Pending<StatList>> target, Player player, StatList stats)
+    {
+        var owner = player.Registration;
+        lock (stageGate)
+            if (owner.Current(area)) target[player.Id] = new(stats, owner);
+    }
 
     public void Set(uint id, uint key, int value) => Set(id, key, value, null);
 
     /// <summary>A delayed override must not mask the new owner's full stat list.</summary>
-    public void SetForPlayer(Player player, uint key, int value) => Set(player.Id, key, value, player);
+    public void SetForPlayer(Player player, uint key, int value) => Set(player.Id, key, value, player.Registration);
 
-    void Set(uint id, uint key, int value, Player? owner)
+    void Set(uint id, uint key, int value, Player.AreaRegistration? owner)
     {
-        lock (singleGate)
+        lock (stageGate)
         {
-            if (owner is not null && (!ReferenceEquals(owner.Frames.Area, area) || !owner.CanPublishToArea)) return;
+            if (owner is not null && !owner.Current(area)) return;
             if (!single.TryGetValue(id, out var stats)) single[id] = stats = [];
-            stats[key] = value;
+            stats[key] = new(value, owner);
             Volatile.Write(ref singleCount, single.Count);
         }
     }
@@ -72,7 +87,7 @@ public sealed class AreaStats(GameArea area)
     {
         area.AssertOwner();
         written.Remove(id); listed.Remove(id); lists.TryRemove(id, out _); created.TryRemove(id, out _);
-        lock (singleGate)
+        lock (stageGate)
         {
             if (single.Remove(id)) Volatile.Write(ref singleCount, single.Count);
         }
@@ -95,16 +110,16 @@ public sealed class AreaStats(GameArea area)
         {
             foreach (var id in created.Keys)
             {
-                if (!created.TryRemove(id, out var stats)) continue;
+                if (!created.TryRemove(id, out var entry) || !entry.Current(area)) continue;
                 var values = written[id] = [];
-                foreach (var (key, value) in stats) values[key] = value;
+                foreach (var (key, value) in entry.Value) values[key] = value;
                 listed[id] = [.. values.Keys];
             }
         }
-        Dictionary<uint, Dictionary<uint, int>>? pendingSingle = null;
+        Dictionary<uint, Dictionary<uint, Pending<int>>>? pendingSingle = null;
         if (Volatile.Read(ref singleCount) != 0)
         {
-            lock (singleGate)
+            lock (stageGate)
             {
                 if (single.Count > 0)
                 {
@@ -119,10 +134,16 @@ public sealed class AreaStats(GameArea area)
         {
             foreach (var id in lists.Keys)
             {
-                if (!lists.TryRemove(id, out var stats)) continue;
+                if (!lists.TryRemove(id, out var entry) || !entry.Current(area)) continue;
+                var stats = entry.Value;
                 // A single-key override wins over the list, including an implicit removal. Compare only
                 // the last value for each key with the previous frame, so observers see no transient changes.
+                // Validate after taking the list: registration can change after the overrides
+                // were detached from the producer queue but before the list was staged.
                 var overrides = pendingSingle?.GetValueOrDefault(id);
+                if (overrides is not null)
+                    foreach (var (key, update) in overrides)
+                        if (!update.Current(area)) overrides.Remove(key);
                 var keys = new HashSet<uint>(stats.Count);
                 for (int i = stats.Count - 1; i >= 0; i--)
                 {
@@ -139,8 +160,8 @@ public sealed class AreaStats(GameArea area)
         if (pendingSingle is not null)
         {
             foreach (var (id, stats) in pendingSingle)
-                foreach (var (key, value) in stats)
-                    Change(ref changes, id, key, value);
+                foreach (var (key, update) in stats)
+                    if (update.Current(area)) Change(ref changes, id, key, update.Value);
         }
         if (changes is null || changes.Count == 0) return;
         publishing = true;
