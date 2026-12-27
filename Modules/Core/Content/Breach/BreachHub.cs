@@ -762,6 +762,23 @@ public static class BreachHub
         await SetStateAsync(player, state.LockerId, type, sm, "open", 0);
     }
 
+    // The Coast tutorial awaits quest flags and actor functions before the line can start.
+    static Task StartCoastDialogue(Player player, uint speaker, NpcCatalog.Talk talk, string? finishFlag)
+    {
+        string name;
+        lock (player.Npcs)
+        {
+            if (player.TalkingTo != speaker || !player.Npcs.TryGetValue(speaker, out var npc)) return Task.CompletedTask;
+            name = npc.Npc.Name;
+            player.NpcFinishFlag = finishFlag;
+            player.NpcFinishLeagueFlag = null;
+            player.NpcTalkScript = talk;
+        }
+        return talk.TextAudio.Count > 0
+            ? WorldOf(player).NpcSay(name, talk.Option, talk.Index, talk.Row)
+            : Task.CompletedTask;
+    }
+
     /// <summary><c>GameEvents.NpcOptionPicked</c> for Ailith (Hub #774, Hideout #775, Wild #771..773) and The Dreamer
     /// (#779). Returns <see langword="false"/> when this handler consumed the dialogue transition (e.g. area transfer),
     /// <see langword="true"/> to let default NPC talk continue.</summary>
@@ -789,9 +806,7 @@ public static class BreachHub
             uint npcObjId = 0;
             if (CoastIntros.TryGetValue(player.Area, out var ci))
                 lock (ci.Gate) ci.NpcByPlayer.TryGetValue(player.Id, out npcObjId);
-            string npcName = "Ailith";
-            lock (player.Npcs)
-                if (player.Npcs.TryGetValue(player.TalkingTo, out var talking)) npcName = talking.Npc.Name;
+            uint speaker = player.TalkingTo;
             switch (talk.Row)
             {
                 case 3840: // About Power
@@ -812,14 +827,7 @@ public static class BreachHub
                             || !ReferenceEquals(player.Instance, capturedInstance) || player.Area != capturedArea) return;
                         await SetTutorialFlagAsync(player, QfPowerGiven);
                     });
-                    lock (player.Npcs)
-                    {
-                        player.NpcFinishFlag = talk.FinishFlag;
-                        player.NpcFinishLeagueFlag = null;
-                        player.NpcTalkScript = talk;
-                    }
-                    if (talk.TextAudio.Count > 0)
-                        await WorldOf(player).NpcSay(npcName, talk.Option, talk.Index, talk.Row);
+                    await StartCoastDialogue(player, speaker, talk, talk.FinishFlag);
                     return false;
                 }
                 case 3842: // Introduction — NPCTalk#3842 delays PowerGiven + IntroductionSeen by 4.0s after GrantPower.
@@ -841,14 +849,7 @@ public static class BreachHub
                         await SetTutorialFlagAsync(player, QfIntroSeen);
                     });
                     // Do not set NpcFinishFlag: #3842's FinishFlag is QF 3330 (ChayulaNPCIntroductionSeen), delayed 4.0s.
-                    lock (player.Npcs)
-                    {
-                        player.NpcFinishFlag = null;
-                        player.NpcFinishLeagueFlag = null;
-                        player.NpcTalkScript = talk;
-                    }
-                    if (talk.TextAudio.Count > 0)
-                        await WorldOf(player).NpcSay(npcName, talk.Option, talk.Index, talk.Row);
+                    await StartCoastDialogue(player, speaker, talk, null);
                     return false;
                 }
                 case 3843: // Welcome to the War
