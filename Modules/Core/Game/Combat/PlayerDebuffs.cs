@@ -97,11 +97,16 @@ public static partial class Game
         count <= 0 ? Task.CompletedTask
             : ApplyPlayerDebuff(player, row, caster, stats, seconds, null, endsOnDeath, stackCount: count);
 
+    /// <summary>Same as the six-parameter form, with no count limit of its own.</summary>
+    internal static Task AddCountedPlayerDebuff(Player player, ushort row, uint caster,
+        IReadOnlyDictionary<uint, int> each, double seconds) =>
+        AddCountedPlayerDebuff(player, row, caster, each, seconds, null);
+
     /// <summary>A timed debuff shown as one buff with a count: each application adds one to the count, up to the row's
     /// limit (<paramref name="maxCount"/> for a row the table gives none), and starts the time again.
     /// <paramref name="each"/> is what one of them gives.</summary>
     internal static Task AddCountedPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> each,
-        double seconds, int? maxCount = null)
+        double seconds, int? maxCount)
     {
         int count = 1;
         if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
