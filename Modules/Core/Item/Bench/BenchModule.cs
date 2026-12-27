@@ -121,7 +121,8 @@ static class BenchFeature
         }
         await RefreshBenchBalance(player, clear: false, still: () => closed.TryOpenPanel(Current));
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.CraftingBenchUi),
-            "0x007b open the crafting bench window (type 0)", still: () => closed.TryOpenPanel(Current, () => player.BenchOpen = true));
+            "0x007b open the crafting bench window (type 0)",
+            still: () => closed.TryOpenPanel(Current, () => player.BenchOpen = true));
     }
 
     internal static async Task<bool> CloseBench(Player player, (byte Flags, byte UiKind) request)

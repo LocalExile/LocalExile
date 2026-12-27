@@ -212,7 +212,8 @@ public static partial class Game
             // Clear the temporary selection affinity once the first open has selected the account's last tab.
             var tabs = stash.Records(null, SnapshotTabsSent(player, stash), ItemsFor(player));
             await Send(player, InstanceStash.TabList(tabs, stash.StashKind),
-                "0x0136 stash tab list without the last tab's select bit", still: () => closed.Current() && player.StashOpen);
+                "0x0136 stash tab list without the last tab's select bit",
+                still: () => closed.Current() && player.StashOpen);
         }
         else
         {
@@ -226,7 +227,8 @@ public static partial class Game
             }
             await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, use.TargetId,
                 InstanceStash.NoAffinity),
-                "0x007b open the stash on the panel's own tab", still: () => closed.TryOpenPanel(Current, () => player.StashOpen = true));
+                "0x007b open the stash on the panel's own tab",
+                still: () => closed.TryOpenPanel(Current, () => player.StashOpen = true));
         }
     }
 

@@ -815,7 +815,8 @@ public static partial class Game
             }
         }
         await Send(player, InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager, arranged),
-            $"0x00c0 quest reward inventory: offer {offer}, {arranged.Count} choices", still: () => Current(open: false));
+            $"0x00c0 quest reward inventory: offer {offer}, {arranged.Count} choices",
+            still: () => Current(open: false));
         await Send(player, InstanceNpcs.OpenQuestReward(0x600, checked((ushort)offer)),
             $"0x0087 reward inventory 0x600: quest reward offer {offer}", still: () => Current(open: true));
     }

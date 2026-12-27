@@ -841,7 +841,9 @@ public partial class Program
             && !player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
             && PlayerWorldMessage(atGate is null ? bytes : null) is not false)
             return SendFramedTalk(player, bytes, log, still, atGate, sync, admitTalk);
-        return player.Connection.Session.Connected ? Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, admitTalk ?? still, atGate, sync)
+        var session = player.Connection.Session;
+        return session.Connected
+            ? Send(session.Remote, session.Stream, session.Ciphers, bytes, log, admitTalk ?? still, atGate, sync)
             : Task.CompletedTask;
     }
 
