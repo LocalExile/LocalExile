@@ -1499,7 +1499,8 @@ public sealed class MonsterModCatalog
         if (spawnTag is { } spawn) tags.Add(spawn);
         string key = nameKey + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
         if (!shared.TryGetValue(key, out set))
-            shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng, alone: false, count: null, forced: null, spawnTag);
+            shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng, alone: false,
+                count: null, forced: null, spawnTag);
         shared.TryAdd(nameKey, set);
         return set;
     }
