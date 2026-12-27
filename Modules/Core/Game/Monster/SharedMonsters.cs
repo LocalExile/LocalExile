@@ -76,7 +76,10 @@ public static partial class Game
             m.Walk = player.NewMonsterWalk(id, at.X, at.Y, m.Walk.Speed, Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127),
                 m.Rarity == MonsterRarity.Unique, m.Movement.ThroughBodies);
             // An admitted displacement already belongs to the instance. Keep its steps on the new runner's grid.
-            if ((previous.Slides || previous.ChargesThrough) && previous.OrderBodies is null && !previous.SettledSince(now))
+            // A charge can still be waiting for the step pass after its scheduled arrival.
+            bool completingCharge = previous.ChargesThrough && m.SharedActionGeneration == m.ActionGeneration;
+            if (previous.OrderBodies is null && (completingCharge
+                || (previous.Slides || previous.ChargesThrough) && !previous.SettledSince(now)))
                 m.Walk.Restore(previous.Save());
             (m.Aggro, m.Leg, m.LastTarget) = (m.TemporarilyAllied, null, null);
             if (MonsterBrains.Find(m) is { } brain) brain.Aggro = m.TemporarilyAllied;
@@ -250,7 +253,7 @@ public static partial class Game
             EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
-                m.Walk.StopAt(now);
+                InterruptMonsterWalk(m, now, stopImmediately: true);
                 m.Leg = null;
                 m.ClientChase = null;
                 m.LastTarget = null;

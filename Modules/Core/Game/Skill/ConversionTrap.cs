@@ -155,7 +155,7 @@ public static partial class Game
         monster.Fleeing = false;
         monster.Aggro = monster.TemporarilyAllied;
         monster.BusyUntil = now;
-        monster.Walk.StopAt(now);
+        Game.InterruptMonsterWalk(monster, now, stopImmediately: true);
         foreach (var peer in AreaPlayers(player))
             peer.Minions.Attacks.Remove(id);
     }

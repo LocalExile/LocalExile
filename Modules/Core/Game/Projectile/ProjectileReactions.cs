@@ -72,7 +72,7 @@ public static partial class Game
             session.World(id, () =>
             {
                 double gateNow = AreaTime(player);
-                if (target.Walk.OnFrames(gateNow)) target.Walk.Cancel(gateNow);
+                if (target.Walk.OnFrames(gateNow)) InterruptMonsterWalk(target, gateNow);
                 if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && target.FlinchUntil == until)
                     target.FlinchUntil = LockstepRecoveryEnds(frame, stunSeconds);
                 return InstanceProtocol.ActorAnimation(id, stunSeconds, PlayerHitRecovery.TakeHitAnimation);

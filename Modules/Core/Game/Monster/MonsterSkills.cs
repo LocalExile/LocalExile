@@ -1749,10 +1749,9 @@ public static partial class MonsterSkills
     static async Task Charge(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack a, int bonusPct, int throughDistance, IReadOnlyDictionary<uint, int> stats)
     {
+        var binding = m.Binding;
         int ownPct = m.Mods.Effects.MovementPct;
-        double walkSpeed, chargeSpeed;
-        walkSpeed = m.Walk.Speed;
-        chargeSpeed = walkSpeed / Math.Max(.01, 1 + ownPct / 100.0) * Math.Max(.01, 1 + (ownPct + bonusPct) / 100.0);
+        double baseline = 0;
         double startedAt = 0, arrives = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
@@ -1771,7 +1770,12 @@ public static partial class MonsterSkills
             // server's run stopped at, 1 to 10 cells along).
             foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, target))
                 if (player.Barrier.Contains(cell) || (cell != from && !m.Walk.Floor(cell.X, cell.Y))) return null;
-            // Only apply the charge movement bonus once the charge is actually admitted at the gate.
+            // Sample the unmodified speed at admission so a slow that changes during the run
+            // is applied to the original walking speed when this action releases it.
+            double walkSpeed = m.Walk.Speed;
+            baseline = m.Ailments.WalkFactor > 0 ? walkSpeed / m.Ailments.WalkFactor
+                : m.WalkSpeedAtZeroFactor > 0 ? m.WalkSpeedAtZeroFactor : walkSpeed;
+            double chargeSpeed = walkSpeed / Math.Max(.01, 1 + ownPct / 100.0) * Math.Max(.01, 1 + (ownPct + bonusPct) / 100.0);
             SetStats(player, id, [(Stat.MovementVelocityPlusPct, ownPct + bonusPct)]);
             // A lockstep client starts the run later than the order (ten charges, sync trace 2026-11-17: it left its cell
             // and arrived 85 ms after the server's walk on average, 12-169 ms), so the walk and the impact wait for it.
@@ -1787,6 +1791,7 @@ public static partial class MonsterSkills
             // Unchained: with walk body checks 22 of 23 charges ended 2-25 cells from the client's, run through 15 of 19
             // matched and the rest were within 4 cells but one).
             m.Walk.ChargesThrough = true;
+            m.SharedActionGeneration = action;
             arrives = Math.Max(m.Walk.ArrivesAt, runsFrom);
             m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
             NotifyEnemyTravelLocked(player, m, from, runsFrom);
@@ -1794,21 +1799,33 @@ public static partial class MonsterSkills
         }, $"0x01ab monster 0x{id:x} ({m.Label}) charges with skill 0x{a.SkillId:x4} at {ownPct + bonusPct:+0;-0}% movement speed");
         if (!sent) return;
         Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) charge from {from} to {target}: arrives in {arrives - startedAt:0.00} s");
-        bool arrived = await WaitMonsterActionTime(player, id, m, action, arrives);
-        // The step pass runs on frames, so the walk can be a cell or two short at its arrival time; it ends as a charge only
-        // once the pass has stepped past the arrival, or a body next to the end stops its last step (sync traces
-        // 2026-11-17: 2 cells short of the client's beside the player; then, waiting only for the walk's own clock, 1 to 3
-        // cells short a second after 8 of 29 charges, until the next action).
-        for (double until = AreaTime(player) + .25; arrived && !player.Closed;)
+        try
         {
-            if (!MonsterActionCurrent(player, id, m, action) || player.WalkersSteppedTo >= m.Walk.ArrivesAt
-                || AreaTime(player) >= until) break;
-            await AreaWait(PlayerUpdateRole.MonsterAction, 16);
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, arrives))) return;
+            // The step pass can still be a cell or two short at arrival. Its final frame belongs
+            // to the shared action too, even if the runner leaves during this wait.
+            double until = AreaTime(player) + .25;
+            while (player.WalkersSteppedTo < m.Walk.ArrivesAt && AreaTime(player) < until)
+                if (!ContinueMonsterAction(ref player,
+                    await WaitSharedMonsterAction(player, id, m, action, AreaTime(player) + .016))) return;
         }
-        m.Walk.SetSpeed(walkSpeed, AreaTime(player)); m.Walk.ChargesThrough = false;
-        if (!player.Closed && !m.Dead)
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, ownPct)]);
-        if (arrived && !a.Damage.IsZero)
+        finally
+        {
+            // A stun can invalidate this generation, but must not leave its bonus behind. A
+            // replacement swing or a new binding owns its own movement and must be left alone.
+            if (binding is not null && ReferenceEquals(m.Binding, binding) && m.SharedActionGeneration == action
+                && (m.SwingGeneration is null || m.SwingGeneration == action))
+            {
+                m.SharedActionGeneration = null;
+                if (m.Ailments.WalkFactor > 0)
+                    m.Walk.SetSpeed(baseline * m.Ailments.WalkFactor, AreaTime(player));
+                else m.WalkSpeedAtZeroFactor = baseline;
+                m.Walk.ChargesThrough = false;
+                if (!m.Dead) binding.Area.Stats.Set(id, Stat.MovementVelocityPlusPct,
+                    m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct);
+            }
+        }
+        if (!a.Damage.IsZero && MonsterActionCurrent(player, id, m, action))
         {
             double fraction = Math.Clamp(Dist(from, m.Walk.Position(AreaTime(player))) / ChargeDistance, 0, 1);
             double more = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ShieldChargeDamagePlusPctMaximum) * fraction / 100);

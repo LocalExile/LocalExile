@@ -824,12 +824,42 @@ public static partial class Game
     }
 
     // An interrupted leap can be above a gap. Follow the remaining line to its first legal landing.
-    static (int X, int Y) GroundedMonsterCell(SpawnedMonster m, (int X, int Y) at)
+    static (int X, int Y) GroundedMonsterCell(SpawnedMonster m, (int X, int Y) at,
+        (int X, int Y)? landing = null)
     {
-        if (m.Walk.Slides && !m.Walk.Floor(at.X, at.Y))
-            foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(at, m.Walk.Destination))
-                if (m.Walk.Floor(cell.X, cell.Y)) return cell;
+        if (!landing.HasValue && !m.Walk.Slides || m.Walk.Floor(at.X, at.Y)) return at;
+        foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(at, landing ?? m.Walk.Destination))
+            if (m.Walk.Floor(cell.X, cell.Y)) return cell;
+        // A barrier can close on the landing during flight. Search back toward takeoff as a fallback.
+        foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(at, m.Walk.Position(0)))
+            if (m.Walk.Floor(cell.X, cell.Y)) return cell;
         return at;
+    }
+
+    internal static void InterruptMonsterWalk(SpawnedMonster m, double now, bool stopImmediately = false)
+    {
+        var walk = m.Walk;
+        void Stop()
+        {
+            if (stopImmediately) walk.StopAt(now);
+            else walk.Cancel(now);
+        }
+        if (!walk.Slides) { Stop(); return; }
+        var here = walk.Position(now);
+        var ground = GroundedMonsterCell(m, here);
+        if (ground == here)
+        {
+            // A stop frame can start on the bank and still take a last step over the gap.
+            // Keep the original landing until we have checked the actual stop cell.
+            var landing = walk.Destination;
+            Stop();
+            var stopped = walk.Destination;
+            ground = GroundedMonsterCell(m, stopped, landing);
+            if (ground == stopped) return;
+        }
+        walk.Teleport(ground.X, ground.Y, now);
+        if (m.Binding is { } binding)
+            binding.Area.Delta.Add(binding.Id, MonsterPositionCorrection(binding.Id, m, ground));
     }
 
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when

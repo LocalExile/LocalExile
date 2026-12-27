@@ -3235,7 +3235,7 @@ public static partial class Game
     public static byte[] TakeHitPacket(Player player, uint id, SpawnedMonster m, double until, double now)
     {
         float seconds = (float)(until - now);
-        if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        if (m.Walk.OnFrames(now)) InterruptMonsterWalk(m, now);
         double publishedUntil = until;
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && m.FlinchUntil == until)
             m.FlinchUntil = publishedUntil = LockstepRecoveryEnds(frame, seconds);
