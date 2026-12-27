@@ -815,7 +815,7 @@ public partial class Program
             if (PlayerWorldMessage(bytes) is true)
             {
                 performance?.SyncPublished(sync!);
-                player.Connection.QueueTalk(bytes);
+                player.Connection.QueueTalk(bytes, still);
                 player.Area.Delta.Add(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)),
                     bytes, log, AreaDelta.Kind.NpcTalk, only: player);
                 return Task.CompletedTask;
@@ -891,7 +891,7 @@ public partial class Program
             {
                 performance?.SyncPublished(sync!);
                 if (player.Connection.LockstepClient)
-                    player.Connection.QueueTalk(bytes);
+                    player.Connection.QueueTalk(bytes, still);
                 return new(OutputRecord.World(target, order, bytes, log));
             }, still);
         }
