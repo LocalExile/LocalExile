@@ -10,7 +10,14 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed class AreaObjectRecords(GameArea area)
 {
-    readonly Dictionary<uint, List<AreaDelta.Record>> objects = [];
+    // Bootstrap can write the create and its initial presentations separately.
+    // Only the installing handle can finish that snapshot, until the first update.
+    sealed class Replay : List<AreaDelta.Record>
+    {
+        internal long Initializer;
+    }
+
+    readonly Dictionary<uint, Replay> objects = [];
     // Summoned bodies use ordinary object IDs, but join from the live roster.
     // Retain just their sequence until the removal, which can follow roster eviction.
     readonly Dictionary<uint, long> rosterCreates = [];
@@ -162,6 +169,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 return;
             }
             if (records is null || record.CreateSequence != 0 && record.CreateSequence != records[0].CreateSequence) return;
+            records.Initializer = 0;
             if (RecordSnapshotLocked(id, record, fromAreaDelta: true)) return;
             // The latest of a kind replaces the one before (a component update by its component).
             int same = -1;
@@ -186,7 +194,8 @@ public sealed class AreaObjectRecords(GameArea area)
         RecordDirect(entity, bytes, kind, recipient, log, registration, null);
 
     internal void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log,
-        Player.ProjectileRegistration? registration, WorldObject? target, long? started = null)
+        Player.ProjectileRegistration? registration, WorldObject? target, long? started = null, byte[][]? birthRecords = null,
+        bool initial = false)
     {
         if (kind == AreaDelta.Kind.Message || bytes.Length < 12) return;
         if (IsPlayer(entity) || IsSharedMonster(entity)) return;
@@ -258,10 +267,18 @@ public sealed class AreaObjectRecords(GameArea area)
                 }
                 long sequence = started ?? WorldObject.NextSequence();
                 InstallLocked(record with { CreateSequence = sequence }, recipient);
+                objects[entity].Initializer = target?.Sequence ?? 0;
                 Published(sequence);
+                // Only the first publication initializes replay. Keep the predictive
+                // packet together so a later update cannot slip between its records.
+                if (birthRecords is not null)
+                    for (int i = 1; i < birthRecords.Length; i++)
+                        RecordDirect(entity, birthRecords[i], AreaDelta.Kind.World, recipient);
                 return;
             }
             if (!objects.TryGetValue(entity, out var records)) return;
+            if (initial && records.Initializer != target?.Sequence) return;
+            if (!initial) records.Initializer = 0;
             if (!RecordSnapshotLocked(entity, record, fromAreaDelta: false))
             {
                 int same = -1;
@@ -371,7 +388,7 @@ public sealed class AreaObjectRecords(GameArea area)
 
         internal void Observe(long sequence, byte[]? bytes)
         {
-            if (sequence == Started || Successor.HasValue) return;
+            if (sequence == Started || Successor.HasValue && sequence != Successor) return;
             if (sequence > Started) Successor = sequence;
             if (bytes is null) return;
             if (first is null) first = (sequence, bytes);
@@ -589,6 +606,8 @@ public sealed class AreaObjectRecords(GameArea area)
             BinaryPrimitives.WriteUInt32BigEndian(copy.AsSpan(6), uint.MaxValue);
             BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(10), 0);
             records[0] = records[0] with { Bytes = copy, Log = log ?? records[0].Log };
+            records.Initializer = 0;
+            NotePublicationLocked(entity, records[0].CreateSequence, copy);
             for (int i = records.Count - 1; i >= 1; i--)
                 if (BinaryPrimitives.ReadUInt16BigEndian(records[i].Bytes) == InstanceEntities.ComponentUpdateId)
                     records.RemoveAt(i);

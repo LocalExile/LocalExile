@@ -211,7 +211,7 @@ public partial class Program
         }
         else
             player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log, target.Registration,
-                target, started);
+                target, started, initial: record.Kind == OutputRecord.RecordKind.AfterBirth);
     }
 
     static void RecordDirectAreaObject(Player player, uint entity, byte[] bytes, string? log)
@@ -367,9 +367,7 @@ public partial class Program
                     else area.Delta.RegisterPrivate(id, player, created);
                     return;
                 }
-                area.Objects.RecordDirect(id, Records[0], AreaDelta.Kind.Create, player, log, Registration, null, started);
-                for (int i = 1; i < Records.Length; i++)
-                    area.Objects.RecordDirect(id, Records[i], AreaDelta.Kind.World, player);
+                area.Objects.RecordDirect(id, Records[0], AreaDelta.Kind.Create, player, log, Registration, null, started, Records);
             }
             else if (sequence is { } original)
             {
