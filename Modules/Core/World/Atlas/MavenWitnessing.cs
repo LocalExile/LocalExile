@@ -138,6 +138,8 @@ public static class MavenWitnessing
 
     // Set when the module unloads: an area tick may still run until its handlers go, and must not help a boss then.
     static volatile bool _unloaded;
+    // One delegate per load: the hook clear compares by reference.
+    static readonly Func<ushort, bool> WitnessHook = IsVoidWitnessArea;
 
     /// <summary>When the Atlas module unloads: drops its witness hook, empties per-player spectator state and ends
     /// her help to every boss.</summary>
@@ -145,9 +147,8 @@ public static class MavenWitnessing
     {
         _unloaded = true;
         // The Game module outlives this one: its hook would keep this load's assembly alive. Only this load's own hook
-        // goes, in case the next load already set its own.
-        Func<ushort, bool> own = IsVoidWitnessArea;
-        if (global::Game.IsMavenWitnessableSpecialArea == own) global::Game.IsMavenWitnessableSpecialArea = null;
+        // goes, in case the next load already set its own (one atomic compare, so a hook set in between stays).
+        Interlocked.CompareExchange(ref global::Game.IsMavenWitnessableSpecialArea, null, WitnessHook);
         SpawnedSpectators.Clear();
         // Her heal and guard live on Gateway monsters, which outlast this module: take them off before the tables go.
         foreach (var (_, state) in MapStates)
@@ -250,7 +251,7 @@ public static class MavenWitnessing
         var standInByArea = StandInWitnessAreas(voidHashes, areasByHash, areaLevels, out var standInByBoss);
         _standInWitnessByBoss = standInByBoss;
         _standInWitnessByArea = standInByArea;
-        global::Game.IsMavenWitnessableSpecialArea = IsVoidWitnessArea;
+        global::Game.IsMavenWitnessableSpecialArea = WitnessHook;
     }
 
     /// <summary>Earlier forms whose last form goes by another name, so the names do not show that they are one boss:
