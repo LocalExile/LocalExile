@@ -282,7 +282,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Lockstep bow and wand repeats release on the contact frame, pending a live check with held Move Only.
   Interrupted leaps land on legal ground. Predictive charge corpses stop at the kill cell.
   Timed leaps and charges continue when another player takes over the area and stop when the monster leaves.
-  Charge contact follows speed changes, and interruptions release the movement bonus and extra travel time.
+  Charge contact follows movement speed. Leap takeoff, landing and recovery follow changes in action speed.
   Code: `LivingCollision.cs`, `Player.LivingCollision.cs`, `Modules/Core/Game/Combat/LivingCollision.cs`, `InstancePlayers.cs`.
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md).
 - **Shared instance** (two clients, 2026-11-05): an instance's monsters are its own (`InstanceWorld`), on its clock and

@@ -1075,7 +1075,7 @@ public static partial class MonsterSkills
                 var clip = m.Variety is { } leaper ? SkillsFor(player).MonsterContact(leaper.Id,
                     string.IsNullOrEmpty(a.AnimationKey) ? "LeapSlam" : a.AnimationKey, seq, "LeapSlam") : null;
                 var (leave, land) = LeapCues(clip, Contact());
-                leapMotion.Begin(target, startedAt, seconds, leave, land);
+                leapMotion.Begin(target, startedAt, seconds, leave, land, MonsterActionFactor(m, now), player.LockstepActionTail);
             }
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             if (use.Shape == MonsterSkillShape.Travel && a.Effect == MercenaryWhirlingBlades)
@@ -1133,8 +1133,13 @@ public static partial class MonsterSkills
         if (leapMotion is not null)
         {
             // The slide and its landing belong to the area even when the original target leaves.
-            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action,
-                leapMotion.LandsAt, leapMotion.Binding))) return;
+            // A speed change can move the landing earlier than the current wait.
+            do
+            {
+                double until = Math.Min(leapMotion.LandsAt, AreaTime(player) + FrameMs / 2000d);
+                if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action,
+                    until, leapMotion.Binding))) return;
+            } while (AreaTime(player) < leapMotion.LandsAt);
         }
         else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * Contact() + warpDelay)) return;
         switch (use.Shape)
@@ -1766,21 +1771,59 @@ public static partial class MonsterSkills
         m.Walk.Place(at.X, at.Y, 0);
     }
 
+    static readonly RuleTable<SpawnedMonster.AreaBinding, LeapMotion> Leaps = new();
+
+    internal static void RetimeLeap(SpawnedMonster m, double now, int actionSpeedPercent)
+    {
+        if (m.Binding is { } binding && Leaps.TryGetValue(binding, out var leap))
+            leap.Retime(now, Math.Max(.01, 1 + actionSpeedPercent / 100d));
+    }
+
     sealed class LeapMotion(SpawnedMonster m, int action, SpawnedMonster.AreaBinding binding) : IDisposable
     {
         public SpawnedMonster.AreaBinding Binding => binding;
         public double LandsAt { get; private set; }
-        double until;
+        ActionTimeClock? clock;
+        double contact, duration, tail, until, otherUntil;
 
-        public void Begin((int X, int Y) target, double startedAt, double seconds, double leave, double land)
+        public void Begin((int X, int Y) target, double startedAt, double seconds, double leave, double land,
+            double initialRate, double recoveryTail)
         {
-            LandsAt = startedAt + seconds * land;
+            // The admitted duration already includes action speed. Settle subsequent changes
+            // in animation time, leaving the network tail in area seconds.
+            double rate = Math.Max(.01, Math.Round(initialRate * 100) / 100);
+            clock = new(startedAt, rate);
+            contact = seconds * land * rate;
+            LandsAt = clock.Deadline(contact);
             until = m.BusyUntil;
+            tail = recoveryTail;
+            duration = (until - startedAt - tail) * rate;
             m.SharedActionGeneration = action;
             m.ClientActionWalkStop = null;
+            Leaps.AddOrUpdate(binding, this);
             binding.Ended += OnLeave;
             m.Walk.SlideAfter(target.X, target.Y, seconds * leave, seconds * (land - leave), startedAt);
             if (m.Walk.Slides) m.Walk.DisplacementAction = action;
+        }
+
+        public void Retime(double now, double rate)
+        {
+            if (clock is null || m.ActionGeneration != action || m.SwingGeneration != action
+                || m.Dead || clock.Elapsed(now) >= duration)
+            {
+                Leaps.Remove(binding);
+                return;
+            }
+            if (clock.Rate == rate) return;
+            double scale = clock.Rate / rate;
+            clock.SetRate(now, rate);
+            if (now < LandsAt && m.Walk.DisplacementAction == action)
+            {
+                m.Walk.RetimeSlide(now, scale);
+                LandsAt = clock.Deadline(contact);
+            }
+            if (m.BusyUntil != until) otherUntil = m.BusyUntil;
+            m.BusyUntil = until = Math.Max(otherUntil, clock.Deadline(duration) + tail);
         }
 
         void OnLeave(bool _) => End(leaving: true);
@@ -1788,14 +1831,18 @@ public static partial class MonsterSkills
         void End(bool leaving)
         {
             if (m.SharedActionGeneration != action) return;
-            EndTravel(m, action, binding.Area.Time, leaving, until);
+            EndTravel(m, action, binding.Area.Time, leaving, until, otherUntil);
             m.SharedActionGeneration = null;
         }
 
         public void Dispose()
         {
             binding.Ended -= OnLeave;
-            if (LandsAt > 0 && ReferenceEquals(m.Binding, binding)) End(leaving: false);
+            if (clock is null || !ReferenceEquals(m.Binding, binding)) return;
+            End(leaving: false);
+            // A landed leap can still speed up or slow down in recovery.
+            if (m.ActionGeneration != action && Leaps.TryGetValue(binding, out var current)
+                && ReferenceEquals(current, this)) Leaps.Remove(binding);
         }
     }
 

@@ -1078,6 +1078,34 @@ public sealed class PlayerWalk
             StartSlide(here, (x, y), now, [new Segment(here, cells, now, (float)(seconds / cells.Length))]);
     }
 
+    /// <summary>Scales only the time remaining on a slide, including any windup. Preserve the
+    /// original cells and the fraction of the step in progress when the new rate took effect.</summary>
+    public void RetimeSlide(double now, double timeScale)
+    {
+        var segments = _segments;
+        if (!Slides || segments.Count == 0 || now >= segments[^1].End || timeScale == 1
+            || !(timeScale > 0) || !double.IsFinite(timeScale)) return;
+        var retimed = new List<Segment>(segments.Count + 1);
+        foreach (var segment in segments)
+        {
+            if (segment.End <= now) { retimed.Add(segment); continue; }
+            int done = ClampStep((now - segment.T0) / segment.Step, segment.Cells.Length);
+            // Steps tests the timestamps themselves. Match its inclusive upper bound even on a rounding boundary.
+            if (done < segment.Cells.Length && segment.T0 + (done + 1) * segment.Step <= now) done++;
+            if (done > 0 && segment.T0 + done * segment.Step > now) done--;
+            if (done > 0) retimed.Add(segment with { Cells = segment.Cells[..done], Joined = true });
+            double start = segment.T0 + done * segment.Step;
+            retimed.Add(segment with
+            {
+                From = done == 0 ? segment.From : segment.Cells[done - 1],
+                Cells = done == 0 ? segment.Cells : segment.Cells[done..],
+                T0 = now + (start - now) * timeScale,
+                Step = segment.Step * timeScale,
+            });
+        }
+        _segments = retimed;
+    }
+
     /// <summary>Displaces the actor in a straight line with each axis rounded independently during the action.</summary>
     public void SlideToRoundedCell((int X, int Y) from, (int X, int Y) to, double seconds, double now)
     {

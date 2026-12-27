@@ -260,7 +260,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     through Goatmen and Dreadwheels, and during repeated default attacks.
     Check Move queued at contact on repeated forced bow and wand shots.
     Co-op cases include a stun or kill over a gap, leaving mid-leap or charge and Hinder expiry before contact.
-    Compare the landing frame of a Fetid Maw when 20% Chill expires 330 ms into its leap with the server's fixed cue.
+    Recheck Fetid Maw landing frames after the timing change, including 20% Chill expiring in windup or flight.
     Check a Shield Charge side push during leap windup and a Lockstep observer watching a Bear Trap stop a charge.
     Live checks are pending for a windup stun, a Predictive charge target with a Lockstep observer,
     charges interrupted by Vaal Cyclone and corpse removal inside Void Sphere.
