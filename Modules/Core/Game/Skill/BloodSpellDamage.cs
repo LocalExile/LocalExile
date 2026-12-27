@@ -52,7 +52,7 @@ public static partial class Game
 
         // Ray, Blight and Essence Drain can still kill inside this payment interval.
         // Keep its marks for the rest of the pass, even when the last Reap expired.
-        double paidThrough = at;
+        double paidThrough = double.NegativeInfinity;
         internal void FinishPayment(double now)
         {
             if (ExpiredMarks is { } marks)
