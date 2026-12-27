@@ -34,6 +34,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   areas are populated with their MonsterPacks and unique boss ([14](../docs/protocol/14-monster-packs.md));
   Twilight Strand has a provisional 45-monster calibration cap; complete official population and placement rules
   remain unresolved because the reference capture misses its opening.
+  The level 7+ Ruthless Strand still needs a live check of normal Hillock and his starter drop.
   Verify the weighting of extra members in packs without flagged entries against an official spawn.
   emerge monsters rise near the player ([10](../docs/protocol/10-chat-and-commands.md) §5).
   Compare Abyss pit clearance on the Blood Aqueduct stairs with the client after a pit opens.
