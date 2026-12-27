@@ -289,6 +289,10 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `CharacterAtRest` | the character has left the game (a logout or a disconnect, not an area change) and its save is written; a login of it waits for the subscribers | the character's save, which nothing of the ended connection writes again |
 | `PlayerLeaving`, `HideoutReady`, `EnterMessages`, `BeforeEnterMessages`, `AreaHeader`, `NpcOption` | the connection closing, the hideout loaded, the messages sent on entering an area (after 0x21, or before it for what the client's UI reads as it attaches to the area), the area header, a picked NPC option | |
 
+When rebuilding a mod, replace `roll.AddTransform(delegate { … })` with `roll.AddTransform(_ => { … })`.
+Omitting the parameter list makes the call ambiguous between the one- and two-parameter overloads.
+Use `(drops, rng) => { … }` when the transform needs the roll's random stream.
+
 The other `GameEvents` entries (kills, damage, skills, items, travel, …) are the game module's hand-overs to the other
 modules; a mod subscribes to them the same way.
 
