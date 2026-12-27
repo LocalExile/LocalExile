@@ -643,7 +643,16 @@ public static partial class Game
         var ignites = monster.Ignites;
         if (!ignites.IgnitedAt(now)) return;
         AccrueIgniteLocked(monster, now);
-        ignites.Refresh(now);
+        if (!ignites.Refresh(now)) return;
+        Extend(InflictedKeys[(int)AilmentType.Ignite], own: false);
+        Extend(OwnInflictedKeys[(int)AilmentType.Ignite], own: true);
+
+        void Extend(string key, bool own)
+        {
+            foreach (var (source, until) in monster.SourceMarks(key))
+                if (until > now && monster.SourceMarked(source, key, now))
+                    monster.MarkSource(source, key, now, ignites.AppliedUntil(source, now, own));
+        }
     }
 
     internal static void SettleMovingIgnite(SpawnedMonster monster, double now)

@@ -90,6 +90,8 @@ public sealed class MonsterElementalAilments
 
     public readonly record struct HitRules(ShockRules Shock, FreezeRules Freeze);
     List<Effect>? effects;
+    // Set on the first source mark. Standalone stores need no ownership notifications.
+    internal SpawnedMonster? MarkedTarget;
     List<(object Owner, Kind Kind, double From, Func<double, bool> Current)>? expiryHolds;
     double expiryRate = 1;
     /// <summary>The rate its chills, freezes and shocks expire at: 1, or the monster's debuff expiry rate (a curse such
@@ -532,6 +534,7 @@ public sealed class MonsterElementalAilments
             coldTakenSpread = null;
         }
         SetSpread(kind, null);
+        if (MarkedTarget is { } target) Program.GameLogicOrNull?.MonsterAilmentChanged(target, kind, now, null);
         return true;
     }
 
@@ -623,6 +626,7 @@ public sealed class MonsterElementalAilments
             {
                 ArchiveEffect(effect, now);
                 list[i] = effect with { From = now, Until = now + effect.Duration / expiryRate };
+                if (MarkedTarget is { } target) Program.GameLogicOrNull?.MonsterAilmentChanged(target, effect.Kind, now, list[i]);
             }
         }
     }

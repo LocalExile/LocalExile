@@ -919,6 +919,27 @@ public static partial class Game
 
     static readonly AilmentType[] ElementalAilmentTypes = [AilmentType.Chill, AilmentType.Freeze, AilmentType.Shock];
 
+    internal static void UpdateAilmentMarks(SpawnedMonster m, Kind kind, double now, MonsterElementalAilments.Effect? refreshed)
+    {
+        var type = TypeOf(kind);
+        if (refreshed is null)
+        {
+            m.EndSourceMarks(InflictedKeys[(int)type], now);
+            m.EndSourceMarks(OwnInflictedKeys[(int)type], now);
+            SpreadMarks(type).End(m, now);
+            ClearSpreadMarks(m, type);
+            return;
+        }
+        Extend(InflictedKeys[(int)type]);
+        Extend(OwnInflictedKeys[(int)type]);
+
+        void Extend(string key)
+        {
+            if (m.SourceMarked(refreshed.Source, key, now))
+                m.MarkSource(refreshed.Source, key, now, refreshed.Until);
+        }
+    }
+
     /// <summary>When the rate the monster's ignites, or its chills, freezes and shocks, expire at changed (a curse,
     /// Curses; Contagion's chill) from <paramref name="oldIgniteRate"/> or <paramref name="oldAilmentRate"/> to the
     /// one they run at now, the marks of who inflicted them, the own ones too, move the same way, so they end with the

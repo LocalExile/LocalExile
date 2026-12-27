@@ -17,6 +17,10 @@ public interface IGameLogic
     /// <summary>Close source-owned intervals when the source leaves a monster's area.</summary>
     void BeforeMonsterForgetsSource(SpawnedMonster monster, uint source, double at) { }
 
+    /// <summary>Update marks when an instance is refreshed, or the whole kind is consumed (null).</summary>
+    void MonsterAilmentChanged(SpawnedMonster monster, MonsterElementalAilments.Kind kind, double at,
+        MonsterElementalAilments.Effect? refreshed) { }
+
     /// <summary>Adjust the incoming ailment limit using the target's current stats.</summary>
     int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) => limit;
 

@@ -275,6 +275,17 @@ public sealed class MonsterIgnites
         return false;
     }
 
+    /// <summary>Latest deadline of a direct application by this source that can be refreshed.</summary>
+    public double AppliedUntil(uint source, double now, bool own)
+    {
+        double until = now;
+        foreach (var effect in active)
+            if (effect.BaseSeconds > 0 && !effect.KillCreditOnly && effect.SpreadOwner?.Id == source
+                && (!own || effect.OwnAilment) && effect.From <= now)
+                until = Math.Max(until, effect.Until);
+        return until;
+    }
+
     /// <summary>Distinct inflicters, including effects removed after the sampled instant.
     /// A proxy that only grants its owner kill credit contributes no inflicter.</summary>
     public IReadOnlyList<uint> InflictersAt(double at)

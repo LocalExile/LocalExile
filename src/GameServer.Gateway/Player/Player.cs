@@ -1253,6 +1253,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public void MarkSource(uint source, string key, double from, double until)
     {
         if (!(until > from)) return;
+        Ailments.MarkedTarget = this;
         ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(sourceMarks, (source, key), out bool existed);
         if (!existed) slot = (from, until);
         else if (from > slot.Until)
@@ -1314,6 +1315,14 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (until > now)
                 sourceMarks[(source, key)] = (sourceMarks[(source, key)].From, RecipientEffectTime.RetimedDeadline(until, now, oldRate, newRate));
     }
+    /// <summary>Ends the current marks of this kind without erasing the interval before removal.</summary>
+    public void EndSourceMarks(string key, double now)
+    {
+        foreach (var (entry, mark) in sourceMarks)
+            if (entry.Key == key && mark.From <= now && now < mark.Until)
+                sourceMarks[entry] = (mark.From, now);
+    }
+
     /// <summary>Removes every source's mark of <paramref name="key"/>, in place: since .NET Core 3.0 a Dictionary can
     /// remove entries while it is enumerated, so no list of them is built first.</summary>
     public void ClearSourceMarks(string key)
