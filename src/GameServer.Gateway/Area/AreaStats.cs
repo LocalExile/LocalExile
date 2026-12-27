@@ -100,7 +100,7 @@ public sealed class AreaStats(GameArea area)
     {
         area.AssertOwner();
         foreach (var (id, baseline) in written)
-            if (baseline.Value.Count > 0 && baseline.Current(area) && area.Delta.CanReplay(id, player)
+            if (baseline.Value.Count > 0 && baseline.Owner?.CurrentEntity(area) != false && area.Delta.CanReplay(id, player)
                 && !(created.TryGetValue(id, out var next) && next.Owner is not null && next.Current(area)))
                 area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. baseline.Value.Select(v => (v.Key, v.Value))]), null, only: player);
     }
@@ -196,7 +196,7 @@ public sealed class AreaStats(GameArea area)
         if (written.TryGetValue(id, out var previous))
         {
             if (previous.Owner == owner) return;
-            if (previous.Owner is null || previous.Owner.SamePlayer(owner))
+            if (previous.Owner is null || previous.Owner.Entity == owner.Entity)
             {
                 written[id] = new(previous.Value, owner);
                 return;

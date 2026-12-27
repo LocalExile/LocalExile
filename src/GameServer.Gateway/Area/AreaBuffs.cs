@@ -72,7 +72,8 @@ public sealed class AreaBuffs(GameArea area)
     // (flags bit0) or the buff it gives.
     readonly record struct Key(uint Entity, ushort Row, uint Source, bool AuraSource, ushort Tag);
 
-    readonly record struct Entry(Buff Snapshot, Buff Owner, Player.AreaRegistration? PlayerOwner = null);
+    readonly record struct Entry(Buff Snapshot, Buff Owner, Player.AreaRegistration? PlayerOwner = null,
+        bool Retained = false);
 
     // What the area wrote, with the server clock's expiry. The client can still show the icon at zero.
     readonly Dictionary<Key, (ushort Instance, Entry Entry, double Ends)> written = [];
@@ -155,7 +156,9 @@ public sealed class AreaBuffs(GameArea area)
                 rowObservers!.Remove(player.Id);
                 Invalidate(changes);
             }
-            ClearEntityWhere(player.Id, key => Current(key)?.PlayerOwner is { } tag && tag != player.Registration);
+            var registration = player.Registration;
+            ClearEntityWhere(player.Id, key => Current(key) is { PlayerOwner: { } tag } entry
+                && tag != (entry.Retained ? registration.Entity : registration));
         }
     }
 
@@ -166,7 +169,8 @@ public sealed class AreaBuffs(GameArea area)
             StopObservingRows(player.Id, player);
             // A buff from a third party can have the same key on both players. Clear only writes
             // still belonging to the departing recipient, even if the successor already published.
-            ClearEntityWhere(player.Id, key => Current(key)?.PlayerOwner == player.Registration);
+            ClearEntityWhere(player.Id, key => Current(key) is { Retained: false, PlayerOwner: { } tag }
+                && tag.BelongsTo(player));
             player.EndRegistration();
         }
     }
@@ -324,7 +328,11 @@ public sealed class AreaBuffs(GameArea area)
 
     bool CanPublishHere(Player player) => ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea;
 
-    bool StageBuff(uint entity, Buff buff, bool keep, Player? owner)
+    /// <summary>Gameplay state which persists while the same entity survives a roster change.</summary>
+    public void SetForEntity(Player player, Buff buff, bool keep = false) =>
+        StageBuff(player.Id, buff, keep, player, retain: true);
+
+    bool StageBuff(uint entity, Buff buff, bool keep, Player? owner, bool retain = false)
     {
         var registration = owner?.Registration;
         if (Prepare(buff) is not { } entry) return false;
@@ -332,9 +340,12 @@ public sealed class AreaBuffs(GameArea area)
         lock (gate)
         {
             if (registration is not null && !registration.Current(area)) return false;
-            if (keep && Current(key) is { } current && (registration is null || current.PlayerOwner == registration)
+            // Ordinary Set/Keep belongs to the current entity, including across a roster gap.
+            var tag = registration is null ? area.PlayerEntity(new(entity)) : retain ? registration.Entity : registration;
+            bool retained = retain || registration is null && tag is not null;
+            if (keep && Current(key) is { } current && current.PlayerOwner == tag && current.Retained == retained
                 && current.Snapshot.SameBesidesDuration(entry.Snapshot)) return true;
-            return Stage(key, entry with { PlayerOwner = registration });
+            return Stage(key, entry with { PlayerOwner = tag, Retained = retained });
         }
     }
 
@@ -374,7 +385,7 @@ public sealed class AreaBuffs(GameArea area)
         if (Prepare(replacement) is not { } entry) return false;
         lock (gate)
             return Current(key) is { } current && ReferenceEquals(current.Owner, expected)
-                && Stage(key, entry with { PlayerOwner = current.PlayerOwner });
+                && Stage(key, entry with { PlayerOwner = current.PlayerOwner, Retained = current.Retained });
     }
 
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>
@@ -492,7 +503,7 @@ public sealed class AreaBuffs(GameArea area)
             double now = area.Time;
             foreach (var (key, (instance, entry, ends)) in written)
             {
-                if (ends <= now || entry.PlayerOwner is { } owner && !owner.Current(area)
+                if (ends <= now || entry.PlayerOwner is { } owner && !owner.CurrentEntity(area)
                     || !area.Delta.CanReplay(key.Entity, player)) continue;
                 var buff = entry.Snapshot;
                 var current = double.IsFinite(ends) ? buff with { U68 = Buff.Seconds((ends - now) * CountdownRate(buff)) } : buff;
@@ -535,10 +546,12 @@ public sealed class AreaBuffs(GameArea area)
             if (count != snapshot.Count || now.Values.Any(entry => !Valid(entry.Snapshot))) return;
             foreach (var key in removals) StageValidated(key, null);
             // An identical aura can change recipients before the old owner detaches.
+            var tag = owner ?? area.PlayerEntity(new(entity));
+            bool retained = owner is null && tag is not null;
             foreach (var (key, buff) in now)
-                if (Current(key) is not { } old || owner is not null && owner != old.PlayerOwner
+                if (Current(key) is not { } old || tag != old.PlayerOwner || retained != old.Retained
                     || !old.Snapshot.SameBesidesDuration(buff.Snapshot))
-                    StageValidated(key, buff with { PlayerOwner = owner });
+                    StageValidated(key, buff with { PlayerOwner = tag, Retained = retained });
         }
     }
 

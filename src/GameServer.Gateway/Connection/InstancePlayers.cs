@@ -411,9 +411,26 @@ public sealed partial class Player
     {
         readonly WeakReference<Player> owner;
         internal bool WorldEntered;
-        internal AreaRegistration(Player player) => owner = new(player);
+
+        // A failed transfer ends the stay but keeps the entity, its gameplay effects and
+        // any pool transitions not yet written. Actual displacement ends both lifetimes.
+        public AreaRegistration Entity { get; }
+        internal AreaRegistration(Player player, AreaRegistration? previous = null)
+        {
+            owner = previous?.owner ?? new(player);
+            Entity = previous?.Entity ?? this;
+        }
+
+        internal void RetireEntity()
+        {
+            if (owner.TryGetTarget(out var player) && player.registration is { } current && current.Entity == Entity)
+                Interlocked.CompareExchange(ref player.registration, null, current);
+        }
+
+        internal bool CurrentEntity(GameArea area) => owner.TryGetTarget(out var player)
+            && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea
+            && player.registration?.Entity == Entity;
         internal bool BelongsTo(Player player) => owner.TryGetTarget(out var target) && ReferenceEquals(target, player);
-        internal bool SamePlayer(AreaRegistration other) => owner.TryGetTarget(out var player) && other.BelongsTo(player);
         internal bool Current(GameArea area) => owner.TryGetTarget(out var player)
             && ReferenceEquals(player.Frames.Area, area) && player.CanPublishToArea
             && ReferenceEquals(this, player.registration);
@@ -425,7 +442,11 @@ public sealed partial class Player
         var next = new AreaRegistration(this);
         return Interlocked.CompareExchange(ref registration, next, null) ?? next;
     }
-    internal void EndRegistration() => registration = null;
+    internal void EndRegistration()
+    {
+        if (registration is { } previous)
+            Interlocked.CompareExchange(ref registration, new(this, previous), previous);
+    }
 
     public PlayerObject? PeerTemplate;
     /// <summary>The auras this player shares with its allies, set when its stats change (RefreshPeerScale).</summary>

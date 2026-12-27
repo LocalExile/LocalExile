@@ -47,8 +47,8 @@ public sealed class AreaLife(GameArea area)
     {
         lock (gate)
         {
-            var registration = player?.Registration;
-            if (registration is not null && !registration.Current(area)) return;
+            var registration = player?.Registration.Entity;
+            if (registration is not null && !registration.CurrentEntity(area)) return;
             ref var p = ref CollectionsMarshal.GetValueRefOrAddDefault(pending.Pools, (id, pool), out _);
             // An id may be reused between removal and publication.
             if (monster != null && p.Monster != null && monster != p.Monster
@@ -112,8 +112,8 @@ public sealed class AreaLife(GameArea area)
     {
         lock (gate)
         {
-            var registration = player.Registration;
-            if (!registration.Current(area)) return;
+            var registration = player.Registration.Entity;
+            if (!registration.CurrentEntity(area)) return;
             ref var p = ref CollectionsMarshal.GetValueRefOrAddDefault(pending.Pools, (player.Id, LifePool), out _);
             if (p.Player != null && p.Registration != registration) p = default;
             (p.Player, p.Registration) = (player, registration);
@@ -227,7 +227,7 @@ public sealed class AreaLife(GameArea area)
             (uint Flat, ushort Bp) reservation = default;
             if (player != null)
             {
-                if (!p.Registration!.Current(area) || !player.Connection.PlayerSent) continue;
+                if (!p.Registration!.CurrentEntity(area) || !player.Connection.PlayerSent) continue;
                 if (key.Pool == LifePool)
                 {
                     reservation = Volatile.Read(ref ReservedLifeWire)?.Invoke(player) ?? (player.PlayerReservedLife, (ushort)0);

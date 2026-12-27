@@ -302,8 +302,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
         {
             foreach (var player in first.Instance?.PlayersSnapshot ?? [])
                 if (ReferenceEquals(player.Frames.Area, this) && player.CanPublishToArea)
-                    playerEntities.TryAdd(new(player.Id), player.Registration);
-            if (first.CanPublishToArea) playerEntities.TryAdd(new(first.Id), first.Registration);
+                    playerEntities.TryAdd(new(player.Id), player.Registration.Entity);
+            if (first.CanPublishToArea) playerEntities.TryAdd(new(first.Id), first.Registration.Entity);
         }
     }
 
@@ -314,8 +314,9 @@ public sealed class GameArea(ulong seed) : IHasComponents
             var id = new EntityId(player.Id);
             var previous = playerEntities.GetValueOrDefault(id);
             if (previous?.BelongsTo(player) == true) return null;
-            playerEntities[id] = player.Registration;
+            playerEntities[id] = player.Registration.Entity;
             if (previous is null) return null;
+            previous.RetireEntity();
             Entities.ClearComponents(id);
             return timers?.DetachOwner(id);
         }
@@ -343,7 +344,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
             var id = new EntityId(player.Id);
             if (!Buffs.CanRetire(player, local: true)
                 || playerEntities.GetValueOrDefault(id)?.BelongsTo(player) == false) return null;
-            playerEntities.Remove(id);
+            if (playerEntities.Remove(id, out var previous)) previous.RetireEntity();
             Zones.DropOwner(id);
             Entities.ClearComponents(id, removePlayer: true);
             return timers?.DetachOwner(id);
