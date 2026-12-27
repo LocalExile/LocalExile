@@ -291,7 +291,7 @@ public partial class Program
         {
             if (CreatesObject)
             {
-                if ((Replaces ?? player.Connection.WorldOutput.CreationOf(id)) is { } prior)
+                if ((Replaces ?? player.Connection.WorldOutput.CreationOf(id) ?? player.Connection.AreaCreateOf(id)) is { } prior)
                     player.Connection.WorldOutput.RemovedDirect(id, prior);
                 if (privateView)
                 {
