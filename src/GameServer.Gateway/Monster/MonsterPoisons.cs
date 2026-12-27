@@ -23,7 +23,12 @@ public sealed class MonsterPoisons
         if (Quantities.HasOverrides)
             clamped = Math.Max(.25, Quantities.OfDouble("poison_set_expiry_rate", clamped, RateInputs, [rate]));
         for (int i = 0; i < active.Count; i++)
-            active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until, Math.Max(now, active[i].From), expiryRate, clamped) };
+        {
+            var stack = active[i];
+            if (stack.Until <= now) continue;
+            double until = RecipientEffectTime.RetimedDeadline(stack.Until, Math.Max(now, stack.From), expiryRate, clamped);
+            active[i] = stack with { Until = until, Expiry = stack.Expiry.Change(stack.From, now, until, clamped) };
+        }
         // Each qualifying stack keeps its own deadline even after damage has advanced past it.
         if (lifeRegenerationBlocks is { } blocks)
             for (int i = 0; i < blocks.Count; i++)
@@ -241,8 +246,13 @@ public sealed class MonsterPoisons
     public static double SelfDuration(Func<uint, int> target) =>
         IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
-    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot,
-        Player? Owner, bool SourceIsPlayer = true, bool Inflicted = true);
+    readonly record struct Poison(double From, EffectDeadline Expiry, double DamagePerSecond, KillLootSupport Loot,
+        Player? Owner, bool SourceIsPlayer = true, bool Inflicted = true)
+    {
+        // A cleanse stops accrual without shortening the duration left at an earlier death.
+        public double Until { get; init; } = Expiry.Until;
+    }
+    List<double>? cleanses;
     readonly List<Poison> active = [];
     // A later degeneration pass can sample a cut already retired by the poison pass.
     // Keep the loot modifiers and source ID without retaining the player.
@@ -278,6 +288,8 @@ public sealed class MonsterPoisons
         for (int i = active.Count - 1; i >= 0; i--)
             if (active[i].From >= now) active.RemoveAt(i);
             else if (active[i].Until > now) active[i] = active[i] with { Until = now };
+        if (active.Count == 0 || now <= last) carry = 0;
+        else (cleanses ??= []).Add(now);
         if (lifeRegenerationBlocks is { } blocks)
             for (int i = blocks.Count - 1; i >= 0; i--)
                 if (blocks[i].From >= now) blocks.RemoveAt(i);
@@ -307,6 +319,8 @@ public sealed class MonsterPoisons
         lifeRegenerationBlocks = null;
         target.last = last;
         target.carry = carry;
+        target.cleanses = cleanses;
+        cleanses = null;
         target.expiryRate = expiryRate;
         target.DiedPoisoned = DiedPoisoned;
         target.BuffSource = BuffSource;
@@ -408,7 +422,7 @@ public sealed class MonsterPoisons
         if (!double.IsFinite(until) || until <= now) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer, inflicted));
+        active.Add(new(now, new(until, expiryRate), perSecond, loot, owner, sourceIsPlayer, inflicted));
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));
         return true;
@@ -458,6 +472,7 @@ public sealed class MonsterPoisons
         advancedDeath = null;
         var deadlines = active.SelectMany(p => new[] { p.From, p.Until });
         if (boundaries is not null) deadlines = deadlines.Concat(boundaries);
+        if (cleanses is not null) deadlines = deadlines.Concat(cleanses);
         var cuts = deadlines.Where(t => last < t && t < until).Append(last).Append(until).Distinct().Order().ToArray();
         double damage = carry;
         for (int k = 1; k < cuts.Length; k++)
@@ -481,6 +496,15 @@ public sealed class MonsterPoisons
                 advancedDeath = CaptureDeath(at, mid);
             }
             damage += stepDamage;
+            // A new set after a cleanse cannot inherit the old set's fractional point.
+            // Whole damage and any lethal snapshot still belong to this payment.
+            if (round && cleanses?.Contains(cuts[k]) == true)
+                damage = Math.Floor(RecoveryPool.SnapWholePoint(damage));
+        }
+        if (cleanses is not null)
+        {
+            cleanses.RemoveAll(at => at <= until);
+            if (cleanses.Count == 0) cleanses = null;
         }
         last = until;
         elapsed?.RemoveAll(stack => stack.Until <= until - 10);
@@ -508,7 +532,7 @@ public sealed class MonsterPoisons
     {
         elapsed?.Clear();
         latestEnd = double.NegativeInfinity;
-        active.Clear(); lifeRegenerationBlocks = null; carry = 0;
+        active.Clear(); lifeRegenerationBlocks = null; cleanses = null; carry = 0;
         cleared = advancedDeath = null; DiedPoisoned = false;
     }
 
@@ -516,7 +540,7 @@ public sealed class MonsterPoisons
     {
         cleared = (poisonDeath ? advancedDeath : null) ?? cleared
             ?? CaptureDeath(now, now);
-        DiedPoisoned = cleared is not null; active.Clear(); lifeRegenerationBlocks = null; carry = 0;
+        DiedPoisoned = cleared is not null; active.Clear(); lifeRegenerationBlocks = null; cleanses = null; carry = 0;
     }
 
     /// <summary>Freeze the poison on an accepted death before asynchronous kill presentation can outlive it.</summary>
@@ -558,7 +582,7 @@ public sealed class MonsterPoisons
 
     DeathPoison? CaptureDeath(double at, double sample)
     {
-        Poison? strongest = null;
+        (double DamagePerSecond, double Until)? strongest = null;
         double remaining = 0;
         int count = 0;
         DegenLootSource? loot = null;
@@ -566,24 +590,22 @@ public sealed class MonsterPoisons
         double first = double.PositiveInfinity;
         foreach (var poison in active)
         {
-            if (poison.From <= at && at < poison.Until)
-            {
-                double rem = poison.DamagePerSecond * (poison.Until - at) * expiryRate;
-                if (Quantities.HasOverrides)
-                    rem = Quantities.OfDouble("poison_remaining_damage", rem, RemainingDamageInputs, [poison.DamagePerSecond, poison.Until, at, expiryRate]);
-                remaining += Math.Max(0, rem);
-            }
             if (!(poison.From <= sample && sample < poison.Until)) continue;
+            var (until, rate) = poison.Expiry.At(sample == at ? at : Math.BitDecrement(at));
+            double rem = poison.DamagePerSecond * Math.Max(0, until - at) * rate;
+            if (Quantities.HasOverrides)
+                rem = Quantities.OfDouble("poison_remaining_damage", rem, RemainingDamageInputs, [poison.DamagePerSecond, until, at, rate]);
+            remaining += Math.Max(0, rem);
             // Simultaneous stacks keep application order for kill credit. Loot has its own tie-break.
             if (poison.From < first) (first, owner) = (poison.From, poison.Owner);
             loot = DegenLootSource.Earliest(loot, new(poison.From, poison.Loot));
             count++;
             if (strongest is not { } old || poison.DamagePerSecond > old.DamagePerSecond
-                || poison.DamagePerSecond == old.DamagePerSecond && poison.Until > old.Until)
-                strongest = poison;
+                || poison.DamagePerSecond == old.DamagePerSecond && until > old.Until)
+                strongest = (poison.DamagePerSecond, until);
         }
         return strongest is { } best && loot is { } source
-            ? new(at, remaining, (best.DamagePerSecond, best.Until), count, source, owner) : null;
+            ? new(at, remaining, best, count, source, owner) : null;
     }
 
     /// <summary>The highest damage stack still running at <paramref name="now"/>, or the one the death that cleared the
