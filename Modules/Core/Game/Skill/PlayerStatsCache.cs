@@ -694,6 +694,12 @@ public static partial class Game
         // are optional. Check again in their gated builders, where the sink may have changed since this step.
         RunStatPresentations(player);
         bool dropPrivate = PrivateStatOutputUnobserved(player);
+        if (player.SkillBarPending && !player.SkillListPending && !Program.HasDroppedOutbox(player)
+            && frame.Publishing.IsCompleted)
+        {
+            player.SkillBarPending = false;
+            _ = RestoreSkillBarAfterActorUpdate(player, force: true);
+        }
         // Momentum requests a refresh on release. Keep the missing list pending without forcing a panel
         // each frame or queuing a second refresh while the first waits at the send gate.
         bool restoreSkills = !dropPrivate && frame.Publishing.IsCompleted && player.SkillListPending

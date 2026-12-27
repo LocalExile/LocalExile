@@ -2375,6 +2375,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // lists). Keep its IDs across module reloads until explicit removals reach it. Null means ClientSkillIds.
     public HashSet<ushort>? PublishedSkillIds;
     public volatile bool SkillListPending;
+    // The bar has its own send gate and may be dropped after the Actor list was observed.
+    public volatile bool SkillBarPending;
     // The PlayerSkills build reused for a few frames: Headhunter, Rage, Fortification and charge stat changes call it
     // many times a second, and rebuilding the whole list each time inside the send gate stalled input handlers
     // (2026-11-05). A short lifetime keeps the client's skill records close while coalescing the builds.

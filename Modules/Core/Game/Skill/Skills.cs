@@ -1910,7 +1910,17 @@ public static partial class Game
     // its skill's own default, AttackInPlaceDefaults). The default attack goes on slot 0 (left mouse button) only when
     // nothing at all was saved for that slot; nothing is sent without a saved bar, so the client keeps its own default.
     public static Task SendSkillBar(Player player) =>
-        Send(player, [], "0x0053 current skill bar", atGate: () => SkillBarRecord(player));
+        Send(player, [], "0x0053 current skill bar", atGate: () => SkillBarAtGate(player));
+
+    static byte[]? SkillBarAtGate(Player player, byte[]? prepared = null)
+    {
+        if (!player.HasClient && QuestKillCommitOutput is null && Program.ViewOf.Value is null && !VerifyPresentations)
+        {
+            player.SkillBarPending = Program.HasDroppedOutbox(player);
+            if (player.SkillBarPending) return null;
+        }
+        return prepared ?? SkillBarRecord(player);
+    }
 
     // A 0x2bc Actor skill update is queued into the current lockstep frame (WorldOutput) and processed by the client
     // when it steps that frame, whereas 0x0053 is an instance packet handled immediately on receipt. Wait two lockstep
@@ -1984,7 +1994,7 @@ public static partial class Game
                 // The copy is what the compare above needs: the send writes into the packet's own buffer (the client
                 // receives it encrypted), so an array kept past the send no longer holds the bar (live 2026-11-25).
                 HeldSkillBar.AddOrUpdate(player, bar.ToArray());
-                await Send(player, bar, "0x0053 current skill bar (held)");
+                await Send(player, [], "0x0053 current skill bar (held)", atGate: () => SkillBarAtGate(player, bar));
                 // A rebuild re-creates every slot's cooldown entry at the skill's own rate, so the held entry follows
                 // it. Only a rebuild: the entry repeats with nothing to replay it, and a repeated entry replays the
                 // bar's animation too (11-skills §9).
