@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -325,7 +326,8 @@ public static partial class Game
             RecomputePoolsAndSpeed(player);
             bytes.AddRange(PlayerStatsOffFrames(player));
             bytes.AddRange(PlayerSkillsIfChanged(player, PlayerSkills(player)));
-            Console.WriteLine($"[gateway] Onslaught {(o.Applied ? "started" : "ended")}");
+            if (ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] Onslaught {(o.Applied ? "started" : "ended")} (t={AreaTime(player):0.000})");
         }
         return [.. bytes];
     }

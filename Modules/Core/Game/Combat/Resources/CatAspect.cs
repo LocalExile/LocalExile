@@ -1,3 +1,5 @@
+using GameServer.Core.Diagnostics;
+
 public static partial class Game
 {
     public const string CatAspectFamily = "CatAspect";
@@ -381,8 +383,9 @@ public static partial class Game
         }
         session.State.Restore(restore, now);
         var restored = session.Refresh(now);
-        foreach (string line in admitted.Log.Concat(aged.Log).Concat(restored.Log))
-            Console.WriteLine($"[gateway] {player.Connection.Remote} {line} ({entryName} entry {entryAt:0.###})");
+        if (ServerTrace.Combat)
+            foreach (string line in admitted.Log.Concat(aged.Log).Concat(restored.Log))
+                ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} {line} ({entryName} entry {entryAt:0.###})");
     }
 
     public static bool CatOnslaughtActiveLocked(Player player) =>

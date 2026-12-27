@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.World;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -253,7 +254,9 @@ public static partial class Game
                 bytes.World(player.Id, packet);
             player.SoulEater.SentStacks = SoulEaterCount(player, now);
             player.SoulEater.SentUsingFlask = usingFlask;
-            Console.WriteLine($"[gateway] {CharacterName(player)} Soul Eater {player.SoulEater.SentStacks}/{player.SoulEater.Limit}");
+            if (ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] {CharacterName(player)} Soul Eater "
+                    + $"{player.SoulEater.SentStacks}/{player.SoulEater.Limit} (t={now:0.000})");
         }
         return bytes.Build();
     }

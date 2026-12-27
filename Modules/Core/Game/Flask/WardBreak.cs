@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -211,8 +212,9 @@ public static partial class Game
         bytes.AddRange(PlayerSkillsIfChanged(player, PlayerSkills(player)));
         player.SentWard = ward; player.SentAdrenalineUntil = adrenaline;
         player.SentStunRecoveryUntil = recovery;
-        Console.WriteLine($"[gateway] Ward {player.Ward.Current}/{player.Ward.Maximum}, "
-            + $"broken={player.Ward.Broken}, Adrenaline={adrenaline > double.NegativeInfinity}");
+        if (ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] Ward {player.Ward.Current}/{player.Ward.Maximum}, "
+                + $"broken={player.Ward.Broken}, Adrenaline={adrenaline > double.NegativeInfinity} (t={AreaTime(player):0.000})");
         return [.. bytes];
     }
 
