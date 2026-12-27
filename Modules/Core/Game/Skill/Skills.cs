@@ -2916,7 +2916,7 @@ public static partial class Game
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
         }
         List<ushort> gone = [], added = [];
-        bool deferred = false;
+        bool deferred = false, discarded = false, restoring = false;
         // Built at the send gate, as every full stat and Actor refresh is (SendPlayerStatSnapshot): the packet that is
         // written last is then the one built last, the own-aura records it depends on go with it, and a lockstep client
         // gets it as a world record of the player.
@@ -2936,6 +2936,7 @@ public static partial class Game
             if (output == StatOutput.Discard)
             {
                 // Reconcile the sources without advancing the client's last-sent soul balances.
+                discarded = true;
                 RefreshVaalSouls(player);
                 return [];
             }
@@ -2951,7 +2952,11 @@ public static partial class Game
                 return souls is null ? deltas : [.. deltas, souls];
             }
             var batches = PlayerSkillsBatchesWithVaalSouls(player, skills, removals);
-            if (output == StatOutput.Publish) RecordPlayerSkills(player, skills);
+            if (output == StatOutput.Publish)
+            {
+                restoring = player.SkillListPending;
+                RecordPlayerSkills(player, skills);
+            }
             return batches;
         }, "0x02bc player Actor: current skill stats");
         if (!CurrentGameRules) return;
@@ -2978,6 +2983,13 @@ public static partial class Game
         // slot itself (C→S 0x4e), and the bar sent now would clear it there. A new gem skill gets an empty slot of the saved
         // bar first (FillSkillBar: the right mouse button, then Q W E R T …), so it goes out with the bar.
         bool filled = FillSkillBar(player);
+        // Keep the saved bindings current. The pending Actor list restores the private bar
+        // when output resumes, so an unobserved refresh needs no bar comparison or packet.
+        if (discarded)
+        {
+            await SendModelIfHandsChanged(player);
+            return;
+        }
         byte activeWeaponSet = ItemsOf(player).WeaponSet;
         var save = CharacterSaves.Load(CharacterName(player));
         var savedSet = CharacterSaves.SkillBarForSet(save, activeWeaponSet);
@@ -2994,14 +3006,14 @@ public static partial class Game
         // by the rebuild its own stat-only start sent). A pure stat refresh (a guard or self buff starting/ending, an
         // aura's stats recalculated) adds and removes nothing, so the slots keep their entries. `added.All` is true on an
         // empty list, so the change gate comes first. Transient league skills are not part of the saved bar.
-        if (GameEvents.ExtraSkills(player).Count > 0
+        if (restoring || GameEvents.ExtraSkills(player).Count > 0
             || barChanged
             || (gone.Count > 0 || added.Count > 0)
                 && added.All(id => resolvedBar is not null && Array.IndexOf(resolvedBar, id) >= 0
                     || SkillEffectId(player, id) is { } effect
                         && (effect == BuiltInDetonateMinesEffect || saved.Contains(effect))))
             // A skill really joining or leaving (or a weapon set swap) can empty/swap bound slots: force 0x0053.
-            await RestoreSkillBarAfterActorUpdate(player, force: weaponSetChanged || gone.Count > 0 || added.Count > 0);
+            await RestoreSkillBarAfterActorUpdate(player, force: restoring || weaponSetChanged || gone.Count > 0 || added.Count > 0);
         // The same recalculation may have changed which worn weapons qualify.
         await SendModelIfHandsChanged(player);
     }

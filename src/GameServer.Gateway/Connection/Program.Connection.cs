@@ -986,6 +986,9 @@ public partial class Program
             if (sync is not null && !performance.SyncReady(sync, SyncPublishMilliseconds)) return;
             if (ProjectileOutputGuard.Value is { } projectileGuard && !projectileGuard()) return;
             if (still is not null && !still()) return;
+            // A Predictive projection can commit a new baseline and unsubscribe in the
+            // same callback. Finish that projection with the observer it started with.
+            var observer = atGate is null ? null : ProjectionObserver(ciphers);
             if (atGate is not null)
             {
                 if (atGate() is not { } current) return;
@@ -995,7 +998,7 @@ public partial class Program
             if (bytes.Length == 0) return;
             if (sync is not null) performance.SyncPublished(sync);
             sentId = (ushort)(bytes[0] << 8 | bytes[1]);
-            await WritePacket(remote, stream, ciphers, bytes, log).ConfigureAwait(false);
+            await WritePacketCore(remote, stream, ciphers, bytes, log, record: null, ownedBytes: false, observer).ConfigureAwait(false);
         }
         finally
         {
@@ -1203,6 +1206,9 @@ public partial class Program
         NotifyOutgoing(ciphers, bytes, observer);
     }
 
+    static Action<Player, byte[]>? ProjectionObserver(ConnectionCiphers ciphers) =>
+        Outgoing is { } observer && HasNoWire(ciphers) ? observer : null;
+
     // What the wire is about to send for a connection: the benchmark/observer hook and, under the lag probe only, the
     // lockstep request -> action record write timing. Both the direct packet paths and SendBatched call this once.
     static void NotifyOutgoing(ConnectionCiphers ciphers, byte[] bytes, Action<Player, byte[]>? observer = null)
@@ -1320,6 +1326,7 @@ public partial class Program
                 if (item.Guard is { } guard && !guard()) continue;
                 if (item.Still is not null && !item.Still()) continue;
                 var bytes = item.Bytes;
+                var observer = item.AtGate is null ? null : ProjectionObserver(ciphers);
                 if (item.AtGate is not null)
                 {
                     if (item.AtGate() is not { } current) continue;
@@ -1335,7 +1342,7 @@ public partial class Program
                     else PacketSummaries.Value.Write(line);
                 }
                 HistoryFor(ciphers).Sent(bytes);
-                NotifyOutgoing(ciphers, bytes);
+                NotifyOutgoing(ciphers, bytes, observer);
                 all.AddRange(bytes);
             }
             if (all.Count > 0) await Write(stream, ciphers, [.. all]).ConfigureAwait(false);
