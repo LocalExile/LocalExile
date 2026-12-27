@@ -686,7 +686,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Venom Gyre catches returning blades, releases them with Whirling Blades and replenishes them during the Vaal buff.
 - Vaal souls (#308), including passive gain from Soulwick outside soul gain prevention,
   Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
-  Delayed kills grant nearby party members souls even at the killer's soul cap (client check pending).
+  Delayed kills grant nearby party souls at the killer's cap regardless of loot bonuses (client check pending).
   Vaal Ground Slam and its mercenary variant are warcry-exertable via vaal_skill_exertable.
   Vaal Fireball's launched spiral continues while walking. Pending launches end on death and stay ended after revival.
   Vaal skill duration modifiers lengthen Vaal Molten Shell and Vaal Spark. [11](../docs/protocol/11-skills.md)

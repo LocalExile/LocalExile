@@ -39,7 +39,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check Herald of Ash kill credit when a former party member stays in the area and processes the burn first.
   Compare damage and loot when proliferated Shock, a Withering pod, Malediction, poison or ignite expires mid-tick.
   Check mixed fire and physical Exsanguinate kills against immune targets.
-  Compare kill credit for simultaneous poisons with different item rarity bonuses.
+  Compare kill credit for simultaneous poisons and chained ignites with different item rarity bonuses.
+  Check Herald of Thunder and Storm Weaver when Lightning Conduit ends between damage ticks.
+  Check Reap charges and loot when Bane, Fleshrend or a Toxic Rain pod expires before a delayed kill settles.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
