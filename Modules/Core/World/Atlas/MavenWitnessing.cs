@@ -227,7 +227,8 @@ public static class MavenWitnessing
         }
         _worldAreasByHash = areasByHash;
 
-        // MavenFights.Achievements1 (every fight: 30 invitations completed) and Achievements2 (one per named fight).
+        // MavenFights.Achievements1 (every fight: 30 invitations completed with at least 5 explicit mods) and
+        // Achievements2 (one per named fight, completed with at least 70% item quantity): see InvitationRolls.
         var achievementIds = ClientTables.TableOrEmpty("AchievementItems").Select(r => r.Text("Id") ?? "").ToList();
         var invitationAchievements = new Dictionary<string, (string[] Counted, string[] Won)>(StringComparer.Ordinal);
         string[] AchievementIds(IEnumerable<int> rows) =>
@@ -1505,6 +1506,23 @@ public static class MavenWitnessing
             await SetLeagueQuestFlags(peer, toSet);
     }
 
+    // The achievements' own text (Achievements rows 1735 and 1633): "while they have at least 5 Explicit Modifiers",
+    // "while they have at least 70% item Quantity".
+    const int InvitationAchievementExplicitMods = 5, InvitationAchievementQuantityPct = 70;
+
+    /// <summary>The opened invitation's explicit mod count and item quantity, as its tooltip shows them: the run's
+    /// <see cref="MapMods.ExplicitMods"/> are the invitation's own rolled explicits (MapDeviceRecipes "MavenFight"
+    /// adds no mods of its own), unscaled. A fight opened without an invitation has neither.</summary>
+    static (int ExplicitMods, int Quantity) InvitationRolls(MapMods mods)
+    {
+        int quantity = 0;
+        foreach (var mod in mods.ExplicitMods)
+            quantity += mod.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct)
+                + mod.GetValueOrDefault(Stat.MapImplicitItemDropQuantityPlusPct)
+                + mod.GetValueOrDefault(Stat.MapUnscaledItemDropQuantityPlusPct);
+        return (mods.ExplicitMods.Count, quantity);
+    }
+
     internal static async Task CompleteCrucibleFight(Player player, CrucibleState state, (int X, int Y) dropAt)
     {
         // Two last bosses dying at once both reach here: only one completes the fight.
@@ -1516,7 +1534,9 @@ public static class MavenWitnessing
         }
         finally { state.Gate.Release(); }
         var fight = state.Fight;
-        string? owner = global::Game.MapRunOf(player)?.Owner;
+        var run = global::Game.MapRunOf(player);
+        string? owner = run?.Owner;
+        var (explicitMods, quantity) = InvitationRolls(run?.Mods ?? MapMods.None);
         bool ownerPresent = false;
         bool anyFirstClear = false;
         var peers = InstancePeers(player);
@@ -1536,8 +1556,11 @@ public static class MavenWitnessing
                 if (!string.IsNullOrEmpty(peerName)) state.CompletedPeers.Add(peerName);
                 if (fight is not null && _invitationAchievements.TryGetValue(fight.Id, out var achievements))
                 {
-                    foreach (string id in achievements.Won) await global::Game.AwardAchievementItem(peer, id);
-                    foreach (string id in achievements.Counted) await global::Game.AdvanceAchievementCounter(peer, id);
+                    if (quantity >= InvitationAchievementQuantityPct)
+                        foreach (string id in achievements.Won) await global::Game.AwardAchievementItem(peer, id);
+                    if (explicitMods >= InvitationAchievementExplicitMods)
+                        foreach (string id in achievements.Counted)
+                            await global::Game.AdvanceAchievementCounter(peer, id);
                 }
             }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
