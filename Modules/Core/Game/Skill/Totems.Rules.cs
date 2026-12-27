@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
@@ -1311,26 +1310,16 @@ public static partial class Game
                 if (ground.Object is uint groundObject) retired.Add(groundObject);
         }
 
-        static byte[] RemoveBytes(uint id)
-        {
-            var remove = InstanceProtocol.RemoveObject(id);
-            BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
-            return remove;
-        }
-
+        long generation = area.DriverGeneration;
+        foreach (uint id in retired)
+            area.Objects.RetireOwned(id, player, $"0x02bd area exit removes totem object 0x{id:x}");
         if (area.Owned)
         {
-            foreach (uint id in retired)
-                area.Delta.RemoveSharedObject(id, RemoveBytes(id), $"0x02bd area exit removes totem object 0x{id:x}");
             if (rosterChanges.Length > 0 && !player.Closed)
                 area.Delta.Add(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, rosterChanges,
                     canDetonateMines), only: player);
             return;
         }
-
-        long generation = area.DriverGeneration;
-        foreach (uint id in retired)
-            area.Objects.RetireOwned(id, player, $"0x02bd area exit removes totem object 0x{id:x}");
         if (rosterChanges.Length > 0 && !player.Closed)
             area.TryDeferIfDriven(a =>
             {

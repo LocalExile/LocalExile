@@ -503,13 +503,6 @@ public static partial class Game
         foreach (var g in grounds)
             if (g.Object is uint obj) (ids ??= []).Add(obj);
         if (ids is null) return;
-        if (area.Owned)
-        {
-            foreach (uint obj in ids)
-                area.Delta.RemoveSharedObject(obj, InstanceProtocol.RemoveObject(obj),
-                    $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
-            return;
-        }
         foreach (uint obj in ids)
             area.Objects.RetireOwned(obj, player, $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
     }

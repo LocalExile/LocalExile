@@ -138,14 +138,12 @@ public sealed class AreaObjectRecords(GameArea area)
 
     internal void Written(AreaDelta.Record record)
     {
-        // An excluded sender already removed its copy. A shared removal must also retire the join replay.
-        if (record.Only is not null || record.Except is not null && record.Kind != AreaDelta.Kind.Remove
-            || record.Kind == AreaDelta.Kind.Message || record.Bytes.Length < 12) return;
+        if (record.Only is not null || record.Except is not null
+            || record.Kind is AreaDelta.Kind.Message or AreaDelta.Kind.Remove || record.Bytes.Length < 12) return;
         uint id = record.Entity;
         if (IsPlayer(id) || IsSharedMonster(id)) return;
         lock (objects)
         {
-            if (record.Kind == AreaDelta.Kind.Remove) { objects.Remove(id); directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
             if (area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) return;
             if (record.Kind == AreaDelta.Kind.Create) { InstallLocked(record); return; }
             if (!objects.TryGetValue(id, out var records)) return;
@@ -173,13 +171,13 @@ public sealed class AreaObjectRecords(GameArea area)
         RecordDirect(entity, bytes, kind, recipient, log, registration, null);
 
     internal void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log,
-        Player.ProjectileRegistration? registration, WorldObject? queued)
+        Player.ProjectileRegistration? registration, WorldObject? target)
     {
         if (kind == AreaDelta.Kind.Message || bytes.Length < 12) return;
         if (IsPlayer(entity) || IsSharedMonster(entity)) return;
         lock (objects)
         {
-            if (kind != AreaDelta.Kind.Create && (queued?.AreaSequence ?? recipient.Connection.AreaCreateOf(entity)) is { } seen
+            if (kind != AreaDelta.Kind.Create && (target?.AreaSequence ?? recipient.Connection.AreaCreateOf(entity)) is { } seen
                 && objects.TryGetValue(entity, out var current) && current[0].CreateSequence != seen)
             {
                 if (kind == AreaDelta.Kind.Remove) recipient.Connection.ForgetAreaCreate(entity, seen);
@@ -234,8 +232,8 @@ public sealed class AreaObjectRecords(GameArea area)
 
         void Published(long sequence)
         {
-            if (queued is null) recipient.Connection.NoteAreaCreate(entity, sequence);
-            else queued.AreaSequence = sequence;
+            if (target is not null) target.AreaSequence = sequence;
+            if (target?.CreationFrame is null) recipient.Connection.NoteAreaCreate(entity, sequence);
             registration?.Published(sequence);
         }
     }
@@ -298,7 +296,7 @@ public sealed class AreaObjectRecords(GameArea area)
     /// <summary>Retire the departing owner's copy, including a shared create still waiting for its first frame.</summary>
     public void RetireOwned(uint entity, Player owner, string? log = null)
     {
-        var original = owner.Connection.AreaCreateOf(entity) ?? CreationOf(entity);
+        var original = owner.Connection.WorldOutput.CreationOf(entity) ?? owner.Connection.AreaCreateOf(entity);
         if (original.HasValue) RetireShared(entity, null, area.DriverGeneration, log, original);
     }
 
@@ -310,11 +308,26 @@ public sealed class AreaObjectRecords(GameArea area)
     public bool RetireShared(uint entity, Player? except, long generation, string? log, long? through, byte[]? finalUpdate)
     {
         long limit = through ?? WorldObject.LatestSequence;
-        bool retired;
+        var bytes = InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
+        var record = new AreaDelta.Record(entity, bytes, log, WorldOrder.Last, AreaDelta.Kind.Remove, Except: except)
+            { DirectRemoval = through, RemovalThrough = limit, FinalUpdate = finalUpdate };
+        Retire(record, through.HasValue ? null : generation, out bool retired);
+        return retired;
+    }
+
+    // The result tells the frame whether this removal was routed, even if a different
+    // lifetime now owns replay. Untracked objects keep the ordinary delta path.
+    internal bool RetireForFrame(AreaDelta.Record record) => Retire(record, null, out _);
+
+    bool Retire(AreaDelta.Record record, long? generation, out bool retired)
+    {
+        uint entity = record.Entity;
+        retired = false;
         lock (objects)
         {
             var current = objects.GetValueOrDefault(entity)?[0].CreateSequence;
-            if ((through ?? current) is not { } original || original > limit) return false;
+            if ((record.DirectRemoval ?? current) is not { } original) return false;
+            if (original > record.RemovalThrough) return true;
             retired = current == original;
             if (retired)
             {
@@ -325,13 +338,10 @@ public sealed class AreaObjectRecords(GameArea area)
             }
             // A retained create can be replayed by a later driver. Only an explicit lifetime
             // can follow it there, including when a newer object already left replay too.
-            var bytes = InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
-            var record = new AreaDelta.Record(entity, bytes, log, WorldOrder.Last, AreaDelta.Kind.Remove, Except: except)
-                { RemovalThrough = original, DirectRemoval = original, FinalUpdate = finalUpdate };
-            area.RouteRemoval(record, through.HasValue ? null : generation);
+            area.RouteRemoval(record with { RemovalThrough = original, DirectRemoval = original }, generation);
         }
         if (retired && area.Owned) area.Delta.RemoveIfAbsent(entity);
-        return retired;
+        return true;
     }
 
     internal void RecordUpdate(uint entity, long sequence, byte[] bytes, Player recipient, string? log)

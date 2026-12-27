@@ -133,7 +133,7 @@ public partial class Program
         }
         else
             player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log, target.Registration,
-                target.CreationFrame.HasValue ? target : null);
+                target);
     }
 
     static void RecordDirectAreaObject(Player player, uint entity, byte[] bytes, string? log)
@@ -455,17 +455,30 @@ public partial class Program
             var view = ViewOf.Value;
             foreach (var record in records)
             {
-                delta.Add(new(record.Object?.Id ?? 0, record.Bytes, record.Log,
+                var target = record.Object;
+                var only = record.Kind == OutputRecord.RecordKind.Immediate ? player
+                    : view ?? (target is null ? null : delta.ViewerOf(target.Id, player));
+                long sequence = 0;
+                if (record.Kind == OutputRecord.RecordKind.Create && target is not null)
+                {
+                    sequence = delta.CreateSequence(target.Id, only);
+                    target.AreaSequence = sequence;
+                }
+                delta.Add(new(target?.Id ?? 0, record.Bytes, record.Log,
                     record.Kind == OutputRecord.RecordKind.Immediate ? WorldOrder.First : record.Order, record.Kind switch
                     {
                         OutputRecord.RecordKind.Immediate => AreaDelta.Kind.Message,
                         OutputRecord.RecordKind.Create => AreaDelta.Kind.Create,
                         OutputRecord.RecordKind.Remove => AreaDelta.Kind.Remove,
                         _ => AreaDelta.Kind.World,
-                    }, Only: record.Kind == OutputRecord.RecordKind.Immediate ? player
-                        : view ?? (record.Object is { } target ? delta.ViewerOf(target.Id, player) : null)));
-                if (record.Kind == OutputRecord.RecordKind.Create && record.Object is { } created)
-                    created.Registration?.Published(player.Area.Objects.CreationOf(created.Id) ?? WorldObject.LatestSequence);
+                    }, Only: only)
+                {
+                    CreateSequence = sequence,
+                    DirectRemoval = record.Kind == OutputRecord.RecordKind.Remove && only is null
+                        && target is not null && ReplayableEntity(target.Id)
+                        ? target.AreaSequence ?? player.Connection.AreaCreateOf(target.Id) : null,
+                });
+                if (sequence != 0) target?.Registration?.Published(sequence);
             }
             admitted = true;
             admission.Finish(true);

@@ -248,12 +248,14 @@ public sealed class AreaDelta(GameArea area)
             && (recipients.Count > 1 || recipients.Contains(viewer));
     }
 
+    internal long CreateSequence(uint id, Player? only) =>
+        only is not null && area.Objects.CreationOf(id) is { } shared ? shared : WorldObject.NextSequence();
+
     public void Add(Record record)
     {
         area.AssertOwner();
         if (record.Kind == Kind.Create && record.CreateSequence == 0)
-            record = record with { CreateSequence = record.Only is not null && area.Objects.CreationOf(record.Entity) is { } shared
-                ? shared : WorldObject.NextSequence() };
+            record = record with { CreateSequence = CreateSequence(record.Entity, record.Only) };
         if (record.Kind == Kind.Remove && record.RemovalThrough is null)
             record = record with { RemovalThrough = WorldObject.LatestSequence };
         // Shared entities replayed to a joining player (peer players 0x20000000, shared monsters 0x08000000,
@@ -295,6 +297,8 @@ public sealed class AreaDelta(GameArea area)
                     else stillViewed = true;
                 }
         }
+        // An off-frame replacement can reach a viewer before even a regular frame removal.
+        if (record.Kind == Kind.Remove && record.Only is null && area.Objects.RetireForFrame(record)) return;
         area.Objects.Written(record);
         // Private quest views can share a fixed ID. Only the last removal retires its components.
         if (record.Kind == Kind.Remove && !stillViewed) RemoveComponents(record.Entity);

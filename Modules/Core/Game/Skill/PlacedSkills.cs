@@ -2912,21 +2912,6 @@ public static partial class Game
     /// <summary>Remove a snapshot of placed object IDs from the area and its join replay when their owner leaves.</summary>
     public static void RetirePlacedObjects(Player player, GameArea area, IReadOnlyCollection<uint> retired)
     {
-        if (retired.Count == 0) return;
-        static byte[] RemoveBytes(uint id)
-        {
-            var remove = InstanceProtocol.RemoveObject(id);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
-            return remove;
-        }
-
-        if (area.Owned)
-        {
-            foreach (uint id in retired)
-                area.Delta.RemoveSharedObject(id, RemoveBytes(id), $"0x02bd area exit removes placed skill object 0x{id:x}");
-            return;
-        }
-
         foreach (uint id in retired)
             area.Objects.RetireOwned(id, player, $"0x02bd area exit removes placed skill object 0x{id:x}");
     }

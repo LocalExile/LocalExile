@@ -21,8 +21,13 @@ public sealed class WorldObject
     internal static long NextSequence() => Interlocked.Increment(ref nextSequence);
     internal readonly long Sequence = NextSequence();
     internal Player.ProjectileRegistration? Registration;
-    // An admitted local create can have replay before it has reached this viewer.
-    internal long? AreaSequence;
+    // Shared and direct births can both own replay before their first frame reaches the viewer.
+    long areaSequence;
+    internal long? AreaSequence
+    {
+        get => Volatile.Read(ref areaSequence) is > 0 and var value ? value : null;
+        set => Volatile.Write(ref areaSequence, value ?? 0);
+    }
     public readonly WorldOutput Owner;
     public BirthState State;
     public bool RemovalRequested;
@@ -253,6 +258,11 @@ public sealed class WorldOutput
             var placeholder = new WorldObject(this, id, true, placeholder: true);
             objects.Add(id, placeholder); return placeholder;
         }
+    }
+
+    internal long? CreationOf(uint id)
+    {
+        lock (sync) return objects.GetValueOrDefault(id)?.AreaSequence;
     }
 
     public bool IsReady(WorldObject target)
