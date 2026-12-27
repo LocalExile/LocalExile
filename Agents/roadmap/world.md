@@ -8,7 +8,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### A server tick loop
 
-- Live co-op checks remain for cancelled transfers, idle-area re-entry and ground cleanup after reload in both network modes.
+- Live co-op checks in both modes remain for same-ID replacements, cancelled transfers,
+  idle-area re-entry and ground cleanup after reload.
 
 - Continuous player recovery has its own 16 ms elapsed-game-time loop (regeneration, flasks and self RF);
   native ES regeneration, source removal and transfer/relog controls pass.
