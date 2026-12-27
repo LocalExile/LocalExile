@@ -325,15 +325,53 @@ static partial class Game
                 other.KillShares.Enqueue(_ => Show(other));
     }
 
-    // A pure chaos tick reaches life through either the bypassed points or the exhausted shield.
-    // The first threshold reached determines which segment dealt the lethal point.
-    static double ChaosDamageToKill(SpawnedMonster m)
+    static double ChaosDamageToKill(SpawnedMonster m) => DotDamageToKill(m, chaos: true);
+
+    // Contacts and retiming can accrue several casters' damage before the area pays it.
+    // Only a change in who earned a whole point needs an extra entry. Life and ES can
+    // change before payment, so select the lethal point against the pools at commit.
+    struct PendingDotDamage
     {
-        uint shield = MonsterEnergyShieldOf(m).Current;
-        if (shield == 0) return m.Life;
-        int bypass = MonsterEnergyShieldBypass(m).ChaosBypassPct;
-        double throughShield = (double)m.Life + shield;
-        return bypass == 0 ? throughShield : Math.Min(throughShield, Math.Ceiling(m.Life * 100d / bypass));
+        double balance;
+        Player? owner;
+        double end;
+        List<(int Through, Player Owner, double End)>? earlier;
+
+        readonly int Whole => (int)Math.Clamp(RecoveryPool.SnapWholePoint(balance), 0, int.MaxValue);
+
+        public void Add(double damage, Player? caster, double until)
+        {
+            if (!(damage > 0)) return;
+            int previous = Whole;
+            balance += damage;
+            if (Whole <= previous) return;
+            if (owner is not null && !ReferenceEquals(caster, owner))
+                (earlier ??= []).Add((previous, owner, end));
+            owner = caster;
+            end = until;
+        }
+
+        public int Take(SpawnedMonster monster, DamageType type, out Player? caster, out double through)
+        {
+            int whole = Whole;
+            caster = owner;
+            through = end;
+            if (earlier is { Count: > 0 })
+            {
+                uint lethal = DotDamageToKill(monster, type == DamageType.Chaos);
+                foreach (var part in earlier)
+                    if (part.Through >= lethal)
+                    {
+                        caster = part.Owner;
+                        through = part.End;
+                        break;
+                    }
+                earlier.Clear();
+            }
+            owner = null;
+            balance = whole == int.MaxValue ? 0 : balance - whole;
+            return whole;
+        }
     }
 
     internal static async Task TickContagions(Player player)
@@ -374,7 +412,7 @@ static partial class Game
                     if (!m.Dead && m.Life > 0)
                     {
                         state.Accrue(m, now);
-                        Commit(id, m, state.Damage(), state.DamagingCaster, "Fleshrend", DamageType.Physical);
+                        CommitPending(id, m, ref state.Damage, "Fleshrend", DamageType.Physical);
                     }
                     if (m.Dead || m.Life == 0) state.Stacks.Clear();
                     PresentFleshrend(player.Area, id, state);
@@ -393,7 +431,7 @@ static partial class Game
                         continue;
                     }
                     TickBloodSpell(id, m, effects.Tendrils, "Exsanguinate");
-                    TickBloodSpell(id, m, effects.Reap, "Reap");
+                    TickBloodSpell(id, m, effects.Reap, "Reap", reap: true);
                     if (!effects.Idle) continue;
                     BloodSpellDebuffs.Remove(m);
                     bloodMonsters.Remove(id);
@@ -417,9 +455,7 @@ static partial class Game
                     if (!m.Dead && m.Life > 0)
                     {
                         state.Accrue(m, now);
-                        int damage = (int)Math.Clamp(state.Carry, 0, int.MaxValue);
-                        state.Carry -= damage;
-                        Commit(id, m, damage, state.DamagingCaster, "Blight", DamageType.Chaos);
+                        CommitPending(id, m, ref state.Damage, "Blight", DamageType.Chaos);
                     }
                     bool living = !m.Dead && m.Life > 0;
                     PresentBlight(player.Area, id, state, living);
@@ -449,9 +485,7 @@ static partial class Game
                     if (!m.Dead && m.Life > 0)
                     {
                         burn.Accrue(m, now);
-                        int damage = (int)Math.Clamp(burn.Carry, 0, int.MaxValue);
-                        burn.Carry -= damage;
-                        Commit(id, m, damage, burn.DamageOwner, "Scorching Ray", DamageType.Fire);
+                        CommitPending(id, m, ref burn.Damage, "Scorching Ray", DamageType.Fire);
                     }
                     bool living = !m.Dead && m.Life > 0;
                     PresentScorchingRay(player.Area, id, burn, now, living);
@@ -462,14 +496,20 @@ static partial class Game
                 pending.Clear();
             }
 
-            void TickBloodSpell(uint id, SpawnedMonster m, BloodSpellDamage dot, string by)
+            void CommitPending(uint id, SpawnedMonster m, ref PendingDotDamage pending, string by, DamageType type,
+                bool reap = false)
+            {
+                int damage = pending.Take(m, type, out var caster, out double end);
+                Commit(id, m, damage, caster, by, type, reap ? end : null);
+            }
+
+            void TickBloodSpell(uint id, SpawnedMonster m, BloodSpellDamage dot, string by, bool reap = false)
             {
                 if (!m.Dead && m.Life > 0)
                 {
                     dot.Accrue(m, now);
-                    Commit(id, m, dot.TakeDamage(), dot.Owner, by, DamageType.Physical, dot.LastReapDamageEnd);
+                    CommitPending(id, m, ref dot.Damage, by, DamageType.Physical, reap);
                     dot.ExpiredMarks?.Clear();
-                    dot.LastReapDamageEnd = null;
                 }
                 if (m.Dead || m.Life == 0) dot.Active.Clear();
                 dot.Present(player.Area, id, now);

@@ -197,6 +197,18 @@ public static partial class Game
         return (chaosImmune, nonChaosBypass, chaosBypass);
     }
 
+    // A single damage type reaches life through either the bypassed points or the exhausted shield.
+    static uint DotDamageToKill(SpawnedMonster m, bool chaos)
+    {
+        uint shield = MonsterEnergyShieldOf(m).Current;
+        if (shield == 0) return m.Life;
+        var bypasses = MonsterEnergyShieldBypass(m);
+        int bypass = chaos ? bypasses.ChaosBypassPct : bypasses.NonChaosBypassPct;
+        long throughShield = (long)m.Life + shield;
+        long lethal = bypass == 0 ? throughShield : Math.Min(throughShield, (m.Life * 100L + bypass - 1) / bypass);
+        return (uint)Math.Min(uint.MaxValue, lethal);
+    }
+
     static MonsterIgnites.Projection MonsterDotProjection(SpawnedMonster monster, DamageType primary)
     {
         var (immune, nonChaosBypass, chaosBypass) = MonsterEnergyShieldBypass(monster);

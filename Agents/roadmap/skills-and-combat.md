@@ -32,9 +32,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Compare delayed Mirage Warrior hits from both clients when the summoner leaves the area.
   Extend General's Cry Autoexertion checks to variants, prolonged party combat and the full lifecycle matrix.
   Trigger General's Cry with The Eternal Apple before moving in both Lockstep and Predictive. Check cost and cooldown.
-  Compare Vaal counters when the killer lacks a gem or has full souls. Verify who gets credit when a mixed ignite
-  kills through energy shield or a Contagion caster leaves before the kill.
-  Check Shock expiry when a Lightning Conduit totem is stunned or Einhar nets its target.
+  Compare Vaal counters when the killer lacks a gem or has full souls.
+  Check kill credit when an ignite or poison partly bypasses energy shield or a second caster takes over a beam.
+  Check the party counter when a Contagion caster leaves before the kill.
+  Check Shock expiry when a Lightning Conduit totem is stunned, Einhar nets its target or knockback moves it out of range.
+  Compare damage and loot when Shock, Withered or an ignite ends between damage ticks.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.

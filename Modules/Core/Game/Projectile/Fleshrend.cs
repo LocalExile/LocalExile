@@ -20,14 +20,14 @@ public static partial class Game
         internal readonly List<Stack> Stacks = new(FleshrendStackLimit);
         internal uint ShownSource;
         internal int ShownStacks;
-        internal Player? DamagingCaster;
-        double carry;
+        internal PendingDotDamage Damage;
         double at = cursor;
 
         internal void Accrue(SpawnedMonster monster, double now)
         {
             while (at < now && Stacks.Count > 0)
             {
+                Player? caster = null;
                 double end = now, total = 0, strongest = 0;
                 foreach (var stack in Stacks)
                 {
@@ -35,10 +35,10 @@ public static partial class Game
                     total += stack.Cast.Dps;
                     if (stack.Cast.Dps <= strongest) continue;
                     strongest = stack.Cast.Dps;
-                    DamagingCaster = stack.Cast.Caster;
+                    caster = stack.Cast.Caster;
                 }
                 if (end > at)
-                    carry += (end - at) * total * MonsterDotTakenOver(monster, DamageType.Physical, at, end, at);
+                    Damage.Add((end - at) * total * MonsterDotTakenOver(monster, DamageType.Physical, at, end, at), caster, end);
                 at = Math.Max(at, end);
                 for (int i = Stacks.Count - 1; i >= 0; i--)
                     if (Stacks[i].Ends <= at) Stacks.RemoveAt(i);
@@ -58,13 +58,6 @@ public static partial class Game
             if (replace >= 0) Stacks[replace] = stack;
             else if (Stacks.Count == FleshrendStackLimit) Stacks[oldest] = stack;
             else Stacks.Add(stack);
-        }
-
-        internal int Damage()
-        {
-            int damage = (int)Math.Clamp(carry, 0, int.MaxValue);
-            carry -= damage;
-            return damage;
         }
 
         internal int IncreasedTaken(double now)

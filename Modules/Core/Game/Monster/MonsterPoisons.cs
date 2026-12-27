@@ -442,10 +442,7 @@ public static partial class Game
                 if (m.Dead || m.Life == 0) dots.ClearAtDeath(now);
                 else
                 {
-                    uint damageToKill = m.Life;
-                    if (m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
-                        || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0)
-                        damageToKill = (uint)Math.Min(uint.MaxValue, (long)m.Life + MonsterEnergyShieldOf(m).Current);
+                    uint damageToKill = DotDamageToKill(m, chaos: true);
                     double reflectionTaken = leechReflection ? LeechReflectionTaken(m) : 1;
                     if (MonsterDotTakenBoundaries(m, dots.AccruedThrough, now) is { } cuts)
                         damage = dots.Advance(now, cuts,

@@ -46,9 +46,8 @@ public static partial class Game
     {
         internal readonly record struct Application(BloodSpellCast Cast, double Ends);
         internal readonly List<Application> Active = [];
-        internal Player? Owner;
+        internal PendingDotDamage Damage;
         internal List<Application>? ExpiredMarks;
-        internal double? LastReapDamageEnd;
         internal bool Idle => Active.Count == 0;
         internal bool HasBurningAt(double now)
         {
@@ -56,7 +55,6 @@ public static partial class Game
                 if (application.Cast.Type == DamageType.Fire && application.Ends > now) return true;
             return false;
         }
-        double carry;
         uint shownSource;
         ushort shownSkill;
         int shownStacks;
@@ -67,6 +65,7 @@ public static partial class Game
             while (at < now && Active.Count != 0)
             {
                 double end = now, physical = 0, fire = 0, strongest = 0;
+                Player? caster = null;
                 DamageType strongestType = DamageType.Physical;
                 foreach (var application in Active)
                 {
@@ -76,7 +75,7 @@ public static partial class Game
                     if (application.Cast.Dps <= strongest) continue;
                     strongest = application.Cast.Dps;
                     strongestType = application.Cast.Type;
-                    Owner = application.Cast.Caster;
+                    caster = application.Cast.Caster;
                 }
                 if (end > at)
                 {
@@ -85,8 +84,7 @@ public static partial class Game
                         : (end - at) * dps * MonsterDotTakenOver(monster, type, at, end, at);
                     double damage = buffRow == ReapDamageRow ? Taken(strongest, strongestType)
                         : Taken(physical, DamageType.Physical) + Taken(fire, DamageType.Fire);
-                    carry += damage;
-                    if (buffRow == ReapDamageRow && damage > 0) LastReapDamageEnd = end;
+                    Damage.Add(damage, caster, end);
                 }
                 at = Math.Max(at, end);
                 for (int i = Active.Count - 1; i >= 0; --i)
@@ -97,13 +95,6 @@ public static partial class Game
                 }
             }
             at = Math.Max(at, now);
-        }
-
-        internal int TakeDamage()
-        {
-            int whole = (int)Math.Clamp(carry, 0, int.MaxValue);
-            carry -= whole;
-            return whole;
         }
 
         internal void Add(BloodSpellCast cast, double now, double rate)
