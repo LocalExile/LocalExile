@@ -153,8 +153,8 @@ internal static class ArchitectProjectiles
     internal static ObjectProjectileOffense Path(HostileProjectileOffense shot, ProjectileSession visible,
         HashSet<uint>? struck = null)
     {
-        // Every contact of the flight stays a candidate until one of them is really hit.
         struck ??= new HashSet<uint>();
+        // Every contact of the flight stays a candidate until one of them is really hit.
         var contacts = new List<(ProjectileSession Session, ProjectileDamage Contact)>();
         bool taken = false;
         void DiscardCopy(ProjectileDamage contact)
