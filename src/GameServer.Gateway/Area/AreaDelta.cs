@@ -325,6 +325,23 @@ public sealed class AreaDelta(GameArea area)
         return taken;
     }
 
+    /// <summary>Let rules append records to this frame while create and viewer routing still apply.
+    /// Each recipient sees only its own records via <see cref="Record.For"/>.</summary>
+    internal IReadOnlyList<Record> TakeForFrame(IReadOnlyList<Player> dueMembers, IGameLogic? rules)
+    {
+        if (Count > 0 && rules is not null)
+        {
+            if (cancelled > 0)
+            {
+                Compact();
+                Reindex();
+            }
+            for (int i = 0; i < dueMembers.Count; i++)
+                rules.WritingWorldDelta(dueMembers[i], records);
+        }
+        return Take(dueMembers);
+    }
+
     /// <summary>The frame's records for <paramref name="dueMembers"/>; any <see cref="Record.Only"/> record whose target
     /// is not due this frame stays queued for its next frame instead of being dropped.</summary>
     public IReadOnlyList<Record> Take(IReadOnlyList<Player> dueMembers)

@@ -816,26 +816,18 @@ public sealed class AreaFrames
                                 components.Buffs.Publish();
                                 components.Stats.Publish();
                                 components.Life.Publish();
-                                delta = components.Delta.Take(duePlayers);
+                                delta = components.Delta.TakeForFrame(duePlayers, Program.GameLogicOrNull);
                                 lock (gate) taken = boundary;
                                 monsterCreates = CollectMonsterCreates(components, delta, duePlayers);
                             });
                         if (dueMembers.Count == 1)
                         {
                             var m = dueMembers[0];
-                            if (delta.Count > 0 && Program.GameLogicOrNull is { } logic)
-                                OnFrame(() => logic.WritingWorldDelta(m.Player, delta));
                             if (await Pumping(Guard(m, () => Program.EndWorldFrame(m.Player, (boundary, boundary + frame), delta, monsterCreates))))
                                 CompleteFrameEnd(m, boundary);
                         }
                         else
                         {
-                            if (delta.Count > 0 && Program.GameLogicOrNull is { } logic)
-                                OnFrame(() =>
-                                {
-                                    for (int i = 0; i < dueMembers.Count; i++)
-                                        logic.WritingWorldDelta(dueMembers[i].Player, delta);
-                                });
                             var writes = new Task<bool>[dueMembers.Count];
                             for (int i = 0; i < dueMembers.Count; i++)
                             {

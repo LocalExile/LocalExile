@@ -5913,6 +5913,9 @@ public static partial class Game
         bool kept = KeepCorpseLocked(player, id, m);
         if (!kept)
         {
+            // A non-blocking corpse has no death-clip callback to stop an airborne displacement.
+            if (m.Walk.Slides && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m))
+                InterruptMonsterWalk(m, AreaTime(player));
             // Match the variety's native remove_collidability clip timing on predictive clients instead of delaying
             // varieties without one by a fixed 165 ms.
             double delay = PredictiveCorpseDelay(m);
@@ -5933,28 +5936,40 @@ public static partial class Game
     // to keep, or its death was written and its body is gone again. Under conn.Monsters.
     static bool KeepCorpseLocked(Player player, uint id, SpawnedMonster m)
     {
+        if (m.Binding is not { } binding || binding.Id != id || !ReferenceEquals(binding.Area, player.Area)) return false;
         if (player.CorpseWalks(id, m)) return true;
         int ticks = CorpseBodyTicks(m.Variety is { } variety ? Monsters.CorpseUnblockMs(variety.Id) : 150);
         if (!player.RetainCorpseBody(id, m, ticks) || player.CorpseDeath(id, m) is not { } death) return false;
-        var binding = m.Binding;
+        bool Current() => ReferenceEquals(m.Binding, binding) && ReferenceEquals(player.CorpseDeath(id, m), death);
+        // Consumption can remove the body before Life publishes a death. Release this visit
+        // on detach, before the id or even the same monster can be used again.
+        void OnLeave(GameArea area, uint entity)
+        {
+            if (entity != id || !ReferenceEquals(area, binding.Area)) return;
+            m.LeftArea -= OnLeave;
+            if (ReferenceEquals(player.CorpseDeath(id, m), death)) player.ReleaseCorpseBody(id, m);
+        }
+        m.LeftArea += OnLeave;
         _ = AreaFrames.Start(async () =>
         {
             try
             {
+                if (!Current()) return;
                 using var delayCts = new CancellationTokenSource();
                 var waitTask = PlayerAreaDelay(player, CorpseDeathWaitSeconds, delayCts.Token);
                 var winner = await Task.WhenAny(death, waitTask);
                 delayCts.Cancel();
-                if (winner != death && player.Connection.LockstepFrame is { } frame
-                    && ReferenceEquals(m.Binding, binding) && ReferenceEquals(player.CorpseDeath(id, m), death))
+                if (!Current()) return;
+                if (winner != death && player.Connection.LockstepFrame is { } frame)
                     FinishCorpseWalk(player, id, m, frame);
                 if (!death.IsCompletedSuccessfully) return;
                 // The clear waits for the frame that starts at the death plus its clip's frames.
                 for (double at = death.Result + ticks * (FrameMs / 1000d); AreaTime(player) < at - 1e-6 && !player.Closed && !player.LeavingArea;)
                     await AreaWait(PlayerUpdateRole.MonsterAction, FrameMs);
-                await CorpseCleared(player, id, m);
+                if (Current()) await CorpseCleared(player, id, m);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+            finally { m.LeftArea -= OnLeave; }
         });
         return true;
     }
@@ -5997,8 +6012,11 @@ public static partial class Game
     public static void CorpseDeathsWritten(Player player, IReadOnlyList<AreaDelta.Record> delta)
     {
         if (player.Connection.LockstepFrame is not { } frame) return;
-        foreach (var record in delta)
+        // Grounding a stopped slide can append a placement to this very frame.
+        int count = delta.Count;
+        for (int i = 0; i < count; i++)
         {
+            var record = delta[i];
             if (!record.For(player) || record.Bytes.Length < 21) continue;
             if (System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(record.Bytes) != InstanceProtocol.LifeUpdateId) continue;
             if (record.Bytes[20] != AreaLife.LifePool) continue;
