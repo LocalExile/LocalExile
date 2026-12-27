@@ -36,20 +36,21 @@ public static partial class Game
     // A transfer can invalidate the shooter's outbox after the stun cancelled the attack.
     // The visit, displacement and recovery still identify that stun even when the transfer
     // invalidates incoming attacks again. Do not keep a departed session alive for it.
-    sealed class TravelFlinch(SpawnedMonster.AreaBinding binding, int action, double until, float seconds,
+    internal sealed class TravelFlinch(MonsterSkills.TravelMotion motion, double until, float seconds,
         ProjectileSession session)
     {
+        readonly SpawnedMonster.AreaBinding binding = motion.Binding;
         readonly WeakReference<ProjectileSession> shooter = new(session);
-        bool presented;
 
         bool Current(SpawnedMonster m) =>
-            !presented && ReferenceEquals(m.Binding, binding) && !m.Dead && m.Life > 0
-            && m.FlinchUntil == until && MonsterSkills.InterruptedTravel(m, action);
+            ReferenceEquals(motion.PendingFlinch, this) && ReferenceEquals(m.Binding, binding)
+            && !m.Dead && m.Life > 0 && m.FlinchUntil == until && !motion.NewerAction
+            && m.Walk.DisplacementHistoryOwner == motion.Action;
 
         public byte[]? Present(Player viewer, SpawnedMonster m)
         {
             if (!Current(m)) return null;
-            presented = true;
+            motion.PendingFlinch = null;
             var packet = ProjectileTakeHit(viewer, binding.Id, m, until, seconds);
             return m.WorldHidden ? null : packet;
         }
@@ -114,16 +115,17 @@ public static partial class Game
         // Native Actor TakeHit recovery (0x1d1), as the melee path sends: a rig-only clip (0x1b2) leaves the client
         // monster walking while the server's estimate has stopped (11-skills.md "Hit reaction").
         // Built in the send gate, which places a lockstep client's recovery in its frames (TakeHitPacket).
+        var motion = MonsterSkills.TravelForFlinch(target);
         if (HitReaction.TryFlinch(target, stun, now, random))
         {
             double until = target.FlinchUntil;
             float stunSeconds = MathF.Max(0.05f, (float)(until - now));
             TravelFlinch? travel = null;
-            if (target.Walk.DisplacementAction is int action && target.Binding is { } binding
-                && MonsterSkills.InterruptedTravel(target))
+            if (motion is not null)
             {
-                travel = new(binding, action, until, stunSeconds, session);
-                PendingTravelFlinches.GetOrCreateValue(binding.Area).Add(travel);
+                target.Walk.RememberStoppedDisplacement(motion.Action);
+                travel = motion.PendingFlinch = new(motion, until, stunSeconds, session);
+                PendingTravelFlinches.GetOrCreateValue(motion.Binding.Area).Add(travel);
             }
             session.World(id, () => travel is null
                 ? ProjectileTakeHit(player, id, target, until, stunSeconds) : travel.Present(player, target),

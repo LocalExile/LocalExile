@@ -1773,10 +1773,15 @@ public static partial class MonsterSkills
     internal static bool CarryTravel(SpawnedMonster m) =>
         TravelPending(m) || TravelPath(m) is { } motion && (motion.Stopping || motion.Action != m.ActionGeneration);
 
-    // Collision may already have stopped this order while its TakeHit was waiting.
-    internal static bool InterruptedTravel(SpawnedMonster m, int? interruptedAction = null) =>
-        (interruptedAction ?? m.Walk.DisplacementAction) is int owner && owner != m.ActionGeneration
-        && TravelHistory(m)?.Action == owner;
+    // Capture the order before a Predictive stop or a charge windup cancellation places
+    // the walker. A longer stun can also replace a recovery that hasn't been sent yet.
+    internal static TravelMotion? TravelForFlinch(SpawnedMonster m) =>
+        TravelHistory(m) is { } motion
+        && (m.Walk.DisplacementAction == motion.Action || motion.PendingFlinch is not null)
+            ? motion : null;
+
+    internal static bool InterruptedTravel(SpawnedMonster m) =>
+        m.Walk.DisplacementAction is int owner && owner != m.ActionGeneration && TravelHistory(m)?.Action == owner;
 
     internal static bool ReplayTravel(SpawnedMonster m, Player viewer, (int X, int Y) at)
     {
@@ -1832,11 +1837,13 @@ public static partial class MonsterSkills
         }
     }
 
-    abstract class TravelMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames)
+    internal abstract class TravelMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding,
+        AreaFrames frames)
     {
         protected readonly SpawnedMonster m = monster;
         public int Action { get; } = action;
         public SpawnedMonster.AreaBinding Binding { get; } = binding;
+        public TravelFlinch? PendingFlinch { get; set; }
         protected double until, otherUntil;
 
         protected bool OwnPath(double startedAt)

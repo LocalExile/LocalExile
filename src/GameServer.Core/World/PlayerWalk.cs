@@ -231,6 +231,13 @@ public sealed class PlayerWalk
     /// until a placement or another path replaces them.</summary>
     public int? DisplacementHistoryOwner => _displacement.Owner;
 
+    /// <summary>Carry a stopped order across a placement without restoring its path or making it active.
+    /// The next order or placement clears the marker just like the history left by StopAt.</summary>
+    public void RememberStoppedDisplacement(int owner)
+    {
+        if (!HasPath && _displacement.Owner is null) _displacement = (owner, true);
+    }
+
     /// <summary>The steps of the current walk after <paramref name="from"/> up to <paramref name="to"/>: when each cell is
     /// entered, in order, as <see cref="Position"/> reports them. A hold delays them.</summary>
     public List<(double At, (int X, int Y) Cell)> Steps(double from, double to)
