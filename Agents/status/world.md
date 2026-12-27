@@ -280,7 +280,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Remote player creation, movement, life, departure and skill actions are replicated.
   Predictive Leap Slam acknowledges without the old source-cell echo; the Delve follow-up live check is pending.
   Lockstep bow and wand repeats release on the contact frame, pending a live check with held Move Only.
-  Interrupted leaps stop on walkable ground, with corpse placement in the death frame.
+  Interrupted leaps land on legal ground. Predictive charge corpses stop at the kill cell.
   Timed leaps and charges continue when another player takes over the area and stop when the monster leaves.
   Charge contact follows speed changes, and interruptions release the movement bonus and extra travel time.
   Code: `LivingCollision.cs`, `Player.LivingCollision.cs`, `Modules/Core/Game/Combat/LivingCollision.cs`, `InstancePlayers.cs`.

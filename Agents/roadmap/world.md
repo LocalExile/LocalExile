@@ -259,7 +259,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     A 3.29.3d trace is pending for held Move Only past barrels, quest chests, strongboxes and Rhoa nests,
     through Goatmen and Dreadwheels, and during repeated default attacks.
     Check Move queued at contact on repeated forced bow and wand shots.
-    Co-op cases include a stun or kill over a gap, leaving mid-leap or charge, Chill and Hinder expiry before contact.
+    Co-op cases include a stun or kill over a gap, leaving mid-leap or charge and Hinder expiry before contact.
+    Compare the landing frame of a Fetid Maw when 20% Chill expires 330 ms into its leap with the server's fixed cue.
+    Check a Shield Charge side push during leap windup and a Lockstep observer watching a Bear Trap stop a charge.
     Live checks are pending for a windup stun, a Predictive charge target with a Lockstep observer,
     charges interrupted by Vaal Cyclone and corpse removal inside Void Sphere.
     Left: the same measurements on 3.29.3c; steps that fall exactly on a frame's end (the client decides them with
