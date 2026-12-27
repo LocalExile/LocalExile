@@ -325,6 +325,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (deferred)
         {
             if (expectedGeneration.HasValue && expectedGeneration != (driven ? generation : 0)) return;
+            if (record.Only is { } recipient && !recipient.Connection.CanReceiveArea) return;
             if (record.Only is { } viewer && record.LocalRemoval is null)
                 record = record with { LocalRemoval = new(viewer, WorldObject.LatestSequence) };
             var key = (record.DirectRemoval!.Value, record.Only);
@@ -339,7 +340,13 @@ public sealed class GameArea(ulong seed) : IHasComponents
             }
             if (!Owned)
             {
-                if (driven) deferred.Enqueue((a => a.Delta.RemoveDirect(record), true));
+                if (driven) deferred.Enqueue((a =>
+                {
+                    // Prune can run between this off-frame retirement and the next step.
+                    if (record.Only is { } target && !target.Connection.CanReceiveArea)
+                        a.TookDelta([record], discarded: true);
+                    else a.Delta.RemoveDirect(record);
+                }, true));
                 return;
             }
         }

@@ -47,7 +47,7 @@ public sealed class AreaObjectRecords(GameArea area)
         if (rosterCreates.Remove(id) || objects.ContainsKey(id)) area.Delta.DeferComponentRemoval(id);
         NotePublicationLocked(id, create.CreateSequence, create.Bytes);
         objects[id] = [create];
-        if (recipient is null) directRecipients.Remove(id);
+        if (recipient is null || !recipient.Connection.CanReceiveArea) directRecipients.Remove(id);
         else directRecipients[id] = [recipient];
         ClearSnapshotsLocked(id);
     }
@@ -302,7 +302,8 @@ public sealed class AreaObjectRecords(GameArea area)
 
         void Published(long sequence, bool obsolete = false)
         {
-            if (Volatile.Read(ref recipient.Connection.ServerFrame) == 0) entering.Add(recipient);
+            if (recipient.Connection.CanReceiveArea && Volatile.Read(ref recipient.Connection.ServerFrame) == 0)
+                entering.Add(recipient);
             if (target is not null) target.AreaSequence = sequence;
             if (!obsolete) recipient.Connection.OwnAreaCreate(entity, sequence);
             if (target?.CreationFrame is null) recipient.Connection.NoteAreaCreate(entity, sequence);
@@ -572,6 +573,7 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         lock (objects)
         {
+            if (!viewer.Connection.CanReceiveArea) return;
             if (Volatile.Read(ref viewer.Connection.ServerFrame) == 0) entering.Add(viewer);
             if (objects.TryGetValue(id, out var records) && records[0].CreateSequence == sequence)
                 AddRecipientLocked(id, viewer);
@@ -582,6 +584,7 @@ public sealed class AreaObjectRecords(GameArea area)
 
     void AddRecipientLocked(uint id, Player viewer)
     {
+        if (!viewer.Connection.CanReceiveArea) return;
         if (!directRecipients.TryGetValue(id, out var sent)) directRecipients[id] = sent = [];
         sent.Add(viewer);
     }
@@ -632,6 +635,7 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         lock (objects)
         {
+            player.Connection.AreaDetached = true;
             FinishEntry(player);
             List<uint>? empty = null;
             foreach (var (id, set) in directRecipients)

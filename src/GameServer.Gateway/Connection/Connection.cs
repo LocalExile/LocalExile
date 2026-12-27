@@ -54,6 +54,9 @@ public sealed partial class Connection(Player player)
     /// <summary>Claims the one-shot <c>FinishCharacterSelectExit</c> transition so timer and <c>0x02cd</c> paths cannot race.</summary>
     public bool TryBeginCharacterSelectExit() => Interlocked.Exchange(ref _characterSelectExitStarted, 1) == 0;
     public bool PlayerSent;
+    // A connection belongs to one area. Pruning it ends recipient registration even if a write is in flight.
+    internal volatile bool AreaDetached;
+    internal bool CanReceiveArea => !AreaDetached && !player.Closed;
     // Server frames ended so far (0x2b7).
     public long ServerFrame;
     public bool PlayerObjectCreated;
@@ -94,7 +97,8 @@ public sealed partial class Connection(Player player)
         // A lockstep reconstruction may already be in the first local frame.
         bool queued = WorldOutput.CreationOf(record.Entity) == sequence;
         lock (areaPublishedGate)
-            if (ServerFrame == 0 && (queued || areaPublishedObjects?.GetValueOrDefault(record.Entity) == sequence))
+            if (CanReceiveArea && ServerFrame == 0
+                && (queued || areaPublishedObjects?.GetValueOrDefault(record.Entity) == sequence))
                 (entryRemovals ??= [])[sequence] = record;
     }
 

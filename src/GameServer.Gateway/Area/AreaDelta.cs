@@ -162,6 +162,7 @@ public sealed class AreaDelta(GameArea area)
             || area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) return;
         lock (viewers)
         {
+            if (!viewer.Connection.CanReceiveArea) return;
             if (!viewers.TryGetValue(id, out var those))
             {
                 viewers[id] = those = [];
@@ -333,6 +334,7 @@ public sealed class AreaDelta(GameArea area)
     /// subsequent updates behind an undeliverable create.</summary>
     public void RemoveViewer(Player player)
     {
+        player.Connection.AreaDetached = true;
         List<uint>? empty = null;
         if (Volatile.Read(ref viewerCount) != 0)
         {
