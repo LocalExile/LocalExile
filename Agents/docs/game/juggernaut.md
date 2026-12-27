@@ -87,7 +87,9 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
   none, except the player's own Detonate Dead of Scavenging; Void Shot, Tentacle Whip, Fiery Impact and glove enchants name the player.
 - A minion attack hit that stuns with its own stats cannot stun on a critical strike that deals cold damage, even when
   that strike cannot inherently freeze. The player's own stun rules do have that exception.
-- Only the main hand's local threshold reduction counts, and the off hand's attack speed uses the main accuracy.
+- A hit's local threshold reduction is the main hand's, except for Blade Trap's off-hand sweep and for Void Shot,
+  Tentacle Whip and Fiery Impact fired with the off hand, which use the off hand's. The off hand's attack speed uses the
+  main accuracy.
 - Prevented damage stays behind on an area change, as Life Recoup does.
 - The wiki names Kitava stun-immune; no gate exists unless the monster's mods say so.
 - Other on-stun gains stay unrolled: `chance_to_gain_power_charge_on_stun_%`, `chance_to_gain_frenzy_charge_on_stun_%`

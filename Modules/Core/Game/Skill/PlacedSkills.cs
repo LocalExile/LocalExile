@@ -575,6 +575,7 @@ public static partial class Game
                 bow: false, offHand: offHand, forMarkedTarget: true),
             WeaponLocal = inputs.Attack ? inputs.WeaponStats : null,
             WeaponClass = inputs.Attack ? inputs.WeaponClass : null,
+            OffHand = offHand,
             NormalWithBaseChaos = paid => Profile(0, paid),
             BlindedWithBaseChaos = paid => Profile(additionalIncreased, paid),
             RecomputeProfile = (blinded, paid, extra) => Profile((blinded ? additionalIncreased : 0) + extra, paid),
@@ -2492,7 +2493,7 @@ public static partial class Game
                 decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap),
                 who: placed.Mine ? CombatActors.Mine : CombatActors.Trap, secondaryHit: secondary);
             if (attack && !secondary && offenseSnapshot?.WeaponLocal is not null)
-                HallowOnWeaponHitLocked(player, m, hitStats, now, playerStats, placed.Id);
+                HallowOnWeaponHitLocked(player, m, hitStats, now, playerStats, PlacedFlameActor);
             if (removeChillOnHit && m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now))
                 EndGlacialCageChills(m, now);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);

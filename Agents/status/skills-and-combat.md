@@ -453,6 +453,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mace Mastery crushes on hit with maces and sceptres, including attack totem, mirage, Tawhoa's and Devastation hits.
   Trap, mine, Flicker cuts, mirage, Fiery Impact, Tentacle Whip and Void Shot hits keep the weapon's chill, wither,
   blind and maim. The projectile hits of totems, traps, mines and mirages do not inflict Hallowing Flame yet.
+  Monsters can block trapped and mined attacks and the item attack novas.
   Stun Mastery grants Adrenaline when you are stunned, for a time scaled by the stun duration.
   Stun Mastery stops hits against you from being critical strikes if you were stunned recently.
   Sword Mastery makes off hand accuracy equal to main hand accuracy while wielding a sword.

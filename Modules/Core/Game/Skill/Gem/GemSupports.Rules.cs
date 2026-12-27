@@ -1248,6 +1248,9 @@ public static partial class Game
         InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds, actor);
     }
 
+    /// <summary>The flame owner a player's traps and mines share, so their flames count against one cap.</summary>
+    const uint PlacedFlameActor = uint.MaxValue;
+
     /// <summary>The Supreme Truth (local_inflict_hallowing_flame_on_hit) on a non-melee attack hit (the melee path
     /// combines it with Hallow Support and Marshal of Divinity in HallowOnMeleeHit). On-hit can land on a killing hit,
     /// like Hallow Support's.</summary>

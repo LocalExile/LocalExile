@@ -37,7 +37,7 @@ public static partial class Game
         payload[Stat.WeaponTrapRotationSpeedPlusPct] = speed;
         var off = offFits && EquippedOffhandWeaponFor(player) is { } weapon
             && CapturePlacedDamage(player, skill, gem, weapon, offHand: true) is { } captured
-            ? captured with { OffHand = true } : null;
+            ? captured : null;
         var first = mainFits ? main : off;
         return new(rate, seconds, SkillRadius(player, gem.Stats, spell: false, gem.Effect),
             first, off ?? first);
