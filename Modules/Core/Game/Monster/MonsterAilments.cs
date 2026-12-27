@@ -846,59 +846,62 @@ public static partial class Game
         _ => SpreadShock,
     };
 
-    /// <summary>A proliferated ailment is its inflicters' too: the source monster's marks of the type pass to the
-    /// monster it reached as spread marks (SpreadInflictedKeys, cleared first: ClearSpreadMarks), for no longer than
-    /// the spread copy lasts. Only the source's direct marks pass on: a copy that spreads on (ProliferatedCopiesSpread)
-    /// brings those of the monster whose ailment it is. An inflicter
-    /// whose own ailment it was passes their value for it too while that own ailment still runs, unless their own
-    /// ailment of the pair the value is for (ignite or chill, shock or freeze) runs on the reached monster, as an
-    /// ignite copy does.</summary>
-    static void ProliferatedMarksLocked(SpawnedMonster from, SpawnedMonster to, AilmentType type, double until,
-        double now)
+    // Attribute only applications that reached this recipient. A second hop carries
+    // the selected copy, not every other effect present on its original holder.
+    static void ProliferatedMarksLocked(SpawnedMonster from, SpawnedMonster to, SpreadChoice choice, double now)
     {
+        var best = choice.Best!;
+        var type = TypeOf(best.Kind);
         string key = InflictedKeys[(int)type], spread = SpreadInflictedKeys[(int)type];
         var intervals = SpreadMarks(type);
         foreach (var (source, mark) in from.SourceMarks(key))
         {
-            double end = Math.Min(mark, until);
+            double end = End(source, mark);
+            if (end <= now) continue;
             to.MarkSource(source, spread, now, end);
-            if (end > now && to.HasSourceValue(source, PerAilmentTypeTaken))
-                intervals.Inflicted.GetOrCreateValue(to).Add(now, end, 1, source);
+            // A player can acquire Yoke after the visit begins.
+            intervals.Inflicted.GetOrCreateValue(to).Add(now, end, 1, source);
         }
         string valueKey = type == AilmentType.Chill ? IgnitedOrChilledResistance : ShockedOrFrozenElementalTaken;
         if (!from.HasSourceValues || !from.HasSourceValue(valueKey)) return;
         string own = OwnInflictedKeys[(int)type];
-        var pair = type switch
-        {
-            AilmentType.Chill => AilmentType.Ignite,
-            AilmentType.Shock => AilmentType.Freeze,
-            _ => AilmentType.Shock,
-        };
         foreach (var (source, value) in from.SourceValues(valueKey))
             foreach (var (marked, mark) in from.SourceMarks(own))
-                if (marked == source && mark > now)
+            {
+                if (marked != source || mark <= now) continue;
+                double end = End(source, mark);
+                if (end <= now) continue;
+                int applied = value;
+                if (type == AilmentType.Chill) applied = ActorScale.Saturate(-(long)value);
+                else
                 {
-                    // The inflicter's own ailment of the pair on this monster keeps the value it brought.
-                    int applied = value;
+                    var pair = type == AilmentType.Shock ? AilmentType.Freeze : AilmentType.Shock;
                     if (!AilmentMarked(to, source, type, own: true, now)
                         && !AilmentMarked(to, source, pair, own: true, now))
-                    {
-                        // Chill's copied value belongs only to the visit. Writing it to
-                        // the direct source would also grant it to an unrelated ignite.
-                        if (type != AilmentType.Chill) to.SetSourceValue(source, valueKey, value, now);
-                    }
+                        to.SetSourceValue(source, valueKey, value, now);
                     else
                     {
                         applied = 0;
                         foreach (var (owner, existing) in to.SourceValues(valueKey))
                             if (owner == source) { applied = existing; break; }
                     }
-                    double end = Math.Min(mark, until);
-                    to.MarkSource(source, SpreadOwnInflictedKeys[(int)type], now, end);
-                    if (type == AilmentType.Chill) applied = ActorScale.Saturate(-(long)applied);
-                    if (end > now && applied > 0)
-                        intervals.Taken.GetOrCreateValue(to).Add(now, end, applied, source);
                 }
+                to.MarkSource(source, SpreadOwnInflictedKeys[(int)type], now, end);
+                if (applied > 0) intervals.Taken.GetOrCreateValue(to).Add(now, end, applied, source);
+            }
+
+        double End(uint source, double mark)
+        {
+            double until = Math.Min(best.Until, mark);
+            if (until <= now || best.Source == source || best.Source == 0) return until;
+            if (choice.Relay) return now;
+            double distance = Dist(from.Walk.Position(now), to.Walk.Position(now));
+            double reached = now;
+            foreach (var effect in from.Ailments.Spreading(now))
+                if (effect.Kind == best.Kind && effect.Source == source && effect.Spread >= distance)
+                    reached = Math.Max(reached, effect.Until);
+            return Math.Min(until, reached);
+        }
     }
 
     /// <summary>A proliferated copy is set again on every AI tick, and so are its marks: the last tick's go first, so a
@@ -1114,14 +1117,15 @@ public static partial class Game
     struct SpreadChoice
     {
         public SpawnedMonster? Origin;
+        public bool Relay;
         public MonsterElementalAilments.Effect? Best, ColdTaken;
         // Whose ailments Best and ColdTaken are, for the copies that spread on (ProliferatedCopiesSpread).
         public object? Holder, ColdHolder;
 
-        public void Offer(SpawnedMonster? origin, MonsterElementalAilments.Effect effect, object holder)
+        public void Offer(SpawnedMonster? origin, MonsterElementalAilments.Effect effect, object holder, bool relay = false)
         {
             if (Best is null || (effect.Magnitude, effect.Until).CompareTo((Best.Magnitude, Best.Until)) > 0)
-                (Origin, Best, Holder) = (origin, effect, holder);
+                (Origin, Best, Holder, Relay) = (origin, effect, holder, relay);
             // A weaker Bonechill still increases cold damage under a stronger ordinary chill.
             if (effect.ColdTaken && (ColdTaken is null
                 || (effect.Magnitude, effect.Until).CompareTo((ColdTaken.Magnitude, ColdTaken.Until)) > 0))
@@ -1175,7 +1179,7 @@ public static partial class Game
                     SpreadMarks(TypeOf(kind)).End(m, now);
                     ClearSpreadMarks(m, TypeOf(kind));
                 }
-                if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, TypeOf(kind), chosen.Best!.Until, now);
+                if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, chosen, now);
             }
         }
 
@@ -1220,7 +1224,7 @@ public static partial class Game
                 affected.Add(id);
                 ref var choice = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(
                     choices, (id, effect.Kind), out _);
-                choice.Offer(origin, effect, holder);
+                choice.Offer(origin, effect, holder, relay: !ReferenceEquals(carrier, origin));
             }
         }
     }
