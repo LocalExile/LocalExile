@@ -315,9 +315,14 @@ public partial class Program
             if (!privateView && started != 0) area.Objects.EndCreate(player, id, started);
         }
 
+        static bool MatchesPredecessor(Connection.Copy copy, WorldObject expected) =>
+            copy.Viewer == expected.ViewerSequence
+            && (expected.AreaSequence is not { } sequence || copy.Sequence == sequence);
+
         public void RemovedAfterWrite(long original)
         {
-            player.Connection.ForgetAreaCreate(id, original, exact: true);
+            player.Connection.ForgetAreaCreate(id, original, exact: true, 0,
+                predecessor?.ViewerSequence ?? observedCopy);
             if (predecessor is not null) player.Connection.WorldOutput.RemovedDirect(id, original, predecessor);
         }
 
@@ -358,6 +363,10 @@ public partial class Program
                 {
                     if (!ReferenceEquals(player.Connection.WorldOutput.DirectPredecessor(id), predecessor))
                         return false;
+                    // A different viewer incarnation on the wire is not this predecessor;
+                    // WithdrawUnpublished retires only this unpublished handle before any write.
+                    if (copy is { } emitted && !MatchesPredecessor(emitted, predecessor))
+                        return true;
                 }
                 else if (observedCopy is { } viewer)
                 {
@@ -377,8 +386,12 @@ public partial class Program
         // Cancel only that sender's unseen copy. Peers still receive the regular fenced removal.
         public bool WithdrawUnpublished()
         {
-            if (removal is not { } generation || sequence is not { } original
-                || player.Connection.AreaCreateOf(id) == original) return false;
+            if (removal is not { } generation || sequence is not { } original) return false;
+            var copy = player.Connection.AreaCopyOf(id);
+            bool published = copy is { } seen && seen.Sequence == original
+                && (predecessor is not null ? MatchesPredecessor(seen, predecessor)
+                    : observedCopy is null || seen.Viewer == observedCopy);
+            if (published) return false;
             player.Connection.WithdrawAreaCreate(id, original,
                 Math.Max(predecessor?.ViewerSequence ?? 0, observedCopy ?? 0));
             Retire(original, generation);
@@ -423,7 +436,8 @@ public partial class Program
                 if (removal is { } generation)
                 {
                     player.Connection.ForgetAreaCreate(id, original, false,
-                        Math.Max(predecessor?.ViewerSequence ?? 0, observedCopy ?? 0));
+                        Math.Max(predecessor?.ViewerSequence ?? 0, observedCopy ?? 0),
+                        predecessor?.ViewerSequence ?? observedCopy ?? 0);
                     Retire(original, generation);
                 }
                 else if (!privateView)

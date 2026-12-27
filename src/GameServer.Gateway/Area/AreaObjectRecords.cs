@@ -43,7 +43,10 @@ public sealed class AreaObjectRecords(GameArea area)
     }
 
     readonly Dictionary<uint, Replay> objects = [];
+    // Shared ownership is released with its lifetime. Duplicate direct recipients
+    // share it, so keep additional owners without allocating for the common single owner.
     readonly Dictionary<uint, Player> ownedBy = [];
+    Dictionary<uint, List<Player>>? coOwners;
     // Summoned bodies use ordinary object IDs, but join from the live roster.
     // Retain just their sequence until the removal, which can follow roster eviction.
     readonly Dictionary<uint, long> rosterCreates = [];
@@ -176,6 +179,10 @@ public sealed class AreaObjectRecords(GameArea area)
         records.Add(record);
     }
 
+    // Add and remove are opposite transitions of the same buff instance; one
+    // direct-version namespace lets either supersede the other's queued join snapshot.
+    const ushort BuffDirectKey = InstanceEntities.AddBuffId;
+
     static void BumpDirectKeys(Player recipient, uint entity, byte[] bytes)
     {
         if (bytes.Length < 14) return;
@@ -190,7 +197,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 break;
             case InstanceEntities.AddBuffId:
             case InstanceEntities.RemoveBuffId:
-                recipient.Connection.NoteDirectKey(entity, message,
+                recipient.Connection.NoteDirectKey(entity, BuffDirectKey,
                     BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(12)));
                 break;
             case InstanceEntities.StatsUpdateId when bytes.Length > 12
@@ -424,7 +431,7 @@ public sealed class AreaObjectRecords(GameArea area)
             if (!obsolete)
             {
                 recipient.Connection.OwnAreaCreate(entity, sequence);
-                ownedBy[entity] = recipient;
+                AddOwnerLocked(entity, recipient);
             }
             if (target?.CreationFrame is null)
                 recipient.Connection.NoteDirectCreate(entity, sequence, started ?? target?.Sequence ?? sequence);
@@ -437,17 +444,50 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects)
         {
             owner.Connection.OwnAreaCreate(id, sequence);
-            ownedBy[id] = owner;
+            AddOwnerLocked(id, owner);
         }
+    }
+
+    void AddOwnerLocked(uint id, Player owner)
+    {
+        if (!ownedBy.TryGetValue(id, out var primary))
+        {
+            ownedBy[id] = owner;
+            return;
+        }
+        if (ReferenceEquals(primary, owner)) return;
+        if (coOwners is null) coOwners = [];
+        if (!coOwners.TryGetValue(id, out var others)) coOwners[id] = others = [];
+        if (!others.Contains(owner)) others.Add(owner);
     }
 
     void ReleaseOwnerLocked(uint id, long sequence)
     {
-        if (ownedBy.TryGetValue(id, out var owner) && owner.Connection.OwnedAreaCreate(id) == sequence)
-        {
-            owner.Connection.ReleaseOwnedAreaCreate(id, sequence);
+        if (ownedBy.TryGetValue(id, out var primary) && ReleaseIfOwnedLocked(id, primary, sequence))
             ownedBy.Remove(id);
+        if (coOwners is null || !coOwners.TryGetValue(id, out var others)) return;
+        for (int i = others.Count - 1; i >= 0; i--)
+            if (ReleaseIfOwnedLocked(id, others[i], sequence)) others.RemoveAt(i);
+        if (others.Count == 0)
+        {
+            coOwners.Remove(id);
+            return;
         }
+        // A released primary leaves its successor's owner reachable for its own retirement.
+        if (!ownedBy.ContainsKey(id))
+        {
+            ownedBy[id] = others[0];
+            others.RemoveAt(0);
+            if (others.Count == 0) coOwners.Remove(id);
+        }
+    }
+
+    static bool ReleaseIfOwnedLocked(uint id, Player owner, long sequence)
+    {
+        if (owner.Connection.OwnedAreaCreate(id) is not { } owned) return true;
+        if (owned > sequence) return false;
+        owner.Connection.ReleaseOwnedAreaCreate(id, owned);
+        return true;
     }
 
     /// <summary>Records a shared create for later joiners without sending it to anyone now. Used for props created
@@ -505,8 +545,9 @@ public sealed class AreaObjectRecords(GameArea area)
         if (CreationOf(id) is { } prior)
         {
             if (prior >= sequence) return;
-            area.Delta.DeferComponentRemoval(id);
             objects.Remove(id);
+            ReleaseOwnerLocked(id, prior);
+            area.Delta.RetireShared(id, scheduleDeferred: true);
             directRecipients.Remove(id);
             ClearSnapshotsLocked(id);
         }
@@ -765,7 +806,7 @@ public sealed class AreaObjectRecords(GameArea area)
         }
     }
 
-    static AreaDelta.CatchupRecord? CatchupFor(Player player, uint entity, byte[] bytes)
+    internal static AreaDelta.CatchupRecord? CatchupFor(Player player, uint entity, byte[] bytes)
     {
         if (bytes.Length < 14) return null;
         ushort message = BinaryPrimitives.ReadUInt16BigEndian(bytes);
@@ -777,7 +818,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 return OneCatchup(player, entity, message, bytes[14]);
             case InstanceEntities.AddBuffId:
             case InstanceEntities.RemoveBuffId:
-                return OneCatchup(player, entity, message,
+                return OneCatchup(player, entity, BuffDirectKey,
                     BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(12)));
             case InstanceEntities.StatsUpdateId when bytes.Length > 12
                 && TryReadStatsUpdate(bytes.AsSpan(12), out var pairs):

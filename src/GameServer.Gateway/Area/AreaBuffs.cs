@@ -402,8 +402,13 @@ public sealed class AreaBuffs(GameArea area)
                 if (ends <= now || !area.Delta.CanReplay(key.Entity, player, out long sequence)) continue;
                 var buff = entry.Snapshot;
                 var current = double.IsFinite(ends) ? buff with { U68 = Buff.Seconds((ends - now) * CountdownRate(buff)) } : buff;
-                area.Delta.Add(new(key.Entity, current.Add(key.Entity, instance), null, WorldOrder.First,
-                    AreaDelta.Kind.World, Only: player) { CreateSequence = sequence });
+                var bytes = current.Add(key.Entity, instance);
+                area.Delta.Add(new(key.Entity, bytes, null, WorldOrder.First,
+                    AreaDelta.Kind.World, Only: player)
+                {
+                    CreateSequence = sequence,
+                    Extra = AreaObjectRecords.CatchupFor(player, key.Entity, bytes),
+                });
             }
         }
     }

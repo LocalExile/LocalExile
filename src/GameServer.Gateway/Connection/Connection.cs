@@ -266,12 +266,18 @@ public sealed partial class Connection(Player player)
     internal void ForgetAreaCreate(uint id, long through = long.MaxValue, bool exact = false) =>
         ForgetAreaCreate(id, through, exact, 0);
 
-    internal void ForgetAreaCreate(uint id, long through, bool exact, long viewerThrough)
+    internal void ForgetAreaCreate(uint id, long through, bool exact, long viewerThrough) =>
+        ForgetAreaCreate(id, through, exact, viewerThrough, null);
+
+    // A direct removal may only forget the copy its emitted viewer incarnation owns.
+    // Departure and frame cleanup pass no viewer and remain free to forget by lifetime.
+    internal void ForgetAreaCreate(uint id, long through, bool exact, long viewerThrough, long? viewer)
     {
         lock (areaPublishedGate)
         {
             if (areaPublishedObjects?.TryGetValue(id, out var seen) == true
-                && (exact ? seen.Sequence == through : seen.Sequence <= through))
+                && (exact ? seen.Sequence == through : seen.Sequence <= through)
+                && (viewer is null || seen.Viewer == viewer))
             {
                 areaPublishedObjects.Remove(id);
                 entryRemovals?.Remove(seen.Sequence);
@@ -293,7 +299,10 @@ public sealed partial class Connection(Player player)
 
     // The sender can withdraw B while A is still visible. Suppress only that queued
     // create, without forgetting A or blocking its terminal presentation.
-    internal void WithdrawAreaCreate(uint id, long sequence, long viewerThrough = long.MaxValue)
+    internal void WithdrawAreaCreate(uint id, long sequence) =>
+        WithdrawAreaCreate(id, sequence, long.MaxValue);
+
+    internal void WithdrawAreaCreate(uint id, long sequence, long viewerThrough)
     {
         lock (areaPublishedGate) SkipQueuedCreates(id, sequence, sequence, viewerThrough);
     }

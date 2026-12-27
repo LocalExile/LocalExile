@@ -44,7 +44,11 @@ public sealed class AreaDelta(GameArea area)
         internal object? Extra { get; init; }
         internal bool InitialPresentation => ReferenceEquals(Extra, InitialPresentationMark);
         internal CatchupRecord? Catchup => Extra as CatchupRecord;
-        internal QueuedCreate? Delivery => Extra as QueuedCreate;
+        internal QueuedCreate? Delivery
+        {
+            get => Extra as QueuedCreate;
+            init => Extra = value;
+        }
         internal ViewerRemoval? LocalRemoval { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player))
             && LocalRemoval?.Consumed != true;
@@ -181,6 +185,9 @@ public sealed class AreaDelta(GameArea area)
                 ? copy.Sequence : null;
     }
 
+    internal void RegisterPrivate(uint id, Player viewer, long sequence) =>
+        RegisterPrivate(id, viewer, sequence, sequence);
+
     internal void RegisterPrivate(uint id, Player viewer, long sequence, long viewerSequence)
     {
         // A viewer-specific reconstruction of a shared body never makes its updates private.
@@ -267,6 +274,13 @@ public sealed class AreaDelta(GameArea area)
 
     public int Count => records.Count - cancelled;
 
+    internal IEnumerable<Record> PendingSharedWorld()
+    {
+        foreach (var record in records)
+            if (record.Kind == Kind.World && record.Only is null && record.Except is null
+                && record.CreateSequence != 0) yield return record;
+    }
+
     internal IEnumerable<Record> PendingSharedWorld(Player player)
     {
         foreach (var record in records)
@@ -320,7 +334,9 @@ public sealed class AreaDelta(GameArea area)
         }
     }
 
-    internal void DeferComponentRemoval(uint entity, bool scheduleDeferred = true)
+    internal void DeferComponentRemoval(uint entity) => DeferComponentRemoval(entity, true);
+
+    internal void DeferComponentRemoval(uint entity, bool scheduleDeferred)
     {
         lock (viewers)
         {
