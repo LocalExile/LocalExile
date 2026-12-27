@@ -8,13 +8,14 @@ public static partial class Game
     const double ReaveDecaySeconds = 1;
     const double ReaveHalfAngle = 67.5 * Math.PI / 180;
     static readonly double ReaveEdge = Math.Cos(ReaveHalfAngle);
-    static readonly RuleTable<Player, ReaveCounter> ReaveCounters = new();
+    static readonly PlayerEffectTable<ReaveCounter> ReaveCounters = new();
 
     sealed class ReaveCounter(GameArea area)
     {
         public readonly GameArea Area = area;
         public int Stages;
         public AreaTimer? Timer;
+        public Buff? Display;
     }
 
     readonly record struct ReaveArc((int X, int Y) Origin, double X, double Y, int Radius)
@@ -113,7 +114,7 @@ public static partial class Game
             if (!ReferenceEquals(counter.Area, area) || counter.Timer is { Cancelled: true })
             {
                 ClearReaveStages(player);
-                ReaveCounters.Add(player, counter = new(area));
+                ReaveCounters.AddOrUpdate(player, counter = new(area));
             }
             if (minimum > 0) counter.Stages = Math.Max(counter.Stages, minimum);
             else if (counter.Stages < cap) counter.Stages++;
@@ -130,8 +131,9 @@ public static partial class Game
                     EndFrame = area.Frame + Frames(seconds), OnEnd = Decay,
                     Owner = new EntityId(player.Id), Source = CombatLifetime,
                 });
-            void Decay(AreaTimer _)
+            void Decay(AreaTimer timer)
             {
+                if (player.Registration.Entity != owner || counter.Timer != timer) return;
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
                     || --counter.Stages == 0)
                 {
@@ -146,15 +148,21 @@ public static partial class Game
 
     static void PresentReave(Player player)
     {
-        if (ReaveStages(player) is > 0 and var stages)
-            player.Area.Buffs.SetForEntity(player, new(ReaveCounterRow, player.Id, Stacks: (ushort)stages), keep: true);
+        if (!ReaveCounters.TryGetValue(player, out var counter) || counter.Area != player.Area
+            || counter.Timer is not { Cancelled: false } || counter.Stages <= 0) return;
+        var buffs = counter.Area.Buffs;
+        var display = new Buff(ReaveCounterRow, player.Id, Stacks: (ushort)counter.Stages);
+        // The last published instance may still be visible while the player is off the roster.
+        if (counter.Display is not { } previous || !buffs.TryReplaceIfCurrent(player.Id, previous, display))
+            buffs.SetForEntity(player, display);
+        counter.Display = display;
     }
 
     internal static void ClearReaveStages(Player player)
     {
         if (!ReaveCounters.TryGetValue(player, out var counter)) return;
         counter.Timer?.Cancel();
-        counter.Area.Buffs.ClearForPlayer(player, ReaveCounterRow, player.Id);
+        if (counter.Display is { } display) counter.Area.Buffs.ClearIfCurrent(player.Id, display);
         ReaveCounters.Remove(player);
     }
 

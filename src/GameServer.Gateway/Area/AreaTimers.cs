@@ -175,14 +175,14 @@ public sealed class AreaTimers
         lock (gate) RetireLocked(timer);
     }
 
-    void RetireLocked(AreaTimer timer)
+    void RetireLocked(AreaTimer timer, bool notify = true)
     {
         if (!ReferenceEquals(timer.Scheduler, this)) return;
         if (timer.Queued) queue.Remove(timer, out _, out _);
         timer.Queued = false;
         timer.Scheduler = null;
         active.Remove(timer);
-        if (timer.Owner is { } owner) retired?.Invoke(owner);
+        if (notify && timer.Owner is { } owner) retired?.Invoke(owner);
     }
 
     /// <summary>Runs every timer due at or before <paramref name="frame"/>, in due order (then in the order they were added).</summary>
@@ -200,23 +200,21 @@ public sealed class AreaTimers
                 AreaTimer timer;
                 Action<AreaTimer>? onEnd = null;
                 Action<AreaTimer>? onTick = null;
-                bool ended = false;
+                bool ended = false, missingOwner;
                 lock (gate)
                 {
                     if (!queue.TryPeek(out timer!, out var at) || at.Due > frame) break;
                     queue.Dequeue();
                     timer.Queued = false;
                     if (timer.Done) { RetireLocked(timer); continue; }
-                    if (timer.Owner is { } owner && !entities.Exists(owner))
+                    missingOwner = timer.Owner is { } owner && !entities.Exists(owner);
+                    if (missingOwner) RetireLocked(timer);
+                    else if (timer.NextDue() != timer.Due) { EnqueueLocked(timer); continue; }
+                    else if (timer.Due >= timer.EndFrame)
                     {
-                        RetireLocked(timer);
-                        _ = timer.TryComplete();
-                        continue;
-                    }
-                    if (timer.NextDue() != timer.Due) { EnqueueLocked(timer); continue; }
-                    if (timer.Due >= timer.EndFrame)
-                    {
-                        RetireLocked(timer);
+                        // The end callback can renew an effect even during a roster gap.
+                        // Reconsider an absent owner only after its successor timer is installed.
+                        RetireLocked(timer, notify: false);
                         onEnd = timer.TryComplete();
                         ended = true;
                     }
@@ -226,9 +224,12 @@ public sealed class AreaTimers
                         onTick = timer.OnTick;
                     }
                 }
+                // A deferred addition can miss the owner's removal notification.
+                if (missingOwner) { timer.Cancel(); continue; }
                 if (ended)
                 {
-                    onEnd?.Invoke(timer);
+                    try { onEnd?.Invoke(timer); }
+                    finally { if (timer.Owner is { } id) retired?.Invoke(id); }
                     continue;
                 }
                 if (onTick is not null)
