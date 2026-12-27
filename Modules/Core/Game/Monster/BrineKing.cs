@@ -1042,10 +1042,16 @@ public static class BrineKing
             if (waveId == 0)
             {
                 waveId = runner.TakeObjectId();
-                // SendWorldCreate broadcasts once to every client currently in the instance.
-                await SendWorldCreate(runner, waveId, () => InstanceEntities.CreateObject(waveId, InstanceEntities.ObjectTypeHash(Wave),
-                    new QuestObject(center.X, center.Y, ["Positioned", "BaseEvents", "Animated", "Transitionable"], TransitionState: waveState).Blob()),
-                    $"[Brine King] tidal wall {waveState} at {center}", wake: true, awaitBirth: false);
+                // SendWorldCreate broadcasts once to every client currently in the instance. A refused create (the
+                // runner left) reached nobody: the next WaveState creates the wall again, at its state then.
+                if (!await SendWorldCreate(runner, waveId, () => InstanceEntities.CreateObject(waveId,
+                    InstanceEntities.ObjectTypeHash(Wave), new QuestObject(center.X, center.Y,
+                        ["Positioned", "BaseEvents", "Animated", "Transitionable"], TransitionState: waveState).Blob()),
+                    $"[Brine King] tidal wall {waveState} at {center}", wake: true, awaitBirth: false))
+                {
+                    waveId = 0;
+                    return;
+                }
                 foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea))
                 {
                     RegisterWaveObject(peer);
