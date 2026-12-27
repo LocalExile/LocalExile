@@ -68,12 +68,18 @@ public static partial class Game
 
         public async Task OpenWindow(string owner, byte ui, string log)
         {
-            player.BenchOpen = false;
-            player.ModuleWindow = owner;
+            var dialogue = NpcDialogue.ForOption(player);
             var here = player.Walk.Position(AreaTime(player));
-            player.ModuleWindowAnchor = (owner, here.X, here.Y);
-            await RefreshBenchBalance(player, clear: true);
-            await Send(InstanceWaypoints.OpenUi(ui), log);
+            lock (player.Npcs)
+            {
+                if (!dialogue.Current()) return;
+                player.BenchOpen = false;
+                player.ModuleWindow = owner;
+                player.ModuleWindowAnchor = (owner, here.X, here.Y);
+            }
+            bool Current() => dialogue.Current() && player.ModuleWindow == owner;
+            await RefreshBenchBalance(player, clear: true, still: Current);
+            await Program.Send(player, InstanceWaypoints.OpenUi(ui), log, still: Current);
         }
 
         public string? OpenWindowOwner => player.ModuleWindow;
@@ -274,13 +280,11 @@ public static partial class Game
 
         public Task NpcSay(string npc, string option, int index, int row)
         {
-            uint id;
-            NpcDialogue dialogue;
+            var dialogue = NpcDialogue.ForOption(player);
+            uint id = dialogue.Id;
             lock (player.Npcs)
             {
-                id = player.TalkingTo;
-                if (id == 0) return Task.CompletedTask;
-                dialogue = new(player, id, player.NpcDialogueRevision);
+                if (id == 0 || !dialogue.Current()) return Task.CompletedTask;
                 player.InNpcTalk = true;
             }
             return Program.Send(player, InstanceNpcs.Talk(id, (byte)index),
@@ -288,12 +292,17 @@ public static partial class Game
                 still: () => dialogue.Current() && player.InNpcTalk);
         }
 
-        public void NpcEndTalk() { lock (player.Npcs) player.InNpcTalk = false; }
+        public void NpcEndTalk()
+        {
+            lock (player.Npcs)
+                if (NpcDialogue.ForOption(player).Current()) player.InNpcTalk = false;
+        }
 
         public Task NpcClose(string log)
         {
-            var closed = NpcDialogue.Close(player);
-            return Program.Send(player, InstanceNpcs.Talk(0), log, still: closed.Current);
+            return NpcDialogue.ForOption(player).TryClose() is { } closed
+                ? Program.Send(player, InstanceNpcs.Talk(0), log, still: closed.Current)
+                : Task.CompletedTask;
         }
 
         public Task NpcIdentifyItems() => TalkingTo() is { } npc ? IdentifyInventory(player, npc) : Task.CompletedTask;

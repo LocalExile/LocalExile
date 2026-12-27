@@ -243,8 +243,13 @@ public static partial class BanditChoices
 
     // Intercept these rows before the generic NPCTalk engine applies their flags. The amulets and reward
     // must be handled by one inventory transaction, and the vote's temporary flags must not enter the save.
-    public static async Task<bool> ChooseDialogue(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk)
+    public static Task<bool> ChooseDialogue(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk) =>
+        ChooseDialogue(NpcDialogue.Capture(player, id), npc, talk);
+
+    internal static async Task<bool> ChooseDialogue(NpcDialogue dialogue, SpawnedNpc npc, NpcCatalog.Talk talk)
     {
+        var player = dialogue.Player;
+        uint id = dialogue.Id;
         if (In(player) is not { } bandit || npc.Npc.Id != bandit.Variety || !(CallsVote(talk) || talk.Index == bandit.HandInIndex))
             return false;
         bool allowed = NearbyLeader(player, bandit, id) is not null && CanChoose(player, bandit, talk);
@@ -252,7 +257,7 @@ public static partial class BanditChoices
         if (talk.Index == bandit.HandInIndex)
         {
             if (HasActiveVote(player.Instance)) return true;
-            await HandIn(player, id, bandit, talk);
+            await HandIn(dialogue, bandit, talk);
             return true;
         }
 
@@ -988,15 +993,17 @@ public static partial class BanditChoices
         catch (Exception ex) when (ConnectionEnded(ex) || ex is InvalidOperationException) { }
     }
 
-    static async Task HandIn(Player player, uint id, Bandit bandit, NpcCatalog.Talk talk)
+    static async Task HandIn(NpcDialogue dialogue, Bandit bandit, NpcCatalog.Talk talk)
     {
+        var player = dialogue.Player;
+        uint id = dialogue.Id;
         await player.Character.QuestGate.WaitAsync();
         try
         {
             QuestFlagCommit? set = null, clear = null;
             Claim? claimed;
             string reply;
-            if (NearbyLeader(player, bandit, id) is null) return;
+            if (!dialogue.Current() || NearbyLeader(player, bandit, id) is null) return;
             (claimed, reply) = ClaimReward(player, bandit);
             if (claimed is not null)
             {
@@ -1016,13 +1023,14 @@ public static partial class BanditChoices
             if (set is not null) await PublishQuestFlags(player, set);
             lock (player.Npcs)
             {
-                if (player.TalkingTo != id) return;
+                if (!dialogue.Current()) return;
                 player.InNpcTalk = true;
                 player.NpcFinishFlag = null;
                 player.NpcFinishLeagueFlag = null;
                 player.NpcTalkScript = null;
             }
-            await Send(player, InstanceNpcs.Talk(id, (byte)talk.Index), $"0x0084 {bandit.Name} accepts the amulets");
+            await Send(player, InstanceNpcs.Talk(id, (byte)talk.Index), $"0x0084 {bandit.Name} accepts the amulets",
+                still: dialogue.Current);
         }
         finally { player.Character.QuestGate.Release(); }
     }

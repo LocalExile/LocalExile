@@ -162,8 +162,18 @@ public static partial class Game
 
     // A speaker id can be reused on an immediate reopen. A click can also be superseded while the
     // next player action is still walking up, before that action has changed the dialogue revision.
-    sealed record NpcDialogue(Player Player, uint Id, uint Revision, int? Action = null)
+    internal sealed record NpcDialogue(Player Player, uint Id, uint Revision, int? Action = null)
     {
+        Func<bool>? OptionGuard { get; init; }
+
+        public static NpcDialogue ForOption(Player player)
+        {
+            lock (player.Npcs) return new(player, player.TalkingTo, player.NpcDialogueRevision)
+            {
+                OptionGuard = GameEvents.NpcOptionGuard(player),
+            };
+        }
+
         public static NpcDialogue Capture(Player player, uint id)
         {
             lock (player.Npcs) return new(player, id, player.NpcDialogueRevision);
@@ -179,11 +189,24 @@ public static partial class Game
             }
         }
 
+        // Only the handler that closed the speaker may continue into its follow-up window.
+        public NpcDialogue? TryClose()
+        {
+            lock (Player.Npcs)
+            {
+                if (!Current()) return null;
+                var closed = Close(Player);
+                if (OptionGuard is not null) GameEvents.ContinueNpcOption(Player, closed.Current);
+                return closed;
+            }
+        }
+
         public bool Current()
         {
             lock (Player.Npcs)
                 return Player.TalkingTo == Id && Player.NpcDialogueRevision == Revision
-                    && (Action is not int action || PlayerActionCurrent(Player, action));
+                    && (Action is not int action || PlayerActionCurrent(Player, action))
+                    && (OptionGuard is null || OptionGuard());
         }
     }
 
@@ -454,7 +477,7 @@ public static partial class Game
     static async Task ExecuteQuestConversation(NpcDialogue dialogue, SpawnedNpc npc, NpcCatalog.Talk talk, bool onClick)
     {
         var player = dialogue.Player;
-        if (!dialogue.Current() || await BanditChoices.ChooseDialogue(player, dialogue.Id, npc, talk)) return;
+        if (!dialogue.Current() || await BanditChoices.ChooseDialogue(dialogue, npc, talk)) return;
         if (!dialogue.Current()) return;
         var flags = Quests.Names(PlayerQuestFlags(player));
         bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
@@ -570,8 +593,8 @@ public static partial class Game
     // A quest's reward window (0xc0 and 0x87). False when the offer has nothing for this character, or was taken.
     public static async Task<bool> OfferNpcReward(Player player, int offer)
     {
-        uint speaker, revision;
-        lock (player.Npcs) (speaker, revision) = (player.TalkingTo, player.NpcDialogueRevision);
+        var dialogue = NpcDialogue.ForOption(player);
+        if (!dialogue.Current()) return true;
         var rewardCatalog = QuestRewardCatalog.Load(hardMode: LeagueFor(player).HardMode, supportGems: LeagueFor(player).Rules.SupportGemRewards);
         if (rewardCatalog.Find(offer) is not { } rewardOffer) return false;
         HashSet<int> leagueFlags = player.Character.LeagueQuestFlagsSnapshot();
@@ -614,7 +637,8 @@ public static partial class Game
             if (rewardOffer.TakenFlag is not { } taken || ClientHasQuestFlag(player, taken)) return false;
             Console.WriteLine($"[gateway] {player.Connection.Remote} offer {offer}: no choice can be built yet; {taken} set without an item");
             await SetQuestFlags(player, [taken]);
-            await Send(player, InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options again (offer {offer} taken without an item)");
+            await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options again (offer {offer} taken without an item)",
+                still: dialogue.Current);
             return true;
         }
         var rewardQuest = ItemsFor(player).ByHash(rewardItems[0].Item!.TypeHash)?.Quest;
@@ -627,18 +651,21 @@ public static partial class Game
         var choicesById = rewardItems.ToDictionary(c => c.Choice.Id, c => c.Item!);
         lock (player.Npcs)
         {
-            if (player.TalkingTo != speaker || player.NpcDialogueRevision != revision) return true;
+            if (!dialogue.Current()) return true;
             player.InNpcTalk = false;
             player.NpcRewardOffer = offer;
             player.NpcRewardItems = choicesById;
         }
+        bool Current()
+        {
+            lock (player.Npcs)
+                return dialogue.Current() && player.NpcRewardOffer == offer && player.NpcRewardItems == choicesById;
+        }
         await Send(player, InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager,
             QuestRewardCatalog.Arrange(rewardItems.Select(c => (c.Choice.Id, c.Item!)), ItemsFor(player))),
-            $"0x00c0 quest reward inventory: offer {offer}, {rewardItems.Length} choices");
-        lock (player.Npcs)
-            if (player.NpcRewardOffer != offer || player.NpcRewardItems != choicesById) return true;
+            $"0x00c0 quest reward inventory: offer {offer}, {rewardItems.Length} choices", still: Current);
         await Send(player, InstanceNpcs.OpenQuestReward(0x600, checked((ushort)offer)),
-            $"0x0087 reward inventory 0x600: quest reward offer {offer}");
+            $"0x0087 reward inventory 0x600: quest reward offer {offer}", still: Current);
         return true;
     }
 

@@ -1358,14 +1358,41 @@ public static class GameEvents
         }
     }
 
+    // A subscriber may look up the player's world only after awaiting a save or a packet.
+    // Each async dispatch has its own guard, even for concurrent options from the same player.
+    static readonly AsyncLocal<(Player Player, Func<bool> Current)?> NpcOptionContext = new();
+
+    /// <summary>Validity of the option being handled in this async flow, if any.</summary>
+    public static Func<bool>? NpcOptionGuard(Player player) =>
+        NpcOptionContext.Value is { } context && context.Player == player ? context.Current : null;
+
+    /// <summary>After closing its own dialogue, a handler can still open the associated window.
+    /// Other subscribers remain subject to the original dispatch guard.</summary>
+    public static void ContinueNpcOption(Player player, Func<bool> current)
+    {
+        if (NpcOptionGuard(player) is not null) NpcOptionContext.Value = (player, current);
+    }
+
+    static Func<bool> CaptureNpcOption(Player player)
+    {
+        uint speaker, revision;
+        lock (player.Npcs) (speaker, revision) = (player.TalkingTo, player.NpcDialogueRevision);
+        return () =>
+        {
+            lock (player.Npcs) return player.TalkingTo == speaker && player.NpcDialogueRevision == revision;
+        };
+    }
+
     /// <summary>True when a subscriber answered the option.</summary>
     public static Task<bool> AnyNpcOption(NpcOption option) => AnyNpcOption(option, null);
 
     public static async Task<bool> AnyNpcOption(NpcOption option, Func<bool>? still)
     {
+        still ??= CaptureNpcOption(option.Player);
+        NpcOptionContext.Value = (option.Player, still);
         foreach (var (owner, run) in NpcOption.Subscribers(option.Player))
         {
-            if (still is not null && !still()) break;
+            if (!still()) break;
             bool taken = false;
             if (await GameEventOwners.Guard(owner, nameof(NpcOption), async () => taken = await run(option)) && taken) return true;
         }
@@ -2229,9 +2256,11 @@ public static class GameEvents
 
     public static async Task<bool> AllowNpcOption(Player player, NpcCatalog.Talk talk, Func<bool>? still)
     {
+        still ??= CaptureNpcOption(player);
+        NpcOptionContext.Value = (player, still);
         foreach (var run in NpcOptionPicked.For(player))
         {
-            if (still is not null && !still() || !await run(player, talk)) return false;
+            if (!still() || !await run(player, talk)) return false;
         }
         return true;
     }
