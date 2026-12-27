@@ -42,7 +42,9 @@ public sealed class InstancePresence
                 // changed hands, even if the successor has also started leaving.
                 if (player.HasJoinedInstance || _transferring.ContainsKey(player.Id)) return false;
             }
-            _transferring.TryRemove(player.Id, out _);
+            if (_transferring.TryRemove(player.Id, out var abandoned) && abandoned.Frames.Area is { } oldArea
+                && !ReferenceEquals(oldArea, player.Frames.Area))
+                oldArea.ReleaseEntity(abandoned, transferEnded: true);
             if (ReferenceEquals(previous, player)) return true;
             displaced = player.Frames.Area?.AdmitEntity(player);
             _players[player.Id] = player;
@@ -78,7 +80,9 @@ public sealed class InstancePresence
             // Consume our transfer before exposing LeavingArea=false to TransferInFlight's cleanup.
             bool resume = _transferring.TryRemove(new KeyValuePair<uint, Player>(player.Id, player));
             player.LeavingArea = false;
-            if (resume && !player.Closed) Register(player, replace: true);
+            if (!resume) return;
+            if (player.Closed) player.Frames.Area?.ReleaseEntity(player);
+            else Register(player, replace: true);
         }
     }
 
@@ -94,9 +98,15 @@ public sealed class InstancePresence
                 _transferring[id] = removed;
             else if (_transferring.TryGetValue(id, out var existing) && (owner is null || ReferenceEquals(existing, owner))
                 && (existing.Closed || !existing.LeavingArea))
-                _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
+                DiscardTransfer(existing);
             if (removed is not null) RegistrationChanged(removed);
         }
+    }
+
+    void DiscardTransfer(Player player)
+    {
+        if (_transferring.TryRemove(new KeyValuePair<uint, Player>(player.Id, player)))
+            player.Frames.Area?.ReleaseEntity(player);
     }
 
     // Teardown may run after removal. It can still clean up the old id until a new owner takes it.
@@ -163,7 +173,8 @@ public sealed class InstancePresence
         {
             if (kv.Value.Closed || !kv.Value.LeavingArea)
             {
-                _transferring.TryRemove(kv);
+                lock (_snapshotGate)
+                    if (kv.Value.Closed || !kv.Value.LeavingArea) DiscardTransfer(kv.Value);
                 continue;
             }
             if (kv.Key != exceptId) return true;

@@ -354,9 +354,9 @@ public sealed class GameArea(ulong seed) : IHasComponents
 
     // Unframed players may never reach Prune. Only remember an absent occupant
     // while it has effects for a subsequent admission to retire.
-    internal void ReleaseEntity(Player player)
+    internal void ReleaseEntity(Player player, bool transferEnded = false)
     {
-        if (player.LeavingArea && !player.Closed) return;
+        if (!transferEnded && player.LeavingArea && !player.Closed) return;
         lock (PlayerEntityGate)
         {
             var id = new EntityId(player.Id);
