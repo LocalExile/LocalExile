@@ -1894,7 +1894,7 @@ public static partial class MonsterSkills
             // A lockstep client starts the run later than the order (ten charges, sync trace 2026-11-17: it left its cell
             // and arrived 85 ms after the server's walk on average, 12-169 ms), so the walk and the impact wait for it.
             // A Predictive target shares the same path and collision with Lockstep observers.
-            bool lockstep = player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient);
+            bool lockstep = HasLockstepViewer(player);
             double delay = lockstep ? ChargeStartDelay : 0;
             if (lockstep && m.Variety is { } charger
                 && SkillsFor(player).MonsterContact(charger.Id, "ChargeStart", seq) is { LengthMs: > 0 } clip)

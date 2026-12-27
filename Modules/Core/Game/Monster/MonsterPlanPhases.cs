@@ -868,6 +868,24 @@ public static partial class Game
             binding.Area.Delta.Add(binding.Id, MonsterPositionCorrection(binding.Id, m, ground));
     }
 
+    internal static bool HasLockstepViewer(Player player) =>
+        player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient);
+
+    // All viewers share this stop. A Lockstep client rejects a Move onto its own cell (07 §6).
+    static void StopHeldMonster(in MonsterPlanStep step, string reason)
+    {
+        var (player, id, m, plan, cadence, now, at, _) = step;
+        var ground = GroundedMonsterCell(m, at);
+        int action = NextPlannedAction(m);
+        if (ground != at || HasLockstepViewer(player))
+        {
+            m.Walk.Teleport(ground.X, ground.Y, now);
+            m.KnockbackPending = ground;
+        }
+        else plan.Moves.Add((id, m, action, PlaceMove(plan, m, ground, now), ground, reason));
+        CancelMonsterAction(player.Area, m, cadence);
+    }
+
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when
     /// the caller must skip the rest of this monster's pass. <paramref name="action"/> is the action factor the later
     /// phases also read.</summary>
@@ -879,19 +897,7 @@ public static partial class Game
         if (action == 0)
         {
             if (now < m.Walk.ArrivesAt || m.LastTarget is not null)
-            {
-                // A lockstep client takes no Move onto the walker's own cell (07 §6), so it gets a knockback's
-                // teleport onto that cell, as a Bear Trap's hold (below). How GGG stops a frozen monster is not traced.
-                (mx, my) = GroundedMonsterCell(m, at);
-                if (player.Connection.LockstepClient || (mx, my) != at)
-                {
-                    NextPlannedAction(m);
-                    m.Walk.Teleport(mx, my, now);
-                    m.KnockbackPending = (mx, my);
-                }
-                else plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is frozen"));
-                CancelMonsterAction(player.Area, m, cadence);
-            }
+                StopHeldMonster(step, "is frozen");
             else if (m.SwingGeneration == m.ActionGeneration && m.Attack is { InPlace: true })
             {
                 // No walk to stop. Invalidate the pending contacts even if the monster thaws before the next cue.
@@ -910,19 +916,7 @@ public static partial class Game
             bool walking = now < m.Walk.ArrivesAt || m.LastTarget is not null;
             Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) held by a Bear Trap at ({mx}, {my})"
                 + (walking ? $", its walk to {m.Walk.Destination} stopped" : ""));
-            if (walking)
-            {
-                (mx, my) = GroundedMonsterCell(m, at);
-                if (!player.Connection.LockstepClient && (mx, my) == at)
-                    plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is held by a Bear Trap"));
-                else
-                {
-                    NextPlannedAction(m);
-                    m.Walk.Teleport(mx, my, now);
-                    m.KnockbackPending = (mx, my);
-                }
-                CancelMonsterAction(player.Area, m, cadence);
-            }
+            if (walking) StopHeldMonster(step, "is held by a Bear Trap");
             m.ClientSwingAt = null;
             m.LastTarget = null;
             return true;
