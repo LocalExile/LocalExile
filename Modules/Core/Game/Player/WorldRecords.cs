@@ -354,22 +354,17 @@ public static partial class Game
 
         async Task<bool> Predictive()
         {
-            bool sent = false;
             var viewer = Program.ViewOf.Value;
-            await Send(player, [], log, atGate: () =>
+            var area = player.Area;
+            long generation = area.DriverGeneration;
+            bool sent = await Program.TrySendImmediate(player, [], log, atGate: () =>
             {
                 if (records() is not { Length: > 0 } batch) return null;
-                sent = true;
                 var destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
-                if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                {
-                    foreach (var update in batch[..^1])
-                        if (update.Length > 0) player.Area.Objects.RecordDirect(id, update, AreaDelta.Kind.World, player, log);
-                    player.Area.Objects.RecordDirect(id, destroy, AreaDelta.Kind.World, player, null);
-                    player.Area.Objects.RecordDirect(id, batch[^1], AreaDelta.Kind.Remove, player, log);
-                }
                 return [.. batch[..^1].SelectMany(record => record), .. destroy, .. batch[^1]];
             });
+            if (sent && viewer is null && area.Delta.ViewerOf(id, player) is null)
+                area.Objects.RetireShared(id, player, generation, log);
             return sent;
         }
 

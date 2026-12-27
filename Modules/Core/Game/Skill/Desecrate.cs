@@ -117,7 +117,7 @@ public static partial class Game
                 if (GroundKindOf("Desecration") is { Art.Length: > 0 } kind)
                 {
                     uint id = Player.TakeObjectId();
-                    visual = new Visual(id, default);
+                    visual = unremoved[id] = new Visual(id, default, Player.Area) { GroundEffect = true };
                     Player.TrackProjectileObject(id);
                     float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
                     var ground = new GroundEffectObject(aim.X, aim.Y, kind.ArtRow, kind.Art, (float)seconds)

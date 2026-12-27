@@ -272,8 +272,7 @@ public static partial class Game
             if (damageGroundArea is not { } area) return;
             damageGroundArea = null;
             groundFallbackScheduled = false;
-            if (area.Driven && !area.Owned) area.Defer(RemoveDamageGrounds);
-            else RemoveDamageGrounds(area);
+            if (area.Owned || !area.TryDeferIfDriven(RemoveDamageGrounds)) RemoveDamageGrounds(area);
         }
 
         void RemoveDamageGrounds(GameArea area)
@@ -297,16 +296,36 @@ public static partial class Game
                 RemoveGroundChill(ground, monster, ProjectileWorldTime(ground.Source.Player));
             ground.Chilled.Clear();
             if (ground.Visual is not { Ended: false } visual) return;
+            var source = ground.Source;
             bool made = visual.End();
-            ground.Source.Player.UntrackProjectileObject(visual.Id);
-            if (!made) return;
-            byte[] endGround = InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f);
-            if (area.Driven)
+            if (!source.Active)
             {
-                area.Delta.Add(visual.Id, endGround);
-                area.Delta.RemoveSharedObject(visual.Id, InstanceProtocol.RemoveObject(visual.Id));
+                // A retired session cannot run its output queue. Invalidate owns the same visual
+                // in unremoved, including when its create is still being written.
+                source.RemoveInactive(visual, made);
+                source.unremoved.TryRemove(new(visual.Id, visual));
+                return;
             }
-            else ground.Source.WorldRecords(visual.Id, () => [endGround, InstanceProtocol.RemoveObject(visual.Id)], remove: true);
+            if (area.Owned && area.Driven)
+            {
+                if (!source.unremoved.TryRemove(new(visual.Id, visual))) return;
+                source.Player.UntrackProjectileObject(visual.Id);
+                if (!made) return;
+                lock (visual.MoveGate)
+                {
+                    if (!visual.ClaimRemoval()) return;
+                    if (visual.Creating) { visual.RemoveAfterCreate = true; return; }
+                }
+                if (visual.GroundEffect) area.Delta.Add(visual.Id, InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f));
+                area.Delta.RemoveSharedObject(visual.Id, InstanceProtocol.RemoveObject(visual.Id));
+                return;
+            }
+            source.RemoveVisual(visual, () =>
+            {
+                if (!source.Player.UntrackProjectileObject(visual.Id) || !made) return null;
+                byte[] remove = InstanceProtocol.RemoveObject(visual.Id);
+                return visual.GroundEffect ? [InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f), remove] : [remove];
+            });
         }
 
         static void RemoveGroundChill(DamageGround ground, SpawnedMonster monster, double now)
@@ -344,7 +363,7 @@ public static partial class Game
             if (kind is { Art.Length: > 0 })
             {
                 uint id = Player.TakeObjectId();
-                visual = new Visual(id, default);
+                visual = unremoved[id] = new Visual(id, default, Player.Area) { GroundEffect = !kind.UseEffectObject };
                 Player.TrackProjectileObject(id);
                 float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
                 int x = (int)Math.Round(centre.X), y = (int)Math.Round(centre.Y);

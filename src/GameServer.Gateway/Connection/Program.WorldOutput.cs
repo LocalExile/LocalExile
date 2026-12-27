@@ -111,7 +111,10 @@ public partial class Program
             OutputRecord.RecordKind.Remove => AreaDelta.Kind.Remove,
             _ => AreaDelta.Kind.World,
         };
-        player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log);
+        if (kind == AreaDelta.Kind.Remove)
+            player.Area.Objects.RetireShared(target.Id, player, player.Area.DriverGeneration, record.Log);
+        else
+            player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log);
     }
 
     static void RecordDirectAreaObject(Player player, uint entity, byte[] bytes, string? log)

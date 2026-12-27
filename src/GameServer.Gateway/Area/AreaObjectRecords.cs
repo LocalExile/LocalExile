@@ -179,7 +179,7 @@ public sealed class AreaObjectRecords(GameArea area)
                     sent.Add(recipient);
                     return;
                 }
-                objects[entity] = [record];
+                objects[entity] = [record with { CreateSequence = WorldObject.NextSequence() }];
                 directRecipients[entity] = [recipient];
                 ClearSnapshotsLocked(entity);
                 return;
@@ -213,7 +213,7 @@ public sealed class AreaObjectRecords(GameArea area)
         {
             if (IsPlayer(entity) || IsSharedMonster(entity) || area.Monsters.ContainsKey(entity) || area.DormantRoster.ContainsKey(entity))
                 return false;
-            objects[entity] = [record];
+            objects[entity] = [record with { CreateSequence = WorldObject.NextSequence() }];
             directRecipients.Remove(entity);
             ClearSnapshotsLocked(entity);
             return true;
@@ -250,6 +250,27 @@ public sealed class AreaObjectRecords(GameArea area)
         }
     }
 
+    internal long? CreationOf(uint entity)
+    {
+        lock (objects) return objects.GetValueOrDefault(entity)?[0].CreateSequence;
+    }
+
+    /// <summary>Retire replay immediately, then notify the other viewers on the originating driver.</summary>
+    public bool RetireShared(uint entity, Player? except, long generation, string? log = null, long? through = null)
+    {
+        long limit = through ?? WorldObject.LatestSequence;
+        lock (objects)
+        {
+            if (!objects.TryGetValue(entity, out var records) || records[0].CreateSequence > limit) return false;
+            objects.Remove(entity);
+            directRecipients.Remove(entity);
+            ClearSnapshotsLocked(entity);
+        }
+        if (area.Owned && generation == area.DriverGeneration) area.Delta.RemoveDirect(entity, except, limit, log);
+        else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, limit, log), generation);
+        return true;
+    }
+
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
 
     /// <summary>Whether <paramref name="player"/> has already been sent <paramref name="id"/> via <see cref="RecordDirect"/>.</summary>
@@ -278,7 +299,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 copy[18] |= (byte)(prev[18] & 0x02);
             BinaryPrimitives.WriteUInt32BigEndian(copy.AsSpan(6), uint.MaxValue);
             BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(10), 0);
-            records[0] = new AreaDelta.Record(entity, copy, log ?? records[0].Log, WorldOrder.Last, AreaDelta.Kind.Create);
+            records[0] = records[0] with { Bytes = copy, Log = log ?? records[0].Log };
             for (int i = records.Count - 1; i >= 1; i--)
                 if (BinaryPrimitives.ReadUInt16BigEndian(records[i].Bytes) == InstanceEntities.ComponentUpdateId)
                     records.RemoveAt(i);

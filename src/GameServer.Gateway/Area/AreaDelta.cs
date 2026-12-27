@@ -27,6 +27,7 @@ public sealed class AreaDelta(GameArea area)
     {
         internal QueuedActionHit? Hit { get; init; }
         internal long? RemovalThrough { get; init; }
+        internal long CreateSequence { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player));
     }
 
@@ -105,6 +106,21 @@ public sealed class AreaDelta(GameArea area)
         Add(entity, bytes, log, Kind.Remove);
     }
 
+    // The replay entry was already retired by the direct sender. Only viewers of that lifetime
+    // should receive the delta. A new private view must never be promoted to a broadcast here.
+    internal void RemoveDirect(uint entity, Player? except, long through, string? log)
+    {
+        area.AssertOwner();
+        if (area.Objects.Has(entity)) return;
+        lock (viewers)
+            if (viewers.ContainsKey(entity)) return;
+        var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
+        var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Remove, Except: except)
+            { RemovalThrough = through };
+        RemoveComponents(entity);
+        if (!HoldForCreate(record)) Enqueue(records, record);
+    }
+
     /// <summary>Retire just one client's copy, preserving the object's replay, components and private viewers.</summary>
     public void HideFor(uint entity, Player viewer, string? log = null)
     {
@@ -181,6 +197,8 @@ public sealed class AreaDelta(GameArea area)
     public void Add(Record record)
     {
         area.AssertOwner();
+        if (record.Kind == Kind.Create && record.CreateSequence == 0)
+            record = record with { CreateSequence = WorldObject.NextSequence() };
         if (record.Kind == Kind.Remove && record.RemovalThrough is null)
             record = record with { RemovalThrough = WorldObject.LatestSequence };
         // Shared entities replayed to a joining player (peer players 0x20000000, shared monsters 0x08000000,

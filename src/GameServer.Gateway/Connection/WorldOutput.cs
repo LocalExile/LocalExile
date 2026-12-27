@@ -18,7 +18,8 @@ public sealed class WorldObject
     public enum BirthState { Reserved, Admitted, Ready, Retired }
     static long nextSequence;
     internal static long LatestSequence => Volatile.Read(ref nextSequence);
-    internal readonly long Sequence = Interlocked.Increment(ref nextSequence);
+    internal static long NextSequence() => Interlocked.Increment(ref nextSequence);
+    internal readonly long Sequence = NextSequence();
     public readonly WorldOutput Owner;
     public BirthState State;
     public bool RemovalRequested;

@@ -180,8 +180,10 @@ public static partial class Game
         sealed class Visual(uint id, ProjectileHeight height, GameArea? area = null)
         {
             public readonly uint Id = id;
-            // Where it is shown: given for every visual in unremoved (damage grounds are not).
+            // The original area and driver survive a transfer or a delayed create.
             public readonly GameArea Area = area!;
+            public readonly long Generation = area?.DriverGeneration ?? 0;
+            public bool GroundEffect;
             // The removal has one emitter: the queued removal that claims it as it is projected, or TakeFromArea. While
             // the create is being sent, TakeFromArea leaves the emitting to its sender, after the create. All three
             // under MoveGate.
@@ -693,10 +695,7 @@ public static partial class Game
         void RemoveFromArea(Visual visual, string? log = null)
         {
             var area = visual.Area;
-            var remove = InstanceProtocol.RemoveObject(visual.Id);
-            area.Objects.RecordDirect(visual.Id, remove, AreaDelta.Kind.Remove, Player, log);
-            if (area.Owned) area.Delta.RemoveSharedObject(visual.Id, remove, log);
-            else area.TryDeferIfDriven(a => a.Delta.RemoveSharedObject(visual.Id, remove, log));
+            area.Objects.RetireShared(visual.Id, null, visual.Generation, log);
         }
 
         async Task SendOwnCreate(uint id, Func<byte[]?> create, string? log, bool wake,
