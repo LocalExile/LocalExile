@@ -1391,7 +1391,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (ReferenceEquals(field, value)) return;
             if (binding is { } current)
             {
-                if (field.HasPath || Ailments.HasExpiryHolds) PathEnding(current.Area.Time);
+                if (field.HasPath || Ailments.HasExpiryHolds) PathEnding(current.Area.Time, current.Area.Time);
                 StopWatchingPath();
                 field.Placed -= Placed;
                 field.PathChanged -= TrackPath;
@@ -1434,12 +1434,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         watchedPath = null;
     }
 
-    void PathEnding(double at)
+    void PathEnding(double at, double acceptedThrough)
     {
         if (life == 0 || binding is not { } current) return;
-        Ailments.SettleExpiryHolds(at, includeActive: true);
+        Ailments.SettleExpiryHolds(acceptedThrough, includeActive: true);
         if (!Walk.HasPath) return;
-        current.Area.SampleMonsterPath(this, at);
+        current.Area.SampleMonsterPath(this, acceptedThrough);
         Program.GameLogicOrNull?.BeforeMonsterPathChange(this, at);
     }
 
