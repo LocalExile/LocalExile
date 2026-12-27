@@ -115,7 +115,7 @@ public sealed partial class Connection(Player player)
             if (entryRemovals is null) return delta;
             List<AreaDelta.Record>? result = null;
             foreach (var (sequence, record) in entryRemovals)
-                if (!player.Area.RemovalQueued(sequence, record.Only))
+                if (!player.Area.RemovalQueued(sequence, record.Only, player))
                     (result ??= [.. delta ?? []]).Add(record with { Only = player, Except = null });
             return result ?? delta;
         }

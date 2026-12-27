@@ -317,7 +317,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
     // to those writers until the step after its delta was taken.
     // A private reconstruction shares its sequence with the broadcast object.
     // Retiring one viewer must leave both the broadcast and other viewers independent.
-    readonly Dictionary<(long Sequence, Player? Viewer), AreaDelta.Record> pendingRemovals = [];
+    readonly Dictionary<(long Sequence, Player? Viewer),
+        (AreaDelta.Record Record, Player? HeldFor)> pendingRemovals = [];
     readonly List<(long Sequence, Player? Viewer)> takenRemovals = [];
 
     internal void RouteRemoval(AreaDelta.Record record, long? expectedGeneration)
@@ -329,14 +330,14 @@ public sealed class GameArea(ulong seed) : IHasComponents
             if (record.Only is { } viewer && record.LocalRemoval is null)
                 record = record with { LocalRemoval = new(viewer, WorldObject.LatestSequence) };
             var key = (record.DirectRemoval!.Value, record.Only);
-            if (driven && !pendingRemovals.TryAdd(key, record))
+            if (driven && !pendingRemovals.TryAdd(key, (record, null)))
             {
                 // A second private reconstruction can retire before the first
                 // removal drains. Both records stay in their original frame order.
-                if (pendingRemovals[key].LocalRemoval is not { } prior
+                if (pendingRemovals[key].Record.LocalRemoval is not { } prior
                     || !prior.Consumed && prior.Through == record.LocalRemoval?.Through) return;
                 takenRemovals.Remove(key);
-                pendingRemovals[key] = record;
+                pendingRemovals[key] = (record, null);
             }
             if (!Owned)
             {
@@ -358,17 +359,19 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (deferred)
         {
             if (viewer is not null && pendingRemovals.TryGetValue((sequence, viewer), out var local)
-                && local.For(viewer)) return local;
-            return pendingRemovals.TryGetValue((sequence, null), out var shared) ? shared : null;
+                && local.Record.For(viewer)) return local.Record;
+            return pendingRemovals.TryGetValue((sequence, null), out var shared) ? shared.Record : null;
         }
     }
 
     // Entry cleanup fills a missed broadcast. A removal still queued for
     // a future frame must keep its place behind the original presentations.
-    internal bool RemovalQueued(long sequence, Player? viewer)
+    internal bool RemovalQueued(long sequence, Player? viewer, Player recipient)
     {
         var key = (sequence, viewer);
-        lock (deferred) return pendingRemovals.ContainsKey(key) && !takenRemovals.Contains(key);
+        lock (deferred)
+            return pendingRemovals.TryGetValue(key, out var pending)
+                && (pending.HeldFor is null || pending.HeldFor == recipient) && !takenRemovals.Contains(key);
     }
 
     internal void TookDelta(List<AreaDelta.Record> records, bool discarded = false)
@@ -383,8 +386,13 @@ public sealed class GameArea(ulong seed) : IHasComponents
                 if (record.DirectRemoval is not { } sequence) continue;
                 var key = (sequence, record.LocalRemoval?.Viewer);
                 if (!pendingRemovals.TryGetValue(key, out var original)
-                    || !ReferenceEquals(record.LocalRemoval, original.LocalRemoval)
-                    || record.Only is null && !ReferenceEquals(record.Except, original.Except)) continue;
+                    || !ReferenceEquals(record.LocalRemoval, original.Record.LocalRemoval)) continue;
+                if (record.Only is null && record.Except != original.Record.Except)
+                {
+                    // The immediate part is taken. Only the viewer behind the birth fence is still covered.
+                    pendingRemovals[key] = (original.Record, record.Except);
+                    continue;
+                }
                 if (discarded) pendingRemovals.Remove(key);
                 else takenRemovals.Add(key);
             }
