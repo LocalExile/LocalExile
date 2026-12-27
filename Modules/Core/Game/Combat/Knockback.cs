@@ -161,8 +161,6 @@ static partial class Game
     {
         m.Ailments.SettleExpiryHolds(now, includeActive: true);
         m.Walk.Teleport(to.X, to.Y, now);
-        if (AnyToxicVines && ToxicVines.TryGetValue(m, out var vines))
-            lock (vines.Pods) vines.Displaced(m, now);
         m.Ailments.SettleEndedHolds(now);
         m.KnockbackPending = (to.X, to.Y);
         m.SlidePending = null;

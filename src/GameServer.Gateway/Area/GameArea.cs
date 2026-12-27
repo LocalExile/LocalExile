@@ -95,6 +95,10 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public int MonstersVersion;
     public long MonsterMotionRevision { get; internal set; }
 
+    /// <summary>Raised synchronously after a placement replaces a monster's path, before another system can sample it.</summary>
+    public event Action<SpawnedMonster, double>? MonsterPlaced;
+    internal void NotifyMonsterPlaced(SpawnedMonster monster, double at) => MonsterPlaced?.Invoke(monster, at);
+
     /// <summary>Notifies area motion caches (e.g. blocker frame samples) that a monster's sleep/motion state changed.</summary>
     public void NoteMonsterMotion() => MonsterMotionRevision++;
 

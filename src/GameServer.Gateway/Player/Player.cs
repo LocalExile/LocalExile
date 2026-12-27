@@ -1304,9 +1304,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
                 value.PathChanged += TrackPath;
                 current.Area.MonsterMotionRevision++;
                 if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
-                Placed(value.Position(current.Area.Time));
+                field = value;
+                Relocate(value.Position(current.Area.Time), current.Area.Time);
             }
-            field = value;
+            else field = value;
         }
     } = walk;
 
@@ -1318,12 +1319,17 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     }
 
     // A projectile or aura can query the new position before the next movement pass.
-    void Placed((int X, int Y) at)
+    void Placed((int X, int Y) at) => Relocate(at, Walk.ArrivesAt);
+
+    void Relocate((int X, int Y) at, double now)
     {
         if (binding is not { } current) return;
         current.Area.MonsterMotionRevision++;
         if (life > 0)
+        {
             current.Area.Grid.Relocate(new(current.Id), at, StopRange);
+            current.Area.NotifyMonsterPlaced(this, now);
+        }
     }
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;

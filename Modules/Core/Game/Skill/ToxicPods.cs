@@ -7,24 +7,24 @@ using GameServer.Core.World;
 public static partial class Game
 {
     // Monsters are shared by the instance. Count the vines of every caster when updating movement.
-    sealed class ToxicPod(int slow, int cap, double until, double? withered, uint? source, int witheredResistances,
+    sealed class ToxicPod(int slow, int cap, double from, double until, double? withered, uint? source, int witheredResistances,
         ProjectileVector centre, int radius, KillLootSupport? loot)
     {
         public readonly int Slow = slow, Cap = cap;
-        public readonly double Until = until;
+        public readonly double From = from, Until = until;
         public readonly double? Withered = withered;
         public readonly uint? Source = source;
         public readonly int WitheredResistances = witheredResistances;
         public readonly KillLootSupport? Loot = loot;
-        public bool Covers(SpawnedMonster monster, double at) =>
-            (ProjectileSession.Vector(monster.Walk.Position(at)) - centre).Length <= radius;
+        public bool Covers((int X, int Y) cell) => (ProjectileSession.Vector(cell) - centre).Length <= radius;
+        public bool Covers(SpawnedMonster monster, double at) => Covers(monster.Walk.Position(at));
     }
     readonly record struct PodVisit(ToxicPod Pod, double From, double Until)
     {
         // A displacement replaces the walk. Earlier visits have already recorded
         // coverage on the old path and cannot be tested against the new position.
         public bool Covers(SpawnedMonster monster, double at) =>
-            From <= at && at < Until && (at < monster.Walk.LastDisplacementAt || Pod.Covers(monster, at));
+            From <= at && at < Until && (Until < Pod.Until || at < monster.Walk.LastDisplacementAt || Pod.Covers(monster, at));
     }
 
     sealed class ToxicVineSet
@@ -46,24 +46,6 @@ public static partial class Game
             (visits ??= []).Add(new(pod, from, pod.Until));
             if (pod.WitheredResistances < 0)
                 Volatile.Write(ref ResistanceUntil, Math.Max(ResistanceUntil, pod.Until));
-        }
-
-        // A target can leave and re-enter between two projectile pulses.
-        public void Displaced(SpawnedMonster monster, double now)
-        {
-            if (visits is null) return;
-            foreach (var (pod, index) in Pods)
-            {
-                if (index < 0 || now >= pod.Until) continue;
-                bool active = index >= offset && now < visits[index - offset].Until;
-                if (active == pod.Covers(monster, now)) continue;
-                if (active) CloseVisit(index, now);
-                else
-                {
-                    Pods[pod] = offset + visits.Count;
-                    visits.Add(new(pod, now, pod.Until));
-                }
-            }
         }
 
         void CloseVisit(int index, double now)
@@ -127,9 +109,18 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        readonly Dictionary<ToxicPod, HashSet<SpawnedMonster>> podVictims = new(ReferenceEqualityComparer.Instance);
+        // The live slow and Withered change immediately. The projectile pulse pays
+        // only for visits since its previous payment, including visits already closed.
+        sealed class PodExposure
+        {
+            public double? Since;
+            public List<(double From, double Until)>? Closed;
+        }
+
+        GameArea? podArea;
+        readonly Dictionary<ToxicPod, Dictionary<SpawnedMonster, PodExposure>> podVictims = new(ReferenceEqualityComparer.Instance);
         readonly ConditionalWeakTable<SpawnedMonster, PodDamage> dotRemainders = new();
-        sealed class PodDamage { public double Fraction; }
+        sealed class PodDamage { public PendingDotDamage Damage; }
 
         public void RainArt(ProjectileVector at, string? ao, double duration, double? radius = null, float rotation = 0,
             uint? clip = null, (uint Clip, double Seconds)? endClip = null)
@@ -145,18 +136,76 @@ public static partial class Game
                 captureMovement: move => move(to.X, to.Y, (float)seconds));
         }
 
-        void LeavePod(ToxicPod pod, SpawnedMonster m)
+        // Covers all placements, including a first entry between pulses and pulls
+        // that replace a walk without going through the knockback executor.
+        void MoveAcrossPods(SpawnedMonster monster, double now)
+        {
+            foreach (var (pod, victims) in podVictims)
+                if (pod.From <= now && now < pod.Until)
+                    UpdatePodVisit(pod, victims, monster, now);
+        }
+
+        readonly List<(double At, (int X, int Y) Cell)> podSteps = [];
+
+        PodExposure? UpdatePodVisit(ToxicPod pod, Dictionary<SpawnedMonster, PodExposure> victims,
+            SpawnedMonster monster, double now, double? previousPulse = null)
+        {
+            bool eligible = monster.Hostile && !monster.Dead && monster.Life > 0 && !monster.NonTargetable;
+            bool inside = eligible && pod.Covers(monster, now);
+            victims.TryGetValue(monster, out var visit);
+            if (inside == (visit?.Since is not null)) return visit;
+
+            // A normal step still has its path. Use the cell crossing, not the
+            // beginning or end of the projectile pulse, for a change of coverage.
+            if (eligible && previousPulse is double previous && previous < now && monster.Walk.HasPath)
+            {
+                monster.Walk.Steps(Math.Max(previous, monster.Walk.LastDisplacementAt), now, podSteps);
+                foreach (var step in podSteps)
+                    if (pod.Covers(step.Cell) == inside) { now = step.At; break; }
+            }
+            if (inside)
+            {
+                visit ??= victims[monster] = new();
+                visit.Since = now;
+                AnyToxicVines = true;
+                var vines = ToxicVines.GetOrCreateValue(monster);
+                lock (vines.Pods) vines.Enter(pod, now);
+                if (pod.Withered is not null) monster.PresentationChanged?.Invoke();
+            }
+            else if (visit?.Since is double from)
+            {
+                if (eligible && pod.Loot is not null && from < now)
+                    (visit.Closed ??= []).Add((from, now));
+                visit.Since = null;
+                LeavePod(pod, monster, now);
+                if (!eligible || visit.Closed is not { Count: > 0 }) victims.Remove(monster);
+            }
+            return visit;
+        }
+
+        static void LeavePod(ToxicPod pod, SpawnedMonster m, double now)
         {
             if (!ToxicVines.TryGetValue(m, out var vines)) return;
-            lock (vines.Pods) vines.Leave(pod, Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
+            lock (vines.Pods) vines.Leave(pod, now);
             if (pod.Withered is not null) m.PresentationChanged?.Invoke();
+        }
+
+        void RetirePod(ToxicPod pod)
+        {
+            if (!podVictims.Remove(pod, out var victims)) return;
+            if (podVictims.Count == 0 && podArea is { } area)
+            {
+                area.MonsterPlaced -= MoveAcrossPods;
+                podArea = null;
+            }
+            double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+            foreach (var (m, visit) in victims)
+                if (visit.Since.HasValue) LeavePod(pod, m, now);
         }
 
         void ClearPods()
         {
-            foreach (var (pod, victims) in podVictims)
-                foreach (var m in victims) LeavePod(pod, m);
-            podVictims.Clear();
+            foreach (var pod in podVictims.Keys) RetirePod(pod);
         }
 
         public void PlaceToxicPod(ProjectileUse use, ProjectileVector centre, int radius, double duration,
@@ -167,43 +216,45 @@ public static partial class Game
             bool own = offense is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false };
             uint? source = own ? use.Owner.Id : null;
             bool playerOwned = own || offense is { Mirage: false } && (offense.FromTrapOrMine || offense.FromTotem);
-            var pod = new ToxicPod(slow, cap, end / (double)ProjectileRuntime.QuantaPerSecond, withered, source,
+            var pod = new ToxicPod(slow, cap, previous / (double)ProjectileRuntime.QuantaPerSecond,
+                end / (double)ProjectileRuntime.QuantaPerSecond, withered, source,
                 withered is not null && playerOwned ? Math.Min(0, witheredResistances) : 0, centre, radius,
                 dps > 0 ? KillLootSupport.Read(offense?.SkillStats) : null);
+            if (podArea is null)
+            {
+                podArea = Player.Area;
+                podArea.MonsterPlaced += MoveAcrossPods;
+            }
             var victims = podVictims[pod] = [];
             void Tick()
             {
                 long now = Runtime.Now;
                 if (use.Payload is ObjectProjectileOffense && use.CanEmit?.Invoke() == false)
                 {
-                    foreach (var m in victims) LeavePod(pod, m);
-                    podVictims.Remove(pod);
+                    RetirePod(pod);
                     return;
                 }
                 double at = now / (double)ProjectileRuntime.QuantaPerSecond;
-                double seconds = (now - previous) / (double)ProjectileRuntime.QuantaPerSecond;
+                double previousPulse = previous / (double)ProjectileRuntime.QuantaPerSecond;
                 previous = now;
                 foreach (var (id, monster) in Player.Area.Monsters.ToArray())
                 {
-                    bool inside = monster.Hostile && !monster.Dead && monster.Life > 0 && !monster.NonTargetable
-                        && pod.Covers(monster, at);
-                    if (!inside)
+                    var visit = UpdatePodVisit(pod, victims, monster, at, previousPulse);
+                    if (visit is null || dps <= 0 || monster.Dead || monster.Life == 0 || monster.NonTargetable) continue;
+                    var carry = dotRemainders.GetOrCreateValue(monster);
+                    if (visit.Closed is { Count: > 0 } closed)
                     {
-                        if (victims.Remove(monster)) LeavePod(pod, monster);
-                        continue;
+                        foreach (var (from, until) in closed)
+                            carry.Damage.Accrue(monster, from, until, DamageType.Chaos, dps, Player);
+                        closed.Clear();
                     }
-                    if (victims.Add(monster))
+                    if (visit.Since is double since)
                     {
-                        AnyToxicVines = true;
-                        var vines = ToxicVines.GetValue(monster, _ => new());
-                        lock (vines.Pods) vines.Enter(pod, at - seconds);
-                        if (pod.Withered is not null) monster.PresentationChanged?.Invoke();
+                        if (since < at) carry.Damage.Accrue(monster, since, at, DamageType.Chaos, dps, Player);
+                        visit.Since = at;
                     }
-                    var carry = dotRemainders.GetValue(monster, _ => new PodDamage());
-                    double total = carry.Fraction + seconds * dps
-                        * MonsterDotTakenOver(monster, DamageType.Chaos, at - seconds, at, at);
-                    int damage = (int)Math.Clamp(Math.Floor(total), 0, int.MaxValue);
-                    carry.Fraction = total - Math.Floor(total);
+                    else victims.Remove(monster);
+                    int damage = carry.Damage.Take(monster, DamageType.Chaos, out _, out double damageEnd);
                     if (damage == 0) continue;
                     uint lifeBefore = monster.Life;
                     uint shieldBefore = CaptureMonsterShieldForDotLocked(Player.Area, monster);
@@ -214,13 +265,11 @@ public static partial class Game
                     if (stage) CommitProjectileBossStage(this, id, monster, now);
                     if (life == 0)
                     {
-                        RecordDegenLoot(Player.Area, monster, Math.Min(at, Math.BitDecrement(pod.Until)));
+                        CommitDotDeathLocked(Player.Area, id, monster, damageEnd);
                         SetStats(Player, id, [(Stat.HideMiniLifeBar, 1)]);
                         if (DotDeathKind(monster, life) is var deathKind && deathKind != InstanceProtocol.DeathKindNormal)
                             World(id, InstanceProtocol.LifeUpdate(id, life, u2c: deathKind,
                                 orderKey: Player.Connection.LockstepClient ? uint.MaxValue : 0u));
-                        monster.Dead = true;
-                        CleanupDeadMonsterLocked(Player.Area, id, monster);
                         monster.LastHitBy = Player;
                         CollectVaalSoulAtDeathLocked(Player, monster);
                         Enqueue(() => DotKilled(Player, id, monster));
@@ -232,8 +281,7 @@ public static partial class Game
                 if (now < end) Runtime.Schedule(Math.Min(end, now + ProjectileRuntime.QuantaPerSecond / 10), Tick);
                 else
                 {
-                    foreach (var m in victims) LeavePod(pod, m);
-                    podVictims.Remove(pod);
+                    RetirePod(pod);
                     RainArt(centre, burst, 1, radius);
                     var burstUse = offense is null ? use : use with { Payload = offense with { MirageSource = null } };
                     Runtime.Impact(burstUse, centre, new("ToxicRainBurst", radius));
