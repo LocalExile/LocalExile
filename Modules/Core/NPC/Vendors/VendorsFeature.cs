@@ -824,7 +824,8 @@ static class VendorsFeature
     // outputs shown as placeholders verify worst-case room before drawing so a full inventory cannot probe or re-roll the
     // draw, then stack normally onto existing inventory stacks when paid. When it doesn't fit nothing changes and the
     // window stays open. Cancelled: every offered item is in its cell again (it kept it). Then S→C 0xb9 closes the window.
-    internal static async Task CloseSale(Player player, bool accepted, bool toList = false, NpcSale? expected = null)
+    internal static async Task CloseSale(Player player, bool accepted, bool toList = false, NpcSale? expected = null,
+        NpcDialogue? continuing = null)
     {
         NpcSale? sale;
         uint talkingId, revision;
@@ -848,7 +849,8 @@ static class VendorsFeature
         await player.SaleWindowGate.WaitAsync();
         try
         {
-            if (ActiveNpcSale(player) != sale) return;
+            lock (player.Npcs)
+                if (player.Sale != sale || continuing is not null && !continuing.Current()) return;
             if (accepted)
             {
                 offered = items.Offered().OrderBy(i => i.Id).ToList();
@@ -911,18 +913,17 @@ static class VendorsFeature
             }
             else
             {
-                var returned = items.CancelOffers();
-                await CloseSaleWindow(player, sale, accepted: false);
-                if (!player.Closed && !player.LeavingArea)
+                try
                 {
-                    await SendImmediate(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
-                        InstanceProtocol.BackendErrorId.TradeCancelled), "0x0018 vendor trade cancelled");
-                    // Unlock every offered item in place (removing the locked entry first so 0x1421fbc55 does not deduplicate).
-                    foreach (var group in returned.GroupBy(i => i.Row))
-                        await SendImmediate(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(group.Key), items.NextRevision(group.Key),
-                            [.. group.Select(i => i.Item.Id)], [.. group.Select(i => i.Item)]),
-                            $"0x00bf sale cancelled: unlock {group.Count()} item(s)");
+                    await CloseSaleWindow(player, sale, accepted: false);
+                    if (!player.Closed && !player.LeavingArea)
+                    {
+                        await SendImmediate(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                            InstanceProtocol.BackendErrorId.TradeCancelled), "0x0018 vendor trade cancelled");
+                        await RestoreOfferView(player, vendor: true);
+                    }
                 }
+                finally { items.CancelOffers(); }
             }
         }
         finally
@@ -931,6 +932,9 @@ static class VendorsFeature
             if (committed) await GameEvents.RunVendorSaleCompleted(player, offered, paid);
         }
         if (modelChanged) await SendEquipment(player, items);
+        // An option switching away from Sell keeps its own dialogue. Never close and then
+        // recreate its speaker, which may already belong to a different interaction.
+        if (continuing is not null) return;
         // The client is still talking to the NPC (session +0xd7c0 = 2, +0xd7c4 = the NPC, live 2026-10-19) and the player cannot
         // move until 0x84 with object 0 ends the talk (which also plays the NPC's NPCAudios2 farewell, FUN_142150700).
         // Neither Cancel nor Accept sends 0x85 for it, so end it here; the player's own Cancel goes back to the options.
@@ -974,14 +978,13 @@ static class VendorsFeature
             if (!dialogue.Current()) return;
             previous = player.Sale;
         }
-        if (previous is not null) await CloseSale(player, accepted: false, expected: previous);
+        if (previous is not null) await CloseSale(player, accepted: false, expected: previous, continuing: dialogue);
         const uint mine = PlayerTradeMine, theirs = PlayerTradeTheirs;
         var sale = new NpcSale(npc, mine, theirs);
         lock (player.Npcs)
         {
             if (!dialogue.Current() || player.Npcs.GetValueOrDefault(dialogue.Id) != npc
                 || player.Sale is not null || player.PendingTrade is not null || player.Trade is not null) return;
-            ItemsOf(player).CancelOffers();
             player.Shop = null;
             player.Sale = sale;
             player.InNpcTalk = false;
@@ -1168,7 +1171,7 @@ static class VendorsFeature
             if (!dialogue.Current()) return false;
             previous = player.Sale;
         }
-        if (previous is not null) await CloseSale(player, accepted: false, expected: previous);
+        if (previous is not null) await CloseSale(player, accepted: false, expected: previous, continuing: dialogue);
         await RefreshBenchBalance(player, clear: true, still: dialogue.Current);
         lock (player.Npcs)
         {

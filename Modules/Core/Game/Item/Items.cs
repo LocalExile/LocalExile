@@ -6,6 +6,21 @@ public static partial class Game
 {
     sealed class AtlasJewelPickupAbortedException(string message, Exception? innerException = null) : Exception(message, innerException);
 
+    // Keep the cells reserved until their restore reaches the wire. Otherwise a pickup can
+    // remove an item before the delayed restore adds it back with a newer revision.
+    internal static async Task RestoreOfferView(Player player, bool vendor)
+    {
+        var items = ItemsOf(player);
+        foreach (var group in items.OfferedInPlace().GroupBy(i => i.Row))
+        {
+            // A vendor leaves a locked imprint that the client must remove before re-adding the id.
+            var back = group.Select(i => i.Item).ToList();
+            await SendImmediate(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(group.Key),
+                items.NextRevision(group.Key), vendor ? [.. back.Select(i => i.Id)] : [], back),
+                $"0x00bf trade cancelled: restore {back.Count} item(s)");
+        }
+    }
+
     // C→S 0x28: a click on an item. It moves to the cursor inventory (row 12) in one save (PlayerInventories.PickUp): one 0xbf
     // removes it from its inventory, another adds it to the cursor at (0, 0). Refused (logged) when the cursor already holds an
     // item or the item is not there.

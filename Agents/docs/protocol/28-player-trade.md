@@ -91,8 +91,8 @@ Failed settlement leaves both durable inventories unchanged.
 4. **Accept:** 0xb6 counts only for the other offer's current revision; the state goes out as 0xb8 with 0x04 / 0x08.
    Both accepted: `PlayerInventories.CanExchange` checks both sides first, then `Exchange` swaps them in one save per
    side; 0xb9 (accepted) closes both windows. Not enough room clears the acceptances and says so.
-5. **Cancel:** 0xb1, a disconnect or leaving the area (`CancelPlayerTrade`) releases both reservations first, restores
-   both views and closes both windows. The waiting box's Cancel and the notification's decline close the request.
+5. **Cancel:** 0xb1, a disconnect or leaving the area (`CancelPlayerTrade`) restores each view before releasing its
+   reserved cells. A cancellation that races acceptance follows the same request into the open window.
 
 ## 5. Party (live 2026-10-29, two clients in one town)
 
