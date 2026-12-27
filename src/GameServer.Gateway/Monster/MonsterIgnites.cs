@@ -429,6 +429,13 @@ public sealed class MonsterIgnites
         return total;
     }
 
+    static double EffectiveRate(Ignite effect, double extra, double primary, double secondary)
+    {
+        double dps = effect.DamagePerSecond;
+        if (effect.Aggravated && extra > 0) dps *= 1 + extra;
+        return dps * (effect.TakenAsChaos ? secondary : primary);
+    }
+
     void DealingSplit(List<Ignite> live, double nonChaosFactor, double chaosFactor, double aggravatedExtra,
         out double nonChaosRate, out double chaosRate, out Player? primaryOwner, out Player? secondaryOwner)
     {
@@ -438,11 +445,7 @@ public sealed class MonsterIgnites
         if (live.Count == 0) return;
         int limit = DealingLimit(live);
         double extra = Math.Max(0, aggravatedExtra);
-        double Mitigated(Ignite i)
-        {
-            double dps = i.Aggravated && extra > 0 ? i.DamagePerSecond * (1 + extra) : i.DamagePerSecond;
-            return dps * (i.TakenAsChaos ? chaosFactor : nonChaosFactor);
-        }
+        double Mitigated(Ignite i) => EffectiveRate(i, extra, nonChaosFactor, chaosFactor);
         if (limit == 1)
         {
             double strongest = 0;
@@ -1246,14 +1249,16 @@ public sealed class MonsterIgnites
         if (active.Count == 0 && !HasDeferredBalance) return null;
         primaryFactor = Math.Max(0, primaryFactor);
         secondaryFactor = Math.Max(0, secondaryFactor);
-        var live = new List<Ignite>(active.Count);
+        // A walk can change several times between payments. A single effect needs
+        // neither a list of competitors nor a sort to find its owner and rate.
+        var live = active.Count > 1 ? new List<Ignite>(active.Count) : null;
         while (last < until)
         {
             FoldAt(last);
             double end = until;
             if (incoming is not null)
                 foreach (var item in incoming) end = Math.Min(end, item.At);
-            live.Clear();
+            live?.Clear();
             bool fire = false, chaos = false;
             foreach (var effect in active)
             {
@@ -1261,14 +1266,23 @@ public sealed class MonsterIgnites
                 if (start > last) { end = Math.Min(end, start); continue; }
                 if (effect.Until <= last) continue;
                 end = Math.Min(end, effect.Until);
-                live.Add(effect);
+                live?.Add(effect);
                 if (effect.TakenAsChaos) chaos = true;
                 else fire = true;
             }
             if (!fire) carry = default;
             if (!chaos) chaosCarry = default;
-            DealingSplit(live, primaryFactor, secondaryFactor, extra, out double a, out double b,
-                out var primaryOwner, out var secondaryOwner);
+            double a = 0, b = 0;
+            Player? primaryOwner = null, secondaryOwner = null;
+            if (live is not null)
+                DealingSplit(live, primaryFactor, secondaryFactor, extra, out a, out b, out primaryOwner, out secondaryOwner);
+            else if (fire || chaos)
+            {
+                var effect = active[0];
+                double rate = EffectiveRate(effect, extra, primaryFactor, secondaryFactor);
+                if (chaos) (b, secondaryOwner) = (rate, effect.SpreadOwner);
+                else (a, primaryOwner) = (rate, effect.SpreadOwner);
+            }
             if (a > 0 || b > 0)
             {
                 lastDamageAt = end;
@@ -1278,13 +1292,21 @@ public sealed class MonsterIgnites
             }
             last = end;
         }
-        elapsed?.RemoveAll(effect => effect.Until <= until - 10);
-        active.RemoveAll(effect =>
+        if (elapsed is not null)
+            for (int i = elapsed.Count - 1; i >= 0; i--)
+                if (elapsed[i].Until <= until - 10) elapsed.RemoveAt(i);
+        int keep = 0;
+        for (int i = 0; i < active.Count; i++)
         {
-            if (effect.Until > until) return false;
-            RememberElapsed(effect, until);
-            return true;
-        });
+            var effect = active[i];
+            if (effect.Until <= until) RememberElapsed(effect, until);
+            else
+            {
+                if (keep != i) active[keep] = effect;
+                keep++;
+            }
+        }
+        if (keep < active.Count) active.RemoveRange(keep, active.Count - keep);
         // A transfer due at this exact expiry shares the ending stream's fraction. Keep the
         // combined balance unsnapped until payment, just as for an interval ending mid-effect.
         MergeDueAt(until);
