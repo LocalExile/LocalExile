@@ -30,7 +30,7 @@ public static class CampaignChests
     };
 
     sealed record ChestDef(string Id, string Name, string Model, IReadOnlyList<string> Components, int States,
-        int MinLevel, int MaxLevel, ChestTier Tier, bool WoodenBarrel, int Rarity);
+        int MinLevel, int MaxLevel, ChestTier Tier, bool WoodenBarrel, int Rarity, StationaryCollision.ChestProfile Collision);
 
     sealed record ClusterDef(string Id, IReadOnlyList<(ChestDef Chest, int Weight)> Entries, int MinCount, int MaxCount, int Radius);
 
@@ -155,7 +155,8 @@ public static class CampaignChests
                             rarity += mod.Int("Stat1Min");
                 }
                 var tier = isSpecial || isLabyrinthReward ? ChestTier.Rich : woodenBarrel ? ChestTier.Breakable : ClassifyTier(id, name);
-                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier, woodenBarrel, rarity);
+                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier,
+                    woodenBarrel, rarity, StationaryCollision.Chest(id));
                 catalog[id] = def;
                 if (isSpecial && inheritsFrom is { Length: > 0 } specialParent && SpecialStaticChests.Contains(specialParent))
                     catalog.TryAdd(specialParent, def with { Id = specialParent });
@@ -501,12 +502,11 @@ public static class CampaignChests
             // Apply landing clearance after the shuffle to preserve the order of unaffected candidates.
             if (NearArrival(c, 30)) continue;
             if (centres.Any(other => Near(other, c, 24)) || questChestCells.Any(q => Near(q, c, 12))) continue;
-            if (!HasPassageClearance(layout, c.X, c.Y, result)) continue;
-
             bool standalone = themeStandalones.Count > 0 && (themeClusters.Count == 0 || rng.Next(4) == 0);
             if (standalone)
             {
                 var def = themeStandalones[rng.Next(themeStandalones.Count)];
+                if (!HasPassageClearance(layout, c.X, c.Y, def.Collision, result)) continue;
                 result.Add(new PlacedChest(player.Instance.World.TakeObjectId(), result.Count, def.Id, c.X, c.Y,
                     (float)(rng.NextDouble() * Math.Tau), null));
                 centres.Add(c);
@@ -531,11 +531,11 @@ public static class CampaignChests
                     if (doorways.Any(d => Near((x, y), d, DoorwayClearance))) continue;
                     if (questChestCells.Any(q => Near(q, (x, y), 8))) continue;
                     if (result.Any(existing => Near((existing.X, existing.Y), (x, y), 3))) continue;
-                    if (!HasPassageClearance(layout, x, y, result)) continue;
                     int roll = rng.Next(Math.Max(1, totalWeight));
                     var picked = cluster.Entries[^1].Chest;
                     foreach (var (chest, weight) in cluster.Entries)
                         if ((roll -= weight) < 0) { picked = chest; break; }
+                    if (!HasPassageClearance(layout, x, y, picked.Collision, result)) continue;
                     result.Add(new PlacedChest(player.Instance.World.TakeObjectId(), result.Count, picked.Id, x, y,
                         (float)(rng.NextDouble() * Math.Tau), null));
                     added++;
@@ -595,13 +595,13 @@ public static class CampaignChests
     /// <summary>Verifies that placing a container (with player pass-by clearance) at (<paramref name="cx"/>,
     /// <paramref name="cy"/>) alongside already-placed containers does not pinch off any open archway, doorway, bridge,
     /// corridor, or small alcove in a local 17x17 window.</summary>
-    static bool HasPassageClearance(AreaLayout layout, int cx, int cy,
+    static bool HasPassageClearance(AreaLayout layout, int cx, int cy, StationaryCollision.ChestProfile candidate,
         IReadOnlyList<PlacedChest> placed)
     {
         const int radius = 8;
         const int size = radius * 2 + 1;
         const int total = size * size;
-        const int blockHalf = 3;
+        if (!candidate.Blocking) return true;
 
         Span<byte> cell = stackalloc byte[total]; // bit 0: passable, bit 1: reachable before, bit 2: blocked by chest, bit 3: visited after
         for (int vy = 0; vy < size; vy++)
@@ -636,20 +636,23 @@ public static class CampaignChests
         if (reachedBorder < 2) return false;
 
         // 2. Mark candidate chest + player clearance footprint and any nearby already-placed containers.
-        static void MarkBox(Span<byte> grid, int lx, int ly)
+        static void MarkBox(Span<byte> grid, int lx, int ly, int half)
         {
-            int x0 = Math.Max(0, lx - blockHalf), x1 = Math.Min(size - 1, lx + blockHalf);
-            int y0 = Math.Max(0, ly - blockHalf), y1 = Math.Min(size - 1, ly + blockHalf);
+            int x0 = Math.Max(0, lx - half), x1 = Math.Min(size - 1, lx + half);
+            int y0 = Math.Max(0, ly - half), y1 = Math.Min(size - 1, ly + half);
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                     grid[y * size + x] |= 4;
         }
-        MarkBox(cell, radius, radius);
+        MarkBox(cell, radius, radius, candidate.Size + 1);
         for (int i = 0; i < placed.Count; i++)
         {
-            int dx = placed[i].X - cx, dy = placed[i].Y - cy;
-            if (Math.Abs(dx) <= radius + blockHalf && Math.Abs(dy) <= radius + blockHalf)
-                MarkBox(cell, radius + dx, radius + dy);
+            var existing = placed[i];
+            int dx = existing.X - cx, dy = existing.Y - cy;
+            if (!Catalog.TryGetValue(existing.Type, out var def) || !def.Collision.Blocking) continue;
+            int half = def.Collision.Size + 1;
+            if (Math.Abs(dx) <= radius + half && Math.Abs(dy) <= radius + half)
+                MarkBox(cell, radius + dx, radius + dy, half);
         }
 
         // 3. Every remaining locally reachable cell (interior and border) must stay in one connected component.
@@ -711,9 +714,7 @@ public static class CampaignChests
         // A chest is passed by what passes actors and chests (a Shield Charge's steps, 0x141a6f9b0 tests the Chest component
         // with 0x140149cd0): live 2026-12-08, a charge stopped at a cluster of crates the client went through.
         // Plain Positioned bodies also let phasing/Cyclone walks pass (0x141e65ae0).
-        else player.SetObjectBlocker(chest.Id, chest.X, chest.Y, 1,
-            actorOrChest: def.Components.Contains("Actor") || def.Components.Contains("Chest"),
-            collisionRadius: null, blocks: null, phased: true);
+        else def.Collision.Place(player, chest.Id, chest.X, chest.Y);
         shown.Add(chest.Id);
     }
 
@@ -737,7 +738,8 @@ public static class CampaignChests
             return true;
         }
         if (!use.InitialPress && RepeatedInteraction(player, use.TargetId)) return true;
-        if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, 1, out var walk)) return true;
+        int size = Catalog.GetValueOrDefault(chest.Type)?.Collision.Size ?? StationaryCollision.Chest(chest.Type).Size;
+        if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, size, out var walk)) return true;
         using var interaction = new ObjectInteraction(player, use.TargetId, walk.Action);
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
@@ -750,7 +752,8 @@ public static class CampaignChests
         {
             chest = area.Chests!.FirstOrDefault(c => c.Id == use.TargetId) ?? chest;
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea
-                || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (chest.X, chest.Y), 1))
+                || !GameServer.Core.World.PlayerWalk.InWalkUpRange(
+                    player.Walk.Position(AreaTime(player)), (chest.X, chest.Y), size))
                 return true;
             await Open(player, area, chest, action);
         }
