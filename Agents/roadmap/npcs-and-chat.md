@@ -20,10 +20,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The client picks the NPCTalk row itself (`0x141e7d430`).
   Dialogue quest flags and the class gem choices in reward offers 0 and 8 are implemented and live-checked.
   Live-check rapid Sell → Cancel → Sell, switching between a sale and a stash or bench, and walking away during a shop load.
-  Replace Sell with /exchange and a shop or reward window with a player trade.
+  Replace Sell with /exchange and accept a player trade while Gwennen loads her stock.
+  Interrupt an automatic talk and Nessa's Medicine Chest reward with a short step, then reopen each.
+  Check that a trailing dialogue close cannot leave a hidden locker, station, stash or bench usable.
   Check the offer grids and weapon swap. With the offhand wand offered, pick up the main weapon.
-  Check both hands after cancellation, refused travel and reconnect.
-  Take a short step as the Voltaxic Generator opens, then reopen it and check equipment upgrades.
+  Check promotion to the empty main hand after cancellation, refused travel and reconnect.
+  Repeat refused travel across a Game reload and check that ordinary vendor items also unlock.
+  Reload Delve during the walk to the Voltaxic Generator, then reopen it and check equipment upgrades.
   Open a bench during a scripted screen or hand-in.
   Interrupt Valerie before her line starts and check that Velka's Allflame is consumed once.
   Reopen the speaker during lore, identification or merchant loading and check that only the new page appears.
