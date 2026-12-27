@@ -302,23 +302,23 @@ public sealed class AreaObjectRecords(GameArea area)
             if (!objects.TryGetValue(entity, out var records)) return false;
             original = records[0].CreateSequence;
             retired = original <= limit;
-            if (!retired)
-            {
-                // The replacement already owns replay. Old viewers still need the removal
-                // for the caller's exact create, never for the replacement.
-                original = limit;
-            }
-            else
+            if (retired)
             {
                 objects.Remove(entity);
                 directRecipients.Remove(entity);
                 ClearSnapshotsLocked(entity);
+                // A concurrent join must see either the create or the component retirement.
+                if (!area.Owned) area.Delta.DeferComponentRemoval(entity);
             }
+            else if (through is { } previous) original = previous;
+            else return false;
         }
-        if (retired) area.Delta.RetireComponents(entity);
+        if (retired && area.Owned) area.Delta.RemoveIfAbsent(entity);
+        // Even when a replacement already owns replay, notify viewers of the original.
+        // Only a caller that retired replay can take over any further cleanup by ID.
         if (area.Owned && generation == area.DriverGeneration) area.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate);
         else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, original, limit, log, finalUpdate), generation);
-        return true;
+        return retired;
     }
 
     internal void RecordUpdate(uint entity, long sequence, byte[] bytes, Player recipient, string? log)

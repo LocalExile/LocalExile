@@ -120,9 +120,8 @@ public sealed class AreaDelta(GameArea area)
     // so exclude pending retirements from replay as soon as the object is gone.
     readonly HashSet<uint> retiredComponents = [];
 
-    internal void RetireComponents(uint entity)
+    internal void DeferComponentRemoval(uint entity)
     {
-        if (area.Owned) { RemoveIfAbsent(entity); return; }
         lock (viewers)
         {
             if (!retiredComponents.Add(entity) || retiredComponents.Count > 1) return;
@@ -141,7 +140,7 @@ public sealed class AreaDelta(GameArea area)
         foreach (uint id in ids) RemoveIfAbsent(id);
     }
 
-    void RemoveIfAbsent(uint entity)
+    internal void RemoveIfAbsent(uint entity)
     {
         lock (viewers)
             if (viewers.ContainsKey(entity)) return;

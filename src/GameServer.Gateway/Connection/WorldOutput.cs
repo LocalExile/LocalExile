@@ -713,15 +713,15 @@ public sealed class WorldOutput
         lock (sync)
         {
             objects.TryGetValue(record.Entity, out var target);
-            bool pending = target is { State: WorldObject.BirthState.Admitted };
-            if (record.DirectRemoval is { } original && seen != original
-                && !(pending && target!.AreaSequence == original)) return false;
+            var pending = target is { State: WorldObject.BirthState.Admitted } ? target : null;
+            if (record.DirectRemoval is { } original && seen != original && pending?.AreaSequence != original)
+                return false;
             if (target is null) return true;
             // The wire can still hold A while the output has reserved or queued B. Retire
             // only A, before B's packet if both are due in this write.
             if (!target.Placeholder && (target.AreaSequence ?? target.Sequence) > record.RemovalThrough)
             {
-                beforeLocalCreate = pending;
+                beforeLocalCreate = pending is not null;
                 return seen.HasValue;
             }
             if (target.State == WorldObject.BirthState.Reserved || target.RemovalRequested) return false;
