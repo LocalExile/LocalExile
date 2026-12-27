@@ -125,6 +125,7 @@ public static partial class Game
             activity.ObserveDots(id, m);
             m.Contagion.PruneHistory(now);
             m.EssenceDrain.PruneHistory(now);
+            m.PruneCopiedValues(now);
             if (!m.Dead && m.Life > 0)
             {
                 EntityId entity = new(id);

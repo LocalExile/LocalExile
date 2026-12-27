@@ -1260,6 +1260,28 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         double end = Math.Min(current.Until, now);
         if (end > current.From) RememberCopied(source, key, current.From, end, current.Value, now);
     }
+    /// <summary>Retires expired copies to history and drops history older than ten seconds. The area's roster
+    /// pass advances this for targets no longer offered a spread.</summary>
+    public void PruneCopiedValues(double now)
+    {
+        if (copiedValues.Count > 0)
+        {
+            List<(uint Source, string Key)>? remove = null;
+            foreach (var (entry, current) in copiedValues)
+                if (current.Until <= now)
+                {
+                    RememberCopied(entry.Source, entry.Key, current.From, current.Until, current.Value, now);
+                    (remove ??= []).Add(entry);
+                }
+            if (remove is not null) foreach (var entry in remove) copiedValues.Remove(entry);
+        }
+        if (priorCopiedValues is not null)
+        {
+            for (int i = priorCopiedValues.Count - 1; i >= 0; i--)
+                if (priorCopiedValues[i].Until <= now - 10) priorCopiedValues.RemoveAt(i);
+            if (priorCopiedValues.Count == 0) priorCopiedValues = null;
+        }
+    }
 
     /// <summary>Whether any source held a nonzero value at the time being paid, without allocating an iterator.</summary>
     public bool HasSourceValue(string stat, double at)

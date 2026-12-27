@@ -827,7 +827,8 @@ public static partial class Game
                 InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
                     chillMs / 1000d, now, SourceStat, key => source.Effects[key],
                     AilmentArea(SourceStat, _ => 0, spell: false), stated: 30,
-                    default(MonsterElementalAilments.ShockRules), false), countAsInflicted: true, ownAilment: false);
+                    default(MonsterElementalAilments.ShockRules), attachment: null, ownAilment: false),
+                    countAsInflicted: true, ownAilment: false);
             }
             if (comp.IsPermanent && MinionMayTarget(source)
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)

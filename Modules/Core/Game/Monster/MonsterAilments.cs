@@ -650,6 +650,8 @@ public static partial class Game
     {
         if (effect is null) return;
         effect.Inflicter = player.Id;
+        // Callers that create the effect through a forwarding overload set ownership before AddEffect pruning;
+        // keep the wrapper's flag consistent for direct callers of this overload.
         effect.OwnAilment = ownAilment;
         bool startsChill = wasNotChilledBefore || (effect.Kind == Kind.Chill && effect.StartsChill);
         InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted, playerStats, startsChill,
@@ -1908,7 +1910,8 @@ public static partial class Game
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", attacker)
             && m.Ailments.WithoutDamage(Kind.Chill, chillMs / 1000d, now, attacker, targetGet,
-                ailmentArea, null, default(MonsterElementalAilments.ShockRules), playerAilmentOwned) is { } weaponChill)
+                ailmentArea, null, default(MonsterElementalAilments.ShockRules),
+                attachment: null, ownAilment: playerAilmentOwned) is { } weaponChill)
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = context?.AlternateAilmentsPossible == false && !m.Effects.AlternateWhenHitPossible
