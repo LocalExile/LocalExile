@@ -178,6 +178,7 @@ public static partial class Game
         public double Clock;
         // The area the steps last ran in: a new one has none of the last one's stat buffs.
         public GameArea? Area;
+        public Player.AreaRegistration? Registration;
         // The items the steps last saw, and their change count (StatInput.Items).
         public PlayerInventories? Items;
         public Action? ItemsChangedHandler;
@@ -509,6 +510,15 @@ public static partial class Game
         RefreshDoubleStrikeMomentum(player, clock);
         var area = player.Frames.Area;
         if (currentArea is not null && !ReferenceEquals(currentArea, area)) return;
+        if (frame.Registration != player.Registration)
+        {
+            if (frame.Registration is not null)
+            {
+                graph.MarkRule((int)PlayerStatStep.Resonance);
+                PresentStats(player);
+            }
+            frame.Registration = player.Registration;
+        }
         if (!ReferenceEquals(frame.Area, area))
         {
             if (frame.Area is not null)

@@ -196,8 +196,11 @@ public static partial class Game
         bool active = player.SoulEater.Enabled && player.PlayerLife > 0;
         bool usingFlask = Stat.UsingFlask is var flaskKey && currentStats.GetValueOrDefault(flaskKey) != 0;
         int stacks = SoulEaterCount(player, now);
-        bool auraChanged = active != (player.SoulEater.AuraBuff != 0);
-        bool stacksChanged = stacks != player.SoulEater.SentStacks;
+        // Detachment removes the area's rows even when this player keeps its souls.
+        bool auraChanged = active != (player.SoulEater.AuraBuff != 0)
+            || active && !player.Area.Buffs.Has(player.Id, SoulEaterAuraRow, player.Id, auraSource: true);
+        bool stacksChanged = stacks != player.SoulEater.SentStacks
+            || stacks > 0 && player.Area.Buffs.Get(player.Id, SoulEaterBuffRow, player.Id)?.Stacks != stacks;
         bool usingFlaskChanged = usingFlask != player.SoulEater.SentUsingFlask;
         // Even before frames start, a lockstep beam is a typed create replayed to joining viewers.
         // Only predictive output flattens it into private bytes here.
@@ -240,7 +243,7 @@ public static partial class Game
             });
             player.SoulEater.AuraBuff = (ushort)(active ? 1 : 0);
         }
-        if (stacks != player.SoulEater.SentStacks)
+        if (stacksChanged)
         {
             if (stacks == 0) player.Area.Buffs.ClearForPlayer(player, SoulEaterBuffRow, player.Id);
             else player.Area.Buffs.SetForPlayer(player, new(SoulEaterBuffRow, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, stacks)));

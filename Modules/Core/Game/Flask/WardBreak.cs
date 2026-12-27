@@ -187,7 +187,9 @@ public static partial class Game
             ? player.WardBreak.AdrenalineUntil : double.NegativeInfinity;
         double recovery = player.WardBreak.RecoveryUntil(AreaTime(player));
         if (player.SentWard == ward && player.SentAdrenalineUntil == adrenaline
-            && player.SentStunRecoveryUntil == recovery)
+            && player.SentStunRecoveryUntil == recovery
+            && (!ward.Broken || ward.Maximum == 0 || player.Area.Buffs.Has(player.Id, WardBreakEffects.WardBrokenDefinition, player.Id))
+            && (double.IsNegativeInfinity(adrenaline) || player.Area.Buffs.Has(player.Id, WardBreakEffects.AdrenalineDefinition, player.Id)))
             return null;
         // The first area tick can reuse the entry baseline when Ward, Adrenaline and Stun Recovery are inactive.
         if (player.SentWard is null && ward == (0u, false)

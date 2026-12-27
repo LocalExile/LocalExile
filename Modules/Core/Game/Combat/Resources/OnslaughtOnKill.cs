@@ -310,6 +310,8 @@ public static partial class Game
         var onslaught = ItemsFor(player).Onslaught;
         bool hidden = onslaught is null || player.UtilityFlaskEffects.ShowsOnslaught
             || player.MagebloodBuffs.Values.Any(b => b.Extra is not null);
+        if (o.Buff != 0 && !hidden && !player.Area.Buffs.Has(player.Id, onslaught!.BuffRow, player.Id))
+            o.Buff = 0;
         if (o.Present(AreaTime(player), player.PlayerLife > 0, hidden) is not var (removed, seconds, stats))
             return null;
         var bytes = new List<byte>();

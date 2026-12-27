@@ -46,6 +46,7 @@ public static partial class Game
     {
         public readonly int Epoch = owner.ProjectileEpoch;
         public readonly ResonanceCounter[] Counters = new ResonanceCounter[3];
+        public Player.AreaRegistration Registration = owner.Registration;
         public readonly bool[] BuffActive = new bool[3];
         public readonly int[] Shown = new int[3];
     }
@@ -103,7 +104,7 @@ public static partial class Game
                 else if (now >= counter.GainUntil && state.BuffActive[i])
                 {
                     state.BuffActive[i] = false;
-                    player.Area.Buffs.Clear(player.Id, types[i].Buff, player.Id);
+                    player.Area.Buffs.ClearForPlayer(player, types[i].Buff, player.Id);
                 }
                 next = Math.Min(next, counter.ReadAgainAt(now));
             }
@@ -116,10 +117,17 @@ public static partial class Game
         // stays empty however far the counter climbs (live 2026-12-05). The instance keeps its place as the count moves.
         void Show(Player player, ResonanceState state, int i, int value)
         {
+            // A retained bot can return before the next threshold. The counters survive
+            // the absence, but the old registration's ring no longer exists.
+            if (state.Registration != player.Registration)
+            {
+                Array.Clear(state.BuffActive);
+                state.Registration = player.Registration;
+            }
             if (state.BuffActive[i] && state.Shown[i] == value) return;
             var buff = new Buff(types[i].Buff, player.Id,
                 Stacks: (ushort)Math.Clamp(value, 0, MaximumResonance), KeepInstance: true);
-            if (!player.Area.Buffs.TrySet(player.Id, buff)) return;
+            if (!player.Area.Buffs.TrySetForPlayer(player, buff)) return;
             state.BuffActive[i] = true;
             state.Shown[i] = value;
         }
@@ -127,7 +135,7 @@ public static partial class Game
         public bool Clear(Player player)
         {
             if (!states.Remove(player)) return false;
-            foreach (var type in types) player.Area.Buffs.Clear(player.Id, type.Buff, player.Id);
+            foreach (var type in types) player.Area.Buffs.ClearForPlayer(player, type.Buff, player.Id);
             return true;
         }
     }

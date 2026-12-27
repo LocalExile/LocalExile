@@ -206,6 +206,9 @@ public static partial class Game
             player.Rage.Restore(entry.State, AreaTime(player));
     }
 
+    static bool RagePresented(Player player, RageState.Value value) => player.SentRage == value
+        && (value.Current == 0 || player.Area.Buffs.Get(player.Id, 1060, player.Id)?.Stacks == value.Current);
+
     // Executed inside the connection's send gate so a queued refresh cannot resurrect a dead/retired balance or buff.
     public static byte[]? RagePresentation(Player player, RagePrepared? prepared = null)
     {
@@ -228,7 +231,7 @@ public static partial class Game
         if (value.Maximum > 0 && value.Current >= value.Maximum
             && (player.SentRage is not { } sent || sent.Maximum == 0 || sent.Current < sent.Maximum))
             LoyaltyMaxRageLocked(player, stats);
-        if (player.SentRage == value && player.SentVaalPrevention == prevention) return [];
+        if (RagePresented(player, value) && player.SentVaalPrevention == prevention) return [];
         bool speedChanged = RageStat(stats, Stat.MovementSpeedPlusPctPer5Rage) != 0
             && (player.SentRage?.Effective ?? 0) / 5 != value.Effective / 5;
         bool armourChanged = RageStat(stats, Stat.ArmourPlusPctPerRage) != 0
@@ -441,7 +444,7 @@ public static partial class Game
         if (CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired)
         {
             var value = player.Rage.Read(AreaTime(player), RageStats.Inputs(player, name => RageStat(stats, name)));
-            if (player.SentRage != value) changed = value;
+            if (!RagePresented(player, value)) changed = value;
         }
         // An unchanged value goes nowhere near the send gate: RagePresentation rebuilds the player's stats under it, and the
         // 10 checks a second held every hit, echo and move behind that work (live 2026-11-05: the input queue grew to 16 s,
