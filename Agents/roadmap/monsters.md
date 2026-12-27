@@ -42,6 +42,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
+  Black Core re-entry during and after a heart phase still needs visual checks in Act 4 and maps.
   Compare Core's natural combat timing and recovery against a reference fight.
   Calibrate Act 5 Kitava's attack weights, shockwave reach, swipe hit intervals, darkness trails and X Blast radii
   against a campaign capture.
