@@ -97,7 +97,13 @@ public sealed class Store<T> : IEntityStore
     public T? Get(EntityId id) => values.TryGetValue(id, out var value) ? value : default;
     public bool TryGet(EntityId id, out T value) => values.TryGetValue(id, out value!);
     public void Set(EntityId id, T value) => values[id] = value;
-    public bool Remove(EntityId id) => values.TryRemove(id, out _);
+    internal Action<EntityId>? Removed { get; init; }
+    public bool Remove(EntityId id)
+    {
+        if (!values.TryRemove(id, out _)) return false;
+        Removed?.Invoke(id);
+        return true;
+    }
 
     /// <summary>The value, made by <paramref name="create"/> the first time.</summary>
     public T GetOrAdd(EntityId id, Func<EntityId, T> create)

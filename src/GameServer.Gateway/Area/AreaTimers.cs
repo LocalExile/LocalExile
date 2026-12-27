@@ -97,14 +97,19 @@ public sealed class AreaTimer
 /// </summary>
 public sealed class AreaTimers
 {
-    readonly Lock gate = new();
+    readonly Lock gate;
+    readonly Action<EntityId>? retired;
     readonly Entities entities;
     readonly HashSet<AreaTimer> active = [];
     readonly List<AreaTimer> added = [];
     bool updating;
 
-    public AreaTimers(Entities entities)
+    public AreaTimers(Entities entities) : this(entities, new(), null) { }
+
+    internal AreaTimers(Entities entities, Lock gate, Action<EntityId>? retired)
     {
+        this.gate = gate;
+        this.retired = retired;
         this.entities = entities;
         entities.Removed += DropOwner;
     }
@@ -177,6 +182,7 @@ public sealed class AreaTimers
         timer.Queued = false;
         timer.Scheduler = null;
         active.Remove(timer);
+        if (timer.Owner is { } owner) retired?.Invoke(owner);
     }
 
     /// <summary>Runs every timer due at or before <paramref name="frame"/>, in due order (then in the order they were added).</summary>

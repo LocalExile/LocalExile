@@ -281,14 +281,34 @@ public sealed class GameArea(ulong seed) : IHasComponents
 
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((double X, double Y) at, double radius) =>
         MonstersNear(((int)Math.Round(at.X), (int)Math.Round(at.Y)), radius + 1);
-    public AreaTimers Timers => timers ??= new(Entities);
-    AreaTimers? timers;
+    public AreaTimers Timers => timers ?? StartTimers();
+    volatile AreaTimers? timers;
+
+    AreaTimers StartTimers()
+    {
+        lock (PlayerEntityGate) return timers ??= new(Entities, PlayerEntityGate, EffectEnded);
+    }
+
+    /// <summary>Install deferred work only while its original player still owns the entity.
+    /// A transfer can leave a live entity temporarily absent from the roster.</summary>
+    public AreaTimer AddPlayerTimer(Player.AreaRegistration registration, AreaTimer timer)
+    {
+        lock (PlayerEntityGate)
+        {
+            if (timer.Owner is { } id && (playerEntities.TryGetValue(id, out var owner)
+                ? owner == registration.Entity : registration.CurrentEntity(this)))
+                return Timers.Add(timer, Frame);
+        }
+        timer.Cancel();
+        return timer;
+    }
 
     // The same player can leave the roster and resume a failed transfer without losing
     // its gameplay state. A different player reusing the id starts with empty stores,
     // even if the old connection is still framed or has already left the roster.
     internal readonly Lock PlayerEntityGate = new();
     readonly Dictionary<EntityId, Player.AreaRegistration> playerEntities = [];
+    volatile HashSet<EntityId>? absentOwners;
 
     internal Player.AreaRegistration? PlayerEntity(EntityId id)
     {
@@ -312,6 +332,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (PlayerEntityGate)
         {
             var id = new EntityId(player.Id);
+            ForgetAbsence(id);
             var previous = playerEntities.GetValueOrDefault(id);
             if (previous?.BelongsTo(player) == true) return null;
             playerEntities[id] = player.Registration.Entity;
@@ -330,10 +351,28 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (PlayerEntityGate)
         {
             var id = new EntityId(player.Id);
-            if (playerEntities.GetValueOrDefault(id)?.BelongsTo(player) == true
-                && !Entities.HasComponents(id) && timers?.HasOwner(id) != true)
-                playerEntities.Remove(id);
+            if (playerEntities.GetValueOrDefault(id)?.BelongsTo(player) != true) return;
+            if (!Entities.HasComponents(id) && timers?.HasOwner(id) != true) playerEntities.Remove(id);
+            else (absentOwners ??= []).Add(id);
         }
+    }
+
+    // Timer retirement and admission share the gate. A component can end on another
+    // thread, so recheck absence after taking the gate even when notified late.
+    void EffectEnded(EntityId id)
+    {
+        if (absentOwners is null) return;
+        lock (PlayerEntityGate)
+        {
+            if (absentOwners?.Contains(id) != true || Entities.HasComponents(id) || timers?.HasOwner(id) == true) return;
+            playerEntities.Remove(id);
+            ForgetAbsence(id);
+        }
+    }
+
+    void ForgetAbsence(EntityId id)
+    {
+        if (absentOwners?.Remove(id) == true && absentOwners.Count == 0) absentOwners = null;
     }
 
     internal Action? RetireEntity(Player player)
@@ -344,6 +383,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
             var id = new EntityId(player.Id);
             if (!Buffs.CanRetire(player, local: true)
                 || playerEntities.GetValueOrDefault(id)?.BelongsTo(player) == false) return null;
+            ForgetAbsence(id);
             if (playerEntities.Remove(id, out var previous)) previous.RetireEntity();
             Zones.DropOwner(id);
             Entities.ClearComponents(id, removePlayer: true);
@@ -385,7 +425,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
             foreach (var entry in stores)
                 if (entry.Type == type && Equals(entry.Key, key))
                     return (Store<T>)entry.Store;
-            var store = new Store<T>();
+            var store = new Store<T> { Removed = EffectEnded };
             Entities.Track(store);
             var next = new AreaStoreEntry[stores.Length + 1];
             stores.CopyTo(next, 0);
@@ -477,6 +517,11 @@ public sealed class GameArea(ulong seed) : IHasComponents
                 else kept?.Add(current[i]);
             }
             if (kept is not null) Volatile.Write(ref stores, [.. kept]);
+        }
+        lock (PlayerEntityGate)
+        {
+            if (absentOwners is not null)
+                foreach (var id in absentOwners.ToArray()) EffectEnded(id);
         }
     }
 }
