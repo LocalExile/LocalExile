@@ -1155,13 +1155,16 @@ static class VendorsFeature
         {
             var account = PersonalStashOf(player);
             int cost = 0;
-            var window = Saves.Atomically(() =>
+            VendorStock.Window? window;
+            lock (player.Npcs)
             {
-                lock (player.Npcs)
+                window = Saves.Atomically(() =>
+                {
                     if (!CurrentShop(player, shop, npcObject)) return null;
-                cost = KiracTiers.For(account).ShopRerollCost;
-                return account.TrySpendGold(cost) is null ? null : BuildWindow(player, shop.Npc, [], refresh: true);
-            });
+                    cost = KiracTiers.For(account).ShopRerollCost;
+                    return account.TrySpendGold(cost) is null ? null : BuildWindow(player, shop.Npc, [], refresh: true);
+                });
+            }
             if (!ReferenceEquals(ActiveNpcShop(player), shop)) return;
             await Send(player, InstanceEntities.Gold(account.Gold), "0x02aa Kirac refresh balance");
             if (window is not null) await OpenNpcShop(player, npcObject, shop.Npc, window, refreshing: shop);
