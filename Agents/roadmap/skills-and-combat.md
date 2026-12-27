@@ -138,7 +138,9 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   Check for lingering buff observers after aborted entries and verify Soul Eater beams on co-op entry.
   Check life recovery and Reave decay across a roster gap, then overlapping Shaper's Presence on a replacement ally.
   Check Cyclone stages, Pact boons, Innervation and Smoke Mine expiry after a player returns under a reused id.
-  Check SSF town arrivals during a failed transfer for missing or duplicate players and equipment on both clients.
+  Check Steel Ward expiry, Petrification Statue cooldowns and Vaal Righteous Fire marks after caster replacement.
+  Keep an ally still while replacing a Clarity caster and check the ally's stats and buff row.
+  Check SSF town arrivals and departures during overlapping failed transfers for stale or duplicate peers and gear.
   Verify bar bindings during a held guard and skill removals after queued Rage and Vaal soul gains during Momentum.
   Compare stats CPU and area frame pauses during dense poison fights with combat tracing off and on.
 - Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and

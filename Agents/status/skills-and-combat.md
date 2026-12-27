@@ -274,7 +274,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Replacements get fresh buff timers and nearby auras, and returning players recover life updates and bar bindings.
+- Returning players recover current stats and bar bindings, and stationary allies lose a replaced caster's auras.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
 - Vaal Power Siphon and Lightning Arrow totems fire once.
