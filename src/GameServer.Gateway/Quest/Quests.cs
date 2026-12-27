@@ -737,7 +737,7 @@ public static partial class Quests
         key = string.Empty;
         if (sources.Length == 0) return RuleSet.Empty;
         if (sources.Length == view.Sources.Length) return view.Everything;
-        key = string.Join(',', sources);
+        key = string.Join('\0', sources);
         return view.BySources.GetValueOrDefault(key);
     }
 
