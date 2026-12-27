@@ -35,7 +35,7 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         uint id = create.Entity;
         if (rosterCreates.Remove(id) || objects.ContainsKey(id)) area.Delta.DeferComponentRemoval(id);
-        NoteSuccessorLocked(id, create.CreateSequence);
+        NotePublicationLocked(id, create.CreateSequence, create.Bytes);
         objects[id] = [create];
         if (recipient is null) directRecipients.Remove(id);
         else directRecipients[id] = [recipient];
@@ -236,8 +236,7 @@ public sealed class AreaObjectRecords(GameArea area)
                 objects.TryGetValue(entity, out var existing);
                 // A duplicate already in progress when its original retires belongs to
                 // that old lifetime, even if the ID has since been reused with the same bytes.
-                if (attempt?.PreviousBytes is { } previous && attempt.PreviousSequence != existing?[0].CreateSequence
-                    && previous.AsSpan().SequenceEqual(copy))
+                if (attempt is not null && attempt.RepeatsRetired(copy, existing?[0].CreateSequence))
                 {
                     RetireLate(attempt);
                     return;
@@ -347,7 +346,7 @@ public sealed class AreaObjectRecords(GameArea area)
             directRecipients.Remove(id);
             ClearSnapshotsLocked(id);
         }
-        NoteSuccessorLocked(id, sequence);
+        NotePublicationLocked(id, sequence);
         rosterCreates[id] = sequence;
     }
 
@@ -357,23 +356,38 @@ public sealed class AreaObjectRecords(GameArea area)
             ? roster : objects.GetValueOrDefault(entity)?[0].CreateSequence;
     }
 
-    // Keep successor information only as long as an older send is inside the gate.
+    // A writer can still be projecting its bytes when another viewer finishes.
+    // Keep earlier bodies only for the lifetime of this write, including the
+    // body already in replay at entry. A different body can still replace them.
     sealed class DirectCreate(long started, Player.ProjectileRegistration registration, AreaDelta.Record? previous)
     {
         internal readonly long Started = started;
         internal readonly Player.ProjectileRegistration Registration = registration;
-        internal readonly byte[]? PreviousBytes = previous?.Bytes;
-        internal readonly long? PreviousSequence = previous?.CreateSequence;
+        List<(long Sequence, byte[] Bytes)>? earlier = previous is { } create
+            ? [(create.CreateSequence, create.Bytes)] : null;
         internal long? Successor;
+
+        internal void Observe(long sequence, byte[]? bytes)
+        {
+            if (sequence > Started) Successor ??= sequence;
+            else if (sequence < Started && bytes is not null) (earlier ??= []).Add((sequence, bytes));
+        }
+
+        internal bool RepeatsRetired(byte[] bytes, long? current)
+        {
+            if (earlier is not null)
+                foreach (var prior in earlier)
+                    if (prior.Sequence != current && prior.Bytes.AsSpan().SequenceEqual(bytes)) return true;
+            return false;
+        }
     }
 
     readonly Dictionary<(Player Owner, uint Id), DirectCreate> writing = [];
 
-    void NoteSuccessorLocked(uint id, long sequence)
+    void NotePublicationLocked(uint id, long sequence, byte[]? bytes = null)
     {
         foreach (var attempt in writing.Values)
-            if (attempt.Registration.Id == id && attempt.Started < sequence)
-                attempt.Successor ??= sequence;
+            if (attempt.Registration.Id == id) attempt.Observe(sequence, bytes);
     }
 
     internal long BeginCreate(Player owner, Player.ProjectileRegistration registration)
