@@ -114,7 +114,7 @@ public sealed class AreaBuffs(GameArea area)
         lock (gate)
         {
             clearVersion = 0;
-            if (roster is not null && !ReferenceEquals(roster.Player(entity), owner)) return null;
+            if (roster is not null && !roster.CanPublish(entity, owner)) return null;
             rowObservers ??= [];
             PruneObservers();
             var changes = Observer(entity);
@@ -474,7 +474,7 @@ public sealed class AreaBuffs(GameArea area)
 
         lock (gate)
         {
-            if (requiredOwner is not null && !ReferenceEquals(requiredOwner.Instance.Player(entity), requiredOwner)) return;
+            if (requiredOwner is not null && !requiredOwner.Instance.Presence.CanPublish(entity, requiredOwner)) return;
             // The predicate may have changed this entity, including replacing a buff under the same key.
             int count = 0;
             foreach (var (key, buff) in LiveLocked(entity))

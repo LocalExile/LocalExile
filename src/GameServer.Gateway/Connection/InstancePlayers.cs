@@ -25,23 +25,41 @@ public sealed class InstancePresence
     Player[] _playerSnapshot = [];
     public void AddPlayer(Player player)
     {
-        player.HasJoinedInstance = true;
-        _transferring.TryRemove(player.Id, out _);
-        _players[player.Id] = player;
-        RefreshSnapshot();
+        lock (_snapshotGate)
+        {
+            _transferring.TryRemove(player.Id, out _);
+            _players.TryGetValue(player.Id, out var previous);
+            if (ReferenceEquals(previous, player)) return;
+            _players[player.Id] = player;
+            player.HasJoinedInstance = true;
+            RegistrationChanged(previous);
+        }
     }
     public void RemovePlayer(uint id)
     {
-        if (_players.TryRemove(id, out var removed) && !removed.Closed && removed.LeavingArea)
-            _transferring[id] = removed;
-        else if (_transferring.TryGetValue(id, out var existing) && (existing.Closed || !existing.LeavingArea))
-            _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
-        RefreshSnapshot();
-    }
-    void RefreshSnapshot()
-    {
         lock (_snapshotGate)
-            _playerSnapshot = _players.IsEmpty ? [] : [.. _players.Values];
+        {
+            if (_players.TryRemove(id, out var removed) && !removed.Closed && removed.LeavingArea)
+                _transferring[id] = removed;
+            else if (_transferring.TryGetValue(id, out var existing) && (existing.Closed || !existing.LeavingArea))
+                _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
+            if (removed is not null) RegistrationChanged(removed);
+        }
+    }
+    // An entry snapshot can subscribe before the first area step. Detach only the displaced owner, in its own
+    // world, while registration changes are serialized so a rejoin cannot lose its new subscription.
+    void RegistrationChanged(Player? departed)
+    {
+        Volatile.Write(ref _playerSnapshot, _players.IsEmpty ? [] : [.. _players.Values]);
+        departed?.Frames.Area?.Buffs.StopObservingRows(departed.Id, departed);
+    }
+    /// <summary>Initial snapshots can precede registration. Once the player joins, even before PlayerSent,
+    /// only the current owner of the id can publish for it.</summary>
+    public bool CanPublish(uint id, object? owner)
+    {
+        if (owner is not Player player || player.Id != id || player.Closed || player.LeavingArea) return false;
+        return _players.TryGetValue(id, out var current) ? ReferenceEquals(current, player)
+            : !player.HasJoinedInstance && ReferenceEquals(player.Instance?.Presence, this);
     }
     /// <summary>Zero-allocation snapshot of all players currently registered in this instance (caller filters by
     /// <see cref="IsInGame"/> and <c>Id</c>).</summary>

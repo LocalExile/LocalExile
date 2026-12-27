@@ -134,7 +134,8 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
-- Check shared auras during server-driven player replacement before the first Stats pass and after a Game reload.
+- Check Clarity on both clients when a server-driven player is replaced during entry or after a Game reload.
+  Check that repeated departures before the first Stats pass leave no buff observers behind.
   Check Soul Eater beams on co-op entry and Vaal soul removals when an observer returns after a kill.
   Compare stats CPU and area frame pauses during dense poison fights with combat tracing off and on.
 - Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
