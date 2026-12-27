@@ -1044,7 +1044,9 @@ public static partial class MonsterSkills
                 if (delayedWarp && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
             }
             // The AI selected this leap as its ordinary attack. Use the same action speed as the planner.
-            bool nativeLeap = !lyciaSlam && landingHit is not null && ReferenceEquals(a, m.Attack);
+            bool timedLeap = use.Shape == MonsterSkillShape.Travel && !isDash && !corpseWarp && a.Effect is int leap
+                && SkillCatalog.ActionTypeId(leap) is "LeapSlam" or "DashToTarget" or "WhirlingLeap";
+            bool nativeLeap = !lyciaSlam && (timedLeap || landingHit is not null) && ReferenceEquals(a, m.Attack);
             if (MonsterSwingOrderLocked(player, m, a, action, nativeLeap, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             from = order.From;
@@ -1067,8 +1069,7 @@ public static partial class MonsterSkills
                 m.ClientActionWalkStop = null;
                 m.Walk.Slide(target.X, target.Y, seconds, startedAt);
             }
-            else if (use.Shape == MonsterSkillShape.Travel && !corpseWarp && a.Effect is int leap
-                && SkillCatalog.ActionTypeId(leap) is "LeapSlam" or "DashToTarget" or "WhirlingLeap")
+            else if (timedLeap)
             {
                 var clip = m.Variety is { } leaper ? SkillsFor(player).MonsterContact(leaper.Id,
                     string.IsNullOrEmpty(a.AnimationKey) ? "LeapSlam" : a.AnimationKey, seq, "LeapSlam") : null;
