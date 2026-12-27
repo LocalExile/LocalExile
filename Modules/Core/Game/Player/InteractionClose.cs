@@ -39,8 +39,7 @@ public static partial class Game
         try
         {
             var here = player.Walk.Position(at);
-            bool closeNpc = false;
-            uint closeRevision = 0;
+            NpcDialogue? closed = null;
             PendingTalk534Reconcile? deferredTalk534 = null;
             lock (player.Npcs)
             {
@@ -52,25 +51,22 @@ public static partial class Game
                     int size = npc is null ? 0 : NpcInteractionSize(npc);
                     if (npc is null || BeyondCloseRange(here, movingTo, (npc.X, npc.Y), size))
                     {
-                        closeNpc = true;
                         deferredTalk534 = TakePendingTalk534ForTeardown(player);
-                        ClearNpcDialogueState(player);
-                        closeRevision = player.NpcDialogueRevision;
+                        closed = NpcDialogue.Close(player);
                         player.Shop = null;
                     }
                 }
             }
-            if (closeNpc)
+            if (closed is not null)
             {
                 if (deferredTalk534 is not null)
                     await ReconcilePendingTalk534(player, deferredTalk534);
-                await GameEvents.RunNpcDialogueClosing(player);
-                bool sendClose;
-                lock (player.Npcs)
-                    sendClose = closeRevision == player.NpcDialogueRevision && !HasActiveNpcPanel(player);
-                if (sendClose)
-                    await Send(player, InstanceNpcs.Talk(0),
-                        "0x0084 object 0: npc interaction closed (moved out of range)");
+                await GameEvents.RunNpcDialogueClosing(player, closed.Current);
+                await Send(player, InstanceNpcs.Talk(0),
+                    "0x0084 object 0: npc interaction closed (moved out of range)", still: () =>
+                    {
+                        lock (player.Npcs) return closed.Current() && !HasActiveNpcPanel(player);
+                    });
             }
             if (player.StashOpen && BeyondCloseRange(here, movingTo, player.StashAt, Player.StashBlockerSize))
             {

@@ -2584,6 +2584,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public HashSet<(int Row, byte Level)> MonsterTypes => Area.MonsterTypes;
     // The open sell window (Sell Items): what the player offered and what the NPC offers back.
     public NpcSale? Sale;
+    // Successive windows reuse the same two inventory ids, even across a module reload.
+    public SemaphoreSlim SaleWindowGate { get; } = new(1, 1);
     // The shop tab opened last (Purchase Items), with what is left in it.
     public OpenShop? Shop;
     // The town's Stash object (0 = none here), and the stash tabs whose inventory this connection has sent (0xc0 + 0xc8).

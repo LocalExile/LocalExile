@@ -69,14 +69,19 @@ public static partial class Game
         await RefreshBenchBalance(player, clear: true);
         if (!Current() || !Allowed()) return;
         await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash");
-        if (!Current() || !Allowed()) return;
-        player.GuildStashOpen = true;
+        if (!Allowed()) return;
+        lock (player.Npcs)
+        {
+            if (!Current() || HasActiveNpcPanel(player)) return;
+            player.GuildStashOpen = true;
+        }
+        bool Open() => Current() && player.GuildStashOpen && !HasActiveNpcPanel(player);
         var guild = GuildStashOf(player);
         var tabs = guild.Records(null, SnapshotTabsSent(player, guild), ItemsFor(player));
-        await Send(player, InstanceStash.TabList(tabs, InstanceStash.Guild), $"0x0136 guild stash tab list: {tabs.Count} tab(s)");
+        await Send(player, InstanceStash.TabList(tabs, InstanceStash.Guild), $"0x0136 guild stash tab list: {tabs.Count} tab(s)", still: Open);
         await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenGuildStashUi, use.TargetId,
             InstanceStash.NoAffinity),
-            "0x007b open the guild stash", still: Current);
+            "0x007b open the guild stash", still: Open);
     }
 
     // IsCraftingBench also marks lockers and map devices. Match the station families in HideoutDoodads.

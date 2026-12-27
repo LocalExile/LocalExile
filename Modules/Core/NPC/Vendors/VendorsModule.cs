@@ -64,15 +64,16 @@ public sealed class VendorsModule : IModule
         GameEvents.NpcDialogueClosing.Add(module.Manifest.Id, async player =>
         {
             uint revision;
-            lock (player.Npcs) revision = player.NpcDialogueRevision;
+            NpcSale? sale;
+            OpenShop? shop;
+            lock (player.Npcs) (revision, sale, shop) = (player.NpcDialogueRevision, player.Sale, player.Shop);
             await FinishLillyGemIntroduction(player);
             lock (player.Npcs)
             {
-                if (revision != player.NpcDialogueRevision) return;
+                if (revision != player.NpcDialogueRevision || player.Shop != shop || player.Sale != sale) return;
                 player.Shop = null;
-                if (player.Sale is null) return;
             }
-            await CloseSale(player, accepted: false);
+            if (sale is not null) await CloseSale(player, accepted: false, expected: sale);
         });
         GameEvents.InventoryPick.Add(module.Manifest.Id, async (player, pick) =>
         {
@@ -162,7 +163,8 @@ public sealed class VendorsModule : IModule
             // A trade between players has these messages first.
             if (player.Trade is not null) return false;
             uint revision = InstanceNpcs.ReadTradeAccept(bytes);
-            await CloseSale(player, accepted: ActiveNpcSale(player) is { } s && Volatile.Read(ref s.TheirsRevision) == revision);
+            if (ActiveNpcSale(player) is { } sale)
+                await CloseSale(player, accepted: Volatile.Read(ref sale.TheirsRevision) == revision, expected: sale);
             return true;
         });
         GameEvents.Packet(InstanceNpcs.TradeAnswerId).Add(module.Manifest.Id, async (player, bytes) =>

@@ -85,31 +85,38 @@ public static partial class Game
     {
         NpcDialogue dialogue;
         OpenShop? shop;
+        NpcSale? sale;
         lock (player.Npcs)
         {
             if (!HasActiveNpcPanel(player)) return;
             dialogue = new(player, player.TalkingTo, player.NpcDialogueRevision);
             shop = player.Shop;
+            sale = player.Sale;
             player.NpcWindowOpen = false;
             player.NpcListReturn = null;
             player.NpcOptionPicked = false;
             NpcWalkOffAt.Remove(player);
         }
-        await GameEvents.RunNpcDialogueClosing(player, dialogue.Current);
+        await GameEvents.RunNpcDialogueClosing(player, Closing);
         lock (player.Npcs)
-            if (!Current()) return;
+            if (!Closing() || player.Sale is not null) return;
         await FlushPendingNpcFinishFlags(dialogue);
         await FlushPendingTalk534OnTeardown(dialogue);
         lock (player.Npcs)
         {
-            if (!Current()) return;
+            if (!Closing() || player.Sale is not null) return;
             dialogue = NpcDialogue.Close(player);
             player.Shop = null;
         }
         await Send(player, InstanceNpcs.Talk(0), log, still: dialogue.Current);
 
-        // The sale handler may already have ended the dialogue and sent Talk(0), or another sale may own it now.
-        bool Current() => dialogue.Current() && player.Sale is null && (player.Shop is null || player.Shop == shop);
+        // An option can replace the original window without starting another walk or changing speakers.
+        bool Closing()
+        {
+            lock (player.Npcs)
+                return dialogue.Current() && !player.NpcOptionPicked && !player.NpcWindowOpen
+                    && (player.Sale is null || player.Sale == sale) && (player.Shop is null || player.Shop == shop);
+        }
     }
 
     /// <summary>Whether closing the NPC window that is open now leads back to the NPC's option list: a quest's reward
