@@ -510,14 +510,18 @@ public static partial class Game
         RefreshDoubleStrikeMomentum(player, clock);
         var area = player.Frames.Area;
         if (currentArea is not null && !ReferenceEquals(currentArea, area)) return;
-        if (frame.Registration != player.Registration)
+        var registration = player.Registration;
+        if (frame.Registration != registration)
         {
             if (frame.Registration is not null)
             {
+                // The previous list may still be staged under the old registration.
+                // Publish the current values once even if no threshold changed.
+                lock (frame) frame.PublishValues = true;
                 graph.MarkRule((int)PlayerStatStep.Resonance);
                 PresentStats(player);
             }
-            frame.Registration = player.Registration;
+            frame.Registration = registration;
         }
         if (!ReferenceEquals(frame.Area, area))
         {

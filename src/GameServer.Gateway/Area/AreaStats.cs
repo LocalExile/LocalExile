@@ -14,7 +14,7 @@ public sealed class AreaStats(GameArea area)
     /// <summary>A stats record was written for an entity (the game relays a lockstep walk on its movement stats).</summary>
     public static Action<GameArea, uint, IReadOnlyList<(uint Key, int Value)>>? Written;
 
-    readonly Dictionary<uint, Dictionary<uint, int>> written = [];
+    readonly Dictionary<uint, Pending<Dictionary<uint, int>>> written = [];
     // The keys of each entity's last whole list: a key missing from the next one is cleared.
     readonly Dictionary<uint, HashSet<uint>> listed = [];
     readonly record struct Pending<T>(T Value, Player.AreaRegistration? Owner)
@@ -32,14 +32,16 @@ public sealed class AreaStats(GameArea area)
     internal bool IsPublishing => publishing;
 
     /// <summary>Whether the area has published a value for <paramref name="key"/> on <paramref name="id"/>.</summary>
-    internal bool HasWrittenKey(uint id, uint key) => written.TryGetValue(id, out var values) && values.ContainsKey(key);
+    internal bool HasWrittenKey(uint id, uint key) =>
+        written.TryGetValue(id, out var entry) && entry.Current(area) && entry.Value.ContainsKey(key);
 
     /// <summary>The stats the entity's create carried: later changes are written against them.</summary>
     public void Created(uint id, StatList stats) => created[id] = new(stats, null);
     public void CreatedForPlayer(Player player, StatList stats) => Stage(created, player, stats);
 
     /// <summary>Whether the area has recorded baseline or published stats for <paramref name="id"/>.</summary>
-    public bool HasWritten(uint id) => written.ContainsKey(id) || created.TryGetValue(id, out var entry) && entry.Current(area);
+    public bool HasWritten(uint id) => written.TryGetValue(id, out var baseline) && baseline.Current(area)
+        || created.TryGetValue(id, out var entry) && entry.Current(area);
 
     /// <summary>The last published (or creation-baseline) value of <paramref name="key"/> for <paramref name="id"/>, or 0.</summary>
     public int WrittenValue(uint id, uint key)
@@ -52,7 +54,7 @@ public sealed class AreaStats(GameArea area)
                 if (initial[i].Key == key) found = initial[i].Value;
             return found;
         }
-        return written.TryGetValue(id, out var values) ? values.GetValueOrDefault(key) : 0;
+        return written.TryGetValue(id, out var baseline) && baseline.Current(area) ? baseline.Value.GetValueOrDefault(key) : 0;
     }
 
     /// <summary>The entity's whole list of stats now; what its last list had and this one has not goes to 0.</summary>
@@ -97,9 +99,10 @@ public sealed class AreaStats(GameArea area)
     public void Join(Player player)
     {
         area.AssertOwner();
-        foreach (var (id, values) in written)
-            if (values.Count > 0 && area.Delta.CanReplay(id, player))
-                area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. values.Select(v => (v.Key, v.Value))]), null, only: player);
+        foreach (var (id, baseline) in written)
+            if (baseline.Value.Count > 0 && baseline.Current(area) && area.Delta.CanReplay(id, player)
+                && !(created.TryGetValue(id, out var next) && next.Owner is not null && next.Current(area)))
+                area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. baseline.Value.Select(v => (v.Key, v.Value))]), null, only: player);
     }
 
     public void Publish()
@@ -111,7 +114,8 @@ public sealed class AreaStats(GameArea area)
             foreach (var id in created.Keys)
             {
                 if (!created.TryRemove(id, out var entry) || !entry.Current(area)) continue;
-                var values = written[id] = [];
+                Dictionary<uint, int> values = [];
+                written[id] = new(values, entry.Owner);
                 foreach (var (key, value) in entry.Value) values[key] = value;
                 listed[id] = [.. values.Keys];
             }
@@ -135,6 +139,7 @@ public sealed class AreaStats(GameArea area)
             foreach (var id in lists.Keys)
             {
                 if (!lists.TryRemove(id, out var entry) || !entry.Current(area)) continue;
+                BeginBaseline(id, entry.Owner);
                 var stats = entry.Value;
                 // A single-key override wins over the list, including an implicit removal. Compare only
                 // the last value for each key with the previous frame, so observers see no transient changes.
@@ -161,7 +166,11 @@ public sealed class AreaStats(GameArea area)
         {
             foreach (var (id, stats) in pendingSingle)
                 foreach (var (key, update) in stats)
-                    if (update.Current(area)) Change(ref changes, id, key, update.Value);
+                    if (update.Current(area))
+                    {
+                        BeginBaseline(id, update.Owner);
+                        Change(ref changes, id, key, update.Value);
+                    }
         }
         if (changes is null || changes.Count == 0) return;
         publishing = true;
@@ -179,9 +188,28 @@ public sealed class AreaStats(GameArea area)
         }
     }
 
+    // A successor can publish without a create. Compare against its own baseline only,
+    // retaining the listed keys of a returning player so expired stats still go to zero.
+    void BeginBaseline(uint id, Player.AreaRegistration? owner)
+    {
+        if (owner is null) return;
+        if (written.TryGetValue(id, out var previous))
+        {
+            if (previous.Owner == owner) return;
+            if (previous.Owner is null || previous.Owner.SamePlayer(owner))
+            {
+                written[id] = new(previous.Value, owner);
+                return;
+            }
+            listed.Remove(id);
+        }
+        written[id] = new([], owner);
+    }
+
     void Change(ref Dictionary<uint, List<(uint Key, int Value)>>? changes, uint id, uint key, int value)
     {
-        if (!written.TryGetValue(id, out var values)) written[id] = values = [];
+        if (!written.TryGetValue(id, out var baseline)) written[id] = baseline = new([], null);
+        var values = baseline.Value;
         if (values.TryGetValue(key, out int was) ? was == value : value == 0 && listed.ContainsKey(id)) return;
         values[key] = value;
         changes ??= [];
