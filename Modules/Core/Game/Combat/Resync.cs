@@ -35,7 +35,7 @@ public static partial class Game
             if (landing)
             {
                 if (!m.Hostile || !LivingCollision.Blocks(m)
-                    || m.Walk.Slides || m.Walk.ChargesThrough) continue;
+                    || (m.Walk.Slides && now < m.Walk.ArrivesAt) || m.Walk.ChargesThrough) continue;
                 // A Positioned correction clears the client's current walk and partial step.
                 // Keep the estimate on that same cell until the next monster order.
                 m.Walk.Teleport(at.X, at.Y, now);

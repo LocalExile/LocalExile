@@ -823,6 +823,15 @@ public static partial class Game
         if (m.FleeTo is null && now >= m.Walk.ArrivesAt) FleeFromPlayer();
     }
 
+    // An interrupted leap can be above a gap. Follow the remaining line to its first legal landing.
+    static (int X, int Y) GroundedMonsterCell(SpawnedMonster m, (int X, int Y) at)
+    {
+        if (m.Walk.Slides && !m.Walk.Floor(at.X, at.Y))
+            foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(at, m.Walk.Destination))
+                if (m.Walk.Floor(cell.X, cell.Y)) return cell;
+        return at;
+    }
+
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when
     /// the caller must skip the rest of this monster's pass. <paramref name="action"/> is the action factor the later
     /// phases also read.</summary>
@@ -837,7 +846,8 @@ public static partial class Game
             {
                 // A lockstep client takes no Move onto the walker's own cell (07 §6), so it gets a knockback's
                 // teleport onto that cell, as a Bear Trap's hold (below). How GGG stops a frozen monster is not traced.
-                if (player.Connection.LockstepClient)
+                (mx, my) = GroundedMonsterCell(m, at);
+                if (player.Connection.LockstepClient || (mx, my) != at)
                 {
                     NextPlannedAction(m);
                     m.Walk.Teleport(mx, my, now);
@@ -866,7 +876,8 @@ public static partial class Game
                 + (walking ? $", its walk to {m.Walk.Destination} stopped" : ""));
             if (walking)
             {
-                if (!player.Connection.LockstepClient)
+                (mx, my) = GroundedMonsterCell(m, at);
+                if (!player.Connection.LockstepClient && (mx, my) == at)
                     plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is held by a Bear Trap"));
                 else
                 {

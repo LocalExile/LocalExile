@@ -364,6 +364,11 @@ public sealed class PlayerWalk
             // A walker already standing has no step time for the stop to act on (0x141e38420 does nothing then): the
             // time an earlier stop left it stays for its next walk.
             if (Moving(frame.Start)) StopAfter(frame.End, frame.Start);
+            else if (Slides && frame.Start < ArrivesAt)
+            {
+                var at = At(frame.Start, out _);
+                Place(at.X, at.Y, frame.Start);
+            }
             else _orderBodies = null;
         }
         else
@@ -1031,7 +1036,12 @@ public sealed class PlayerWalk
     /// <summary>A straight run to a cell, evenly over <paramref name="seconds"/> from <paramref name="now"/>, that no gap or
     /// body stops (<see cref="Slides"/>): a travel skill whose client action carries the mover along the line in its own
     /// time, not at the walking speed.</summary>
-    public void Slide(int x, int y, double seconds, double now)
+    public void Slide(int x, int y, double seconds, double now) =>
+        SlideAfter(x, y, 0, seconds, now);
+
+    /// <summary>Starts a slide after a windup. Only the order time goes through FrameOf, which clamps
+    /// future times to the current frame. No steps are due while the actor is winding up.</summary>
+    public void SlideAfter(int x, int y, double delay, double seconds, double now)
     {
         now = Frame(now);
         var here = At(now, out _);
@@ -1041,7 +1051,11 @@ public sealed class PlayerWalk
             Teleport(x, y, now);
             return;
         }
-        StartSlide(here, (x, y), now, [new Segment(here, cells, now, (float)(seconds / cells.Length))]);
+        if (delay > 0)
+            StartSlide(here, (x, y), now, [new Segment(here, cells, now + delay, seconds / cells.Length,
+                Displacement: (x - here.X, y - here.Y))]);
+        else
+            StartSlide(here, (x, y), now, [new Segment(here, cells, now, (float)(seconds / cells.Length))]);
     }
 
     /// <summary>Displaces the actor in a straight line with each axis rounded independently during the action.</summary>

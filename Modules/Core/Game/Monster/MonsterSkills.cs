@@ -77,6 +77,17 @@ public static partial class MonsterSkills
 
     static bool IsDash(int effect) => Dashes.Contains(effect);
 
+    // Goatman: leave_ground at 233 ms and hit_ground at 866 ms of 1233 ms. Scale the selected clip
+    // to the admitted action duration. Without a takeoff cue, estimate one fifth of the action.
+    internal static (double Leave, double Land) LeapCues(SkillCatalog.MonsterClipContact? clip, double contact)
+    {
+        double land = clip is { LengthMs: > 0 } && clip.FirstEvent("hit_ground") is { Ms: > 0 } hit
+            ? Math.Min(1, (double)hit.Ms / clip.LengthMs) : contact;
+        double leave = clip is { LengthMs: > 0 } && clip.FirstEvent("leave_ground") is { Ms: >= 0 } start
+            ? (double)start.Ms / clip.LengthMs : .2;
+        return (leave < land ? leave : land / 3, land);
+    }
+
     /// <summary>The skill's own skill_travel_distance_+% at the monster's level (ExileQuickDodge's 20: its Dash goes 36
     /// cells, where the player's base Dash goes 30). StatsOf leaves skill_ stats out of a use's stats.</summary>
     static int TravelPct(Player player, int effect, byte level) =>
@@ -983,6 +994,15 @@ public static partial class MonsterSkills
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
         (uint Id, SpawnedMonster Monster)? recipient = null;
+        double? leapContact = null;
+        double Contact() => CustomAnimationContact(player, m, a, seq)
+            ?? (string.IsNullOrEmpty(a.AnimationKey)
+                ? blackguardStrike && m.Variety is { } blackguard
+                    ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
+                    : a.Effect == AxisLeapSlamFireEffect ? 700d / 1000
+                    : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
+                    : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact // dash_slam_01, slam
+                : .6);
         bool allyThorns = a.Effect is int thornsEffect && AllyThornsRow(thornsEffect) != 0;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
@@ -1041,7 +1061,21 @@ public static partial class MonsterSkills
                 int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(from, target) / m.Walk.Speed);
                 warpDelay = .1 + SkillDurationModifiers.Seconds(walkMs, key => m.Effects[key], key => own.GetValueOrDefault(key));
             }
-            else if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
+            else if (isDash)
+            {
+                m.ClientActionWalkStop = null;
+                m.Walk.Slide(target.X, target.Y, seconds, startedAt);
+            }
+            else if (use.Shape == MonsterSkillShape.Travel && !corpseWarp && a.Effect is int leap
+                && SkillCatalog.ActionTypeId(leap) is "LeapSlam" or "DashToTarget" or "WhirlingLeap")
+            {
+                var clip = m.Variety is { } leaper ? SkillsFor(player).MonsterContact(leaper.Id,
+                    string.IsNullOrEmpty(a.AnimationKey) ? "LeapSlam" : a.AnimationKey, seq, "LeapSlam") : null;
+                var (leave, land) = LeapCues(clip, Contact());
+                leapContact = land;
+                m.ClientActionWalkStop = null;
+                m.Walk.SlideAfter(target.X, target.Y, seconds * leave, seconds * (land - leave), startedAt);
+            }
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             if (use.Shape == MonsterSkillShape.Travel && a.Effect == MercenaryWhirlingBlades)
                 ScheduleHostileVenomGyreRelease(player, id, m, action, from, target, startedAt, seconds);
@@ -1095,15 +1129,7 @@ public static partial class MonsterSkills
             await TravelSpin(player, id, m, action, a, startedAt, seconds, seq, target);
             return;
         }
-        double? customAnimContact = CustomAnimationContact(player, m, a, seq);
-        double contact = customAnimContact
-            ?? (string.IsNullOrEmpty(a.AnimationKey)
-                ? blackguardStrike && m.Variety is { } blackguard
-                    ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
-                    : a.Effect == AxisLeapSlamFireEffect ? 700d / 1000
-                    : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
-                    : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact // dash_slam_01, slam
-                : .6);
+        double contact = leapContact ?? Contact();
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact + warpDelay)) return;
         switch (use.Shape)
         {
