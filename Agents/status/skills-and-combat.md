@@ -1079,6 +1079,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   clone-arrow attacks explicitly.
 - Lightning Conduit protects Shock within the cast area until contact, scales its hit with the target's Shock, and
   consumes that Shock on hit. Conduit of the Heavens selects up to its own target limit.
+  Server checks cover Shock ownership when Lightning Conduit ends before contact.
 - Shock Nova releases a ring and a larger nova, including when cast by a totem, trap or mine. The ring applies the
   skill's shock chance, and the maximum shock modifier applies to both contacts. Triggered, it draws both in the
   worn skin.
