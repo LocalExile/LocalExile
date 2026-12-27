@@ -81,23 +81,49 @@ public partial class Program
                     // can fail after a prefix has already reached this viewer and retired replay.
                     bool privateView = quest || view is not null;
                     var terminals = TerminalUpdates(accepted);
-                    void Record(int i)
+                    void Record(int i, long? started = null)
                     {
                         if (terminals?.TryGetValue(i, out var prefix) == true && prefix is null) return;
-                        RecordDirectAreaObject(player, accepted[i], privateView, framed, terminals?.GetValueOrDefault(i));
+                        RecordDirectAreaObject(player, accepted[i], privateView, framed, terminals?.GetValueOrDefault(i), started);
                     }
                     List<WorldObject>? created = null, removed = null;
                     for (int i = 0; i < immediate.Count; i++)
                     {
                         var packet = immediate[i];
-                        await WritePacketDirect(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet,
-                            ownedBytes: false).ConfigureAwait(false);
-                        if (!framed) Record(i);
+                        // Before the first lockstep frame, a create also writes directly.
+                        // Give shared teardown the same window as a predictive write.
+                        long? started = null;
+                        if (packet.Creates is { } birth && !privateView && ReplayableEntity(birth.Id)
+                            && area.Delta.ViewerOf(birth.Id, player) is null
+                            && output.PendingRegistration(birth.Id) is { } registration)
+                            started = area.Objects.BeginCreate(player, registration);
+                        try
+                        {
+                            await WritePacketDirect(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet,
+                                ownedBytes: false).ConfigureAwait(false);
+                            if (!framed) Record(i, started);
+                        }
+                        finally
+                        {
+                            if (started.HasValue) area.Objects.EndCreate(player, started.Value);
+                        }
                         if (packet.Creates is { } create) (created ??= []).Add(create);
                         if (packet.Removes is { } remove) (removed ??= []).Add(remove);
                     }
                     if (framed)
                         for (int i = 0; i < accepted.Count; i++) Record(i);
+                    // Finish already admitted presentations before a retirement
+                    // that arrived during this write. A batch may include its own removal.
+                    if (created is not null)
+                        foreach (var birth in created)
+                            if (birth.Registration is { UnframedRemoval: { } removal, PublishedThrough: { } original }
+                                && birth.AreaSequence == original && removed?.Contains(birth) != true)
+                            {
+                                await WritePacketDirect(wire.Remote, wire.Stream, wire.Ciphers, removal, null, null,
+                                    ownedBytes: false).ConfigureAwait(false);
+                                player.Connection.ForgetAreaCreate(birth.Id, original, exact: true);
+                                (removed ??= []).Add(birth);
+                            }
                     output.Written(created is null ? Array.Empty<WorldObject>() : [.. created],
                         removed is null ? Array.Empty<WorldObject>() : [.. removed], frameEnded: false);
                     return true;
@@ -111,7 +137,7 @@ public partial class Program
     }
 
     static void RecordDirectAreaObject(Player player, OutputRecord record, bool privateView, bool framed,
-        WorldOutput.Packet[]? updates)
+        WorldOutput.Packet[]? updates, long? started)
     {
         if (record.Kind == OutputRecord.RecordKind.Immediate || record.Object is not { } target) return;
         var privateSequence = player.Area.Delta.PrivateCreationOf(target.Id, player);
@@ -152,7 +178,7 @@ public partial class Program
         }
         else
             player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log, target.Registration,
-                target);
+                target, started);
     }
 
     static void RecordDirectAreaObject(Player player, uint entity, byte[] bytes, string? log)
