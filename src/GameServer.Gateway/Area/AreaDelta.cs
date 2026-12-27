@@ -211,7 +211,10 @@ public sealed class AreaDelta(GameArea area)
     {
         lock (area.Buffs.PlayerRemovalGate)
             if (area.Buffs.CanRetire(player))
+            {
+                if (player.LeavingArea && !player.Closed) area.Buffs.WithdrawForTransfer(player);
                 Add(player.Id, bytes, log, Kind.Remove, except: player);
+            }
     }
 
     void RemoveComponents(uint entity)

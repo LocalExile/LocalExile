@@ -689,8 +689,8 @@ public sealed class AreaBuffs(GameArea area)
         lock (gate)
         {
             if (!CanRetire(player)) return;
-            var transfer = player.LeavingArea && !player.Closed ? player.Registration.Entity : null;
-            if (transfer is not null) transfer.AwaitingBuffCreate = true;
+            var transfer = player.LeavingArea && !player.Closed && !player.RageRetired
+                ? player.Registration.Entity : null;
             ClearEntityWhere(player.Id, key => transfer is null
                 || Current(key) is not { SurvivesTransfer: true } row || row.PlayerOwner != transfer,
                 bumpClearRevision: true);
@@ -709,6 +709,22 @@ public sealed class AreaBuffs(GameArea area)
                     if (which(key)) Stage(key, null);
             if (bumpClearRevision && Observer(entity) is { } changes)
                 Interlocked.Increment(ref changes.ClearRevision);
+        }
+    }
+
+    // The departing connection keeps its own object. Withdraw its old instances
+    // before a refused move can introduce the surviving grants on fresh instances.
+    internal void WithdrawForTransfer(Player player)
+    {
+        var owner = player.Registration.Entity;
+        if (owner.AwaitingBuffCreate) return;
+        owner.AwaitingBuffCreate = true;
+        if (!writtenByEntity.TryGetValue(player.Id, out var keys)) return;
+        foreach (var key in keys)
+        {
+            var row = written[key];
+            if (row.Entry.SurvivesTransfer && row.Entry.PlayerOwner == owner)
+                area.Delta.Add(player.Id, InstanceEntities.RemoveBuff(player.Id, row.Instance), null, only: player);
         }
     }
 
