@@ -297,34 +297,47 @@ public sealed partial class InstanceState
     // property or instance. Reject circular dependencies instead of blocking both composers forever.
     sealed class Composition
     {
-        readonly int owner = Environment.CurrentManagedThreadId;
         readonly TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        static readonly Dictionary<int, Composition> waiting = [];
+        static readonly Lock graph = new();
         static readonly AsyncLocal<Composition?> current = new();
-        readonly Composition? parent = current.Value;
+        // A composer can synchronously join several child tasks. Each inherits the composer,
+        // even when its wait (or a nested composition) runs on another thread.
+        readonly List<Composition> dependencies = [];
+
+        bool Reaches(Composition target, HashSet<Composition> seen)
+        {
+            if (this == target) return true;
+            if (done.Task.IsCompleted || !seen.Add(this)) return false;
+            foreach (var dependency in dependencies)
+                if (dependency.Reaches(target, seen)) return true;
+            return false;
+        }
 
         public void Wait()
         {
-            int thread = Environment.CurrentManagedThreadId;
-            lock (waiting)
-            {
-                if (done.Task.IsCompleted) return;
-                for (var nested = current.Value; nested is not null; nested = nested.parent)
-                    if (nested == this) throw new InvalidOperationException("Recursive instance composition.");
-                for (Composition? next = this; next is not null && !next.done.Task.IsCompleted;
-                    next = waiting.GetValueOrDefault(next.owner))
-                    if (next.owner == thread) throw new InvalidOperationException("Circular instance composition.");
-                waiting.Add(thread, this);
-            }
+            var parent = current.Value;
+            if (parent is not null)
+                lock (graph)
+                {
+                    if (done.Task.IsCompleted) return;
+                    if (Reaches(parent, [])) throw new InvalidOperationException("Circular instance composition.");
+                    parent.dependencies.Add(this);
+                }
             try { done.Task.GetAwaiter().GetResult(); }
-            finally { lock (waiting) waiting.Remove(thread); }
+            finally { if (parent is not null) lock (graph) parent.dependencies.Remove(this); }
         }
 
         public T Run<T>(Func<T> compose)
         {
+            var parent = current.Value;
+            if (parent is not null) lock (graph) parent.dependencies.Add(this);
             current.Value = this;
             try { return compose(); }
-            finally { current.Value = parent; }
+            finally
+            {
+                current.Value = parent;
+                if (parent is not null) lock (graph) parent.dependencies.Remove(this);
+            }
         }
 
         public void Complete() => done.SetResult();
@@ -353,7 +366,7 @@ public sealed partial class InstanceState
         try
         {
             T result = mine.Run(compose);
-            // CopyAreaFrom or DropTerrainPluginStates may have supplied a value during composition.
+            // DropTerrainPluginStates may have supplied a value during composition.
             lock (_areaStatsGate) return value ??= result;
         }
         finally
@@ -413,6 +426,8 @@ public sealed partial class InstanceState
     }
 
     IReadOnlyDictionary<uint, int>? _levelStats;
+    bool Composing => statsComposition is not null || displayComposition is not null
+        || categoryComposition is not null || terrainComposition is not null;
 
     /// <summary>Takes <paramref name="source"/>'s composed area stats, display stats, league category and terrain plugin
     /// states before this instance composes its own (<see cref="InstanceCopy"/>). <paramref name="extraStats"/> are
@@ -427,6 +442,7 @@ public sealed partial class InstanceState
         IReadOnlyList<(ushort Plugin, byte[] State)>? plugins;
         lock (source._areaStatsGate)
         {
+            if (source.Composing) return false;
             stats = source._levelStats ?? source._areaStats;
             display = source._areaDisplayStats;
             category = source._leagueCategory;
@@ -443,7 +459,7 @@ public sealed partial class InstanceState
         }
         lock (_areaStatsGate)
         {
-            if (_areaStats is not null) return false;
+            if (_areaStats is not null || Composing) return false;
             _levelStats = stats;
             _areaStats = areaStats;
             _areaDisplayStats = display;
