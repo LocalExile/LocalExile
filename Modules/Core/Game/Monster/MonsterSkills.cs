@@ -111,7 +111,8 @@ public static partial class MonsterSkills
         if (effect == 11461 || TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
         if (IsFleshrendRaise(effect) || IsNonPlayerOffering(effect) || effect == MercenaryRaiseSpectre)
             return MonsterSkillShape.Corpse;
-        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
+        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield
+            or MercenaryTempestShield or Game.PerandusTempestShield or Game.MonsterTempestShield)
             return MonsterSkillShape.Self;
         if (effect is MercenaryMoltenShell or MercenaryWitheringStep) return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
