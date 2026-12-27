@@ -28,6 +28,8 @@ public sealed class Zone
     public Action<EntityId>? Left { get => left; init => left = value; }
     /// <summary>Reapply per-occupant effects when an id changes hands without moving.</summary>
     public bool ReenterOnReplacement { get; init; }
+    /// <summary>Notify the former members after their owner's zone is detached.</summary>
+    public bool NotifyOnOwnerRemoval { get; init; }
     /// <summary>Releases effects held outside the zone when the area retires its owner.</summary>
     public Action? OwnerRemoved { get; init; }
 
@@ -225,6 +227,11 @@ public sealed class AreaZones(AreaGrid grid)
             if (zone.ownerRegistration < before && (zone.Owner == owner || zone.Follows == owner))
             {
                 released += zone.OwnerRemoved;
+                if (zone.NotifyOnOwnerRemoval && zone.Left is { } changed && zone.inside.Count > 0)
+                {
+                    var members = zone.inside.ToArray();
+                    released += () => { foreach (var id in members) changed(id); };
+                }
                 Detach(zone);
                 zones.RemoveAt(i);
             }
