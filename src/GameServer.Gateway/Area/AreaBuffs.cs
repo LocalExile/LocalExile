@@ -655,35 +655,37 @@ public sealed class AreaBuffs(GameArea area)
             if (creating is not null && !CanPublishHere(creating)) return false;
             if (rowObservers?.Remove(entity, out var weak) == true && weak.TryGetTarget(out var changes))
                 Invalidate(changes);
-            var owner = creating?.Registration.Entity;
+            var live = creating is null ? null : CreationGrants(creating);
             if (writtenByEntity.Remove(entity, out var wKeys))
             {
-                foreach (var key in wKeys)
-                {
-                    var (_, entry, ends) = written[key];
-                    RemoveWrittenLocked(key);
-                    // A pending refresh or removal wins over the published version.
-                    if (owner is null || !entry.Retained || entry.PlayerOwner != owner
-                        || pending.ContainsKey(key) || ends <= area.Time) continue;
-                    var buff = entry.Snapshot;
-                    if (double.IsFinite(ends))
-                        buff = buff with { U68 = Buff.Seconds((ends - area.Time) * CountdownRate(buff)) };
-                    StageValidated(key, entry with { Snapshot = buff });
-                }
+                foreach (var key in wKeys) RemoveWrittenLocked(key);
                 CompactExpiriesLocked();
             }
-            if (pendingByEntity.TryGetValue(entity, out var pKeys))
-            {
-                pKeys.RemoveWhere(key =>
-                {
-                    if (owner is not null && pending[key] is { Retained: true } entry
-                        && entry.PlayerOwner == owner) return false;
-                    return pending.Remove(key);
-                });
-                if (pKeys.Count == 0) pendingByEntity.Remove(entity);
-            }
+            if (pendingByEntity.Remove(entity, out var pKeys))
+                foreach (var key in pKeys) pending.Remove(key);
+            if (live is not null)
+                foreach (var (key, entry) in live) StageValidated(key, entry);
             return true;
         }
+    }
+
+    List<(Key, Entry)>? CreationGrants(Player player)
+    {
+        List<(Key, Entry)>? live = null;
+        var owner = player.Registration.Entity;
+        double now = area.Time;
+        // LiveLocked excludes expired rows and written rows superseded by a pending change.
+        foreach (var (key, buff) in LiveLocked(player.Id))
+        {
+            if (Current(key) is not { Retained: true } entry || entry.PlayerOwner != owner) continue;
+            if (!pending.ContainsKey(key) && double.IsFinite(written[key].Ends))
+            {
+                double left = (written[key].Ends - now) * CountdownRate(buff);
+                entry = entry with { Snapshot = buff with { U68 = Buff.Seconds(left) } };
+            }
+            (live ??= []).Add((key, entry));
+        }
+        return live;
     }
 
     void CompactExpiriesLocked()
