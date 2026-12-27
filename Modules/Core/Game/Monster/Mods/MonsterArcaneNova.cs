@@ -74,7 +74,15 @@ public static partial class Game
                 AlwaysStuns = NativeMonsterStat(stats, Stat.AlwaysStun) != 0,
                 StunDurationIncrease = NativeMonsterStat(stats, Stat.BaseStunDurationPlusPct),
             };
-            await ShowArcaneNova(player, queue, at, now + 1.0);
+            try
+            {
+                await ShowArcaneNova(player, queue, at, now + 1.0);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[monster] Arcane nova visual on {id} failed: {ex}");
+            }
             foreach (var member in instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray())
                 try
                 {
