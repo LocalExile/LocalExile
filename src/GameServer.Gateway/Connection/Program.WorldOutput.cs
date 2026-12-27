@@ -754,7 +754,7 @@ public partial class Program
         delta ??= [];
         var shared = new List<WorldOutput.Packet>(delta.Count);
         List<WorldObject>? births = null, removals = null;
-        Dictionary<uint, WorldOutput.Packet>? beforeCreate = null;
+        Dictionary<uint, List<WorldOutput.Packet>>? beforeCreate = null;
         Dictionary<uint, long>? fenced = null;
         // A local create can beat the area's next step to this gate. Consume only
         // this viewer's copy. The deferred broadcast still serves the other viewers.
@@ -805,11 +805,19 @@ public partial class Program
             if (!connection.TakeAreaRecord(record) || !connection.TakeHitRecord(record, shared)) return;
             if (record.Kind == AreaDelta.Kind.Create)
                 connection.WorldOutput.PrepareAreaCreate(record.Entity, record.CreateSequence, ref births, ref removals);
-            if (record.FinalUpdates is { } updates) shared.AddRange(updates);
-            var packet = new WorldOutput.Packet(record.Bytes, record.Log, record.Order,
-                IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true);
-            if (beforeLocalCreate) (beforeCreate ??= [])[record.Entity] = packet;
-            else shared.Add(packet);
+            // Local packets win equal-order ties in the merge below. Splice the entire
+            // end phase of the old lifetime ahead of its local successor, including destroy.
+            var end = shared;
+            if (beforeLocalCreate)
+            {
+                end = [];
+                (beforeCreate ??= [])[record.Entity] = end;
+            }
+            if (record.FinalUpdates is { } updates)
+                foreach (var update in updates)
+                    (update.Order.Key == WorldOrder.Last.Key ? end : shared).Add(update);
+            end.Add(new(record.Bytes, record.Log, record.Order,
+                IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true));
         }
         if (births is not null)
             frame = frame with { Births = [.. frame.Births, .. births] };
@@ -820,8 +828,8 @@ public partial class Program
             var ordered = new List<WorldOutput.Packet>(own.Count + beforeCreate.Count);
             foreach (var packet in own)
             {
-                if (packet.Creates is { } birth && beforeCreate.TryGetValue(birth.Id, out var removal))
-                    ordered.Add(removal);
+                if (packet.Creates is { } birth && beforeCreate.TryGetValue(birth.Id, out var terminal))
+                    ordered.AddRange(terminal);
                 ordered.Add(packet);
             }
             own = ordered;
