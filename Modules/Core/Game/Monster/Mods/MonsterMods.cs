@@ -290,22 +290,23 @@ public static partial class Game
         if (rarity != MonsterRarity.Magic) return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
         if (magicExtra == 0)
         {
-            if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
+            if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
             var shared = MagicModsOf.GetValue(player.Instance, _ => []);
-            lock (shared) return rolls.SharedMagic(shared, variety, level, AreaRng(player));
+            lock (shared) return rolls.SharedMagic(shared, variety, level, AreaRng(player), spawnTag);
         }
         int want = 1 + magicExtra;
-        if (alone) return RollMagicWithExtra(rolls, variety, level, want, alone: true, AreaRng(player));
+        if (alone) return RollMagicWithExtra(rolls, variety, level, want, alone: true, AreaRng(player), spawnTag);
         var sharedExtra = MagicModsOf.GetValue(player.Instance, _ => []);
-        string key = $"{variety.Name}|+{magicExtra}";
+        string key = $"{variety.Name}|+{magicExtra}|{spawnTag ?? ""}";
         lock (sharedExtra)
         {
             var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone: false);
+            if (spawnTag is { } tag) tags.Add(tag);
             bool Fits(MonsterModSet s) => s.Affixes.All(a => rolls.Mods.ByHash(a.Hash) is { } m && m.Level <= level && m.WeightFor(tags) > 0);
             if (sharedExtra.TryGetValue(key, out var existing) && Fits(existing)) return existing;
             string scopedKey = key + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
             if (!sharedExtra.TryGetValue(scopedKey, out existing))
-                sharedExtra[scopedKey] = existing = RollMagicWithExtra(rolls, variety, level, want, alone: false, AreaRng(player));
+                sharedExtra[scopedKey] = existing = RollMagicWithExtra(rolls, variety, level, want, alone: false, AreaRng(player), spawnTag);
             sharedExtra.TryAdd(key, existing);
             return existing;
         }
@@ -322,14 +323,16 @@ public static partial class Game
         : variety.BaseType.StartsWith("Metadata/Monsters/LeagueAbyss", StringComparison.Ordinal) ? "abyss_monster"
         : null;
 
-    static MonsterModSet RollMagicWithExtra(MonsterModCatalog rolls, MonsterCatalog.Variety variety, int level, int want, bool alone, Random rng)
+    static MonsterModSet RollMagicWithExtra(MonsterModCatalog rolls, MonsterCatalog.Variety variety, int level, int want, bool alone,
+        Random rng, string? spawnTag = null)
     {
-        var set = rolls.Roll(variety, level, MonsterRarity.Magic, rng, alone, count: want);
+        var set = rolls.Roll(variety, level, MonsterRarity.Magic, rng, alone, count: want, forced: null, spawnTag);
         var currentAffixes = set.Affixes.ToList();
         if (currentAffixes.Count >= want) return set;
         // Rarity.dat caps magic prefix+suffix at 1+1=2; when a map/cell grants +2 additional magic mods (want=3),
         // draw remaining distinct-family mods from the monster's pool so all requested affixes apply.
         var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone);
+        if (spawnTag is { } tag) tags.Add(tag);
         var pool = rolls.Pool(tags, level, rolls.RollUnsupported);
         var chosen = currentAffixes.Select(a => rolls.Mods.ByHash(a.Hash)).OfType<ModCatalog.Mod>().ToList();
         var all = set.Mods.ToList();
