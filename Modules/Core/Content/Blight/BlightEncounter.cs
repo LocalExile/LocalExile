@@ -984,6 +984,13 @@ public sealed class BlightEncounter
         uint type = InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level));
         await Shared(player, member => SendWorldCreate(member, spot.Id, () => InstanceEntities.CreateObject(spot.Id, type, blob),
             $"Blight {variety.Name} 0x{spot.Id:x}", wake: true, awaitBirth: false));
+        if (done) return;
+        // A defence that ended during the create sent encounter_done before a client had the object: send it again.
+        lock (d)
+            if (d.Phase is not (Phase.Won or Phase.Lost) || !d.Spots.ContainsKey(spot.Id)) return;
+        states = SpotStates(variety, spot, done: true);
+        await Update(player, spot.Id, () => InstanceEntities.StateMachineUpdate(spot.Id, SpotStateMachine, states),
+            $"Blight 0x{spot.Id:x} encounter_done=1");
     }
 
     // encounter_done (BlightTower.ot shared state) once the defence is over, so the client no longer offers the tower
