@@ -5913,8 +5913,8 @@ public static partial class Game
         bool kept = KeepCorpseLocked(player, id, m);
         if (!kept)
         {
-            // A non-blocking corpse has no death-clip callback to stop an airborne displacement.
-            if (m.Walk.Slides && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m))
+            // A non-blocking corpse has no death-clip callback to stop its displacement.
+            if ((m.Walk.Slides || m.Walk.ChargesThrough) && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m))
                 InterruptMonsterWalk(m, AreaTime(player));
             // Match the variety's native remove_collidability clip timing on predictive clients instead of delaying
             // varieties without one by a fixed 165 ms.

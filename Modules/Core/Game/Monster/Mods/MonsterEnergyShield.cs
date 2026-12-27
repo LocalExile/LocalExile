@@ -381,7 +381,8 @@ public static partial class Game
         m.SlidePending = null;
         // A Predictive walker has no stop frame. Corpse skills can sample the body before
         // the kill's presentation runs, so end the displacement with the lethal hit.
-        if (m.Walk.Slides && !m.Walk.OnFrames(area.Time) && ReferenceEquals(m.ActiveArea, area))
+        if ((m.Walk.Slides || m.Walk.ChargesThrough) && !m.Walk.OnFrames(area.Time)
+            && ReferenceEquals(m.ActiveArea, area))
             InterruptMonsterWalk(m, area.Time);
         ForgetMonsterAction(area, m);
         if (m.Variety?.Row == 7783) SanctusShatterShield.Retire(m);
