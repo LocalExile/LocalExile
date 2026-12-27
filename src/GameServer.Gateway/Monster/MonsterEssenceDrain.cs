@@ -44,6 +44,14 @@ public sealed class MonsterEssenceDrain
     public DegenLootSource? DamageLoot { get; private set; }
     public double DamageLootAt { get; private set; }
 
+    // Idle targets leave the damage pass. The area also advances this window as it observes the roster.
+    public void PruneHistory(double now)
+    {
+        if (ended is not { Count: > 0 }) return;
+        for (int i = ended.Count - 1; i >= 0; i--)
+            if (ended[i].Until <= now - 10) ended.RemoveAt(i);
+    }
+
     public DegenLootSource? EarliestLootAt(double now)
     {
         DegenLootSource? earliest = null;
@@ -148,7 +156,7 @@ public sealed class MonsterEssenceDrain
     {
         dealer = null;
         DamageLoot = null;
-        ended?.RemoveAll(i => i.Until <= now - 10);
+        PruneHistory(now);
         if (instances.Count == 0 || !(now > last)) return (0, 0);
         bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, leech = 0, t = last;
@@ -197,7 +205,13 @@ public sealed class MonsterEssenceDrain
         }
         last = now;
         foreach (var effect in instances)
-            if (effect.Until <= now) (ended ??= []).Add(effect);
+        {
+            if (effect.Until > now) continue;
+            // Only loot needs a non-spreading cast after payment. Release the proxy and its recovery closure.
+            var cast = effect.Cast;
+            if (!cast.CanSpread) cast = cast with { Caster = null, CastingTotem = null, RecoverLife = null };
+            (ended ??= []).Add(effect with { Cast = cast });
+        }
         instances.RemoveAll(i => i.Until <= now);
         int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = instances.Count == 0 ? 0 : damage - whole;

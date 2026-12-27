@@ -123,6 +123,8 @@ public static partial class Game
             // Direct and spread applications can arrive between AI and movement. Observe them
             // here while stamping the area's grid, including a final expired buff to remove.
             activity.ObserveDots(id, m);
+            if (m.Contagion.Idle) m.Contagion.PruneHistory(now);
+            if (m.EssenceDrain.Idle) m.EssenceDrain.PruneHistory(now);
             if (!m.Dead && m.Life > 0)
             {
                 EntityId entity = new(id);

@@ -42,6 +42,14 @@ public sealed class MonsterContagion
 
     public double AccruedThrough => last;
 
+    // Idle targets leave the damage pass. The area also advances this window as it observes the roster.
+    public void PruneHistory(double now)
+    {
+        if (ended is not { Count: > 0 }) return;
+        for (int i = ended.Count - 1; i >= 0; i--)
+            if (ended[i].Until <= now - 10) ended.RemoveAt(i);
+    }
+
     public DegenLootSource? EarliestLootAt(double now)
     {
         DegenLootSource? earliest = null;
@@ -157,7 +165,7 @@ public sealed class MonsterContagion
     {
         dealer = null;
         damageAt = now;
-        if (ended.Count > 0) ended.RemoveAll(i => i.Until <= now - 10);
+        PruneHistory(now);
         if (instances.Count == 0 || !(now > last)) return 0;
         bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, t = last;
