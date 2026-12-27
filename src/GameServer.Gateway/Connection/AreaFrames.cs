@@ -1270,11 +1270,14 @@ public sealed class AreaFrames
         }
         try
         {
-            foreach (var (id, joined) in changes)
-                if (joined) area.Entities.Add(id, EntityKind.Player); else area.Entities.Remove(id);
-            // The area's own frame count: the driver's keeps counting while paused, and the area's timers must not run
-            // the paused frames' ticks at once on the resume.
-            OnFrame(() => area.Step(area.Frame + 1, time));
+            OnFrame(() =>
+            {
+                // Removing a member runs owner cancellation callbacks synchronously.
+                foreach (var (id, joined) in changes)
+                    if (joined) area.Entities.Add(id, EntityKind.Player); else area.Entities.Remove(id);
+                // Paused driver frames do not advance the area's timers.
+                area.Step(area.Frame + 1, time);
+            });
         }
         catch (Exception ex) { Console.WriteLine($"[area] frame {Frame} failed: {ServerLog.Describe(ex)}"); }
         foreach (var m in now)
