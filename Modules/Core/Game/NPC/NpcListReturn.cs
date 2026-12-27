@@ -135,19 +135,23 @@ public static partial class Game
             if (sale?.ClosedDialogueRevision == player.NpcClosedRevision
                 && player.NpcDialogueRevision == player.NpcClosedRevision && !HasActiveNpcPanel(player))
             {
-                var closed = new NpcDialogue(player, 0, player.NpcClosedRevision, action);
+                var closed = new NpcDialogue(player, 0, ++player.NpcDialogueRevision, action);
                 return closed.Current() ? closed : null;
             }
             if (!Closing() || player.Sale is not null) return null;
         }
         await FlushPendingNpcFinishFlags(dialogue);
         await FlushPendingTalk534OnTeardown(dialogue);
+        NpcDialogue terminal;
         lock (player.Npcs)
         {
             if (!Closing() || player.Sale is not null) return null;
-            dialogue = NpcDialogue.Close(player) with { Action = action };
+            // Trade can supersede the station even while Talk(0) waits for output. Its
+            // terminal revision must still be deliverable after the station is retired.
+            terminal = NpcDialogue.Close(player);
+            dialogue = new(player, 0, ++player.NpcDialogueRevision, action);
         }
-        await dialogue.SendClose(log);
+        await terminal.SendClose(log);
         return dialogue.Current() ? dialogue : null;
 
         // An option can replace the original window without starting another walk or changing speakers.
