@@ -503,7 +503,7 @@ public static partial class Game
     {
         if (m.NonTargetable) return;
         double from = type == AilmentType.Ignite ? appliedAt ?? m.Ignites.LastApplied
-            : type is AilmentType.Chill or AilmentType.Freeze or AilmentType.Shock
+            : type is AilmentType.Chill or AilmentType.Freeze or AilmentType.Shock or AilmentType.Poison
                 ? appliedAt ?? ProjectileWorldTime(player) : double.NegativeInfinity;
         m.MarkSource(player.Id, InflictedKeys[(int)type], from, until);
         if (countAsInflicted) GainHeraldHivePressureLocked(player);
@@ -511,7 +511,7 @@ public static partial class Game
         {
             m.SetSourceValue(player.Id, PoisonedChaosResistance,
                 playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouChaosResistancePlusPct)
-                    ?? PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
+                    ?? PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct), from);
             m.SetSourceValue(player.Id, PoisonedPhysicalToChaos,
                 playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouHavePhysicalDamagePctConvertedToChaos)
                     ?? PlayerStat(player, Stat.EnemiesPoisonedByYouHavePhysicalDamagePctConvertedToChaos));
@@ -573,9 +573,9 @@ public static partial class Game
 
     static int PoisonedChaosResistancePct(SpawnedMonster target, double now)
     {
-        if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return 0;
+        if (!target.HasSourceValue(PoisonedChaosResistance, now) || target.Poisons.Stacks(now) == 0) return 0;
         int weakestResistance = 0;
-        foreach (var (source, value) in target.SourceValues(PoisonedChaosResistance))
+        foreach (var (source, value) in target.SourceValues(PoisonedChaosResistance, now))
             if (target.Poisons.InflictedBy(source, now))
                 weakestResistance = Math.Min(weakestResistance, value);
         return weakestResistance;
@@ -833,6 +833,7 @@ public static partial class Game
         SpreadFreeze.End(m, now, source);
         SpreadShock.End(m, now, source);
         m.SetSourceValue(source, PerAilmentTypeTaken, 0, now);
+        m.SetSourceValue(source, PoisonedChaosResistance, 0, now);
         m.SetSourceValue(source, IgnitedOrChilledResistance, 0, now);
         m.SetSourceValue(source, ShockedOrFrozenElementalTaken, 0, now);
     }
