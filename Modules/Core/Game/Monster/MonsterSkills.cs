@@ -1752,11 +1752,13 @@ public static partial class MonsterSkills
     // its completed steps so a new grid cannot replay them against a different area clock.
     static void RetireTravel(SpawnedMonster m, int action, double now, double until, double otherUntil = 0)
     {
-        if (m.BusyUntil == until) m.BusyUntil = Math.Max(now, otherUntil);
+        // A new visit can start at time zero. Neither an expired hold nor the old rest
+        // timestamp should make an idle body appear busy or still travelling on that clock.
+        if (m.BusyUntil == until) m.BusyUntil = otherUntil > now ? otherUntil : 0;
         if (m.SwingGeneration == action) m.SwingGeneration = null;
         if (m.QueuedActionGeneration == action) m.QueuedActionGeneration = null;
         var at = GroundedMonsterCell(m, m.Walk.Position(now));
-        m.Walk.Place(at.X, at.Y, now);
+        m.Walk.Place(at.X, at.Y, 0);
     }
 
     sealed class LeapMotion(SpawnedMonster m, int action, SpawnedMonster.AreaBinding binding) : IDisposable
@@ -1764,26 +1766,37 @@ public static partial class MonsterSkills
         public SpawnedMonster.AreaBinding Binding => binding;
         public double LandsAt { get; private set; }
         double until;
+        int deaths;
 
         public void Begin((int X, int Y) target, double startedAt, double seconds, double leave, double land)
         {
             LandsAt = startedAt + seconds * land;
             until = m.BusyUntil;
+            deaths = m.RecipientDeathInvalidations;
             m.SharedActionGeneration = action;
             m.ClientActionWalkStop = null;
             binding.Ended += OnLeave;
             m.Walk.SlideAfter(target.X, target.Y, seconds * leave, seconds * (land - leave), startedAt);
+            if (m.Walk.Slides) m.Walk.DisplacementAction = action;
         }
 
         void OnLeave(bool _)
         {
-            if (m.SharedActionGeneration != action || m.ActionGeneration != action
-                || m.SwingGeneration is { } swing && swing != action || !m.Walk.Slides) return;
+            if (m.SharedActionGeneration != action || m.Walk.DisplacementAction != action
+                || m.SwingGeneration is { } swing && swing != action) return;
             m.SharedActionGeneration = null;
             RetireTravel(m, action, binding.Area.Time, until);
         }
 
-        public void Dispose() => binding.Ended -= OnLeave;
+        public void Dispose()
+        {
+            binding.Ended -= OnLeave;
+            if (!ReferenceEquals(m.Binding, binding) || m.SharedActionGeneration != action) return;
+            // The last recipient can die and wake the cancelled wait before the body detaches.
+            if (m.RecipientDeathInvalidations != deaths) OnLeave(false);
+            if (m.Walk.DisplacementAction == action) m.Walk.DisplacementAction = null;
+            m.SharedActionGeneration = null;
+        }
     }
 
     // The movement stat and the walk use the same charge multiplier when a slow changes mid-run.
@@ -1797,9 +1810,12 @@ public static partial class MonsterSkills
         // The swing and any independent hold are floors. Only our own travel deadline can
         // shrink when a slow expires, even if another hold was later overtaken by the charge.
         double swingUntil, otherUntil, lastUntil;
+        int deaths;
 
         public void Begin(SpawnedMonster m, double arrival)
         {
+            deaths = m.RecipientDeathInvalidations;
+            m.Walk.DisplacementAction = Action;
             swingUntil = lastUntil = m.BusyUntil;
             Retime(m, arrival);
         }
@@ -1814,7 +1830,7 @@ public static partial class MonsterSkills
         {
             if (m.SharedActionGeneration != Action || m.SwingGeneration is { } swing && swing != Action) return;
             m.SharedActionGeneration = null;
-            if (leaving && m.ActionGeneration == Action && m.Walk.ChargesThrough)
+            if ((leaving || m.RecipientDeathInvalidations != deaths) && m.Walk.DisplacementAction == Action)
                 RetireTravel(m, Action, now, lastUntil, otherUntil);
             else if (m.ActionGeneration != Action)
             {
@@ -1825,6 +1841,7 @@ public static partial class MonsterSkills
                 if (m.Walk.ChargesThrough && at < m.Walk.ArrivesAt && !m.Walk.Moving(at))
                     m.Walk.Cancel(now);
             }
+            if (m.Walk.DisplacementAction == Action) m.Walk.DisplacementAction = null;
             if (m.Ailments.WalkFactor > 0)
                 m.Walk.SetSpeed(Baseline * m.Ailments.WalkFactor, now);
             else m.WalkSpeedAtZeroFactor = Baseline;
