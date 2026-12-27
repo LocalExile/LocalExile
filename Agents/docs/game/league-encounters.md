@@ -102,7 +102,11 @@ Escalating Monster Speed adds five percent per second alive, capped at fifty, us
 
 Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
 half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
-through module reload. The HUD bar adds the seconds held in every circle. The native CaptureRune uses the pinned rig's charge/charged/end animations and rune arrows.
+through module reload. The HUD bar adds the seconds held in every circle. The native CaptureRune has
+no `Render` component, so the client shows only its minimap icon, whatever clip it is told to play. The circle itself is
+two effects of MiscAnimated: `UltimatumCaptureRuneRing` (`koh_altar_zone01.ao`) on the ground, scaled to the capture
+radius, and `UltimatumCaptureRuneEdgePoint` (`koh_altar01.ao`) pillars on its edge, which light up one after another
+(`light_up`, clip 3 of `koh_altar/rig.amd`) as the capture advances. The eight pillars are our number.
 Altar defence uses native actor life and damaged states. All Vaal Guard varieties choose supported kit attacks, with
 death, interruption, freeze, range, taunt and the altar-damage veto checked. Ranged contacts use the ordinary projectile
 runtime; interception and terrain can end a flight before the altar. Released shots survive their caster's death,

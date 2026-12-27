@@ -32,7 +32,8 @@ public sealed partial class UltimatumModule : IModule
         public int RewardRound = -1;
         public int PanelRound = -1;
         public readonly HashSet<uint> Objects = [];
-        public readonly Dictionary<uint, (uint Animation, float Progress)> Animations = [];
+        /// <summary>The stage each circle has in this view, and the clip each of its pillars plays.</summary>
+        public readonly Dictionary<uint, uint> Shown = [];
         public ushort[] Effects = [];
         public int DynamicPhase = -1;
         public readonly HashSet<ushort> Buffs = [];
@@ -120,6 +121,8 @@ public sealed partial class UltimatumModule : IModule
         public int Batches;
         public uint Altar = saved.Altar;
         public uint[] Runes = saved.Runes ?? [];
+        /// <summary>The drawn part of the circles: for each one its ring, then its pillars.</summary>
+        public uint[] Marks = saved.Marks ?? [];
         /// <summary>The ring on the edge of the trial's radius, and the radius it was made for.</summary>
         public uint Range = saved.Range;
         public int RangeRadius = saved.RangeRadius;
@@ -134,7 +137,7 @@ public sealed partial class UltimatumModule : IModule
         Dictionary<ushort, double>? DaemonNext = null, uint[]? Raised = null,
         DaemonCast[]? DaemonCasts = null, BladeGround[]? BladeBlood = null, Dictionary<uint, double>? Births = null,
         TrialmasterState? Boss = null, bool Inscribed = false, Item[]? HeldLoot = null, Item[]? PendingPayout = null,
-        uint Range = 0, int RangeRadius = 0);
+        uint Range = 0, int RangeRadius = 0, uint[]? Marks = null);
     sealed class Cleanup(Action action) : IDisposable { public void Dispose() => action(); }
 
     public void Load(IModuleContext module)
@@ -490,7 +493,8 @@ public sealed partial class UltimatumModule : IModule
                     new(live.EffectsAt), live.Decision.Remaining, [.. live.Totems], [.. live.TotemEffects], [.. live.Daemons],
                     new(live.DaemonNext), [.. live.Raised], [.. live.DaemonCasts], [.. live.BladeBlood], new(live.Births),
                     live.Boss, live.Inscription is not null,
-                    held.Length == 0 ? null : held, pending.Length == 0 ? null : pending, live.Range, live.RangeRadius);
+                    held.Length == 0 ? null : held, pending.Length == 0 ? null : pending, live.Range, live.RangeRadius,
+                    [.. live.Marks]);
             }
         }
     }
@@ -692,7 +696,7 @@ public sealed partial class UltimatumModule : IModule
         view.BankItems = [];
         p.Instance.ContentState.TryRemove(PreviewKey(p), out _);
         view.Objects.Clear();
-        view.Animations.Clear(); view.AltarMaximum = 0; view.AltarState = -1;
+        view.Shown.Clear(); view.AltarMaximum = 0; view.AltarState = -1;
         lock (p.Npcs)
             view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
         if (view.Npc == 0 && p.Layout.Id != BossArena)

@@ -53,6 +53,14 @@ public sealed partial class UltimatumModule
     static (IReadOnlyList<string> Components, StateMachineData? States) AltarData, RuneData;
     // MiscAnimated "UltimatumChallengeRangeIndicator" (arena_limit.ao): the ring on the edge of the trial's radius.
     static string? rangeArt;
+    // MiscAnimated "UltimatumCaptureRuneRing" (koh_altar_zone01.ao) and "UltimatumCaptureRuneEdgePoint"
+    // (koh_altar01.ao): the circle on the ground and a pillar on its edge.
+    static string? circleArt, pillarArt;
+    const int CirclePillars = 8;
+    /// <summary>koh_zone_altars.pet draws the ring with a mesh of radius 100 scaled by 1.4, in world units.</summary>
+    const double CircleArtRadius = 140;
+    // The clips of both arts' rig, koh_altar/rig.amd. The art goes on from fade_in to idle_off by itself.
+    const uint CircleFadeIn = 0, CircleIdle = 2, PillarLit = 3;
     sealed record AltarContact(SpawnedMonster Monster, MonsterAttack Attack, int Generation, double At);
 
     static void LoadObjectives()
@@ -64,8 +72,11 @@ public sealed partial class UltimatumModule
                 ? (ObjectTypes.Components(row), ObjectTypes.StateMachine(row, shared)) : ([], null);
         AltarData = Read(AltarType);
         RuneData = Read(RuneType);
-        rangeArt = ClientTables.TableOrNull("MiscAnimated")?.First("Id", "UltimatumChallengeRangeIndicator")
-            ?.TextOrNull("AOFile");
+        var effects = ClientTables.TableOrNull("MiscAnimated");
+        string? Effect(string name) => effects?.First("Id", name)?.TextOrNull("AOFile");
+        rangeArt = Effect("UltimatumChallengeRangeIndicator");
+        circleArt = Effect("UltimatumCaptureRuneRing");
+        pillarArt = Effect("UltimatumCaptureRuneEdgePoint");
     }
 
     static bool ObjectivesSupported()
@@ -171,8 +182,16 @@ public sealed partial class UltimatumModule
         }
     }
 
+    async Task RemoveMarks(Player p, Live live)
+    {
+        if (live.Marks.Length == 0) return;
+        await RemoveViewed(p, live.Marks, "Ultimatum circle removed");
+        lock (live.Checkpoint) live.Marks = [];
+    }
+
     async Task RemoveRunes(Player p, Live live)
     {
+        await RemoveMarks(p, live);
         if (live.Runes.Length == 0) return;
         // Stage 4 hides the minimap icon only.
         await RemoveViewed(p, live.Runes, "Ultimatum capture rune removed");
@@ -201,7 +220,7 @@ public sealed partial class UltimatumModule
                 foreach (uint id in ids)
                 {
                     bool had = view?.Objects.Remove(id) == true;
-                    view?.Animations.Remove(id);
+                    view?.Shown.Remove(id);
                     if (broken || peer.Closed || peer.LeavingArea || (tracked && peer.Connection.WorldOutput.Closed)) continue;
                     if (!peer.Connection.WorldOutput.Has(id) && (tracked || !had)) continue;
                     try { await SendWorldRemoval(peer, id, label); }
@@ -323,26 +342,64 @@ public sealed partial class UltimatumModule
         {
             var circle = objective.State.Circles[i]; uint id = runes[i];
             bool captured = circle.Seconds >= objective.State.Target;
-            var sm = runeType.States.Set("stage", !fighting ? 4 : captured ? 3 : 1);
-            // Pinned rig.amd: koh_charge 2 (1000 ms), koh_charged 3, koh_end 4.
-            uint animation = !fighting ? 4u : captured ? 3u : 2u;
+            // CaptureRune has no Render: it is the minimap icon, which stages 3 and 4 hide.
+            int stage = !fighting ? 4 : captured ? 3 : 1;
+            var sm = runeType.States.Set("stage", stage);
             if (view.Objects.Add(id) && !p.Connection.WorldOutput.Has(id))
             {
                 var body = new QuestObject(circle.X, circle.Y, runeType.Components)
-                    { Awake = true, StateMachine = sm, Scale = (float)(objective.State.CircleRadius / 8) };
+                    { Awake = true, StateMachine = sm };
                 await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()), "Ultimatum capture rune", awaitBirth: false);
             }
-            float progress = objective.State.Target > 0 ? (float)(circle.Seconds / objective.State.Target) : 1f;
-            bool changed = !view.Animations.TryGetValue(id, out var prior) || prior.Animation != animation;
-            if (changed)
-            {
+            else if (view.Shown.GetValueOrDefault(id) != stage)
                 await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
                     (byte)runeType.Components.ToList().IndexOf("StateMachine"), sm), null);
-                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, animation, animation == 2 ? 0 : 1), null);
+            view.Shown[id] = (uint)stage;
+        }
+        await ShowMarks(p, live, view, objective.State);
+    }
+
+    /// <summary>The circles as the player sees them: a ring on the ground and pillars on its edge, which light up one
+    /// after another while the circle is captured. They stay, all lit, until the next wave. The number of pillars is
+    /// ours.</summary>
+    async Task ShowMarks(Player p, Live live, View view, UltimatumObjective.Snapshot state)
+    {
+        if (circleArt is not { } ring || pillarArt is not { } pillar) return;
+        const int each = 1 + CirclePillars;
+        bool added = false;
+        uint[] marks;
+        lock (live.Checkpoint)
+        {
+            if (live.Marks.Length != state.Circles.Length * each)
+            {
+                live.Marks = [.. Enumerable.Range(0, state.Circles.Length * each).Select(_ => p.TakeObjectId())];
+                added = true;
             }
-            if (animation == 2 && (changed || progress != prior.Progress))
-                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 2, speed: progress), null);
-            view.Animations[id] = (animation, progress);
+            marks = live.Marks;
+        }
+        if (added) Keep(p, live);
+        for (int i = 0; i < marks.Length; i++)
+        {
+            var circle = state.Circles[i / each]; uint id = marks[i];
+            int order = i % each; // 0 is the ring
+            bool lit = order > 0 && circle.Seconds >= state.Target * order / CirclePillars;
+            uint clip = lit ? PillarLit : CircleIdle;
+            if (view.Objects.Add(id) && !p.Connection.WorldOutput.Has(id))
+            {
+                double angle = Math.Tau * order / CirclePillars;
+                var (x, y) = order == 0 ? (0, 0) : (Math.Cos(angle), Math.Sin(angle));
+                await ShowEffect(p, id, new((int)Math.Round(circle.X + x * state.CircleRadius),
+                    (int)Math.Round(circle.Y + y * state.CircleRadius), order == 0 ? ring : pillar)
+                {
+                    // A pillar faces the middle.
+                    Rotation = order == 0 ? 0 : (float)Math.Atan2(-x, y),
+                    Scale = order == 0 ? (float)(state.CircleRadius * (250.0 / 23) / CircleArtRadius) : 1,
+                    AnimatedFlags = 8, AnimationId = order > 0 && !lit ? CircleFadeIn : clip,
+                }, order == 0 ? $"Ultimatum circle, radius {state.CircleRadius:0.#}" : null);
+            }
+            else if (view.Shown.GetValueOrDefault(id) != clip)
+                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 1), null);
+            view.Shown[id] = clip;
         }
     }
 
