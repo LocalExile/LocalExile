@@ -352,6 +352,7 @@ public sealed partial class DeepwaterModule
     async Task<bool> ValerieOption(IModuleContext module, Player player, NpcCatalog.Talk talk)
     {
         if (Array.IndexOf(ValerieNpcs, talk.Npc) < 0) return true;
+        var dialogue = NpcDialogue.ForOption(player);
         var modPlayer = PlayerOf(player);
         bool device = talk.Script.Contains(DeviceEvent, StringComparison.Ordinal);
         bool chart = talk.Script.Contains(DeviceEvent1x1, StringComparison.Ordinal);
@@ -367,17 +368,17 @@ public sealed partial class DeepwaterModule
         if (!device) return true;
         if (talk.LeagueFlagsSet.Count > 0)
             await SetLeagueQuestFlags(player, talk.LeagueFlagsSet);
-        DeepwaterProgression.ClearTalk(player);
-        await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Valerie's dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
+        if (await DeepwaterProgression.CloseTalk(dialogue,
+            $"0x0084 object 0: Valerie's dialogue ends (FinishNPCChat, NPCTalk {talk.Row})") is not { } closed) return false;
         var state = _states.GetOrCreateValue(modPlayer);
         if (!IsOnDeck(player) && (state.ArmedPlan is not null || (chart && ItemsOf(player).Items(DeepwaterLocker.ActiveRow).Count > 0)))
-            await OpenCurrentVoyage(player, $"NPCTalk {talk.Row}");
+            await OpenCurrentVoyage(player, $"NPCTalk {talk.Row}", closed.Current);
         else if (chart)
-            await modPlayer.Send(InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}, NPCTalk {talk.Row} {DeviceEvent1x1})");
+            await Send(player, InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}, NPCTalk {talk.Row} {DeviceEvent1x1})", still: closed.Current);
         else
         {
             await DeepwaterPlanner.Send(player, DeepwaterPlanner.Current(player));
-            await modPlayer.Send(InstanceWaypoints.OpenUi(VoyageUi), $"0x007b open DeepwaterVoyageWindow (kind 0x{VoyageUi:x2}, NPCTalk {talk.Row} {DeviceEvent})");
+            await Send(player, InstanceWaypoints.OpenUi(VoyageUi), $"0x007b open DeepwaterVoyageWindow (kind 0x{VoyageUi:x2}, NPCTalk {talk.Row} {DeviceEvent})", still: closed.Current);
         }
         return false;
     }
@@ -385,11 +386,11 @@ public sealed partial class DeepwaterModule
     /// <summary>Opens <c>DeepwaterActiveVoyageWindow</c> (S→C 0x7b kind 0x72, CurrentVoyage). The client handler
     /// (0x140d8a8a0 → 0x141685030) requires a loaded multi-cell <c>DeepwaterPlugin</c> (<c>cell_count &gt; 1</c>) and
     /// crashes at 0x140d8a900 if sent on <c>DeepwaterHub</c>, so hub callers are ignored.</summary>
-    internal Task OpenCurrentVoyage(Player player, string reason) =>
+    internal Task OpenCurrentVoyage(Player player, string reason, Func<bool>? still = null) =>
         IsOnDeck(player)
             ? Task.CompletedTask
-            : PlayerOf(player).Send(InstanceWaypoints.OpenUi(CurrentVoyageUi),
-                $"0x007b open DeepwaterActiveVoyageWindow (kind 0x{CurrentVoyageUi:x2}, {reason})");
+            : Send(player, InstanceWaypoints.OpenUi(CurrentVoyageUi),
+                $"0x007b open DeepwaterActiveVoyageWindow (kind 0x{CurrentVoyageUi:x2}, {reason})", still: still);
     // ---- ruleset 172 ----
 
     /// <summary>C→S 0x2ca on DeepwaterHubRules; false for another ruleset's action.</summary>

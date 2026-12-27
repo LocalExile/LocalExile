@@ -566,6 +566,7 @@ public static class DeepwaterProgression
         bool isHubOwner)
     {
         if (talk.Npc is < ValerieRow or > VesperCraftingRow) return true;
+        var dialogue = NpcDialogue.ForOption(player);
         var modPlayer = PlayerOf(player);
 
         // 1. Auto-Lanterns toggle (NPCTalkCategory RightMenu: #3950/#3978 enable, #3951/#3979 disable).
@@ -573,14 +574,14 @@ public static class DeepwaterProgression
         {
             await SetLeagueQuestFlags(player, [AutoLanternsLqf]);
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": Auto-Lanterns enabled (LQF {AutoLanternsLqf})");
-            await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed (Auto-Lanterns on)");
+            await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options refreshed (Auto-Lanterns on)", still: dialogue.Current);
             return false;
         }
         if (talk.Row is 3951 or 3979 || talk.Script.Contains("DeepwaterAutoLanternsActive", StringComparison.Ordinal))
         {
             await SetLeagueQuestFlags(player, [AutoLanternsLqf], on: false);
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": Auto-Lanterns disabled (LQF {AutoLanternsLqf} cleared)");
-            await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed (Auto-Lanterns off)");
+            await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options refreshed (Auto-Lanterns off)", still: dialogue.Current);
             return false;
         }
 
@@ -597,10 +598,7 @@ public static class DeepwaterProgression
             }
             if (!ClientHasQuestFlag(player, CraftSeenFlag))
                 await SetQuestFlags(player, [CraftSeenFlag]);
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Valerie's dialogue ends (NPCTalk {talk.Row})");
-            await modPlayer.Send(InstanceWaypoints.OpenUi(DeepwaterCrafting.CraftingUi),
-                $"0x007b open DeepwaterCraftingWindow (kind 0x{DeepwaterCrafting.CraftingUi:x2}, NPCTalk {talk.Row})");
+            await DeepwaterCrafting.OpenCrafting(dialogue, talk, "Valerie");
             return false;
         }
 
@@ -817,6 +815,7 @@ public static class DeepwaterProgression
         string itemId, string questFlag, int requiredLqf, int refusedLqf, int[] setLqfs)
     {
         var modPlayer = PlayerOf(player);
+        var dialogue = NpcDialogue.ForOption(player);
         var catalog = ItemsFor(player);
         if (!HasLeagueFlag(player, requiredLqf) || HasLeagueFlag(player, refusedLqf)
             || catalog.Find(itemId) is not { Supported: true } type)
@@ -831,8 +830,7 @@ public static class DeepwaterProgression
         {
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (already carried)");
             await SyncQuestItemFlags(player);
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: {talk.Option} (already carried)");
+            await CloseTalk(dialogue, $"0x0084 object 0: {talk.Option} (already carried)");
             return false;
         }
 
@@ -849,8 +847,7 @@ public static class DeepwaterProgression
         {
             await modPlayer.Send(InstanceChat.ChatLine($"Make room in your inventory to take {type.Name}."),
                 "0x0017 chat line: inventory full for fallback quest item");
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: {talk.Option} (no room)");
+            await CloseTalk(dialogue, $"0x0084 object 0: {talk.Option} (no room)");
             return false;
         }
 
@@ -866,22 +863,16 @@ public static class DeepwaterProgression
             await SetQuestFlags(player, [questFlag]);
         if (setLqfs.Length > 0)
             await SetLeagueQuestFlags(player, setLqfs);
-        ClearTalk(player);
-        await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: {talk.Option} granted");
+        await CloseTalk(dialogue, $"0x0084 object 0: {talk.Option} granted");
         module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": granted {type.Name}");
         return false;
     }
 
-    internal static void ClearTalk(Player player)
+    internal static async Task<NpcDialogue?> CloseTalk(NpcDialogue dialogue, string log)
     {
-        lock (player.Npcs)
-        {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
-            player.NpcFinishFlag = null;
-            player.NpcFinishLeagueFlag = null;
-            player.NpcTalkScript = null;
-        }
+        if (dialogue.TryClose() is not { } closed) return null;
+        await Send(dialogue.Player, InstanceNpcs.Talk(0), log, still: closed.Current);
+        return closed.Current() ? closed : null;
     }
 
     static async Task<NpcCatalog.Npc> SendNpcState(Player player, uint id, NpcCatalog.Npc npc, string stateName, int value)
