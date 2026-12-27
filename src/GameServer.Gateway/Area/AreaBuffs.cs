@@ -716,19 +716,21 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
-    // The departing connection keeps its own object. Withdraw its old instances
-    // before a refused move can introduce the surviving grants on fresh instances.
+    // The departing connection keeps its own object, and the area-wide player Remove excludes it.
+    // Withdraw every instance the client has before a refused move can introduce surviving grants on fresh instances.
     internal void WithdrawForTransfer(Player player)
     {
-        var owner = player.Registration.Entity;
-        if (owner.AwaitingBuffCreate) return;
-        owner.AwaitingBuffCreate = true;
-        if (!writtenByEntity.TryGetValue(player.Id, out var keys)) return;
-        foreach (var key in keys)
+        lock (gate)
         {
-            var row = written[key];
-            if (row.Entry.SurvivesTransfer && row.Entry.PlayerOwner == owner)
+            var owner = player.Registration.Entity;
+            if (owner.AwaitingBuffCreate) return;
+            owner.AwaitingBuffCreate = true;
+            if (!writtenByEntity.TryGetValue(player.Id, out var keys)) return;
+            foreach (var key in keys)
+            {
+                var row = written[key];
                 area.Delta.Add(player.Id, InstanceEntities.RemoveBuff(player.Id, row.Instance), null, only: player);
+            }
         }
     }
 
