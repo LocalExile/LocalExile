@@ -92,9 +92,25 @@ public sealed partial class Connection(Player player)
         lock (areaPublishedGate) return areaPublishedObjects?.GetValueOrDefault(id) > through;
     }
 
-    internal void ForgetAreaCreate(uint id)
+    internal void NoteAreaCreate(uint id, long sequence)
     {
-        lock (areaPublishedGate) areaPublishedObjects?.Remove(id);
+        lock (areaPublishedGate) (areaPublishedObjects ??= [])[id] = sequence;
+    }
+
+    internal void ForgetAreaCreate(uint id, long through = long.MaxValue)
+    {
+        lock (areaPublishedGate)
+            if (areaPublishedObjects?.GetValueOrDefault(id) <= through) areaPublishedObjects.Remove(id);
+    }
+
+    internal bool AcceptsRemoval(AreaDelta.Record record, out bool published)
+    {
+        lock (areaPublishedGate)
+        {
+            long? seen = areaPublishedObjects?.GetValueOrDefault(record.Entity);
+            published = seen is > 0;
+            return record.DirectRemoval is { } original ? seen == original : !(seen > record.RemovalThrough);
+        }
     }
 
     // A shared create can still be in the area's delta when an immediate departure write wins
@@ -119,7 +135,7 @@ public sealed partial class Connection(Player player)
         if (record.Kind == AreaDelta.Kind.Create)
         {
             hiddenObjects?.Remove(record.Entity);
-            lock (areaPublishedGate) (areaPublishedObjects ??= [])[record.Entity] = record.CreateSequence;
+            NoteAreaCreate(record.Entity, record.CreateSequence);
             return true;
         }
         if (record.Kind == AreaDelta.Kind.Remove)

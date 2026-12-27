@@ -112,7 +112,10 @@ public partial class Program
             _ => AreaDelta.Kind.World,
         };
         if (kind == AreaDelta.Kind.Remove)
+        {
+            player.Connection.ForgetAreaCreate(target.Id);
             player.Area.Objects.RetireShared(target.Id, player, player.Area.DriverGeneration, record.Log);
+        }
         else
             player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log, target.Registration);
     }
@@ -195,7 +198,11 @@ public partial class Program
 
         public void Commit()
         {
-            if (removal is { } generation) area.Objects.RetireShared(id, player, generation, log, sequence);
+            if (removal is { } generation)
+            {
+                player.Connection.ForgetAreaCreate(id, sequence);
+                area.Objects.RetireShared(id, player, generation, log, sequence);
+            }
             else foreach (var record in Records) area.Objects.RecordUpdate(id, sequence, record, player, log);
         }
     }
@@ -498,6 +505,8 @@ public partial class Program
     static IReadOnlyList<WorldOutput.Packet> FrameRecords(Player player, ref WorldOutput.Frame frame, IReadOnlyList<AreaDelta.Record>? delta)
     {
         var own = FilterOwnTalks(player, frame.Packets);
+        foreach (var target in frame.Removals)
+            player.Connection.ForgetAreaCreate(target.Id);
         if (delta is not { Count: > 0 }) return own;
         var shared = new List<WorldOutput.Packet>(delta.Count);
         List<WorldObject>? removals = null;
@@ -505,8 +514,8 @@ public partial class Program
         {
             var record = delta[i];
             if (record.Kind == AreaDelta.Kind.Remove && record.For(player)
-                && (player.Connection.NewerAreaCreate(record.Entity, record.RemovalThrough)
-                    || !player.Connection.WorldOutput.PrepareAreaRemoval(record, ref removals))) continue;
+                && (!player.Connection.AcceptsRemoval(record, out bool published)
+                    || !player.Connection.WorldOutput.PrepareAreaRemoval(record, published, ref removals))) continue;
             if (player.Connection.TakeAreaRecord(record) && player.Connection.TakeHitRecord(record, shared))
                 shared.Add(new(record.Bytes, record.Log, record.Order, IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true));
         }

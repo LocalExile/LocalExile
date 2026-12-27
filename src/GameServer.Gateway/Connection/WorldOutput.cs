@@ -695,12 +695,14 @@ public sealed class WorldOutput
 
     // Called under the send gate after TakeFrame. A shared removal can meet a connection-local
     // create in this very write. Its removal joins the prepared records behind that create.
-    internal bool PrepareAreaRemoval(AreaDelta.Record record, ref List<WorldObject>? removals)
+    internal bool PrepareAreaRemoval(AreaDelta.Record record, bool published, ref List<WorldObject>? removals)
     {
         lock (sync)
         {
             if (!objects.TryGetValue(record.Entity, out var target)) return true;
-            if (!target.Placeholder && target.Sequence > record.RemovalThrough) return false;
+            // TryShared may already have installed a same-frame replacement. Its later create
+            // still needs the old wire removal, but must never be invalidated by that removal.
+            if (!target.Placeholder && target.Sequence > record.RemovalThrough) return published && !target.Direct;
             if (target.State == WorldObject.BirthState.Reserved || target.RemovalRequested) return false;
             target.RemovalRequested = true;
             target.Invalidated.TrySetResult(false);

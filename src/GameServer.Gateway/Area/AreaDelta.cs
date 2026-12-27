@@ -27,6 +27,7 @@ public sealed class AreaDelta(GameArea area)
     {
         internal QueuedActionHit? Hit { get; init; }
         internal long? RemovalThrough { get; init; }
+        internal long? DirectRemoval { get; init; }
         internal long CreateSequence { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player));
     }
@@ -108,16 +109,17 @@ public sealed class AreaDelta(GameArea area)
 
     // The replay entry was already retired by the direct sender. Only viewers of that lifetime
     // should receive the delta. A new private view must never be promoted to a broadcast here.
-    internal void RemoveDirect(uint entity, Player? except, long through, string? log)
+    internal void RemoveDirect(uint entity, Player? except, long original, long through, string? log)
     {
         area.AssertOwner();
-        if (area.Objects.Has(entity)) return;
-        lock (viewers)
-            if (viewers.ContainsKey(entity)) return;
+        // A replacement can exist already while some peers still hold the retired copy.
+        // Leave its components and private viewers intact. Delivery checks the individual create.
+        bool privateView;
+        lock (viewers) privateView = viewers.ContainsKey(entity);
+        if (!privateView && !area.Objects.Has(entity)) RemoveComponents(entity);
         var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
         var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Remove, Except: except)
-            { RemovalThrough = through };
-        RemoveComponents(entity);
+            { RemovalThrough = through, DirectRemoval = original };
         if (!HoldForCreate(record)) Enqueue(records, record);
     }
 

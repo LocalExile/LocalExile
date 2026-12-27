@@ -163,7 +163,14 @@ public sealed class AreaObjectRecords(GameArea area)
         if (IsPlayer(entity) || IsSharedMonster(entity)) return;
         lock (objects)
         {
-            if (kind == AreaDelta.Kind.Remove) { objects.Remove(entity); directRecipients.Remove(entity); ClearSnapshotsLocked(entity); return; }
+            if (kind == AreaDelta.Kind.Remove)
+            {
+                recipient.Connection.ForgetAreaCreate(entity);
+                objects.Remove(entity);
+                directRecipients.Remove(entity);
+                ClearSnapshotsLocked(entity);
+                return;
+            }
             if (area.Monsters.ContainsKey(entity) || area.DormantRoster.ContainsKey(entity)) return;
             var copy = bytes.ToArray();
             if (kind == AreaDelta.Kind.Create && copy.Length >= 12)
@@ -182,11 +189,13 @@ public sealed class AreaObjectRecords(GameArea area)
                 {
                     if (!directRecipients.TryGetValue(entity, out var sent)) directRecipients[entity] = sent = [];
                     sent.Add(recipient);
+                    recipient.Connection.NoteAreaCreate(entity, existing[0].CreateSequence);
                     registration?.Published(existing[0].CreateSequence);
                     return;
                 }
                 long sequence = WorldObject.NextSequence();
                 objects[entity] = [record with { CreateSequence = sequence }];
+                recipient.Connection.NoteAreaCreate(entity, sequence);
                 registration?.Published(sequence);
                 directRecipients[entity] = [recipient];
                 ClearSnapshotsLocked(entity);
@@ -267,15 +276,17 @@ public sealed class AreaObjectRecords(GameArea area)
     public bool RetireShared(uint entity, Player? except, long generation, string? log = null, long? through = null)
     {
         long limit = through ?? WorldObject.LatestSequence;
+        long original;
         lock (objects)
         {
             if (!objects.TryGetValue(entity, out var records) || records[0].CreateSequence > limit) return false;
+            original = records[0].CreateSequence;
             objects.Remove(entity);
             directRecipients.Remove(entity);
             ClearSnapshotsLocked(entity);
         }
-        if (area.Owned && generation == area.DriverGeneration) area.Delta.RemoveDirect(entity, except, limit, log);
-        else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, limit, log), generation);
+        if (area.Owned && generation == area.DriverGeneration) area.Delta.RemoveDirect(entity, except, original, limit, log);
+        else area.TryDeferIfDriven(a => a.Delta.RemoveDirect(entity, except, original, limit, log), generation);
         return true;
     }
 
