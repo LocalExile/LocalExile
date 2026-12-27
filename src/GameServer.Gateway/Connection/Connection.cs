@@ -113,6 +113,8 @@ public sealed partial class Connection(Player player)
         {
             hiddenObjects?.Remove(id);
             (areaPublishedObjects ??= [])[id] = sequence;
+            if (queuedViews?.TryGetValue(id, out var queued) == true && sequence > queued.Latest)
+                queuedViews[id] = (queued.Count, sequence);
             if (ownedCreates?.TryGetValue(id, out long owned) == true && owned < sequence) ownedCreates.Remove(id);
             if (cancelledCreates?.GetValueOrDefault(id) < sequence) cancelledCreates.Remove(id);
         }
@@ -164,10 +166,40 @@ public sealed partial class Connection(Player player)
     bool FrameHidden(uint id) => frameViews?.TryGetValue(id, out var view) == true
         ? view.Hidden : hiddenObjects?.Contains(id) == true;
 
-    internal bool SkipAreaCreate(uint id, long sequence)
+    // A direct replacement may already have been removed when an older join
+    // snapshot reaches the wire. Remember the newest delivery only while a
+    // viewer-specific create is outstanding, including a snapshot taken for a slow peer.
+    Dictionary<uint, (int Count, long Latest)>? queuedViews;
+
+    internal void QueueView(uint id)
+    {
+        if (!Program.ReplayableEntity(id)) return;
+        lock (areaPublishedGate)
+        {
+            var queued = (queuedViews ??= []).GetValueOrDefault(id);
+            queuedViews[id] = (queued.Count + 1, Math.Max(queued.Latest, AreaCreateOf(id) ?? 0));
+        }
+    }
+
+    internal long TakeView(uint id)
     {
         lock (areaPublishedGate)
-            return withdrawnCreates?.Remove(sequence) == true || FrameCreateOf(id) > sequence;
+        {
+            if (queuedViews?.TryGetValue(id, out var queued) != true) return 0;
+            if (queued.Count == 1) queuedViews.Remove(id);
+            else queuedViews[id] = (queued.Count - 1, queued.Latest);
+            return queued.Latest;
+        }
+    }
+
+    internal bool SkipAreaCreate(AreaDelta.Record record)
+    {
+        lock (areaPublishedGate)
+        {
+            long latest = record.Only is null ? 0 : TakeView(record.Entity);
+            return withdrawnCreates?.Remove(record.CreateSequence) == true || latest > record.CreateSequence
+                || FrameCreateOf(record.Entity) > record.CreateSequence;
+        }
     }
 
     internal void PublishFrameViews()

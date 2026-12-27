@@ -803,7 +803,7 @@ public partial class Program
             uint id = record.Entity;
             // An unsent snapshot cannot overwrite a newer direct birth. Its held
             // presentations carry its sequence and are filtered by TakeAreaRecord.
-            if (record.Kind == AreaDelta.Kind.Create && connection.SkipAreaCreate(id, record.CreateSequence)) continue;
+            if (record.Kind == AreaDelta.Kind.Create && connection.SkipAreaCreate(record)) continue;
             bool afterLocalCreate = false;
             if (fenced is not null && fenced.TryGetValue(id, out long birth))
             {
@@ -815,6 +815,7 @@ public partial class Program
                     || record.Kind == AreaDelta.Kind.Remove && (record.DirectRemoval > birth
                         || record.DirectRemoval == birth && connection.FrameCreateOf(id) == birth))
                 {
+                    if (record.Kind == AreaDelta.Kind.Create) record.Only?.Connection.QueueView(id);
                     (connection.DeferredAreaRecords ??= []).Add(record);
                     continue;
                 }

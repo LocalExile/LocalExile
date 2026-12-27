@@ -241,6 +241,7 @@ public sealed class AreaDelta(GameArea area)
         bool Departed(Record record)
         {
             if (!ReferenceEquals(record.Only, player)) return false;
+            if (record.Kind == Kind.Create) player.Connection.TakeView(record.Entity);
             if (record.DirectRemoval.HasValue) area.TookDelta([record]);
             return true;
         }
@@ -260,10 +261,16 @@ public sealed class AreaDelta(GameArea area)
     {
         // A new entrant can already be attached while no framed viewer remains.
         // Complete the discarded copies even if this driver keeps running.
-        area.TookDelta(records);
-        area.TookDelta(held);
+        void Discard(List<Record> queue)
+        {
+            area.TookDelta(queue);
+            foreach (var record in queue)
+                if (record.Kind == Kind.Create) record.Only?.Connection.TakeView(record.Entity);
+        }
+        Discard(records);
+        Discard(held);
         if (replacements is not null)
-            foreach (var queue in replacements.Values) area.TookDelta(queue);
+            foreach (var queue in replacements.Values) Discard(queue);
         actions.Clear();
         cancelled = cancelledHeld = 0;
         records.Clear();
@@ -354,6 +361,7 @@ public sealed class AreaDelta(GameArea area)
             && (created.Contains(record.Entity) || createdFor.ContainsKey(record.Entity))
             && area.Objects.CreationOf(record.Entity) is { } sequence)
             record = record with { CreateSequence = sequence };
+        if (record.Kind == Kind.Create) record.Only?.Connection.QueueView(record.Entity);
         area.Objects.Written(record);
         // Private quest views can share a fixed ID. Only the last removal retires its components.
         if (record.Kind == Kind.Remove && !stillViewed) RemoveComponents(record.Entity);
