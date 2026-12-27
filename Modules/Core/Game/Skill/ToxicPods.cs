@@ -29,18 +29,20 @@ public static partial class Game
 
     sealed class ToxicVineSet
     {
-        public readonly Dictionary<ToxicPod, double> Pods = new(ReferenceEqualityComparer.Instance);
+        // Absolute index of each pod's latest visit, or -1 for slow-only pods.
+        public readonly Dictionary<ToxicPod, int> Pods = new(ReferenceEqualityComparer.Instance);
         public double ResistanceUntil = double.NegativeInfinity;
 
         // The projectile clock can retire a pod before a damage pass samples it. Keep the
         // visits in application order for the stack cap, separate from the live movement slow.
         List<PodVisit>? visits;
-        int firstLive;
+        int firstLive, offset;
         double retiredThrough = double.NegativeInfinity;
 
         public void Enter(ToxicPod pod, double from)
         {
-            if (!Pods.TryAdd(pod, from) || pod.Withered is null && pod.Loot is null) return;
+            int index = pod.Withered is null && pod.Loot is null ? -1 : offset + (visits?.Count ?? 0);
+            if (!Pods.TryAdd(pod, index) || index < 0) return;
             (visits ??= []).Add(new(pod, from, pod.Until));
             if (pod.WitheredResistances < 0)
                 Volatile.Write(ref ResistanceUntil, Math.Max(ResistanceUntil, pod.Until));
@@ -50,28 +52,31 @@ public static partial class Game
         public void Displaced(SpawnedMonster monster, double now)
         {
             if (visits is null) return;
-            foreach (var pod in Pods.Keys)
-                if (now < pod.Until)
-                    UpdateVisit(pod, now, pod.Covers(monster, now));
+            foreach (var (pod, index) in Pods)
+            {
+                if (index < 0 || now >= pod.Until) continue;
+                bool active = index >= offset && now < visits[index - offset].Until;
+                if (active == pod.Covers(monster, now)) continue;
+                if (active) CloseVisit(index, now);
+                else
+                {
+                    Pods[pod] = offset + visits.Count;
+                    visits.Add(new(pod, now, pod.Until));
+                }
+            }
         }
 
-        void UpdateVisit(ToxicPod pod, double now, bool inside)
+        void CloseVisit(int index, double now)
         {
-            if (visits is null) return;
-            for (int i = visits.Count - 1; i >= 0; i--)
-            {
-                var visit = visits[i];
-                if (visit.Pod != pod) continue;
-                if (!inside && now < visit.Until) visits[i] = visit with { Until = now };
-                else if (inside && now >= visit.Until) visits.Add(new(pod, now, pod.Until));
-                break;
-            }
+            if (visits is null || index < offset) return;
+            int i = index - offset;
+            if (now < visits[i].Until) visits[i] = visits[i] with { Until = now };
         }
 
         public void Leave(ToxicPod pod, double now)
         {
-            if (!Pods.Remove(pod) || visits is null) return;
-            if (now < pod.Until) UpdateVisit(pod, now, inside: false);
+            if (!Pods.Remove(pod, out int index) || visits is null) return;
+            if (now < pod.Until) CloseVisit(index, now);
             while (firstLive < visits.Count && visits[firstLive].Until <= now)
                 retiredThrough = Math.Max(retiredThrough, visits[firstLive++].Until);
             int stale = 0;
@@ -79,6 +84,7 @@ public static partial class Game
             if (stale == 0) return;
             visits.RemoveRange(0, stale);
             firstLive -= stale;
+            offset += stale;
         }
 
         public ReadOnlySpan<PodVisit> Visits(double from)
