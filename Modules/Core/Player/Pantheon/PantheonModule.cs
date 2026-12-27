@@ -230,17 +230,19 @@ static class PantheonRules
 
     static async Task AbortSoulUnlock(Player player, string message)
     {
-        player.InNpcTalk = false;
-        player.NpcTalkScript = null;
+        var dialogue = NpcDialogue.ForOption(player);
         lock (player.Npcs)
         {
+            if (!dialogue.Current()) return;
+            player.InNpcTalk = false;
+            player.NpcTalkScript = null;
             player.NpcFinishFlag = null;
             player.NpcFinishLeagueFlag = null;
         }
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-        await Send(player, InstanceChat.ChatLine(message), "0x0017 Pantheon vessel missing");
-        if (player.TalkingTo != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
-            await Send(player, InstanceNpcs.Talk(player.TalkingTo), "0x0084 refresh Sin dialogue");
+        await Send(player, InstanceChat.ChatLine(message), "0x0017 Pantheon vessel missing", still: dialogue.Current);
+        await Send(player, InstanceNpcs.Talk(dialogue.Id), "0x0084 refresh Sin dialogue",
+            still: () => !player.Closed && !player.LeavingArea && player.Connection.PlayerSent && dialogue.CanList());
     }
 
     internal static Task<bool> UseCapturedSoul(Player player, byte row, InventoryItem item, ItemCatalog.BaseType type) =>

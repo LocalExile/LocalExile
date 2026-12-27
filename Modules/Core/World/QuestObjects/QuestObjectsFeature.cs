@@ -328,7 +328,7 @@ static class QuestObjectsFeature
         bool armed = WeaponIn(player, ActiveMainHand(player)) is not null
             || WeaponIn(player, ActiveOffHand(player)) is not null;
         var dialogue = TutorialObjects.Dialogue(armed, tutorial.WeaponPromptHeard);
-        player.InNpcTalk = true;
+        lock (player.Npcs) player.InNpcTalk = true;
         await Send(player,InstanceNpcs.Talk(id,dialogue.Option),"0x0084 dying exile: class weapon check");
         if (dialogue.BiteAt is not double biteAt)
         {

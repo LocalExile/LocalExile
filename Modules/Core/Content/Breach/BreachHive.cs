@@ -1263,15 +1263,13 @@ public sealed class BreachHive
         foreach (var member in members)
         {
             if (!byPlayer.Remove(member.Id, out uint npcId) || npcId == 0) continue;
-            bool had;
-            lock (member.Npcs) had = member.Npcs.Remove(npcId);
-            member.RemoveBlocker(npcId);
-            bool wasTalking = member.TalkingTo == npcId;
-            if (wasTalking)
+            bool had, wasTalking;
+            lock (member.Npcs)
             {
-                member.TalkingTo = 0;
-                member.InNpcTalk = false;
+                had = member.Npcs.Remove(npcId);
+                wasTalking = EndNpcTalk(member, npcId);
             }
+            member.RemoveBlocker(npcId);
             if ((!had && !wasTalking) || member.Closed || member.LeavingArea) continue;
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = member;

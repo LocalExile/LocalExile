@@ -103,6 +103,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Local checks cover interrupted talks, rewards and stations, plus offer recovery after refused travel or reconnect.
 - Mods can make an NPC speak a voice line by `NPCTextAudio` Id with `VoiceLines.Play` (S→C 0x1c7), including new lines a
   client mod adds with LocalExile-ClientExtender `voiceLines` (row from the server's
   `Client/Mods/.merged-cache/content-row-map.json`; wrong for a client with other client mods).
@@ -139,6 +140,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Tarkleigh's a1q4 Glyph Reward on 2026-10-26.
   See [quest rewards](../docs/protocol/17-npcs.md#quest-dialogue-and-first-rewards-2026-10-25).
 - NPC sale visibility: offered items are hidden from the main inventory and shown only in Your Offer.
+  Sales and trades reject overlapping or out-of-bounds placements on the 12×5 offer grid
+  (covered by server fixtures; live check waived).
   Their original cells/items remain reserved in the durable save;
   take-back/cancel restores the view, disconnect/crash preserves items, and acceptance exchanges items/payment in one
   save.

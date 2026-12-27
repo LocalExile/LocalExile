@@ -115,9 +115,11 @@ public sealed partial class DeepwaterModule : IModule
         public int ChestReach;
         public (int X, int Y) LockerAt, PortalAt;
         public int LockerReach, PortalReach;
-        public bool LockerOpen, DeckSpawned;
+        public bool LockerOpen, LockerLidOpen, DeckSpawned;
+        public NpcDialogue? LockerReopen;
         // Valerie's "Take Chart": the chart device opens with its reward window, and again once the reward is taken.
-        public bool DeviceAfterReward, DeviceWithReward;
+        public NpcDialogue? DeviceAfterReward;
+        public bool DeviceWithReward;
         // A started Chart or Voyage waiting at the deck's Bathysphere (DeepwaterStart), when its opening ends (instance
         // seconds, 0 once open), and a start waiting for the collection's confirmation (op 8).
         public MapDevice.Run? Armed;

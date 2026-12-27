@@ -346,15 +346,7 @@ public static class KingsmarchHubWorld
         return state;
     }
 
-    internal static bool HasCompetingNpcPanel(Player player)
-    {
-        lock (player.Npcs)
-        {
-            return player.Sale is not null || player.Shop is not null || player.TalkingTo != 0
-                || player.InNpcTalk || player.NpcWindowOpen || player.NpcListReturn is not null
-                || player.NpcRewardOffer is not null || player.NpcTalkScript is not null;
-        }
-    }
+    internal static bool HasCompetingNpcPanel(Player player) => G.HasActiveNpcPanel(player);
 
     internal static bool HasCompetingPanel(Player player) =>
         player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || player.BenchOpen
@@ -638,12 +630,14 @@ public static class KingsmarchHubWorld
 
         if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
 
+        var request = G.NpcDialogue.ForOption(player);
         await VillageTownService.TickPlayerAsync(player);
         await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
         await VillageTownService.SyncStateAsync(player);
         if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
 
-        await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator");
+        if (await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator",
+            action, request) is not { } closed) return true;
         if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
 
         // Only guild hideouts can lose ownership mid-flight (via rank demotion/kick); keep personal alt-hideout SQLite lookups outside SendGate.
@@ -656,9 +650,16 @@ public static class KingsmarchHubWorld
                 $"0x007b {logAreaLabel} open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
                 still: () =>
                 {
-                    if (!Current(checkOwnership: checkGuildOwnership, out var liveAnchor) || HasCompetingNpcPanel(player))
-                        return false;
-                    openedState = SetRecombinatorWindow(player, use.TargetId, liveAnchor);
+                    if (!Current(checkOwnership: checkGuildOwnership, out var liveAnchor)) return false;
+                    lock (player.Npcs)
+                    {
+                        if (!closed.Current() || HasCompetingNpcPanel(player)) return false;
+                        openedState = SetRecombinatorWindow(player, use.TargetId, liveAnchor);
+                        player.StashOpen = false;
+                        player.GuildStashOpen = false;
+                        player.TradeStashOpen = false;
+                        player.BenchOpen = false;
+                    }
                     // Full barrier pairs with SocialModule.AcceptTradeRequest (write Trade -> barrier -> clear ModuleWindow)
                     // and GuildFeature.SetMemberRank/LeaveOrKick (persist rank/membership -> barrier -> clear ModuleWindow).
                     Interlocked.MemoryBarrier();
@@ -669,10 +670,6 @@ public static class KingsmarchHubWorld
                         openedState = null;
                         return false;
                     }
-                    player.StashOpen = false;
-                    player.GuildStashOpen = false;
-                    player.TradeStashOpen = false;
-                    player.BenchOpen = false;
                     admitted = true;
                     return true;
                 });
