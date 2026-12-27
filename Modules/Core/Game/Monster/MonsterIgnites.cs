@@ -646,6 +646,14 @@ public static partial class Game
         ignites.Refresh(now);
     }
 
+    internal static void SettleMovingIgnite(SpawnedMonster monster, double now)
+    {
+        var defense = Derived(monster.Effects);
+        if (defense.MovingFire != 0 || defense.StationaryElemental != 0
+            || monster.Ignites.HasTakenAsChaos && defense.ChaosResStationary != 0)
+            AccrueIgniteLocked(monster, now);
+    }
+
     static void AccrueIgniteLocked(SpawnedMonster monster, double now)
     {
         var ignites = monster.Ignites;

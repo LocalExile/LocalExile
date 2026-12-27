@@ -721,9 +721,11 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     public void BeforeMonsterPathChange(SpawnedMonster monster, double at)
     {
         // Allied actors have a separate damage pass with their own mitigation.
-        if (monster.Bleeds.Burning && monster.Bleeds.AccruedThrough < at && !monster.NonTargetable
-            && monster.Binding is { } binding && binding.Area.ActiveBleedMonsters.Contains(binding.Id))
+        if (!monster.Bleeds.Burning && !monster.Ignites.Burning || monster.NonTargetable || monster.Binding is not { } binding) return;
+        if (monster.Bleeds.Burning && monster.Bleeds.AccruedThrough < at && binding.Area.ActiveBleedMonsters.Contains(binding.Id))
             Rules.SettleBleeding(monster, at);
+        if (monster.Ignites.Burning && monster.Ignites.AccruedThrough < at && binding.Area.ActiveIgniteMonsters.Contains(binding.Id))
+            Rules.SettleMovingIgnite(monster, at);
     }
 
     public int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) =>
