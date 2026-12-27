@@ -13,10 +13,10 @@ public static partial class Game
 
     // In the area's frame the owner's client gets the 0x1ac alone and every other client the whole action; nothing is
     // left for the caller to send.
-    internal static byte[] LeapSlamAcknowledgement(Player owner, byte[] peerAction)
+    internal static byte[] LeapSlamAcknowledgement(Player owner, byte[]? peerAction)
     {
         var reply = InstanceProtocol.ActionEnded(owner.Id);
-        SendPredictiveMovementToPeers(owner, peerAction);
+        if (peerAction is not null) SendPredictiveMovementToPeers(owner, peerAction);
         if (!InAreaFrame(owner)) return reply;
         Program.ToArea(owner, reply, null, only: owner);
         return [];

@@ -1960,7 +1960,9 @@ public static partial class Game
         }
         else if (predictedMovement)
             await Send(player, [], acknowledgement, still: Acknowledge,
-                atGate: () => LeapSlamAcknowledgement(player, [.. ActionRecords().SelectMany(p => p)]));
+                atGate: () => LeapSlamAcknowledgement(player,
+                    predictiveWhirl && player.Instance?.PlayersSnapshot.Length is not > 1
+                        ? null : [.. ActionRecords().SelectMany(p => p)]));
         else
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;
