@@ -201,6 +201,15 @@ public static partial class Game
         ActorScale.Saturate((long)state.BaseMovement
             + (player.Connection.LockstepClient ? (long)state.MovementPerStage * state.Stages : 0));
 
+    // The stage override is separate from the whole stat list. A decay during a roster
+    // gap can leave a written count even when the last stage and its timer are gone.
+    static void RestoreCycloneStages(Player player)
+    {
+        int count = CycloneStages.TryGetValue(player, out var state) && state.InArea(player)
+            && player.PlayerLife > 0 ? state.Stages : 0;
+        PublishCycloneStages(player, count);
+    }
+
     static void PublishCycloneStages(Player player, int count)
     {
         player.Area.Stats.SetForPlayer(player, Stat.CycloneCurrentNumberOfStages, count);

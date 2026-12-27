@@ -518,10 +518,11 @@ public static partial class Game
                 // The previous list may still be staged under the old registration.
                 // Publish the current values once even if no threshold changed.
                 lock (frame) frame.PublishValues = true;
-                if (frame.Registration.Entity != registration.Entity && ReferenceEquals(frame.Area, area))
-                    PlayerStatBuffsChanged(player);
+                // An unframed player can miss stat-buff changes while off the roster.
+                if (ReferenceEquals(frame.Area, area)) PlayerStatBuffsChanged(player);
                 area?.Life.Changed(player);
                 PresentReave(player);
+                RestoreCycloneStages(player);
                 graph.MarkRule((int)PlayerStatStep.Resonance);
                 PresentStats(player);
             }
