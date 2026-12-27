@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -1358,8 +1359,9 @@ public static partial class Game
                 }
             }
             ReconcileBlinds(player, now, scope.CursedCorpses, scope.MarkBlind, counts);
-            if (counts[0] + counts[1] > 0)
-                Console.WriteLine($"[gateway] {player.Connection.Remote} enemy debuffs: {counts[0]} added, {counts[1]} removed (t={now:0.000})");
+            if (ServerTrace.Combat && counts[0] + counts[1] > 0)
+                ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} enemy debuffs: " +
+                    $"{counts[0]} added, {counts[1]} removed (t={now:0.000})");
             return bytes.Count == 0 ? null : [.. bytes];
         });
     }

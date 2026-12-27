@@ -390,8 +390,7 @@ public static class MapVaultMechanism
         foreach (uint id in ids.ToArray())
         {
             player.RemoveBlocker(id);
-            dirty |= player.DoorBarriers.Remove(id);
-            dirty |= player.SightDoorBarriers.Remove(id);
+            dirty |= player.RemoveDoorBarrier(id);
         }
         if (dirty) player.UpdateBarrier();
     }
@@ -578,7 +577,7 @@ public static class MapVaultMechanism
         if (string.IsNullOrEmpty(model)) return;
         var cells = ServerLevels.ModelWalkCells(model, obj.X, obj.Y, obj.Rotation, obj.Scale);
         if (cells.Count == 0) return;
-        player.DoorBarriers[obj.Id] = cells;
+        player.SetDoorBarrier(obj.Id, cells);
         player.UpdateBarrier();
         Barriers.GetOrCreateValue(player).Add(obj.Id);
     }
@@ -605,8 +604,7 @@ public static class MapVaultMechanism
         if (opened)
         {
             player.RemoveBlocker(door.Id);
-            bool removed = player.DoorBarriers.Remove(door.Id);
-            removed |= player.SightDoorBarriers.Remove(door.Id);
+            bool removed = player.RemoveDoorBarrier(door.Id);
             if (removed) player.UpdateBarrier();
             if (Barriers.TryGetValue(player, out var tracked)) tracked.Remove(door.Id);
             return;
@@ -618,11 +616,8 @@ public static class MapVaultMechanism
             player.RemoveBlocker(door.Id);
         if (barrier.Count > 0)
         {
-            player.DoorBarriers[door.Id] = barrier;
-            if (!string.IsNullOrEmpty(door.Model) && HasGameFiles() && ServerLevels.HasModelHull(door.Model))
-                player.SightDoorBarriers[door.Id] = ServerLevels.ModelSightCells(door.Model, door.X, door.Y, door.Rotation, door.Scale);
-            else
-                player.SightDoorBarriers.Remove(door.Id);
+            player.SetDoorBarrier(door.Id, barrier, !string.IsNullOrEmpty(door.Model) && HasGameFiles() && ServerLevels.HasModelHull(door.Model)
+                ? ServerLevels.ModelSightCells(door.Model, door.X, door.Y, door.Rotation, door.Scale) : null);
             player.UpdateBarrier();
         }
         Barriers.GetOrCreateValue(player).Add(door.Id);

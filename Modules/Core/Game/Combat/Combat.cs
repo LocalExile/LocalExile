@@ -5880,7 +5880,9 @@ public static partial class Game
     /// <summary>The entity's stats now: the Stats component writes the changed ones at the frame's start (AreaStats).</summary>
     public static void SetStats(Player player, uint id, IEnumerable<(uint Key, int Value)> stats)
     {
-        foreach (var (key, value) in stats) player.Area.Stats.Set(id, key, value);
+        foreach (var (key, value) in stats)
+            if (id == player.Id) player.Area.Stats.SetForPlayer(player, key, value);
+            else player.Area.Stats.Set(id, key, value);
     }
 
     public static (uint Key, ushort Hit, ushort Life) HitOrder(Player player, uint attacker) =>

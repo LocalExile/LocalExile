@@ -1,7 +1,4 @@
-using System.Net.Sockets;
-using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
-using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
@@ -50,30 +47,13 @@ public static partial class Game
     public static void PresentAreaImpact(Player player, string art, (int X, int Y) from, (int X, int Y) at, double radius) =>
         ProjectilesFor(player).Enqueue(() => PresentMeleeImpact(player, art, from, at, AreaArtScale(radius, art)));
 
-    static async Task PresentMeleeImpact(Player player, string art, (int X, int Y) from, (int X, int Y) at, float scale = 1)
+    static Task PresentMeleeImpact(Player player, string art, (int X, int Y) from, (int X, int Y) at, float scale = 1)
     {
-        var session = ProjectilesFor(player);
-        uint id;
-        if (!session.Active || player.LeavingArea) return;
-        id = player.TakeObjectId();
-        player.TrackProjectileObject(id);
         var effect = new EffectObject(at.X, at.Y, art)
         {
             AnimatedFlags = 9, Flags0 = EffectObject.FixedRotation, Scale = scale,
             Rotation = (float)Math.Atan2(at.X - from.X, from.Y - at.Y)
         };
-        bool created = await SendWorldCreate(player, id,
-            () => session.Active ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()) : null,
-            "native melee impact", wake: true);
-        if (!created) { player.UntrackProjectileObject(id); return; }
-        if (!session.Active) return;
-        // Existing connection scheduler/outbox: no per-hit task, timer or worker.
-        long until = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player)))
-            + ProjectileRuntime.Time(2);
-        session.Runtime.Schedule(until, () => session.WorldRecords(id, () =>
-        {
-            player.UntrackProjectileObject(id);
-            return [InstanceProtocol.RemoveObject(id)];
-        }, remove: true));
+        return ProjectilesFor(player).ShowTemporaryEffect(effect, "native melee impact", 2);
     }
 }

@@ -330,6 +330,7 @@ public sealed class AreaFrames
             {
                 if (Area is null) Area = new GameArea(player.Seed); else Area.Seed = player.Seed;
                 Area.League = Program.LeagueFor(player);
+                Area.SeedPlayerEntities(player);
                 Rng = new AreaSeededRandom(player.Seed);
                 areaReady.TrySetResult(started = Area);
                 seeded = true;
@@ -1053,10 +1054,9 @@ public sealed class AreaFrames
             {
                 foreach (var m in gone)
                 {
-                    var id = new EntityId(m.Player.Id);
-                    owned.Timers.DropOwner(id);
-                    owned.Zones.DropOwner(id);
-                    owned.Entities.Remove(id);
+                    // The successor may already own the entity. Private subscriptions
+                    // always leave with this connection.
+                    owned.RetireEntity(m.Player)?.Invoke();
                     owned.Delta.RemoveViewer(m.Player);
                     owned.Objects.RemoveRecipient(m.Player);
                     owned.Life.RemovePlayer(m.Player);
@@ -1262,11 +1262,14 @@ public sealed class AreaFrames
         }
         try
         {
-            foreach (var (id, joined) in changes)
-                if (joined) area.Entities.Add(id, EntityKind.Player); else area.Entities.Remove(id);
-            // The area's own frame count: the driver's keeps counting while paused, and the area's timers must not run
-            // the paused frames' ticks at once on the resume.
-            OnFrame(() => area.Step(area.Frame + 1, time));
+            OnFrame(() =>
+            {
+                // Removing a member runs owner cancellation callbacks synchronously.
+                foreach (var (id, joined) in changes)
+                    if (joined) area.Entities.Add(id, EntityKind.Player); else area.Entities.Remove(id);
+                // Paused driver frames do not advance the area's timers.
+                area.Step(area.Frame + 1, time);
+            });
         }
         catch (Exception ex) { Console.WriteLine($"[area] frame {Frame} failed: {ServerLog.Describe(ex)}"); }
         foreach (var m in now)

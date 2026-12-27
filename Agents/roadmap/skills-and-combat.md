@@ -134,6 +134,18 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
+- Check own and received Clarity on both clients during player replacement, failed transfers and Game reloads.
+  Check for lingering buff observers after aborted entries and verify Soul Eater beams on co-op entry.
+  Check life recovery and Reave decay across a roster gap, then overlapping Shaper's Presence on a replacement ally.
+  Check Cyclone stages, Pact boons, Innervation and Smoke Mine expiry after a player returns under a reused id.
+  Compare Steel Ward block, Smoke Mine speed and remaining buff durations on both clients after a refused transfer.
+  Check Righteous Fire damage to the caster and nearby enemies across repeated roster gaps.
+  Check Petrification Statue cooldowns and Vaal Righteous Fire marks after caster replacement or rapid reentry.
+  Check timed buffs at creation and after two rules reloads, including Smoke Mine speed and Steel Ward block.
+  Keep an ally still while replacing a Clarity caster and check the ally's stats and buff row.
+  Check SSF town arrivals and departures during overlapping failed transfers for stale or duplicate peers and gear.
+  Verify bar bindings during a held guard and skill removals after queued Rage and Vaal soul gains during Momentum.
+  Compare stats CPU and area frame pauses during dense poison fights with combat tracing off and on.
 - Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
   Omniscience gear swaps on both client builds. Check combat stat CPU time with the same equipment before and after.
 - Measure Explosive Toad leap timing and acquisition range. Check its native animation, Blood Barrier display and

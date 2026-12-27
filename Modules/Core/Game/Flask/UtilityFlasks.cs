@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -34,7 +35,7 @@ public static partial class Game
         // server backstop, emitting S→C 0x0263 ItemErrorItemUnusable 0x04b3 on manual presses as retail does).
         if (MagebloodBlocksFlaskUse(player, flask.Item))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, Mageblood's magic utility flasks cannot be used");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, Mageblood's magic utility flasks cannot be used");
             if (signal is null)
                 await Send(player, InstanceItems.ItemUsed(flask.Item.TypeHash,
                     PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id, result: InstanceItems.ItemErrorItemUnusable),
@@ -51,7 +52,7 @@ public static partial class Game
         int Get(uint key) => character.GetValueOrDefault(key);
         if (MagebloodBlocksFlaskUse(player, flask.Item, Get))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, magic utility flasks cannot be used");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, magic utility flasks cannot be used");
             if (signal is null)
                 await Send(player, InstanceItems.ItemUsed(flask.Item.TypeHash,
                     PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id, result: InstanceItems.ItemErrorItemUnusable),
@@ -60,12 +61,12 @@ public static partial class Game
         }
         if (Get(Stat.DisableUtilityFlasks) != 0)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, utility flasks are disabled");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, utility flasks are disabled");
             return false;
         }
         if (IsFlaskSlotBlockedByAffix((uint)slot, Get))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, fifth flask slot cannot be used");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, fifth flask slot cannot be used");
             return false;
         }
         var local = ItemModStats.Local(flask.Item, ItemsFor(player).Mods);
@@ -73,7 +74,7 @@ public static partial class Game
         if (UtilityFlasks.Refusal(player.PlayerLife == 0, player.UtilityFlaskEffects.Of(flask.Id), flask.Item, charges,
                 AreaTime(player)) is { } refused)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, {refused}");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, {refused}");
             return false;
         }
         var (stats, seconds, effectPower, selfChaosRate, flatSelfChaosRate) =
@@ -106,7 +107,7 @@ public static partial class Game
             {
                 TryGrantAlchemistsGenius(player);
                 state.Enqueue(new(FlaskEnchantments.Trigger.Adjacent, flask.Id, (byte)slot), signal?.Chain);
-                state.Packets.Add(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
+                state.QueuePacket(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
                     PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used"));
                 return;
             }
@@ -149,13 +150,15 @@ public static partial class Game
             if (UtilityFlasks.RestoreWardAfterPaidUse(player.Ward, name => local.GetValueOrDefault(name), now))
             {
                 WardRestoredLocked(player, now);
-                Console.WriteLine($"[gateway] Ward restored on paid {type.Name}: {player.Ward.Current}/{player.Ward.Maximum}");
+                if (ServerTrace.Combat)
+                    ServerLog.EnqueueDiagnostic($"[gateway] Ward restored on paid {type.Name}: {player.Ward.Current}/{player.Ward.Maximum}");
             }
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): {utility.BuffId} for {seconds:0.##} s: " +
-                string.Join(", ", stats.Select(s => $"{s.Stat} {s.Value}")) + $"; walk estimate {player.Walk.Speed:0.##} cells/s");
-            state.Packets.Add(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
+            if (ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): {utility.BuffId} for {seconds:0.##} s: " +
+                    string.Join(", ", stats.Select(s => $"{s.Stat} {s.Value}")) + $"; walk estimate {player.Walk.Speed:0.##} cells/s");
+            state.QueuePacket(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
                 PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used"));
-            state.Packets.Add(new([], $"0x01c1 player buff: {type.Name} (flask {slot}), {seconds:0.##} s",
+            state.QueuePacket(new([], $"0x01c1 player buff: {type.Name} (flask {slot}), {seconds:0.##} s",
                 UtilityStart: effect));
             QueueFlaskUseCharges(player, type.Name, local);
             if (EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.FlaskUse) || GameEvents.Combat.Any)
@@ -647,20 +650,19 @@ public static partial class Game
     {
         var state = Automation(player);
         if (!CurrentGameWork || player.Closed || player.LeavingArea
-            || state.Packets.Count == 0 && state.StatRevision == state.PresentedStatRevision) return;
+            || Program.InSendCallback(player) || state.NextPacket() is null && state.StatRevision == state.PresentedStatRevision) return;
         await state.PublishGate.WaitAsync();
         try
         {
             while (true)
             {
-                FlaskOutput output;
-                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired || state.Packets.Count == 0) break;
-                output = state.Packets[0];
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired
+                    || state.NextPacket() is not { } output) break;
                 bool sent = false;
                 byte[][]? Project()
                 {
-                    if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired || state.Packets.Count == 0
-                        || !ReferenceEquals(state.Packets[0], output)) return null;
+                    if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired
+                        || !state.TakePacket(output)) return null;
                     // Pool/reservation output samples current values, never a pre-reload instant snapshot.
                     byte[][] packet = output.Pool switch
                     {
@@ -678,7 +680,8 @@ public static partial class Game
                         if (live) UtilityFlasks.ShowBuffs(effect with { Started = now }, player, FlaskEffectVisual(player, effect.Slot));
                         packet = [prefix];
                     }
-                    state.Packets.RemoveAt(0); sent = true; return packet;
+                    sent = true;
+                    return packet;
                 }
                 uint? worldId = output.WorldId ?? (output.Pool != FlaskOutputPool.None || output.UtilityStart is not null ? player.Id : null);
                 if (output.CreatesObject)
@@ -689,6 +692,9 @@ public static partial class Game
                     await SendWorldRecords(player, id, Project, output.Log);
                 else await Send(player, [], output.Log, atGate: () =>
                     Project() is { } records ? [.. records.SelectMany(p => p)] : null);
+                // A rejected projection leaves the head for the next publisher. Retrying it
+                // here cannot make progress until the enclosing send or callback finishes.
+                if (!sent && ReferenceEquals(state.NextPacket(), output)) return;
                 if (sent && output.Pool == FlaskOutputPool.Mana && CurrentGameWork)
                     await SendPlayerEnergyShield(player);
             }

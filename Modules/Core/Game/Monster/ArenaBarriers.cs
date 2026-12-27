@@ -128,10 +128,9 @@ public static class ArenaBarriers
     public static Task Tick(Player player)
     {
         if (!player.Instance.ContentState.TryGetValue(StandingKey, out var text) || !uint.TryParse(text, out uint key)
-            || player.DoorBarriers.ContainsKey(key)) return Task.CompletedTask;
+            || player.DoorBarrier(key) is not null) return Task.CompletedTask;
         var cells = StandingCells(player.Layout.Id, player.Layout.Level?.RoomObjects ?? []);
-        if (cells.Count == 0) return Task.CompletedTask;
-        player.DoorBarriers[key] = cells;
+        if (cells.Count == 0 || !player.TryAddDoorBarrier(key, cells)) return Task.CompletedTask;
         Give(player, key, cells);
         player.UpdateBarrier();
         return Task.CompletedTask;
@@ -167,8 +166,7 @@ public static class ArenaBarriers
                     if (given.TryGetValue(id, out var cells))
                     {
                         given.Remove(id);
-                        if (player.DoorBarriers.TryGetValue(id, out var current) && ReferenceEquals(current, cells)
-                            && player.DoorBarriers.Remove(id)) dirty = true;
+                        dirty |= player.RemoveDoorBarrier(id, cells);
                     }
             if (dirty) player.UpdateBarrier();
         }
@@ -179,8 +177,7 @@ public static class ArenaBarriers
     {
         bool dirty = false;
         foreach (var (id, cells) in given)
-            if (player.DoorBarriers.TryGetValue(id, out var current) && ReferenceEquals(current, cells))
-                dirty |= player.DoorBarriers.Remove(id);
+            dirty |= player.RemoveDoorBarrier(id, cells);
         given.Clear();
         if (dirty) player.UpdateBarrier();
     }

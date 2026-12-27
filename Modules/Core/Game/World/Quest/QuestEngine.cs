@@ -663,8 +663,7 @@ public static partial class Game
     {
         if (!blocked || !info.Components.Contains("TriggerableBlockage"))
         {
-            bool removed = player.DoorBarriers.Remove(id);
-            removed |= player.SightDoorBarriers.Remove(id);
+            bool removed = player.RemoveDoorBarrier(id);
             if (removed) player.UpdateBarrier();
             return;
         }
@@ -672,11 +671,8 @@ public static partial class Game
         if (string.IsNullOrEmpty(model)) return;
         var barrier = ServerLevels.ModelWalkCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
         if (barrier.Count == 0) return;
-        player.DoorBarriers[id] = barrier;
-        if (ServerLevels.HasModelHull(model))
-            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
-        else
-            player.SightDoorBarriers.Remove(id);
+        player.SetDoorBarrier(id, barrier, ServerLevels.HasModelHull(model)
+            ? ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped) : null);
         player.UpdateBarrier();
     }
 

@@ -698,7 +698,7 @@ internal static class CampaignBossHelpers
             foreach (var gateId in pair.Value.Keys.ToArray())
             {
                 player.RemoveBlocker(gateId);
-                dirty |= player.DoorBarriers.Remove(gateId);
+                dirty |= player.RemoveDoorBarrier(gateId);
             }
             pair.Value.Clear();
             if (dirty) player.UpdateBarrier();
@@ -711,7 +711,7 @@ internal static class CampaignBossHelpers
         if (!locked || !gate.HasBlockage)
         {
             player.RemoveBlocker(gate.Id);
-            if (player.DoorBarriers.Remove(gate.Id)) player.UpdateBarrier();
+            if (player.RemoveDoorBarrier(gate.Id)) player.UpdateBarrier();
             return;
         }
         var barrier = GateBarrierCells(player, gate);
@@ -720,7 +720,7 @@ internal static class CampaignBossHelpers
             // CreateGate marks gates with blocksNoWalker = true, so client collision uses the TriggerableBlockage hull
             // cells alone rather than a Positioned square blocker.
             player.RemoveBlocker(gate.Id);
-            player.DoorBarriers[gate.Id] = barrier;
+            player.SetDoorBarrier(gate.Id, barrier);
             player.UpdateBarrier();
         }
         else

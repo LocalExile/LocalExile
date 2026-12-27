@@ -603,12 +603,13 @@ static partial class Sirus
             foreach (var p in Present.ToArray())
             {
                 bool changed = false;
-                foreach (var fx in visuals)
-                    if (fx.Barrier is { } cells && p.DoorBarriers.TryGetValue(fx.Id, out var old) && old != cells)
-                    {
-                        p.DoorBarriers[fx.Id] = cells;
-                        changed = true;
-                    }
+                lock (p.DoorBarriers)
+                    foreach (var fx in visuals)
+                        if (fx.Barrier is { } cells && p.DoorBarriers.TryGetValue(fx.Id, out var old) && old != cells)
+                        {
+                            p.DoorBarriers[fx.Id] = cells;
+                            changed = true;
+                        }
                 if (changed) p.UpdateBarrier();
             }
         }
@@ -1456,12 +1457,11 @@ static partial class Sirus
                 if (fx.Barrier is { } cells)
                 {
                     p.RemoveBlocker(fx.Id);
-                    p.DoorBarriers[fx.Id] = cells;
                     // The wall stops a walker but not a shot: `SightBarrier` is what the projectile runtime tests
                     // (`Player.SightBarrier.Contains(cell)`), and `UpdateBarrier` fills it from the same cells unless the
                     // object has its own sight set. An empty one keeps the wall out of the projectile's way, so the
                     // corridor's orbs fly their line instead of bursting on the rock they pass (live 2026-12-05).
-                    p.SightDoorBarriers[fx.Id] = new HashSet<(int X, int Y)>();
+                    p.SetDoorBarrier(fx.Id, cells, new HashSet<(int X, int Y)>());
                     p.UpdateBarrier();
                 }
                 else p.SetBlocker(fx.Id, fx.At.X, fx.At.Y, 2);
@@ -1483,8 +1483,7 @@ static partial class Sirus
         void DropVisual(Player p, Visual fx)
         {
             p.RemoveBlocker(fx.Id);
-            bool changed = p.DoorBarriers.Remove(fx.Id);
-            changed |= p.SightDoorBarriers.Remove(fx.Id);
+            bool changed = p.RemoveDoorBarrier(fx.Id);
             if (changed) p.UpdateBarrier();
         }
         /// <summary>Takes one effect or wall off the field for every viewer, with whatever it blocked. The `0x2bd`

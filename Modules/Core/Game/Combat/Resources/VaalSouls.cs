@@ -314,6 +314,12 @@ public static partial class Game
     public static (VaalSoulSeed[] Seeds, VaalSoulUpdate[] Updates) VaalSoulChanges(Player player, bool reconcile = true)
     {
         if (reconcile) RefreshVaalSouls(player);
+        return VaalSoulChangesAtGate(player, StatOutputAtGate(player));
+    }
+
+    static (VaalSoulSeed[] Seeds, VaalSoulUpdate[] Updates) VaalSoulChangesAtGate(Player player, StatOutput output)
+    {
+        if (output == StatOutput.Discard) return ([], []);
         var budgets = player.VaalSouls.Read();
         if (budgets.Length == 0 && player.SentVaalSouls.Count == 0) return ([], []);
         var current = budgets.ToDictionary(b => b.ActiveSkillsRow);
@@ -327,8 +333,12 @@ public static partial class Game
             updates.Add(new(budget.ActiveSkillsRow, budget.Current, budget.Capacity));
         }
         foreach (uint row in player.SentVaalSouls.Keys.Except(current.Keys).Order()) updates.Add(new(row, 0, 0));
-        player.SentVaalSouls.Clear();
-        foreach (var (row, budget) in current) player.SentVaalSouls.Add(row, budget);
+        // Scoped builds need the bytes but leave the observer's baseline intact.
+        if (output == StatOutput.Publish)
+        {
+            player.SentVaalSouls.Clear();
+            foreach (var (row, budget) in current) player.SentVaalSouls.Add(row, budget);
+        }
         return ([.. seeds], [.. updates]);
     }
 
@@ -350,8 +360,9 @@ public static partial class Game
         // kill (MonsterKilledBy, a projectile's commit), and a soul only moves on some of them.
         if (!player.VaalSouls.Unpresented) return null;
         // A gained or spent soul does not change the sources, so the presentation does not reconcile them.
-        var changes = VaalSoulChanges(player, reconcile: false);
-        player.VaalSouls.Presented();
+        var output = StatOutputAtGate(player);
+        var changes = VaalSoulChangesAtGate(player, output);
+        if (output == StatOutput.Publish) player.VaalSouls.Presented();
         return changes.Seeds.Length == 0 && changes.Updates.Length == 0 ? null
             : InstanceEntities.PlayerSkillsChange(player.Id, [], [], changes.Seeds, changes.Updates, CanDetonateMines(player));
     }
@@ -359,7 +370,8 @@ public static partial class Game
     /// <summary>Whether a presentation would send anything. A cheap pre-check for the per-kill callers: an unchanged
     /// balance must not take the send gate.</summary>
     public static bool VaalSoulsUnpresented(Player player) =>
-        !player.Closed && !player.LeavingArea && !player.VaalSoulsRetired && player.VaalSouls.Unpresented;
+        !player.Closed && !player.LeavingArea && !player.VaalSoulsRetired && player.VaalSouls.Unpresented
+        && StatOutputAtGate(player) != StatOutput.Discard;
 
     public static Task SendVaalSouls(Player player) =>
         VaalSoulsUnpresented(player)

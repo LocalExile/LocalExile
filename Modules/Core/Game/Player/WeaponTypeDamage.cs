@@ -59,7 +59,9 @@ public static class WeaponTypeDamage
     public static int Any(SkillCatalog.Unarmed weapon, Func<uint, int> get, bool melee) =>
         ActorScale.Saturate((long)Any(FamiliesOf(weapon), TwoHanded(weapon.ItemClass), get, ailment: false)
             + (AppliesClawDamage(weapon, get, melee) ? (long)get(Claw.Damage) + get(Claw.HitAndAilment) : 0)
-            + (!weapon.OffHand && weapon.ItemClass is not null && get(Stat.IsDualWielding) != 0
+            + (!weapon.OffHand && (weapon.ItemClass is not null
+                    || (get(Stat.KeystoneHollowPalmTechnique) != 0 && get(Stat.UnarmedCountsAsDualWielding) != 0))
+                && get(Stat.IsDualWielding) != 0
                 ? (long)get(Stat.MainHandDamagePlusPctWhileDualWielding)
                     + (get(Stat.MainHandAttackDamagePlusPctWhileWieldingTwoWeaponTypes) is var different and not 0
                         && WeaponIdentity.WieldingDifferentTypes(get) ? different : 0)
@@ -101,7 +103,10 @@ public static class WeaponTypeDamage
         var families = FamiliesOf(weaponType);
         bool twoHanded = TwoHanded(weaponType);
         long any = Any(families, twoHanded, get, ailment: true);
-        if (!offHand && weaponType is not (WeaponTypeStats.EmptyHand or WeaponTypeStats.Shield)
+        if (!offHand && (weaponType is not (WeaponTypeStats.EmptyHand or WeaponTypeStats.Shield)
+                || weaponType == WeaponTypeStats.EmptyHand
+                    && get(Stat.KeystoneHollowPalmTechnique) != 0
+                    && get(Stat.UnarmedCountsAsDualWielding) != 0)
             && get(Stat.IsDualWielding) != 0)
             any += get(Stat.MainHandDamagePlusPctWhileDualWielding);
         return (ActorScale.Saturate(any), Extra(families, twoHanded, get, ailment: true));
