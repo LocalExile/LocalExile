@@ -223,6 +223,46 @@ public static partial class Game
             }
         }
 
+        // Reserve before running any start effects. Only the exact page selected for delivery
+        // can publish a finish flag or a script for Continue, even on a same-speaker reopen.
+        public async Task SendPage(int index, int row, string log,
+            (string? Flag, int? LeagueFlag, NpcCatalog.Talk? Script)? finish = null, Func<Task>? start = null)
+        {
+            var page = InstanceNpcs.Talk(Id, (byte)index);
+            lock (Player.Npcs)
+            {
+                if (Id == 0 || !Current()) return;
+                finish ??= (Player.NpcFinishFlag, Player.NpcFinishLeagueFlag, Player.NpcTalkScript);
+                Player.NpcFinishFlag = null;
+                Player.NpcFinishLeagueFlag = null;
+                Player.NpcTalkScript = null;
+                Player.PendingNpcPage = page;
+                Player.InNpcTalk = true;
+            }
+            if (start is not null) await start();
+            await Program.SendTalk(Player, page, log, Admit);
+
+            bool Admit()
+            {
+                lock (Player.Npcs)
+                {
+                    if (Player.PendingNpcPage != page) return false;
+                    Player.PendingNpcPage = null;
+                    if (Player.TalkingTo != Id || Player.NpcDialogueRevision != Revision || !Player.InNpcTalk)
+                        return false;
+                    if (!Current() || Player.Closed || Player.LeavingArea || Player.PendingTransfer is not null
+                        || Player.PlayerLife == 0)
+                    {
+                        Player.InNpcTalk = false;
+                        if (row == 534) ClearPendingTalk534(Player);
+                        return false;
+                    }
+                    (Player.NpcFinishFlag, Player.NpcFinishLeagueFlag, Player.NpcTalkScript) = finish.Value;
+                    return true;
+                }
+            }
+        }
+
         public bool CanList()
         {
             lock (Player.Npcs)
@@ -239,6 +279,30 @@ public static partial class Game
                     && (Action is not int action || Player.PendingTransfer is null && PlayerActionCurrent(Player, action))
                     && (OptionGuard is null || OptionGuard());
         }
+    }
+
+    // A module may await its own start effects before speaking, with a different finish flag from the row.
+    public static Task SendNpcPage(Player player, uint speaker, uint revision, NpcCatalog.Talk talk,
+        string? finishFlag)
+    {
+        var dialogue = NpcDialogue.ForOption(player);
+        string name;
+        lock (player.Npcs)
+        {
+            if (dialogue.Id != speaker || dialogue.Revision != revision || !dialogue.Current()
+                || !player.Npcs.TryGetValue(speaker, out var npc)) return Task.CompletedTask;
+            if (talk.TextAudio.Count == 0)
+            {
+                player.NpcFinishFlag = finishFlag;
+                player.NpcFinishLeagueFlag = null;
+                player.NpcTalkScript = talk;
+                return Task.CompletedTask;
+            }
+            name = npc.Npc.Name;
+        }
+        return dialogue.SendPage(talk.Index, talk.Row,
+            $"0x0084 npc 0x{speaker:x} {name} talks: NPCTalk row {talk.Row} \"{talk.Option}\" (index {talk.Index})",
+            (finishFlag, null, talk));
     }
 
     // A click on an NPC (C→S 0x24 on its object): the client walks to it first; follow it and answer once the player is there.

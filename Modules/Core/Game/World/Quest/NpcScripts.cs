@@ -500,18 +500,11 @@ public static partial class Game
         if (talk.NextChat is int next && Npcs.TalkOf(npc.Npc, next) is { } page)
         {
             int? leagueFlag = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? page.FinishLeagueFlag : null;
-            lock (player.Npcs)
-            {
-                if (!dialogue.Current()) return true;
-                player.InNpcTalk = true;
-                player.NpcFinishFlag = page.FinishFlag;
-                player.NpcFinishLeagueFlag = leagueFlag;
-                player.NpcTalkScript = EndsWithScript(page) ? page : null;
-            }
-            await ApplyQuestConversationStart(player, npcId, npc, page, applyRowRules: false);
-            await Send(player, InstanceNpcs.Talk(npcId, (byte)page.Index),
-                $"0x0084 npc 0x{npcId:x} {npc.Npc.Name} talks on: NPCTalk row {page.Row} (index {page.Index}, DoNPCChat)",
-                still: () => dialogue.Current() && player.InNpcTalk);
+            await dialogue.SendPage(page.Index, page.Row,
+                $"0x0084 npc 0x{npcId:x} {npc.Npc.Name} talks on: NPCTalk row {page.Row} " +
+                $"(index {page.Index}, DoNPCChat)",
+                (page.FinishFlag, leagueFlag, EndsWithScript(page) ? page : null),
+                start: () => ApplyQuestConversationStart(player, npcId, npc, page, applyRowRules: false));
             return true;
         }
         bool closes = talk.FinishesChat || talk.AreaTransition is not null || talk.OpenScreenRequest is not null

@@ -305,42 +305,8 @@ public static partial class Game
         public Task NpcSay(string npc, string option, int index, int row)
         {
             var dialogue = NpcDialogue.ForOption(player);
-            uint id = dialogue.Id;
-            var page = InstanceNpcs.Talk(id, (byte)index);
-            (string? Flag, int? LeagueFlag, NpcCatalog.Talk? Script) finish;
-            lock (player.Npcs)
-            {
-                if (id == 0 || !dialogue.Current()) return Task.CompletedTask;
-                // Reserve the page so a queued talk does not fall through to the option list.
-                // Its finish effects belong only to a page the player actually receives.
-                finish = (player.NpcFinishFlag, player.NpcFinishLeagueFlag, player.NpcTalkScript);
-                player.NpcFinishFlag = null;
-                player.NpcFinishLeagueFlag = null;
-                player.NpcTalkScript = null;
-                player.PendingNpcPage = page;
-                player.InNpcTalk = true;
-            }
-            return Program.SendTalk(player, page,
-                $"0x0084 npc 0x{id:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})", Admit);
-
-            bool Admit()
-            {
-                lock (player.Npcs)
-                {
-                    if (player.PendingNpcPage != page) return false;
-                    player.PendingNpcPage = null;
-                    if (player.TalkingTo != id || player.NpcDialogueRevision != dialogue.Revision || !player.InNpcTalk)
-                        return false;
-                    if (!dialogue.Current())
-                    {
-                        player.InNpcTalk = false;
-                        if (row == 534) ClearPendingTalk534(player);
-                        return false;
-                    }
-                    (player.NpcFinishFlag, player.NpcFinishLeagueFlag, player.NpcTalkScript) = finish;
-                    return true;
-                }
-            }
+            return dialogue.SendPage(index, row,
+                $"0x0084 npc 0x{dialogue.Id:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})");
         }
 
         public void NpcEndTalk()

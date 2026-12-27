@@ -762,33 +762,6 @@ public static class BreachHub
         await SetStateAsync(player, state.LockerId, type, sm, "open", 0);
     }
 
-    // The Coast tutorial awaits quest flags and actor functions before the line can start.
-    static Task StartCoastDialogue(Player player, uint speaker, uint revision, NpcCatalog.Talk talk, string? finishFlag)
-    {
-        var option = GameEvents.NpcOptionGuard(player);
-        bool Current() => player.TalkingTo == speaker && player.NpcDialogueRevision == revision
-            && (option is null || option());
-
-        string name;
-        lock (player.Npcs)
-        {
-            if (!Current() || !player.Npcs.TryGetValue(speaker, out var npc)) return Task.CompletedTask;
-            player.NpcFinishFlag = finishFlag;
-            player.NpcFinishLeagueFlag = null;
-            player.NpcTalkScript = talk;
-            if (talk.TextAudio.Count == 0) return Task.CompletedTask;
-            player.InNpcTalk = true;
-            name = npc.Npc.Name;
-        }
-        return Program.Send(player, InstanceNpcs.Talk(speaker, (byte)talk.Index),
-            $"0x0084 npc 0x{speaker:x} {name} talks: NPCTalk row {talk.Row} \"{talk.Option}\" (index {talk.Index})",
-            still: () =>
-            {
-                lock (player.Npcs)
-                    return Current() && player.InNpcTalk && ReferenceEquals(player.NpcTalkScript, talk);
-            });
-    }
-
     /// <summary><c>GameEvents.NpcOptionPicked</c> for Ailith (Hub #774, Hideout #775, Wild #771..773) and The Dreamer
     /// (#779). Returns <see langword="false"/> when this handler consumed the dialogue transition (e.g. area transfer),
     /// <see langword="true"/> to let default NPC talk continue.</summary>
@@ -838,7 +811,7 @@ public static class BreachHub
                             || !ReferenceEquals(player.Instance, capturedInstance) || player.Area != capturedArea) return;
                         await SetTutorialFlagAsync(player, QfPowerGiven);
                     });
-                    await StartCoastDialogue(player, speaker, revision, talk, talk.FinishFlag);
+                    await SendNpcPage(player, speaker, revision, talk, talk.FinishFlag);
                     return false;
                 }
                 case 3842: // Introduction — NPCTalk#3842 delays PowerGiven + IntroductionSeen by 4.0s after GrantPower.
@@ -860,7 +833,7 @@ public static class BreachHub
                         await SetTutorialFlagAsync(player, QfIntroSeen);
                     });
                     // Do not set NpcFinishFlag: #3842's FinishFlag is QF 3330 (ChayulaNPCIntroductionSeen), delayed 4.0s.
-                    await StartCoastDialogue(player, speaker, revision, talk, null);
+                    await SendNpcPage(player, speaker, revision, talk, null);
                     return false;
                 }
                 case 3843: // Welcome to the War

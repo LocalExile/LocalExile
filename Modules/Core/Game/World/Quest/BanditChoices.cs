@@ -264,16 +264,8 @@ public static partial class BanditChoices
         if (talk.TextAudio.Count == 0)
             return await OpenVote(dialogue, npc, talk);
 
-        lock (player.Npcs)
-        {
-            if (!dialogue.Current()) return true;
-            player.InNpcTalk = true;
-            player.NpcTalkScript = talk;
-            player.NpcFinishFlag = null;
-            player.NpcFinishLeagueFlag = null;
-        }
-        await Send(player, InstanceNpcs.Talk(id, (byte)talk.Index),
-            $"0x0084 {bandit.Name}'s rivals (NPCTalk {talk.Row})", still: dialogue.Current);
+        await dialogue.SendPage(talk.Index, talk.Row,
+            $"0x0084 {bandit.Name}'s rivals (NPCTalk {talk.Row})", (null, null, talk));
         return true;
     }
 
@@ -1023,16 +1015,8 @@ public static partial class BanditChoices
                     [.. row.Select(r => r.Item.Id)], []), "0x00bf bandit quest turn-in");
             if (clear is not null) await PublishQuestFlags(player, clear, on: false);
             if (set is not null) await PublishQuestFlags(player, set);
-            lock (player.Npcs)
-            {
-                if (!dialogue.Current()) return;
-                player.InNpcTalk = true;
-                player.NpcFinishFlag = null;
-                player.NpcFinishLeagueFlag = null;
-                player.NpcTalkScript = null;
-            }
-            await Send(player, InstanceNpcs.Talk(id, (byte)talk.Index), $"0x0084 {bandit.Name} accepts the amulets",
-                still: dialogue.Current);
+            await dialogue.SendPage(talk.Index, talk.Row,
+                $"0x0084 {bandit.Name} accepts the amulets", (null, null, null));
         }
         finally { player.Character.QuestGate.Release(); }
     }
