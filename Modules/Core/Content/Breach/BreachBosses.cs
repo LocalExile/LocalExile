@@ -52,6 +52,8 @@ public sealed class BreachBosses
         [JsonIgnore] internal SemaphoreSlim VoiceGate { get; } = new(1, 1);
         // 0 = active, 1 = killed, 2 = retiring.
         [JsonIgnore] internal ConcurrentDictionary<uint, int> BossStates { get; } = new();
+        // Tracks presetIds currently in SpawnWildBoss between allocation and Gate commit/cleanup.
+        [JsonIgnore] internal ConcurrentDictionary<uint, byte> InFlightSpawns { get; } = new();
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal volatile bool Retired;
     }
@@ -113,7 +115,7 @@ public sealed class BreachBosses
         {
             if (!state.BossStates.TryGetValue(bossId, out var existing) || existing != 2) return;
         }
-        if (!state.Gate.Wait(0)) return;
+        await state.Gate.WaitAsync();
         try
         {
             if (state.Retired) return;
@@ -129,9 +131,9 @@ public sealed class BreachBosses
                 TrySaveWild(instance, state, "dismiss-fallback");
                 state.BossStates.TryRemove(bossId, out _);
             }
-            else if (!area.Monsters.ContainsKey(bossId) && !area.DormantRoster.ContainsKey(bossId))
+            else if (!state.InFlightSpawns.ContainsKey(bossId))
             {
-                // Prune orphaned sentinel only when no live/dormant monster can still enter SpawnWildBoss's gate.
+                // Prune orphaned sentinel only when no in-flight SpawnWildBoss can still enter state.Gate.
                 state.BossStates.TryRemove(new KeyValuePair<uint, int>(bossId, 2));
             }
         }
@@ -220,10 +222,12 @@ public sealed class BreachBosses
         double spawnAt = area.Driven && area.Frame > 0 ? area.Time : AreaTime(runner);
         uint presetId = instance.World.NewMonsterId();
         state.BossStates.TryAdd(presetId, 0);
+        state.InFlightSpawns.TryAdd(presetId, 0);
         bool admitted = false;
         uint id;
         void CleanOrphan()
         {
+            state.InFlightSpawns.TryRemove(presetId, out _);
             state.BossStates.TryRemove(presetId, out _);
             if (area.Monsters.Remove(presetId, out var orphan)
                 || area.DormantRoster.Remove(presetId, out orphan))
@@ -239,7 +243,7 @@ public sealed class BreachBosses
         {
             id = await SpawnMonster(presetId, runner, BreachEncounter.Risen(variety), level, MonsterRarity.Unique,
                 at.X, at.Y, alone: false, extraMods: extra,
-                owned: (bossId, _) => { admitted = true; state.BossStates.TryAdd(bossId, 0); });
+                owned: (_, _) => { admitted = true; });
             if (id != 0) admitted = true;
         }
         catch
@@ -252,6 +256,11 @@ public sealed class BreachBosses
                     .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
                         && ReferenceEquals(p.Area, area)).ToList();
                 await SendRemovalToMembers(instance, area, liveMembers, presetId, presetId);
+            }
+            else
+            {
+                state.InFlightSpawns.TryRemove(presetId, out _);
+                state.BossStates.TryRemove(presetId, out _);
             }
             throw;
         }
@@ -299,6 +308,7 @@ public sealed class BreachBosses
                     NextMechanicAt = now + 6.0,
                     BellsAt = bells ? [.. BellDelays.Select(d => now + d)] : [],
                 });
+                state.InFlightSpawns.TryRemove(presetId, out _);
                 TrySaveWild(instance, state, "spawn");
                 dead = (state.BossStates.TryGetValue(id, out var bossState) && bossState == 1)
                     || !IsAliveInArea(area, id);
@@ -395,7 +405,7 @@ public sealed class BreachBosses
                         continue;
                     }
                     bool killed = (removedState && bossState == 1)
-                        || ((!removedState || bossState != 2) && boss is not null && (boss.Dead || boss.Life == 0));
+                        || (boss is not null && (boss.Dead || boss.Life == 0));
                     if (killed) (deathVoices ??= []).Add((rec.BossId, members));
                     dirty = true;
                     try
@@ -421,12 +431,18 @@ public sealed class BreachBosses
                         owned: (_, m) => m.SummonerId = rec.BossId);
                     if (aid != 0) rec.Adds.Add(aid);
                 }
+                bool retiring = false;
                 // His three bells right after he rises (retail 3.30); the bell-or-hand mechanic below after that.
                 while (rec.BellsAt is { Count: > 0 } bells && now >= bells[0])
                 {
                     if (state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance))
                     {
                         stale = true;
+                        break;
+                    }
+                    if (state.BossStates.TryGetValue(rec.BossId, out var bellState) && bellState == 2)
+                    {
+                        retiring = true;
                         break;
                     }
                     rec.BellsAt.RemoveAt(0);
@@ -436,6 +452,7 @@ public sealed class BreachBosses
                 }
                 // A runner gone during a bell's spawn steps nothing more (the next runner takes over).
                 if (stale || state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
+                if (retiring) continue;
                 if (now < rec.NextMechanicAt) continue;
                 rec.NextMechanicAt = now + 7.5;
                 dirty = true;
