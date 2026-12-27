@@ -8,9 +8,10 @@ public static partial class Game
     const int ShapersPresenceExpiry = -20;
     const int ShapersPresenceRadius = 60;
 
-    sealed class ShapersPresenceWindow(GameArea area)
+    sealed class ShapersPresenceWindow(GameArea area, Player.AreaRegistration owner)
     {
         public readonly GameArea Area = area;
+        public readonly Player.AreaRegistration Owner = owner;
         public readonly Dictionary<EntityId, Buff> Recipients = [];
         public Zone? Zone;
         public int Refresh;
@@ -34,11 +35,13 @@ public static partial class Game
 
     static void ApplyShapersPresence(Player player, GameArea area)
     {
-        var window = ShapersPresenceWindows.GetValue(player, _ => new(area));
-        if (!ReferenceEquals(window.Area, area))
+        var owner = player.Registration.Entity;
+        if (!player.CanPublishToArea || !ReferenceEquals(player.Frames.Area, area)) return;
+        var window = ShapersPresenceWindows.GetValue(player, _ => new(area, owner));
+        if (window.Area != area || window.Owner != owner)
         {
             ClearShapersPresence(player);
-            ShapersPresenceWindows.AddOrUpdate(player, window = new(area));
+            ShapersPresenceWindows.AddOrUpdate(player, window = new(area, owner));
         }
         var self = new EntityId(player.Id);
         if (window.Zone is null)
@@ -46,6 +49,7 @@ public static partial class Game
             window.Zone = area.Zones.Add(new Zone
             {
                 Follows = self,
+                ReenterOnReplacement = true,
                 At = player.Walk.Position(AreaTime(player)),
                 Radius = () => ShapersPresenceRadius,
                 Reach = ReachesAlliesBut(player, player.Id),
@@ -60,11 +64,25 @@ public static partial class Game
         }
         SetShapersPresenceRecipient(player, window, self, true);
         int refresh = ++window.Refresh;
-        AfterSeconds(player, ShapersPresenceSeconds, () =>
+        // An off-frame grant can lose ownership before its timer is installed.
+        // Rejection and cancellation must release the same window as normal expiry.
+        InArea(player, a => a.AddPlayerTimer(owner, new AreaTimer
+        {
+            Owner = self, Source = CombatLifetime,
+            EndFrame = a.Frame + AreaDelayFrames(ShapersPresenceSeconds),
+            OnEnd = _ => Expire(),
+            OnCancel = () =>
+            {
+                if (area.Driven && !area.Owned) area.Defer(_ => Expire());
+                else Expire();
+            },
+        }));
+
+        void Expire()
         {
             if (ShapersPresenceWindows.TryGetValue(player, out var current) && ReferenceEquals(current, window)
                 && window.Refresh == refresh) ClearShapersPresence(player);
-        });
+        }
     }
 
     static void SetShapersPresenceRecipient(Player player, ShapersPresenceWindow window, EntityId entity, bool active)
@@ -98,7 +116,8 @@ public static partial class Game
         if (!(active && self) && count != (active ? 1 : 0)) return;
         if (IsPlayerId(entity.Value))
         {
-            if (active) area.SetStatBuff(entity, ShapersPresenceStatOwner, ShapersPresenceStats);
+            if (active && self) area.SetStatBuffForPlayer(player, ShapersPresenceStatOwner, ShapersPresenceStats);
+            else if (active) area.SetStatBuff(entity, ShapersPresenceStatOwner, ShapersPresenceStats);
             else area.RemoveStatBuff(entity, ShapersPresenceStatOwner);
         }
         else if (area.Monsters.GetValueOrDefault(entity.Value) is { } minion)

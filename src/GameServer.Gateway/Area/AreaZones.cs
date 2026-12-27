@@ -26,6 +26,8 @@ public sealed class Zone
     public Action<EntityId>? Entered { get => entered; init => entered = value; }
     /// <summary>An entity left, died or was removed.</summary>
     public Action<EntityId>? Left { get => left; init => left = value; }
+    /// <summary>Reapply per-occupant effects when an id changes hands without moving.</summary>
+    public bool ReenterOnReplacement { get; init; }
     /// <summary>Releases effects held outside the zone when the area retires its owner.</summary>
     public Action? OwnerRemoved { get; init; }
 
@@ -220,10 +222,18 @@ public sealed class AreaZones(AreaGrid grid)
         for (int i = zones.Count - 1; i >= 0; i--)
         {
             var zone = zones[i];
-            if (zone.ownerRegistration >= before || zone.Owner != owner && zone.Follows != owner) continue;
-            released += zone.OwnerRemoved;
-            Detach(zone);
-            zones.RemoveAt(i);
+            if (zone.ownerRegistration < before && (zone.Owner == owner || zone.Follows == owner))
+            {
+                released += zone.OwnerRemoved;
+                Detach(zone);
+                zones.RemoveAt(i);
+            }
+            else if (zone.ReenterOnReplacement && zone.registration < before && zone.inside.Remove(owner))
+            {
+                // A replacement at the same point must enter surviving zones afresh.
+                added = true;
+                if (zone.Left is { } left) released += () => left(owner);
+            }
         }
         return released;
     }
@@ -283,8 +293,7 @@ public sealed class AreaZones(AreaGrid grid)
                     {
                         if (!Current(zone)) break;
                         var id = leftScratch[i];
-                        zone.inside.Remove(id);
-                        zone.Left?.Invoke(id);
+                        if (zone.inside.Remove(id)) zone.Left?.Invoke(id);
                     }
                 if (!Current(zone)) continue;
                 near.Clear();
