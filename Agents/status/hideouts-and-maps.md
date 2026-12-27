@@ -265,7 +265,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `0x10` (Astrolabe Shaped Regions); `0x01a4` bit `0x04` marks incremental witnessing.
   Completing a Maven invitation or carrying The Maven's Writ unlocks her boss encounter in the Map Device.
   Maven invitations stand the witnessed bosses' arena copies in waves (Atlas invitation run checked live); she heals
-  and guards witnessed map bosses (party carrier path, Elder guardian and multi-form bosses not checked live).
+  and guards witnessed map bosses (party carrier, Elder guardian, multi-form: agent client runs only, not live).
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   A stage-four Memory Tear drops one weighted Memory Line currency once; petal and tear state persist across reloads.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
