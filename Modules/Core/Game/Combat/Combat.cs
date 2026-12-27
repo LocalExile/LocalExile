@@ -6019,7 +6019,7 @@ public static partial class Game
         for (int i = 0; i < count; i++)
         {
             var record = delta[i];
-            if (!record.For(player) || record.Bytes.Length < 21) continue;
+            if (!record.For(player) || record.Bytes is not { Length: >= 21 }) continue;
             if (System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(record.Bytes) != InstanceProtocol.LifeUpdateId) continue;
             if (record.Bytes[20] != AreaLife.LifePool) continue;
             uint life = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(record.Bytes.AsSpan(12));

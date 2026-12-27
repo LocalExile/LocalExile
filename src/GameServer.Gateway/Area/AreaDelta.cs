@@ -296,6 +296,28 @@ public sealed class AreaDelta(GameArea area)
                 System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10))), kind, except, only));
     }
 
+    /// <summary>Withdraws one viewer's exact MoveTo packet if it has not gone out yet.
+    /// Keep slots stable while the frame's records are being inspected.</summary>
+    public bool DiscardMove(byte[] packet)
+    {
+        area.AssertOwner();
+        if (packet.Length < 2 || (packet[0] << 8 | packet[1]) != GameServer.Core.Protocol.Instance.InstanceProtocol.MoveToId)
+            return false;
+        return Discard(records, ref cancelled) || Discard(held, ref cancelledHeld);
+
+        bool Discard(List<Record> queue, ref int count)
+        {
+            for (int i = queue.Count - 1; i >= 0; i--)
+                if (queue[i].Only is not null && ReferenceEquals(queue[i].Bytes, packet))
+                {
+                    queue[i] = default;
+                    count++;
+                    return true;
+                }
+            return false;
+        }
+    }
+
     /// <summary>Drops any queued <c>ActionStarted</c> (<c>0x01ab</c>) records for <paramref name="entity"/> that have not
     /// been flushed yet in this frame (for example a monster that queued a charge earlier in the frame and died before
     /// the frame ended).</summary>

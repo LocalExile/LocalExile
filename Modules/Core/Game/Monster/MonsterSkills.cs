@@ -1759,21 +1759,44 @@ public static partial class MonsterSkills
     internal static bool TravelPending(SpawnedMonster m) =>
         m.SharedActionGeneration == m.ActionGeneration && m.Walk.DisplacementAction == m.ActionGeneration;
 
-    // A new viewer has the monster's current cell but missed the skill order.
+    // Between stun and TakeHit the attack is invalid but the old displacement still owns
+    // the walk. A runner change or a new viewer must follow it through its last checked step.
+    static TravelMotion? TravelPath(SpawnedMonster m) =>
+        m.Walk.DisplacementHistoryOwner is int owner && m.Binding is { } binding
+        && Travels.TryGetValue(binding, out var motion) && motion.Action == owner && !motion.NewerAction
+        && (m.Walk.DisplacementAction == owner || motion.Stopping) ? motion : null;
+
+    internal static bool CarryTravel(SpawnedMonster m) =>
+        TravelPending(m) || TravelPath(m) is { } motion && (motion.Stopping || motion.Action != m.ActionGeneration);
+
+    internal static bool InterruptedTravel(SpawnedMonster m) =>
+        m.Walk.DisplacementAction is int owner && owner != m.ActionGeneration && TravelPath(m) is not null;
+
     internal static bool ReplayTravel(SpawnedMonster m, Player viewer, (int X, int Y) at)
     {
-        if (!TravelPending(m) || m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion)
-            || motion.Action != m.ActionGeneration) return false;
+        if (TravelPath(m) is not { } motion) return false;
         motion.Join(viewer.Id, at);
         return true;
     }
 
     // A frame-bound stop can commit after the travel wait has already finished.
-    internal static void TravelStopped(SpawnedMonster m, int action, double now)
+    internal static void TravelStopped(SpawnedMonster m, int action, double now, bool placed = false)
     {
         if (m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion) || motion.Action != action) return;
         if (motion is ChargeMotion && (m.Dead || m.Life == 0)) motion.Release(now);
-        motion.StopReplay();
+        motion.WithdrawMoves();
+        if (!placed) motion.Stop(now);
+    }
+
+    // A Lockstep stop retains this tick's steps but clears pass-through. The movement pass
+    // can still cut that path short, even after TakeHit or life zero has gone on the wire.
+    static readonly Store<GameArea, List<TravelMotion>> StoppingTravels = new();
+
+    internal static void SettleTravelStops(GameArea area, double steppedTo)
+    {
+        if (!StoppingTravels.TryGetValue(area, out var stops)) return;
+        for (int i = stops.Count - 1; i >= 0; i--)
+            if (stops[i].SettleStop(steppedTo)) stops.RemoveAt(i);
     }
 
     internal static void CancelDisplacedTravel(GameArea area, SpawnedMonster m, int action)
@@ -1831,23 +1854,66 @@ public static partial class MonsterSkills
             return false;
         }
 
-        readonly record struct ReplayState((int X, int Y) CreatedAt, double Until);
+        sealed class ReplayState((int X, int Y) at)
+        {
+            public readonly (int X, int Y) CreatedAt = at;
+            public double Until;
+            public byte[]? Move;
+            public bool Moved;
+
+            // A queued move can still be waiting for this viewer's frame. A speed
+            // change replaces only that packet, never a move already on the wire.
+            public void Withdraw(AreaDelta delta)
+            {
+                if (Move is null) return;
+                if (!delta.DiscardMove(Move)) Moved = true;
+                Move = null;
+            }
+        }
+
         Dictionary<uint, ReplayState>? replays;
 
-        public void Join(uint viewer, (int X, int Y) at) => (replays ??= [])[viewer] = new(at, 0);
+        public void Join(uint viewer, (int X, int Y) at) => (replays ??= [])[viewer] = new(at);
 
-        bool NewerAction => m.SwingGeneration is { } swing && swing != Action
+        public void WithdrawMoves()
+        {
+            if (replays is not null)
+                foreach (var replay in replays.Values) replay.Withdraw(Binding.Area.Delta);
+        }
+
+        public bool NewerAction => m.SwingGeneration is { } swing && swing != Action
             || m.QueuedActionGeneration is { } queued && queued != Action;
 
+        public bool Stopping { get; private set; }
+
+        public void Stop(double now)
+        {
+            if (m.Walk.DisplacementHistoryOwner == Action && !m.Walk.SettledSince(now))
+            {
+                Stopping = true;
+                StoppingTravels.GetOrCreateValue(Binding.Area).Add(this);
+            }
+            else StopReplay();
+        }
+
+        public bool SettleStop(double steppedTo)
+        {
+            if (!ReferenceEquals(m.Binding, Binding) || !ReferenceEquals(TravelPath(m), this)) return true;
+            if (m.Walk.ArrivesAt > steppedTo) return false;
+            Stopping = false;
+            StopReplay();
+            return true;
+        }
+
         // TakeHit and death carry no coordinates. Only viewers still standing at their
-        // create cell missed the movement. The stop includes the final Lockstep steps.
-        public void StopReplay()
+        // create cell missed the movement.
+        void StopReplay()
         {
             if (replays is not { } viewers || m.WorldHidden || NewerAction) return;
             replays = null;
             var at = m.Walk.Destination;
             foreach (var viewer in frames.Players())
-                if (viewers.TryGetValue(viewer.Id, out var state) && state.Until == 0 && state.CreatedAt != at
+                if (viewers.TryGetValue(viewer.Id, out var state) && !state.Moved && state.CreatedAt != at
                     && InstancePresence.IsInGame(viewer))
                     Binding.Area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, at), only: viewer);
         }
@@ -1880,10 +1946,11 @@ public static partial class MonsterSkills
                     || !ReferenceEquals(viewer.Frames, player.Frames)) continue;
                 // A move ordered in the create frame would start one frame late.
                 if (!landed && (sent.Until == arrival || Binding.Area.Delta.Holds(Binding.Id, viewer))) continue;
+                sent.Withdraw(Binding.Area.Delta);
                 var packet = landed ? MonsterPositionCorrection(Binding.Id, m, to)
                     : InstanceProtocol.MoveTo(Binding.Id, to.X, to.Y, (float)(arrival - now), InstanceProtocol.FollowTerrain);
                 Binding.Area.Delta.Add(Binding.Id, packet, only: viewer);
-                viewers[viewer.Id] = sent with { Until = arrival };
+                if (!landed) (sent.Move, sent.Until) = (packet, arrival);
             }
             if (landed) replays = null;
         }
@@ -1928,6 +1995,7 @@ public static partial class MonsterSkills
 
         void EndTravel(double now, TravelEnd reason)
         {
+            WithdrawMoves();
             bool newerAction = NewerAction;
             // A stop or replacement order has already taken over the path. A pending
             // flinch or death owns its own stop frame even before it changes the walk.
@@ -1951,7 +2019,7 @@ public static partial class MonsterSkills
                 Binding.Area.Delta.DiscardActions(Binding.Id);
                 Binding.Area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, at));
             }
-            else if (reason != TravelEnd.Detach && ownsPath) StopReplay();
+            else if (reason != TravelEnd.Detach && (ownsPath || Stopping)) StopReplay();
         }
     }
 
@@ -2082,14 +2150,14 @@ public static partial class MonsterSkills
         }
     }
 
-    // A pull can end recovery and admit a new swing before the charge's next wake.
-    // Return the borrowed speed and any travel-only extension while this action still owns them.
-    internal static void InterruptCharge(SpawnedMonster m, double now)
+    // A stun can be committed a frame before TakeHit. No queued replay should
+    // start in between. A charge also returns its borrowed speed before a new swing.
+    internal static void InterruptTravel(SpawnedMonster m, double now)
     {
-        if (m.SharedActionGeneration is not null && m.Binding is { } binding
-            && Travels.TryGetValue(binding, out var motion) && motion is ChargeMotion charge
-            && charge.Action != m.ActionGeneration)
-            charge.Release(now);
+        if (m.SharedActionGeneration is null || m.Binding is not { } binding
+            || !Travels.TryGetValue(binding, out var motion) || motion.Action == m.ActionGeneration) return;
+        motion.WithdrawMoves();
+        if (motion is ChargeMotion charge) charge.Release(now);
     }
 
     internal static int? SyncChargeMovement(SpawnedMonster m, int pct, double walk, double now)

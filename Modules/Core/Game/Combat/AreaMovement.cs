@@ -241,6 +241,7 @@ public static partial class Game
         try
         {
             StepAreaFrames(first, players, state, anyCorpses, from, now, Program.FrameMs / 1000d);
+            MonsterSkills.SettleTravelStops(first.Area, now);
         }
         finally
         {

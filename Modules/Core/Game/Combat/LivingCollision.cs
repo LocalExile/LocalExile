@@ -249,7 +249,8 @@ public static partial class Game
         walks.Clear();
         // A Predictive visitor can advance its own walk-up between AI passes. Only the
         // runner may replay the shared monsters' and totems' steps against the area's bodies.
-        if (frame is not null || IsMonsterRunner(player))
+        bool stepMonsters = frame is not null || IsMonsterRunner(player);
+        if (stepMonsters)
         {
             // A lockstep client's killed monster walks until its death reaches the client (Player.Corpse). A monster the
             // grid has not listed yet joins it before this pass's steps (ClientEntityGrid: in the order the server added its
@@ -278,6 +279,7 @@ public static partial class Game
         if (frame is { } f)
         {
             StepFrames(player, walks, from, now, f.End - f.Start);
+            MonsterSkills.SettleTravelStops(player.Area, now);
             return;
         }
         var pending = buffers.Pending;
@@ -288,7 +290,11 @@ public static partial class Game
             if (walk.ArrivesAt > from) pending.Add((id, from));
             else if (!walk.Reached) repath = true;
         }
-        if (pending.Count == 0 && !repath) return;
+        if (pending.Count == 0 && !repath)
+        {
+            if (stepMonsters) MonsterSkills.SettleTravelStops(player.Area, now);
+            return;
+        }
         using var bodies = player.BeginMonsterBlockerFrame(from);
         for (int round = 0; round < 8; round++)
         {
@@ -317,6 +323,7 @@ public static partial class Game
             }
             if (pending.Count == 0) break;
         }
+        if (stepMonsters) MonsterSkills.SettleTravelStops(player.Area, now);
     }
 
     // A lockstep client's world ticks each server frame with every object in turn, in ascending object id (the object

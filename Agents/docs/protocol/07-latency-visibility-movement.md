@@ -1049,6 +1049,11 @@ walk when the recovery ends. So the Gateway ends a lockstep player's walk in the
 (`PlayerHitRecoveryRecordLocked`) and holds and resumes only a predictive player's; a freeze's 0x1d1 is the same message
 and is handled the same way, though no freeze is traced.
 
+A viewer can join after a stun interrupts a leap or charge but before the 0x1d1 goes out. Neither TakeHit nor the
+life update on death carries a position. The last Lockstep steps can still hit a body after that frame is written.
+If a viewer missed the movement and the monster left its create cell, the server sends that viewer the checked
+stop cell (0x1b7) after the movement pass.
+
 **Keeping the estimate's walk the client's.** The client's walk is exact in time (§5, the lockstep tick), so the
 estimate's steps fall in the client's frames as long as the two start a walk in the same frame with the same phase. The
 step pass replays whole frames in object order (`StepFrames`), and a monster's order places its walk when the 0x1ab

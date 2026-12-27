@@ -3232,10 +3232,16 @@ public static partial class Game
     static double PublishedFlinchUntil(SpawnedMonster monster) =>
         PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Until : double.NegativeInfinity;
 
+    // A Lockstep stun may be presented after a Predictive runner took over the path.
+    static void StopForTakeHit(SpawnedMonster m, double now)
+    {
+        if (m.Walk.OnFrames(now) || MonsterSkills.InterruptedTravel(m)) InterruptMonsterWalk(m, now);
+    }
+
     public static byte[] TakeHitPacket(Player player, uint id, SpawnedMonster m, double until, double now)
     {
         float seconds = (float)(until - now);
-        if (m.Walk.OnFrames(now)) InterruptMonsterWalk(m, now);
+        StopForTakeHit(m, now);
         double publishedUntil = until;
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && m.FlinchUntil == until)
             m.FlinchUntil = publishedUntil = LockstepRecoveryEnds(frame, seconds);

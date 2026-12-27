@@ -63,7 +63,7 @@ public static partial class Game
     /// actor with no runtime pays nothing.</summary>
     internal static void CancelMonsterAction(GameArea area, SpawnedMonster m, MonsterAiCadence? cadence = null)
     {
-        MonsterSkills.InterruptCharge(m, area.Time);
+        MonsterSkills.InterruptTravel(m, area.Time);
         if (ClearKosisBeam(m) is { } beam)
         {
             if (!m.StageRunning) m.BusyUntil = area.Time;

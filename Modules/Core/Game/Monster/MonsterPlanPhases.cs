@@ -865,6 +865,7 @@ public static partial class Game
             if (overGap || ground != walk.Destination)
             {
                 walk.Teleport(ground.X, ground.Y, now);
+                if (action is int leap) MonsterSkills.TravelStopped(m, leap, now, placed: true);
                 if (m.Binding is { } binding)
                     binding.Area.Delta.Add(binding.Id, MonsterPositionCorrection(binding.Id, m, ground));
                 return;
