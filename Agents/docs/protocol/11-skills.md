@@ -1893,7 +1893,8 @@ refuses a use whose line meets such a cell within the weapon's reach plus the pl
 120 cells; the client discards a refused use. Live 2026-12-08: the client discarded 9 uses into walls and 7 past 120
 cells, and after both changes all 56 landings of a session matched the server's within 2 cells.
 A Predictive use on a monster gives its ID, so the server estimates the relative aim from both walkers at input
-time, looking back at most 250 ms along their current paths even when a hold deferred the use.
+time, from 250 ms before the simulation boundary through one tick after it.
+The server sends the resulting ground aim to observers so they cannot retarget a monster that crossed the player.
 Replaced paths limit that estimate.
 The attack reservation and movement use one landing on the current simulation clock.
 

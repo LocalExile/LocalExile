@@ -1906,8 +1906,10 @@ public static partial class Game
         byte[][] ActionRecords()
         {
             Interlocked.Exchange(ref startCharge, null)?.Invoke();
+            // A peer resolving the monster again can reverse the dash after it crosses the player.
+            // Only the action echo uses ground aim. Combat still owns the original target.
             var started = InstanceProtocol.ActionStarted(player.Id, stand.X, stand.Y, aim.X, aim.Y,
-                use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId);
+                use.SkillId, use.Sequence, use.Flags, targetObjectId: predictiveWhirl ? null : use.TargetId);
             if (flickers)
             {
                 using (ProjectileMutation(player, phase: "send"))

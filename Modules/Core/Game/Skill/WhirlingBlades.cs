@@ -13,13 +13,13 @@ public static partial class Game
         Math.Max(TickSeconds, attackSeconds * (Dist(start, landing) / 55d) * (433d / 1100d));
 
     // Keep the input-time direction relative to the player, even if both walkers advanced during admission.
-    // Cap the estimate at 250 ms of recent motion. Only the aim can look back, never the movement clock.
+    // Socket input can precede the next simulation boundary. Sample both paths at the same instant,
+    // allowing up to one tick ahead or 250 ms of history without changing the committed movement clock.
     internal static (int X, int Y) WhirlingBladesAim(PlayerWalk player, PlayerWalk monster, (int X, int Y) from,
         double now, double? readAt)
     {
-        if (readAt is not double at || !double.IsFinite(at) || at <= 0 || at >= now)
-            return monster.Position(now);
-        double aimAt = Math.Max(at, now - .25);
+        double aimAt = readAt is double at && double.IsFinite(at) && at > 0
+            ? Math.Clamp(at, now - .25, now + TickSeconds) : now;
         var origin = player.Position(aimAt);
         var target = monster.Position(aimAt);
         return (from.X + (target.X - origin.X), from.Y + (target.Y - origin.Y));
