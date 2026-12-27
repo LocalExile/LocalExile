@@ -1749,8 +1749,13 @@ public static class MavenWitnessing
             if (now - state.WipeAnnouncedAt < WipeAnnounceWindowSeconds) return;
             state.WipeAnnouncedAt = now;
         }
+        // One peer's lost connection must not keep the line from the others: the window above blocks a retry.
         foreach (var peer in peers)
-            await PlayMavenDialog(peer, "MavenAllPlayersDead");
+        {
+            if (peer.Closed || peer.LeavingArea) continue;
+            try { await PlayMavenDialog(peer, "MavenAllPlayersDead"); }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+        }
     }
 
     // 0x1407af500 tests the Writ (0x99d41959) against Player +0x1d0 bit 0x432 before Activate.
