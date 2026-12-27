@@ -451,9 +451,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mace Mastery's double damage chance applies to the default attack and area attack skills that take longer than
   1 second; Molten Strike's melee hit, totem, mirage warrior and projectile attacks do not roll it yet.
   Mace Mastery crushes on hit with maces and sceptres, including attack totem, mirage, Tawhoa's and Devastation hits.
-  Trap, mine, Flicker cuts, mirage, Fiery Impact, Tentacle Whip and Void Shot hits keep the weapon's chill, wither,
-  blind and maim. The projectile hits of totems, traps, mines and mirages do not inflict Hallowing Flame yet.
-  Monsters can block trapped and mined attacks and the item attack novas.
   Stun Mastery grants Adrenaline when you are stunned, for a time scaled by the stun duration.
   Stun Mastery stops hits against you from being critical strikes if you were stunned recently.
   Sword Mastery makes off hand accuracy equal to main hand accuracy while wielding a sword.
@@ -476,6 +473,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Trap, mine, totem, corpse explosion and item-triggered hits that now stun by their owner's rules use the player's
   stun chance, threshold and duration modifiers, with or without the mastery.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
+- Trap, mine, Flicker cuts, mirage, Fiery Impact, Tentacle Whip and Void Shot hits keep the weapon's chill, wither,
+  blind and maim. The projectile hits of totems, traps, mines and mirages do not inflict Hallowing Flame yet.
+  Monsters can block trapped and mined attacks and the item attack novas.
 - Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
   Righteous Fire and the damaging ailments are not checked in game yet.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding

@@ -187,8 +187,10 @@ public static partial class Game
                 hitChance = RampageAttackHitChance(player, id, target, accuracy, now);
                 if (!DamageModel.Hits(hitChance, AreaRng(player).Next(100))) return false;
             }
-            int blockedPct = MonsterBlocks(target, AreaRng(player), !attack, now, attacker: StatSourceValues(player),
-                playerId: player.Id) ? MonsterBlockedDamagePct(target) : -1;
+            // The animated weapon is an ally: only the direct effects are blocked by the player's source.
+            int blockedPct = MonsterBlocks(target, AreaRng(player), !attack, now,
+                attacker: attack ? null : StatSourceValues(player), playerId: player.Id)
+                ? MonsterBlockedDamagePct(target) : -1;
             if (blockedPct == 0) return false;
             // An attack that rolled to hit takes the critical confirmation roll against the same chance, as the
             // Rampage bow projectile and every other attack do; a spell always hits.
