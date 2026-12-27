@@ -1909,10 +1909,12 @@ public static partial class MonsterSkills
         }
     }
 
-    internal static void RetimeLeap(SpawnedMonster m, double now, int actionSpeedPercent)
+    internal static void RetimeTravel(SpawnedMonster m, double now, int actionSpeedPercent)
     {
-        if (m.Binding is { } binding && Travels.TryGetValue(binding, out var motion) && motion is LeapMotion leap)
-            leap.Retime(now, Math.Max(.01, 1 + actionSpeedPercent / 100d));
+        if (m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion)) return;
+        double rate = Math.Max(.01, 1 + actionSpeedPercent / 100d);
+        if (motion is LeapMotion leap) leap.Retime(now, rate);
+        else if (motion is ChargeMotion charge) charge.RetimeWindup(now, rate);
     }
 
     sealed class LeapMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding)
@@ -1973,21 +1975,36 @@ public static partial class MonsterSkills
             return shown;
         }
 
-        // The swing and any independent hold are floors. Only our own travel deadline can
-        // shrink when a slow expires, even if another hold was later overtaken by the charge.
-        double swingUntil;
+        double runsFrom, windupRate, swingUntil;
 
-        public void Begin(double arrival)
+        public double Begin(double departure, double rate)
         {
             OwnPath();
+            runsFrom = departure;
+            windupRate = rate;
             swingUntil = until = m.BusyUntil;
-            Retime(arrival);
+            return Retime();
         }
 
-        public void Retime(double arrival)
+        // Only a ChargeStart clip uses action time. The fallback delay is in area
+        // seconds. The walk speed update that follows also refreshes recovery.
+        public void RetimeWindup(double now, double rate)
         {
+            if (windupRate == 0 || windupRate == rate || now >= runsFrom || m.Dead
+                || m.ActionGeneration != Action || m.Walk.DisplacementAction != Action) return;
+            runsFrom = now + (runsFrom - now) * windupRate / rate;
+            windupRate = rate;
+            m.Walk.RetimeChargeStart(now, runsFrom);
+        }
+
+        // The swing and any independent hold are floors. Only our own travel deadline can
+        // shrink when a slow expires, even if another hold was later overtaken by the charge.
+        public double Retime()
+        {
+            double arrival = Math.Max(runsFrom, m.Walk.ArrivesAt);
             if (m.BusyUntil != until) otherUntil = m.BusyUntil;
             m.BusyUntil = until = Math.Max(Math.Max(swingUntil, otherUntil), arrival + tail);
+            return arrival;
         }
 
         public override void Release(double now, bool replaced = false)
@@ -2029,7 +2046,7 @@ public static partial class MonsterSkills
         if (!m.Walk.ChargesThrough || m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion)
             || motion is not ChargeMotion charge || charge.Action != m.ActionGeneration) return null;
         int shown = charge.SetSpeed(pct, walk, now);
-        charge.Retime(m.Walk.ArrivesAt);
+        charge.Retime();
         return shown;
     }
 
@@ -2045,7 +2062,7 @@ public static partial class MonsterSkills
         int ownPct = m.Mods.Effects.MovementPct;
         var motion = new ChargeMotion(m, action, binding,
             Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct), player.LockstepActionTail, ownPct);
-        double startedAt = 0, runsFrom = 0, arrives = 0;
+        double startedAt = 0, arrives = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
         byte[]? Order()
@@ -2076,20 +2093,21 @@ public static partial class MonsterSkills
             // and arrived 85 ms after the server's walk on average, 12-169 ms), so the walk and the impact wait for it.
             // A Predictive target shares the same path and collision with Lockstep observers.
             bool lockstep = HasLockstepViewer(player);
-            double delay = lockstep ? ChargeStartDelay : 0;
+            double delay = lockstep ? ChargeStartDelay : 0, rate = 0;
             if (lockstep && m.Variety is { } charger
                 && SkillsFor(player).MonsterContact(charger.Id, "ChargeStart", seq) is { LengthMs: > 0 } clip)
-                delay = clip.LengthMs / 1000d / Math.Max(.01, MonsterActionFactor(m, startedAt));
-            runsFrom = startedAt + delay;
+            {
+                rate = Math.Max(.01, Math.Round(MonsterActionFactor(m, startedAt) * 100) / 100);
+                delay = clip.LengthMs / 1000d / rate;
+            }
             m.ClientActionWalkStop = null;
             m.Walk.ChargeAfter(target.X, target.Y, ChargeDistance, startedAt, delay);
             // The client runs a monster's charge past other bodies; terrain still ends it (sync traces 2026-11-17, Jonah
             // Unchained: with walk body checks 22 of 23 charges ended 2-25 cells from the client's, run through 15 of 19
             // matched and the rest were within 4 cells but one).
             m.Walk.ChargesThrough = true;
-            arrives = Math.Max(m.Walk.ArrivesAt, runsFrom);
-            motion.Begin(arrives);
-            NotifyEnemyTravelLocked(player, m, from, runsFrom);
+            arrives = motion.Begin(startedAt + delay, rate);
+            NotifyEnemyTravelLocked(player, m, from, startedAt + delay);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }
 
@@ -2107,8 +2125,7 @@ public static partial class MonsterSkills
                 double until = Math.Min(now + FrameMs / 2000d, now < arrives ? arrives : arrives + .25);
                 if (!motion.Continue(ref player, await WaitSharedMonsterAction(player, id, m, action, until, binding)))
                     return;
-                arrives = Math.Max(runsFrom, m.Walk.ArrivesAt);
-                motion.Retime(arrives);
+                arrives = motion.Retime();
                 now = AreaTime(player);
                 if (now < arrives) continue;
                 // In Predictive the monster runner steps the shared path. The living player

@@ -2285,7 +2285,7 @@ public static partial class Game
         if (speed != a.SentActionSpeed && Stat.VirtualActionSpeedPlusPct is var key)
         {
             RetimeMonsterMeleeClockLocked(m, now, speed);
-            MonsterSkills.RetimeLeap(m, now, speed);
+            MonsterSkills.RetimeTravel(m, now, speed);
             a.SentActionSpeed = speed;
             SetStats(player, id, [(key, speed)]);
         }

@@ -916,6 +916,14 @@ public sealed class PlayerWalk
     public (int X, int Y) ChargeAfter(int targetX, int targetY, int range, double now, double delay) =>
         Charge(targetX, targetY, range, now, 0, 0, out _, delay);
 
+    /// <summary>Move the start of a pending charge without reissuing its line or changing its step speed.</summary>
+    public void RetimeChargeStart(double now, double start)
+    {
+        var path = _segments;
+        if (!ChargesThrough || path.Count != 1 || path[0].T0 <= now || start < now || !double.IsFinite(start)) return;
+        _segments = [path[0] with { T0 = start }];
+    }
+
     private (int X, int Y) Charge(int targetX, int targetY, int range, double now, int extraDistance, int minDistance,
         out bool charged, double delay)
     {
