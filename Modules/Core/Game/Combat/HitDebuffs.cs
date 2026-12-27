@@ -143,15 +143,15 @@ public static partial class Game
             return copy;
         }
 
-        public void EndSource(uint source, double now)
+        public void EndSource(uint? source, double now)
         {
             bool changed = false;
             for (int i = effects.Count - 1; i >= 0; i--)
             {
                 var entry = effects[i];
-                if (entry.Source != source || entry.Until <= now) continue;
+                if (entry.Until <= now || source is uint id && entry.Source != id) continue;
                 if (now <= entry.From) effects.RemoveAt(i);
-                else effects[i] = (entry.From, now, entry.Percent, source);
+                else effects[i] = (entry.From, now, entry.Percent, entry.Source);
                 changed = true;
             }
             if (!changed) return;
@@ -174,6 +174,14 @@ public static partial class Game
                     entry.Percent, entry.Source);
             }
             if (effects.Count > 0) lastEnd = effects.Max(effect => effect.Until);
+        }
+
+        public bool ActiveFrom(uint source, double at)
+        {
+            if (at < firstStart || at >= lastEnd) return false;
+            foreach (var effect in effects)
+                if (effect.Source == source && effect.From <= at && at < effect.Until) return true;
+            return false;
         }
 
         public int Strongest(double at)
@@ -228,7 +236,12 @@ public static partial class Game
 
         public void ForgetEnded(double now)
         {
-            if (effects.RemoveAll(effect => effect.Until <= now) == 0) return;
+            if (firstStart > now) return;
+            int keep = 0;
+            for (int i = 0; i < effects.Count; i++)
+                if (effects[i].Until > now) effects[keep++] = effects[i];
+            if (keep == effects.Count) return;
+            effects.RemoveRange(keep, effects.Count - keep);
             firstStart = double.PositiveInfinity;
             lastEnd = double.NegativeInfinity;
             foreach (var effect in effects)

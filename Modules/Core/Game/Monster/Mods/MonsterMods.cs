@@ -1312,6 +1312,8 @@ public static partial class Game
             (cuts ??= []).Add(at);
         if (m.HasSourceValues)
         {
+            if (SpreadShockTaken.TryGetValue(m, out var taken)) taken.CollectChanges(from, until, ref cuts);
+            if (SpreadShockInflicted.TryGetValue(m, out var marks)) marks.CollectChanges(from, until, ref cuts);
             // Poison also affects chaos resistance independently of increased damage per ailment.
             m.Poisons.CollectChanges(from, until, ref cuts);
             m.Bleeds.CollectChanges(from, until, ref cuts);

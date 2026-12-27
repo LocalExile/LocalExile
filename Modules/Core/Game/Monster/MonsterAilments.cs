@@ -467,10 +467,14 @@ public static partial class Game
 
     /// <summary>Whether <paramref name="source"/>'s ailment of <paramref name="type"/>, only their own one when
     /// <paramref name="own"/>, still marks the monster, directly or through a proliferated copy.</summary>
-    static bool AilmentMarked(SpawnedMonster m, uint source, AilmentType type, bool own, double now) =>
-        m.SourceMarked(source, (own ? OwnInflictedKeys : InflictedKeys)[(int)type], now)
-        || type <= AilmentType.Shock
+    static bool AilmentMarked(SpawnedMonster m, uint source, AilmentType type, bool own, double now)
+    {
+        if (m.SourceMarked(source, (own ? OwnInflictedKeys : InflictedKeys)[(int)type], now)) return true;
+        if (type == AilmentType.Shock && !own && m.HasSourceValue(source, PerAilmentTypeTaken)
+            && SpreadShockInflicted.TryGetValue(m, out var marks)) return marks.ActiveFrom(source, now);
+        return type <= AilmentType.Shock
             && m.SourceMarked(source, (own ? SpreadOwnInflictedKeys : SpreadInflictedKeys)[(int)type], now);
+    }
 
     public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until) =>
         InflictedLocked(player, m, type, until, countAsInflicted: true, playerStats: null);
@@ -599,9 +603,9 @@ public static partial class Game
         if (!target.HasSourceValues || !target.HasSourceValue(ShockedOrFrozenElementalTaken)) return 0;
         bool shocked = AilmentOn(target, AilmentType.Shock, now), frozen = AilmentOn(target, AilmentType.Freeze, now);
         if (!shocked && !frozen) return 0;
-        int strongest = 0;
+        int strongest = shocked && SpreadShockTaken.TryGetValue(target, out var spread) ? spread.Strongest(now) : 0;
         foreach (var (source, value) in target.SourceValues(ShockedOrFrozenElementalTaken))
-            if (shocked && AilmentMarked(target, source, AilmentType.Shock, own: true, now)
+            if (shocked && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Shock], now)
                 || frozen && AilmentMarked(target, source, AilmentType.Freeze, own: true, now))
                 strongest = Math.Max(strongest, value);
         return strongest;
@@ -775,6 +779,22 @@ public static partial class Game
             }
     }
 
+    // The copy can change sources without changing magnitude. Keep the actual
+    // Storm Weaver values and the marks that count for Yoke over their own intervals.
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> SpreadShockTaken = new(), SpreadShockInflicted = new();
+
+    static void EndSpreadShockMarks(SpawnedMonster m, double now)
+    {
+        if (SpreadShockTaken.TryGetValue(m, out var taken)) End(taken);
+        if (SpreadShockInflicted.TryGetValue(m, out var marks)) End(marks);
+
+        void End(TimedEnemyModifier effects)
+        {
+            effects.EndSource(null, now);
+            effects.ForgetEnded(now - 10);
+        }
+    }
+
     /// <summary>A proliferated ailment is its inflicters' too: the source monster's marks of the type pass to the
     /// monster it reached as spread marks (SpreadInflictedKeys, cleared first: ClearSpreadMarks), for no longer than
     /// the spread copy lasts. Only the source's direct marks pass on: a copy that spreads on (ProliferatedCopiesSpread)
@@ -787,7 +807,12 @@ public static partial class Game
     {
         string key = InflictedKeys[(int)type], spread = SpreadInflictedKeys[(int)type];
         foreach (var (source, mark) in from.SourceMarks(key))
-            to.MarkSource(source, spread, Math.Min(mark, until));
+        {
+            double end = Math.Min(mark, until);
+            to.MarkSource(source, spread, end);
+            if (type == AilmentType.Shock && end > now && to.HasSourceValue(source, PerAilmentTypeTaken))
+                SpreadShockInflicted.GetOrCreateValue(to).Add(now, end, 1, source);
+        }
         string? valueKey = type == AilmentType.Chill ? IgnitedOrChilledResistance
             : type is AilmentType.Shock or AilmentType.Freeze ? ShockedOrFrozenElementalTaken : null;
         if (valueKey is null || !from.HasSourceValues || !from.HasSourceValue(valueKey)) return;
@@ -806,7 +831,10 @@ public static partial class Game
                     if (!AilmentMarked(to, source, type, own: true, now)
                         && !AilmentMarked(to, source, pair, own: true, now))
                         to.SetSourceValue(source, valueKey, value);
-                    to.MarkSource(source, SpreadOwnInflictedKeys[(int)type], Math.Min(mark, until));
+                    double end = Math.Min(mark, until);
+                    to.MarkSource(source, SpreadOwnInflictedKeys[(int)type], end);
+                    if (type == AilmentType.Shock && end > now)
+                        SpreadShockTaken.GetOrCreateValue(to).Add(now, end, value, source);
                 }
     }
 
@@ -1079,7 +1107,11 @@ public static partial class Game
                 var chosen = choices.GetValueOrDefault((id, kind));
                 if (chosen.Best is not null) affected.Add(id);
                 m.Ailments.Proliferated(kind, chosen.Best, name => m.Effects[name], chosen.ColdTaken, chosen.Holder, chosen.ColdHolder, now);
-                if (!m.Dead) ClearSpreadMarks(m, TypeOf(kind));
+                if (!m.Dead)
+                {
+                    if (kind == Kind.Shock && m.HasSourceValues) EndSpreadShockMarks(m, now);
+                    ClearSpreadMarks(m, TypeOf(kind));
+                }
                 if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, TypeOf(kind), chosen.Best!.Until, now);
             }
         }
