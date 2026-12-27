@@ -276,15 +276,15 @@ public sealed class AreaObjectRecords(GameArea area)
         void RetireLate(DirectCreate late)
         {
             late.Registration.TryRetire(area, area.DriverGeneration, log);
-            Published(late.Started);
+            Published(late.Started, obsolete: true);
         }
 
-        void Published(long sequence)
+        void Published(long sequence, bool obsolete = false)
         {
             if (target is not null) target.AreaSequence = sequence;
-            recipient.Connection.OwnAreaCreate(entity, sequence);
+            if (!obsolete) recipient.Connection.OwnAreaCreate(entity, sequence);
             if (target?.CreationFrame is null) recipient.Connection.NoteAreaCreate(entity, sequence);
-            (target?.Registration ?? registration)?.Published(sequence);
+            (target?.Registration ?? registration)?.Published(sequence, obsolete ? recipient : null);
         }
     }
 
@@ -469,6 +469,19 @@ public sealed class AreaObjectRecords(GameArea area)
             { DirectRemoval = through, RemovalThrough = limit, FinalUpdates = updates };
         Retire(record, through.HasValue ? null : generation, out bool retired);
         return retired;
+    }
+
+    // This body reached just one viewer. The actual shared lifetime may have
+    // been replaced or retired before the connection finished its write.
+    internal void RemoveCopy(uint id, Player viewer, long sequence, string? log, byte[]? finalUpdate = null)
+    {
+        var record = new AreaDelta.Record(id, InstanceProtocol.RemoveObject(id, uint.MaxValue, 0), log,
+            WorldOrder.Last, AreaDelta.Kind.Remove, Only: viewer)
+        {
+            DirectRemoval = sequence, RemovalThrough = sequence,
+            FinalUpdates = finalUpdate is null ? null : [new(finalUpdate, null, WorldOrder.First, SharedView: true)],
+        };
+        area.RouteRemoval(record, null);
     }
 
     // The result tells the frame whether this removal was routed, even if a different

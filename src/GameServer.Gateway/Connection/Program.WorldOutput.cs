@@ -281,8 +281,10 @@ public partial class Program
         public Player.ProjectileRegistration? Registration;
 
         long started;
+        WorldObject? predecessor;
         public void BeginCreate()
         {
+            predecessor = player.Connection.WorldOutput.DirectPredecessor(id);
             if (privateView)
             {
                 sequence = area.Objects.CreationOf(id);
@@ -355,8 +357,8 @@ public partial class Program
             if (CreatesObject)
             {
                 if (Replaces?.Local is { } local) local.Consumed = true;
-                if ((Replaces?.Sequence ?? player.Connection.WorldOutput.CreationOf(id) ?? player.Connection.AreaCreateOf(id)) is { } prior)
-                    player.Connection.WorldOutput.RemovedDirect(id, prior);
+                if (predecessor is not null && (Replaces?.Sequence ?? predecessor.AreaSequence ?? player.Connection.AreaCreateOf(id)) is { } prior)
+                    player.Connection.WorldOutput.RemovedDirect(id, prior, predecessor);
                 if (privateView)
                 {
                     long created = sequence ?? WorldObject.NextSequence();
@@ -917,7 +919,13 @@ public partial class Program
             uint id = record.Entity;
             // An unsent snapshot cannot overwrite a newer direct birth. Its held
             // presentations carry its sequence and are filtered by TakeAreaRecord.
-            if (record.Kind == AreaDelta.Kind.Create && connection.SkipAreaCreate(record)) continue;
+            if (record.Kind == AreaDelta.Kind.Create && connection.SkipAreaCreate(record))
+            {
+                // An equal predictive copy can satisfy a birth admitted during its write.
+                if (connection.FrameCreateOf(id) == record.CreateSequence)
+                    connection.WorldOutput.PrepareAreaCreate(id, record.CreateSequence, ref births, ref removals);
+                continue;
+            }
             bool afterLocalCreate = false;
             if (fenced is not null && fenced.TryGetValue(id, out long birth))
             {

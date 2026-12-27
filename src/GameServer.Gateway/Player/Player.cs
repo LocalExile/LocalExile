@@ -1789,7 +1789,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
         internal byte[]? UnframedRemoval { get; private set; }
 
-        internal void Published(long sequence)
+        internal void Published(long sequence, Player? soleRecipient = null)
         {
             Retirement? removal;
             lock (this)
@@ -1800,7 +1800,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 pending = null;
             }
             if (removal is null) return;
-            removal.Area.Objects.RetireShared(Id, removal.Except, removal.Generation, removal.Log, sequence, removal.FinalUpdate);
+            // A write overtaken before publication reached one wire and never entered replay.
+            if (soleRecipient is null)
+                removal.Area.Objects.RetireShared(Id, removal.Except, removal.Generation, removal.Log, sequence, removal.FinalUpdate);
+            else if (removal.Except != soleRecipient && (removal.Area.Driven || removal.Area.Owned))
+                removal.Area.Objects.RemoveCopy(Id, soleRecipient, sequence, removal.Log, removal.FinalUpdate);
             // With no driver, the predictive writer is the last owner of this late
             // publication. Travel supplies its own write and excludes that viewer.
             if (removal.Except is null && !removal.Area.Driven && !removal.Area.Owned)

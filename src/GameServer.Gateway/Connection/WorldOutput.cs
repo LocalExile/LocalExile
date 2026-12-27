@@ -787,12 +787,19 @@ public sealed class WorldOutput
         }
     }
 
+    // An owned frame can reserve a different handle while a predictive write awaits I/O.
+    internal WorldObject? DirectPredecessor(uint id)
+    {
+        lock (sync) return objects.GetValueOrDefault(id) is { State: not WorldObject.BirthState.Reserved } prior ? prior : null;
+    }
+
     // A predictive write can finish a shared incarnation without another frame for its sender.
-    internal void RemovedDirect(uint id, long sequence)
+    internal void RemovedDirect(uint id, long sequence, WorldObject? expected = null)
     {
         lock (sync)
         {
             if (!objects.TryGetValue(id, out var target) || target.State == WorldObject.BirthState.Reserved
+                || expected is not null && target != expected
                 || target.RemovalRequested || !target.Placeholder && target.AreaSequence != sequence) return;
             target.RemovalRequested = true;
             target.Invalidated.TrySetResult(false);
