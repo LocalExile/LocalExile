@@ -271,6 +271,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
+  end behind a walking target.
 - Vaal Power Siphon and Lightning Arrow totems fire once.
   Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
   [Doc](../docs/game/projectile-skills.md)
