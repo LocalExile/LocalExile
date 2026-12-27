@@ -160,6 +160,7 @@ public sealed partial class UltimatumModule : IModule
         module.Lifetime.Own(MonsterKitHooks.AddContactOwner(OwnTendrils));
         string id = module.Manifest.Id;
         bossPause = $"Ultimatum/Trialmaster/{module.Lifetime.Generation}";
+        choicePause = $"Ultimatum/Choice/{module.Lifetime.Generation}";
         module.Lifetime.Own(new Cleanup(() =>
         {
             stopped = true;
@@ -240,7 +241,7 @@ public sealed partial class UltimatumModule : IModule
                 {
                     ClearTotemEffects(peer, entry.Value); ClearDaemonEffects(peer);
                     ClearMonsterEffects(peer, entry.Value);
-                    entry.Key.World.SetModulePauseHold(PauseOwner, false);
+                    entry.Key.World.SetModulePauseHold(choicePause, false);
                     Func<Task> runRelease = () => ReleasePause(peer);
                     Task releaseTask;
                     if (ExecutionContext.IsFlowSuppressed())
@@ -254,7 +255,7 @@ public sealed partial class UltimatumModule : IModule
                         TaskContinuationOptions.NotOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
                         TaskScheduler.Default);
                 }
-                else entry.Key.World.SetModulePauseHold(PauseOwner, false);
+                else entry.Key.World.SetModulePauseHold(choicePause, false);
                 StopTrialmaster(entry.Key, entry.Value.Fight);
             }
             foreach (var (instance, fight) in standaloneTrialmasters)
@@ -473,11 +474,11 @@ public sealed partial class UltimatumModule : IModule
         }
         return party;
     }
-    const string PauseOwner = "Ultimatum/Choice";
+    string choicePause = "";
     // Round 1 selection (Completed == 0) leaves the world unpaused; Rounds 2+ hard-freeze the world.
-    static Task Pause(Player p, Live live) => SetModulePause(p, PauseOwner,
+    Task Pause(Player p, Live live) => SetModulePause(p, choicePause,
         live.Run.Current == UltimatumRun.Stage.Choosing && live.Run.Completed > 0 && live.Party.Any);
-    static Task ReleasePause(Player p) => SetModulePause(p, PauseOwner, false);
+    Task ReleasePause(Player p) => SetModulePause(p, choicePause, false);
 
     const double OutsideRingSeconds = 5;
 
@@ -960,13 +961,17 @@ public sealed partial class UltimatumModule : IModule
         var begun = begunBossTransfers.GetOrCreateValue(transfer);
         live.BossTransferPlayer = p;
         bool disconnected = false;
-        // ChangeArea runs PlayerLeaving hooks after setting LeavingArea = true; catch only output failures there.
+        // ChangeArea sets LeavingArea = true before RunPlayerLeaving; never match LeavingArea as a disconnect.
         try
         {
             Keep(p, live);
             await Pause(p, live);
             try { await ChangeArea(p, transfer, "Trialmaster final round"); }
-            catch (Exception e) when (IsOutputFailure(p, e)) { disconnected = true; }
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+                || ConnectionEnded(p) && e is OperationCanceledException or InvalidOperationException)
+            {
+                disconnected = true;
+            }
         }
         catch
         {
@@ -1404,8 +1409,10 @@ public sealed partial class UltimatumModule : IModule
         catch (Exception e) when (IsOutputFailure(p, e)) { throw new OutputWriteFailedException(e); }
     }
 
-    static bool OutputEnded(Player p) =>
-        p.Closed || p.LeavingArea || p.Connection.WorldOutput.Closed || p.Connection.Ended.Task.IsCompleted;
+    static bool ConnectionEnded(Player p) =>
+        p.Closed || p.Connection.WorldOutput.Closed || p.Connection.Ended.Task.IsCompleted;
+
+    static bool OutputEnded(Player p) => p.LeavingArea || ConnectionEnded(p);
 
     static bool IsOutputFailure(Player p, Exception error) =>
         error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
