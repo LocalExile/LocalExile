@@ -284,7 +284,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Monster leaps and charges continue when another player takes over the area.
   A pull cancels the landing hit and ground effect. Frostblink's same-cell blocker correction preserves both.
   Changing areas clears the old travel path even after a hit recovery.
-  Charge contact follows the published movement speed.
+  A charge's startup clip follows action speed changes and contact follows the run through target changes.
   Leap takeoff, landing and recovery follow changes in action speed.
   Code: `LivingCollision.cs`, `Player.LivingCollision.cs`, `Modules/Core/Game/Combat/LivingCollision.cs`, `InstancePlayers.cs`.
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md).
