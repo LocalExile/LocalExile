@@ -137,6 +137,8 @@ public sealed partial class DeepwaterModule
         var modPlayer = PlayerOf(player);
         var state = _states.GetOrCreateValue(modPlayer);
         (state.Locker, state.Portal, state.Locator, state.LockerOpen, state.DeckSpawned) = (0, 0, 0, false, false);
+        state.LockerLidOpen = false;
+        state.LockerReopen = null;
         (state.Armed, state.ArmedPlan, state.PortalOpenAt, state.Confirm) = (null, null, 0, null);
         if (modPlayer.AreaId != HubId) return;
         await PopulateDeck(module, player, state);
@@ -264,15 +266,23 @@ public sealed partial class DeepwaterModule
         if (!IsOnDeck(player) || !_states.TryGetValue(modPlayer, out var state)) return false;
         if (state.Locker != 0 && use.TargetId == state.Locker)
         {
-            if (!await WorldOf(player).WalkUpTo(state.LockerAt.X, state.LockerAt.Y, state.LockerReach, at)) return true;
+            var locker = state.LockerAt;
+            bool Current() => module.Lifetime.IsActive && _states.TryGetValue(modPlayer, out var current)
+                && current == state && state.Locker == use.TargetId && state.LockerAt == locker
+                && InLockerRange(player, state);
+
+            if (!await WorldOf(player).WalkUpTo(locker.X, locker.Y, state.LockerReach, at) || !Current()) return true;
             await ModuleWorld.OpenWindow(player, DeepwaterLocker.LockerWindow,
                 InstanceWaypoints.OpenUi(DeepwaterLocker.LockerUi, use.TargetId),
-                $"0x007b open DeepwaterLockerWindow (kind 0x{DeepwaterLocker.LockerUi:x2}, inventory {DeepwaterLocker.LockerRow}) at the ChartLocker 0x{use.TargetId:x} (M: the u32)",
-                prepare: () =>
+                $"0x007b open DeepwaterLockerWindow (kind 0x{DeepwaterLocker.LockerUi:x2}, " +
+                $"inventory {DeepwaterLocker.LockerRow}) at the ChartLocker 0x{use.TargetId:x} (M: the u32)",
+                setOpen: open =>
                 {
-                    state.LockerOpen = true;
-                    return SetState(player, use.TargetId, DeepwaterLocker.ChartLocker, "open", 1);
-                });
+                    state.LockerOpen = open;
+                    // Keep an already raised lid up only while this same reopen is pending.
+                    state.LockerReopen = !open && state.LockerLidOpen
+                        ? new(player, 0, player.NpcDialogueRevision, player.ActionCount) : null;
+                }, still: Current);
             return true;
         }
         if (state.Portal != 0 && use.TargetId == state.Portal) return await UsePortal(module, player, state, at);
@@ -301,17 +311,34 @@ public sealed partial class DeepwaterModule
             if (!player.Character.HasQuestFlag(DeepwaterConstants.MapOwner) && HubOwner(player))
                 await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
         }
-        if (!state.LockerOpen) return;
+        // The UI may have waited for the send gate or a batch across several ticks.
+        // Publish only changes to the admitted window, outside the NPC lock.
+        if (!state.LockerOpen && !state.LockerLidOpen) return;
+        bool open;
+        lock (player.Npcs)
+        {
+            bool near = InLockerRange(player, state);
+            if (near && state.LockerReopen?.TryOpenPanel(null) == true) return;
+            state.LockerReopen = null;
+            bool owns = player.ModuleWindow == DeepwaterLocker.LockerWindow;
+            if (owns && !near)
+            {
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+            }
+            open = state.LockerOpen && owns && near;
+            state.LockerOpen = open;
+            if (open == state.LockerLidOpen) return;
+            state.LockerLidOpen = open;
+        }
+        await SetState(player, state.Locker, DeepwaterLocker.ChartLocker, "open", open ? 1 : 0);
+    }
+
+    static bool InLockerRange(Player player, State state)
+    {
         var here = player.Walk.Position(AreaTime(player));
         long dx = here.X - state.LockerAt.X, dy = here.Y - state.LockerAt.Y, far = state.LockerReach + 30;
-        if (player.ModuleWindow == DeepwaterLocker.LockerWindow && dx * dx + dy * dy <= far * far) return;
-        state.LockerOpen = false;
-        if (player.ModuleWindow == DeepwaterLocker.LockerWindow)
-        {
-            player.ModuleWindow = null;
-            player.ModuleWindowAnchor = null;
-        }
-        await SetState(player, state.Locker, DeepwaterLocker.ChartLocker, "open", 0);
+        return dx * dx + dy * dy <= far * far;
     }
 
     // ---- the hub's map owner ----

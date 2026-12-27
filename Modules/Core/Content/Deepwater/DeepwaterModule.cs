@@ -115,7 +115,8 @@ public sealed partial class DeepwaterModule : IModule
         public int ChestReach;
         public (int X, int Y) LockerAt, PortalAt;
         public int LockerReach, PortalReach;
-        public bool LockerOpen, DeckSpawned;
+        public bool LockerOpen, LockerLidOpen, DeckSpawned;
+        public NpcDialogue? LockerReopen;
         // Valerie's "Take Chart": the chart device opens with its reward window, and again once the reward is taken.
         public NpcDialogue? DeviceAfterReward;
         public bool DeviceWithReward;
