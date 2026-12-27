@@ -1355,7 +1355,7 @@ public static partial class Game
     static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now, int? maimTaken,
         GolemState.Golem? minion = null, bool spell = false)
     {
-        if (m.Effects.BaseCannotBeDamaged || m.Effects.IsImmuneTo(type)) return 0;
+        if (m.Effects.BaseCannotBeDamaged || MonsterIsImmuneTo(m.Effects, type)) return 0;
         var resistance = MonsterDotResistance(m, type, now);
         double increasedTaken = type switch
         {

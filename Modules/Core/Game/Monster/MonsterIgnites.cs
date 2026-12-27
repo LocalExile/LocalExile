@@ -711,22 +711,13 @@ public static partial class Game
                         sample = Math.BitDecrement(now);
                     }
                     beforeAdvance?.Invoke(m, now);
-                    bool chaosBypassesShield = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
-                        && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
-                    double shield = MonsterEnergyShieldOf(m).Current;
-                    if (chaosFactor is not null)
-                    {
-                        damage = set.Advance(now, factor(m, sample), set.HasTakenAsChaos ? chaosFactor(m, sample) : 0,
-                            aggravated?.Invoke(m, sample) ?? 0, out chaosDamage, out _,
-                            m.Life, shield, chaosBypassesShield);
-                    }
-                    else
-                    {
-                        bool shieldProtects = type != DamageType.Chaos || !chaosBypassesShield;
-                        double damageToKill = m.Life + (shieldProtects ? shield : 0);
-                        damage = set.Advance(now, factor(m, sample), aggravated?.Invoke(m, sample) ?? 0, out _, damageToKill);
-                        chaosDamage = type == DamageType.Chaos ? damage : 0;
-                    }
+                    var projection = MonsterDotProjection(m, type);
+                    double primary = factor(m, sample);
+                    double secondary = chaosFactor is not null && set.HasTakenAsChaos && !projection.IgnoreSecondary
+                        ? chaosFactor(m, sample) : 0;
+                    damage = set.Advance(now, primary, secondary, aggravated?.Invoke(m, sample) ?? 0,
+                        out chaosDamage, out _, projection);
+                    if (type == DamageType.Chaos) chaosDamage = damage;
                 }
                 if (!set.Burning) EndDotBuffLocked(player, id, set);
                 if (set.Idle) (done ??= []).Add(id);

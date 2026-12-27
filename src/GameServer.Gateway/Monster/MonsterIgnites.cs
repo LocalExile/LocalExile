@@ -212,6 +212,7 @@ public sealed class MonsterIgnites
         public bool Malediction { get; init; }
         public int PhysicalConversion { get; init; }
         public double BaseSeconds { get; init; }
+        public double SettledThrough { get; init; } = double.NegativeInfinity;
         public bool TakenAsChaos { get; init; }
         public bool KillCreditOnly { get; init; }
         public bool OwnAilment { get; init; }
@@ -376,11 +377,11 @@ public sealed class MonsterIgnites
     }
 
     void DealingSplit(List<Ignite> live, double nonChaosFactor, double chaosFactor, double aggravatedExtra,
-        out double nonChaosRate, out double chaosRate, out Player? spreadOwner)
+        out double nonChaosRate, out double chaosRate, out Player? primaryOwner, out Player? secondaryOwner)
     {
         nonChaosRate = 0;
         chaosRate = 0;
-        spreadOwner = null;
+        primaryOwner = secondaryOwner = null;
         if (live.Count == 0) return;
         int limit = DealingLimit(live);
         double extra = Math.Max(0, aggravatedExtra);
@@ -399,23 +400,26 @@ public sealed class MonsterIgnites
                 if (dps <= strongest) continue;
                 strongest = dps;
                 strongestChaos = ignite.TakenAsChaos;
-                spreadOwner = ignite.SpreadOwner;
+                if (strongestChaos) secondaryOwner = ignite.SpreadOwner;
+                else primaryOwner = ignite.SpreadOwner;
             }
             if (strongestChaos) chaosRate = strongest;
             else nonChaosRate = strongest;
             return;
         }
-        bool first = true;
         foreach (var ignite in live.OrderByDescending(Mitigated).Take(limit))
         {
             double dps = Mitigated(ignite);
-            if (first && dps > 0)
+            if (ignite.TakenAsChaos)
             {
-                spreadOwner = ignite.SpreadOwner;
-                first = false;
+                if (chaosRate == 0) secondaryOwner = ignite.SpreadOwner;
+                chaosRate += dps;
             }
-            if (ignite.TakenAsChaos) chaosRate += dps;
-            else nonChaosRate += dps;
+            else
+            {
+                if (nonChaosRate == 0) primaryOwner = ignite.SpreadOwner;
+                nonChaosRate += dps;
+            }
         }
     }
 
@@ -429,12 +433,42 @@ public sealed class MonsterIgnites
 
     bool hasConcurrentIgnites;
     bool hasTakenAsChaos;
-    double last, carry, chaosCarry;
-    int accrued, accruedChaos;
-    List<(double Fire, double Chaos, Player? Owner)>? accruedSources;
+    double last;
+    // Amounts in a carry have not been paid. In particular, a transfer merges raw fractions, not
+    // independently rounded points. A slightly negative remainder repays a previous rounding credit.
+    readonly record struct Remainder(double Amount, Player? Owner, DegenLootSource? Loot, double Weight)
+    {
+        public Remainder Merge(Remainder other)
+        {
+            var strongest = other.Weight > Weight || other.Weight == Weight && other.Owner?.Id < Owner?.Id ? other : this;
+            return strongest with { Amount = Amount + other.Amount, Loot = DegenLootSource.Earliest(Loot, other.Loot) };
+        }
+    }
+    Remainder carry, chaosCarry;
+    List<(double At, Remainder Primary, Remainder Secondary)>? incoming;
+
+    // Each interval is the only record of its whole points and their provenance. A partial commit
+    // advances Paid, so a transfer across unequal clocks cannot duplicate a point or its owner.
+    readonly record struct Interval(double From, double Until, double Initial, double Rate, int Whole,
+        bool Secondary, Player? Owner, DegenLootSource? Loot, int Paid = 0)
+    {
+        public int At(double time, bool snap = true)
+        {
+            if (time < From) return 0;
+            if (time >= Until) return Whole;
+            double amount = Math.FusedMultiplyAdd(Rate, time - From, Initial);
+            return snap ? Math.Min(Whole, WholePoints(amount)) : (int)Math.Clamp(amount, 0, Whole);
+        }
+
+        public double Crossing(int point) => Rate > 0
+            ? Math.Clamp(From + (point - Initial) / Rate, From, Until) : Until;
+    }
+    List<Interval>? pending;
 
     /// <summary>Whether any active, accrued or carried ignite damage is taken as chaos damage.</summary>
-    public bool HasTakenAsChaos => hasTakenAsChaos || accruedChaos > 0 || chaosCarry > 0;
+    public bool HasTakenAsChaos => hasTakenAsChaos || chaosCarry.Amount != 0
+        || pending?.Exists(static part => part.Secondary) == true
+        || incoming?.Exists(static item => item.Secondary.Amount != 0) == true;
 
     public double AccruedThrough => last;
     public DegenLootSource? DamageLoot { get; private set; }
@@ -449,49 +483,37 @@ public sealed class MonsterIgnites
         return owner;
     }
 
-    // Repair only roundoff below an integer. The next source, early settlement and the
-    // final tick must all see the same whole points, independently for each damage type.
-    static double SnapDamage(double value)
+    static int WholePoints(double value)
     {
         double nearest = Math.Round(value);
-        return nearest > value && nearest - value <= 1e-10 ? nearest : value;
+        if (nearest > value && nearest - value <= 1e-10) value = nearest;
+        return (int)Math.Clamp(value, 0, int.MaxValue);
     }
 
-    // A refresh can cross several sources before the damage commits. Life and shield are
-    // only known at commit, so keep cumulative whole damage at each change of owner.
-    void RememberSource(double fire, double chaos, Player? owner)
+    void Earn(ref Remainder bank, bool secondary, double from, double until, double rate, Player? owner,
+        DegenLootSource? loot)
     {
-        // Match the committed int total and its separately capped chaos component,
-        // including when MoveTo appends a second set of already accrued damage.
-        chaos = Math.Min(int.MaxValue, chaos);
-        fire = Math.Min(int.MaxValue - chaos, fire);
-        if (fire + chaos <= 0) return;
-        if (accruedSources is { Count: > 0 })
-        {
-            var previous = accruedSources[^1];
-            if (previous.Fire == fire && previous.Chaos == chaos) return;
-            if (ReferenceEquals(previous.Owner, owner))
-            {
-                accruedSources[^1] = (fire, chaos, owner);
-                return;
-            }
-        }
-        (accruedSources ??= []).Add((fire, chaos, owner));
+        double amount = Math.FusedMultiplyAdd(rate, until - from, bank.Amount);
+        int whole = WholePoints(amount);
+        if (whole > 0)
+            (pending ??= []).Add(new(from, until, bank.Amount, rate, whole, secondary, owner, loot));
+        double rest = amount - whole;
+        bank = rest == 0 || amount >= int.MaxValue ? default : new(rest, owner, loot, Math.Abs(rest));
     }
 
-    static double ToLife(double fire, double chaos, double shield, bool bypass) =>
-        bypass ? chaos + Math.Max(0, fire - shield) : Math.Max(0, fire + chaos - shield);
-
-    void ResolveAccruedSource(double life, double shield, bool bypass)
+    void FoldAt(double time)
     {
-        if (accruedSources is null) return;
-        foreach (var part in accruedSources)
-            if (ToLife(part.Fire, part.Chaos, shield, bypass) >= life)
+        if (incoming is { Count: > 0 })
+            for (int i = incoming.Count - 1; i >= 0; i--)
             {
-                DamageSpreadOwner = part.Owner;
-                break;
+                var item = incoming[i];
+                if (item.At > time) continue;
+                carry = carry.Merge(item.Primary);
+                chaosCarry = chaosCarry.Merge(item.Secondary);
+                incoming.RemoveAt(i);
             }
-        accruedSources = null;
+        if (WholePoints(carry.Amount) > 0) Earn(ref carry, false, time, time, 0, carry.Owner, carry.Loot);
+        if (WholePoints(chaosCarry.Amount) > 0) Earn(ref chaosCarry, true, time, time, 0, chaosCarry.Owner, chaosCarry.Loot);
     }
 
     public DegenLootSource? EarliestLootAt(double now)
@@ -504,15 +526,11 @@ public sealed class MonsterIgnites
 
     /// <summary>Settle damage before an effect changes, retaining it for the normal damage-commit tick.</summary>
     public void Accrue(double until, double factor, double aggravatedExtra = 0) =>
-        accrued = AdvanceSingle(until, factor, aggravatedExtra, out _, double.PositiveInfinity, accruing: true);
+        Integrate(until, factor, factor, aggravatedExtra);
 
     /// <summary>Settle damage when active ignites may be split between non-chaos and chaos damage taken.</summary>
     public void Accrue(double until, double nonChaosFactor, double chaosFactor, double aggravatedExtra = 0)
-    {
-        accrued = AdvanceSplit(until, nonChaosFactor, chaosFactor, aggravatedExtra, out int chaos, out _,
-            double.PositiveInfinity, 0, true, accruing: true);
-        accruedChaos = chaos;
-    }
+        => Integrate(until, nonChaosFactor, chaosFactor, aggravatedExtra);
 
     double expiryRate = 1;
     public double ExpiryRate => expiryRate;
@@ -531,9 +549,9 @@ public sealed class MonsterIgnites
     /// <summary>Discards uncommitted damage without removing or extending the timed instances.</summary>
     public void DiscardDamageCarry()
     {
-        carry = chaosCarry = 0;
-        accrued = accruedChaos = 0;
-        accruedSources = null;
+        carry = chaosCarry = default;
+        pending?.Clear();
+        incoming?.Clear();
         DamageSpreadOwner = null;
     }
 
@@ -560,37 +578,45 @@ public sealed class MonsterIgnites
     public void MoveTo(MonsterIgnites target)
     {
         if (ReferenceEquals(this, target)) return;
+        if (active.Count == 0 && pending is not { Count: > 0 } && incoming is not { Count: > 0 }) return;
+        bool empty = target.active.Count == 0;
+        double start = empty ? last : active.Count == 0 ? target.last : Math.Min(last, target.last);
+        // Preserve application times for loot. Only the integration cursors move.
+        void TransferCursor(MonsterIgnites holder)
+        {
+            if (holder.last <= start) return;
+            for (int i = 0; i < holder.active.Count; i++)
+            {
+                var effect = holder.active[i];
+                holder.active[i] = effect with { SettledThrough = Math.Max(effect.SettledThrough, holder.last) };
+            }
+            if (holder.carry.Amount != 0 || holder.chaosCarry.Amount != 0)
+                (target.incoming ??= []).Add((holder.last, holder.carry, holder.chaosCarry));
+            holder.carry = holder.chaosCarry = default;
+        }
+        TransferCursor(target);
+        TransferCursor(this);
+        if (incoming is { Count: > 0 }) (target.incoming ??= []).AddRange(incoming);
+        if (pending is { Count: > 0 }) (target.pending ??= []).AddRange(pending);
+        target.carry = target.carry.Merge(carry);
+        target.chaosCarry = target.chaosCarry.Merge(chaosCarry);
+        target.last = start;
         target.active.AddRange(active);
-        target.carried = carried;
+        target.carried ??= carried;
         carried = null;
         target.nextId = Math.Max(target.nextId, nextId);
-        target.last = last;
-        target.carry = carry;
-        target.chaosCarry = chaosCarry;
-        bool empty = target.accrued == 0 && target.accruedChaos == 0;
-        if (empty)
-            target.accruedSources = accruedSources;
-        else if (accrued > 0)
-        {
-            int fire = target.accrued - target.accruedChaos;
-            target.RememberSource(fire, target.accruedChaos, target.DamageSpreadOwner);
-            if (accruedSources is not null)
-                foreach (var part in accruedSources)
-                    target.RememberSource(fire + part.Fire, target.accruedChaos + part.Chaos, part.Owner);
-        }
-        accruedSources = null;
-        if (accrued > 0 || empty) target.DamageSpreadOwner = DamageSpreadOwner;
-        target.accrued = (int)Math.Min(int.MaxValue, (long)target.accrued + accrued);
-        target.accruedChaos = (int)Math.Min(int.MaxValue, (long)target.accruedChaos + accruedChaos);
         target.hasConcurrentIgnites |= hasConcurrentIgnites;
         target.hasTakenAsChaos |= hasTakenAsChaos;
-        target.DamageLoot = DamageLoot;
-        target.DamageLootAt = DamageLootAt;
-        target.expiryRate = expiryRate;
-        target.Stacks = Stacks;
-        target.LastApplied = LastApplied;
-        target.DiedBurning = DiedBurning;
-        target.BuffSource = BuffSource;
+        if (empty)
+        {
+            target.DamageLoot = DamageLoot;
+            target.DamageLootAt = DamageLootAt;
+            target.expiryRate = expiryRate;
+            target.DiedBurning = DiedBurning;
+            target.BuffSource = BuffSource;
+        }
+        target.Stacks = empty ? Stacks : Math.Max(Stacks, target.Stacks);
+        target.LastApplied = Math.Max(target.LastApplied, LastApplied);
         target.Buff = null;
         target.BuffAura = 0;
         target.BuffUntil = 0;
@@ -598,10 +624,7 @@ public sealed class MonsterIgnites
 
         active.Clear();
         last = 0;
-        carry = 0;
-        chaosCarry = 0;
-        accrued = 0;
-        accruedChaos = 0;
+        DiscardDamageCarry();
         hasConcurrentIgnites = false;
         hasTakenAsChaos = false;
         DamageLoot = null;
@@ -682,7 +705,7 @@ public sealed class MonsterIgnites
     }
 
     /// <summary>Nothing burns and no buff is shown.</summary>
-    public bool Idle => active.Count == 0 && Buff is null && accrued == 0 && accruedChaos == 0;
+    public bool Idle => active.Count == 0 && Buff is null && pending is not { Count: > 0 } && incoming is not { Count: > 0 };
 
     /// <summary>Runs out the active ignites without dealing damage (a broken-out Legion shell): no expiry damage
     /// while the monster is out of target selection.</summary>
@@ -890,7 +913,7 @@ public sealed class MonsterIgnites
         KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false, bool killCreditOnly = false)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
-        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
+        if (active.Count == 0) { last = now; carry = chaosCarry = default; }
         int radius = Math.Max(0, spread);
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
@@ -920,7 +943,7 @@ public sealed class MonsterIgnites
             }
             active[index] = current with { Until = now };
         }
-        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
+        if (active.Count == 0) { last = now; carry = chaosCarry = default; }
         active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot));
     }
 
@@ -936,171 +959,172 @@ public sealed class MonsterIgnites
         Advance(until, factor, aggravatedExtra, out lastDamageAt, double.PositiveInfinity);
 
     public int Advance(double until, double factor, double aggravatedExtra, out double? lastDamageAt, double damageToKill) =>
-        AdvanceSingle(until, factor, aggravatedExtra, out lastDamageAt, damageToKill, accruing: false);
+        Advance(until, factor, factor, aggravatedExtra, out _, out lastDamageAt, new Projection(damageToKill, 0, 0, 0));
 
-    int AdvanceSingle(double until, double factor, double aggravatedExtra, out double? lastDamageAt, double damageToKill, bool accruing)
+    /// <summary>Applies independent whole-percent deductions to the two damage streams before a shared pool.</summary>
+    public readonly record struct Projection(double Life, double Shield, int PrimaryBypass, int SecondaryBypass,
+        bool IgnoreSecondary = false)
     {
-        if (!accruing) ResolveAccruedSource(damageToKill, 0, false);
-        lastDamageAt = null;
-        int pending = accrued;
-        accrued = 0;
-        accruedChaos = 0;
-        if (active.Count == 0 || !(until > last)) return pending;
-        var cuts = active.SelectMany(i => new[] { i.From, i.Until }).Where(t => last < t && t < until)
-            .Append(last).Append(until).Distinct().Order().ToArray();
-        double damage = carry;
-        for (int k = 1; k < cuts.Length; k++)
+        public double ToLife(long primary, long secondary)
         {
-            double mid = (cuts[k - 1] + cuts[k]) / 2;
-            double seconds = cuts[k] - cuts[k - 1];
-            var live = active.Where(i => i.From <= mid && mid < i.Until).ToList();
-            double mitigated = Dealing(live, aggravatedExtra, out var spreadOwner) * Math.Max(0, factor);
-            if (mitigated > 0 && seconds > 0)
-            {
-                lastDamageAt = cuts[k];
-                if (pending + damage < damageToKill)
-                {
-                    DamageLoot = EarliestLootAt(mid);
-                    if (accruing && !ReferenceEquals(DamageSpreadOwner, spreadOwner))
-                        RememberSource(pending + Math.Floor(damage), 0, DamageSpreadOwner);
-                    DamageSpreadOwner = spreadOwner;
-                    DamageLootAt = cuts[k - 1] + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
-                }
-            }
-            damage = SnapDamage(damage + mitigated * seconds);
+            secondary = IgnoreSecondary ? 0 : Math.Min(int.MaxValue, secondary);
+            primary = Math.Min(int.MaxValue - secondary, primary);
+            long bypass = primary * PrimaryBypass / 100 + secondary * SecondaryBypass / 100;
+            return Math.Max(bypass, primary + secondary - Math.Max(0, Math.Floor(Shield)));
         }
-        last = until;
-        active.RemoveAll(i => i.Until <= until);
-        int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
-        if (active.Count == 0 && pending == 0 && whole == 0) DiscardDamageCarry();
-        carry = active.Count == 0 ? 0 : damage - whole;
-        return (int)Math.Min(int.MaxValue, (long)pending + whole);
     }
 
-    /// <summary>Advances active ignites when some may be taken as chaos damage (Blackflame) and others as their base type:
-    /// each subinterval ranks live ignites by effective mitigated DPS and accumulates non-chaos and chaos damage separately.</summary>
     public int Advance(double until, double nonChaosFactor, double chaosFactor, double aggravatedExtra,
         out int chaosDamage, out double? lastDamageAt,
         double lifeToKill = double.PositiveInfinity, double shieldToKill = 0, bool chaosBypassesShield = true) =>
-        AdvanceSplit(until, nonChaosFactor, chaosFactor, aggravatedExtra, out chaosDamage, out lastDamageAt,
-            lifeToKill, shieldToKill, chaosBypassesShield, accruing: false);
+        Advance(until, nonChaosFactor, chaosFactor, aggravatedExtra, out chaosDamage, out lastDamageAt,
+            new Projection(lifeToKill, shieldToKill, 0, chaosBypassesShield ? 100 : 0));
 
-    int AdvanceSplit(double until, double nonChaosFactor, double chaosFactor, double aggravatedExtra,
-        out int chaosDamage, out double? lastDamageAt, double lifeToKill, double shieldToKill,
-        bool chaosBypassesShield, bool accruing)
+    public int Advance(double until, double nonChaosFactor, double chaosFactor, double aggravatedExtra,
+        out int chaosDamage, out double? lastDamageAt, Projection projection)
     {
-        if (!HasTakenAsChaos)
+        lastDamageAt = Integrate(until, nonChaosFactor, projection.IgnoreSecondary ? 0 : chaosFactor, aggravatedExtra);
+        if (until >= last) FoldAt(last);
+        DamageSpreadOwner = null;
+        DamageLoot = null;
+        DamageLootAt = 0;
+        chaosDamage = 0;
+        if (pending is not { Count: > 0 }) return 0;
+        var (primary, secondary) = Totals(until, projection.IgnoreSecondary);
+        chaosDamage = (int)Math.Min(int.MaxValue, secondary);
+        int total = (int)Math.Min(int.MaxValue, primary + secondary);
+        if (total > 0) SelectSource(until, projection, primary, secondary);
+        for (int i = pending.Count - 1; i >= 0; i--)
         {
-            chaosDamage = 0;
-            return AdvanceSingle(until, nonChaosFactor, aggravatedExtra, out lastDamageAt,
-                lifeToKill + Math.Max(0, shieldToKill), accruing);
+            var part = pending[i];
+            int paid = part.At(until);
+            if (paid >= part.Whole) pending.RemoveAt(i);
+            else if (paid > part.Paid) pending[i] = part with { Paid = paid };
         }
-        double shield = Math.Floor(Math.Max(0, shieldToKill));
-        if (!accruing) ResolveAccruedSource(lifeToKill, shield, chaosBypassesShield);
-        lastDamageAt = null;
-        int pending = accrued, pendingChaos = accruedChaos;
-        accrued = 0;
-        accruedChaos = 0;
-        if (active.Count == 0 || !(until > last))
+        return total;
+    }
+
+    (long Primary, long Secondary) Totals(double at, bool ignoreSecondary, bool snap = true)
+    {
+        long primary = 0, secondary = 0;
+        foreach (var part in pending!)
         {
-            chaosDamage = pendingChaos;
-            return pending;
+            int count = Math.Max(0, part.At(at, snap) - part.Paid);
+            if (!part.Secondary) primary += count;
+            else if (!ignoreSecondary) secondary += count;
         }
-        var cuts = active.SelectMany(i => new[] { i.From, i.Until }).Where(t => last < t && t < until)
-            .Append(last).Append(until).Distinct().Order().ToArray();
-        double nonChaosF = Math.Max(0, nonChaosFactor);
-        double chaosF = Math.Max(0, chaosFactor);
-        double nonChaosAcc = carry, chaosAcc = chaosCarry;
-        double shieldLeft = Math.Max(0, shieldToKill);
-        double lifeLeft = Math.Max(0, lifeToKill);
-        if (double.IsFinite(lifeLeft))
+        return (primary, secondary);
+    }
+
+    void SelectSource(double until, Projection projection, long primary, long secondary)
+    {
+        bool lethal = projection.ToLife(primary, secondary) >= projection.Life;
+        double end = until;
+        // Intervals can overlap after transfer. Search their monotonic sum, without expanding
+        // a high DPS interval into individual points. Most advances do not need this search.
+        if (lethal && pending!.Count > 1)
         {
-            double pendingNonChaos = Math.Max(0, pending - pendingChaos);
-            double absorbed = Math.Min(shieldLeft, pendingNonChaos);
-            shieldLeft -= absorbed;
-            double pendingToLife = pendingNonChaos - absorbed;
-            if (chaosBypassesShield) pendingToLife += pendingChaos;
-            else
+            double lo = pending.Min(static part => part.From);
+            for (int i = 0; i < 64 && lo < end; i++)
             {
-                double chaosAbsorbed = Math.Min(shieldLeft, pendingChaos);
-                shieldLeft -= chaosAbsorbed;
-                pendingToLife += pendingChaos - chaosAbsorbed;
+                double mid = lo + (end - lo) * .5;
+                if (mid <= lo || mid >= end) break;
+                var (a, b) = Totals(mid, projection.IgnoreSecondary, snap: false);
+                if (projection.ToLife(a, b) >= projection.Life) end = mid;
+                else lo = mid;
             }
-            lifeLeft = Math.Max(0, lifeLeft - pendingToLife);
+            (primary, secondary) = Totals(end, projection.IgnoreSecondary, snap: end == until);
         }
-        for (int k = 1; k < cuts.Length; k++)
+        // A single stream needs only the first lethal integer, even if a long tick overshot it.
+        int singlePoint = 0;
+        if (lethal && pending!.Count == 1)
         {
-            double mid = (cuts[k - 1] + cuts[k]) / 2;
-            double seconds = cuts[k] - cuts[k - 1];
-            var live = active.Where(i => i.From <= mid && mid < i.Until).ToList();
-            DealingSplit(live, nonChaosF, chaosF, aggravatedExtra, out double fireRate, out double chaosRate, out var spreadOwner);
-            double totalRate = fireRate + chaosRate;
-            if (totalRate > 0 && seconds > 0)
+            var only = pending[0];
+            int lo = 1, hi = only.At(end) - only.Paid;
+            while (lo < hi)
             {
-                lastDamageAt = cuts[k];
-                // Credit the interval that reaches lethal whole damage. Fire and chaos carry
-                // separate fractions from the previous tick, unlike the continuous loot clock.
-                double fire = pending - pendingChaos + Math.Floor(nonChaosAcc);
-                double chaos = pendingChaos + Math.Floor(chaosAcc);
-                if (accruing && !ReferenceEquals(DamageSpreadOwner, spreadOwner))
-                    RememberSource(fire, chaos, DamageSpreadOwner);
-                if (ToLife(fire, chaos, shield, chaosBypassesShield) < lifeToKill) DamageSpreadOwner = spreadOwner;
-                if (lifeLeft > 0)
-                {
-                    DamageLoot = EarliestLootAt(mid);
-                    double timeToKill;
-                    if (!double.IsFinite(lifeLeft))
-                        timeToKill = seconds;
-                    else if (!chaosBypassesShield)
-                    {
-                        timeToKill = Math.Min(seconds, (shieldLeft + lifeLeft) / totalRate);
-                        double dealt = totalRate * seconds;
-                        double absorbed = Math.Min(shieldLeft, dealt);
-                        shieldLeft -= absorbed;
-                        lifeLeft = Math.Max(0, lifeLeft - (dealt - absorbed));
-                    }
-                    else
-                    {
-                        double shieldClearTime = fireRate > 0 ? shieldLeft / fireRate : double.PositiveInfinity;
-                        if (shieldClearTime >= seconds)
-                        {
-                            timeToKill = chaosRate > 0 ? Math.Min(seconds, lifeLeft / chaosRate) : seconds;
-                            shieldLeft = Math.Max(0, shieldLeft - fireRate * seconds);
-                            lifeLeft = Math.Max(0, lifeLeft - chaosRate * seconds);
-                        }
-                        else
-                        {
-                            double lifeLostBeforeBreak = chaosRate * shieldClearTime;
-                            if (lifeLostBeforeBreak >= lifeLeft)
-                                timeToKill = chaosRate > 0 ? lifeLeft / chaosRate : shieldClearTime;
-                            else
-                                timeToKill = Math.Min(seconds, shieldClearTime + (lifeLeft - lifeLostBeforeBreak) / totalRate);
-                            shieldLeft = 0;
-                            lifeLeft = Math.Max(0, lifeLeft - lifeLostBeforeBreak - totalRate * (seconds - shieldClearTime));
-                        }
-                    }
-                    DamageLootAt = cuts[k - 1] + timeToKill;
-                }
-                nonChaosAcc = SnapDamage(nonChaosAcc + fireRate * seconds);
-                chaosAcc = SnapDamage(chaosAcc + chaosRate * seconds);
+                int mid = lo + (hi - lo) / 2;
+                if ((only.Secondary ? projection.ToLife(0, mid) : projection.ToLife(mid, 0)) >= projection.Life) hi = mid;
+                else lo = mid + 1;
             }
+            singlePoint = only.Paid + lo;
         }
-        last = until;
+        double latest = double.NegativeInfinity, bestRate = -1;
+        bool decisive = false;
+        foreach (var part in pending!)
+        {
+            if (part.Secondary && projection.IgnoreSecondary) continue;
+            int count = singlePoint > 0 ? singlePoint : part.At(end, snap: end == until);
+            if (count <= part.Paid) continue;
+            double crossing = part.Crossing(count);
+            bool needed = lethal && (part.Secondary ? projection.ToLife(primary, secondary - 1)
+                : projection.ToLife(primary - 1, secondary)) < projection.Life;
+            if (crossing < latest) continue;
+            if (crossing == latest && (decisive != needed ? decisive : part.Rate <= bestRate)) continue;
+            latest = crossing;
+            decisive = needed;
+            bestRate = part.Rate;
+            DamageSpreadOwner = part.Owner;
+            DamageLoot = part.Loot;
+            DamageLootAt = crossing;
+        }
+    }
+
+    double? Integrate(double until, double primaryFactor, double secondaryFactor, double extra)
+    {
+        if (!(until > last)) return null;
+        double? lastDamageAt = null;
+        if (active.Count == 0 && incoming is not { Count: > 0 }) return null;
+        primaryFactor = Math.Max(0, primaryFactor);
+        secondaryFactor = Math.Max(0, secondaryFactor);
+        var live = new List<Ignite>(active.Count);
+        while (last < until)
+        {
+            FoldAt(last);
+            double end = until;
+            if (incoming is not null)
+                foreach (var item in incoming) end = Math.Min(end, item.At);
+            live.Clear();
+            bool fire = false, chaos = false;
+            foreach (var effect in active)
+            {
+                double start = Math.Max(effect.From, effect.SettledThrough);
+                if (start > last) { end = Math.Min(end, start); continue; }
+                if (effect.Until <= last) continue;
+                end = Math.Min(end, effect.Until);
+                live.Add(effect);
+                if (effect.TakenAsChaos) chaos = true;
+                else fire = true;
+            }
+            if (!fire) carry = default;
+            if (!chaos) chaosCarry = default;
+            DealingSplit(live, primaryFactor, secondaryFactor, extra, out double a, out double b,
+                out var primaryOwner, out var secondaryOwner);
+            if (a > 0 || b > 0)
+            {
+                lastDamageAt = end;
+                var loot = EarliestLootAt(last);
+                if (a > 0) Earn(ref carry, false, last, end, a, primaryOwner, loot);
+                if (b > 0) Earn(ref chaosCarry, true, last, end, b, secondaryOwner, loot);
+            }
+            last = end;
+        }
         active.RemoveAll(i => i.Until <= until);
-        bool anyChaos = false, anyNonChaos = false;
-        foreach (var i in active)
-        {
-            if (i.TakenAsChaos) anyChaos = true;
-            else anyNonChaos = true;
-        }
-        hasTakenAsChaos = anyChaos;
-        int fireWhole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, nonChaosAcc)));
-        int chaosWhole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, chaosAcc)));
-        if (active.Count == 0 && pending == 0 && fireWhole == 0 && chaosWhole == 0) DiscardDamageCarry();
-        carry = anyNonChaos ? nonChaosAcc - fireWhole : 0;
-        chaosCarry = anyChaos ? chaosAcc - chaosWhole : 0;
-        chaosDamage = (int)Math.Min(int.MaxValue, (long)pendingChaos + chaosWhole);
-        return (int)Math.Min(int.MaxValue, (long)pending + fireWhole + chaosWhole);
+        hasTakenAsChaos = active.Exists(static i => i.TakenAsChaos);
+        if (!hasTakenAsChaos) chaosCarry = default;
+        if (!active.Exists(static i => !i.TakenAsChaos)) carry = default;
+        return lastDamageAt;
+    }
+
+    /// <summary>After settlement, remove a living target's effects without discarding earned damage.</summary>
+    public void RemoveActive(double now)
+    {
+        FoldAt(now);
+        active.Clear();
+        carried = null;
+        hasTakenAsChaos = hasConcurrentIgnites = false;
+        carry = chaosCarry = default;
+        incoming?.Clear();
     }
 
     /// <summary>Ends a dead monster's ignites. <paramref name="burnt"/>: its ignite killed it, so it died ignited even if
@@ -1234,7 +1258,7 @@ public sealed class MonsterIgnites
         }
         carried = null;
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
-        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
+        if (active.Count == 0) { last = now; carry = chaosCarry = default; }
         active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
