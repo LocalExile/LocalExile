@@ -274,7 +274,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Unframed server-driven players keep shared buffs and restore skipped skill updates when an observer returns.
+- Unframed server-driven players keep shared auras and restore missed skill and Vaal soul changes across reloads.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
 - Vaal Power Siphon and Lightning Arrow totems fire once.
