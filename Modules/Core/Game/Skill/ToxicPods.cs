@@ -149,6 +149,23 @@ public static partial class Game
                 else if (pod.From <= now) UpdatePodVisit(pod, victims, monster, now);
         }
 
+        // A pulse may run after both changes of team. Finish the hostile walk at conversion.
+        // On return even a monster outside the pod needs a cursor past its allied steps.
+        void ChangePodEligibility(SpawnedMonster monster, double now)
+        {
+            if (monster.Dead || monster.Life == 0 || monster.NonTargetable) return;
+            foreach (var (pod, victims) in podVictims)
+            {
+                if (now < pod.PaidThrough) continue;
+                if (!monster.Hostile) WalkAcrossPod(pod, victims, monster, Math.Min(now, pod.Until));
+                victims.TryGetValue(monster, out var visit);
+                if (visit is not null && now < visit.ChangedAt) continue;
+                if (monster.Hostile || visit?.Since is not null)
+                    SetPodCoverage(pod, victims, monster, Math.Min(now, pod.Until), visit,
+                        monster.Hostile && now < pod.Until && pod.Covers(monster, now));
+            }
+        }
+
         readonly List<(double At, (int X, int Y) Cell)> podSteps = [];
 
         // Other effects can pay before a pulse, and a new order discards the old steps.
@@ -235,6 +252,7 @@ public static partial class Game
             {
                 area.MonsterPlaced -= MoveAcrossPods;
                 area.MonsterWalking -= WalkAcrossPods;
+                area.MonsterHostilityChanged -= ChangePodEligibility;
                 podArea = null;
             }
             double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -264,6 +282,7 @@ public static partial class Game
                 podArea = Player.Area;
                 podArea.MonsterPlaced += MoveAcrossPods;
                 podArea.MonsterWalking += WalkAcrossPods;
+                podArea.MonsterHostilityChanged += ChangePodEligibility;
             }
             var victims = podVictims[pod] = [];
             void Tick()

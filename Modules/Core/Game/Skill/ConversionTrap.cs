@@ -75,7 +75,7 @@ public static partial class Game
             || target.Value is not { Rarity: not MonsterRarity.Unique, Invulnerable: false } monster
             || monster.Effects[Stat.CannotBeConvertedOrDominated] > 0) return;
 
-        monster.SetTemporaryAllyUntil(now + placed.EffectDurationSeconds);
+        monster.SetTemporaryAllyUntil(now + placed.EffectDurationSeconds, now);
         ConvertedMonsters.GetOrCreateValue(player.Area).Add(target.Key);
         ResetConversionTarget(player, target.Key, monster, now);
         // The native buff takes damage, taunt chance and original team. The area owns its instance for all observers.
@@ -97,7 +97,7 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || !player.Area.Monsters.TryGetValue(id, out var monster)
                 || monster.Dead || monster.Life == 0) return null;
             double now = AreaTime(player);
-            monster.SetTemporaryAllyUntil(now + seconds);
+            monster.SetTemporaryAllyUntil(now + seconds, now);
             ConvertedMonsters.GetOrCreateValue(player.Area).Add(id);
             ResetConversionTarget(player, id, monster, now);
             player.Area.Buffs.Set(id, new(ConversionTrapBuffRow, Values: [0, 0, 1], U68: Buff.Seconds(seconds)));
@@ -128,7 +128,7 @@ public static partial class Game
     static void EndConversionTrap(Player player, uint id, SpawnedMonster monster, double now,
         List<(byte[] Packet, string Log)> records)
     {
-        monster.SetTemporaryAllyUntil(0);
+        monster.SetTemporaryAllyUntil(0, now);
         if (ConvertedMonsters.TryGetValue(player.Area, out var active)) active.Remove(id);
         ResetConversionTarget(player, id, monster, now);
         player.Area.Buffs.Clear(id, ConversionTrapBuffRow);

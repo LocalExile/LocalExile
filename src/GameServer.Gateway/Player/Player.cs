@@ -640,13 +640,16 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
 
     /// <summary>Updates <see cref="TemporaryAllyUntil"/> and invalidates area zones and motion state when
     /// <see cref="TemporarilyAllied"/> changes.</summary>
-    public void SetTemporaryAllyUntil(double until)
+    public void SetTemporaryAllyUntil(double until) => SetTemporaryAllyUntil(until, ActiveArea?.Time ?? 0);
+
+    public void SetTemporaryAllyUntil(double until, double now)
     {
         bool wasAllied = TemporarilyAllied;
         TemporaryAllyUntil = until;
         if (wasAllied != TemporarilyAllied && ActiveArea is { } area)
         {
             area.Zones.Invalidate();
+            if (originallyHostile) area.NotifyMonsterHostilityChanged(this, now);
             area.NoteMonsterMotion();
         }
     }
@@ -678,6 +681,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         if (teamChanged && ActiveArea is { } area)
         {
             area.Zones.Invalidate();
+            if (!TemporarilyAllied) area.NotifyMonsterHostilityChanged(this, area.Time);
             area.NoteMonsterMotion();
         }
     }
