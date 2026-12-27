@@ -417,8 +417,10 @@ static class SocialFeature
             // loading, retire its continuation without closing the speaker's option list.
             static NpcDialogue? OfferedWindow(Player c)
             {
-                if (c.NpcWindowOpen || c.Shop is not null || c.NpcRewardOffer is not null
-                    || c.NpcListReturn is { ListShown: false } pending && pending.Npc == c.TalkingTo)
+                // Stop a Continue from advancing to another page while the peer's output waits.
+                if (c.NpcListReturn is { ListShown: false } pending && pending.Npc == c.TalkingTo)
+                    return new(c, c.TalkingTo, ++c.NpcDialogueRevision);
+                if (c.NpcWindowOpen || c.Shop is not null || c.NpcRewardOffer is not null)
                     return NpcDialogue.Capture(c, c.TalkingTo);
                 // A station reserves a new revision after closing the speaker. Retire
                 // that request through trade cancellation, preserving a terminal close.

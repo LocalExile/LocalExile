@@ -432,6 +432,10 @@ public static partial class Game
             hasList = player.Sale is null && NpcWindowHasList(player);
             id = player.TalkingTo;
             dialogue = new(player, id, player.NpcDialogueRevision);
+            // Continue owes a response through closing hooks and finish effects. The next page,
+            // reward, list or terminal close replaces this reservation when it takes over.
+            if (id != 0 && player.InNpcTalk && player.Npcs.GetValueOrDefault(id)?.Npc.Id != TutorialObjects.Exile)
+                player.NpcListReturn = new(id, AreaTime(player), listShown: false);
         }
         await GameEvents.RunNpcDialogueClosing(player, dialogue.Current);
         bool finishTalk;
@@ -443,7 +447,6 @@ public static partial class Game
             if (finishTalk)
             {
                 player.InNpcTalk = false;
-                player.NpcListReturn = null;
                 script = player.NpcTalkScript;
                 player.NpcTalkScript = null;
             }
