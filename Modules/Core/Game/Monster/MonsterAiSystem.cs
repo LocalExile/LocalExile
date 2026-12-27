@@ -487,19 +487,20 @@ public static partial class Game
     // Retry only the wait, through another live view of that same area. A stun, a dead
     // caster, a new generation or a rules change still cancels the contact.
     internal static async ValueTask<Player?> WaitSharedMonsterAction(Player player, uint id,
-        SpawnedMonster monster, int action, double until)
+        SpawnedMonster monster, int action, double until, SpawnedMonster.AreaBinding? binding = null)
     {
         var frames = player.Frames;
-        if (monster.ActionGeneration != action) return null;
+        bool Bound() => binding is null || ReferenceEquals(binding, monster.Binding);
+        if (monster.ActionGeneration != action || !Bound()) return null;
         monster.SharedActionGeneration = action;
         while (CurrentGameRules)
         {
             try
             {
-                if (await WaitMonsterActionTime(player, id, monster, action, until)) return player;
+                if (await WaitMonsterActionTime(player, id, monster, action, until)) return Bound() ? player : null;
             }
             catch (OperationCanceledException) when (AreaUpdateContext.Value?.Stop.IsCancellationRequested == true) { }
-            if (!CurrentGameRules || monster.Dead || monster.Life == 0 || monster.ActionGeneration != action
+            if (!CurrentGameRules || !Bound() || monster.Dead || monster.Life == 0 || monster.ActionGeneration != action
                 || player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && player.PendingTransfer is null)
                 break;
             var previous = player;

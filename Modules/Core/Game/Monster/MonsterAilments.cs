@@ -2323,6 +2323,7 @@ public static partial class Game
         }
         bool maimed = groundHinder != 0 || tarSlow != 0 || TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0 || a.ShockSpeedModifiers(now).Movement != 0
             || lifeMovement || temporaryMove || trap != 1 || snare != 1 || grasping != 1;
+        int shownPct = MonsterSkills.SyncChargeMovement(m, movementPct);
         bool maimShown = m.MaimedMovementShown;
         bool movementChanged = maimed
             ? !maimShown || movementPct != m.MaimedMovementShownPct
@@ -2331,7 +2332,7 @@ public static partial class Game
         if (movementChanged)
         {
             m.MaimedMovementShownPct = movementPct;
-            area.Stats.Set(id, Stat.MovementVelocityPlusPct, movementPct);
+            area.Stats.Set(id, Stat.MovementVelocityPlusPct, shownPct);
         }
         else if (!m.MaimedMovementShown)
         {

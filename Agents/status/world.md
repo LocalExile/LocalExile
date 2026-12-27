@@ -280,7 +280,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Remote player creation, movement, life, departure and skill actions are replicated.
   Predictive Leap Slam acknowledges without the old source-cell echo; the Delve follow-up live check is pending.
   Lockstep attack origins and monster leap and charge timing await a live check with held Move Only.
-  Interrupted leaps return monsters to walkable ground, and charges can finish after the original player leaves.
+  Interrupted leaps return monsters to walkable ground. Timed leaps and charges keep their landing effects
+  when the original player leaves, and slowed charges wait for the revised arrival.
   Code: `LivingCollision.cs`, `Player.LivingCollision.cs`, `Modules/Core/Game/Combat/LivingCollision.cs`, `InstancePlayers.cs`.
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md).
 - **Shared instance** (two clients, 2026-11-05): an instance's monsters are its own (`InstanceWorld`), on its clock and
