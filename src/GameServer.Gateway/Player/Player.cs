@@ -1766,6 +1766,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
         sealed record Retirement(GameArea Area, long Generation, string? Log, byte[]? FinalUpdate, Player? Except);
         Retirement? pending;
+        internal bool Retiring { get { lock (this) return pending is not null; } }
 
         // Teardown can win after a create has projected but before it commits replay. Keep
         // that obligation on the registration itself, including effects with no visual.

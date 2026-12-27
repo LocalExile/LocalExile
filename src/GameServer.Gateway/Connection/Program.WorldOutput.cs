@@ -105,7 +105,7 @@ public partial class Program
                         }
                         finally
                         {
-                            if (started.HasValue) area.Objects.EndCreate(player, started.Value);
+                            if (started.HasValue) area.Objects.EndCreate(player, packet.Creates!.Id, started.Value);
                         }
                         if (packet.Creates is { } create) (created ??= []).Add(create);
                         if (packet.Removes is { } remove) (removed ??= []).Add(remove);
@@ -256,7 +256,7 @@ public partial class Program
 
         public void EndCreate()
         {
-            if (started != 0) area.Objects.EndCreate(player, started);
+            if (started != 0) area.Objects.EndCreate(player, id, started);
         }
 
         public void RemovedAfterWrite(long original)

@@ -35,6 +35,7 @@ public sealed class AreaObjectRecords(GameArea area)
     {
         uint id = create.Entity;
         if (rosterCreates.Remove(id) || objects.ContainsKey(id)) area.Delta.DeferComponentRemoval(id);
+        NoteSuccessorLocked(id, create.CreateSequence);
         objects[id] = [create];
         if (recipient is null) directRecipients.Remove(id);
         else directRecipients[id] = [recipient];
@@ -202,6 +203,15 @@ public sealed class AreaObjectRecords(GameArea area)
                 ClearSnapshotsLocked(entity);
                 return;
             }
+            // A later publication may already have left replay. An older writer can join
+            // its first overlapping publication only while that exact lifetime is live.
+            var attempt = started.HasValue ? writing.GetValueOrDefault((recipient, entity)) : null;
+            if (attempt is not null && (attempt.Registration.Retiring
+                || attempt.Successor is { } successor && CreationOf(entity) != successor))
+            {
+                RetireLate(attempt);
+                return;
+            }
             if (area.Monsters.ContainsKey(entity) || area.DormantRoster.ContainsKey(entity))
             {
                 if (kind == AreaDelta.Kind.Create)
@@ -223,14 +233,6 @@ public sealed class AreaObjectRecords(GameArea area)
             var record = new AreaDelta.Record(entity, copy, log, order, kind);
             if (kind == AreaDelta.Kind.Create)
             {
-                // A peer may have installed a successor during the write. This viewer
-                // received the earlier create, but it cannot take over the newer replay.
-                if (started is { } original && objects.TryGetValue(entity, out var newer)
-                    && newer[0].CreateSequence > original)
-                {
-                    Published(original);
-                    return;
-                }
                 // Initial area setup can send the same create directly to several peers. Each already
                 // has it, and a repeated send must not erase the component updates for future joiners.
                 if (objects.TryGetValue(entity, out var existing) && existing[0].Bytes.AsSpan().SequenceEqual(copy))
@@ -238,6 +240,11 @@ public sealed class AreaObjectRecords(GameArea area)
                     if (!directRecipients.TryGetValue(entity, out var sent)) directRecipients[entity] = sent = [];
                     sent.Add(recipient);
                     Published(existing[0].CreateSequence);
+                    return;
+                }
+                if (attempt?.Successor is not null)
+                {
+                    RetireLate(attempt);
                     return;
                 }
                 long sequence = started ?? WorldObject.NextSequence();
@@ -256,6 +263,12 @@ public sealed class AreaObjectRecords(GameArea area)
             }
             if (!directRecipients.TryGetValue(entity, out var set)) directRecipients[entity] = set = [];
             set.Add(recipient);
+        }
+
+        void RetireLate(DirectCreate late)
+        {
+            late.Registration.TryRetire(area, area.DriverGeneration, log);
+            Published(late.Started);
         }
 
         void Published(long sequence)
@@ -327,6 +340,7 @@ public sealed class AreaObjectRecords(GameArea area)
             directRecipients.Remove(id);
             ClearSnapshotsLocked(id);
         }
+        NoteSuccessorLocked(id, sequence);
         rosterCreates[id] = sequence;
     }
 
@@ -336,24 +350,37 @@ public sealed class AreaObjectRecords(GameArea area)
             ? roster : objects.GetValueOrDefault(entity)?[0].CreateSequence;
     }
 
-    // One direct write per viewer can be inside the send gate. Make the attempt
-    // visible to area teardown without publishing replay before the write succeeds.
-    readonly Dictionary<Player, (long Started, Player.ProjectileRegistration Registration)> writing = [];
+    // Keep successor information only as long as an older send is inside the gate.
+    sealed class DirectCreate(long started, Player.ProjectileRegistration registration)
+    {
+        internal readonly long Started = started;
+        internal readonly Player.ProjectileRegistration Registration = registration;
+        internal long? Successor;
+    }
+
+    readonly Dictionary<(Player Owner, uint Id), DirectCreate> writing = [];
+
+    void NoteSuccessorLocked(uint id, long sequence)
+    {
+        foreach (var attempt in writing.Values)
+            if (attempt.Registration.Id == id && attempt.Started < sequence)
+                attempt.Successor ??= sequence;
+    }
 
     internal long BeginCreate(Player owner, Player.ProjectileRegistration registration)
     {
         lock (objects)
         {
             long started = WorldObject.NextSequence();
-            writing[owner] = (started, registration);
+            writing[(owner, registration.Id)] = new(started, registration);
             return started;
         }
     }
 
-    internal void EndCreate(Player owner, long started)
+    internal void EndCreate(Player owner, uint id, long started)
     {
         lock (objects)
-            if (writing.GetValueOrDefault(owner).Started == started) writing.Remove(owner);
+            if (writing.GetValueOrDefault((owner, id))?.Started == started) writing.Remove((owner, id));
     }
 
     /// <summary>Retire the departing owner's copy, including a shared create still waiting for its first frame.</summary>
@@ -364,8 +391,7 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects)
         {
             original = owner.Connection.OwnedAreaCreate(entity);
-            pending = writing.GetValueOrDefault(owner).Registration;
-            if (pending?.Id != entity) pending = owner.Connection.WorldOutput.PendingRegistration(entity);
+            pending = writing.GetValueOrDefault((owner, entity))?.Registration ?? owner.Connection.WorldOutput.PendingRegistration(entity);
         }
         // An older removal can still be waiting for its frame while this owner
         // writes a replacement. Both lifetimes must finish their own retirement.
@@ -414,8 +440,9 @@ public sealed class AreaObjectRecords(GameArea area)
             {
                 // An unstamped shared removal covers creates already projecting at
                 // admission. A stamped removal belongs only to its original lifetime.
-                foreach (var (started, registration) in writing.Values)
-                    if (registration.Id == entity && started <= record.RemovalThrough && registration.PublishedThrough is null)
+                foreach (var attempt in writing.Values)
+                    if (attempt.Registration is { PublishedThrough: null } registration
+                        && registration.Id == entity && attempt.Started <= record.RemovalThrough)
                     {
                         registration.TryRetire(area, area.DriverGeneration, record.Log, except: record.Except);
                         pending = true;
