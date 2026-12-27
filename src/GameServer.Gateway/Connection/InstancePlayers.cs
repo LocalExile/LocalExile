@@ -359,5 +359,7 @@ public sealed partial class Player
     public volatile int PartyMaximumEnduranceCharges = -1;
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
     public PlayerTrade? Trade;
+    // Both participants reserve their offer inventories as soon as the request is shown.
+    public volatile PlayerTrade? PendingTrade;
     public uint TradeRequestTo;
 }

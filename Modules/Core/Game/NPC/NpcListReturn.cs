@@ -150,44 +150,49 @@ public static partial class Game
 
     // The client hides its NPC windows when 0x84 0xff comes (0x140dc9fb0) and shows the list without a new greeting, as
     // its dialogue is still open (0x142150700).
-    static void ReturnToNpcList(Player player, uint id, double seconds)
+    static void ReturnToNpcList(NpcDialogue dialogue, double seconds)
     {
+        var player = dialogue.Player;
+        uint id = dialogue.Id;
         var pending = new NpcListReturn(id, AreaTime(player), listShown: false);
         lock (player.Npcs)
         {
-            if (id == 0 || player.TalkingTo != id || player.InNpcTalk || player.NpcRewardOffer is not null
+            if (id == 0 || !dialogue.Current() || player.InNpcTalk || player.NpcRewardOffer is not null
                 || player.Sale is not null || player.Shop is not null) return;
             player.NpcWindowOpen = false;
             player.NpcListReturn = pending;
         }
         AfterAsPlayer(player, seconds, async _ =>
         {
-            bool close;
+            NpcDialogue? closed = null;
             lock (player.Npcs)
             {
                 if (!ReferenceEquals(player.NpcListReturn, pending)) return;
                 player.NpcListReturn = null;
                 if (player.Closed || player.LeavingArea) return;
-                if (player.TalkingTo != id || player.InNpcTalk || player.NpcWindowOpen || player.NpcRewardOffer is not null
+                if (!dialogue.Current() || player.InNpcTalk || player.NpcWindowOpen || player.NpcRewardOffer is not null
                     || player.Shop is not null || player.Sale is not null) return;
-                close = pending.WalkedOff || !player.Npcs.ContainsKey(id) || player.PlayerLife == 0
-                    || HasCompetingPanelForNpcList(player, includeModuleWindow: true);
-                if (close) ClearNpcDialogueState(player);
+                if (pending.WalkedOff || !player.Npcs.ContainsKey(id) || player.PlayerLife == 0
+                    || HasCompetingPanelForNpcList(player, includeModuleWindow: true))
+                    closed = NpcDialogue.Close(player);
             }
-            if (close)
+            if (closed is not null)
             {
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc window closed by walking off");
+                await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc window closed by walking off",
+                    still: closed.Current);
                 return;
             }
-            await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (window closed)");
+            await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (window closed)",
+                still: dialogue.CanList);
         });
     }
 
     /// <summary>The player cancelled a sale picked from the NPC's list: the list comes back. The caller has checked
     /// <see cref="NpcWindowHasList"/> before closing it.</summary>
-    public static void ReturnToNpcListAfterSale(Player player) => ReturnToNpcListAfterSale(player, player.TalkingTo);
+    public static void ReturnToNpcListAfterSale(Player player) =>
+        ReturnToNpcListAfterSale(NpcDialogue.Capture(player, player.TalkingTo));
 
-    internal static void ReturnToNpcListAfterSale(Player player, uint id) => ReturnToNpcList(player, id, NpcSaleCloseSeconds);
+    internal static void ReturnToNpcListAfterSale(NpcDialogue dialogue) => ReturnToNpcList(dialogue, NpcSaleCloseSeconds);
 
     // A walk or a click on an object: the window was closed by walking off, so the dialogue ends.
     static void WalkOffNpcList(Player player)
@@ -201,32 +206,34 @@ public static partial class Game
     }
 
     /// <summary>After a claimed quest reward: the NPC's option list, then its next pending talk or reward, as after a talk.</summary>
-    public static async Task ContinueAfterNpcReward(Player player)
+    public static Task ContinueAfterNpcReward(Player player) =>
+        ContinueAfterNpcReward(NpcDialogue.Capture(player, player.TalkingTo));
+
+    internal static async Task ContinueAfterNpcReward(NpcDialogue dialogue)
     {
-        uint id;
-        bool close;
+        var player = dialogue.Player;
+        uint id = dialogue.Id;
+        NpcDialogue? closed = null;
+        var pending = new NpcListReturn(id, AreaTime(player), listShown: true);
         lock (player.Npcs)
         {
-            id = player.TalkingTo;
+            if (!dialogue.Current() || player.InNpcTalk || player.NpcRewardOffer is not null
+                || player.NpcWindowOpen || player.Shop is not null || player.Sale is not null) return;
             var npc = player.Npcs.GetValueOrDefault(id);
-            close = npc is null || npc.Npc.Id == TutorialObjects.Exile || player.Closed || player.LeavingArea || player.PlayerLife == 0;
-            if (close) ClearNpcDialogueState(player);
+            if (npc is null || npc.Npc.Id == TutorialObjects.Exile || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                closed = NpcDialogue.Close(player);
+            else player.NpcListReturn = pending;
         }
-        if (close)
+        if (closed is not null)
         {
             if (!player.Closed && !player.LeavingArea)
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 quest reward claimed: dialogue ended");
+                await Send(player, InstanceNpcs.Talk(0), "0x0084 quest reward claimed: dialogue ended", still: closed.Current);
             return;
         }
         // First the list, always: it hides the reward window, which still listens to the old inventory 0x600. Another
         // reward's 0xc0 replaces that inventory.
-        var pending = new NpcListReturn(id, AreaTime(player), listShown: true);
-        lock (player.Npcs)
-        {
-            if (player.TalkingTo != id || player.InNpcTalk || player.NpcRewardOffer is not null) return;
-            player.NpcListReturn = pending;
-        }
-        await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (quest reward claimed)");
+        await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (quest reward claimed)",
+            still: dialogue.CanList);
         AfterAsPlayer(player, NextNpcRewardSeconds, async _ =>
         {
             // Closed, or an option picked meanwhile.
@@ -240,7 +247,7 @@ public static partial class Game
                     || HasCompetingPanelForNpcList(player, includeModuleWindow: true)
                     || pending.WalkedOff || player.PlayerLife == 0) return;
             }
-            await ContinueQuestConversation(player, id);
+            await ContinueQuestConversation(dialogue, onClick: false);
         });
     }
 }

@@ -48,7 +48,10 @@ static partial class VendorsRules
                 player.NpcFinishLeagueFlag = null;
             }
             await Send(player, InstanceItems.InventoryChange(0x600, 1, ids, [], NpcShops.Manager),
-                $"0x00bf quest reward offer {Offer}: all choices removed");
+                $"0x00bf quest reward offer {Offer}: all choices removed", still: () =>
+                {
+                    lock (player.Npcs) return CurrentLocked(player) && player.NpcRewardOffer is null;
+                });
             return true;
         }
     }
@@ -200,7 +203,7 @@ static partial class VendorsRules
         lock (player.Npcs)
             if (!closed || !window.CurrentLocked(player) || player.InNpcTalk || player.NpcWindowOpen) return;
         if (await VendorsFeature.BeginLillyGemIntroduction(player, window.Speaker, window.Npc)) return;
-        await ContinueAfterNpcReward(player);
+        await ContinueAfterNpcReward(new NpcDialogue(player, window.Speaker, window.Revision));
     }
 
     internal static async Task ClaimAllNpcRewards(Player player)
@@ -240,6 +243,6 @@ static partial class VendorsRules
         if (claimed.LeagueFlagSet && data.TakenLeagueFlag is int league) await SetLeagueQuestFlags(player, [league]);
         lock (player.Npcs)
             if (!closed || !window.CurrentLocked(player) || player.InNpcTalk || player.NpcWindowOpen) return;
-        await ContinueAfterNpcReward(player);
+        await ContinueAfterNpcReward(new NpcDialogue(player, window.Speaker, window.Revision));
     }
 }

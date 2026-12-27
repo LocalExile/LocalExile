@@ -20,7 +20,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The client picks the NPCTalk row itself (`0x141e7d430`).
   Dialogue quest flags and the class gem choices in reward offers 0 and 8 are implemented and live-checked.
   Live-check rapid Sell → Cancel → Sell, switching between a sale and a stash or bench, and walking away during a shop load.
-  Reopen the same speaker during a lore or quest update and check that only the new page appears.
+  Reopen the speaker during lore, identification or merchant loading and check that only the new page appears.
+  Request a player trade during sale teardown and check both offer grids through acceptance and cancellation.
 - **Start:** the remaining quest reward offers and offer 8's magic-armour choices.
   NPCDialogueWindow's option handler is `0x1407253a0` / `0x140720d10`.
   Ordinary shops persist stock and Kirac accepts paid refreshes.

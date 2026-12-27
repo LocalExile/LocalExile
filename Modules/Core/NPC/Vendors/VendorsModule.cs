@@ -170,8 +170,9 @@ public sealed class VendorsModule : IModule
         GameEvents.Packet(InstanceNpcs.TradeAnswerId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             // A trade between players has this message first.
-            if (player.Trade is not null || player.TradeRequestTo != 0 || (InstanceNpcs.ReadTradeAnswer(bytes).Other != 0 && ActiveNpcSale(player) is null)) return false;
-            await AnswerSale(player, InstanceNpcs.ReadTradeAnswer(bytes));
+            var answer = InstanceNpcs.ReadTradeAnswer(bytes);
+            if (answer.Other != 0 || ActiveNpcSale(player) is not { } sale) return false;
+            await AnswerSale(player, answer, sale);
             return true;
         });
         GameEvents.Packet(InstanceNpcs.BuyId).Add(module.Manifest.Id, async (player, bytes) =>

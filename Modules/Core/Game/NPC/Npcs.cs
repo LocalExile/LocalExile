@@ -201,6 +201,14 @@ public static partial class Game
             }
         }
 
+        public bool CanList()
+        {
+            lock (Player.Npcs)
+                return Current() && !Player.InNpcTalk && !Player.NpcWindowOpen && Player.Shop is null
+                    && Player.Sale is null && Player.NpcRewardOffer is null
+                    && !HasCompetingPanelForNpcList(Player, includeModuleWindow: true);
+        }
+
         public bool Current()
         {
             lock (Player.Npcs)
@@ -384,7 +392,7 @@ public static partial class Game
         }
         if (hasList && id != 0 && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
         {
-            ReturnToNpcList(player, id, NpcWindowCloseSeconds);
+            ReturnToNpcList(dialogue, NpcWindowCloseSeconds);
             return;
         }
         await FlushPendingTalk534OnTeardown(dialogue);
@@ -460,6 +468,8 @@ public static partial class Game
         lock (player.Npcs)
         {
             if (!dialogue.Current()) return;
+            // Picking another option can replace a pending callback without changing the speaker.
+            dialogue = new(player, id, ++player.NpcDialogueRevision);
             player.NpcListReturn = null;
             player.NpcWindowOpen = false;
             player.NpcOptionPicked = true;
@@ -683,29 +693,39 @@ public static partial class Game
     // on the client (see UseItemOn).
     public static async Task IdentifyInventory(Player player, SpawnedNpc npc)
     {
+        var dialogue = NpcDialogue.ForOption(player);
         bool expanded = ExpandedInventoryGranted(player);
         var items = ItemsOf(player);
         IReadOnlyList<InventoryItem> mainIdentified = [];
         IReadOnlyList<InventoryItem> expandedIdentified = [];
-        Saves.Atomically(() =>
+        bool Current()
         {
-            mainIdentified = items.IdentifyAll(PlayerInventories.MainInventory);
-            if (expanded) expandedIdentified = items.IdentifyAll(PlayerInventories.ExpandedInventory);
-        });
+            lock (player.Npcs)
+                return dialogue.CanList() && ReferenceEquals(player.Npcs.GetValueOrDefault(dialogue.Id), npc);
+        }
+        lock (player.Npcs)
+        {
+            if (!Current()) return;
+            Saves.Atomically(() =>
+            {
+                mainIdentified = items.IdentifyAll(PlayerInventories.MainInventory);
+                if (expanded) expandedIdentified = items.IdentifyAll(PlayerInventories.ExpandedInventory);
+            });
+        }
         int total = mainIdentified.Count + expandedIdentified.Count;
         if (total == 0)
         {
             // The list grays the option itself, so this is the click's shortcut (Ctrl + Alt): list the options, where the
             // client says why ("No items in your inventory can be identified").
             Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identify items: nothing unidentified");
-            await Send(player, InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options (nothing to identify)");
+            await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options (nothing to identify)", still: Current);
             return;
         }
         // NPCTalk IdentifyItems scripts emit SendSoundEffect(IdentifyAll) on the talking NPC before the inventory
         // delta: resolve the local SoundEffects row by name (never the 3.30 capture's row number).
         if (SoundEffectRow("IdentifyAll") is { } identifySound)
-            await Send(player, InstanceProtocol.PlaySoundEffect(player.TalkingTo, identifySound),
-                $"0x01c9 sound IdentifyAll (row {identifySound}) on npc 0x{player.TalkingTo:x}");
+            await Send(player, InstanceProtocol.PlaySoundEffect(dialogue.Id, identifySound),
+                $"0x01c9 sound IdentifyAll (row {identifySound}) on npc 0x{dialogue.Id:x}", still: Current);
         else
             Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identify items: SoundEffects IdentifyAll row missing");
         if (mainIdentified.Count > 0)
@@ -730,7 +750,7 @@ public static partial class Game
         // The client decides itself whether the option is usable (NPCTalkCategory IdentifyItems, 0x141e7bb90: gray with
         // "No items in your inventory can be identified" when nothing is unidentified), but only when the options are
         // listed: list them again.
-        await Send(player, InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options again");
+        await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options again", still: Current);
     }
 
     // What a price took from the stash (ItemMoves.Price.Stash), to the client: one 0xbf per tab this connection has the

@@ -69,19 +69,21 @@ player's offer grid (the window copies the struct at `0x140c32980`; `0x140c372c0
 - The window is created once per other party and found again by that id (`0x140c38ef0`, a hash of struct `+0x08`):
   the 0xb8 that opens the window and every later state update keep the request's offer inventories. Creating new ones
   on accept left the grids bound to the old ones and every offered item invisible.
-- The player trade uses the sale's offer inventory ids (`NpcShops.FirstTabId + 0x10` and `+ 0x11`); a player is never in
-  both.
+- Sales and trades use the same inventory IDs (`NpcShops.FirstTabId + 0x10` and `+ 0x11`).
+  The request reserves both grids on both clients until withdrawal or the end of the trade.
+  A previous sale must finish both removals before either client receives the new grids.
 
 ## 4. The server (the Social module, `Modules/Core/Player/Social/SocialModule.cs`)
 
 Trade requires living, connected players in the same instance presence and full league, with matching modes.
 Either SSF flag refuses the request and acceptance, including forged packets in a shared SSF town.
-Offers and final acceptance recheck eligibility; completion holds both combat locks through one transaction
-containing both inventory saves. Failed settlement leaves both durable inventories unchanged.
+Offers and final acceptance recheck eligibility.
+Settlement checks the reservations against both accepted offers and saves both inventories in one transaction.
+Failed settlement leaves both durable inventories unchanged.
 
 1. **0xba:** both sides get 0xa7 about the other and the two offer inventories; the requester gets 0xb8 flags 0x01
    (waiting), the other player 0xb8 flags 0x02 with the requester's name.
-2. **0xb0:** the pending request becomes a `PlayerTrade`; both get 0xb8 flags 0x13 (the window).
+2. **0xb0:** both clients keep the request's grids and get 0xb8 flags 0x13 (the window).
    Both offer grids are created by `0x00c0` with initial client `Inventory+0x1e8` revision `1` (`0x1421f4753`), so `PlayerTrade.Revisions` starts at `(1, 1)`.
 3. **Offers:** an item is reserved in its owner's inventory (`PlayerInventories.Offer`, hidden from that client as in a
    sale), shown in the owner's offer (`mine`) and in the other's (`theirs`) under an id from the other player's id space.

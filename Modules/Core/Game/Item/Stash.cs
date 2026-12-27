@@ -223,35 +223,50 @@ public static partial class Game
     // sends S→C 0x136 kind 2, S→C 0x02ae earnings balances, and S→C 0x7b kind 0x63. Refused in SSF.
     public static async Task OpenAsyncTradeStash(Player player)
     {
-        if (player.Closed || player.LeavingArea) return;
+        var dialogue = NpcDialogue.ForOption(player);
+        NpcDialogue closed;
+        int action = player.ActionCount;
         lock (player.Npcs)
         {
+            if (player.Closed || player.LeavingArea || player.Sale is not null
+                || dialogue.TryClose() is not { } closing) return;
+            closed = closing;
             player.Shop = null;
-            ClearNpcDialogueState(player);
+            player.StashOpen = false;
+            player.GuildStashOpen = false;
+            player.BenchOpen = false;
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
         }
-        await Send(player, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue for async-trade stash");
+        bool Current() => closed.Current() && PlayerActionCurrent(player, action)
+            && !player.StashOpen && !player.GuildStashOpen && !player.BenchOpen && player.ModuleWindow is null;
+        await Send(player, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue for async-trade stash", still: closed.Current);
         if (player.Character.Ssf)
         {
             await Send(player, InstanceChat.ChatLine("Merchant shop is unavailable in Solo Self-Found."),
-                "0x0017 async-trade refused (SSF)");
+                "0x0017 async-trade refused (SSF)", still: Current);
             return;
         }
-        await RefreshBenchBalance(player, clear: true);
-        player.StashOpen = false;
-        player.GuildStashOpen = false;
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
-        player.TradeStashOpen = true;
-        player.TradeStashAt = player.Walk.Position(AreaTime(player));
+        await RefreshBenchBalance(player, clear: true, still: Current);
+        if (!Current()) return;
+        bool Admit()
+        {
+            lock (player.Npcs)
+            {
+                if (!Current()) return false;
+                player.TradeStashOpen = true;
+                player.TradeStashAt = player.Walk.Position(AreaTime(player));
+                return true;
+            }
+        }
         var trade = TradeStashOf(player);
         var tabs = trade.Records(null, SnapshotTabsSent(player, trade), ItemsFor(player));
         await Send(player, InstanceStash.TabList(tabs, InstanceStash.Trade),
-            $"0x0136 async-trade stash tab list: {tabs.Count} tab(s)");
+            $"0x0136 async-trade stash tab list: {tabs.Count} tab(s)", still: Current);
         await Send(player, InstanceAsyncTrade.EncodeEarnings(trade.TradeEarnings()),
-            "0x02ae async-trade earnings balances");
+            "0x02ae async-trade earnings balances", still: Current);
         await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenAsyncTradeStashUi),
-            "0x007b open async-trade stash window (0x63)");
+            "0x007b open async-trade stash window (0x63)", still: Admit);
     }
 
     // C→S 0x02ac: sends the full async-trade sale history snapshot (S→C 0x02ad, trailing isIncremental = 0).
