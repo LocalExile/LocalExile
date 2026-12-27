@@ -832,7 +832,7 @@ public static partial class Game
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
                 && RandomRolls.Chance(m.Effects[Stat.ApplyCoveredInAshToAttackerWhenHitPct], 100, random))
             {
-                source.CoveredInAshUntil = Math.Max(source.CoveredInAshUntil, now + HitDebuffSeconds / source.RecipientDebuffRate);
+                CoverInAshLocked(source, now, now + HitDebuffSeconds / source.RecipientDebuffRate);
                 source.PresentationChanged?.Invoke();
             }
         }

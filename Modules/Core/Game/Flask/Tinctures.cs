@@ -688,7 +688,7 @@ public static partial class Game
             {
                 int ash = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInAshOnHitForXSecondsVsFullLifeEnemies);
                 int frost = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInFrostOnHitForXSecondsVsFullLifeEnemies);
-                if (ash > 0) target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + ash / target.RecipientDebuffRate);
+                if (ash > 0) CoverInAshLocked(target, now, now + ash / target.RecipientDebuffRate);
                 if (frost > 0) target.CoveredInFrostUntil = Math.Max(target.CoveredInFrostUntil, now + frost / target.RecipientDebuffRate);
                 if (ash > 0 || frost > 0) target.PresentationChanged?.Invoke();
             }

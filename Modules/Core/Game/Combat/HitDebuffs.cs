@@ -89,7 +89,7 @@ public static partial class Game
     static bool ApplyPolaricAshOnIgniteLocked(SpawnedMonster m, double now, int seconds)
     {
         if (seconds <= 0 || m.Dead || m.Life == 0 || !m.Hostile) return false;
-        m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds / m.RecipientDebuffRate);
+        CoverInAshLocked(m, now, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();
         return true;
     }
@@ -346,7 +346,7 @@ public static partial class Game
         if (modifiers.ChaosTaken > 0 || HinderChaosTaken.TryGetValue(monster, out _))
         {
             var chaosTaken = HinderChaosTaken.GetOrCreateValue(monster);
-            chaosTaken.ForgetEnded(now);
+            chaosTaken.ForgetEnded(now - 10);
             chaosTaken.EndSource(source, now);
             chaosTaken.Add(now, now + hold, modifiers.ChaosTaken, source);
         }
@@ -357,7 +357,7 @@ public static partial class Game
         if (HinderRegeneration.TryGetValue(monster, out var regeneration)) regeneration.EndSource(source, now);
         if (HinderChaosTaken.TryGetValue(monster, out var chaosTaken))
         {
-            chaosTaken.ForgetEnded(now);
+            chaosTaken.ForgetEnded(now - 10);
             chaosTaken.EndSource(source, now);
         }
     }
@@ -402,7 +402,7 @@ public static partial class Game
         if (chaosTakenPct <= 0 || seconds <= 0
             || monster.Effects[Stat.YouCannotBeHindered] != 0 || monster.Effects[Stat.ImmuneToHinder] != 0) return;
         var modifiers = HinderChaosTaken.GetOrCreateValue(monster);
-        modifiers.ForgetEnded(now);
+        modifiers.ForgetEnded(now - 10);
         modifiers.Add(now, now + seconds, chaosTakenPct);
     }
 
@@ -580,7 +580,7 @@ public static partial class Game
                 ApplyHinderLocked(m, now, regeneration: get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
                     seconds: seconds, chaosTaken: get(Stat.HinderEnemyChaosDamageTakenPlusPct));
                 break;
-            case "covered_in_ash": m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds / m.RecipientDebuffRate); break;
+            case "covered_in_ash": CoverInAshLocked(m, now, now + seconds / m.RecipientDebuffRate); break;
             case "covered_in_frost": m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate); break;
             case "maimed":
                 TryApplyMaimLocked(m, 100, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)), now, AreaRng(player),
@@ -626,7 +626,7 @@ public static partial class Game
         if (m.Rarity is (GameServer.Core.Protocol.Instance.MonsterRarity.Rare or GameServer.Core.Protocol.Instance.MonsterRarity.Unique)
             && RandomRolls.Chance(get(Stat.ApplyCoveredInAshToAttackerOnHitPctVsRareOrUniqueEnemy), 100, random))
         {
-            m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + 10.0 / m.RecipientDebuffRate);
+            CoverInAshLocked(m, now, now + 10.0 / m.RecipientDebuffRate);
             m.PresentationChanged?.Invoke();
         }
         bool attack = !spell && !secondaryHit;
@@ -671,7 +671,7 @@ public static partial class Game
     {
         if (m.Hostile != hostileSource && !m.Invulnerable && RandomRolls.Chance(chance, 100, random))
         {
-            m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + HitDebuffSeconds / m.RecipientDebuffRate);
+            CoverInAshLocked(m, now, now + HitDebuffSeconds / m.RecipientDebuffRate);
             m.PresentationChanged?.Invoke();
         }
     }
@@ -731,6 +731,7 @@ public static partial class Game
                 hinders[i] = (End(hinders[i].Until), hinders[i].Pct);
         Retime(HinderRegeneration);
         Retime(HinderChaosTaken);
+        Retime(AshTaken);
         if (m.DebilitatedUntil > now)
         {
             m.DebilitatedUntil = End(m.DebilitatedUntil);
@@ -917,9 +918,23 @@ public static partial class Game
         || m.TotemHinderedUntil > now || m.AbyssalHinderedUntil > now || m.CoveredInAshUntil > now || HasNearbyAsh(m) || m.DebilitatedUntil > now
         || Enervated(m, now) || WitherHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0 || m.Effects[Stat.IsHindered] != 0;
 
+    // The visible buff combines a timed debuff and a nearby aura. Keep their intervals
+    // separate so leaving the aura or clearing the buff cannot change an unpaid burn.
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> AshTaken = new();
+
+    static void CoverInAshLocked(SpawnedMonster m, double now, double until)
+    {
+        if (until <= m.CoveredInAshUntil) return;
+        var ash = AshTaken.GetOrCreateValue(m);
+        ash.ForgetEnded(now - 10);
+        ash.Add(now, until, CoveredInAshFireTakenPct);
+        m.CoveredInAshUntil = until;
+    }
+
     /// <summary>The increased fire damage Covered in Ash applies at <paramref name="now"/> (20% while active, 0 otherwise).</summary>
     public static int CoveredInAshFireTaken(SpawnedMonster m, double now) =>
-        m.CoveredInAshUntil > now || HasNearbyAsh(m) ? CoveredInAshFireTakenPct : 0;
+        AshTaken.TryGetValue(m, out var ash) ? ash.Strongest(now)
+            : m.CoveredInAshUntil > now || HasNearbyAsh(m) ? CoveredInAshFireTakenPct : 0;
 
     /// <summary>The physical damage reduction Crush takes away from a monster at <paramref name="now"/> (15% while
     /// crushed, 0 otherwise); without a time Crush does not count.</summary>

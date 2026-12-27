@@ -186,7 +186,7 @@ public static partial class Game
                     && TauntingPlayer(player, taunterId) is { } taunter ? taunter.EnemyDebuffs.TauntedDamageTakenPct : 0;
                 m.TakenFromPlayer = (tauntAll + maxCons, maxElem, m.TakenFromPlayer.Physical);
             }
-            if (SetNearbyAsh(m, player.Id, false)) PresentCoveredInAshLocked(player.Area, m.ObjectId, m, now);
+            if (SetNearbyAsh(m, player.Id, false, now)) PresentCoveredInAshLocked(player.Area, m.ObjectId, m, now);
             if (m.TauntingPlayerId == player.Id)
             {
                 ClearPlayerTauntLocked(player.Area, m.ObjectId, m, player.Id);
@@ -497,7 +497,7 @@ public static partial class Game
 
     static volatile bool AnyNearbyAsh;
 
-    static bool SetNearbyAsh(SpawnedMonster target, uint source, bool active)
+    static bool SetNearbyAsh(SpawnedMonster target, uint source, bool active, double now)
     {
         if (!NearbyAshSourcesOf.TryGetValue(target, out var sources))
         {
@@ -506,6 +506,13 @@ public static partial class Game
             sources = NearbyAshSourcesOf.GetOrCreateValue(target);
         }
         bool changed = active ? sources.Add(source) : sources.Remove(source);
+        if (changed && sources.Count == (active ? 1 : 0))
+        {
+            var ash = AshTaken.GetOrCreateValue(target);
+            ash.ForgetEnded(now - 10);
+            if (active) ash.Add(now, double.PositiveInfinity, CoveredInAshFireTakenPct, source: 1);
+            else ash.EndSource(1, now);
+        }
         if (sources.Count == 0) NearbyAshSourcesOf.Remove(target);
         return changed;
     }
@@ -516,9 +523,9 @@ public static partial class Game
         if (!living)
         {
             NearbyAshSourcesOf.Remove(target);
+            AshTaken.Remove(target);
             target.CoveredInAshUntil = double.NegativeInfinity;
         }
-        else if (target.CoveredInAshUntil <= now) target.CoveredInAshUntil = double.NegativeInfinity;
         double until = !living ? double.NegativeInfinity
             : HasNearbyAsh(target) ? double.PositiveInfinity : target.CoveredInAshUntil;
         bool shown = target.CoveredInAshBuff != 0;
@@ -1445,7 +1452,7 @@ public static partial class Game
                 player.RecentEvents.Record("inflicted_exposure", now);
         }
         bool anyAsh = living && scope.SettlingAsh && In(SettlingAshZone);
-        SetNearbyAsh(m, player.Id, anyAsh);
+        SetNearbyAsh(m, player.Id, anyAsh, now);
         bool anyChampionTaunt = living && scope.ChampionTauntRadius > 0 && In(ChampionTauntZone);
         if (anyChampionTaunt
             && (m.TauntingPlayerId != player.Id || m.TauntedUntil <= now))

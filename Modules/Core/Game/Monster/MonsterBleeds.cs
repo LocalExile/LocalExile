@@ -402,12 +402,18 @@ public static partial class Game
             SetBleedingExpiryRate(target, now);
             return;
         }
+        bool movementRate = target.Effects[Stat.BleedingOnSelfExpireSpeedPlusPctWhileMoving] != 0;
+        if (movementRate) SetBleedingExpiryRate(target, target.Bleeds.AccruedThrough);
         if (MonsterDotTakenBoundaries(target, target.Bleeds.AccruedThrough, now) is { } cuts)
         {
             foreach (double boundary in cuts)
+            {
                 SettleBleedingAcrossElementalAilments(target, boundary);
+                if (movementRate) SetBleedingExpiryRate(target, boundary);
+            }
         }
         SettleBleedingAcrossElementalAilments(target, now);
+        if (movementRate) SetBleedingExpiryRate(target, now);
     }
 
     static void SettleBleedingAcrossElementalAilments(SpawnedMonster target, double now)

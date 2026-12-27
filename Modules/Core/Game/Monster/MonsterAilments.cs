@@ -945,7 +945,7 @@ public static partial class Game
         bool enemy = m is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false };
         if (enemy && RandomRolls.Chance(playerStats(Stat.ApplyCoveredInAshToAttackerWhenHitPct), 100, random))
         {
-            m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + HitDebuffSeconds / m.RecipientDebuffRate);
+            CoverInAshLocked(m, now, now + HitDebuffSeconds / m.RecipientDebuffRate);
             m.PresentationChanged?.Invoke();
         }
         if (!blocked) return;
@@ -1954,7 +1954,7 @@ public static partial class Game
             && context?.RareAshPossible != false
             && RandomRolls.Chance(Player(Stat.ApplyCoveredInAshToAttackerOnHitPctVsRareOrUniqueEnemy), 100, random))
         {
-            m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + 10 / m.RecipientDebuffRate);
+            CoverInAshLocked(m, now, now + 10 / m.RecipientDebuffRate);
             m.PresentationChanged?.Invoke();
         }
         if (context?.BlindPossible != false)

@@ -1296,6 +1296,25 @@ public static partial class Game
     {
         if (!(from < until)) return null;
         List<double>? cuts = null;
+        // Bleed and several type-specific modifiers depend on movement even without
+        // a debuff. Include both a delayed start and arrival on the current walk.
+        for (double at = from; m.Walk.MovingChangesIn(at) is double delay;)
+        {
+            double change = at + delay;
+            if (!(change > at && change < until)) break;
+            (cuts ??= []).Add(change);
+            at = change;
+        }
+        if (AshTaken.TryGetValue(m, out var ash)) ash.CollectChanges(from, until, ref cuts);
+        else if (from < m.CoveredInAshUntil && m.CoveredInAshUntil < until) (cuts ??= []).Add(m.CoveredInAshUntil);
+        if (HinderChaosTaken.TryGetValue(m, out var hinder)) hinder.CollectChanges(from, until, ref cuts);
+        if (m.HasCurses)
+            foreach (var curse in m.Curses.Applications)
+            {
+                if (curse.HinderChaosTaken <= 0) continue;
+                if (from < curse.HindersFrom && curse.HindersFrom < until) (cuts ??= []).Add(curse.HindersFrom);
+                if (from < curse.Until && curse.Until < until) (cuts ??= []).Add(curse.Until);
+            }
         if (MaimDotTaken.TryGetValue(m, out var maim)) maim.CollectChanges(from, until, ref cuts);
         if (FleshrendDebuffs.TryGetValue(m, out var rend)) rend.CollectChanges(from, until, ref cuts);
         if (m.MaledictedUntil > from)
