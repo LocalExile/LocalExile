@@ -578,16 +578,16 @@ public sealed class AreaBuffs(GameArea area)
     // Under the buff lock, use only lock-free roster reads. Registration takes this lock to detach.
     internal Lock PlayerRemovalGate => gate;
 
-    internal bool CanRetire(Player player, bool local)
+    internal bool CanRetire(Player player)
     {
-        if (player.Instance?.Presence.IsReplaced(player, local ? area : null) == true) return false;
+        if (player.Instance?.Presence.IsReplaced(player, area) == true) return false;
         if (Observer(player.Id)?.Owner is { } weak && weak.TryGetTarget(out var owner)
             && owner is Player && !ReferenceEquals(owner, player)) return false;
         // A pre-registration presenter (e.g. an initial stats snapshot) need not read buff
         // rows itself. Its tagged writes also identify a successor before any reader attaches.
         bool Successor(Key key) => Current(key)?.PlayerOwner is { } tag
             && tag != player.Registration && tag.Current(area);
-        return !local || !(pendingByEntity.TryGetValue(player.Id, out var p) && p.Any(Successor)
+        return !(pendingByEntity.TryGetValue(player.Id, out var p) && p.Any(Successor)
             || writtenByEntity.TryGetValue(player.Id, out var w) && w.Any(Successor));
     }
 
@@ -598,7 +598,7 @@ public sealed class AreaBuffs(GameArea area)
     {
         lock (gate)
         {
-            if (retiring is not null && !CanRetire(retiring, local: true)) return;
+            if (retiring is not null && !CanRetire(retiring)) return;
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
                 foreach (var key in wKeys)
                     if (which(key)) Stage(key, null);

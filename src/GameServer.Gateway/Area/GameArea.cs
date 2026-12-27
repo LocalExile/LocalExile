@@ -453,7 +453,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (PlayerEntityGate)
         {
             var id = new EntityId(player.Id);
-            if (!Buffs.CanRetire(player, local: true)
+            if (!Buffs.CanRetire(player)
                 || playerEntities.GetValueOrDefault(id)?.BelongsTo(player) == false) return null;
             ForgetAbsence(id);
             if (playerEntities.TryRemove(id, out var previous)) previous.RetireEntity();

@@ -425,12 +425,10 @@ public sealed partial class Player
         internal bool WorldEntered;
         internal int PendingEffects;
         internal Dictionary<object, IReadOnlyDictionary<uint, int>>? EntryStats;
-        // The client keeps peers during a failed transfer. Record introductions on the
-        // viewer's frame, so a skipped cross-world send can still be replayed on return.
-        System.Runtime.CompilerServices.ConditionalWeakTable<AreaRegistration, object>? introducedPeers;
-        public bool TryIntroducePeer(AreaRegistration peer) =>
-            (Entity.introducedPeers ??= new()).TryAdd(peer, peer);
-
+        // Only the viewer's frame changes which cross-world objects it has been shown.
+        // The weak reference is shared across stays of exactly one entity.
+        internal WeakReference<Player> PeerIdentity => owner;
+        internal Dictionary<uint, WeakReference<Player>>? VisiblePeers;
 
         // A failed transfer ends the stay but keeps the entity, its gameplay effects and
         // any pool transitions not yet written. Actual displacement ends both lifetimes.

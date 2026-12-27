@@ -499,7 +499,7 @@ public static partial class Game
         if (!peer.Connection.PlayerSent || !peer.CanPublishToArea || peer.PeerTemplate is null) return;
         bool local = ReferenceEquals(peer.Area, viewer.Area);
         // Same-world entrants broadcast their own create in their first frame.
-        if (local ? viewer.Frames.WaitingFirstFrame(peer) : !viewer.Registration.TryIntroducePeer(stay)) return;
+        if (local ? viewer.Frames.WaitingFirstFrame(peer) : !viewer.Area.Delta.TryIntroducePeer(viewer, peer.Id, stay)) return;
         var at = peer.Walk.Position(now);
         foreach (var (bytes, kind) in PlayerCreate(peer, viewer, now))
             viewer.Area.Delta.Add(peer.Id, bytes,
@@ -531,7 +531,7 @@ public static partial class Game
             {
                 if (player.Registration != source || other.Registration != recipient
                     || !player.CanPublishToArea || !other.CanPublishToArea || !other.Area.Owned
-                    || !recipient.TryIntroducePeer(source)) return;
+                    || !other.Area.Delta.TryIntroducePeer(other, player.Id, source)) return;
                 foreach (var (bytes, kind) in records)
                     other.Area.Delta.Add(player.Id, bytes, kind == AreaDelta.Kind.Create ? log : null, kind, only: other);
             });
@@ -663,12 +663,16 @@ public static partial class Game
         string log = $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area";
         player.Area.Delta.RemovePlayer(player, remove, log);
         // An SSF town's other solo worlds, in their own frames: they were shown the player when it came, so they take it away.
+        var departing = player.Registration.Entity;
         foreach (var other in OtherWorlds(player))
+        {
+            var recipient = other.Registration;
             _ = other.Frames.Run(() =>
             {
-                if (other.Closed || other.LeavingArea || !other.Area.Owned) return;
-                other.Area.Delta.RemovePlayer(player, remove, log, only: other);
+                if (other.Registration != recipient || !other.CanPublishToArea || !other.Area.Owned) return;
+                other.Area.Delta.RemovePeer(other, player.Id, departing, log);
             });
+        }
         foreach (uint id in player.MinionOrigins.Keys)
         {
             var gone = InstanceProtocol.RemoveObject(id);
@@ -692,6 +696,7 @@ public static partial class Game
     {
         if (player.Instance is null || !player.Area.Owned || player.Instance.Presence.BeginWorldEntry(player) is not { } peers) return;
         double now = AreaTime(player);
+        player.Area.Delta.ReconcilePeers(player, peers);
         foreach (var peer in peers)
             if (!ReferenceEquals(peer.Area, player.Area)) ReplayPeer(player, peer, now);
         ShowPlayer(player, peers, now, $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) again after a failed area change");
