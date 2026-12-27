@@ -595,12 +595,15 @@ public static partial class Game
     static int IgnitedOrChilledResistancePct(SpawnedMonster target, double now)
     {
         bool direct = target.HasSourceValue(IgnitedOrChilledResistance, now);
-        SpreadChill.Taken.TryGetValue(target, out var spread);
-        if (!direct && spread is null) return 0;
+        SpreadChill.Taken.TryGetValue(target, out var copiedChill);
+        SpreadIgnite.Taken.TryGetValue(target, out var copiedIgnite);
+        if (!direct && copiedChill is null && copiedIgnite is null) return 0;
         bool chilled = AilmentOn(target, AilmentType.Chill, now);
-        int weakestResistance = chilled && spread is not null ? -spread.Strongest(now) : 0;
-        if (!direct) return weakestResistance;
         bool ignited = AilmentOn(target, AilmentType.Ignite, now);
+        int weakestResistance = chilled && copiedChill is not null ? -copiedChill.Strongest(now) : 0;
+        if (ignited && copiedIgnite is not null)
+            weakestResistance = Math.Min(weakestResistance, -copiedIgnite.Strongest(now));
+        if (!direct) return weakestResistance;
         if (!ignited && !chilled) return 0;
         string chill = OwnInflictedKeys[(int)AilmentType.Chill], ignite = OwnInflictedKeys[(int)AilmentType.Ignite];
         foreach (var (source, value) in target.SourceValues(IgnitedOrChilledResistance, now))
@@ -609,7 +612,7 @@ public static partial class Game
             // records its owner. A Chill's value alone never qualifies an ignite.
             if (chilled && target.SourceMarked(source, chill, now)
                 || ignited && target.Ignites.InflictedBy(source, now, own: true)
-                    && (AilmentMarked(target, source, AilmentType.Ignite, own: true, now)
+                    && (target.SourceMarked(source, ignite, now)
                         || !target.HasSourceMark(source, ignite) && !target.HasSourceMark(source, chill)))
                 weakestResistance = Math.Min(weakestResistance, value);
         }
@@ -829,6 +832,7 @@ public static partial class Game
 
     internal static void ForgetAilmentSource(SpawnedMonster m, uint source, double now)
     {
+        SpreadIgnite.End(m, now, source);
         SpreadChill.End(m, now, source);
         SpreadFreeze.End(m, now, source);
         SpreadShock.End(m, now, source);
@@ -838,7 +842,7 @@ public static partial class Game
         m.SetSourceValue(source, ShockedOrFrozenElementalTaken, 0, now);
     }
 
-    static readonly SpreadAilmentMarks SpreadChill = new(), SpreadFreeze = new(), SpreadShock = new();
+    static readonly SpreadAilmentMarks SpreadIgnite = new(), SpreadChill = new(), SpreadFreeze = new(), SpreadShock = new();
     static SpreadAilmentMarks SpreadMarks(AilmentType type) => type switch
     {
         AilmentType.Chill => SpreadChill,
@@ -1371,23 +1375,25 @@ public static partial class Game
             int conversion = chosen.Conversion;
             bool showing = m.Ignites.Buff is not null;
             bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
-            if (!m.Dead) ClearSpreadMarks(m, AilmentType.Ignite);
+            if (!m.Dead)
+            {
+                SpreadIgnite.End(m, now);
+                ClearSpreadMarks(m, AilmentType.Ignite);
+            }
             if (best is { Owner: { } owner, KillCreditOnly: false } spread)
             {
-                m.MarkSource(owner.Id, SpreadInflictedKeys[(int)AilmentType.Ignite], spread.Until);
+                m.MarkSource(owner.Id, SpreadInflictedKeys[(int)AilmentType.Ignite], now, spread.Until);
                 // Only the owner's own ignite carries their value on, not one an ally inflicted for them.
                 if (spread.OwnAilment && player.Area.Monsters.GetValueOrDefault(from) is { } origin
                     && origin.SourceMarked(owner.Id, OwnInflictedKeys[(int)AilmentType.Ignite], now))
                 {
-                    // The owner's own ignite or chill on this monster keeps the value it brought.
-                    if (!AilmentMarked(m, owner.Id, AilmentType.Ignite, own: true, now)
-                        && !AilmentMarked(m, owner.Id, AilmentType.Chill, own: true, now))
-                        foreach (var (source, value) in origin.SourceValues(IgnitedOrChilledResistance))
-                            if (source == owner.Id) m.SetSourceValue(owner.Id, IgnitedOrChilledResistance, value, now);
+                    // The copy has its own interval, independent of any direct ignite or copied Chill.
                     double ownUntil = spread.Until;
                     foreach (var (source, mark) in origin.SourceMarks(OwnInflictedKeys[(int)AilmentType.Ignite]))
                         if (source == owner.Id) ownUntil = Math.Min(ownUntil, mark);
-                    m.MarkSource(owner.Id, SpreadOwnInflictedKeys[(int)AilmentType.Ignite], ownUntil);
+                    foreach (var (source, value) in origin.SourceValues(IgnitedOrChilledResistance, now))
+                        if (source == owner.Id && value < 0)
+                            SpreadIgnite.Taken.GetOrCreateValue(m).Add(now, ownUntil, ActorScale.Saturate(-(long)value), source);
                 }
             }
             if (best is { PreventsWitherExpiry: true } witherSpread)
