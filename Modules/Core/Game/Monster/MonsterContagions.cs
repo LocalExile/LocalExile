@@ -405,7 +405,7 @@ static partial class Game
                     // can kill inside that interval. Retire it on the next pass.
                     if (m.Bane is { } bane)
                     {
-                        if (bane.Idle) m.Bane = null;
+                        if (bane.Idle || m.Dead || m.Life == 0) m.Bane = null;
                         else Tick(id, m, bane, "Bane");
                     }
                 }
@@ -538,9 +538,12 @@ static partial class Game
                 foreach (var (id, entry) in dots)
                 {
                     // As with Bane, let this pass finish sampling the ended applications.
-                    if (entry.Damage.Idle || player.Area.Monsters.GetValueOrDefault(id) != entry.Monster)
-                        dots.Remove(id);
-                    else Tick(id, entry.Monster, entry.Damage, by, row);
+                    if (!entry.Damage.Idle && player.Area.Monsters.GetValueOrDefault(id) == entry.Monster)
+                    {
+                        Tick(id, entry.Monster, entry.Damage, by, row);
+                        if (!entry.Monster.Dead && entry.Monster.Life > 0) continue;
+                    }
+                    dots.Remove(id);
                 }
             }
 
