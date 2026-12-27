@@ -207,7 +207,7 @@ public sealed class AreaObjectRecords(GameArea area)
             {
                 // A replay purge can precede a framed destroy or run in its finally. Only the
                 // connection writing that removal can forget what its viewer has seen.
-                objects.Remove(entity);
+                if (objects.Remove(entity)) area.Delta.DeferComponentRemoval(entity);
                 directRecipients.Remove(entity);
                 ClearSnapshotsLocked(entity);
                 return;
