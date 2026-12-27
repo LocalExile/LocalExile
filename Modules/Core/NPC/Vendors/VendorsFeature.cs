@@ -677,14 +677,17 @@ static class VendorsFeature
             (row, back) = returned;
         }
         finally { player.SaleWindowGate.Release(); }
+        var promoted = PromoteReturnedOffhand(player, row, back);
         SaleQuoteState? quote = sendReward ? EvaluateSaleReward(player, sale) : null;
         if (quote is not null) await SendSaleWindowUpdate(player, sale, quote);
         await Send(player, InstanceItems.InventoryChange(sale.Mine, Interlocked.Increment(ref sale.MineRevision), [itemId], [], NpcShops.Manager),
             $"0x00bf sell offer: remove item {itemId} (back in inventory {PlayerInventories.InventoryId(row)} at ({back.X}, {back.Y}))",
             still: () => ActiveNpcSale(player) == sale);
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [back.Id], [back]),
-            $"0x00bf unlock item {back.Id} in inventory {PlayerInventories.InventoryId(row)}",
-            still: () => !items.IsOffered(back.Id) && items.Items(row).Contains(back));
+        if (promoted is not null) await SendOffhandPromotion(player, row, promoted);
+        else
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [back.Id], [back]),
+                $"0x00bf unlock item {back.Id} in inventory {PlayerInventories.InventoryId(row)}",
+                still: () => !items.IsOffered(back.Id) && items.Items(row).Contains(back));
         if (quote is not null) await SendSaleRewardItems(player, sale, quote);
     }
 
@@ -942,10 +945,10 @@ static class VendorsFeature
                     {
                         await SendImmediate(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
                             InstanceProtocol.BackendErrorId.TradeCancelled), "0x0018 vendor trade cancelled");
-                        await RestoreOfferView(player, vendor: true);
+                        await RestoreOfferView(player);
                     }
                 }
-                finally { items.CancelOffers(); }
+                finally { await ReleaseOffers(player); }
             }
         }
         finally

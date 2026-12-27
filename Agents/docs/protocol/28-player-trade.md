@@ -85,9 +85,11 @@ Failed settlement leaves both durable inventories unchanged.
    (waiting), the other player 0xb8 flags 0x02 with the requester's name.
 2. **0xb0:** both clients keep the request's grids and get 0xb8 flags 0x13 (the window).
    Both offer grids are created by `0x00c0` with initial client `Inventory+0x1e8` revision `1` (`0x1421f4753`), so `PlayerTrade.Revisions` starts at `(1, 1)`.
-3. **Offers:** an item is reserved in its owner's inventory (`PlayerInventories.Offer`, hidden from that client as in a
-   sale), shown in the owner's offer (`mine`) and in the other's (`theirs`) under an id from the other player's id space.
-   Taking it back restores it. Every change clears both acceptances.
+3. **Offers:** an item is reserved in its owner's inventory (`PlayerInventories.Offer`), shown in the owner's offer
+   (`mine`) and in the other's (`theirs`) under an id from the other player's id space.
+   Taking it back or cancelling restores only items hidden from that client.
+   If the main hand was emptied, a returned one-handed weapon moves there from the off hand.
+   Every change clears both acceptances.
 4. **Accept:** 0xb6 counts only for the other offer's current revision; the state goes out as 0xb8 with 0x04 / 0x08.
    Both accepted: `PlayerInventories.CanExchange` checks both sides first, then `Exchange` swaps them in one save per
    side; 0xb9 (accepted) closes both windows. Not enough room clears the acceptances and says so.

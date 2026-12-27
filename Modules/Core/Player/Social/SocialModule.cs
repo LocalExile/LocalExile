@@ -550,6 +550,7 @@ static class SocialFeature
                 shown = waiting with { X = at.X, Y = at.Y };
                 view = ItemsOf(other).NewItemId();
                 trade.Views[player][itemId] = view;
+                if (held) trade.Hidden[player].Add(itemId);
                 (mine, theirs) = OfferChanged(trade, player, other);
             }
             if (held)
@@ -561,9 +562,14 @@ static class SocialFeature
         {
             lock (trade.Lock) return Current(trade) && trade.Views[player].GetValueOrDefault(itemId) == view;
         }
+        bool Hide()
+        {
+            // Record admission under the same lock as cancellation, including for a queued batch.
+            lock (trade.Lock) return StillOffered() && trade.Hidden[player].Add(itemId);
+        }
         if (!held)
             await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row.Value), [itemId], []),
-                $"0x00bf inventory {inventory}: hide traded item {itemId}", still: StillOffered);
+                $"0x00bf inventory {inventory}: hide traded item {itemId}", still: Hide);
         await Send(player, InstanceItems.InventoryChange(PlayerTradeMine, mine, [], [shown], NpcShops.Manager),
             $"0x00bf trade offer: item {itemId} at ({shown.X}, {shown.Y})", still: StillOffered);
         await Send(other, InstanceItems.InventoryChange(PlayerTradeTheirs, theirs, [], [shown with { Id = view }], NpcShops.Manager),
@@ -588,18 +594,24 @@ static class SocialFeature
         uint mine, theirs, view;
         byte row;
         InventoryItem back;
+        bool hidden;
         lock (trade.Lock)
         {
             if (!Current(trade) || !trade.Views[player].TryGetValue(itemId, out view)
                 || items.TakeBack(itemId) is not { } returned) return;
             (row, back) = returned;
             trade.Views[player].Remove(itemId);
+            hidden = trade.Hidden[player].Remove(itemId);
             (mine, theirs) = OfferChanged(trade, player, other);
         }
+        var promoted = PromoteReturnedOffhand(player, row, back);
         await Send(player, InstanceItems.InventoryChange(PlayerTradeMine, mine, [itemId], [], NpcShops.Manager),
             $"0x00bf trade offer: remove item {itemId}", still: () => Current(trade));
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [back]),
-            $"0x00bf return item {itemId} to inventory {PlayerInventories.InventoryId(row)}", still: () => !items.IsOffered(itemId) && items.Items(row).Contains(back));
+        if (promoted is not null) await SendOffhandPromotion(player, row, promoted, hidden);
+        else if (hidden)
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [back]),
+                $"0x00bf return item {itemId} to inventory {PlayerInventories.InventoryId(row)}",
+                still: () => !items.IsOffered(itemId) && items.Items(row).Contains(back));
         await Send(other, InstanceItems.InventoryChange(PlayerTradeTheirs, theirs, [view], [], NpcShops.Manager),
             $"0x00bf {CharacterName(player)}'s offer: remove item {view}", still: () => Current(trade));
         if (sendState) await SendTradeState(trade);
@@ -750,16 +762,16 @@ static class SocialFeature
         {
             try
             {
-                if (c.Closed) return;
-                await RestoreOfferView(c, vendor: false);
-                await EndTradeView(c, trade.Other(c), accepted: false);
+                try
+                {
+                    if (c.Closed) return;
+                    await RestoreOfferView(c, trade.Hidden[c]);
+                    await EndTradeView(c, trade.Other(c), accepted: false);
+                }
+                finally { await ReleaseOffers(c); }
             }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
-            finally
-            {
-                ItemsOf(c).CancelOffers();
-                Volatile.Write(ref c.Trade, null);
-            }
+            finally { Volatile.Write(ref c.Trade, null); }
         }
     }
 
