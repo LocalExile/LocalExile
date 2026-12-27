@@ -424,6 +424,7 @@ public static partial class Game
         if (await GameEvents.AnyRewardClosing(player)) return;
         uint id;
         NpcDialogue dialogue;
+        NpcListReturn? continuation = null;
         bool hasList;
         lock (player.Npcs)
         {
@@ -435,7 +436,7 @@ public static partial class Game
             // Continue owes a response through closing hooks and finish effects. The next page,
             // reward, list or terminal close replaces this reservation when it takes over.
             if (id != 0 && player.InNpcTalk && player.Npcs.GetValueOrDefault(id)?.Npc.Id != TutorialObjects.Exile)
-                player.NpcListReturn = new(id, AreaTime(player), listShown: false);
+                player.NpcListReturn = continuation = new(id, AreaTime(player), listShown: false);
         }
         await GameEvents.RunNpcDialogueClosing(player, dialogue.Current);
         bool finishTalk;
@@ -459,6 +460,7 @@ public static partial class Game
             // only for the original speaker NPC.
             await RunPendingTalk534(player, id);
             // The row's script decides what follows its talk: the next page, or the end of the dialogue.
+            bool handled = false;
             if (script is not null)
             {
                 SpawnedNpc? speaker;
@@ -467,10 +469,13 @@ public static partial class Game
                     if (!dialogue.Current() || player.InNpcTalk) return;
                     speaker = player.Npcs.GetValueOrDefault(id);
                 }
-                if (speaker is not null && await EndTalkScript(dialogue, speaker, script)) return;
+                handled = speaker is not null && await EndTalkScript(dialogue, speaker, script);
             }
-            if (!dialogue.Current() || await ContinueQuestConversation(dialogue, onClick: false)) return;
-            await ReturnToOptions(dialogue, afterReward: false);
+            if (!handled && dialogue.Current() && !await ContinueQuestConversation(dialogue, onClick: false))
+                await ReturnToOptions(dialogue, afterReward: false);
+            // A module can handle the script without sending a page. Leave any successor's token alone.
+            lock (player.Npcs)
+                if (player.NpcListReturn == continuation) player.NpcListReturn = null;
             return;
         }
         await FlushPendingNpcFinishFlags(dialogue);
