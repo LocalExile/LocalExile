@@ -11,10 +11,10 @@ public static partial class Game
 
     sealed class SmokeMineSpeed
     {
-        public int Refresh;
+        public Buff? Display;
     }
 
-    static readonly RuleTable<Player, SmokeMineSpeed> SmokeMineSpeedBuffs = new();
+    static readonly PlayerEffectTable<SmokeMineSpeed> SmokeMineSpeedBuffs = new();
 
     static void LoadSmokeMineData()
     {
@@ -90,25 +90,29 @@ public static partial class Game
 
     static void GrantSmokeMineSpeed(Player player, PlacedSkills.Placed mine, int speed, double seconds)
     {
+        var owner = player.Registration.Entity;
+        if (!player.CanPublishToArea) return;
         var area = player.Area;
         var state = SmokeMineSpeedBuffs.GetValue(player, _ => new());
-        int refresh = ++state.Refresh;
         var entity = new EntityId(player.Id);
         var stats = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = speed };
-        area.SetStatBuff(entity, state, stats);
+        area.SetStatBuffForEntity(entity, owner, state, stats);
         ushort source = GemSkillEffects(player).Any(g => g.Id == mine.Skill && g.Effect == mine.Effect) ? mine.Skill : (ushort)0;
-        area.Buffs.SetForEntity(player, BuffRows.Spec(SmokeMineSpeedRow, player.Id, stats, seconds) with { SourceSkill = source });
+        var display = BuffRows.Spec(SmokeMineSpeedRow, player.Id, stats, seconds) with { SourceSkill = source };
+        state.Display = display;
+        area.Buffs.SetForEntity(player, display, owner);
         AfterSeconds(player, seconds, () =>
         {
-            if (ReferenceEquals(player.Area, area) && state.Refresh == refresh) ClearSmokeMineSpeed(player);
-        });
+            if (ReferenceEquals(player.Area, area) && ReferenceEquals(state.Display, display)) ClearSmokeMineSpeed(player);
+        }, recipient: owner);
     }
 
     static void ClearSmokeMineSpeed(Player player)
     {
         if (!SmokeMineSpeedBuffs.TryGetValue(player, out var state)) return;
-        state.Refresh++;
-        player.Area.RemoveStatBuff(new EntityId(player.Id), state);
-        player.Area.Buffs.ClearForPlayer(player, SmokeMineSpeedRow, player.Id);
+        if (state.Display is not { } display) return;
+        state.Display = null;
+        player.Area.RemoveStatBuff(new EntityId(player.Id), state, player.Registration.Entity);
+        player.Area.Buffs.ClearIfCurrent(player.Id, display);
     }
 }

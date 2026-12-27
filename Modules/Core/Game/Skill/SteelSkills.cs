@@ -125,6 +125,8 @@ public static partial class Game
     {
         public int Shards, Refill;
         public SteelwormState? Steelworm;
+        public Player.AreaRegistration? WardOwner;
+        public Buff? WardDisplay;
         public readonly List<(long Expires, int Block)> Wards = [];
     }
 
@@ -417,7 +419,14 @@ public static partial class Game
         var session = context.Session;
         int block = context.Own(Stat.AdditionalBlockChanceAgainstProjectilesPctPerSteelCharge);
         double duration = SkillDurationModifiers.Seconds(context.Own(Stat.BaseSkillEffectDuration), context.PlayerStat, context.Own);
-        if (block <= 0 || duration <= 0) return;
+        var owner = player.Registration.Entity;
+        if (block <= 0 || duration <= 0 || !player.CanPublishToArea) return;
+        // Shards belong to the player. Only wards whose expiry timers survived can stack.
+        if (state.WardOwner != owner)
+        {
+            state.WardOwner = owner;
+            state.Wards.Clear();
+        }
         long now = session.Runtime.Now;
         state.Wards.RemoveAll(ward => ward.Expires <= now);
         if (state.Wards.Count >= SteelWardLimit)
@@ -432,7 +441,8 @@ public static partial class Game
         PresentSteelWard(player, state);
         void Expire()
         {
-            if (state.Wards.RemoveAll(ward => ward.Expires <= expires) > 0) PresentSteelWard(player, state);
+            if (state.WardOwner == owner && player.Registration.Entity == owner
+                && state.Wards.RemoveAll(ward => ward.Expires <= expires) > 0) PresentSteelWard(player, state);
         }
         if (player.Frames.Running)
         {
@@ -442,7 +452,7 @@ public static partial class Game
             AfterSeconds(player, duration, () =>
             {
                 if (ReferenceEquals(player.Area, area)) Expire();
-            });
+            }, recipient: owner);
         }
         else session.Runtime.Schedule(expires, () => { if (session.Active) Expire(); });
     }
@@ -450,11 +460,13 @@ public static partial class Game
     static void PresentSteelWard(Player player, SteelState state)
     {
         var area = player.Area;
+        var owner = state.WardOwner ??= player.Registration.Entity;
         int stacks = state.Wards.Count;
         if (stacks == 0)
         {
-            area.Buffs.Clear(player.Id, SteelWardBuff, player.Id);
-            area.RemoveStatBuff(new EntityId(player.Id), state);
+            if (state.WardDisplay is { } display) area.Buffs.ClearIfCurrent(player.Id, display);
+            state.WardDisplay = null;
+            area.RemoveStatBuff(new EntityId(player.Id), state, owner);
             return;
         }
         int total = ActorScale.Saturate(state.Wards.Sum(ward => (long)ward.Block));
@@ -462,9 +474,10 @@ public static partial class Game
         long maxExpires = state.Wards.Max(ward => ward.Expires);
         double remaining = (maxExpires - nowTicks) / (double)ProjectileRuntime.QuantaPerSecond;
         var stats = new Dictionary<uint, int> { [Stat.AdditionalBlockChanceAgainstProjectilesPct] = total };
-        area.SetStatBuff(new EntityId(player.Id), state, stats);
-        area.Buffs.Set(player.Id, BuffRows.Spec(SteelWardBuff, player.Id, stats,
-            remaining > 0 ? remaining : (double?)null) with { Stacks = (ushort)stacks });
+        area.SetStatBuffForEntity(new(player.Id), owner, state, stats);
+        state.WardDisplay = BuffRows.Spec(SteelWardBuff, player.Id, stats,
+            remaining > 0 ? remaining : (double?)null) with { Stacks = (ushort)stacks };
+        area.Buffs.SetForEntity(player, state.WardDisplay, owner);
     }
 
     static void ClearSteelBuffsOnDeath(Player player)
