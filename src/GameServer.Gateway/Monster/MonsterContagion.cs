@@ -43,11 +43,21 @@ public sealed class MonsterContagion
     public double AccruedThrough => last;
 
     // Idle targets leave the damage pass. The area also advances this window as it observes the roster.
+    double earliestEnd = double.PositiveInfinity;
     public void PruneHistory(double now)
     {
-        if (ended is not { Count: > 0 }) return;
-        for (int i = ended.Count - 1; i >= 0; i--)
-            if (ended[i].Until <= now - 10) ended.RemoveAt(i);
+        double cutoff = now - 10;
+        if (earliestEnd > cutoff) return;
+        earliestEnd = double.PositiveInfinity;
+        int kept = 0;
+        for (int i = 0; i < ended.Count; i++)
+        {
+            var effect = ended[i];
+            if (effect.Until <= cutoff) continue;
+            earliestEnd = Math.Min(earliestEnd, effect.Until);
+            ended[kept++] = effect;
+        }
+        ended.RemoveRange(kept, ended.Count - kept);
     }
 
     public DegenLootSource? EarliestLootAt(double now)
@@ -200,7 +210,11 @@ public sealed class MonsterContagion
         previous = last;
         last = now;
         foreach (var effect in instances)
-            if (effect.Until <= now) ended.Add(effect);
+            if (effect.Until <= now)
+            {
+                earliestEnd = Math.Min(earliestEnd, effect.Until);
+                ended.Add(effect);
+            }
         instances.RemoveAll(i => i.Until <= now);
         int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = instances.Count == 0 ? 0 : damage - whole;
