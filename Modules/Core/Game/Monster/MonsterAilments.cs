@@ -2305,7 +2305,8 @@ public static partial class Game
     {
         var a = m.Ailments;
         var (walk, movementPct) = MonsterWalkModifiers(m, now, speed, vines, trap, snare, groundHinder, grasping, tarSlow);
-        if (walk != a.WalkFactor)
+        int? chargePct = MonsterSkills.SyncChargeMovement(m, movementPct, walk, now);
+        if (chargePct is null && walk != a.WalkFactor)
         {
             // PlayerWalk cannot represent zero. Keep the last recoverable speed so thawing or an expiry can restore
             // it without dividing by a zero factor.
@@ -2320,11 +2321,10 @@ public static partial class Game
                     : m.WalkSpeedAtZeroFactor;
                 if (baseline > 0) m.Walk.SetSpeed(baseline * walk, now);
             }
-            a.WalkFactor = walk;
         }
+        a.WalkFactor = walk;
         bool maimed = groundHinder != 0 || tarSlow != 0 || TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0 || a.ShockSpeedModifiers(now).Movement != 0
             || lifeMovement || temporaryMove || trap != 1 || snare != 1 || grasping != 1;
-        int shownPct = MonsterSkills.SyncChargeMovement(m, movementPct);
         bool maimShown = m.MaimedMovementShown;
         bool movementChanged = maimed
             ? !maimShown || movementPct != m.MaimedMovementShownPct
@@ -2333,7 +2333,7 @@ public static partial class Game
         if (movementChanged)
         {
             m.MaimedMovementShownPct = movementPct;
-            area.Stats.Set(id, Stat.MovementVelocityPlusPct, shownPct);
+            area.Stats.Set(id, Stat.MovementVelocityPlusPct, chargePct ?? movementPct);
         }
         else if (!m.MaimedMovementShown)
         {
@@ -2371,20 +2371,19 @@ public static partial class Game
         double clientAction = Math.Max(0, 1 + actionSpeedPct / 100.0);
         int clientBasePct = MonsterClientMovementPct(m.Mods.Effects, m.Mods.Effects.MovementPct);
         int clientFinalPct = MonsterClientMovementPct(m.Effects, finalPct);
-        double movementFactor;
-        if (lessMove == 0 && !speedFloored)
-            movementFactor = 0;
-        else if (clientFinalPct == clientBasePct)
-            movementFactor = 1;
-        else
-        {
-            double Movement(int pct) => m.Variety is { } variety
-                ? MonsterSpeedRoll.Factor(m.SpeedRoll) * Math.Max(1, variety.MovementSpeed * (100 + pct) / 100.0)
-                : Math.Max(.01, 1 + pct / 100.0);
-            movementFactor = Movement(clientFinalPct) / Movement(clientBasePct);
-        }
+        double movementFactor = lessMove == 0 && !speedFloored
+            ? 0 : MonsterMovementRatio(m, clientBasePct, clientFinalPct);
         double walk = (speedFloored ? Math.Max(1, clientAction) : clientAction) * movementFactor;
         return (speedFloored ? walk : walk * vines, clientFinalPct);
+    }
+
+    internal static double MonsterMovementRatio(SpawnedMonster m, int fromPct, int toPct)
+    {
+        if (fromPct == toPct) return 1;
+        double Movement(int pct) => m.Variety is { } variety
+            ? MonsterSpeedRoll.Factor(m.SpeedRoll) * Math.Max(1, variety.MovementSpeed * (100 + pct) / 100.0)
+            : Math.Max(.01, 1 + pct / 100.0);
+        return Movement(toPct) / Movement(fromPct);
     }
 
     /// <summary>

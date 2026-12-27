@@ -1870,9 +1870,17 @@ public static partial class MonsterSkills
     sealed class ChargeMotion(int action, double scale, double tail, int ownPct)
     {
         public int Action => action;
-        public double Scale => scale;
         public double Baseline { get; set; }
-        public int MovementPct(int pct) => (int)Math.Round((100 + pct) * Scale) - 100;
+
+        // Hinder can make the product fractional. Apply the same rounded modifier as
+        // the packet without folding the charge bonus into the ordinary walk factor.
+        public int SetSpeed(SpawnedMonster m, int pct, double walk, double now)
+        {
+            int shown = (int)Math.Round((100 + pct) * scale) - 100;
+            if (walk > 0) m.Walk.SetSpeed(Baseline * walk * MonsterMovementRatio(m, pct, shown), now);
+            else m.WalkSpeedAtZeroFactor = Baseline;
+            return shown;
+        }
 
         // The swing and any independent hold are floors. Only our own travel deadline can
         // shrink when a slow expires, even if another hold was later overtaken by the charge.
@@ -1932,12 +1940,13 @@ public static partial class MonsterSkills
             charge.Release(m, binding, now);
     }
 
-    internal static int SyncChargeMovement(SpawnedMonster m, int pct)
+    internal static int? SyncChargeMovement(SpawnedMonster m, int pct, double walk, double now)
     {
         if (!m.Walk.ChargesThrough || m.Binding is not { } binding || !Charges.TryGetValue(binding, out var charge)
-            || charge.Action != m.ActionGeneration) return pct;
+            || charge.Action != m.ActionGeneration) return null;
+        int shown = charge.SetSpeed(m, pct, walk, now);
         charge.Retime(m, m.Walk.ArrivesAt);
-        return charge.MovementPct(pct);
+        return shown;
     }
 
     /// <summary>A charge (Shield Charge): the client runs it as a walk at the actor's own movement speed (0x141e827a0
@@ -1976,7 +1985,8 @@ public static partial class MonsterSkills
             motion.Baseline = m.Ailments.WalkFactor > 0 ? walkSpeed / m.Ailments.WalkFactor
                 : m.WalkSpeedAtZeroFactor > 0 ? m.WalkSpeedAtZeroFactor : walkSpeed;
             int movement = m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct;
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, motion.MovementPct(movement))]);
+            int shown = motion.SetSpeed(m, movement, m.Ailments.WalkFactor, startedAt);
+            SetStats(player, id, [(Stat.MovementVelocityPlusPct, shown)]);
             // A lockstep client starts the run later than the order (ten charges, sync trace 2026-11-17: it left its cell
             // and arrived 85 ms after the server's walk on average, 12-169 ms), so the walk and the impact wait for it.
             // A Predictive target shares the same path and collision with Lockstep observers.
@@ -1987,7 +1997,6 @@ public static partial class MonsterSkills
                 delay = clip.LengthMs / 1000d / Math.Max(.01, MonsterActionFactor(m, startedAt));
             runsFrom = startedAt + delay;
             m.ClientActionWalkStop = null;
-            m.Walk.SetSpeed(walkSpeed * motion.Scale, startedAt);
             m.Walk.ChargeAfter(target.X, target.Y, ChargeDistance, startedAt, delay);
             // The client runs a monster's charge past other bodies; terrain still ends it (sync traces 2026-11-17, Jonah
             // Unchained: with walk body checks 22 of 23 charges ended 2-25 cells from the client's, run through 15 of 19
