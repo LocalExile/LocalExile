@@ -495,6 +495,8 @@ static class SocialFeature
     // click into the first free cell), or an offered item taken back.
     internal static async Task PlayerTradeOffer(Player player, PlayerTrade trade, uint inventory, uint itemId, byte? x = null, byte? y = null, bool sendState = true)
     {
+        // Only the paired sentinel requests automatic placement on the wire.
+        if (x.HasValue != y.HasValue || (x == 0xff) != (y == 0xff)) return;
         if (!PlayerTradeAllowed(player, trade.Other(player)))
         {
             await CancelPlayerTrade(player, "player or game mode no longer permits trading", trade);

@@ -1586,32 +1586,36 @@ public static partial class Game
                     {
                         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00de weapon swap to set {wanted + 1}: refused ({swapRefusal})");
                     }
-                    else if (wanted != swapItems.WeaponSet && TryAdmitWeaponSwapLocked(player, swapNow))
+                    else if (wanted != swapItems.WeaponSet && !swapItems.HasOfferedWeapon()
+                        && TryAdmitWeaponSwapLocked(player, swapNow))
                     {
                         var sourcesBefore = PlayerSkillSourcesLocked(player);
                         var before = new[] { PlayerInventories.Weapon1, PlayerInventories.Offhand1, PlayerInventories.Weapon2, PlayerInventories.Offhand2 }
                             .ToDictionary(r => r, r => swapItems.Items(r).ToArray());
                         swapItems.SwapWeaponSets(wanted);
-                        finalWeaponSet = wanted;
-                        swapped = true;
-                        player.Summons.RefreshAt = 0;
-                        RemoveRallyingCryOnWeaponSwapLocked(player);
-                        using (new PlayerStatScope(player, fresh: true))
+                        finalWeaponSet = swapItems.WeaponSet;
+                        swapped = finalWeaponSet == wanted;
+                        if (swapped)
                         {
-                            if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
-                            else RecomputePoolsAndSpeed(player);
-                            ReconcileBeastCompanionsLocked(player);
-                            ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
-                            RefreshVaalSouls(player);
-                        }
-                        foreach (var (row, old) in before)
-                        {
-                            uint inv = PlayerInventories.InventoryId(row);
-                            var now = swapItems.Items(row).ToArray();
-                            if (old.Length + now.Length == 0) continue;
-                            swapOutputs.Add((InstanceItems.InventoryChange(inv, swapItems.NextRevision(row),
-                                [.. old.Select(i => i.Id)], now),
-                                $"0x00bf inventory {inv}: weapon swap, {old.Length} out, {now.Length} in"));
+                            player.Summons.RefreshAt = 0;
+                            RemoveRallyingCryOnWeaponSwapLocked(player);
+                            using (new PlayerStatScope(player, fresh: true))
+                            {
+                                if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
+                                else RecomputePoolsAndSpeed(player);
+                                ReconcileBeastCompanionsLocked(player);
+                                ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
+                                RefreshVaalSouls(player);
+                            }
+                            foreach (var (row, old) in before)
+                            {
+                                uint inv = PlayerInventories.InventoryId(row);
+                                var now = swapItems.Items(row).ToArray();
+                                if (old.Length + now.Length == 0) continue;
+                                swapOutputs.Add((InstanceItems.InventoryChange(inv, swapItems.NextRevision(row),
+                                    [.. old.Select(i => i.Id)], now),
+                                    $"0x00bf inventory {inv}: weapon swap, {old.Length} out, {now.Length} in"));
+                            }
                         }
                     }
                 }

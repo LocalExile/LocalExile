@@ -648,7 +648,8 @@ public sealed partial class PlayerInventories
         {
             if (mainRow is not (2 or 14) || ItemsIn(mainRow).Count > 0) return null;
             var off = ItemsIn((byte)(mainRow + 1));
-            if (off.Count == 0 || shapeOf(off[0].Item) is not { } s || !OneHand.Contains(s.Class)) return null;
+            if (off.Count == 0 || _offered.ContainsKey(off[0].Id)
+                || shapeOf(off[0].Item) is not { } s || !OneHand.Contains(s.Class)) return null;
             var moved = off[0] with { X = 0, Y = 0 };
             off.RemoveAt(0);
             ItemsIn(mainRow).Add(moved);
@@ -1502,6 +1503,14 @@ public sealed partial class PlayerInventories
     public byte WeaponSet { get; private set; }
     const string WeaponSetSaveKey = "inventory.weaponSet";
 
+    public bool HasOfferedWeapon()
+    {
+        lock (_lock)
+            return _offered.Count != 0 && (Reserved(Weapon1) || Reserved(Offhand1) || Reserved(Weapon2) || Reserved(Offhand2));
+
+        bool Reserved(byte row) => _items.TryGetValue(row, out var list) && list.Any(i => _offered.ContainsKey(i.Id));
+    }
+
     /// <summary>The weapon swap: the hands' rows (Weapon1, Offhand1) and the other set's (Weapon2, Offhand2, rows 14, 15)
     /// trade their items, keeping ids and cells, as the client shows the active set in the hands' rows. Saved.</summary>
     public void SwapWeaponSets() => SwapWeaponSetsCore(null);
@@ -1518,7 +1527,7 @@ public sealed partial class PlayerInventories
             lock (_lock)
             {
                 byte desiredSet = requestedSet ?? (byte)(WeaponSet ^ 1);
-                if (desiredSet == WeaponSet) return;
+                if (desiredSet == WeaponSet || HasOfferedWeapon()) return;
                 foreach (var (hand, other) in new[] { (Weapon1, Weapon2), (Offhand1, Offhand2) })
                 {
                     var inHand = _items.TryGetValue(hand, out var a) ? a : [];
