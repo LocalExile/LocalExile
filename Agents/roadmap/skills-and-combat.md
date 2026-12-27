@@ -35,8 +35,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Compare Vaal counters when the killer lacks a gem or has full souls.
   Check kill credit when an ignite or poison partly bypasses energy shield or a second caster takes over a beam.
   Check the party counter when a Contagion caster leaves before the kill.
-  Check Shock expiry when a Lightning Conduit totem is stunned, Einhar nets its target or knockback moves it out of range.
-  Compare damage and loot when Shock, Withered or an ignite ends between damage ticks.
+  Check Shock expiry when a Lightning Conduit totem is stunned or its target is netted or knocked out of range.
+  Check Herald of Ash kill credit when a former party member stays in the area and processes the burn first.
+  Compare damage and loot when proliferated Shock, a Withering pod, Malediction, poison or ignite expires mid-tick.
+  Check mixed fire and physical Exsanguinate kills against immune targets.
+  Compare kill credit for simultaneous poisons with different item rarity bonuses.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
