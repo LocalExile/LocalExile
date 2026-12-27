@@ -734,9 +734,10 @@ public static partial class Quests
     static RuleSet? Known(View view, IReadOnlySet<string> modules, out string[] sources, out string key)
     {
         sources = view.Sources.Where(modules.Contains).ToArray();
-        key = string.Join(',', sources);
+        key = string.Empty;
         if (sources.Length == 0) return RuleSet.Empty;
         if (sources.Length == view.Sources.Length) return view.Everything;
+        key = string.Join(',', sources);
         return view.BySources.GetValueOrDefault(key);
     }
 
