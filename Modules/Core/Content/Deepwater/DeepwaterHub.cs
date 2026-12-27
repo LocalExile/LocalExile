@@ -97,9 +97,17 @@ public sealed partial class DeepwaterModule
             DeepwaterLocker.RefusedPlace(module, player, place)
             || DeepwaterCursedDucats.RefusedPlace(module, player, place)));
         GameEvents.LockerAffinityStore.Add(id, DeepwaterLocker.StoreFromAffinityAsync);
+        // Split stacks and other transfers out of a row bypass the ordinary pickup hook.
+        GameEvents.RowHoldsItems.Add(id, (player, row) => row == DeepwaterLocker.LockerRow
+            && !DeepwaterLocker.IsOpen(player));
         // Refuse 0x0028 pickups from server-managed Deepwater grids (ActiveRow 109, ChartedRow 104, OutputRow 106).
         GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(
-            PlayerInventories.Row(pick.InventoryId) is DeepwaterLocker.ActiveRow or DeepwaterLocker.ChartedRow or DeepwaterCrafting.OutputRow));
+            PlayerInventories.Row(pick.InventoryId) switch
+            {
+                DeepwaterLocker.ActiveRow or DeepwaterLocker.ChartedRow or DeepwaterCrafting.OutputRow => true,
+                DeepwaterLocker.LockerRow => !DeepwaterLocker.IsOpen(player),
+                _ => false,
+            }));
         // C→S 0x010e: Ctrl + click into or out of the open Chart Window slot (103).
         GameEvents.Packet(InstanceItems.MissionSlotMoveId).Add(id, async (player, bytes) =>
         {
@@ -320,7 +328,7 @@ public sealed partial class DeepwaterModule
             bool near = InLockerRange(player, state);
             if (near && state.LockerReopen?.TryOpenPanel(null) == true) return;
             state.LockerReopen = null;
-            bool owns = player.ModuleWindow == DeepwaterLocker.LockerWindow;
+            bool owns = DeepwaterLocker.IsOpen(player);
             if (owns && !near)
             {
                 player.ModuleWindow = null;
