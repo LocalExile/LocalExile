@@ -327,7 +327,7 @@ public partial class Program
             int bytes = 0;
             // The frame's records and its end in one write. Prepend S→C 0x0023 for any unseen non-monster object types
             // introduced mid-instance (matching retail's preload-before-create and accumulating them for re-entry v1).
-            var records = FrameRecords(player, frame, delta);
+            var records = FrameRecords(player, ref frame, delta);
             var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 2);
             AppendUnseenObjectPreloads(player, records, packets, ref bytes, monsterCreates);
             foreach (var packet in records)
@@ -380,17 +380,22 @@ public partial class Program
 
     // The connection's own records and the area's frame (the same records for every connection: what is for this one), in
     // the client's frame order.
-    static IReadOnlyList<WorldOutput.Packet> FrameRecords(Player player, WorldOutput.Frame frame, IReadOnlyList<AreaDelta.Record>? delta)
+    static IReadOnlyList<WorldOutput.Packet> FrameRecords(Player player, ref WorldOutput.Frame frame, IReadOnlyList<AreaDelta.Record>? delta)
     {
         var own = FilterOwnTalks(player, frame.Packets);
         if (delta is not { Count: > 0 }) return own;
         var shared = new List<WorldOutput.Packet>(delta.Count);
+        List<WorldObject>? removals = null;
         for (int i = 0; i < delta.Count; i++)
         {
             var record = delta[i];
+            if (record.Kind == AreaDelta.Kind.Remove && record.For(player)
+                && !player.Connection.WorldOutput.PrepareAreaRemoval(record, ref removals)) continue;
             if (player.Connection.TakeAreaRecord(record) && player.Connection.TakeHitRecord(record, shared))
                 shared.Add(new(record.Bytes, record.Log, record.Order, IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true));
         }
+        if (removals is not null)
+            frame = frame with { Removals = [.. frame.Removals, .. removals] };
         if (shared.Count == 0) return own;
         StableSortByOrder(shared);
         if (own.Count == 0) return shared;
@@ -506,7 +511,7 @@ public partial class Program
             WorldOutput.Frame frame;
             if (player.Closed || player.Connection.WorldOutput.Closed || !player.Paused || !player.Connection.WorldOutput.Started) return;
             frame = player.Connection.WorldOutput.TakeFrame();
-            var records = FrameRecords(player, frame, delta);
+            var records = FrameRecords(player, ref frame, delta);
             long tickReadAt = 0;
             DeferredPong? pendingPong = player.Connection.Inbox is { } inbox && wire.Hnc is { } hnc
                 && inbox.TryTakeFramePongCount(Stopwatch.GetTimestamp(), FrameMs, out ushort delayMs, out int tickCount, out tickReadAt)
@@ -515,6 +520,8 @@ public partial class Program
             byte[]? probe = TakePendingLockstepProbe(player);
             if (records.Count == 0 && probe is null)
             {
+                // A hidden object needs no second wire removal, but its lifetime still ends.
+                player.Connection.WorldOutput.Written([], frame.Removals, frameEnded: false);
                 if (pendingPong is { } p)
                 {
                     committed = true;

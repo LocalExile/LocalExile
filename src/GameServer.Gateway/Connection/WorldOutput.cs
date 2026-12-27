@@ -16,6 +16,9 @@ public readonly record struct WorldOrder(uint Key, ushort Checkpoint = 0) : ICom
 public sealed class WorldObject
 {
     public enum BirthState { Reserved, Admitted, Ready, Retired }
+    static long nextSequence;
+    internal static long LatestSequence => Volatile.Read(ref nextSequence);
+    internal readonly long Sequence = Interlocked.Increment(ref nextSequence);
     public readonly WorldOutput Owner;
     public BirthState State;
     public bool RemovalRequested;
@@ -652,6 +655,31 @@ public sealed class WorldOutput
     {
         lock (sync)
             return Published(target) && !target.Placeholder && !target.RemovalRequested && target.Birth.Task.IsCompletedSuccessfully;
+    }
+
+    // Called under the send gate after TakeFrame. A shared removal can meet a connection-local
+    // create in this very write. Its removal joins the prepared records behind that create.
+    internal bool PrepareAreaRemoval(AreaDelta.Record record, ref List<WorldObject>? removals)
+    {
+        lock (sync)
+        {
+            if (!objects.TryGetValue(record.Entity, out var target)) return true;
+            if (!target.Placeholder && target.Sequence > record.RemovalThrough) return false;
+            if (target.State == WorldObject.BirthState.Reserved || target.RemovalRequested) return false;
+            target.RemovalRequested = true;
+            target.Invalidated.TrySetResult(false);
+            if (target.State == WorldObject.BirthState.Admitted)
+            {
+                var bytes = record.Bytes.ToArray();
+                BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
+                BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(10), 0);
+                prepared.Add(OutputRecord.Remove(target, WorldOrder.Last, bytes, record.Log));
+                Volatile.Write(ref preparedCount, prepared.Count);
+                return false;
+            }
+            (removals ??= []).Add(target);
+            return true;
+        }
     }
 
     public void Written(IReadOnlyList<WorldObject> births, IReadOnlyList<WorldObject> removals, bool frameEnded)

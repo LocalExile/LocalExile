@@ -26,6 +26,7 @@ public sealed class AreaDelta(GameArea area)
         Player? Except = null, Player? Only = null)
     {
         internal QueuedActionHit? Hit { get; init; }
+        internal long? RemovalThrough { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player));
     }
 
@@ -180,6 +181,8 @@ public sealed class AreaDelta(GameArea area)
     public void Add(Record record)
     {
         area.AssertOwner();
+        if (record.Kind == Kind.Remove && record.RemovalThrough is null)
+            record = record with { RemovalThrough = WorldObject.LatestSequence };
         // Shared entities replayed to a joining player (peer players 0x20000000, shared monsters 0x08000000,
         // dormant monsters, area objects) must never register that joiner as the entity's sole private viewer.
         if (record.Kind == Kind.Create && record.Only is { } owner && record.Except is null
