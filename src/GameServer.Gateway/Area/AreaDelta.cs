@@ -171,7 +171,12 @@ public sealed class AreaDelta(GameArea area)
                 viewers[id] = those = [];
                 Volatile.Write(ref viewerCount, viewers.Count);
             }
-            if (those.GetValueOrDefault(viewer) < sequence) those[viewer] = sequence;
+            long previous = those.GetValueOrDefault(viewer);
+            if (previous >= sequence) return;
+            // Private quest views share component stores until their last copy is gone.
+            // A direct overwrite can replace that last copy without a separate removal.
+            if (previous != 0 && those.Count == 1) RetireComponentsLocked(id);
+            those[viewer] = sequence;
         }
     }
 
@@ -184,7 +189,7 @@ public sealed class AreaDelta(GameArea area)
             if (those.Count != 0) return;
             viewers.Remove(id);
             Volatile.Write(ref viewerCount, viewers.Count);
-            DeferComponentRemoval(id);
+            RetireComponentsLocked(id);
         }
     }
 
@@ -278,14 +283,18 @@ public sealed class AreaDelta(GameArea area)
     {
         lock (viewers)
         {
-            if (viewers.ContainsKey(entity)) return;
-            area.Stats.RemovePending(entity);
-            area.Life.RemovePending(entity);
-            area.Buffs.Retire(entity);
-            retiredComponents.Add(entity);
-            if (retirementPending) return;
-            retirementPending = true;
+            if (!viewers.ContainsKey(entity)) RetireComponentsLocked(entity);
         }
+    }
+
+    void RetireComponentsLocked(uint entity)
+    {
+        area.Stats.RemovePending(entity);
+        area.Life.RemovePending(entity);
+        area.Buffs.Retire(entity);
+        retiredComponents.Add(entity);
+        if (retirementPending) return;
+        retirementPending = true;
         area.Defer(static a => a.Delta.DrainRetiredComponents());
     }
 
@@ -305,13 +314,6 @@ public sealed class AreaDelta(GameArea area)
             area.Life.RemoveWritten(id);
             area.Buffs.RemoveRetired(id);
         }
-    }
-
-    internal void RemoveIfAbsent(uint entity)
-    {
-        lock (viewers)
-            if (viewers.ContainsKey(entity)) return;
-        if (area.Objects.CreationOf(entity) is null) RemoveComponents(entity);
     }
 
     // The replay entry was already retired by the direct sender. Only viewers of that lifetime
@@ -349,13 +351,16 @@ public sealed class AreaDelta(GameArea area)
             }
             if (empty is not null)
             {
-                foreach (uint entity in empty) viewers.Remove(entity);
+                foreach (uint entity in empty)
+                {
+                    viewers.Remove(entity);
+                    RetireComponentsLocked(entity);
+                }
                 Volatile.Write(ref viewerCount, viewers.Count);
             }
         }
         // A disconnect has no Remove record. Retire components when the last private view vanishes.
-        if (empty is not null)
-            foreach (uint entity in empty) RemoveComponents(entity);
+        if (empty is not null) DrainRetiredComponents();
         Compact();
         bool Departed(Record record)
         {
@@ -476,7 +481,7 @@ public sealed class AreaDelta(GameArea area)
         if (record.Kind == Kind.World && record.CreateSequence == 0 && record.Only is { } recipient
             && PrivateCreationOf(record.Entity, recipient) is { } original)
             record = record with { CreateSequence = original };
-        bool stillViewed = false;
+        bool retiredPrivate = false;
         if (record.Kind == Kind.Remove && record.Only is { } gone && Volatile.Read(ref viewerCount) != 0)
         {
             lock (viewers)
@@ -488,8 +493,13 @@ public sealed class AreaDelta(GameArea area)
                         record = record with { DirectRemoval = originalSequence };
                         left.Remove(gone);
                     }
-                    if (left.Count == 0) { viewers.Remove(record.Entity); Volatile.Write(ref viewerCount, viewers.Count); }
-                    else stillViewed = true;
+                    if (left.Count == 0)
+                    {
+                        viewers.Remove(record.Entity);
+                        Volatile.Write(ref viewerCount, viewers.Count);
+                        RetireComponentsLocked(record.Entity);
+                        retiredPrivate = true;
+                    }
                 }
         }
         // An off-frame replacement can reach a viewer before even a regular frame removal.
@@ -502,12 +512,8 @@ public sealed class AreaDelta(GameArea area)
         var replay = record;
         if (record.Kind == Kind.Create && Program.ReplayableEntity(record.Entity)) record = QueueCreate(record);
         area.Objects.Written(replay);
-        // Private quest views can share a fixed ID. Only the last removal retires its components.
-        if (record.Kind == Kind.Remove && !stillViewed)
-        {
-            if (record.Only is null) RemoveComponents(record.Entity);
-            else RemoveIfAbsent(record.Entity);
-        }
+        if (record.Kind == Kind.Remove && record.Only is null) RemoveComponents(record.Entity);
+        if (retiredPrivate) DrainRetiredComponents();
         // A viewer can replace its private object directly before this frame
         // writes. Keep the whole terminal pair available to that viewer only.
         if (record.Kind == Kind.Remove && record.Only is not null && record.DirectRemoval is { } privateSequence)
