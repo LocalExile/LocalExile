@@ -1213,7 +1213,7 @@ public sealed class BreachFortress
             {
                 instance.World.MonsterOrigins.TryRemove(bossId, out _);
                 area.Buffs.Removed(bossId);
-                await BreachBosses.SendRemovalToMembers(instance, members, bossId, bossId);
+                await BreachBosses.SendRemovalToMembers(instance, area, members, bossId, bossId);
             }
         }
         await SetObjectStates(instance, area, members, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));

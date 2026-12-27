@@ -105,10 +105,14 @@ public sealed class BreachBosses
     internal static async Task RetireWildBossIfLoaded(
         InstanceState instance, GameArea area, IReadOnlyList<Player> members, uint bossId)
     {
+        if (bossId == 0) return;
         WildBossState? state;
         lock (WildStatesLock)
             if (!WildStates.TryGetValue(instance, out state) || state.Retired) return;
-        state.BossStates.AddOrUpdate(bossId, 2, (_, _) => 2);
+        if (!state.BossStates.TryUpdate(bossId, 2, 0))
+        {
+            if (!state.BossStates.TryGetValue(bossId, out var existing) || existing != 2) return;
+        }
         if (!state.Gate.Wait(0)) return;
         try
         {
@@ -123,8 +127,13 @@ public sealed class BreachBosses
                 }
                 rec.Dead = true;
                 TrySaveWild(instance, state, "dismiss-fallback");
+                state.BossStates.TryRemove(bossId, out _);
             }
-            state.BossStates.TryRemove(bossId, out _);
+            else if (!area.Monsters.ContainsKey(bossId) && !area.DormantRoster.ContainsKey(bossId))
+            {
+                // Prune orphaned sentinel only when no live/dormant monster can still enter SpawnWildBoss's gate.
+                state.BossStates.TryRemove(new KeyValuePair<uint, int>(bossId, 2));
+            }
         }
         finally { state.Gate.Release(); }
     }
@@ -146,20 +155,20 @@ public sealed class BreachBosses
         && !m.Dead && m.Life > 0;
 
     internal static async Task SendRemovalToMembers(
-        InstanceState instance, IReadOnlyList<Player> members, uint bossId, uint entityId)
+        InstanceState instance, GameArea area, IReadOnlyList<Player> members, uint bossId, uint entityId)
     {
         bool framedSent = false;
         bool scoped = Program.ViewOf.Value is not null;
         foreach (var member in members)
         {
             if (member.Closed || member.LeavingArea || !ReferenceEquals(member.Instance, instance)
-                || member.Connection.WorldOutput.Closed) continue;
+                || !ReferenceEquals(member.Area, area) || member.Connection.WorldOutput.Closed) continue;
             bool framed = !scoped && member.Area.Owned && member.Connection.WorldOutput.Started;
             if (framed && framedSent) continue;
             bool memberAdmitted = false;
             try
             {
-                bool sent = await TrySendWorldRemoval(
+                await TrySendWorldRemoval(
                     member, entityId, null, null, null,
                     onAdmitted: usedFramed =>
                     {
@@ -167,7 +176,6 @@ public sealed class BreachBosses
                         if (usedFramed) framedSent = true;
                     },
                     sendRemaining: false);
-                if (sent) memberAdmitted = true;
             }
             catch (Exception e)
             {
@@ -241,8 +249,9 @@ public sealed class BreachBosses
             {
                 CleanOrphan();
                 var liveMembers = instance.PlayersExcept(0)
-                    .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)).ToList();
-                await SendRemovalToMembers(instance, liveMembers, presetId, presetId);
+                    .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
+                        && ReferenceEquals(p.Area, area)).ToList();
+                await SendRemovalToMembers(instance, area, liveMembers, presetId, presetId);
             }
             throw;
         }
@@ -255,18 +264,26 @@ public sealed class BreachBosses
         if (atlas.FaridunEmpoweredMonsters && ReferenceEquals(runner.Area, area)) MakeAstralTouched(runner, id);
 
         // Once he is up his id is returned whatever a send below does, so the Breach waits for him.
-        try
+        bool retiringEarly = state.Retired
+            || (state.BossStates.TryGetValue(id, out var preState) && preState == 2);
+        if (!retiringEarly)
         {
-            await SetMonsterStates(instance, area, id,
-                ("minimap_icon", 1), ("boss_life_bar", 1), ("spawned_in_breach", 1), ("breachenraged", 1));
+            try
+            {
+                await SetMonsterStates(instance, area, id,
+                    ("minimap_icon", 1), ("boss_life_bar", 1), ("spawned_in_breach", 1), ("breachenraged", 1));
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[breach] Vruun 0x{id:x}: his states failed to send: {e.Message}");
+            }
         }
-        catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{id:x}: his states failed to send: {e.Message}"); }
         bool dead = false;
         bool retired = false;
         await state.Gate.WaitAsync();
         try
         {
-            if (state.Retired)
+            if (state.Retired || (state.BossStates.TryGetValue(id, out var curState) && curState == 2))
             {
                 retired = true;
             }
@@ -292,8 +309,9 @@ public sealed class BreachBosses
         {
             CleanOrphan();
             var liveMembers = instance.PlayersExcept(0)
-                .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)).ToList();
-            await SendRemovalToMembers(instance, liveMembers, id, id);
+                .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
+                    && ReferenceEquals(p.Area, area)).ToList();
+            await SendRemovalToMembers(instance, area, liveMembers, id, id);
             return 0;
         }
         if (!dead && !state.Retired)
@@ -307,7 +325,8 @@ public sealed class BreachBosses
                 if (stillAlive)
                 {
                     var emergeMembers = instance.PlayersExcept(0)
-                        .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)).ToList();
+                        .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
+                            && ReferenceEquals(p.Area, area)).ToList();
                     try { await EmitVruunVoiceAsync(emergeMembers, instance, emerge: true); }
                     catch (Exception e)
                     {
@@ -362,8 +381,21 @@ public sealed class BreachBosses
                 {
                     var members = Members(runner);
                     rec.Dead = true;
-                    bool killed = (state.BossStates.TryRemove(rec.BossId, out var bossState) && bossState == 1)
-                        || (boss is not null && (boss.Dead || boss.Life == 0));
+                    bool removedState = state.BossStates.TryRemove(rec.BossId, out var bossState);
+                    if (removedState && bossState == 2)
+                    {
+                        dirty = true;
+                        try { await RemoveWildBossAdds(instance, area, rec, members); }
+                        catch (Exception e)
+                        {
+                            Console.WriteLine(
+                                $"[breach] Vruun 0x{rec.BossId:x}: retired cleanup failed: {e.Message}");
+                        }
+                        if (state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
+                        continue;
+                    }
+                    bool killed = (removedState && bossState == 1)
+                        || ((!removedState || bossState != 2) && boss is not null && (boss.Dead || boss.Life == 0));
                     if (killed) (deathVoices ??= []).Add((rec.BossId, members));
                     dirty = true;
                     try
@@ -461,7 +493,7 @@ public sealed class BreachBosses
                 }
                 instance.World.MonsterOrigins.TryRemove(addId, out _);
                 area.Buffs.Removed(addId);
-                await SendRemovalToMembers(instance, members, rec.BossId, addId);
+                await SendRemovalToMembers(instance, area, members, rec.BossId, addId);
             }
         }
         finally { rec.Adds.Clear(); }
@@ -536,7 +568,7 @@ public sealed class BreachBosses
                     }
                     instance.World.MonsterOrigins.TryRemove(addId, out _);
                     area.Buffs.Removed(addId);
-                    await SendRemovalToMembers(instance, members, rec.BossId, addId);
+                    await SendRemovalToMembers(instance, area, members, rec.BossId, addId);
                 }
             }
             finally
@@ -553,7 +585,7 @@ public sealed class BreachBosses
                     }
                     instance.World.MonsterOrigins.TryRemove(bossId, out _);
                     area.Buffs.Removed(bossId);
-                    await SendRemovalToMembers(instance, members, bossId, bossId);
+                    await SendRemovalToMembers(instance, area, members, bossId, bossId);
                 }
                 catch (Exception e)
                 {

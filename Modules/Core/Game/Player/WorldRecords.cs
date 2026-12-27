@@ -403,6 +403,14 @@ public static partial class Game
         Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
         TrySendWorldRemoval(player, id, log, still, atGate, onAdmitted: null, sendRemaining: true);
 
+    /// <summary>
+    /// Attempts to send a world removal for <paramref name="id"/>. When <paramref name="onAdmitted"/> is provided,
+    /// it is invoked with <see langword="true"/> when
+    /// <c>QuestKillCommitOutput is null &amp;&amp; InAreaFrame(player)</c>
+    /// on the admitted framed path (which also covers predictive clients in an owned frame, and does not guarantee an
+    /// <c>Only: null</c> broadcast, which additionally requires <c>Program.ViewOf.Value is null</c> and
+    /// <c>player.Area.Delta.ViewerOf(id, player) is null</c>), or <see langword="false"/> otherwise.
+    /// </summary>
     public static Task<bool> TrySendWorldRemoval(
         Player player, uint id, string? log, Func<bool>? still, Func<byte[]?>? atGate,
         Action<bool>? onAdmitted, bool sendRemaining) =>
