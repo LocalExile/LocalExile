@@ -240,13 +240,15 @@ public static partial class Game
         {
             ushort row = aura.BuffRow;
             uint sourceId = aura.Totem?.Id ?? player.Id;
+            // While a kill handler awaited, the same monster may have left and returned.
+            // Clear old marks before applying the entries that still match this cast.
+            if (aura.Mark is { } mark)
+                foreach (var (id, _) in left) player.Area.Buffs.ClearIfCurrent(id, mark);
             foreach (var (id, m, buff) in entered)
                 if (aura.Running() && player.Area.Monsters.GetValueOrDefault(id) is { } current && ReferenceEquals(current, m)
                     && !current.Dead && current.Life > 0 && !current.NonTargetable
                     && aura.Marks.TryGetValue(id, out ushort currentBuff) && currentBuff == buff)
                     player.Area.Buffs.Set(id, aura.Mark ??= new(row, sourceId, aura.Skill, Visual: aura.Visual));
-            if (aura.Mark is { } mark)
-                foreach (var (id, _) in left) player.Area.Buffs.ClearIfCurrent(id, mark);
         }
         foreach (var (id, m, life, damage) in hits)
         {
