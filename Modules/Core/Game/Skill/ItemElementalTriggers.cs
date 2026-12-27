@@ -478,24 +478,14 @@ public static partial class Game
     static void CommitItemTrigger(Player player, ushort skillId, CooldownUseTicket ticket)
     {
         if (!ticket.CommitNativeUse(player, skillId, synchronizeProgress: true)) return;
-        if (!player.Connection.LockstepClient || !InAreaFrame(player)) return;
-        // Other publishers (including stat deltas) must also wait for this action's delimiter.
-        ticket.DeferNativeRefreshUntil(player.Connection.ServerFrame + 1);
-        AfterSeconds(player, 0, () =>
-        {
-            if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
-        });
+        ScheduleDeferredNativeCooldownRefresh(player, ticket);
     }
 
     static void PublishItemTrigger(Player player, ProjectileSession session, byte[] action, string log)
     {
-        if (player.Connection.LockstepClient && InAreaFrame(player))
-            _ = SendWorldRecord(player, player.Id, action, log);
-        else
-        {
-            session.Enqueue(() => SendWorldRecord(player, player.Id, action, log));
+        PublishTriggeredAction(player, session, action, log);
+        if (!player.Connection.LockstepClient || !InAreaFrame(player))
             session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
     }
 
     static bool ExecuteItemSpellBurstLocked(Player player, ushort skillId, SupportedGem gem, string effectId,

@@ -797,10 +797,10 @@ public static partial class Game
         if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
         if (player.SingleUseCooldowns.Count == 0) return Task.CompletedTask;
         bool dirty = false;
-        foreach (var s in player.SingleUseCooldowns.Values)
-            if (s.NativeRefreshDue(player.Connection.ServerFrame)) { dirty = true; break; }
-        if (!dirty) return Task.CompletedTask;
         int epoch = player.ProjectileEpoch;
+        foreach (var s in player.SingleUseCooldowns.Values)
+            if (s.NativeRefreshDue(player.Connection.ServerFrame, epoch)) { dirty = true; break; }
+        if (!dirty) return Task.CompletedTask;
         Func<byte[]?> build = () => DueCooldownRecord(player, epoch);
         // Follow world-record order. An action executed at the lockstep delimiter may also defer its cooldown correction
         // to the next frame so the client can consume the use first.
@@ -810,6 +810,7 @@ public static partial class Game
                 Program.ToArea(player, bytes, "0x02bc player active cooldown progress/rate refresh", only: player);
             return Task.CompletedTask;
         }
-        return SendOwnWorldRecord(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
+        return SendOwnWorldRecord(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build,
+            viaWorldOutput: true);
     }
 }

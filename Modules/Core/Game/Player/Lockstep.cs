@@ -398,8 +398,16 @@ public static partial class Game
 
     internal static ushort NextLockstepSequence(Player player)
     {
-        player.LockstepSequence = (ushort)((player.LockstepSequence + 1) & 0x7fff);
-        return (ushort)(player.LockstepSequence | 0x8000);
+        ushort next = (ushort)((player.LockstepSequence + 1) & 0x7fff);
+        if (next is 0 or 0x7fff) next = 1; // avoid 0 and the 0xffff no-sequence sentinel
+        player.LockstepSequence = next;
+        return (ushort)(next | 0x8000);
+    }
+
+    internal static ushort NextTriggeredActionSequence(Player player)
+    {
+        ushort sequence = NextLockstepSequence(player);
+        return player.Connection.LockstepClient ? sequence : (ushort)(sequence & 0x7fff);
     }
 
     // A Move can cancel at either end of a spell. A different spell can replace it only early; a held repeat waits.

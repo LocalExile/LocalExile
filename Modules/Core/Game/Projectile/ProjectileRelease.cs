@@ -494,7 +494,7 @@ public static partial class Game
     // where a projectile is drawn.
     static ProjectileUse ClientDrawnVolley(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, ProjectileUse use, ushort sequence,
-        uint repeatsLeft)
+        uint repeatsLeft, bool customOrigin = false)
     {
         if (use.Payload is not ProjectileOffense initialOffense) return use;
         var effect = SkillsFor(player).EffectId(gem.Effect);
@@ -563,7 +563,7 @@ public static partial class Game
             ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None;
         double life = Math.Round(1000 * SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own, lifeKinds)) / 1000;
         int randomDuration = Get(Stat.SparkRandomDurationPct);
-        var sparkOrigin = use.Emitter.Id == player.Id
+        var sparkOrigin = use.Emitter.Id == player.Id && !customOrigin
             ? ProjectileSession.Vector(player.Walk.Position(session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond))
             : use.Origin;
         bool unpredictable = SkillsFor(player).EffectId(gem.Effect) == "SparkAltY";

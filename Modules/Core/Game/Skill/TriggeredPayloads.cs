@@ -69,22 +69,36 @@ public static partial class Game
     // nothing of its own: the client gives it its charges when its action ends, so it needs the action (0x1ce) to
     // empower the next spells it draws (Pact of Beidat's spiral). Triggered, so the client takes it although the skill is
     // skill_unusable by hand (0x141ef22b0). A driver that announces its own action (linked triggers, Focus) binds the token.
-    static Action? PreparePactRoute(TriggerPayloadContext ctx) =>
-        ctx.AllowDead ? null : () =>
+    static Action? PreparePactRoute(TriggerPayloadContext ctx)
+    {
+        if (ctx.AllowDead) return null;
+        if (ctx.Options.ActionToken is { HasAction: false } pending) pending.MarkSelfAnnounced();
+        return () =>
         {
-            if (!ctx.Current()) return;
             var player = ctx.Player;
+            if (!ctx.Current())
+            {
+                if (ctx.Options.ActionToken is { HasAction: false, CooldownTicket: { } cancelled })
+                    ReleaseCancelledTriggerCooldown(player, ctx.Session, cancelled);
+                return;
+            }
             if (ctx.Options.ActionToken is not { HasAction: true })
             {
                 bool lockstep = player.Connection.LockstepClient;
-                ushort sequence = NextLockstepSequence(player);
-                if (!lockstep) sequence &= 0x7fff;
-                ctx.Session.World(player.Id, InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
-                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
-                    $"0x01ce trigger casts Pact 0x{ctx.SkillId:x4} at {ctx.Aim}");
+                bool lockstepFrame = lockstep && InAreaFrame(player);
+                ushort sequence = NextTriggeredActionSequence(player);
+                ctx.Options.ActionToken?.Bind(sequence);
+                var action = InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
+                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true);
+                var ticket = ctx.Options.ActionToken?.CooldownTicket;
+                PublishTriggeredAction(player, ctx.Session, action,
+                    $"0x01ce trigger casts Pact 0x{ctx.SkillId:x4} at {ctx.Aim}",
+                    afterSend: ticket is null ? null
+                        : () => FinishAnnouncedTriggerCooldownAsync(player, ctx.Session, ticket, afterAsyncSend: !lockstepFrame));
             }
             StartPact(ctx.Session, ctx.SkillId, ctx.Gem, ctx.Aim);
         };
+    }
 
     static Action? PrepareWintryBlastRoute(TriggerPayloadContext ctx)
     {
@@ -446,6 +460,74 @@ public static partial class Game
         };
     }
 
+    // Triggered projectile spells whose native action spawns their own projectiles (Frostbolt, Spark, Fireball, etc.)
+    // announce 0x01ce (triggered: true) so the client creates and detaches its native projectile action — which Ice Nova
+    // of Frostbolts (0x141c02310) and Vortex (0x141bc7db0) require in [Actor + 0x1e8..0x1f0] to expand on triggered bolts.
+    // Defer lockstep cooldown reconciliation (0x02bc) past the frame that writes the announced 0x01ce so the client
+    // consumes the native skill use first; only schedule the next-frame timer when a refresh is actually dirty.
+    static void ScheduleDeferredNativeCooldownRefresh(Player player, CooldownUseTicket ticket)
+    {
+        if (!player.Connection.LockstepClient || !InAreaFrame(player)) return;
+        ticket.DeferNativeRefreshUntil(player.Connection.ServerFrame + 1);
+        if (ticket.NeedsNativeRefresh)
+            AfterSeconds(player, 0, () =>
+            {
+                if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
+            });
+    }
+
+    static void PublishTriggeredAction(Player player, ProjectileSession session, byte[] action, string log,
+        Func<Task>? afterSend = null)
+    {
+        if (player.Connection.LockstepClient && InAreaFrame(player))
+        {
+            _ = SendWorldRecord(player, player.Id, action, log);
+            if (afterSend is not null) _ = afterSend();
+        }
+        else
+            session.Enqueue(async () =>
+            {
+                await SendWorldRecord(player, player.Id, action, log);
+                if (afterSend is not null) await afterSend();
+            });
+    }
+
+    static void AttachSelfAnnouncedCooldown(Player player, ushort skillId, CooldownUseTicket ticket,
+        TriggeredActionToken actionToken, bool callerAnnounces = false)
+    {
+        bool selfAnnounce = actionToken.WillSelfAnnounce;
+        bool clientAction = callerAnnounces || selfAnnounce;
+        if (selfAnnounce)
+        {
+            actionToken.AttachCooldown(ticket);
+            ticket.HoldNativeRefresh();
+        }
+        ticket.CommitNativeUse(player, skillId, synchronizeProgress: !clientAction || !player.Connection.LockstepClient);
+    }
+
+    static async Task FinishAnnouncedTriggerCooldownAsync(Player player, ProjectileSession session,
+        CooldownUseTicket ticket, bool afterAsyncSend)
+    {
+        bool lockstepFrame = !afterAsyncSend && player.Connection.LockstepClient && InAreaFrame(player);
+        ticket.ReleaseNativeRefresh(lockstepFrame ? player.Connection.ServerFrame + 1 : 0);
+        if (!ticket.NeedsNativeRefresh) return;
+        if (lockstepFrame)
+            AfterSeconds(player, 0, () =>
+            {
+                if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
+            });
+        else if (afterAsyncSend)
+            await SendNativeCooldownRefresh(player);
+        else
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+    }
+
+    static void ReleaseCancelledTriggerCooldown(Player player, ProjectileSession session, CooldownUseTicket ticket)
+    {
+        ticket.RequestNativeProgress();
+        _ = FinishAnnouncedTriggerCooldownAsync(player, session, ticket, afterAsyncSend: false);
+    }
+
     static Action? PrepareProjectileRoute(TriggerPayloadContext ctx)
     {
         var sacrifice = ctx.Options.UseSacrifice
@@ -453,14 +535,66 @@ public static partial class Game
         SkillCriticalRoll? captured = ctx.Options.CriticalRollFactory is null
             ? CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId) : null;
         bool Valid() => ctx.Current() && (sacrifice is null || sacrifice.Current);
-        ProjectileUse? Build()
+        bool clientSpell = ctx.Options.ClientDrawnVolley
+            && ctx.Options.AllowClientProjectileAction
+            && !(ctx.AllowDead && ctx.Player.PlayerLife == 0)
+            && SkillsFor(ctx.Player).IsSpell(ctx.Gem.Effect);
+        if (clientSpell && ctx.Options.ActionToken is { HasAction: false } pendingToken)
+            pendingToken.MarkSelfAnnounced();
+        bool cooldownSettled = false;
+        void SettleCooldown(bool cancelled)
         {
+            if (cooldownSettled || !clientSpell || ctx.Options.ActionToken?.CooldownTicket is not { } ticket) return;
+            cooldownSettled = true;
+            if (cancelled) ReleaseCancelledTriggerCooldown(ctx.Player, ctx.Session, ticket);
+            else _ = FinishAnnouncedTriggerCooldownAsync(ctx.Player, ctx.Session, ticket, afterAsyncSend: false);
+        }
+        Task SettleCooldownAfterSendAsync(bool lockstepFrame)
+        {
+            if (cooldownSettled || !clientSpell || ctx.Options.ActionToken?.CooldownTicket is not { } ticket)
+                return Task.CompletedTask;
+            cooldownSettled = true;
+            return FinishAnnouncedTriggerCooldownAsync(ctx.Player, ctx.Session, ticket, afterAsyncSend: !lockstepFrame);
+        }
+        void EmitAction(ushort sequence)
+        {
+            var player = ctx.Player;
+            bool lockstep = player.Connection.LockstepClient;
+            bool lockstepFrame = lockstep && InAreaFrame(player);
+            ctx.Options.ActionToken?.Bind(sequence);
+            var action = InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
+                origin: ctx.BrandOrigin, sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true);
+            PublishTriggeredAction(player, ctx.Session, action,
+                $"0x01ce trigger casts projectile 0x{ctx.SkillId:x4} at {ctx.Aim}",
+                afterSend: () => SettleCooldownAfterSendAsync(lockstepFrame));
+        }
+        ProjectileUse? Build(out Action? announce)
+        {
+            announce = null;
+            bool willPredict = clientSpell;
+            ushort sequence = 0;
+            bool emitNewAction = false;
             var critical = ctx.Options.CriticalRollFactory is { } factory ? factory() : captured!;
             var use = CaptureGemProjectile(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, weaponHand: null,
                 from: ctx.BrandOrigin, sacrifice: sacrifice,
                 additionalArrows: TakeMinionArrows(ctx.Player, MinionArrowsFor(ctx.Player, ctx.Gem.Effect)));
+            if (clientSpell)
+            {
+                if (ctx.Options.ActionToken is { HasAction: true } existing)
+                {
+                    if (ctx.BrandOrigin is null) sequence = existing.Sequence;
+                    else willPredict = false;
+                }
+                else if (use.Payload is ProjectileOffense { ClientPredicted: true })
+                {
+                    sequence = NextTriggeredActionSequence(ctx.Player);
+                    emitNewAction = true;
+                }
+                else willPredict = false;
+            }
             if (ctx.Options.ClientDrawnVolley)
-                use = ClientDrawnVolley(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, use, 0, 0);
+                use = ClientDrawnVolley(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, use, sequence, 0,
+                    customOrigin: ctx.BrandOrigin is not null);
             if (ctx.AllowDead && use.CanEmit is not null)
                 use = use with { CanEmit = Valid };
             var offense = (ProjectileOffense)use.Payload!;
@@ -473,11 +607,32 @@ public static partial class Game
                 };
                 offense = offense with { SkillStats = updated };
             }
+            bool predicted = willPredict && offense.ClientPredicted;
+            if (predicted && emitNewAction)
+            {
+                ushort emitSequence = sequence;
+                announce = () => EmitAction(emitSequence);
+            }
+            else if (clientSpell && ctx.Options.ActionToken is { HasAction: false })
+            {
+                var fallback = ctx.Options.ActionToken.FallbackAnnounce;
+                announce = () =>
+                {
+                    if (fallback is not null)
+                    {
+                        bool lockstepFrame = ctx.Player.Connection.LockstepClient && InAreaFrame(ctx.Player);
+                        fallback(() => SettleCooldownAfterSendAsync(lockstepFrame));
+                    }
+                    else SettleCooldown(cancelled: true);
+                };
+            }
             return use with
             {
+                Sequence = predicted ? sequence : use.Sequence,
                 Payload = offense with
                 {
-                    ClientPredicted = false,
+                    ClientPredicted = predicted,
+                    ActionSequence = predicted ? sequence : offense.ActionSequence,
                     BrandedTarget = ctx.BrandedTarget,
                 }
             };
@@ -485,19 +640,33 @@ public static partial class Game
         if (ctx.Options.ImmediateProjectileRelease)
             return () =>
             {
-                if (!Valid())
+                if (!ctx.Session.Active || !Valid())
                 {
+                    SettleCooldown(cancelled: true);
                     ctx.Options.ReleaseCompleted?.Invoke(false);
                     return;
                 }
-                if (Build() is { } use)
+                if (Build(out var announce) is { } use && use.Profile is not { Count: 0, LaunchArea: null })
                 {
+                    announce?.Invoke();
                     ctx.Session.ReleaseNow(use);
                     ctx.Options.ReleaseCompleted?.Invoke(true);
                 }
-                else ctx.Options.ReleaseCompleted?.Invoke(false);
+                else
+                {
+                    SettleCooldown(cancelled: true);
+                    ctx.Options.ReleaseCompleted?.Invoke(false);
+                }
             };
-        return () => ctx.Session.Schedule(ctx.Session.Runtime.Now, Valid, Build);
+        return () =>
+        {
+            Action? announce = null;
+            ctx.Session.Schedule(ctx.Session.Runtime.Now, Valid, () =>
+            {
+                announce = null;
+                return Build(out announce);
+            }, released: null, beforeRelease: () => announce?.Invoke(), aborted: () => SettleCooldown(cancelled: true));
+        };
     }
 
     static Action? PrepareSpatialRoute(TriggerPayloadContext ctx)

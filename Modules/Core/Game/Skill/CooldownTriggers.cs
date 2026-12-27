@@ -561,7 +561,7 @@ public static partial class Game
         {
             var instant = InstanceProtocol.InstantAction(player.Id, skillId, instantAim.X, instantAim.Y,
                 targetObjectId: instantTarget == 0 ? null : instantTarget,
-                sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+                sequence: NextTriggeredActionSequence(player),
                 flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
             // Keep IceDash in the frame whose delimiter the cooldown correction waits for.
             if (frostblink && player.Connection.LockstepClient && InAreaFrame(player))

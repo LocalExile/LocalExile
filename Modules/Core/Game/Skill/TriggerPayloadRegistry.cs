@@ -102,7 +102,12 @@ public static partial class Game
     {
         public ushort Sequence;
         public bool HasAction;
+        internal bool WillSelfAnnounce;
+        internal CooldownUseTicket? CooldownTicket;
+        internal Action<Func<Task>?>? FallbackAnnounce;
         public void Bind(ushort sequence) { Sequence = sequence; HasAction = true; }
+        internal void MarkSelfAnnounced() => WillSelfAnnounce = true;
+        internal void AttachCooldown(CooldownUseTicket ticket) => CooldownTicket = ticket;
     }
 
     public sealed record TriggerPayloadOptions
@@ -120,6 +125,7 @@ public static partial class Game
         public bool WrapTriggerbots { get; init; } = true;
         public Func<ProjectileOffense, ProjectileOffense>? OffenseTransform { get; init; }
         public bool ClientDrawnVolley { get; init; } = true;
+        internal bool AllowClientProjectileAction { get; init; } = true;
         public bool UseSacrifice { get; init; } = true;
         public bool ImmediateProjectileRelease { get; init; }
         public double ArrowRainPodDamageFactor { get; init; } = 1;

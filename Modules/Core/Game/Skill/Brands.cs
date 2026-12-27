@@ -2197,9 +2197,11 @@ public static partial class Game
                 cascadeFrom = brand.Home != aim ? brand.Home : player.Walk.Position(now);
                 if (cascadeFrom == aim) cascadeFrom = (aim.X - 1, aim.Y);
             }
+            var actionToken = new TriggeredActionToken();
             var release = PrepareTriggeredPayload(player, session, spellSkillId, aim, Current, origin, brand.AttachedMonster,
                 triggerbotsMayReplaceOrigin: true, options: new()
                 {
+                    ActionToken = actionToken,
                     CascadeOrigin = cascadeFrom,
                     FrostblinkRecovery = bonus =>
                     {
@@ -2229,10 +2231,9 @@ public static partial class Game
                     return;
                 }
                 if (ticket?.TryExecute(player, spellGem.Effect) != true) continue;
-                // The brand casts without a player action packet, so publish the cooldown in both networking modes.
-                ticket.CommitNativeUse(player, spellSkillId, synchronizeProgress: true);
+                AttachSelfAnnouncedCooldown(player, spellSkillId, ticket, actionToken);
                 (mana, life) = ticket.Paid ?? (0u, 0u);
-                session.Enqueue(() => SendNativeCooldownRefresh(player));
+                if (!actionToken.WillSelfAnnounce) session.Enqueue(() => SendNativeCooldownRefresh(player));
             }
             else
             {
