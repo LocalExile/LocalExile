@@ -71,10 +71,10 @@ public static partial class Game
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
-        await RefreshBenchBalance(player, clear: true, still: Current);
-        if (!Current() || !Allowed()) return;
+        if (!Allowed()) return;
         if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash",
             action, request) is not { } closed) return;
+        await RefreshBenchBalance(player, clear: true, still: () => closed.Current() && Current());
         if (!Allowed()) return;
         lock (player.Npcs)
         {

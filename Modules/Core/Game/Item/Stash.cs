@@ -182,10 +182,9 @@ public static partial class Game
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
-        await RefreshBenchBalance(player, clear: true, still: Current);
-        if (!Current()) return;
         if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash",
             action, request) is not { } closed) return;
+        await RefreshBenchBalance(player, clear: true, still: () => closed.Current() && Current());
         lock (player.Npcs)
         {
             // Choosing another NPC option during cancellation need not start a new walk.

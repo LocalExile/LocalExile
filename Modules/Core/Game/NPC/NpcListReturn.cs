@@ -110,12 +110,13 @@ public static partial class Game
     {
         NpcDialogue dialogue;
         NpcSale? sale;
+        NpcListReturn? closing;
         lock (player.Npcs)
         {
             dialogue = expected ?? new(player, player.TalkingTo, player.NpcDialogueRevision);
             action ??= dialogue.Action;
-            if (!dialogue.Current() || action is int walk && !PlayerActionCurrent(player, walk)
-                || player.PendingTransfer is not null) return null;
+            if (!dialogue.Current() || player.PendingTransfer is not null
+                || action is int walk && (!PlayerActionCurrent(player, walk) || player.Trade is not null)) return null;
             if (!HasActiveNpcPanel(player))
             {
                 // A service can close its dialogue before loading its screen. An unrelated
@@ -128,7 +129,11 @@ public static partial class Game
             player.Shop = null;
             sale = player.Sale;
             player.NpcWindowOpen = false;
-            player.NpcListReturn = null;
+            // The speaker still needs a terminal response if a trade takes over during
+            // closing hooks or finish effects, before the station can reserve its UI.
+            closing = action is not null && dialogue.Id != 0
+                ? new(dialogue.Id, AreaTime(player), listShown: false) : null;
+            player.NpcListReturn = closing;
             player.NpcOptionPicked = false;
             NpcWalkOffAt.Remove(player);
         }
@@ -140,23 +145,24 @@ public static partial class Game
                 && player.NpcDialogueRevision == player.NpcClosedRevision && !HasActiveNpcPanel(player))
             {
                 var closed = new NpcDialogue(player, 0, ++player.NpcDialogueRevision, action);
-                return closed.Current() ? closed : null;
+                return closing?.CloseRequested != true && closed.Current() ? closed : null;
             }
             if (!Closing() || player.Sale is not null) return null;
         }
         await FlushPendingNpcFinishFlags(dialogue);
         await FlushPendingTalk534OnTeardown(dialogue);
         NpcDialogue terminal;
+        NpcDialogue? successor;
         lock (player.Npcs)
         {
             if (!Closing() || player.Sale is not null) return null;
-            // Trade can supersede the station even while Talk(0) waits for output. Its
-            // terminal revision must still be deliverable after the station is retired.
+            // A trailing close cancels the incoming panel, but the speaker still needs Talk(0).
+            // Trade can also supersede the station while that terminal response waits for output.
             terminal = NpcDialogue.Close(player);
-            dialogue = new(player, 0, ++player.NpcDialogueRevision, action);
+            successor = closing?.CloseRequested == true ? null : new(player, 0, ++player.NpcDialogueRevision, action);
         }
         await terminal.SendClose(log);
-        return dialogue.Current() ? dialogue : null;
+        return successor?.Current() == true ? successor : null;
 
         // An option can replace the original window without starting another walk or changing speakers.
         bool Closing()
@@ -177,30 +183,26 @@ public static partial class Game
             if (id == 0 || player.InNpcTalk || player.Closed || player.LeavingArea || player.PlayerLife == 0) return false;
             if (HasCompetingPanelForNpcList(player, includeModuleWindow: false)) return false;
             if (player.NpcRewardOffer is null && !(player.NpcWindowOpen && player.NpcOptionPicked)) return false;
-            if (WalkedOffWindow(player)) return false;
+            if (RecentNpcWalk(player) is not null) return false;
             return player.Npcs.GetValueOrDefault(id) is { } npc && npc.Npc.Id != TutorialObjects.Exile;
         }
     }
 
-    static bool WalkedOffWindow(Player player) => NpcWalkOffAt.TryGetValue(player, out var walked)
-        && AreaTime(player) - walked.At is >= 0 and < NpcSaleCloseSeconds;
+    static NpcWalkOffMark? RecentNpcWalk(Player player) => NpcWalkOffAt.TryGetValue(player, out var walked)
+        && AreaTime(player) - walked.At is >= 0 and < NpcSaleCloseSeconds ? walked : null;
 
+    // Under Npcs. Movement may already have sent the terminal response for this same window.
     static bool DuplicateNpcClose(Player player)
     {
-        lock (player.Npcs)
+        if (player.TalkingTo == 0 && RecentNpcWalk(player)?.ClosedRevision == player.NpcDialogueRevision) return true;
+        if (player.NpcListReturn is not { ListShown: false } pending) return false;
+        if (!pending.WalkedOff && pending.Npc == player.TalkingTo
+            && AreaTime(player) - pending.At < NpcListReturnExpirySeconds)
         {
-            // Movement may already have sent the terminal response for this same window.
-            if (player.TalkingTo == 0 && NpcWalkOffAt.TryGetValue(player, out var walk)
-                && walk.ClosedRevision == player.NpcDialogueRevision && WalkedOffWindow(player)) return true;
-            if (player.NpcListReturn is not { ListShown: false } pending) return false;
-            if (!pending.WalkedOff && pending.Npc == player.TalkingTo
-                && AreaTime(player) - pending.At < NpcListReturnExpirySeconds)
-            {
-                pending.CloseRequested = true;
-                return true;
-            }
-            player.NpcListReturn = null;
+            pending.CloseRequested = true;
+            return true;
         }
+        player.NpcListReturn = null;
         return false;
     }
 
@@ -273,7 +275,8 @@ public static partial class Game
             {
                 pending.WalkedOff = true;
                 if (!pending.ListShown && pending.CloseRequested && pending.Npc == player.TalkingTo
-                    && !player.InNpcTalk && player.Trade is null)
+                    && !player.InNpcTalk && player.Trade is null && player.Sale is null
+                    && player.NpcRewardOffer is null)
                     closed = CloseWalkedOffWindow(player);
             }
             if (player.NpcWindowOpen || player.NpcRewardOffer is not null)
@@ -309,7 +312,7 @@ public static partial class Game
                     pending.WalkedOff = previous.WalkedOff;
                     pending.CloseRequested = previous.CloseRequested;
                 }
-                if (afterReward && WalkedOffWindow(player)) pending.WalkedOff = true;
+                if (afterReward && RecentNpcWalk(player) is not null) pending.WalkedOff = true;
                 player.NpcListReturn = pending;
             }
         }
