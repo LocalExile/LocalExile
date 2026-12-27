@@ -30,6 +30,7 @@ public sealed class MonsterEssenceDrain
 
     /// <summary>The strongest instance affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => ActiveAt(last);
+    public double AccruedThrough => last;
     public Cast? ActiveAt(double now) => Strongest(now)?.Cast;
     public DegenLootSource? DamageLoot { get; private set; }
     public double DamageLootAt { get; private set; }
@@ -124,17 +125,25 @@ public sealed class MonsterEssenceDrain
 
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
         Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
-        Func<Cast, double>? casterFactor, Action<Cast, double>? baseDamage)
+        Func<Cast, double>? casterFactor, Action<Cast, double>? baseDamage) =>
+        Advance(now, factor, dealt, factorBetween, damageToKill, regenerate, casterFactor, baseDamage, null, out _);
+
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
+        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
+        Func<Cast, double>? casterFactor, Action<Cast, double>? baseDamage, IReadOnlyList<double>? changes, out Cast? dealer)
     {
+        dealer = null;
         DamageLoot = null;
         if (instances.Count == 0 || !(now > last)) return (0, 0);
         bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, leech = 0, t = last;
+        int change = 0;
         while (t < now)
         {
             // Up to the next start or expiry of any instance (the strongest can change there) or now; an instance applied
             // after an earlier one expired deals nothing for the gap before it landed.
-            double next = now;
+            while (changes is not null && change < changes.Count && changes[change] <= t) change++;
+            double next = changes is not null && change < changes.Count ? Math.Min(now, changes[change]) : now;
             foreach (var i in instances)
             {
                 if (i.Until > t) next = Math.Min(next, i.Until);
@@ -146,6 +155,7 @@ public sealed class MonsterEssenceDrain
                 double segment = dealtBasis * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
                 if (segment > 0 && damage < damageToKill)
                 {
+                    dealer = strongest.Cast;
                     DamageLoot = EarliestLootAt(t);
                     double killAt = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
                     DamageLootAt = !hasOverrides ? killAt

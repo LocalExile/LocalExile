@@ -325,6 +325,17 @@ static partial class Game
                 other.KillShares.Enqueue(_ => Show(other));
     }
 
+    // A pure chaos tick reaches life through either the bypassed points or the exhausted shield.
+    // The first threshold reached determines which segment dealt the lethal point.
+    static double ChaosDamageToKill(SpawnedMonster m)
+    {
+        uint shield = MonsterEnergyShieldOf(m).Current;
+        if (shield == 0) return m.Life;
+        int bypass = MonsterEnergyShieldBypass(m).ChaosBypassPct;
+        double throughShield = (double)m.Life + shield;
+        return bypass == 0 ? throughShield : Math.Min(throughShield, Math.Ceiling(m.Life * 100d / bypass));
+    }
+
     internal static async Task TickContagions(Player player)
     {
         if (!MonsterContagion.AnyApplied && !HasPestilentDamage(player.Area) && !HasSoulrendDamage(player.Area)
@@ -485,22 +496,19 @@ static partial class Game
             {
                 if (dot.Idle) return;
                 var previous = row is PestilentStrikeDamageRow or SoulrendBuffRow or DarktongueKissBuffRow ? dot.Active : null;
-                int damage = 0;
                 if (m.Dead || m.Life == 0) dot.Clear();
-                else if (m.HasSourceValues || MaimDotTaken.TryGetValue(m, out _))
-                    damage = dot.Advance(now, (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now));
-                else damage = dot.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now));
-                if (damage > 0)
+                else
                 {
-                    double fraction = Math.Min(1.0, (double)m.Life / damage);
-                    // The kill and its owner-only gains (Rampage, the kill itself) go to the owner of the
-                    // application whose damage landed it, never to this connection for running the world.
-                    var winner = dot.WinnerAt(fraction);
-                    double lootAt = Math.BitDecrement(dot.SampleTime(fraction));
-                    Commit(id, m, damage, winner?.Caster, by, DamageType.Chaos, lootAt: lootAt, loot: dot.EarliestLootAt(lootAt));
-                    // Its own damage killed it partway through the tick: what affected it then spreads, with the
-                    // time it had left then (also when this tick ended it).
-                    if (m.Life == 0) dot.Died(fraction);
+                    var cuts = MonsterDotTakenBoundaries(m, dot.AccruedThrough, now);
+                    int damage = dot.Advance(now, cuts is null ? MonsterDotTaken(m, DamageType.Chaos, Math.BitDecrement(now)) : 0,
+                        cuts is null ? null : (_, end) => MonsterDotTaken(m, DamageType.Chaos, Math.BitDecrement(end)),
+                        cuts, ChaosDamageToKill(m), out var winner, out double damageAt);
+                    if (damage > 0)
+                    {
+                        double lootAt = Math.BitDecrement(damageAt);
+                        Commit(id, m, damage, winner?.Caster, by, DamageType.Chaos, lootAt: lootAt, loot: dot.EarliestLootAt(lootAt));
+                        if (m.Life == 0) dot.Clear(damageAt);
+                    }
                 }
                 if (row == PestilentStrikeDamageRow)
                 {

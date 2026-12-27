@@ -35,6 +35,8 @@ public sealed class MonsterContagion
     /// <summary>The strongest application affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => Strongest(instances, last)?.Cast;
 
+    public double AccruedThrough => last;
+
     public DegenLootSource? EarliestLootAt(double now)
     {
         DegenLootSource? earliest = null;
@@ -136,16 +138,26 @@ public sealed class MonsterContagion
 
     public int Advance(double now, Func<double, double, double> factor) => Advance(now, 0, factor);
 
-    int Advance(double now, double factor, Func<double, double, double>? factorBetween)
+    int Advance(double now, double factor, Func<double, double, double>? factorBetween) =>
+        Advance(now, factor, factorBetween, null, double.PositiveInfinity, out _, out _);
+
+    /// <summary>Returns the dealer and time of the lethal point, or the last damaging segment for a survivor.
+    /// Changes are the sorted mitigation boundaries inside this advance.</summary>
+    public int Advance(double now, double factor, Func<double, double, double>? factorBetween,
+        IReadOnlyList<double>? changes, double damageToKill, out Cast? dealer, out double damageAt)
     {
+        dealer = null;
+        damageAt = now;
         ended.Clear();
         if (instances.Count == 0 || !(now > last)) return 0;
         bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, t = last;
+        int change = 0;
         while (t < now)
         {
             // Up to the next start or end of any application (the strongest can change there) or now.
-            double next = now;
+            while (changes is not null && change < changes.Count && changes[change] <= t) change++;
+            double next = changes is not null && change < changes.Count ? Math.Min(now, changes[change]) : now;
             foreach (var i in instances)
             {
                 if (i.Until > t) next = Math.Min(next, i.Until);
@@ -158,6 +170,12 @@ public sealed class MonsterContagion
                 if (hasOverrides)
                     seg = Quantities.OfDouble("contagion_segment_damage", seg, s_contagionSegmentDamageInputs,
                         [strongest.Cast.DamagePerSecond, next - t, segFactor]);
+                if (seg > 0 && damage < damageToKill)
+                {
+                    dealer = strongest.Cast;
+                    damageAt = damage + seg >= damageToKill
+                        ? Math.Clamp(t + (next - t) * ((damageToKill - damage) / seg), t, next) : next;
+                }
                 damage += seg;
             }
             t = next;
@@ -171,8 +189,7 @@ public sealed class MonsterContagion
         return whole;
     }
 
-    /// <summary>The application that dealt the last Advance's damage at <paramref name="fraction"/> of its interval (the
-    /// strongest then, also one that ended in that Advance): the one whose damage killed the monster.</summary>
+    /// <summary>Maps a fraction of elapsed time in the last advance to the area clock.</summary>
     public double SampleTime(double fraction)
     {
         double code = previous + Math.Clamp(fraction, 0, 1) * (last - previous);
@@ -192,11 +209,10 @@ public sealed class MonsterContagion
     /// on death, with the time it had left then.</summary>
     public void Clear() => Clear(last);
 
-    /// <summary>The monster died during the last Advance. Retain the strongest death-spreading application that was still
-    /// active at <paramref name="fraction"/> of that Advance (its life before the tick over the tick's damage).</summary>
+    /// <summary>Retain the death-spreading application at a fraction of the last advance's elapsed time.</summary>
     public void Died(double fraction = 1) => Clear(previous + Math.Clamp(fraction, 0, 1) * (last - previous));
 
-    void Clear(double at)
+    public void Clear(double at)
     {
         var strongest = Strongest(instances.Concat(ended), at, spreadsOnHit: false);
         if (strongest is { } s && s.Until > at) diedWith = s.Cast with { Seconds = (s.Until - at) * expiryRate };
