@@ -516,9 +516,14 @@ public static partial class Game
             var rules = Program.GameLogicOrNull as IWorldAdmissionRules;
             byte[]? packet = null;
             bool Current() => !player.LeavingArea && ReferenceEquals(area, player.Area)
-                && (rules is null || ReferenceEquals(Program.GameLogicOrNull, rules) && rules.WorldAdmissionActive)
-                && (still is null || still());
-            if (!await Program.TrySendImmediate(player, [], log, Current, () => packet = record())) return false;
+                && (rules is null || ReferenceEquals(Program.GameLogicOrNull, rules) && rules.WorldAdmissionActive);
+            byte[]? Project()
+            {
+                if (!Current()) return null;
+                packet = record();
+                return Current() ? packet : null;
+            }
+            if (!await Program.TrySendImmediate(player, [], log, still, Project)) return false;
             if (viewer is null && area.Delta.ViewerOf(id, player) is null)
                 area.Objects.RecordDirect(id, packet!, AreaDelta.Kind.World, player, log);
             return true;
