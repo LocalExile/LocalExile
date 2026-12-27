@@ -72,7 +72,7 @@ public sealed class AreaBuffs(GameArea area)
     // (flags bit0) or the buff it gives.
     readonly record struct Key(uint Entity, ushort Row, uint Source, bool AuraSource, ushort Tag);
 
-    readonly record struct Entry(Buff Snapshot, Buff Owner);
+    readonly record struct Entry(Buff Snapshot, Buff Owner, object? PlayerOwner = null);
 
     // What the area wrote, with the server clock's expiry. The client can still show the icon at zero.
     readonly Dictionary<Key, (ushort Instance, Entry Entry, double Ends)> written = [];
@@ -141,6 +141,17 @@ public sealed class AreaBuffs(GameArea area)
                 rowObservers!.Remove(entity);
                 Invalidate(changes);
             }
+    }
+
+    internal void ReleasePlayer(Player player)
+    {
+        lock (gate)
+        {
+            StopObservingRows(player.Id, player);
+            // A buff from a third party can have the same key on both players. Clear only writes
+            // still belonging to the departing recipient, even if the successor already published.
+            ClearEntityWhere(player.Id, key => ReferenceEquals(Current(key)?.PlayerOwner, player.BuffOwner));
+        }
     }
 
     RowChanges? Observer(uint entity) =>
@@ -300,8 +311,9 @@ public sealed class AreaBuffs(GameArea area)
         lock (gate)
         {
             if (owner is not null && !CanPublishHere(owner)) return false;
-            if (keep && Current(key) is { } current && current.Snapshot.SameBesidesDuration(entry.Snapshot)) return true;
-            return Stage(key, entry);
+            if (keep && Current(key) is { } current && (owner is null || ReferenceEquals(current.PlayerOwner, owner.BuffOwner))
+                && current.Snapshot.SameBesidesDuration(entry.Snapshot)) return true;
+            return Stage(key, entry with { PlayerOwner = owner?.BuffOwner });
         }
     }
 
@@ -517,6 +529,15 @@ public sealed class AreaBuffs(GameArea area)
     /// again.</summary>
     public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true, bumpClearRevision: true);
 
+    // A new player may already own a creation snapshot while its first frame is still pending.
+    // Under the buff lock, use only lock-free roster reads. Registration takes this lock to detach.
+    internal Lock PlayerRemovalGate => gate;
+
+    internal bool CanRetire(Player player, bool local) =>
+        player.Instance?.Presence.IsReplaced(player, local ? area : null) != true
+        && !(Observer(player.Id)?.Owner is { } weak && weak.TryGetTarget(out var owner)
+            && owner is Player && !ReferenceEquals(owner, player));
+
     internal void ClearForRetirement(Player player) =>
         ClearEntityWhere(player.Id, static _ => true, bumpClearRevision: true, retiring: player);
 
@@ -524,7 +545,7 @@ public sealed class AreaBuffs(GameArea area)
     {
         lock (gate)
         {
-            if (retiring?.Instance?.Presence.IsReplaced(retiring, area) == true) return;
+            if (retiring is not null && !CanRetire(retiring, local: true)) return;
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
                 foreach (var key in wKeys)
                     if (which(key)) Stage(key, null);

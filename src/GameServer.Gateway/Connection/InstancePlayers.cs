@@ -33,14 +33,34 @@ public sealed class InstancePresence
         lock (_snapshotGate)
         {
             _players.TryGetValue(player.Id, out var previous);
-            if (!replace && (player.Closed || player.LeavingArea
-                || previous is not null && !ReferenceEquals(previous, player))) return false;
+            if (!replace)
+            {
+                if (player.Closed || player.LeavingArea) return false;
+                if (previous is not null) return ReferenceEquals(previous, player);
+                // A late entry callback or failed transfer cannot reclaim an id that has since
+                // changed hands, even if the successor has also started leaving.
+                if (player.HasJoinedInstance || _transferring.ContainsKey(player.Id)) return false;
+            }
             _transferring.TryRemove(player.Id, out _);
             if (ReferenceEquals(previous, player)) return true;
             _players[player.Id] = player;
             player.HasJoinedInstance = true;
             RegistrationChanged(previous);
             return true;
+        }
+    }
+
+    internal void Resume(Player player)
+    {
+        lock (_snapshotGate)
+        {
+            // Consume our transfer before exposing LeavingArea=false to TransferInFlight's cleanup.
+            if (_transferring.TryGetValue(player.Id, out var moving) && ReferenceEquals(moving, player))
+            {
+                if (player.Closed) _transferring.TryRemove(player.Id, out _);
+                else Register(player, replace: true);
+            }
+            player.LeavingArea = false;
         }
     }
 
@@ -63,7 +83,8 @@ public sealed class InstancePresence
 
     // Teardown may run after removal. It can still clean up the old id until a new owner takes it.
     public bool IsReplaced(Player player, GameArea? area = null) =>
-        _players.TryGetValue(player.Id, out var current) && !ReferenceEquals(current, player)
+        (_players.TryGetValue(player.Id, out var current) || _transferring.TryGetValue(player.Id, out current))
+        && !ReferenceEquals(current, player)
         && (area is null || ReferenceEquals(current.Frames.Area, area));
 
     // An entry snapshot can subscribe before the first area step. Detach only the displaced owner, in its own
@@ -71,7 +92,7 @@ public sealed class InstancePresence
     void RegistrationChanged(Player? departed)
     {
         Volatile.Write(ref _playerSnapshot, _players.IsEmpty ? [] : [.. _players.Values]);
-        departed?.Frames.Area?.Buffs.StopObservingRows(departed.Id, departed);
+        departed?.Frames.Area?.Buffs.ReleasePlayer(departed);
     }
     // Registration takes the buff lock to detach. Readers under that lock must not acquire _snapshotGate.
     /// <summary>Initial snapshots can precede registration. Once the player joins, even before PlayerSent,
@@ -80,7 +101,7 @@ public sealed class InstancePresence
     {
         if (owner is not Player player || player.Id != id || player.Closed || player.LeavingArea) return false;
         return _players.TryGetValue(id, out var current) ? ReferenceEquals(current, player)
-            : !player.HasJoinedInstance && ReferenceEquals(player.Instance?.Presence, this);
+            : !player.HasJoinedInstance && ReferenceEquals(player.Instance?.Presence, this) && !_transferring.ContainsKey(id);
     }
     /// <summary>Zero-allocation snapshot of all players currently registered in this instance (caller filters by
     /// <see cref="IsInGame"/> and <c>Id</c>).</summary>
@@ -365,6 +386,8 @@ public sealed partial class Player
     /// <summary>Remains true after removal, distinguishing a departed player from one still entering.</summary>
     public bool HasJoinedInstance { get => Volatile.Read(ref field); internal set => Volatile.Write(ref field, value); }
     public bool CanPublishToArea => Instance?.Presence.CanPublish(Id, this) ?? (!Closed && !LeavingArea);
+    // Identifies guarded buff writes without keeping a departed player alive.
+    internal readonly object BuffOwner = new();
     public PlayerObject? PeerTemplate;
     /// <summary>The auras this player shares with its allies, set when its stats change (RefreshPeerScale).</summary>
     public IReadOnlyList<SharedAura> SharedAuras = [];

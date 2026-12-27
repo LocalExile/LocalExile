@@ -588,7 +588,7 @@ public static partial class Game
     public static Task SendPlayerEnergyShield(Player player) =>
         SendWorldRecords(player, player.Id, () =>
         {
-            if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+            if (!player.CanPublishToArea || player.RageRetired) return null;
             var stats = CharacterPlayerStats(player);
             int Get(uint key) => stats.GetValueOrDefault(key);
             if (player.PlayerLife == 0) player.EnergyShield.Empty();

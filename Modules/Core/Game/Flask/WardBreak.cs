@@ -178,7 +178,7 @@ public static partial class Game
 
     public static byte[]? WardBreakPresentation(Player player)
     {
-        if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+        if (!player.CanPublishToArea || player.RageRetired) return null;
         EnsureWardBreakPools(player);
         AdvanceWardLocked(player, ResourceEffectsTime(player));
         var ward = (player.Ward.Maximum, player.Ward.Broken);
@@ -198,12 +198,12 @@ public static partial class Game
         }
         var bytes = new List<byte>();
         var buffs = player.Area.Buffs;
-        if (ward.Maximum > 0 && ward.Broken) buffs.Set(player.Id, new(WardBreakEffects.WardBrokenDefinition, player.Id));
-        else buffs.Clear(player.Id, WardBreakEffects.WardBrokenDefinition, player.Id);
+        if (ward.Maximum > 0 && ward.Broken) buffs.SetForPlayer(player, new(WardBreakEffects.WardBrokenDefinition, player.Id));
+        else buffs.ClearForPlayer(player, WardBreakEffects.WardBrokenDefinition, player.Id);
         if (adrenaline > double.NegativeInfinity)
-            buffs.Set(player.Id, new(WardBreakEffects.AdrenalineDefinition, player.Id,
+            buffs.SetForPlayer(player, new(WardBreakEffects.AdrenalineDefinition, player.Id,
                 U68: double.IsFinite(adrenaline) ? Buff.Seconds(adrenaline - AreaTime(player)) : null));
-        else buffs.Clear(player.Id, WardBreakEffects.AdrenalineDefinition, player.Id);
+        else buffs.ClearForPlayer(player, WardBreakEffects.AdrenalineDefinition, player.Id);
         bytes.AddRange(PlayerStatsOffFrames(player));
         // The native client predicts regeneration between corrections. Removing the rate alone leaves
         // its predicted overshoot in place when the server has no further recovery tick to publish.

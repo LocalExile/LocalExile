@@ -147,7 +147,6 @@ public static partial class Game
     sealed class FrameStats
     {
         public bool ByFrame;
-        public volatile bool Unframed;
         public StatGraph? Graph;
         public readonly PlayerStepOutputs Outputs = new();
         // Null until the Sources step finishes, so an event racing a rebuild always schedules another pass.
@@ -229,8 +228,7 @@ public static partial class Game
         // A rule may build a different player's stats while the outer frame is running.
         if (runningFrame is not { } frame || !FrameStatsOf.TryGetValue(player, out var own)
             || !ReferenceEquals(frame, own)) return;
-        frame.BuffRows = needed ? player.Area.Buffs.ObserveRows(player.Id, player, out _,
-            frame.Unframed ? player.Instance?.Presence : null) : null;
+        frame.BuffRows = needed ? player.Area.Buffs.ObserveRows(player.Id, player, out _, player.Instance?.Presence) : null;
         frame.BuffRowVersion = frame.BuffRows?.Version ?? 0;
     }
 
@@ -497,13 +495,12 @@ public static partial class Game
     /// <summary>For an unframed peer the caller supplies the area whose roster it just read.</summary>
     internal static void StepPlayerStats(Player player, GameArea? currentArea)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+        if (!CurrentGameWork || !player.CanPublishToArea || !player.Connection.PlayerSent
             || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;
         // A transfer can invalidate that roster. Use the same area as PlayerStatSnapshotCurrent, never a
         // foreign area's clock or Life component. Timed marks are still consumed only by the Stats phase.
         if (currentArea is not null && !ReferenceEquals(currentArea, player.Frames.Area)) return;
         var frame = FrameStatsOf.GetValue(player, static _ => new());
-        frame.Unframed = currentArea is not null;
         StepOwnAuras(player);
         double clock = AreaTime(player);
         frame.Clock = clock;

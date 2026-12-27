@@ -1803,10 +1803,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public void ResumeAfterFailedTransfer()
     {
         ResourceEffectsState?.Resume(Clock.Elapsed.TotalSeconds);
-        LeavingArea = false;
-        // TryBeginAreaChange took the player out of the instance's presence; the move did not happen, so it is still
-        // playing here and must be in it again, or nobody in the instance can see it any more.
-        Instance?.Presence.TryJoin(this);
+        if (Instance is null) LeavingArea = false;
+        else Instance.Presence.Resume(this);
     }
 
     // Successful transfers retire all source-area workers independently of any particular carried mechanic.

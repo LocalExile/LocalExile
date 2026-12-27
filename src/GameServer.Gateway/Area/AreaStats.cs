@@ -51,10 +51,16 @@ public sealed class AreaStats(GameArea area)
     /// <summary>The entity's whole list of stats now; what its last list had and this one has not goes to 0.</summary>
     public void SetAll(uint id, IReadOnlyList<(uint Key, int Value)> stats) => lists[id] = stats;
 
-    public void Set(uint id, uint key, int value)
+    public void Set(uint id, uint key, int value) => Set(id, key, value, null);
+
+    /// <summary>A delayed override must not mask the new owner's full stat list.</summary>
+    public void SetForPlayer(Player player, uint key, int value) => Set(player.Id, key, value, player);
+
+    void Set(uint id, uint key, int value, Player? owner)
     {
         lock (singleGate)
         {
+            if (owner is not null && (!ReferenceEquals(owner.Frames.Area, area) || !owner.CanPublishToArea)) return;
             if (!single.TryGetValue(id, out var stats)) single[id] = stats = [];
             stats[key] = value;
             Volatile.Write(ref singleCount, single.Count);

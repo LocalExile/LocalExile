@@ -242,8 +242,8 @@ public static partial class Game
         }
         var bytes = new List<byte>();
         player.RageBuff = (ushort)(value.Current > 0 ? 1 : 0);
-        if (value.Current > 0) player.Area.Buffs.Set(player.Id, new(1060, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, value.Current)));
-        else player.Area.Buffs.Clear(player.Id, 1060, player.Id);
+        if (value.Current > 0) player.Area.Buffs.SetForPlayer(player, new(1060, player.Id, Stacks: (ushort)Math.Min(ushort.MaxValue, value.Current)));
+        else player.Area.Buffs.ClearForPlayer(player, 1060, player.Id);
         bytes.AddRange(PlayerStatsOffFrames(player));
         // A provider can revoke a grant without changing its registration. Validate the grants of the
         // prepared list itself. A newer build at the gate may already have replaced its cache entry.

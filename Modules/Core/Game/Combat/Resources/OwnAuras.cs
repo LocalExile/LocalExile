@@ -579,9 +579,8 @@ public static partial class Game
 
     public static byte[][] WithOwnAuraRecords(Player player, Func<byte[][]> snapshot, bool replay = false)
     {
-        // A server-driven peer can leave while waiting at the gate, even before Stats runs or after a reload.
-        // Keep the roster for both locked checks even if first registration happens during reconciliation.
-        var roster = player.HasClient ? null : player.Instance?.Presence;
+        // Any connection can be displaced while waiting at the gate or during reconciliation.
+        var roster = player.Instance?.Presence;
         if (roster is not null && !roster.CanPublish(player.Id, player)) return [];
         // At-gate builders are synchronous and hold Monsters. Do not inherit the input handler's
         // older scope across its await; resolve each supported skill once for this snapshot.
@@ -650,7 +649,7 @@ public static partial class Game
                             // a hex on the player: its tag is a running number, which can be one of these two
                 player.Auras.Values.SelectMany(aura =>
                     AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
-                    auraRadius: (byte)Math.Clamp(RadiusOf(aura), 1, 255))), roster is null ? null : player);
+                    auraRadius: (byte)Math.Clamp(RadiusOf(aura), 1, 255))), player);
             buffPub.Area = player.Area;
             buffPub.BuffRows = rows;
             buffPub.BuffClearVersion = clearVer;

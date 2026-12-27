@@ -159,6 +159,15 @@ public sealed class AreaDelta(GameArea area)
         createdFor.Clear();
     }
 
+    /// <summary>Commit the player's removal and retire its components together, after any waiting
+    /// ownership change. A private replay in another world follows the instance's owner.</summary>
+    public void RemovePlayer(Player player, byte[] bytes, string? log, Player? only = null)
+    {
+        lock (area.Buffs.PlayerRemovalGate)
+            if (area.Buffs.CanRetire(player, local: only is null))
+                Add(player.Id, bytes, log, Kind.Remove, except: only is null ? player : null, only: only);
+    }
+
     void RemoveComponents(uint entity)
     {
         area.Buffs.Removed(entity);

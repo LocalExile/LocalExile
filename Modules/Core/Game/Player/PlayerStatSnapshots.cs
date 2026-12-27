@@ -71,7 +71,7 @@ public static partial class Game
     /// <summary>Some of the player's stats now (the Stats component writes the changed ones at the frame's start).</summary>
     public static byte[] PlayerStatsUpdateAtGate(Player player, IReadOnlyList<(uint Key, int Value)> stats)
     {
-        foreach (var (key, value) in ClientStats(player, [.. stats])) player.Area.Stats.Set(player.Id, key, value);
+        foreach (var (key, value) in ClientStats(player, [.. stats])) player.Area.Stats.SetForPlayer(player, key, value);
         return [];
     }
 
