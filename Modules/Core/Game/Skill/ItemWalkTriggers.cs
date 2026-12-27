@@ -503,6 +503,9 @@ public static partial class Game
         foreach (var g in grounds)
             if (g.Object is uint obj) (ids ??= []).Add(obj);
         if (ids is null) return;
+        // Drop both a still-queued create and its wake. An already projected
+        // create is retired by its own send when the write completes.
+        Automation(player).Packets.RemoveAll(packet => packet.WorldId is { } id && ids.Contains(id));
         foreach (uint obj in ids)
             area.Objects.RetireOwned(obj, player, $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
     }
