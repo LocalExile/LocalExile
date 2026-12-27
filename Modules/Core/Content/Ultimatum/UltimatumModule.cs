@@ -1064,9 +1064,10 @@ public sealed partial class UltimatumModule : IModule
         (int X, int Y) proposed, bool boss)
     {
         bool Fits((int X, int Y) cell) => Distance(cell, centre) <= radius && layout.WalkableFor(cell.X, cell.Y, size);
+        // Near starts looking six cells away, so the proposed cell comes first.
+        if (Fits(proposed)) return proposed;
         var near = layout.Near(proposed);
         if (Fits(near)) return near;
-        if (Fits(proposed)) return proposed;
         // Near accepts any walkable cell. A large guard may not fit there. Search around the
         // proposed point without rerolling the guard, and allow the sole boss the whole arena.
         int reach = boss ? radius + Math.Max(Math.Abs(proposed.X - centre.X), Math.Abs(proposed.Y - centre.Y)) : 6;
@@ -1079,6 +1080,20 @@ public sealed partial class UltimatumModule : IModule
                 if (Fits((proposed.X - r, proposed.Y - i))) return (proposed.X - r, proposed.Y - i);
             }
         return null;
+    }
+
+    /// <summary>A cell anywhere in the trial's radius, every part of it equally likely, that can be walked to from the
+    /// altar. Without one, a cell near the altar.</summary>
+    static (int X, int Y) WaveSite(Live live, Func<(int X, int Y), bool> reached, int radius, Random rng)
+    {
+        for (int tries = 0; tries < 40; tries++)
+        {
+            double angle = rng.NextDouble() * Math.Tau, distance = Math.Sqrt(rng.NextDouble()) * radius;
+            (int X, int Y) at = ((int)Math.Round(live.X + Math.Cos(angle) * distance),
+                (int)Math.Round(live.Y + Math.Sin(angle) * distance));
+            if (reached(at)) return at;
+        }
+        return (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31));
     }
 
     async Task BuildWave(Player p, Live live, bool replenish = false)
@@ -1109,6 +1124,8 @@ public sealed partial class UltimatumModule : IModule
                 .Where(pair => pair.Kit.Any(s => AppliesRuin(s.Attack))).ToArray() : [];
         var replacements = !wager && ruin.Length > 0
             ? ruin.ToDictionary(pair => pair.Guard.Id.Replace("Ruin", "", StringComparison.Ordinal)) : null;
+        int radius = Radius(p, live);
+        var reached = live.Run.BossRound ? null : ReachedInside(p.Layout, (live.X, live.Y), radius);
         for (int i = 0; i < count && !stopped; i++)
         {
             // Spawning yields between monsters. The driver can leave while its departure handler
@@ -1125,8 +1142,9 @@ public sealed partial class UltimatumModule : IModule
             if (variety is not null && replacements is not null && replacements.TryGetValue(variety.Id, out special))
                 variety = special.Guard;
             if (variety is not { Supported: true }) break;
-            var proposed = (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31));
-            if (WaveCell(p.Layout, (live.X, live.Y), Radius(p, live), Math.Clamp(variety.ObjectSize - 1, 0, 4),
+            var proposed = reached is null ? (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31))
+                : WaveSite(live, reached, radius - 3, rng);
+            if (WaveCell(p.Layout, (live.X, live.Y), radius, Math.Clamp(variety.ObjectSize - 1, 0, 4),
                 proposed, live.Run.BossRound) is not { } at) continue;
             var rarity = live.Run.BossRound ? MonsterRarity.Unique : i % 8 == 0 ? MonsterRarity.Rare : MonsterRarity.Normal;
             var rareMods = rarity == MonsterRarity.Rare

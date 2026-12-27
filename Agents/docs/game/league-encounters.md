@@ -100,6 +100,9 @@ The numeric choices include wave life/damage rows; Lethal Rare Monsters adds two
 The resistance choice projects the legacy `resist_all_%` into the monster combat model's elemental resistance stat.
 Escalating Monster Speed adds five percent per second alive, capped at fifty, using each monster's retained birth time.
 
+Waves and refills spawn anywhere in the trial's radius that can be walked to from the altar, evenly over the area.
+The guards notice players from 105 cells or more (`MinAgroRange`), so one at the edge still joins the fight.
+
 Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
 half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
 through module reload. The HUD bar adds the seconds held in every circle. The native CaptureRune has
