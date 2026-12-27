@@ -240,7 +240,15 @@ public sealed partial class UltimatumModule : IModule
                 {
                     ClearTotemEffects(peer, entry.Value); ClearDaemonEffects(peer);
                     ClearMonsterEffects(peer, entry.Value);
-                    _ = ReleasePause(peer).ContinueWith(
+                    entry.Key.World.SetModulePauseHold(PauseOwner, false);
+                    Func<Task> runRelease = () => ReleasePause(peer);
+                    Task releaseTask;
+                    if (ExecutionContext.IsFlowSuppressed())
+                        releaseTask = Task.Run(runRelease);
+                    else
+                        using (ExecutionContext.SuppressFlow())
+                            releaseTask = Task.Run(runRelease);
+                    _ = releaseTask.ContinueWith(
                         t => LogUnloadOutcome(module, t, "pause release"),
                         CancellationToken.None,
                         TaskContinuationOptions.NotOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
@@ -952,15 +960,14 @@ public sealed partial class UltimatumModule : IModule
         var begun = begunBossTransfers.GetOrCreateValue(transfer);
         live.BossTransferPlayer = p;
         bool disconnected = false;
-        // ChangeArea runs PlayerLeaving hooks after setting LeavingArea = true; catch only socket/disposed failures.
+        // ChangeArea runs PlayerLeaving hooks after setting LeavingArea = true; catch only output failures there.
         try
         {
             Keep(p, live);
             await Pause(p, live);
-            await ChangeArea(p, transfer, "Trialmaster final round");
+            try { await ChangeArea(p, transfer, "Trialmaster final round"); }
+            catch (Exception e) when (IsOutputFailure(p, e)) { disconnected = true; }
         }
-        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
-        { disconnected = true; }
         catch
         {
             if (!begun.Value && ReferenceEquals(live.BossTransferPlayer, p)) live.BossTransferPlayer = null;
@@ -2409,7 +2416,6 @@ public sealed partial class UltimatumModule : IModule
     async Task SendTerminalCleanup(Player p, View view)
     {
         var channel = PlayerOf(p);
-        Exception? primary = null;
         try
         {
             if (view.RuleMode3EntrySent || view.RuneArrows.Length > 0)
@@ -2426,11 +2432,6 @@ public sealed partial class UltimatumModule : IModule
                     "0x02c9 UltimatumRules reward inventory cleared"));
                 view.RuleRewardInventory = uint.MaxValue;
             }
-        }
-        catch (Exception e)
-        {
-            primary = e;
-            throw;
         }
         finally
         {
@@ -2470,7 +2471,6 @@ public sealed partial class UltimatumModule : IModule
                         () => !stopped && RingTimerEpochMatches(view, clearEpoch)
                             && (hideToken is null || IsCurrentRingTimerToken(instance, hideKey!, hideToken)));
                 }
-                catch (Exception e) when (primary is not null && IsOutputFailure(p, e)) { }
                 finally { EndRingTimerHide(view, instance, hideKey, hideToken); }
             }
         }
