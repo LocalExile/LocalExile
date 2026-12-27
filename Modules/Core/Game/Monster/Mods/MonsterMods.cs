@@ -647,7 +647,8 @@ public static partial class Game
             + ScorchedResistance(m, type, now)
             + (DamageTypes.IsElemental(type) ? IgnitedOrChilledResistancePct(m, now) : 0)
             + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)));
+            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now)
+                + (overTime || m.Withered.Count > 0 || AnyToxicVines ? ActiveWitherResistances(m, now) : 0)));
         int eye = 0;
         if (type is DamageType.Fire or DamageType.Cold)
         {
@@ -1297,6 +1298,7 @@ public static partial class Game
         List<double>? cuts = null;
         if (MaimDotTaken.TryGetValue(m, out var maim) && maim.Overlaps(from, until))
             foreach (double cut in maim.Boundaries(from, until)) (cuts ??= []).Add(cut);
+        CollectWitherChanges(m, from, until, ref cuts);
         m.Ailments.SettleEndedHolds(until);
         for (double at = m.Ailments.NextChangeAt(from); at < until; at = m.Ailments.NextChangeAt(at))
             (cuts ??= []).Add(at);
@@ -1304,11 +1306,10 @@ public static partial class Game
         {
             // Poison also affects chaos resistance independently of increased damage per ailment.
             m.Poisons.CollectChanges(from, until, ref cuts);
-            for (double at = m.Bleeds.NextChangeAt(from); at < until; at = m.Bleeds.NextChangeAt(at))
-                (cuts ??= []).Add(at);
-            for (double at = m.Ignites.NextChangeAt(from); at < until; at = m.Ignites.NextChangeAt(at))
-                (cuts ??= []).Add(at);
+            m.Bleeds.CollectChanges(from, until, ref cuts);
         }
+        // Ignites can grant Malediction or increased damage taken without any per-source stats.
+        m.Ignites.CollectChanges(from, until, ref cuts);
         if (cuts is { Count: > 1 })
         {
             cuts.Sort();

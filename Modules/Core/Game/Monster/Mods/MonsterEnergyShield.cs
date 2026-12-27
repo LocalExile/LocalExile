@@ -420,6 +420,7 @@ public static partial class Game
         UnionOfSoulsDeathLocked(area, id, m);
         MaimDotTaken.Remove(m);
         TimedWitherResistances.Remove(m);
+        WitherHistories.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
         ClearMonsterWardLocked(area, id, m);
         ClearMonsterAegisLocked(area, id, m);

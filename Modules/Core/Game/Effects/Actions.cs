@@ -785,7 +785,11 @@ public static partial class Game
                             m.ClearSourceMarks(InflictedKeys[(int)AilmentType.Ignite]);
                             m.ClearSourceMarks(OwnInflictedKeys[(int)AilmentType.Ignite]);
                             ClearSpreadMarks(m, AilmentType.Ignite);
-                            WitherExpiryFloors.Remove(m);
+                            if (WitherExpiryFloors.TryGetValue(m, out _))
+                            {
+                                RecordTimedWitherUntil(m, now);
+                                WitherExpiryFloors.Remove(m);
+                            }
                             changed = true;
                         }
                         if (elemental || what == "chill_freeze")

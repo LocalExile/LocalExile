@@ -1196,9 +1196,76 @@ public static partial class Game
         if (m.Withered.Count > 0) m.PresentationChanged?.Invoke();
     }
 
+    // The public Withered list describes the current stacks only. A later damage tick also
+    // needs their combined effect before an application, cap replacement or expiry.
+    sealed class WitherHistory
+    {
+        public double Since = double.NegativeInfinity;
+        public readonly List<(double From, double Until, int Count, double Taken, int Resistances)> Past = [];
+    }
+    static readonly RuleTable<SpawnedMonster, WitherHistory> WitherHistories = new();
+
+    static void RecordTimedWitherUntil(SpawnedMonster m, double now)
+    {
+        var history = WitherHistories.GetOrCreateValue(m);
+        if (now <= history.Since) return;
+        double start = Math.Max(history.Since, now - 10);
+        history.Since = now;
+        int stale = 0;
+        while (stale < history.Past.Count && history.Past[stale].Until <= now - 10) stale++;
+        if (stale > 0) history.Past.RemoveRange(0, stale);
+        while (start < now && m.Withered.Count > 0)
+        {
+            var state = TimedWitherAt(m, start, null, out double next);
+            if (state.Count == 0) break;
+            double end = Math.Min(now, next);
+            if (history.Past is [.., var previous] && previous.Until == start
+                && previous.Count == state.Count && previous.Taken == state.Taken && previous.Resistances == state.Resistances)
+                history.Past[^1] = previous with { Until = end };
+            else history.Past.Add((start, end, state.Count, state.Taken, state.Resistances));
+            start = end;
+        }
+    }
+
+    static void CollectWitherChanges(SpawnedMonster m, double from, double until, ref List<double>? cuts)
+    {
+        if (WitherHistories.TryGetValue(m, out var history) && from < history.Since)
+        {
+            if (history.Since < until) (cuts ??= []).Add(history.Since);
+            for (int i = history.Past.Count - 1; i >= 0; i--)
+            {
+                var span = history.Past[i];
+                if (span.Until <= from) break;
+                if (span.From > from && span.From < until) (cuts ??= []).Add(span.From);
+                if (span.Until < until) (cuts ??= []).Add(span.Until);
+            }
+        }
+        if (m.Withered.Count > 0)
+        {
+            foreach (var stack in m.Withered)
+                if (stack.Until > from && stack.Until < until) (cuts ??= []).Add(stack.Until);
+            if (WitherExpiryFloors.TryGetValue(m, out var floor) && floor.Until > from && floor.Until < until)
+                (cuts ??= []).Add(floor.Until);
+        }
+        if (AnyToxicVines && ToxicVines.TryGetValue(m, out var vines))
+            lock (vines.Pods)
+                foreach (var (pod, start) in vines.Pods)
+                {
+                    if (pod.Withered is null) continue;
+                    if (start > from && start < until) (cuts ??= []).Add(start);
+                    if (pod.Until > from && pod.Until < until) (cuts ??= []).Add(pod.Until);
+                }
+    }
+
     static WitherExpiryFloor? PruneTimedWitherLocked(SpawnedMonster m, double now)
     {
         if (ActiveWitherExpiryFloor(m, now) != 0) return null;
+        foreach (var stack in m.Withered)
+            if (stack.Until <= now)
+            {
+                RecordTimedWitherUntil(m, now);
+                break;
+            }
         WitherExpiryFloors.TryGetValue(m, out var floor);
         if (floor is not null && floor.Until < now)
         {
@@ -1249,6 +1316,7 @@ public static partial class Game
         if (seconds <= 0) return;
         double pct = WitheredStackTaken(get(Stat.WitheredEffectPlusPct));
         int resistances = applyResistances ? Math.Min(0, get(Stat.EnemiesYouWitherHaveAllResistancesPct)) : 0;
+        RecordTimedWitherUntil(m, now);
         var floor = PruneTimedWitherLocked(m, now);
         bool maximum = random is not null
             && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random);
@@ -1310,8 +1378,9 @@ public static partial class Game
     public static double WitheredTaken(SpawnedMonster m, double now) => ReadWithered(m, now).Taken;
 
     static int ActiveWitherResistances(SpawnedMonster m, double now) =>
-        !double.IsNaN(now) && (m.Withered.Count > 0 || AnyToxicVines)
-        && (TimedWitherResistances.TryGetValue(m, out _) || HasToxicWitherResistancePods(m))
+        double.IsFinite(now) && (m.Withered.Count > 0 && TimedWitherResistances.TryGetValue(m, out _)
+            || WitherHistories.TryGetValue(m, out var history) && now < history.Since
+            || HasToxicWitherResistancePods(m))
         && !m.Mods.Effects.ImmuneToWitherValue ? ReadWithered(m, now).Resistances : 0;
 
     static int WitheredElementalHitTaken(SpawnedMonster m, uint source, double now, IReadOnlyDictionary<uint, int> stats) =>
@@ -1324,28 +1393,52 @@ public static partial class Game
         return ActorScale.Saturate((long)perStack * ReadWithered(m, now, source).Own);
     }
 
-    // A Withering pod contributes once while an enemy is in its radius. It shares the timed stacks' cap, and
-    // leaving removes that pod immediately without changing any of the Withered stacks from hits or other skills.
-    static (int Count, double Taken, double Until, int Own, int Resistances) ReadWithered(SpawnedMonster m, double now,
-        uint? source = null)
+    static (int Count, double Taken, double Until, int Own, int Resistances) TimedWitherAt(
+        SpawnedMonster m, double now, uint? source, out double next)
     {
-        if (!double.IsFinite(now) || m.Withered.Count == 0 && !AnyToxicVines) return default;
+        next = double.PositiveInfinity;
+        if (m.Withered.Count == 0) return default;
         int count = 0, own = 0, resistances = 0;
         double taken = 0, latest = 0;
-        double expiryFloor = m.Withered.Count > 0 ? ActiveWitherExpiryFloor(m, now) : 0;
+        double expiryFloor = ActiveWitherExpiryFloor(m, now);
         var timedResistances = CurrentWitherResistances(m);
         for (int i = 0; i < m.Withered.Count; i++)
         {
             var (until, pct, owner) = m.Withered[i];
             double expiry = Math.Max(until, expiryFloor);
             if (expiry <= now) continue;
+            next = Math.Min(next, expiry);
             count++;
             if (source is uint id && owner == id) own++;
             if (timedResistances is not null) resistances = Math.Min(resistances, timedResistances[i].Percent);
             taken += pct;
             latest = Math.Max(latest, expiry);
         }
-        if (count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var vines) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
+        return (count, taken, latest, own, resistances);
+    }
+
+    static (int Count, double Taken, double Until, int Own, int Resistances) TimedWitherAt(
+        SpawnedMonster m, double now, uint? source)
+    {
+        if (source is not null || !WitherHistories.TryGetValue(m, out var history) || now >= history.Since)
+            return TimedWitherAt(m, now, source, out _);
+        for (int i = history.Past.Count - 1; i >= 0; i--)
+        {
+            var span = history.Past[i];
+            if (span.Until <= now) break;
+            if (span.From <= now) return (span.Count, span.Taken, span.Until, 0, span.Resistances);
+        }
+        return default;
+    }
+
+    // A Withering pod contributes once while an enemy is in its radius. It shares the timed stacks' cap, and
+    // leaving removes that pod immediately without changing any of the Withered stacks from hits or other skills.
+    static (int Count, double Taken, double Until, int Own, int Resistances) ReadWithered(SpawnedMonster m, double now,
+        uint? source = null)
+    {
+        if (!double.IsFinite(now)) return default;
+        var (count, taken, latest, own, resistances) = TimedWitherAt(m, now, source);
+        if (AnyToxicVines && count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var vines) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
             lock (vines.Pods)
                 foreach (var (pod, start) in vines.Pods)
                 {

@@ -237,16 +237,27 @@ public sealed class MonsterIgnites
     {
         foreach (var ignite in active)
             if (ignite.Malediction && ignite.From <= now && now < ignite.Until) return true;
+        if (now < latestEnd && elapsed is not null)
+            foreach (var ignite in elapsed)
+                if (ignite.Malediction && ignite.From <= now && now < ignite.Until) return true;
         return false;
     }
+
     readonly List<Ignite> active = [];
-    List<(double From, double Until, uint? Source, bool Own)>? elapsed;
+    // Other effects can still be settling an earlier interval. Keep the values they sample,
+    // without retaining a player, a proliferation holder or the expired effect itself.
+    readonly record struct PastIgnite(double From, double Until, uint? Source, bool Own,
+        bool Malediction, int DamageTakenPct, KillLootSupport Loot);
+    List<PastIgnite>? elapsed;
+    double latestEnd = double.NegativeInfinity;
 
     void RememberElapsed(Ignite effect, double now)
     {
         double end = Math.Min(effect.Until, now);
         if (end <= effect.From || end <= now - 10) return;
-        (elapsed ??= []).Add((effect.From, end, effect.KillCreditOnly ? null : effect.SpreadOwner?.Id, effect.OwnAilment));
+        latestEnd = Math.Max(latestEnd, end);
+        (elapsed ??= []).Add(new(effect.From, end, effect.KillCreditOnly ? null : effect.SpreadOwner?.Id,
+            effect.OwnAilment, effect.Malediction, effect.DamageTakenPct, effect.Loot));
     }
 
     public bool InflictedBy(uint source, double at, bool own = false)
@@ -254,7 +265,7 @@ public sealed class MonsterIgnites
         foreach (var effect in active)
             if (!effect.KillCreditOnly && effect.SpreadOwner?.Id == source && (!own || effect.OwnAilment)
                 && effect.From <= at && at < effect.Until) return true;
-        if (elapsed is not null && at < last)
+        if (at < latestEnd && elapsed is not null)
             foreach (var effect in elapsed)
                 if (effect.Source == source && (!own || effect.Own) && effect.From <= at && at < effect.Until) return true;
         return false;
@@ -558,6 +569,9 @@ public sealed class MonsterIgnites
         DegenLootSource? earliest = null;
         foreach (var effect in active)
             earliest = DegenLootSource.Include(earliest, effect.From, effect.Until, now, effect.Loot);
+        if (now < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed)
+                earliest = DegenLootSource.Include(earliest, effect.From, effect.Until, now, effect.Loot);
         return earliest;
     }
 
@@ -641,7 +655,9 @@ public sealed class MonsterIgnites
         target.last = start;
         target.active.AddRange(active);
         if (elapsed is not null) (target.elapsed ??= []).AddRange(elapsed);
+        target.latestEnd = Math.Max(target.latestEnd, latestEnd);
         elapsed = null;
+        latestEnd = double.NegativeInfinity;
         target.carried ??= carried;
         carried = null;
         target.nextId = Math.Max(target.nextId, nextId);
@@ -766,12 +782,15 @@ public sealed class MonsterIgnites
         }
     }
 
-    /// <summary>The strongest damage-taken modifier retained by a currently live ignite.</summary>
+    /// <summary>The strongest damage-taken modifier in effect at the sampled time.</summary>
     public int DamageTaken(double now)
     {
         int value = 0;
         foreach (var ignite in active)
             if (ignite.From <= now && now < ignite.Until) value = Math.Max(value, ignite.DamageTakenPct);
+        if (now < latestEnd && elapsed is not null)
+            foreach (var ignite in elapsed)
+                if (ignite.From <= now && now < ignite.Until) value = Math.Max(value, ignite.DamageTakenPct);
         return value;
     }
 
@@ -811,7 +830,7 @@ public sealed class MonsterIgnites
     /// <summary>Whether this monster or its intact corpse still has an unexpired ignite.</summary>
     public bool IgnitedAt(double now)
     {
-        if (elapsed is not null && now < last)
+        if (now < latestEnd && elapsed is not null)
             foreach (var effect in elapsed)
                 if (effect.From <= now && now < effect.Until) return true;
         if (active.Count == 0)
@@ -830,11 +849,24 @@ public sealed class MonsterIgnites
         return false;
     }
 
+    public void CollectChanges(double from, double until, ref List<double>? cuts)
+    {
+        foreach (var effect in active) Collect(effect.From, effect.Until, ref cuts);
+        if (from < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed) Collect(effect.From, effect.Until, ref cuts);
+
+        void Collect(double start, double end, ref List<double>? result)
+        {
+            if (from < start && start < until) (result ??= []).Add(start);
+            if (from < end && end < until) (result ??= []).Add(end);
+        }
+    }
+
     /// <summary>The next start or expiry of an ignite after this time.</summary>
     public double NextChangeAt(double now)
     {
         double next = double.PositiveInfinity;
-        if (elapsed is not null && now < last)
+        if (now < latestEnd && elapsed is not null)
             foreach (var effect in elapsed)
                 if (effect.From > now) next = Math.Min(next, effect.From);
                 else if (effect.Until > now) next = Math.Min(next, effect.Until);
@@ -1196,6 +1228,7 @@ public sealed class MonsterIgnites
     public void Clear(bool burnt = false)
     {
         elapsed?.Clear();
+        latestEnd = double.NegativeInfinity;
         DiedBurning |= burnt || Burning;
         if (active.Count > 0 || carried is not null)
         {
