@@ -145,8 +145,13 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects)
         {
             if (area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) return;
-            if (record.Kind == AreaDelta.Kind.Create) { InstallLocked(record); return; }
-            if (!objects.TryGetValue(id, out var records)) return;
+            objects.TryGetValue(id, out var records);
+            if (record.Kind == AreaDelta.Kind.Create)
+            {
+                if (records is null || records[0].CreateSequence < record.CreateSequence) InstallLocked(record);
+                return;
+            }
+            if (records is null || record.CreateSequence != 0 && record.CreateSequence != records[0].CreateSequence) return;
             if (RecordSnapshotLocked(id, record, fromAreaDelta: true)) return;
             // The latest of a kind replaces the one before (a component update by its component).
             int same = -1;
@@ -171,21 +176,18 @@ public sealed class AreaObjectRecords(GameArea area)
         RecordDirect(entity, bytes, kind, recipient, log, registration, null);
 
     internal void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log,
-        Player.ProjectileRegistration? registration, WorldObject? target)
+        Player.ProjectileRegistration? registration, WorldObject? target, long? started = null)
     {
         if (kind == AreaDelta.Kind.Message || bytes.Length < 12) return;
         if (IsPlayer(entity) || IsSharedMonster(entity)) return;
         lock (objects)
         {
             if (kind != AreaDelta.Kind.Create && (target?.AreaSequence ?? recipient.Connection.AreaCreateOf(entity)) is { } seen
-                && objects.TryGetValue(entity, out var current) && current[0].CreateSequence != seen)
-            {
-                if (kind == AreaDelta.Kind.Remove) recipient.Connection.ForgetAreaCreate(entity, seen);
-                return;
-            }
+                && objects.TryGetValue(entity, out var current) && current[0].CreateSequence != seen) return;
             if (kind == AreaDelta.Kind.Remove)
             {
-                recipient.Connection.ForgetAreaCreate(entity);
+                // A replay purge can precede a framed destroy or run in its finally. Only the
+                // connection writing that removal can forget what its viewer has seen.
                 objects.Remove(entity);
                 directRecipients.Remove(entity);
                 ClearSnapshotsLocked(entity);
@@ -203,6 +205,14 @@ public sealed class AreaObjectRecords(GameArea area)
             var record = new AreaDelta.Record(entity, copy, log, order, kind);
             if (kind == AreaDelta.Kind.Create)
             {
+                // A peer may have installed a successor during the write. This viewer
+                // received the earlier create, but it cannot take over the newer replay.
+                if (started is { } original && objects.TryGetValue(entity, out var newer)
+                    && newer[0].CreateSequence > original)
+                {
+                    Published(original);
+                    return;
+                }
                 // Initial area setup can send the same create directly to several peers. Each already
                 // has it, and a repeated send must not erase the component updates for future joiners.
                 if (objects.TryGetValue(entity, out var existing) && existing[0].Bytes.AsSpan().SequenceEqual(copy))
@@ -212,7 +222,7 @@ public sealed class AreaObjectRecords(GameArea area)
                     Published(existing[0].CreateSequence);
                     return;
                 }
-                long sequence = WorldObject.NextSequence();
+                long sequence = started ?? WorldObject.NextSequence();
                 InstallLocked(record with { CreateSequence = sequence }, recipient);
                 Published(sequence);
                 return;
@@ -235,7 +245,7 @@ public sealed class AreaObjectRecords(GameArea area)
             if (target is not null) target.AreaSequence = sequence;
             recipient.Connection.OwnAreaCreate(entity, sequence);
             if (target?.CreationFrame is null) recipient.Connection.NoteAreaCreate(entity, sequence);
-            registration?.Published(sequence);
+            (target?.Registration ?? registration)?.Published(sequence);
         }
     }
 
@@ -297,8 +307,17 @@ public sealed class AreaObjectRecords(GameArea area)
     /// <summary>Retire the departing owner's copy, including a shared create still waiting for its first frame.</summary>
     public void RetireOwned(uint entity, Player owner, string? log = null)
     {
-        var original = owner.Connection.OwnedAreaCreate(entity);
+        long? original;
+        Player.ProjectileRegistration? writing;
+        lock (objects)
+        {
+            original = owner.Connection.OwnedAreaCreate(entity);
+            writing = owner.Connection.WritingCreate;
+            if (!original.HasValue && writing?.Id != entity)
+                writing = owner.Connection.WorldOutput.PendingRegistration(entity);
+        }
         if (original.HasValue) RetireShared(entity, null, area.DriverGeneration, log, original);
+        else if (ReferenceEquals(owner.Area, area)) writing?.Retire(area, area.DriverGeneration, log);
     }
 
     /// <summary>Retire replay immediately, then notify viewers of that exact create.</summary>
@@ -307,11 +326,16 @@ public sealed class AreaObjectRecords(GameArea area)
 
     /// <summary>A final order-zero presentation travels with the removal through each viewer's birth fence.</summary>
     public bool RetireShared(uint entity, Player? except, long generation, string? log, long? through, byte[]? finalUpdate)
+        => RetireWithUpdates(entity, except, generation, log, through,
+            finalUpdate is null ? null : [new(finalUpdate, null, WorldOrder.First, SharedView: true)]);
+
+    internal bool RetireWithUpdates(uint entity, Player? except, long generation, string? log, long? through,
+        WorldOutput.Packet[]? updates)
     {
         long limit = through ?? WorldObject.LatestSequence;
         var bytes = InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
         var record = new AreaDelta.Record(entity, bytes, log, WorldOrder.Last, AreaDelta.Kind.Remove, Except: except)
-            { DirectRemoval = through, RemovalThrough = limit, FinalUpdate = finalUpdate };
+            { DirectRemoval = through, RemovalThrough = limit, FinalUpdates = updates };
         Retire(record, through.HasValue ? null : generation, out bool retired);
         return retired;
     }
@@ -444,8 +468,8 @@ public sealed class AreaObjectRecords(GameArea area)
                 bool held = id >= InstanceGround.FirstItemId && player.Instance?.Ground.AllocationOf(id) is not null;
                 foreach (var record in records)
                 {
-                    var replay = record;
-                    if (held && record.Kind == AreaDelta.Kind.Create) replay = record with { Bytes = GameEvents.ReplayAllocatedGroundItem(player, id, record.Bytes) };
+                    var replay = record with { CreateSequence = records[0].CreateSequence };
+                    if (held && record.Kind == AreaDelta.Kind.Create) replay = replay with { Bytes = GameEvents.ReplayAllocatedGroundItem(player, id, record.Bytes) };
                     area.Delta.Add(replay with { Only = player, Except = null });
                 }
                 if (directStats.TryGetValue(id, out var stats) && stats.Count > 0)

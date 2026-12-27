@@ -48,7 +48,7 @@ public static partial class Game
                 // First, so the area never replays the effect to the next player who enters, also when nobody is left
                 // to send the removal to or a send below throws. The removals' own records are then no-ops.
                 area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
-                await ToEffectViewers(EffectViewers(player, instance), peer => SendEffectRemoval(peer, id, $"{log} removed"));
+                await ToEffectViewers(EffectViewers(player, instance), peer => SendWorldDestroy(peer, id, $"{log} removed"));
             });
         }
         return id;
@@ -80,18 +80,6 @@ public static partial class Game
         {
             Program.ViewOf.Value = savedView;
         }
-    }
-
-    static async Task<bool> SendEffectRemoval(Player peer, uint id, string log)
-    {
-        if (InAreaFrame(peer))
-        {
-            if (peer.Connection.WorldOutput.Closed) return false;
-            var target = peer.Connection.WorldOutput.PublishedObject(id);
-            bool admitted = await SendWorldDestroy(peer, id, log);
-            return admitted && target.State == WorldObject.BirthState.Retired;
-        }
-        return await SendWorldDestroy(peer, id, log);
     }
 
     // The instance is the area: an SSF town's solo worlds each have their own InstanceState (so their own frames and

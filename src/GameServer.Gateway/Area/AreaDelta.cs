@@ -29,7 +29,7 @@ public sealed class AreaDelta(GameArea area)
         internal long? RemovalThrough { get; init; }
         internal long? DirectRemoval { get; init; }
         internal bool PublishedOnly { get; init; }
-        internal byte[]? FinalUpdate { get; init; }
+        internal WorldOutput.Packet[]? FinalUpdates { get; init; }
         internal long CreateSequence { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player));
     }
@@ -78,22 +78,39 @@ public sealed class AreaDelta(GameArea area)
     }
     // Entities created for players alone (each one's quest view, a private ground item; a quest object with a fixed id may
     // be in several players' views): every record about them is their viewers' only.
-    readonly Dictionary<uint, List<Player>> viewers = [];
+    readonly Dictionary<uint, Dictionary<Player, long>> viewers = [];
     int viewerCount;
 
     /// <summary>The player a record about a private entity goes to when <paramref name="sender"/> made it: the sender when
     /// it is one of its viewers (null otherwise: the record goes to each viewer).</summary>
-    public Player? ViewerOf(uint entity, Player sender)
+    public Player? ViewerOf(uint entity, Player sender) => PrivateCreationOf(entity, sender).HasValue ? sender : null;
+
+    internal long? PrivateCreationOf(uint id, Player viewer)
     {
         if (Volatile.Read(ref viewerCount) == 0) return null;
-        lock (viewers) return viewers.TryGetValue(entity, out var those) && those.Contains(sender) ? sender : null;
+        lock (viewers)
+            return viewers.TryGetValue(id, out var those) && those.TryGetValue(viewer, out long sequence)
+                ? sequence : null;
+    }
+
+    internal void RetirePrivate(uint id, Player viewer, long sequence)
+    {
+        lock (viewers)
+        {
+            if (!viewers.TryGetValue(id, out var those) || those.GetValueOrDefault(viewer) != sequence) return;
+            those.Remove(viewer);
+            if (those.Count != 0) return;
+            viewers.Remove(id);
+            Volatile.Write(ref viewerCount, viewers.Count);
+        }
+        DeferComponentRemoval(id);
     }
 
     internal bool CanReplay(uint entity, Player player)
     {
         lock (viewers)
         {
-            if (viewers.TryGetValue(entity, out var those)) return those.Contains(player);
+            if (viewers.TryGetValue(entity, out var those)) return those.ContainsKey(player);
             return !retiredComponents.Contains(entity);
         }
     }
@@ -177,7 +194,8 @@ public sealed class AreaDelta(GameArea area)
     {
         area.AssertOwner();
         var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
-        var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Hide, Only: viewer);
+        var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Hide, Only: viewer)
+            { CreateSequence = viewer.Connection.AreaCreateOf(entity) ?? area.Objects.CreationOf(entity) ?? 0 };
         QueueForFrame(record);
     }
 
@@ -254,14 +272,20 @@ public sealed class AreaDelta(GameArea area)
             && (recipients.Count > 1 || recipients.Contains(viewer));
     }
 
-    internal long CreateSequence(uint id, Player? only) =>
-        only is not null && area.Objects.CreationOf(id) is { } shared ? shared : WorldObject.NextSequence();
+    // Both a join replay and a broadcast to everyone except the sender can reuse a direct birth.
+    long CreateSequence(uint id, Player? onlyOrExcept) =>
+        onlyOrExcept is not null && area.Objects.CreationOf(id) is { } shared ? shared : WorldObject.NextSequence();
+
+    /// <summary>A framed update for the exact object the sender observed or admitted.</summary>
+    public void AddWorld(WorldObject target, byte[] bytes, string? log, WorldOrder order, Player? only) =>
+        Add(new(target.Id, bytes, log, order, Kind.World, Only: only)
+            { CreateSequence = Program.ReplayableEntity(target.Id) ? target.AreaSequence ?? 0 : 0 });
 
     public void Add(Record record)
     {
         area.AssertOwner();
         if (record.Kind == Kind.Create && record.CreateSequence == 0)
-            record = record with { CreateSequence = CreateSequence(record.Entity, record.Only) };
+            record = record with { CreateSequence = CreateSequence(record.Entity, record.Only ?? record.Except) };
         if (record.Kind == Kind.Remove && record.RemovalThrough is null)
             record = record with { RemovalThrough = WorldObject.LatestSequence };
         // Shared entities replayed to a joining player (peer players 0x20000000, shared monsters 0x08000000,
@@ -278,13 +302,13 @@ public sealed class AreaDelta(GameArea area)
                     viewers[record.Entity] = those = [];
                     Volatile.Write(ref viewerCount, viewers.Count);
                 }
-                if (!those.Contains(owner)) those.Add(owner);
+                those[owner] = record.CreateSequence;
             }
         }
         else if (record.Only is null && record.Entity != 0 && Volatile.Read(ref viewerCount) != 0)
         {
             Player[]? snapshot;
-            lock (viewers) snapshot = viewers.TryGetValue(record.Entity, out var all) ? all.ToArray() : null;
+            lock (viewers) snapshot = viewers.TryGetValue(record.Entity, out var all) ? all.Keys.ToArray() : null;
             if (snapshot is not null)
             {
                 foreach (var viewer in snapshot)
@@ -292,13 +316,21 @@ public sealed class AreaDelta(GameArea area)
                 return;
             }
         }
+        if (record.Kind == Kind.World && record.CreateSequence == 0 && record.Only is { } recipient
+            && PrivateCreationOf(record.Entity, recipient) is { } original)
+            record = record with { CreateSequence = original };
         bool stillViewed = false;
         if (record.Kind == Kind.Remove && record.Only is { } gone && Volatile.Read(ref viewerCount) != 0)
         {
             lock (viewers)
                 if (viewers.TryGetValue(record.Entity, out var left))
                 {
-                    left.Remove(gone);
+                    if (left.TryGetValue(gone, out var originalSequence))
+                    {
+                        if (record.DirectRemoval is { } requested && requested != originalSequence) return;
+                        record = record with { DirectRemoval = originalSequence };
+                        left.Remove(gone);
+                    }
                     if (left.Count == 0) { viewers.Remove(record.Entity); Volatile.Write(ref viewerCount, viewers.Count); }
                     else stillViewed = true;
                 }
@@ -307,7 +339,8 @@ public sealed class AreaDelta(GameArea area)
         if (record.Kind == Kind.Remove && record.Only is null && area.Objects.RetireForFrame(record)) return;
         // A join replay's presentations can outlive its create when an immediate replacement
         // wins the viewer's gate. Carry the same identity through the one-frame hold.
-        if (record.Kind == Kind.World && (created.Contains(record.Entity) || createdFor.ContainsKey(record.Entity))
+        if (record.Kind == Kind.World && record.CreateSequence == 0
+            && (created.Contains(record.Entity) || createdFor.ContainsKey(record.Entity))
             && area.Objects.CreationOf(record.Entity) is { } sequence)
             record = record with { CreateSequence = sequence };
         area.Objects.Written(record);

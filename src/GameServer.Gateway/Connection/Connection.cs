@@ -71,7 +71,7 @@ public sealed partial class Connection(Player player)
     // (Game.TransitionShown).
     public HashSet<uint> ShownTransitions = [];
     public HashSet<uint> ScriptShownTransitions = [];
-    public readonly WorldOutput WorldOutput = new();
+    public readonly WorldOutput WorldOutput = new(player);
     internal ClientInbox? Inbox;
 
     // Apply visibility in delivery order under the connection's send gate. A hidden object can still
@@ -82,6 +82,10 @@ public sealed partial class Connection(Player player)
     // A producer can disconnect before its first frame, or later see another producer's
     // replacement. Departure needs its own admission even after WorldOutput.Close.
     Dictionary<uint, long>? ownedCreates;
+
+    // At most one immediate create is inside this connection's send gate. A cleanup
+    // racing its projection or write attaches to this attempt, never the next use of the ID.
+    internal volatile Player.ProjectileRegistration? WritingCreate;
 
     internal void OwnAreaCreate(uint id, long sequence)
     {
@@ -118,12 +122,12 @@ public sealed partial class Connection(Player player)
         }
     }
 
-    internal void ForgetAreaCreate(uint id, long through = long.MaxValue)
+    internal void ForgetAreaCreate(uint id, long through = long.MaxValue, bool exact = false)
     {
         lock (areaPublishedGate)
         {
             if (ownedCreates?.TryGetValue(id, out long owned) == true && owned <= through) ownedCreates.Remove(id);
-            if (areaPublishedObjects?.TryGetValue(id, out long seen) == true && seen <= through)
+            if (areaPublishedObjects?.TryGetValue(id, out long seen) == true && (exact ? seen == through : seen <= through))
             {
                 areaPublishedObjects.Remove(id);
                 hiddenObjects?.Remove(id);
@@ -152,45 +156,62 @@ public sealed partial class Connection(Player player)
         }
     }
 
+    // Only the send gate reads these changes until the frame write succeeds. Later
+    // records in the same frame need the new view, other producers still see the old one.
+    readonly record struct FrameView(long? Sequence, bool Hidden, long? Retired = null);
+    Dictionary<uint, FrameView>? frameViews;
+    internal List<AreaDelta.Record>? DeferredAreaRecords;
+
+    internal long? FrameCreateOf(uint id) =>
+        frameViews?.TryGetValue(id, out var view) == true ? view.Sequence : AreaCreateOf(id);
+
+    bool FrameHidden(uint id) => frameViews?.TryGetValue(id, out var view) == true
+        ? view.Hidden : hiddenObjects?.Contains(id) == true;
+
     internal bool SkipAreaCreate(uint id, long sequence)
     {
         lock (areaPublishedGate)
-            return withdrawnCreates?.Remove(sequence) == true || areaPublishedObjects?.GetValueOrDefault(id) > sequence;
+            return withdrawnCreates?.Remove(sequence) == true || FrameCreateOf(id) > sequence;
     }
 
-    // Accessed under the send gate. Only this viewer may still have an earlier local birth in its frame.
-    internal List<AreaDelta.Record>? DeferredAreaRecords;
+    internal void PublishFrameViews()
+    {
+        if (frameViews is not { Count: > 0 }) return;
+        lock (areaPublishedGate)
+        {
+            foreach (var (id, view) in frameViews)
+            {
+                if (view.Retired is { } through) ForgetAreaCreate(id, through);
+                if (view.Sequence is { } sequence) NoteAreaCreate(id, sequence);
+                if (view.Hidden) (hiddenObjects ??= []).Add(id);
+            }
+            frameViews.Clear();
+        }
+    }
 
     internal bool TakeAreaRecord(AreaDelta.Record record)
     {
         if (!record.For(player)) return false;
-        if (record.Kind == AreaDelta.Kind.World && record.CreateSequence != 0
-            && AreaCreateOf(record.Entity) != record.CreateSequence) return false;
+        uint id = record.Entity;
+        if (record.Kind is AreaDelta.Kind.World or AreaDelta.Kind.Hide && record.CreateSequence != 0
+            && FrameCreateOf(id) != record.CreateSequence) return false;
         if (cancelledCreates is not null)
             lock (areaPublishedGate)
-                if (cancelledCreates.TryGetValue(record.Entity, out long through)
-                    && (record.Kind != AreaDelta.Kind.Create || record.CreateSequence <= through)) return false;
+                if (cancelledCreates.TryGetValue(id, out long through)
+                    && (record.Kind == AreaDelta.Kind.Create ? record.CreateSequence : FrameCreateOf(id) ?? 0) <= through)
+                    return false;
         if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
-        if (record.Kind == AreaDelta.Kind.Hide)
-        {
-            // Keep the sequence until the real removal retires the hidden lifetime.
-            lock (areaPublishedGate) return (hiddenObjects ??= []).Add(record.Entity);
-        }
         if (record.Kind == AreaDelta.Kind.Create)
         {
-            NoteAreaCreate(record.Entity, record.CreateSequence);
+            (frameViews ??= [])[id] = new(record.CreateSequence, false);
             return true;
         }
-        if (record.Kind == AreaDelta.Kind.Remove)
-        {
-            lock (areaPublishedGate)
-            {
-                bool hidden = hiddenObjects?.Remove(record.Entity) == true;
-                ForgetAreaCreate(record.Entity, record.RemovalThrough ?? long.MaxValue);
-                return !hidden;
-            }
-        }
-        return hiddenObjects is not { Count: > 0 } || !hiddenObjects.Contains(record.Entity);
+        bool hidden = FrameHidden(id);
+        if (record.Kind == AreaDelta.Kind.Hide)
+            (frameViews ??= [])[id] = new(FrameCreateOf(id), true);
+        else if (record.Kind == AreaDelta.Kind.Remove)
+            (frameViews ??= [])[id] = new(null, false, record.RemovalThrough ?? long.MaxValue);
+        return !hidden;
     }
 
     // A direct Talk (closing a panel, for example) supersedes older Talks still waiting for a world frame.

@@ -195,7 +195,8 @@ public static partial class Game
             return new([.. batch]);
         }, still, creates: reservations);
         // A producer may only start an action after the create's delimiter. No gameplay lock is held here.
-        return admitted && (!awaitBirth || QuestKillCommitOutput is not null || await player.Connection.WorldOutput.AwaitBirths([birth!]));
+        return admitted && (!awaitBirth || InAreaFrame(player) || QuestKillCommitOutput is not null
+            || await player.Connection.WorldOutput.AwaitBirths([birth!]));
     }
 
     public static Task<bool> SendWorldCreate(Player player, uint id, byte[] bytes, string? log = null, Func<bool>? still = null) =>
@@ -250,8 +251,7 @@ public static partial class Game
                     var order = RecordOrder(bytes, id);
                     var delta = player.Area.Delta;
                     var payload = owned ? bytes : (byte[])bytes.Clone();
-                    delta.Add(new(id, payload, log, order, AreaDelta.Kind.World,
-                        Only: Program.ViewOf.Value ?? delta.ViewerOf(id, player)));
+                    delta.AddWorld(framedTarget, payload, log, order, Program.ViewOf.Value ?? delta.ViewerOf(id, player));
                     return Task.CompletedTask;
                 }
             }
@@ -321,12 +321,12 @@ public static partial class Game
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player)) return Predictive();
 
-        Task<bool> Predictive() => Program.TrySendDirectUpdate(player, id, () =>
+        Task<bool> Predictive() => Program.TrySendDirectRemoval(player, id, () =>
         {
             if (records() is not { Length: > 0 } batch) return null;
             var destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
-            return [.. batch[..^1].SelectMany(record => record), .. destroy, .. batch[^1]];
-        }, log, remove: true);
+            return [.. batch[..^1].Where(record => record.Length > 0), destroy, batch[^1]];
+        }, log);
 
         var target = player.Connection.WorldOutput.PublishedObject(id);
         return SendWorldBatch(player, [target], _ =>
@@ -339,7 +339,7 @@ public static partial class Game
             output.Add(PresentedRecord(target, destroy, null));
             var removal = batch[^1].ToArray();
             BinaryPrimitives.WriteUInt32BigEndian(removal.AsSpan(6), uint.MaxValue);
-            output.Add(OutputRecord.Remove(target, WorldOrder.Last, removal, log));
+            output.Add(OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, removal, log, output.Count));
             return new([.. output]);
         });
     }
@@ -359,15 +359,15 @@ public static partial class Game
         byte[] destroy = InstanceProtocol.DestroyObject(id, orderKey, checkpoint);
         byte[] remove = InstanceProtocol.RemoveObject(id, InstanceProtocol.WorldOrderEnd, 0);
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
-            return await Program.TrySendDirectUpdate(player, id, () => [.. destroy, .. remove], log, still, remove: true);
+            return await Program.TrySendDirectRemoval(player, id, () => [destroy, remove], log, still);
         var target = player.Connection.WorldOutput.PublishedObject(id);
         bool admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
             new([
                 PresentedRecord(target, destroy, null),
-                OutputRecord.Remove(target, WorldOrder.Last, remove, log),
+                OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, remove, log),
             ]), still);
         if (!admitted) return false;
-        if (QuestKillCommitOutput is not null) return true;
+        if (QuestKillCommitOutput is not null || InAreaFrame(player)) return true;
         await target.Removed;
         return true;
     }
@@ -385,11 +385,12 @@ public static partial class Game
         bool admitted;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
-            admitted = await Program.TrySendDirectUpdate(player, id, () =>
+            admitted = await Program.TrySendDirectRemoval(player, id, () =>
             {
                 var current = atGate is null ? InstanceProtocol.RemoveObject(id) : atGate();
-                return current is { Length: > 0 } && finalUpdate is not null ? [.. finalUpdate, .. current] : current;
-            }, log, still, remove: true);
+                if (current is not { Length: > 0 }) return null;
+                return finalUpdate is null ? [current] : [finalUpdate, current];
+            }, log, still);
         }
         else
         {
@@ -404,7 +405,7 @@ public static partial class Game
                 return new(PresentedRecord(target, finalUpdate),
                     OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, bytes, log));
             }, still);
-            if (admitted && QuestKillCommitOutput is null) await target.Removed;
+            if (admitted && QuestKillCommitOutput is null && !InAreaFrame(player)) await target.Removed;
         }
         // A monster can leave the area without dying here (a minion's body, a wisp, a scripted encounter's removal; the
         // golem and minion queues send theirs through this same call): the map overlay's "X monsters remain" (S→C 0x1a0)

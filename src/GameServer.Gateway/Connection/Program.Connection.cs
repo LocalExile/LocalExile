@@ -1065,6 +1065,7 @@ public partial class Program
                 if (sync is not null && !performance.SyncReady(sync, SyncPublishMilliseconds)) return false;
                 if (ProjectileOutputGuard.Value is { } projectileGuard && !projectileGuard()) return false;
                 if (currentSession is not null && !currentSession()) return false;
+                if (replay is { CreatesObject: true }) replay.BeginCreate();
                 if (replay is not null && !replay.Current()) return false;
                 if (still is not null && !still()) return false;
                 if (atGate is not null)
@@ -1085,6 +1086,7 @@ public partial class Program
         }
         finally
         {
+            if (replay is { CreatesObject: true }) replay.EndCreate();
             long held = Stopwatch.GetTimestamp();
             var hold = Stopwatch.GetElapsedTime(heldAt, held);
             gate.Release();

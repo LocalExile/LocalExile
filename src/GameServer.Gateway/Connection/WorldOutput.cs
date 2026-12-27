@@ -32,7 +32,7 @@ public sealed class WorldObject
     public BirthState State;
     public bool RemovalRequested;
     /// <summary>Whether this object's create was admitted/written through this connection's own output rather than only
-    /// marked ready via shared AreaDelta (which may drain before a newly-joining client receives its first frame).</summary>
+    /// admitted through the shared area delta.</summary>
     public bool Direct;
     public readonly TaskCompletionSource<bool> Invalidated = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public readonly TaskCompletionSource<bool> Removal = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -62,7 +62,7 @@ public sealed class OutputRecord
     public WorldOrder Order { get; }
     public string? Log { get; }
     public bool SharedView { get; }
-    internal bool HasFinalUpdate { get; private init; }
+    internal int FinalUpdateCount { get; private init; }
     readonly byte[] bytes;
     OutputRecord(RecordKind kind, byte[] bytes, string? log, WorldObject? target = null, WorldOrder order = default, bool sharedView = false)
     {
@@ -96,7 +96,7 @@ public sealed class OutputRecord
         && BinaryPrimitives.ReadUInt16BigEndian(bytes) == 0x1b1 && bytes[20] == 0
         ? BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(12)) : null;
     public OutputRecord AsSharedView() =>
-        new(Kind, bytes, Log, Object, Order, sharedView: true) { HasFinalUpdate = HasFinalUpdate };
+        new(Kind, bytes, Log, Object, Order, sharedView: true) { FinalUpdateCount = FinalUpdateCount };
     public static OutputRecord Immediate(byte[] bytes, string? log = null) => new(RecordKind.Immediate, bytes, log);
     public static OutputRecord World(WorldObject target, WorldOrder order, byte[] bytes, string? log = null) =>
         new(RecordKind.World, bytes, log, target, order);
@@ -114,12 +114,30 @@ public sealed class OutputRecord
 
     /// <summary>The immediately preceding presentation belongs only to this removal, even after batching.</summary>
     public static OutputRecord RemoveAfterUpdate(WorldObject target, WorldOrder order, byte[] bytes, string? log) =>
-        new(RecordKind.Remove, bytes, log, target, order) { HasFinalUpdate = true };
+        RemoveAfterUpdate(target, order, bytes, log, 1);
+    public static OutputRecord RemoveAfterUpdate(WorldObject target, WorldOrder order, byte[] bytes, string? log, int count) =>
+        new(RecordKind.Remove, bytes, log, target, order) { FinalUpdateCount = count };
 }
 
-public sealed class OutputBatch(params OutputRecord[] records)
+public sealed class OutputBatch
 {
-    public IReadOnlyList<OutputRecord> Records { get; } = Array.AsReadOnly(records.ToArray());
+    public IReadOnlyList<OutputRecord> Records { get; }
+
+    public OutputBatch(params OutputRecord[] records)
+    {
+        // Validate before admission can retire a handle or queue part of a terminal batch.
+        Records = Array.AsReadOnly(records.ToArray());
+        for (int i = 0; i < Records.Count; i++)
+        {
+            int count = Records[i].FinalUpdateCount;
+            if (count < 0 || count > i) throw new ArgumentException("Invalid terminal presentation count.");
+            for (int j = i - count; j < i; j++)
+                if (!ReferenceEquals(Records[j].Object, Records[i].Object)
+                    || Records[j].Kind is not (OutputRecord.RecordKind.World or OutputRecord.RecordKind.AfterBirth))
+                    throw new ArgumentException("A terminal presentation must precede its own removal.");
+        }
+    }
+
     public static readonly OutputBatch Empty = new();
 }
 
@@ -171,6 +189,10 @@ public sealed class WorldOutput
         internal WorldObject? Target { get; init; }
     }
     public sealed record Frame(IReadOnlyList<Packet> Packets, IReadOnlyList<WorldObject> Births, IReadOnlyList<WorldObject> Removals);
+    readonly Player? viewer;
+    public WorldOutput() { }
+    internal WorldOutput(Player viewer) => this.viewer = viewer;
+
     readonly object sync = new();
     readonly Dictionary<uint, WorldObject> objects = [];
     readonly TaskCompletionSource<bool> closedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -256,6 +278,7 @@ public sealed class WorldOutput
             // A record may name an ID whose create is still queued behind it (a pickup racing a drop). Keep a
             // placeholder that the real create retires, so the record can still be admitted without blocking that create.
             var placeholder = new WorldObject(this, id, true, placeholder: true);
+            if (Program.ReplayableEntity(id)) placeholder.AreaSequence = viewer?.Connection.AreaCreateOf(id);
             objects.Add(id, placeholder); return placeholder;
         }
     }
@@ -263,6 +286,16 @@ public sealed class WorldOutput
     internal long? CreationOf(uint id)
     {
         lock (sync) return objects.GetValueOrDefault(id)?.AreaSequence;
+    }
+
+    internal Player.ProjectileRegistration? PendingRegistration(uint id)
+    {
+        lock (sync)
+        {
+            if (objects.GetValueOrDefault(id) is not { State: WorldObject.BirthState.Reserved
+                or WorldObject.BirthState.Admitted } target) return null;
+            return target.Registration ??= new(id, null);
+        }
     }
 
     public bool IsReady(WorldObject target)
@@ -378,7 +411,7 @@ public sealed class WorldOutput
         if (!TryShared(batch, admission, out _)) throw new ObjectDisposedException(nameof(WorldOutput));
     }
 
-    // Called under sync. Only explicit pairs can lose a presentation when the removal is redundant.
+    // Called under sync. Only explicit terminal batches can lose a presentation when the removal is redundant.
     static void SkipRemoval(IReadOnlyList<OutputRecord> source, int index, ref List<OutputRecord>? filtered)
     {
         if (filtered is null)
@@ -386,15 +419,12 @@ public sealed class WorldOutput
             filtered = new(source.Count);
             for (int i = 0; i < index; i++) filtered.Add(source[i]);
         }
-        if (!source[index].HasFinalUpdate) return;
-        if (index == 0 || filtered.Count == 0 || !ReferenceEquals(filtered[^1], source[index - 1])) return;
-        if (filtered[^1].Kind is not (OutputRecord.RecordKind.World
-            or OutputRecord.RecordKind.AfterBirth) || !ReferenceEquals(filtered[^1].Object, source[index].Object))
-            return;
-        filtered.RemoveAt(filtered.Count - 1);
+        int count = source[index].FinalUpdateCount;
+        if (count > 0) filtered.RemoveRange(filtered.Count - count, count);
     }
 
-    internal bool TryShared(OutputBatch batch, WorldAdmission admission, out IReadOnlyList<OutputRecord> records)
+    internal bool TryShared(OutputBatch batch, WorldAdmission admission, out IReadOnlyList<OutputRecord> records,
+        bool waitForFrame = false)
     {
         records = batch.Records;
         lock (sync)
@@ -402,7 +432,12 @@ public sealed class WorldOutput
             if (closed) return false;
             foreach (var birth in admission.Births)
                 if (birth.State == WorldObject.BirthState.Retired) return false;
-            foreach (var birth in admission.Births) birth.State = WorldObject.BirthState.Ready;
+            foreach (var birth in admission.Births)
+            {
+                if (waitForFrame) birth.AreaSequence = WorldObject.NextSequence();
+                birth.State = waitForFrame && Program.ReplayableEntity(birth.Id)
+                    ? WorldObject.BirthState.Admitted : WorldObject.BirthState.Ready;
+            }
             List<OutputRecord>? filtered = null;
             for (int i = 0; i < batch.Records.Count; i++)
             {
@@ -414,6 +449,17 @@ public sealed class WorldOutput
                         SkipRemoval(records, i, ref filtered);
                         continue;
                     }
+                    // The connection already owes its own queued create and presentations.
+                    // Keep the sender's terminal records behind those, even when the shared
+                    // removal is taken before this connection is due.
+                    if (target.Direct && target.State == WorldObject.BirthState.Admitted)
+                    {
+                        target.RemovalRequested = true;
+                        for (int j = i - record.FinalUpdateCount; j <= i; j++) prepared.Add(records[j]);
+                        Volatile.Write(ref preparedCount, prepared.Count);
+                        filtered?.Add(record);
+                        continue;
+                    }
                     target.State = WorldObject.BirthState.Retired;
                     if (objects.GetValueOrDefault(target.Id) == target) objects.Remove(target.Id);
                 }
@@ -421,14 +467,19 @@ public sealed class WorldOutput
             }
             if (filtered is not null) records = filtered;
         }
-        foreach (var birth in admission.Births) birth.Birth.TrySetResult(true);
+        foreach (var birth in admission.Births)
+            if (birth.State == WorldObject.BirthState.Ready) birth.Birth.TrySetResult(true);
         for (int i = 0; i < records.Count; i++)
         {
             var record = records[i];
             if (record.Kind == OutputRecord.RecordKind.Remove && record.Object is { } target && ReferenceEquals(target.Owner, this))
             {
                 target.Invalidated.TrySetResult(false);
-                target.Removal.TrySetResult(true);
+                if (target.State == WorldObject.BirthState.Retired)
+                {
+                    target.Birth.TrySetResult(false);
+                    target.Removal.TrySetResult(true);
+                }
             }
         }
         return true;
@@ -713,12 +764,33 @@ public sealed class WorldOutput
         }
     }
 
+    // A shared birth is admissible to the area immediately. Other producers wait
+    // until this viewer actually receives it. A replacement also ends any older handle.
+    internal void PrepareAreaCreate(uint id, long sequence, ref List<WorldObject>? births, ref List<WorldObject>? removals)
+    {
+        lock (sync)
+        {
+            if (!objects.TryGetValue(id, out var target)) return;
+            if (target.Placeholder) target.AreaSequence ??= sequence;
+            if (target.AreaSequence == sequence)
+            {
+                if (target.State == WorldObject.BirthState.Admitted) (births ??= []).Add(target);
+            }
+            else if (target.AreaSequence < sequence && !target.RemovalRequested)
+            {
+                target.RemovalRequested = true;
+                target.Invalidated.TrySetResult(false);
+                (removals ??= []).Add(target);
+            }
+        }
+    }
+
     // A predictive write can finish a shared incarnation without another frame for its sender.
     internal void RemovedDirect(uint id, long sequence)
     {
         lock (sync)
         {
-            if (!objects.TryGetValue(id, out var target) || target.State != WorldObject.BirthState.Ready
+            if (!objects.TryGetValue(id, out var target) || target.State == WorldObject.BirthState.Reserved
                 || target.RemovalRequested || !target.Placeholder && target.AreaSequence != sequence) return;
             target.RemovalRequested = true;
             target.Invalidated.TrySetResult(false);
@@ -733,11 +805,22 @@ public sealed class WorldOutput
         out bool beforeLocalCreate)
     {
         beforeLocalCreate = false;
-        if (seen > record.RemovalThrough || record.PublishedOnly && !seen.HasValue) return false;
+        if (seen > record.RemovalThrough) return false;
         lock (sync)
         {
             objects.TryGetValue(record.Entity, out var target);
-            var pending = target is { State: WorldObject.BirthState.Admitted } ? target : null;
+            // The broadcast may have been taken when only the peers were due.
+            // End the producer's admitted handle without removing an unseen object.
+            if (target is { Direct: false, State: WorldObject.BirthState.Admitted }
+                && target.AreaSequence == record.DirectRemoval && seen != record.DirectRemoval)
+            {
+                target.RemovalRequested = true;
+                target.Invalidated.TrySetResult(false);
+                (removals ??= []).Add(target);
+                return false;
+            }
+            if (record.PublishedOnly && !seen.HasValue) return false;
+            var pending = target is { Direct: true, State: WorldObject.BirthState.Admitted } ? target : null;
             if (record.DirectRemoval is { } original && seen != original && pending?.AreaSequence != original)
                 return false;
             if (target is null) return true;
@@ -756,7 +839,9 @@ public sealed class WorldOutput
                 var bytes = record.Bytes.ToArray();
                 BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
                 BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(10), 0);
-                if (record.FinalUpdate is { } update) prepared.Add(OutputRecord.AfterBirth(target, WorldOrder.First, update));
+                if (record.FinalUpdates is { } updates)
+                    foreach (var update in updates)
+                        prepared.Add(OutputRecord.AfterBirth(target, update.Order, update.Bytes, update.Log));
                 prepared.Add(OutputRecord.Remove(target, WorldOrder.Last, bytes, record.Log));
                 Volatile.Write(ref preparedCount, prepared.Count);
                 return false;
@@ -797,7 +882,11 @@ public sealed class WorldOutput
             if (preparedCount != prepared.Count) Volatile.Write(ref preparedCount, prepared.Count);
             // Populate the next queue before any continuation can admit an action or a same-ID replacement.
             foreach (var birth in births) birth.Birth.TrySetResult(true);
-            foreach (var target in removals) target.Removal.TrySetResult(true);
+            foreach (var target in removals)
+            {
+                target.Birth.TrySetResult(false);
+                target.Removal.TrySetResult(true);
+            }
         }
     }
 }
