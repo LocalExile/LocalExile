@@ -1666,10 +1666,8 @@ public partial class Program
         if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, wire.Ciphers)) return null;
         var output = player.Connection.WorldOutput;
         if (!output.TryGetDirectPublished(id, out var target)) return null;
-        return QueueWorldRecord(wireBatch, player, target, bytes, log, GameLogicOrNull as IWorldAdmissionRules) switch
-        {
-            true => Admitted, false => NotAdmitted, null => null,
-        };
+        // Keep the target and rules through a pause racing this optimistic lookup.
+        return SendSingleWorldRecord(player, target, bytes, log, owned);
     }
 
     /// <summary>Starts buffering this unframed connection's direct sends into one write, or returns null when the
