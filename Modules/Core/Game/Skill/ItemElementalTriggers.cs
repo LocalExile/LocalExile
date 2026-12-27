@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using HitSkill = (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem);
@@ -860,24 +861,20 @@ public static partial class Game
         if (GroundKindOf("Lightning") is { Art.Length: > 0 } kind)
         {
             uint id = player.TakeObjectId();
-            player.TrackProjectileObject(id);
+            var registration = player.RegisterProjectileObject(id);
             float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1f;
             var groundObj = new GroundEffectObject(centre.X, centre.Y, kind.ArtRow, kind.Art, (float)duration)
             {
                 Scale = scale,
                 Team = 0,
             };
-            int objEpoch = player.ProjectileEpoch;
-            session.Enqueue(() => SendWorldCreate(player, id,
-                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), groundObj.Blob()),
-                "0x02bb allied shocked ground",
-                still: () => CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea));
-            AfterSeconds(player, duration + 0.05, () =>
+            if (registration is not null)
             {
-                player.UntrackProjectileObject(id);
-                if (CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea)
-                    _ = SendWorldRemoval(player, id, "0x02bd allied shocked ground end");
-            });
+                session.Create(id, () => InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), groundObj.Blob()), log: "0x02bb allied shocked ground");
+                long until = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now)) + ProjectileRuntime.Time(duration + .05);
+                session.RemoveTrackedObject(id, registration, "0x02bd allied shocked ground end", until - session.Runtime.Now);
+            }
         }
 
         ApplyItemShockedGroundPulseLocked(player, patch, now);

@@ -243,7 +243,7 @@ public static partial class Game
                                 collisionRadius: null, blocks: null, phased: true);
                 }
 
-                Player.TrackProjectileObject(id);
+                TrackTemporaryWallObject(id);
                 Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(FrostWallType), TemporaryWallBlob(at.X, at.Y, rotation, blocking: true)),
                     wake: true, log: "Frost Wall section");
@@ -319,7 +319,7 @@ public static partial class Game
                                 collisionRadius: null, blocks: null, phased: true);
                 }
 
-                Player.TrackProjectileObject(id);
+                TrackTemporaryWallObject(id);
                 Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(FrostWallType), TemporaryWallBlob(at.X, at.Y, rotation, blocking: true)),
                     wake: true, log: wall.Sections.Count == 1 ? "Vaal Glacial Hammer ice wall" : null);

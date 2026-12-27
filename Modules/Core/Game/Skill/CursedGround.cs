@@ -169,21 +169,7 @@ public static partial class Game
         {
             if (cursedGround is not { } zone) return;
             cursedGround = null;
-            if (zone.HasWorldObject)
-            {
-                if (Active)
-                {
-                    WorldRecords(zone.Id, () =>
-                    {
-                        Player.UntrackProjectileObject(zone.Id);
-                        return [InstanceProtocol.RemoveObject(zone.Id)];
-                    }, remove: true);
-                }
-                else
-                {
-                    RetireSkillEffectObject(zone.Id);
-                }
-            }
+            if (zone.HasWorldObject) RemoveTrackedObject(zone.Id);
             if (zone.Area.Driven && !zone.Area.Owned) zone.Area.Defer(RemoveHexes);
             else RemoveHexes(zone.Area);
 

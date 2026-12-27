@@ -155,8 +155,13 @@ public static partial class Game
         {
             if (offWeaponComputed) return cachedOffWeapon;
             offWeaponComputed = true;
-            return cachedOffWeapon = activeMainHand?.Type is { } type && inputs.Skills.WeaponBase(type.Row) is not null
-                ? WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, attackOffHand, offHand: true, level: pools.Level) : null;
+            if (activeMainHand?.Type is { } type && inputs.Skills.WeaponBase(type.Row) is not null)
+                return cachedOffWeapon = WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow,
+                    attackOffHand, offHand: true, level: pools.Level);
+            return cachedOffWeapon = activeMainHand is null && attackOffHand is null
+                && Get(Stat.KeystoneHollowPalmTechnique) != 0
+                && Get(Stat.UnarmedCountsAsDualWielding) != 0
+                ? UnarmedOffHandFor(inputs.Skills, inputs.ClassRow) : null;
         }
         bool profileComputed = false;
         WeaponProfile cachedProfile = default;
@@ -167,6 +172,9 @@ public static partial class Game
                 profileComputed = true;
                 cachedProfile = WeaponProfileFrom(inputs.Row, inputs.Inactive, inputs.Items, activeSet: true,
                     () => throw new InvalidOperationException("the active set's profile does not look at the stored off hands"));
+                if (cachedProfile.Unarmed && Get(Stat.KeystoneHollowPalmTechnique) != 0
+                    && Get(Stat.UnarmedCountsAsDualWielding) != 0)
+                    cachedProfile = cachedProfile.WithHollowPalm(true);
             }
             return cachedProfile;
         }
@@ -192,8 +200,11 @@ public static partial class Game
             bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
             // Calculate every row against the same snapshot before publishing any of them.
             var panel = PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
-                playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
-                offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
+                playerLevel: pools.Level,
+                mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(),
+                    mainHand: true) is not null,
+                offArmed: OffhandWeaponFor() is { } off && WeaponAttributeDamage.Armed(off),
+                mainProjectileAttack: projectileAttack,
                 offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" });
             var poolRows = PanelStats.FromPools(Get, pools);
             var defenceRows = PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
@@ -283,7 +294,8 @@ public static partial class Game
             stats.TryAdd(Stat.MainHandWeaponType, mainType);
             stats.TryAdd(Stat.OffHandWeaponType, offType);
             stats.TryAdd(Stat.IsDualWielding, WeaponTypeStats.IsDualWielding(mainType, offType,
-                Get(Stat.UnarmedCountsAsDualWielding) != 0) ? 1 : 0);
+                Get(Stat.KeystoneHollowPalmTechnique) != 0
+                && Get(Stat.UnarmedCountsAsDualWielding) != 0) ? 1 : 0);
             foreach (var (identity, local) in new[] { (WeaponIdentity.MainAllOneHandMelee, mainLocal),
                 (WeaponIdentity.OffAllOneHandMelee, offLocal) })
                 stats[identity] = WeaponIdentity.AllOneHandMelee(local) ? 1 : 0;
@@ -336,8 +348,10 @@ public static partial class Game
                 var offHit = AttackHitConverted(offWeapon, stats, ailmentContext.Melee, offConversion, new(offAccuracy));
                 foreach (var (stat, value) in PanelStats.HandDamage(offHit, "off_hand"))
                     stats[stat] = value;
-                ailmentRows.AddRange(AilmentPanelStats.Compute(ailmentContext with { Hand = "off_hand", WeaponStats = offWeapon.LocalSources },
-                    SupportedAttackDamage.Raw(offWeapon, Get, new(offAccuracy)), offConversion, Get));
+                ailmentRows.AddRange(AilmentPanelStats.Compute(
+                    ailmentContext with { Hand = "off_hand", WeaponStats = offWeapon.LocalSources },
+                    SupportedAttackDamage.Raw(offWeapon, Get, new(offAccuracy), melee: ailmentContext.Melee),
+                    offConversion, Get));
             }
             foreach (var (stat, value) in ailmentRows)
                 if (stat is var key) stats[key] = value;

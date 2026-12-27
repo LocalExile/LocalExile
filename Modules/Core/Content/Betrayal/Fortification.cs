@@ -75,8 +75,8 @@ public sealed partial class BetrayalEncounter
             body.Attack = null;
             if (body.Variety.Id == HealingTotem || !player.Instance.World.MonsterOrigins.TryGetValue(id, out var source)
                 || source.Object is not { TerrainBlocked: true } wall) continue;
-            player.DoorBarriers[id] = ServerLevels.ModelWalkCells(Wall + ".ao", wall.GridX, wall.GridY, wall.Rotation, wall.Scale);
-            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(Wall + ".ao", wall.GridX, wall.GridY, wall.Rotation, wall.Scale);
+            player.SetDoorBarrier(id, ServerLevels.ModelWalkCells(Wall + ".ao", wall.GridX, wall.GridY, wall.Rotation, wall.Scale),
+                ServerLevels.ModelSightCells(Wall + ".ao", wall.GridX, wall.GridY, wall.Rotation, wall.Scale));
             changed = true;
         }
         if (changed) player.UpdateBarrier();
@@ -89,7 +89,7 @@ public sealed partial class BetrayalEncounter
             if (viewer.Closed || !ReferenceEquals(player.Instance, viewer.Instance)) continue;
             bool changed = false;
             foreach (uint id in removed)
-                changed |= viewer.DoorBarriers.Remove(id) | viewer.SightDoorBarriers.Remove(id);
+                changed |= viewer.RemoveDoorBarrier(id);
             if (changed) viewer.UpdateBarrier();
         }
     }

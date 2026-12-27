@@ -426,11 +426,20 @@ public static partial class Game
         if (autoCleared is not null)
             foreach (string retired in autoCleared)
                 if (!effective.Contains(retired)) effective.Add(retired);
-        var goneEntries = player.QuestRoomObjects.Where(o => effective.Contains(o.Value.Flag) && Has(o.Value.Flag))
-            .Select(o => (o.Key, o.Value.Flag)).ToList();
-        List<uint> gone = [.. goneEntries.Select(g => g.Key)];
-        Dictionary<uint, string>? goneFlags = goneEntries.Count > 0 ? goneEntries.ToDictionary(g => g.Key, g => g.Flag) : null;
-        foreach (uint id in gone) player.QuestRoomObjects.Remove(id);
+        // Resolve flags outside the room lock. No send or quest callbacks run while it is held.
+        var opened = effective.Where(Has).ToHashSet();
+        List<uint> gone = [];
+        Dictionary<uint, string>? goneFlags = null;
+        lock (player.QuestRoomObjects)
+        {
+            foreach (var (id, room) in player.QuestRoomObjects)
+                if (opened.Contains(room.Flag))
+                {
+                    gone.Add(id);
+                    (goneFlags ??= [])[id] = room.Flag;
+                }
+            foreach (uint id in gone) player.QuestRoomObjects.Remove(id);
+        }
         player.UpdateBarrier();
         player.RefreshBlockers();
         if (player.QuestBlockers.Any(b => effective.Contains(b.Rule.UnblockedBy))) UpdateQuestBlockers(player);
@@ -517,11 +526,15 @@ public static partial class Game
         bool Obsolete() => target is null || (target.Placeholder
             ? !target.IsReady : !ReferenceEquals(output.ActiveObject(id), target));
         bool projected = false;
+        bool HasRoomObject()
+        {
+            lock (player.QuestRoomObjects) return player.QuestRoomObjects.ContainsKey(id);
+        }
         bool Release()
         {
             projected = true;
             return (tryConsume is null || tryConsume()) && !player.Closed && !player.LeavingArea
-                && !player.QuestRoomObjects.ContainsKey(id) && !Obsolete()
+                && !HasRoomObject() && !Obsolete()
                 && target is not null && QuestKillCommitOutput?.Removing(target) != true;
         }
 

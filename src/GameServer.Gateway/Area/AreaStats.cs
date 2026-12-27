@@ -89,7 +89,20 @@ public sealed class AreaStats(GameArea area)
     public void Removed(uint id)
     {
         area.AssertOwner();
-        written.Remove(id); listed.Remove(id); lists.TryRemove(id, out _); created.TryRemove(id, out _);
+        RemoveWritten(id);
+        RemovePending(id);
+    }
+
+    internal void RemoveWritten(uint id)
+    {
+        written.Remove(id);
+        listed.Remove(id);
+    }
+
+    internal void RemovePending(uint id)
+    {
+        lists.TryRemove(id, out _);
+        created.TryRemove(id, out _);
         lock (stageGate)
         {
             if (single.Remove(id)) Volatile.Write(ref singleCount, single.Count);
@@ -101,37 +114,48 @@ public sealed class AreaStats(GameArea area)
     {
         area.AssertOwner();
         foreach (var (id, baseline) in written)
-            if (baseline.Value.Count > 0 && baseline.Owner?.CurrentEntity(area) != false && area.Delta.CanReplay(id, player)
+            if (baseline.Value.Count > 0 && baseline.Owner?.CurrentEntity(area) != false && area.Delta.CanReplay(id, player, out long sequence)
                 && !(created.TryGetValue(id, out var next) && next.Owner is not null && next.Current(area)))
-                area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. baseline.Value.Select(v => (v.Key, v.Value))]), null, only: player);
+            {
+                var bytes = InstanceEntities.StatsUpdate(id, [.. baseline.Value.Select(v => (v.Key, v.Value))]);
+                area.Delta.Add(new(id, bytes, null, WorldOrder.First, AreaDelta.Kind.World, Only: player)
+                {
+                    CreateSequence = sequence,
+                    Extra = AreaObjectRecords.CatchupFor(player, id, bytes),
+                });
+            }
     }
 
     public void Publish()
     {
         area.AssertOwner();
+        area.Delta.DrainRetiredComponents();
         if (created.IsEmpty && lists.IsEmpty && Volatile.Read(ref singleCount) == 0) return;
-        if (!created.IsEmpty)
-        {
-            foreach (var id in created.Keys)
-            {
-                if (!created.TryRemove(id, out var entry) || !entry.Current(area)) continue;
-                Dictionary<uint, int> values = [];
-                written[id] = new(values, entry.Owner);
-                foreach (var (key, value) in entry.Value) values[key] = value;
-                listed[id] = [.. values.Keys];
-            }
-        }
         Dictionary<uint, Dictionary<uint, Pending<int>>>? pendingSingle = null;
-        if (Volatile.Read(ref singleCount) != 0)
+        while (Volatile.Read(ref singleCount) != 0)
         {
             lock (stageGate)
             {
-                if (single.Count > 0)
+                if (!area.Delta.RetirementPending)
                 {
                     pendingSingle = single;
                     single = [];
                     Volatile.Write(ref singleCount, 0);
+                    break;
                 }
+            }
+            // Retirement takes the pending gate. Drain only after releasing it.
+            area.Delta.DrainRetiredComponents();
+        }
+        if (!created.IsEmpty)
+        {
+            foreach (var id in created.Keys)
+            {
+                if (!area.Delta.TryTakeComponent(created, id, out var entry) || !entry.Current(area)) continue;
+                Dictionary<uint, int> values = [];
+                written[id] = new(values, entry.Owner);
+                foreach (var (key, value) in entry.Value) values[key] = value;
+                listed[id] = [.. values.Keys];
             }
         }
         Dictionary<uint, List<(uint Key, int Value)>>? changes = null;
@@ -139,7 +163,7 @@ public sealed class AreaStats(GameArea area)
         {
             foreach (var id in lists.Keys)
             {
-                if (!lists.TryRemove(id, out var entry) || !entry.Current(area)) continue;
+                if (!area.Delta.TryTakeComponent(lists, id, out var entry) || !entry.Current(area)) continue;
                 BeginBaseline(id, entry.Owner);
                 var stats = entry.Value;
                 // A single-key override wins over the list, including an implicit removal. Compare only
@@ -173,19 +197,24 @@ public sealed class AreaStats(GameArea area)
                         Change(ref changes, id, key, update.Value);
                     }
         }
-        if (changes is null || changes.Count == 0) return;
+        if (changes is null || changes.Count == 0)
+        {
+            area.Delta.DrainRetiredComponents();
+            return;
+        }
         publishing = true;
         try
         {
             foreach (var (id, stats) in changes)
             {
-                area.Delta.Add(id, InstanceEntities.StatsUpdate(id, stats));
-                Written?.Invoke(area, id, stats);
+                if (area.Delta.AddComponent(id, InstanceEntities.StatsUpdate(id, stats)))
+                    Written?.Invoke(area, id, stats);
             }
         }
         finally
         {
             publishing = false;
+            area.Delta.DrainRetiredComponents();
         }
     }
 

@@ -2194,7 +2194,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         foreach (var piece in hallPieces)
         {
             ArenaBarriers.TakeBack(player, piece.Id);
-            if (player.DoorBarriers.Remove(piece.Id)) dirty = true;
+            if (player.RemoveDoorBarrier(piece.Id)) dirty = true;
         }
         if (arenaDoor is not null) CampaignBossHelpers.ReleaseGatesForPlayer(player, [arenaDoor]);
         if (dirty) player.UpdateBarrier();
@@ -2220,7 +2220,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             if (arenaDoor is not null) await LockDoorSegments(player, true);
             Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} arena door "
                 + (arenaDoor is null ? "could not be created" : $"0x{arenaDoor.Id:x} closes at ({at.X}, {at.Y}), "
-                    + $"barrier {(player.DoorBarriers.TryGetValue(arenaDoor.Id, out var door) ? door.Count : 0)} cell(s)"));
+                    + $"barrier {player.DoorBarrier(arenaDoor.Id)?.Count ?? 0} cell(s)"));
             return;
         }
         bool close = fighting && watchers.Length > 0 && watchers.All(p => Inside(p, arenaDoor.X, arenaDoor.Y));
@@ -2310,9 +2310,9 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             foreach (var piece in hallPieces.Where(p => p.Opens != ArenaBarriers.Opens.Never))
                 if (here && piece.Locked)
                 {
-                    if (peer.DoorBarriers.TryAdd(piece.Id, piece.Cells)) { ArenaBarriers.Give(peer, piece.Id, piece.Cells); dirty = true; }
+                    if (peer.TryAddDoorBarrier(piece.Id, piece.Cells)) { ArenaBarriers.Give(peer, piece.Id, piece.Cells); dirty = true; }
                 }
-                else if (peer.DoorBarriers.Remove(piece.Id)) { ArenaBarriers.TakeBack(peer, piece.Id); dirty = true; }
+                else if (peer.RemoveDoorBarrier(piece.Id)) { ArenaBarriers.TakeBack(peer, piece.Id); dirty = true; }
             if (arenaDoor is not null)
             {
                 if (here) CampaignBossHelpers.SyncGateForPlayer(peer, arenaDoor);
@@ -2353,7 +2353,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             foreach (var peer in players)
             {
                 bool dirty = false;
-                foreach (uint piece in pieceIds) dirty |= peer.DoorBarriers.Remove(piece);
+                foreach (uint piece in pieceIds) dirty |= peer.RemoveDoorBarrier(piece);
                 if (door is not null) CampaignBossHelpers.ReleaseGatesForPlayer(peer, [door]);
                 if (dirty) peer.UpdateBarrier();
             }

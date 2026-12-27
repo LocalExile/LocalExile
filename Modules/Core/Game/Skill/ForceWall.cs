@@ -58,7 +58,7 @@ public static partial class Game
                 uint id = wall.Objects[i];
                 var position = centre - half + along * ((i + .5) * spacing);
                 int x = (int)Math.Round(position.X), y = (int)Math.Round(position.Y);
-                Player.TrackProjectileObject(id);
+                TrackTemporaryWallObject(id);
                 Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(ForceWallType), TemporaryWallBlob(x, y, rotation, blocking: false)),
                     wake: true, log: "Wall of Force segment");
@@ -84,13 +84,24 @@ public static partial class Game
             foreach (uint id in wall.Objects) RemoveTemporaryWallObject(wall.Area, id);
         }
 
+        readonly Dictionary<uint, Player.ProjectileRegistration> wallObjects = [];
+
+        void TrackTemporaryWallObject(uint id)
+        {
+            if (Player.RegisterProjectileObject(id) is { } registration) wallObjects.Add(id, registration);
+        }
+
         void RemoveTemporaryWallObject(GameArea area, uint id)
         {
-            Player.UntrackProjectileObject(id);
-            var remove = InstanceProtocol.RemoveObject(id);
-            if (area.Driven) area.Delta.RemoveSharedObject(id, remove);
-            else if (Active) WorldRecords(id, () => [remove], remove: true);
-            else area.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, Player);
+            if (!wallObjects.Remove(id, out var registration)) return;
+            // Removal may run from deferred surface cleanup after travel already took the objects.
+            if (Active && (!area.Driven || registration.PublishedThrough is null))
+            {
+                RemoveTrackedObject(id, registration);
+                return;
+            }
+            if (Player.UntrackProjectileObject(id, registration))
+                registration.Retire(area, area.DriverGeneration);
         }
 
         void ClearForceWalls()

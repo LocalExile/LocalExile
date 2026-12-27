@@ -184,7 +184,7 @@ public static partial class Game
             uint id = Player.TakeObjectId();
             var visual = unremoved[id] = new Visual(id, default, Player.Area);
             (judgementVisuals ??= []).Add(id, visual);
-            Player.TrackProjectileObject(id);
+            visual.Registration = Player.RegisterProjectileObject(id);
             var effect = new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = AreaArtScale(radius, art) };
             Create(id, () =>
             {
@@ -198,8 +198,8 @@ public static partial class Game
         {
             if (judgementVisuals is null || !judgementVisuals.Remove(id, out var visual)) return;
             visual.End();
-            WorldRecords(id, () => Player.UntrackProjectileObject(id) && visual.Created
-                ? [InstanceProtocol.RemoveObject(id)] : null, remove: true);
+            RemoveVisual(visual, () => Player.UntrackProjectileObject(id, visual.Registration) && visual.Created
+                ? [InstanceProtocol.RemoveObject(id)] : null);
         }
 
         // Invalidate retires them from unremoved.

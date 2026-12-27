@@ -503,22 +503,12 @@ public static partial class Game
         foreach (var g in grounds)
             if (g.Object is uint obj) (ids ??= []).Add(obj);
         if (ids is null) return;
-        if (area.Owned)
-        {
-            foreach (uint obj in ids)
-                area.Delta.RemoveSharedObject(obj, InstanceProtocol.RemoveObject(obj),
-                    $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
-            return;
-        }
+        // Drop both a still-queued create and its wake. An already projected
+        // create is retired by its own send when the write completes.
+        var packets = Automation(player).Packets;
+        lock (packets) packets.RemoveAll(packet => packet.WorldId is { } id && ids.Contains(id));
         foreach (uint obj in ids)
-            area.Objects.RecordDirect(obj, InstanceProtocol.RemoveObject(obj), AreaDelta.Kind.Remove, player);
-        if (area.Driven)
-            area.Defer(a =>
-            {
-                foreach (uint obj in ids)
-                    a.Delta.RemoveSharedObject(obj, InstanceProtocol.RemoveObject(obj),
-                        $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
-            });
+            area.Objects.RetireOwned(obj, player, $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
     }
 
     static void ClearArcaneWake(Player player)
