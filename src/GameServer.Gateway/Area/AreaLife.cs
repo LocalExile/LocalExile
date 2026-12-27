@@ -261,7 +261,8 @@ public sealed class AreaLife(GameArea area)
                 written[key] = value;
                 // WorldOutput sorts by W. A recovery earlier in that sort must stay behind the damage it follows.
                 if (step.Order.CompareTo(order) > 0) order = step.Order;
-                area.Delta.AddComponent(key.Id, InstanceProtocol.LifeUpdate(key.Id, step.Current, reservation.Flat, key.Pool,
+                area.Delta.AddComponent(key.Id,
+                    InstanceProtocol.LifeUpdate(key.Id, step.Current, reservation.Flat, key.Pool,
                     reservation.Bp, step.Reason, order.Key, order.Checkpoint));
             }
         }

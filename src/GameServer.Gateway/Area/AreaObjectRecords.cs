@@ -197,7 +197,8 @@ public sealed class AreaObjectRecords(GameArea area)
         RecordDirect(entity, bytes, kind, recipient, log, registration, null);
 
     internal void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log,
-        Player.ProjectileRegistration? registration, WorldObject? target, long? started = null, byte[][]? birthRecords = null,
+        Player.ProjectileRegistration? registration, WorldObject? target, long? started = null,
+            byte[][]? birthRecords = null,
         bool initial = false)
     {
         if (kind == AreaDelta.Kind.Message || bytes.Length < 12) return;

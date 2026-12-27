@@ -89,7 +89,8 @@ public sealed partial class Connection(Player player)
 
     internal void RetainEntryRemoval(AreaDelta.Record record)
     {
-        if (Volatile.Read(ref ServerFrame) != 0 || !record.For(player) || record.DirectRemoval is not { } sequence) return;
+        if (Volatile.Read(ref ServerFrame) != 0 || !record.For(player)
+            || record.DirectRemoval is not { } sequence) return;
         // A lockstep reconstruction may already be in the first local frame.
         bool queued = WorldOutput.CreationOf(record.Entity) == sequence;
         lock (areaPublishedGate)

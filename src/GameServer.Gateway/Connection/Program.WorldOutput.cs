@@ -88,8 +88,10 @@ public partial class Program
                     {
                         if (terminals?.TryGetValue(i, out var prefix) == true && prefix is null) return;
                         var record = accepted[i];
-                        bool initial = record.Kind == OutputRecord.RecordKind.AfterBirth && admission.Births.Contains(record.Object!);
-                        RecordDirectAreaObject(player, record, privateView, framed, terminals?.GetValueOrDefault(i), started, initial);
+                        bool initial = record.Kind == OutputRecord.RecordKind.AfterBirth
+                            && admission.Births.Contains(record.Object!);
+                        RecordDirectAreaObject(player, record, privateView, framed,
+                            terminals?.GetValueOrDefault(i), started, initial);
                     }
                     long? BeginWrite(WorldOutput.Packet packet) =>
                         packet.Creates is { } birth && !privateView && ReplayableEntity(birth.Id)
@@ -359,7 +361,8 @@ public partial class Program
             if (CreatesObject)
             {
                 if (Replaces?.Local is { } local) local.Consumed = true;
-                if (predecessor is not null && (Replaces?.Sequence ?? predecessor.AreaSequence ?? player.Connection.AreaCreateOf(id)) is { } prior)
+                if (predecessor is not null && (Replaces?.Sequence ?? predecessor.AreaSequence
+                    ?? player.Connection.AreaCreateOf(id)) is { } prior)
                     player.Connection.WorldOutput.RemovedDirect(id, prior, predecessor);
                 if (privateView)
                 {
@@ -369,7 +372,8 @@ public partial class Program
                     else area.Delta.RegisterPrivate(id, player, created);
                     return;
                 }
-                area.Objects.RecordDirect(id, Records[0], AreaDelta.Kind.Create, player, log, Registration, null, started, Records);
+                area.Objects.RecordDirect(id, Records[0], AreaDelta.Kind.Create, player, log,
+                    Registration, null, started, Records);
             }
             else if (sequence is { } original)
             {
@@ -732,7 +736,8 @@ public partial class Program
                 {
                     CreateSequence = sequence ?? 0,
                     DirectRemoval = record.Kind == OutputRecord.RecordKind.Remove ? sequence : null,
-                    LocalRemoval = record.Kind == OutputRecord.RecordKind.Remove && only is not null && target is not null
+                    LocalRemoval = record.Kind == OutputRecord.RecordKind.Remove
+                        && only is not null && target is not null
                         ? new(only, target.Sequence) : null,
                     FinalUpdates = terminals?.GetValueOrDefault(i),
                 });

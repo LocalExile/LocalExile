@@ -1802,7 +1802,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             if (removal is null) return;
             // A write overtaken before publication reached one wire and never entered replay.
             if (soleRecipient is null)
-                removal.Area.Objects.RetireShared(Id, removal.Except, removal.Generation, removal.Log, sequence, removal.FinalUpdate);
+                removal.Area.Objects.RetireShared(Id, removal.Except, removal.Generation, removal.Log,
+                    sequence, removal.FinalUpdate);
             else if (removal.Except != soleRecipient && (removal.Area.Driven || removal.Area.Owned))
                 removal.Area.Objects.RemoveCopy(Id, soleRecipient, sequence, removal.Log, removal.FinalUpdate);
             // With no driver, the predictive writer is the last owner of this late

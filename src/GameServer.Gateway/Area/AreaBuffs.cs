@@ -537,7 +537,8 @@ public sealed class AreaBuffs(GameArea area)
                     RemoveWrittenLocked(expired.Key);
                     if (rowObservers?.TryGetValue(expired.Key.Entity, out var changes) == true)
                         Interlocked.Increment(ref changes.Revision);
-                    area.Delta.AddComponent(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
+                    area.Delta.AddComponent(expired.Key.Entity,
+                        InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
                 }
                 // A staged addition can spend a slot released later in pending order.
                 foreach (var (key, staged) in pending)
