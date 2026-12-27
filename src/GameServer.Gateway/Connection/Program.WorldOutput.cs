@@ -477,19 +477,59 @@ public partial class Program
         return true;
     }
 
+    sealed class Departure(Departure? parent)
+    {
+        internal readonly Departure? Parent = parent;
+        internal readonly TaskCompletionSource Completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Func<Task>? Resolve;
+    }
+
+    static readonly AsyncLocal<Departure?> Departing = new();
+
+    /// <summary>Run the ticket claimant after cleanup. A leaving handler cannot await its own
+    /// dispatch, so the departure itself awaits that handler's resolution instead.</summary>
+    public static async Task AfterAreaDeparture(Player player, Func<Task> resolve)
+    {
+        var barrier = player.DepartureCompleted;
+        for (var current = Departing.Value; current is not null; current = current.Parent)
+        {
+            if (current.Completed.Task != barrier) continue;
+            lock (current)
+            {
+                if (barrier.IsCompleted) break;
+                current.Resolve = resolve;
+                return;
+            }
+        }
+        await barrier;
+        await resolve();
+    }
+
     /// <summary>Leave exactly once before any departure write can close the connection.</summary>
     public static async Task<bool> BeginAreaDeparture(Player player, PendingTransfer transfer)
     {
         var area = player.Area;
         long generation = area.DriverGeneration;
-        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var departure = new Departure(Departing.Value);
         try
         {
-            if (!player.TryBeginAreaDeparture(transfer, completed.Task, out var objects)) return false;
+            if (!player.TryBeginAreaDeparture(transfer, departure.Completed.Task, out var objects)) return false;
+            Departing.Value = departure;
             await SendDepartureRemovals(player, area, generation, objects, notifyLeaving: true);
             return true;
         }
-        finally { completed.TrySetResult(); }
+        finally
+        {
+            Departing.Value = departure.Parent;
+            Func<Task>? resolve;
+            lock (departure)
+            {
+                departure.Completed.TrySetResult();
+                resolve = departure.Resolve;
+                departure.Resolve = null;
+            }
+            if (resolve is not null) await resolve();
+        }
     }
 
     /// <summary>Remove the departing connection's captured objects before the area change.

@@ -1590,7 +1590,11 @@ public static partial class Game
             player.PendingTransfer = null;
         }
         if (t is null) return;
-        await player.DepartureCompleted;
+        await Program.AfterAreaDeparture(player, () => CancelClaimedTransfer(player, t));
+    }
+
+    static async Task CancelClaimedTransfer(Player player, PendingTransfer t)
+    {
         try
         {
             await RunOnAreaFrame(player, async () =>
@@ -1678,7 +1682,11 @@ public static partial class Game
             if (!ReferenceEquals(player.PendingTransfer, t)) return; // the acknowledgement, fallback timer, and CancelAreaChange can race
             player.PendingTransfer = null;
         }
-        await player.DepartureCompleted;
+        await Program.AfterAreaDeparture(player, () => CompleteTransfer(player, t, control));
+    }
+
+    static async Task CompleteTransfer(Player player, PendingTransfer t, Func<ControlRequest, Task<ControlResponse>>? control)
+    {
         string remote = player.Connection.Remote;
         var call = control ?? (request => InstanceControl.CallAsync(request));
 
