@@ -453,12 +453,7 @@ public static partial class Game
             AfterSeconds(player, duration, () =>
             {
                 if (ReferenceEquals(player.Area, area)) Expire();
-            }, cancelled: () =>
-            {
-                if (state.WardOwner != owner || state.Wards.Count == 0) return;
-                state.Wards.Clear();
-                RemoveSteelWard(area, player.Id, state, owner);
-            }, recipient: owner);
+            }, cancelled: () => CancelSteelWards(area, player.Id, state, owner), recipient: owner);
         }
         else session.Runtime.Schedule(expires, () => { if (session.Active) Expire(); });
     }
@@ -487,6 +482,13 @@ public static partial class Game
             state.WardDisplay = display;
     }
 
+    static void CancelSteelWards(GameArea area, uint id, SteelState state, Player.AreaRegistration owner)
+    {
+        if (state.WardOwner != owner || state.Wards.Count == 0) return;
+        state.Wards.Clear();
+        RemoveSteelWard(area, id, state, owner);
+    }
+
     static void RemoveSteelWard(GameArea area, uint id, SteelState state, Player.AreaRegistration owner)
     {
         if (state.WardDisplay is { } display) area.Buffs.ClearIfCurrent(id, display);
@@ -500,8 +502,6 @@ public static partial class Game
         using var mutation = ProjectileMutation(player, advance: false);
         state.Refill++;
         ClearSteelwormLocked(player, state);
-        if (state.Wards.Count == 0) return;
-        state.Wards.Clear();
-        PresentSteelWard(player, state);
+        if (state.WardOwner is { } owner) CancelSteelWards(player.Area, player.Id, state, owner);
     }
 }
