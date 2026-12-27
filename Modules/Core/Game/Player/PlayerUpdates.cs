@@ -106,7 +106,11 @@ public static partial class Game
         {
             AreaUpdateContext.Value = null;
             Program.ProjectileOutputGuard.Value = previous;
-            player.PlayerUpdatesWorker.Complete(state.Rules, null, state, state.Generation);
+            // Admission can displace a posted activation before its content timer exists.
+            // Only the still-bound generation may give up this connection's lease.
+            if (ReferenceEquals(player.PlayerUpdatesState, state)
+                && player.PlayerUpdatesWorker.Current(state.Rules, null, state, state.Generation))
+                player.RetirePlayerUpdates();
         }
         async Task Drive(PlayerUpdateRole role, Func<Task> loop)
         {
