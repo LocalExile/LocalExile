@@ -480,20 +480,7 @@ public static partial class Game
             if (!m.WorldHidden && ((!m.Dead && m.Life > 0) || corpse || scriptedZeroLife) && m.OwnerId != player.Id)
                 AddMonsterCreate(player, id, m, now, only: player);
         }
-        foreach (var peer in peers)
-            if (peer is { } other && other.Connection.PlayerSent && !other.Closed && !other.LeavingArea && other.PeerTemplate is not null)
-            {
-                // A peer joining this same frame broadcasts its own create below. A later join will
-                // do so in its first frame. Replay only established peers in this shared area.
-                if (ReferenceEquals(other.Area, area) && player.Frames.WaitingFirstFrame(other)) continue;
-                var otherAt = other.Walk.Position(now);
-                foreach (var (bytes, kind) in PlayerCreate(other, player, now))
-                    area.Delta.Add(other.Id, bytes,
-                        kind == AreaDelta.Kind.Create ? $"0x02bb create peer player 0x{other.Id:x} ({CharacterName(other)}) at ({otherAt.X}, {otherAt.Y})" : null,
-                        kind, only: player);
-                if (ReferenceEquals(other.Area, area))
-                    other.ProjectileRuntime?.ReplaySuppressedStormOrbsTo(player);
-            }
+        foreach (var peer in peers) ReplayPeer(player, peer, now);
         var selfAt = player.Walk.Position(now);
         ShowPlayer(player, peers, now,
             $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) at ({selfAt.X}, {selfAt.Y})");
@@ -504,6 +491,21 @@ public static partial class Game
         area.Stats.Join(player);
         // A continuing Writ cast needs the actor and ArenaMiddle on the returning client first.
         MavenArena.Of(player)?.ReplayCast(player);
+    }
+
+    static void ReplayPeer(Player viewer, Player peer, double now)
+    {
+        var stay = peer.Registration;
+        if (!peer.Connection.PlayerSent || !peer.CanPublishToArea || peer.PeerTemplate is null) return;
+        bool local = ReferenceEquals(peer.Area, viewer.Area);
+        // Same-world entrants broadcast their own create in their first frame.
+        if (local ? viewer.Frames.WaitingFirstFrame(peer) : !viewer.Registration.TryIntroducePeer(stay)) return;
+        var at = peer.Walk.Position(now);
+        foreach (var (bytes, kind) in PlayerCreate(peer, viewer, now))
+            viewer.Area.Delta.Add(peer.Id, bytes,
+                kind == AreaDelta.Kind.Create ? $"0x02bb create peer player 0x{peer.Id:x} ({CharacterName(peer)}) at ({at.X}, {at.Y})" : null,
+                kind, only: viewer);
+        if (local) peer.ProjectileRuntime?.ReplaySuppressedStormOrbsTo(viewer);
     }
 
     // The instance's players whose area is not this one: an SSF town's solo worlds share the instance's presence (chat,
@@ -528,7 +530,8 @@ public static partial class Game
             _ = other.Frames.Run(() =>
             {
                 if (player.Registration != source || other.Registration != recipient
-                    || !player.CanPublishToArea || !other.CanPublishToArea || !other.Area.Owned) return;
+                    || !player.CanPublishToArea || !other.CanPublishToArea || !other.Area.Owned
+                    || !recipient.TryIntroducePeer(source)) return;
                 foreach (var (bytes, kind) in records)
                     other.Area.Delta.Add(player.Id, bytes, kind == AreaDelta.Kind.Create ? log : null, kind, only: other);
             });
@@ -689,6 +692,8 @@ public static partial class Game
     {
         if (player.Instance is null || !player.Area.Owned || player.Instance.Presence.BeginWorldEntry(player) is not { } peers) return;
         double now = AreaTime(player);
+        foreach (var peer in peers)
+            if (!ReferenceEquals(peer.Area, player.Area)) ReplayPeer(player, peer, now);
         ShowPlayer(player, peers, now, $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) again after a failed area change");
         foreach (uint id in player.MinionOrigins.Keys)
         {

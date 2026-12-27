@@ -423,6 +423,12 @@ public sealed partial class Player
     {
         readonly WeakReference<Player> owner;
         internal bool WorldEntered;
+        // The client keeps peers during a failed transfer. Record introductions on the
+        // viewer's frame, so a skipped cross-world send can still be replayed on return.
+        System.Runtime.CompilerServices.ConditionalWeakTable<AreaRegistration, object>? introducedPeers;
+        public bool TryIntroducePeer(AreaRegistration peer) =>
+            (Entity.introducedPeers ??= new()).TryAdd(peer, peer);
+
 
         // A failed transfer ends the stay but keeps the entity, its gameplay effects and
         // any pool transitions not yet written. Actual displacement ends both lifetimes.
