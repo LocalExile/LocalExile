@@ -2335,6 +2335,36 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public IReadOnlySet<(int X, int Y)> SightBarrier => Barrier switch { DoorLayers layers => layers.Sight, var walk => walk };
 
+    // DoorBarriers guards both layers. Callers can batch edits before one UpdateBarrier.
+    public void SetDoorBarrier(uint id, IReadOnlySet<(int X, int Y)> walk, IReadOnlySet<(int X, int Y)>? sight = null)
+    {
+        lock (DoorBarriers)
+        {
+            DoorBarriers[id] = walk;
+            if (sight is null) SightDoorBarriers.Remove(id);
+            else SightDoorBarriers[id] = sight;
+        }
+    }
+
+    public bool RemoveDoorBarrier(uint id, IReadOnlySet<(int X, int Y)>? expected = null)
+    {
+        lock (DoorBarriers)
+        {
+            if (expected is not null && !ReferenceEquals(DoorBarriers.GetValueOrDefault(id), expected)) return false;
+            return DoorBarriers.Remove(id) | SightDoorBarriers.Remove(id);
+        }
+    }
+
+    public bool TryAddDoorBarrier(uint id, IReadOnlySet<(int X, int Y)> walk)
+    {
+        lock (DoorBarriers) return DoorBarriers.TryAdd(id, walk);
+    }
+
+    public IReadOnlySet<(int X, int Y)>? DoorBarrier(uint id)
+    {
+        lock (DoorBarriers) return DoorBarriers.GetValueOrDefault(id);
+    }
+
     public void UpdateBarrier()
     {
         // Door writers can already hold DoorBarriers. Serialize the rebuild through publication.
