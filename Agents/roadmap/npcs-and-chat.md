@@ -25,6 +25,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Special and influenced maps remain open.
   Measure generation weights and progression transitions against the documented local assumptions.
   Common vendor recipes and transactional quoted settlement are implemented.
+  The cursor and offer should stay unchanged after an invalid placement on a full grid (live check pending).
   Verify quote/acceptance in the real client; complete special league/unique recipes and audit all affix sale prices.
   See [vendor recipes](../docs/protocol/24-vendor-recipes.md) for the remaining scope.
   The opt-in development Nessa catalogue retains legacy MapWorlds and unique map identities.

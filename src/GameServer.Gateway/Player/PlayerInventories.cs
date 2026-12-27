@@ -2314,7 +2314,7 @@ public sealed partial class PlayerInventories
     /// Offers an item for sale at (x, y) of the offer window. An item in an inventory stays in its cell, as the greyed
     /// imprint; the held item goes back to the main inventory cell it was picked up from (or the first free one) and waits
     /// there the same way. Returns the row and the item where it waits, or null (nothing changes): it is not there, it is
-    /// offered already, or there is no room for the held item.
+    /// offered already, the offer cells are unavailable, or there is no room for the held item.
     /// </summary>
     public (byte Row, InventoryItem Item)? Offer(byte row, uint itemId, byte x, byte y, Func<Item, Shape?> shapeOf)
     {
@@ -2324,9 +2324,22 @@ public sealed partial class PlayerInventories
         {
             if (IsMercenaryRow(row) || _offered.ContainsKey(itemId) || ItemsIn(row).FirstOrDefault(i => i.Id == itemId) is not { } it
                 || it.Item.Stolen || it.Item.MercenaryLocked || it.Item.SkinTransferSource is not null || it.Item.Sockets.Any(s => s.Gem is not null)) return null;
+            // Both vendor sales and player trades use this grid. Check the actual offer coordinates before
+            // moving a held item back to its waiting cell, even for a client-selected placement.
+            var grid = NpcShops.Offer;
+            if (_offered.Count >= grid.Width * grid.Height || shapeOf(it.Item) is not { Width: > 0, Height: > 0 } shape
+                || x + shape.Width > grid.Width || y + shape.Height > grid.Height) return null;
+            if (_offered.Count > 0)
+                foreach (var items in _items.Values)
+                    foreach (var other in items)
+                    {
+                        if (!_offered.TryGetValue(other.Id, out var at)) continue;
+                        if (shapeOf(other.Item) is not { Width: > 0, Height: > 0 } occupied
+                            || at.X < x + shape.Width && x < at.X + occupied.Width
+                            && at.Y < y + shape.Height && y < at.Y + occupied.Height) return null;
+                    }
             if (row == Cursor)
             {
-                var shape = shapeOf(it.Item) ?? new(1, 1, "");
                 var main = ItemsIn(MainInventory);
                 bool FreeAt(byte cx, byte cy) => cx + shape.Width <= InstanceInventories.PlayerDefaults[MainInventory].Width
                     && cy + shape.Height <= InstanceInventories.PlayerDefaults[MainInventory].Height

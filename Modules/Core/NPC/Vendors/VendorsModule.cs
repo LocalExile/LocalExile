@@ -71,6 +71,7 @@ public sealed class VendorsModule : IModule
         GameEvents.InventoryPlace.Add(module.Manifest.Id, async (player, place) =>
         {
             if (player.Sale is not { } sale || place.InventoryId != sale.Mine) return false;
+            if (place.X >= NpcShops.Offer.Width || place.Y >= NpcShops.Offer.Height) return true;
             uint cursor = PlayerInventories.InventoryId(PlayerInventories.Cursor);
             var held = ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault();
             if (held is not null) await OfferForSale(player, sale, cursor, held.Id, (byte)place.X, (byte)place.Y);
