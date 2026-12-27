@@ -688,10 +688,10 @@ public static partial class Game
             if (restoreSkills || built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsDynamicChanged)
                 frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted) return;
-            // An isolated hidden gain leaves the skill list current. On visibility, send just the balance
-            // through the same single in-flight task, even when the stat graph has nothing to publish.
+            // Soul balances are independent of the skill list. A channel can defer that list for
+            // many frames, but its balance can still use the single in-flight publication slot.
             soulsOnly = frame.Publish is null && !frame.PublishValues;
-            if (soulsOnly && (dropPrivate || player.HasClient || player.SkillListPending || !VaalSoulsUnpresented(player))) return;
+            if (soulsOnly && (dropPrivate || player.HasClient || !VaalSoulsUnpresented(player))) return;
             renewedAura = frame.RenewedAura && frame.Publish is null;
             why = renewedAura ? PlayerStatChange.Auras : frame.Publish;
             frame.Publish = null;

@@ -64,6 +64,9 @@ public partial class Program
                     if (rules is not null && (!ReferenceEquals(GameLogicOrNull, rules) || !rules.WorldAdmissionActive)) return false;
                     if (ProjectileOutputGuard.Value is { } guard && !guard()) return false;
                     if (still is not null && !still()) return false;
+                    // A server-driven observer can unsubscribe in its first callback. The builder
+                    // commits one baseline for the whole batch, so finish it with that observer.
+                    var observer = player.HasClient ? null : Outgoing;
                     if (atGate(admission) is not { } batch) return false;
                     if (output.TryAdmit(batch, admission, output.Started && player.Connection.LockstepClient) is not { } immediate)
                         return false;
@@ -74,7 +77,8 @@ public partial class Program
                     // No module callback is retained in the frame queue or invoked while flushing it.
                     atGate = null!; still = null; rules = null;
                     foreach (var packet in immediate)
-                        await WritePacket(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet).ConfigureAwait(false);
+                        await WritePacketCore(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet,
+                            ownedBytes: false, observer).ConfigureAwait(false);
                     List<WorldObject>? created = null, removed = null;
                     for (int i = 0; i < immediate.Count; i++)
                     {

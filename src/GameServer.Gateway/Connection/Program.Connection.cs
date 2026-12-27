@@ -788,6 +788,7 @@ public partial class Program
     // Projectile impacts commit their short locked damage mutation inside this gate before relocation.
     // A factory samples clock-sensitive state and constructs its packet after earlier sends; null sends nothing.
     /// <summary>Sees every message before it is encrypted and written (a test's or a tool's observer); it must copy what it keeps.</summary>
+    /// <remarks>An immediate world batch for a server-driven player uses one observer for all its records.</remarks>
     public static Action<Player, byte[]>? Outgoing;
     /// <summary>The player each connection's ciphers send for (Player.Session), for <see cref="Outgoing"/>.</summary>
     internal static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConnectionCiphers, Player> PlayersByCiphers = new();
@@ -1034,29 +1035,29 @@ public partial class Program
         WritePacketCore(remote, stream, ciphers, bytes, log, record, ownedBytes: true);
 
     static Task WritePacketCore(string remote, NetworkStream stream, ConnectionCiphers ciphers,
-        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes)
+        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes, Action<Player, byte[]>? observer = null)
     {
         if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(ciphers, stream))
         {
-            if (wireBatch.TryQueue(remote, bytes, log))
+            if (wireBatch.TryQueue(remote, bytes, log, observer))
             {
                 RecordBatchedSend(ciphers, bytes);
                 return Task.CompletedTask;
             }
             // The batch paused or disposed after IsActiveFor: its send gate is released, so reacquire it before writing.
             return TrackBatchedWriteAsync(
-                WritePacketDirectGatedAsync(remote, stream, ciphers, bytes, log, record, ownedBytes),
+                WritePacketDirectGatedAsync(remote, stream, ciphers, bytes, log, record, ownedBytes, observer),
                 ciphers, bytes);
         }
-        return WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes);
+        return WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes, observer);
     }
 
     // Called under the send gate: the caller already owns the wire order (SendAsync, a batch, or a single-record path).
     static Task WritePacketDirect(string remote, NetworkStream stream, ConnectionCiphers ciphers,
-        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes)
+        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes, Action<Player, byte[]>? observer = null)
     {
         SupersedeQueuedTalks(ciphers, bytes);
-        string? trace = Written(remote, ciphers, bytes, log, record);
+        string? trace = Written(remote, ciphers, bytes, log, record, observer: observer);
         Task write = WriteCore(stream, ciphers, bytes, ownedBytes);
         if (!write.IsCompletedSuccessfully) return FinishWritePacketAsync(write, trace);
         if (trace is not null) Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
@@ -1065,11 +1066,11 @@ public partial class Program
 
     // Fallback when a WireBatch stopped being active before a send could queue: take the send gate and write directly.
     static async Task WritePacketDirectGatedAsync(string remote, NetworkStream stream, ConnectionCiphers ciphers,
-        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes)
+        byte[] bytes, string? log, WorldOutput.Packet? record, bool ownedBytes, Action<Player, byte[]>? observer = null)
     {
         var gate = SendGates.GetValue(ciphers, static _ => new(1, 1));
         await gate.WaitAsync().ConfigureAwait(false);
-        try { await WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes).ConfigureAwait(false); }
+        try { await WritePacketDirect(remote, stream, ciphers, bytes, log, record, ownedBytes, observer).ConfigureAwait(false); }
         finally { gate.Release(); }
     }
 
@@ -1178,14 +1179,16 @@ public partial class Program
 
     // What a packet's write tells the rest of the server before the wire: its log line, the history, the mirror to the
     // instance's other clients. Its move trace, if traced, for after the write.
-    static string? Written(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, WorldOutput.Packet? record, bool recordHistory = true)
+    static string? Written(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, WorldOutput.Packet? record, bool recordHistory = true,
+        Action<Player, byte[]>? observer = null)
     {
-        WrittenEffects(remote, ciphers, bytes, log, recordHistory);
+        WrittenEffects(remote, ciphers, bytes, log, recordHistory, observer);
         return MoveTrace && bytes.Length >= 6 && (bytes[0] << 8 | bytes[1]) is 0x01ab or 0x01b7 or 0x01ba
             ? Convert.ToHexString(bytes) : null;
     }
 
-    static void WrittenEffects(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, bool recordHistory = true)
+    static void WrittenEffects(string remote, ConnectionCiphers ciphers, byte[] bytes, string? log, bool recordHistory = true,
+        Action<Player, byte[]>? observer = null)
     {
         if (log is not null)
         {
@@ -1197,15 +1200,16 @@ public partial class Program
         if (ServerTrace.Packets && PacketHistory.Kept(sent: true, PacketHistory.IdOf(bytes)))
             Console.WriteLine($"[packets] {remote} => 0x{PacketHistory.IdOf(bytes):x4} {bytes.Length} B: {Convert.ToHexString(bytes)}");
         if (recordHistory) HistoryFor(ciphers).Sent(bytes);   // before Write, which encrypts the bytes in place
-        NotifyOutgoing(ciphers, bytes);
+        NotifyOutgoing(ciphers, bytes, observer);
     }
 
     // What the wire is about to send for a connection: the benchmark/observer hook and, under the lag probe only, the
     // lockstep request -> action record write timing. Both the direct packet paths and SendBatched call this once.
-    static void NotifyOutgoing(ConnectionCiphers ciphers, byte[] bytes)
+    static void NotifyOutgoing(ConnectionCiphers ciphers, byte[] bytes, Action<Player, byte[]>? observer = null)
     {
         bool traceLockstep = ConnectionPerformance.TraceLockstep;
-        if (Outgoing is null && !traceLockstep) return;
+        observer ??= Outgoing;
+        if (observer is null && !traceLockstep) return;
         if (!PlayersByCiphers.TryGetValue(ciphers, out var player)) return;
         if (traceLockstep && bytes.Length >= 6)
         {
@@ -1214,7 +1218,7 @@ public partial class Program
                 && BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) == player.Id)
                 player.Connection.Performance.LockstepResponse(id);
         }
-        Outgoing?.Invoke(player, bytes);
+        observer?.Invoke(player, bytes);
     }
 
     // At the send gate so an already-taken frame cannot reopen a panel after a direct close reaches the client.
@@ -1396,7 +1400,7 @@ public partial class Program
         internal bool IsActiveFor(ConnectionCiphers ciphers, NetworkStream? target = null) =>
             active && ReferenceEquals(Ciphers, ciphers) && (target is null || ReferenceEquals(target, stream));
 
-        internal bool TryQueue(string remote, byte[] bytes, string? log)
+        internal bool TryQueue(string remote, byte[] bytes, string? log, Action<Player, byte[]>? observer = null)
         {
             lock (sync)
             {
@@ -1411,7 +1415,7 @@ public partial class Program
                     buffer = next;
                 }
                 SupersedeQueuedTalks(Ciphers, bytes);
-                WrittenEffects(remote, Ciphers, bytes, log);
+                WrittenEffects(remote, Ciphers, bytes, log, observer: observer);
                 if (bytes.Length > 0)
                 {
                     Buffer.BlockCopy(bytes, 0, buffer!, length, bytes.Length);

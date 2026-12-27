@@ -963,7 +963,7 @@ public static partial class Game
             }
             byte[] statsPacket = PublishPlayerStats(player);
             byte[][] skillPackets = PlayerSkillsBatchesIfChanged(player, skills);
-            if (!player.HasClient && !player.SkillListPending && VaalSoulPresentation(player) is { } souls)
+            if (!player.HasClient && VaalSoulPresentation(player) is { } souls)
                 skillPackets = [.. skillPackets, souls];
             if (statsPacket.Length == 0) return skillPackets;
             if (skillPackets.Length == 0) return [statsPacket];
