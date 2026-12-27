@@ -975,7 +975,10 @@ public sealed class MonsterIgnites
     public void Renew(double now, double perSecond, double seconds, ulong source) =>
         Renew(now, perSecond, seconds, source, default);
 
-    public void Renew(double now, double perSecond, double seconds, ulong source, KillLootSupport loot)
+    public void Renew(double now, double perSecond, double seconds, ulong source, KillLootSupport loot) =>
+        Renew(now, perSecond, seconds, source, loot, null);
+
+    public void Renew(double now, double perSecond, double seconds, ulong source, KillLootSupport loot, Player? owner)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return;
         double end = now + seconds / expiryRate;
@@ -983,7 +986,7 @@ public sealed class MonsterIgnites
         if (index >= 0)
         {
             var current = active[index];
-            if (current.DamagePerSecond == perSecond && current.Loot == loot)
+            if (current.DamagePerSecond == perSecond && current.Loot == loot && ReferenceEquals(current.SpreadOwner, owner))
             {
                 active[index] = current with { Until = end };
                 return;
@@ -991,7 +994,7 @@ public sealed class MonsterIgnites
             active[index] = current with { Until = now };
         }
         StartIfIdle(now);
-        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot));
+        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot, SpreadOwner: owner));
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to
