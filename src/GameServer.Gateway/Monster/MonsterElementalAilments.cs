@@ -820,12 +820,13 @@ public sealed class MonsterElementalAilments
         double from = source?.From ?? 0;
         if (kind is Kind.Shock or Kind.Freeze && double.IsFinite(now))
         {
-            // A recipient can enter or leave a radius long after the original hit. An unchanged
-            // magnitude covers one continuous interval, even when a different holder supplies it.
+            // Coverage starts on entry. Even at equal magnitude a held shock belongs
+            // to the source and original deadline that qualified for the extension.
             from = Math.Max(from, now);
             if (SpreadOf(kind) is { } previous)
             {
                 if (applies && previous.Magnitude == source!.Magnitude && previous.FreezeDamageTakenPct == source.FreezeDamageTakenPct
+                    && (kind != Kind.Shock || previous.Source == source.Source && previous.Until == source.Until)
                     && !Expired(previous, now))
                     from = previous.From;
                 else
