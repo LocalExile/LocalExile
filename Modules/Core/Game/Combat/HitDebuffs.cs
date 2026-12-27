@@ -197,16 +197,17 @@ public static partial class Game
             return total;
         }
 
-        public IEnumerable<double> Boundaries(double from, double until)
+        public bool Overlaps(double from, double until) => from < until && from < lastEnd && until > firstStart;
+
+        public void CollectChanges(double from, double until, ref List<double>? cuts)
         {
+            if (!Overlaps(from, until)) return;
             foreach (var effect in effects)
             {
-                if (effect.From > from && effect.From < until) yield return effect.From;
-                if (effect.Until > from && effect.Until < until) yield return effect.Until;
+                if (effect.From > from && effect.From < until) (cuts ??= []).Add(effect.From);
+                if (effect.Until > from && effect.Until < until) (cuts ??= []).Add(effect.Until);
             }
         }
-
-        public bool Overlaps(double from, double until) => from < until && from < lastEnd && until > firstStart;
 
         public double Average(double from, double until, Func<int, double> factor)
         {

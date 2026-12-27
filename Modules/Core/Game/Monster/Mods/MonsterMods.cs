@@ -1296,8 +1296,15 @@ public static partial class Game
     {
         if (!(from < until)) return null;
         List<double>? cuts = null;
-        if (MaimDotTaken.TryGetValue(m, out var maim) && maim.Overlaps(from, until))
-            foreach (double cut in maim.Boundaries(from, until)) (cuts ??= []).Add(cut);
+        if (MaimDotTaken.TryGetValue(m, out var maim)) maim.CollectChanges(from, until, ref cuts);
+        if (m.MaledictedUntil > from)
+        {
+            if (MinionMalediction.TryGetValue(m, out var intervals))
+            {
+                intervals.CollectChanges(from, until, ref cuts);
+            }
+            else if (m.MaledictedUntil < until) (cuts ??= []).Add(m.MaledictedUntil);
+        }
         CollectWitherChanges(m, from, until, ref cuts);
         m.Ailments.SettleEndedHolds(until);
         for (double at = m.Ailments.NextChangeAt(from); at < until; at = m.Ailments.NextChangeAt(at))

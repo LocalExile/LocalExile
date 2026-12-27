@@ -299,9 +299,21 @@ public static partial class Game
         });
     }
 
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> MinionMalediction = new();
+
+    static void ApplyMinionMalediction(SpawnedMonster monster, double now)
+    {
+        bool started = monster.MaledictedUntil <= now;
+        monster.MaledictedUntil = Math.Max(monster.MaledictedUntil, now + 2.0); // ReminderText[123]
+        var intervals = MinionMalediction.GetOrCreateValue(monster);
+        if (started) intervals.ForgetEnded(now - 10);
+        intervals.Add(now, monster.MaledictedUntil, 10);
+        if (started) monster.PresentationChanged?.Invoke();
+    }
+
     static int MaledictionPct(SpawnedMonster monster, double now) =>
-        now < monster.MaledictedUntil ||
-        (monster.HasCurses && monster.Curses.Malediction(now))
+        now < monster.MaledictedUntil && (!MinionMalediction.TryGetValue(monster, out var intervals) || intervals.Strongest(now) > 0)
+        || (monster.HasCurses && monster.Curses.Malediction(now))
         || monster.Ignites.HasMalediction(now)
         || HasBlindMalediction(monster, now)
         || (monster.HasSourceValues && (monster.HasSourceValue(ProfaneMaledictionSourceKey)
