@@ -330,7 +330,8 @@ public static class DeliriumVolatiles
                     ? [EntityVariable.Int("RandomHeightOffset", 0), EntityVariable.Int("RandomNumber", o.AnimationSeed % 8)]
                     : o.Variables,
             },
-            ownedCurrent: () => Here(player, area, instance) && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
+            ownedCurrent: () => Here(player, area, instance)
+                && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
             owned: (id, m) =>
             {
                 m.NoRewards = true;
@@ -515,7 +516,8 @@ public static class DeliriumVolatiles
             extraStats: InvulnerableClientStats(),
             placement: MonsterPlacement.Established,
             shape: o => o with { Blocking = false },
-            ownedCurrent: () => Here(player, area, instance) && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
+            ownedCurrent: () => Here(player, area, instance)
+                && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
             owned: (id, m) =>
             {
                 m.NoRewards = true;
