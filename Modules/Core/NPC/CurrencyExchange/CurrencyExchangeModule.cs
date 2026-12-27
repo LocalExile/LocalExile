@@ -317,7 +317,7 @@ public sealed class CurrencyExchangeModule : IModule
     /// <summary>The table's fee by the option: gold per item, or for a cheap item items per gold, which a dearer fee
     /// makes fewer; at least 1. A <see cref="ExchangeOptions.GoldFee"/> of exactly 0 makes it 0 (free), a negative or
     /// non-finite one counts as 1, and a <c>currency_exchange_gold_fee</c> quantity still overrides the result either
-    /// way.</summary>
+    /// way: exactly 0 is free, anything else at least 1.</summary>
     static uint FeeOf(IPlayer player, ExchangeItems.Row row)
     {
         double multiplier = Options.GoldFee;
@@ -328,7 +328,7 @@ public sealed class CurrencyExchangeModule : IModule
         if (Quantities.HasOverrides)
             fee = Quantities.OfDouble("currency_exchange_gold_fee", fee, CurrencyExchangeFeeInputs,
                 [row.Fee, multiplier, row.ItemsPerGold ? 1 : 0], LeagueFor(PlayerOf(player)));
-        return (uint)Math.Clamp(fee, free ? 0 : 1, uint.MaxValue);
+        return fee == 0 ? 0 : (uint)Math.Clamp(fee, 1, uint.MaxValue);
     }
 
     Task SendFee(IPlayer player, uint item)
