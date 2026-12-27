@@ -845,14 +845,20 @@ public static partial class Game
             else walk.Cancel(now);
         }
         if (!walk.Slides) { Stop(); return; }
+        InterruptMonsterSlide(m, now, Stop);
+    }
+
+    // Death also commits the corpse clock when it stops the walk. Keep the original landing
+    // until the stop frame's last step has been checked, even if the frame began on the bank.
+    static void InterruptMonsterSlide(SpawnedMonster m, double now, Action stop)
+    {
+        var walk = m.Walk;
         var here = walk.Position(now);
+        var landing = walk.Destination;
         var ground = GroundedMonsterCell(m, here);
+        stop();
         if (ground == here)
         {
-            // A stop frame can start on the bank and still take a last step over the gap.
-            // Keep the original landing until we have checked the actual stop cell.
-            var landing = walk.Destination;
-            Stop();
             var stopped = walk.Destination;
             ground = GroundedMonsterCell(m, stopped, landing);
             if (ground == stopped) return;

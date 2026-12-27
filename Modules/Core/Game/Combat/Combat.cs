@@ -5928,6 +5928,7 @@ public static partial class Game
         if (player.CorpseWalks(id, m)) return true;
         int ticks = CorpseBodyTicks(m.Variety is { } variety ? Monsters.CorpseUnblockMs(variety.Id) : 150);
         if (!player.RetainCorpseBody(id, m, ticks) || player.CorpseDeath(id, m) is not { } death) return false;
+        var binding = m.Binding;
         _ = AreaFrames.Start(async () =>
         {
             try
@@ -5936,12 +5937,9 @@ public static partial class Game
                 var waitTask = PlayerAreaDelay(player, CorpseDeathWaitSeconds, delayCts.Token);
                 var winner = await Task.WhenAny(death, waitTask);
                 delayCts.Cancel();
-                if (winner != death)
-                    if (player.Connection.LockstepFrame is { } frame && player.CorpseAwaitsDeathOf(id))
-                    {
-                        StepWalkers(player, frame.Start);
-                        player.CorpseDied(id, frame);
-                    }
+                if (winner != death && player.Connection.LockstepFrame is { } frame
+                    && ReferenceEquals(m.Binding, binding) && ReferenceEquals(player.CorpseDeath(id, m), death))
+                    FinishCorpseWalk(player, id, m, frame);
                 if (!death.IsCompletedSuccessfully) return;
                 // The clear waits for the frame that starts at the death plus its clip's frames.
                 for (double at = death.Result + ticks * (FrameMs / 1000d); AreaTime(player) < at - 1e-6 && !player.Closed && !player.LeavingArea;)
@@ -6006,9 +6004,16 @@ public static partial class Game
         if (!player.Area.Monsters.TryGetValue(id, out var m)) return;
         bool kept = life == 0 && !player.DeathWritten(id, m) && KeepCorpseLocked(player, id, m);
         player.NoteLifeWritten(id, m, life);
-        if (!kept || !player.CorpseAwaitsDeathOf(id)) return;
+        if (kept) FinishCorpseWalk(player, id, m, frame);
+    }
+
+    static void FinishCorpseWalk(Player player, uint id, SpawnedMonster m, (double Start, double End) frame)
+    {
+        if (!player.CorpseAwaitsDeathOf(id) || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m)) return;
         StepWalkers(player, frame.Start);
-        player.CorpseDied(id, frame);
+        if (m.Walk.Slides)
+            InterruptMonsterSlide(m, frame.Start, () => player.CorpseDied(id, frame));
+        else player.CorpseDied(id, frame);
     }
 
     // A monster died (its life reached 0 from the player's attack or skill): the player gains its experience when near
