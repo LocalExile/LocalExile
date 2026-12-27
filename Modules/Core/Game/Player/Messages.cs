@@ -437,9 +437,13 @@ public static partial class Game
                                 return;
                             if (cur.Retries < MaxHoldGraceDefers)
                             {
+                                var newer = cur.Pending.Count > 0 ? cur.Pending.ToArray() : [];
+                                cur.Pending.Clear();
                                 int nextRetry = cur.Retries + 1;
                                 for (int ri = 0; ri < batch.Length; ri++)
                                     EnqueueHoldGraceLocked(p, cur, batch[ri]);
+                                for (int ni = 0; ni < newer.Length; ni++)
+                                    EnqueueHoldGraceLocked(p, cur, newer[ni]);
                                 replayGen = ReserveHoldGraceReplayLocked(cur, nextRetry);
                                 shouldReturn = true;
                             }
@@ -466,9 +470,18 @@ public static partial class Game
                     for (int k = 0; k < batch.Length; k++)
                     {
                         if (batch[k].Id != InstanceProtocol.ChannelEndId) continue;
-                        await OnClientMessagesCore([(batch[k].Id, batch[k].Bytes)], [], p, batch[k].ReadAt, batch[k].WalkedUp,
-                            MaxHoldGraceDefers, replayed: true);
                         bool genValid;
+                        lock (cur.Sync) genValid = cur.Generation == gen;
+                        if (!genValid || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                            || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
+                            || p.ActionInterruptionGeneration != interruption)
+                        {
+                            PreserveRemainingChannelEnds(batch, k);
+                            return;
+                        }
+                        var item = batch[k];
+                        await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, item.ReadAt, item.WalkedUp,
+                            MaxHoldGraceDefers, replayed: true, bufferedWhirl: item.Whirl);
                         lock (cur.Sync) genValid = cur.Generation == gen;
                         if (!genValid || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                             || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
@@ -544,6 +557,7 @@ public static partial class Game
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
         finally
         {
+            int? replayGen = null;
             lock (cur.Sync)
             {
                 if (cur.Generation == gen && cur.Epoch == epoch
@@ -551,9 +565,20 @@ public static partial class Game
                 {
                     cur.InFlight = false;
                     if (!cur.Scheduled)
-                        ClearHoldGraceSlotLocked(p, cur, preserveChannelEnd: p.Paused);
+                    {
+                        if (!p.Paused && !p.Closed && !p.LeavingArea && p.PlayerLife > 0
+                            && !p.Connection.LockstepClient
+                            && p.ProjectileEpoch == epoch
+                            && p.ActionInterruptionGeneration == interruption
+                            && cur.Pending.Count > 0)
+                            replayGen = ReserveHoldGraceReplayLocked(cur, 0);
+                        else
+                            ClearHoldGraceSlotLocked(p, cur, preserveChannelEnd: p.Paused);
+                    }
                 }
             }
+            if (replayGen is int rgen)
+                DispatchHoldGraceReplay(p, cur, epoch, interruption, 0, rgen);
         }
     }
 
@@ -646,7 +671,6 @@ public static partial class Game
                 bool handled = false;
                 int epoch = 0, interruption = 0;
                 int? drainGen = null;
-                bool drainNow = HoldEndsWithin(player, HoldEndGraceSeconds) <= 0;
                 lock (channelSlot.Sync)
                 {
                     bool active = channelSlot.InFlight || channelSlot.Pending.Count > 0;
@@ -658,7 +682,7 @@ public static partial class Game
                             && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
                         {
                             EnqueueHoldGraceLocked(player, channelSlot, new(id, bytes, walkedUp, aimReadAt, null));
-                            if (drainNow && !channelSlot.InFlight)
+                            if (HoldEndsWithin(player, HoldEndGraceSeconds) <= 0 && !channelSlot.InFlight)
                             {
                                 channelSlot.Scheduled = false;
                                 drainGen = ++channelSlot.Generation;

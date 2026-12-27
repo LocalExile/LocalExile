@@ -699,7 +699,7 @@ public sealed partial class MercenaryModule
     {
         void ClearArea(GameArea a)
         {
-            if (a.Monsters.Remove(entityId)) a.MonstersVersion++;
+            a.Monsters.Remove(entityId);
             a.Stats.Removed(entityId);
             a.Buffs.Clear(entityId, PhysicalAegisBuffRow, entityId);
             a.Buffs.Clear(entityId, PhysicalAegisDepletedBuffRow, entityId);
@@ -769,9 +769,9 @@ public sealed partial class MercenaryModule
             }
             if (hadAllyAura) NotifyCompanionAllyAurasChanged(player, hadKingmaker);
             RemoveEntitySync(player, entityId);
-            if (player.Area.Monsters.Remove(entityId)) player.Area.MonstersVersion++;
-            if (player.Instance?.World.Area is { } worldArea && worldArea.Monsters.Remove(entityId))
-                worldArea.MonstersVersion++;
+            player.Area.Monsters.Remove(entityId);
+            if (player.Instance?.World.Area is { } worldArea)
+                worldArea.Monsters.Remove(entityId);
             player.MinionOrigins.TryRemove(entityId, out _);
         }
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);

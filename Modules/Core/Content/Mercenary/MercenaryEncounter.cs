@@ -449,7 +449,9 @@ public sealed partial class MercenaryModule
             if (sentEncounterData.TryGetValue(player, out _)) return;
             sentEncounterData.Add(player, new object());
         }
-        await EnsureAreaRulesSent(player);
+        var area = player.Area;
+        long epoch = CurrentAreaEpoch(player);
+        await EnsureAreaRulesSent(player, still: () => SameOpenArea(player, area, epoch));
 
         bool firstForPlayer;
         lock (toldEncounter)
@@ -1366,6 +1368,8 @@ public sealed partial class MercenaryModule
 
     async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at, MercenaryDuelOutcome? outcome = null)
     {
+        var area = player.Area;
+        long epoch = CurrentAreaEpoch(player);
         // Authoritative victory notification runs once before any fallible presentation or departure checks.
         if (outcome is not null)
             await GameEvents.RunMercenaryDuelResolved(outcome);
@@ -1414,9 +1418,7 @@ public sealed partial class MercenaryModule
                     "0x00c1 remove encounter rucksack inventory");
         });
 
-        if (!IsDuelInitiator(player, run) || player.Closed || player.LeavingArea) return;
-        var area = player.Area;
-        long epoch = CurrentAreaEpoch(player);
+        if (!IsDuelInitiator(player, run) || !SameOpenArea(player, area, epoch)) return;
         var rng = AreaRng(player);
 
         // 2. Grant offer reward
@@ -1427,9 +1429,11 @@ public sealed partial class MercenaryModule
                 {
                     int count = GearRewardCount(run.GearItems.Count, MercenaryEquipment.MapStatsOf(player), rng);
                     var other = run.GearItems.Where(i => i.Id != chosen.Id).ToList();
+                    if (!SameOpenArea(player, area, epoch)) return;
                     await DropOrGiveReward(player, chosen.Item with { Identified = true, MercenaryLocked = false }, at, rng, "Mercenary Take Item reward");
                     for (int i = 1; i < count; i++)
                     {
+                        if (!SameOpenArea(player, area, epoch)) return;
                         int index = rng.Next(other.Count);
                         var extra = other[index].Item with { Identified = true, MercenaryLocked = false };
                         other.RemoveAt(index);
@@ -1440,12 +1444,18 @@ public sealed partial class MercenaryModule
 
             case DuelOfferKind.TakeRucksack:
                 foreach (var entry in run.RucksackItems)
+                {
+                    if (!SameOpenArea(player, area, epoch)) return;
                     await DropOrGiveReward(player, entry.Item, at, rng, "Mercenary Rucksack reward");
+                }
                 break;
 
             case DuelOfferKind.Rematch:
                 if (CreateWarrantItem(run, build) is { } warrantItem)
+                {
+                    if (!SameOpenArea(player, area, epoch)) return;
                     await DropOrGiveReward(player, warrantItem, at, rng, "Mercenary Warrant rematch reward");
+                }
                 break;
 
             case DuelOfferKind.Hire:
@@ -1465,6 +1475,7 @@ public sealed partial class MercenaryModule
 
         // Otherwise still spawn the allied body at the duel spot (for non-recruit completions / legacy test expectations)
         await SpawnLegacyAlliedBody(player, run, kind, build, at, area, epoch);
+        if (!SameOpenArea(player, area, epoch)) return;
         // Mercenary.ot says these at encounter_state 5 (TakeItemRare for an Infamous one) and 6 (Banish) on the beaten body;
         // here that body died, so the line comes from the one standing in its place. A Warrant rematch or Banish parts ways.
         string evt = run.ChosenOffer == DuelOfferKind.Custom

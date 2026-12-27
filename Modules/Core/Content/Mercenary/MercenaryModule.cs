@@ -331,9 +331,11 @@ public sealed partial class MercenaryModule : IModule
         => hideoutTransitionLocks.GetValue(player, static _ => new SemaphoreSlim(1, 1));
 
     long CurrentAreaEpoch(Player player)
-        => unloaded
-            ? -1
-            : Interlocked.Read(ref areaVisitEpochs.GetValue(player, static _ => new AreaVisitState()).Epoch);
+    {
+        if (unloaded) return -1;
+        var state = areaVisitEpochs.GetValue(player, static _ => new AreaVisitState());
+        return unloaded ? -1 : Interlocked.Read(ref state.Epoch);
+    }
 
     long BumpAreaEpoch(Player player)
         => Interlocked.Increment(ref areaVisitEpochs.GetValue(player, static _ => new AreaVisitState()).Epoch);

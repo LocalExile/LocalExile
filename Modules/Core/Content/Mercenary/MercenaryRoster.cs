@@ -303,13 +303,11 @@ public sealed partial class MercenaryModule
             {
                 void ClearStale(GameArea a)
                 {
-                    bool removedAny = false;
                     foreach (uint oldId in oldIds)
                     {
-                        if (a.Monsters.Remove(oldId)) removedAny = true;
+                        a.Monsters.Remove(oldId);
                         a.Stats.Removed(oldId);
                     }
-                    if (removedAny) a.MonstersVersion++;
                 }
                 if (!area.Driven || area.Owned) ClearStale(area);
                 else area.Defer(ClearStale);
@@ -798,7 +796,7 @@ public sealed partial class MercenaryModule
             miIdx = IndexOf(origin.Object.Components, "MinimapIcon");
         void ClearArea(GameArea a)
         {
-            if (a.Monsters.Remove(entityId)) a.MonstersVersion++;
+            a.Monsters.Remove(entityId);
             a.Stats.Removed(entityId);
         }
         if (!area.Driven || area.Owned) ClearArea(area);
