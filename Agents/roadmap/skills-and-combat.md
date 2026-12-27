@@ -136,8 +136,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 
 - Check own and received Clarity on both clients during player replacement, failed transfers and Game reloads.
   Check for lingering buff observers after aborted entries and verify Soul Eater beams on co-op entry.
-  Check peer visibility when one player enters while another is still loading.
-  Verify skill removals and Vaal soul gains in both network modes after queued Rage and Momentum updates.
+  Check peer visibility and shared Clarity while one player loads and the previous connection leaves.
+  Verify skill removals after queued Rage and Vaal soul gains during a sustained Momentum channel.
   Compare stats CPU and area frame pauses during dense poison fights with combat tracing off and on.
 - Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
   Omniscience gear swaps on both client builds. Check combat stat CPU time with the same equipment before and after.

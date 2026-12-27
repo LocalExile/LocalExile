@@ -747,8 +747,8 @@ In the Release PerfBench `fight` scenario (24 skills, 400 frames), skill stat up
 `2fe21cc490` to 936 on `052869493c`. Each sent one full skill list. Total skill messages fell from 90.235 to
 18.798 KB. The benchmark checks the ring's buff stacks without a client.
 
-`Game_TRACE=combat` includes enemy debuffs, Rage, Soul Eater, Onslaught, Ward, Aspect of the Cat charge changes
-and flask charges from consumed corpses.
+`Game_TRACE=combat` includes enemy debuffs, Rage, Soul Eater, Onslaught, Ward, Aspect of the Cat charge changes,
+Cyclone radius, automatic flask triggers, utility flask effects and flask charges from consumed corpses.
 These traces and stat diagnostics share a bounded queue.
 The worker reports dropped lines if the log writer falls behind.
 Its timestamps reflect when it writes the batch, so use the event's game time to compare it with an area frame.
