@@ -1358,8 +1358,12 @@ public static partial class Game
             }
             else if (m.MaledictedUntil < until) (cuts ??= []).Add(m.MaledictedUntil);
         }
+        if (!m.SettlingPath)
+        {
+            if (m.Walk.HasPath) m.ActiveArea?.SampleMonsterPath(m, until);
+            m.Ailments.SettleEndedHolds(until);
+        }
         CollectWitherChanges(m, from, until, ref cuts);
-        m.Ailments.SettleEndedHolds(until);
         for (double at = m.Ailments.NextChangeAt(from); at < until; at = m.Ailments.NextChangeAt(at))
             (cuts ??= []).Add(at);
         for (double at = m.RuleAilments.NextChangeAt(from, IsAlternateElementalAilment); at < until;

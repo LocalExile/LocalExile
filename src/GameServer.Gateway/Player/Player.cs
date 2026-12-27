@@ -1447,13 +1447,20 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         watchedPath = null;
     }
 
+    // While damage settles through the stop time, the last accepted cell has already
+    // been sampled. A second pass at the stop time could include a blocked step.
+    public bool SettlingPath { get; private set; }
+
     void PathEnding(double at, double acceptedThrough)
     {
         if (life == 0 || binding is not { } current) return;
         Ailments.SettleExpiryHolds(acceptedThrough, includeActive: true);
         if (!Walk.HasPath) return;
         current.Area.SampleMonsterPath(this, acceptedThrough);
-        Program.GameLogicOrNull?.BeforeMonsterPathChange(this, at);
+        bool previous = SettlingPath;
+        SettlingPath = true;
+        try { Program.GameLogicOrNull?.BeforeMonsterPathChange(this, at); }
+        finally { SettlingPath = previous; }
     }
 
     void TrackPath()
