@@ -76,9 +76,9 @@ public static partial class Game
             m.Walk = player.NewMonsterWalk(id, at.X, at.Y, m.Walk.Speed, Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127),
                 m.Rarity == MonsterRarity.Unique, m.Movement.ThroughBodies);
             // An admitted displacement already belongs to the instance. Keep its steps on the new runner's grid.
-            // A charge can still be waiting for the step pass after its scheduled arrival.
-            bool completingCharge = previous.ChargesThrough && m.SharedActionGeneration == m.ActionGeneration;
-            if (previous.OrderBodies is null && (completingCharge
+            // A landing can still be waiting for contact or the step pass after its scheduled arrival.
+            bool completingTravel = previous.DisplacementAction == m.ActionGeneration && m.SharedActionGeneration == m.ActionGeneration;
+            if (previous.OrderBodies is null && (completingTravel
                 || (previous.Slides || previous.ChargesThrough) && !previous.SettledSince(now)))
                 m.Walk.Restore(previous.Save());
             (m.Aggro, m.Leg, m.LastTarget) = (m.TemporarilyAllied, null, null);

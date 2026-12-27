@@ -1137,7 +1137,7 @@ public static partial class MonsterSkills
             do
             {
                 double until = Math.Min(leapMotion.LandsAt, AreaTime(player) + FrameMs / 2000d);
-                if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action,
+                if (!ContinueTravel(ref player, m, action, await WaitSharedMonsterAction(player, id, m, action,
                     until, leapMotion.Binding))) return;
             } while (AreaTime(player) < leapMotion.LandsAt);
         }
@@ -1753,6 +1753,25 @@ public static partial class MonsterSkills
     /// <summary>How much later than its order a lockstep client's monster starts its charge (seconds, measured).</summary>
     internal const double ChargeStartDelay = .085;
 
+    // A pull can replace the path without stunning the attacker. Check the order itself
+    // before using its arrival or applying any landing effects, even at the same destination.
+    static bool ContinueTravel(ref Player player, SpawnedMonster m, int action, Player? next)
+    {
+        if (!ContinueMonsterAction(ref player, next) || m.ActionGeneration != action) return false;
+        if (m.Walk.DisplacementAction == action) return true;
+        CancelDisplacedTravel(player.Area, m, action);
+        return false;
+    }
+
+    internal static void CancelDisplacedTravel(GameArea area, SpawnedMonster m, int action)
+    {
+        if (m.ActionGeneration != action || m.SharedActionGeneration != action) return;
+        m.ActionGeneration++;
+        CancelMonsterAction(area, m);
+        m.SharedActionGeneration = null;
+        m.LastTarget = null;
+    }
+
     // A runner handoff replaces the walker within the same visit. On detach, discard even
     // its completed steps so a new grid cannot replay them against a different area clock.
     static void EndTravel(SpawnedMonster m, int action, double now, bool leaving, double until, double otherUntil = 0)
@@ -1803,7 +1822,8 @@ public static partial class MonsterSkills
             Leaps.AddOrUpdate(binding, this);
             binding.Ended += OnLeave;
             m.Walk.SlideAfter(target.X, target.Y, seconds * leave, seconds * (land - leave), startedAt);
-            if (m.Walk.Slides) m.Walk.DisplacementAction = action;
+            // Even a leap in place owns its landing until contact.
+            m.Walk.DisplacementAction = action;
         }
 
         public void Retime(double now, double rate)
@@ -1994,7 +2014,7 @@ public static partial class MonsterSkills
             {
                 double now = AreaTime(player);
                 double until = Math.Min(now + FrameMs / 2000d, now < arrives ? arrives : arrives + .25);
-                if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, until, binding)))
+                if (!ContinueTravel(ref player, m, action, await WaitSharedMonsterAction(player, id, m, action, until, binding)))
                     return;
                 arrives = Math.Max(runsFrom, m.Walk.ArrivesAt);
                 motion.Retime(m, arrives);

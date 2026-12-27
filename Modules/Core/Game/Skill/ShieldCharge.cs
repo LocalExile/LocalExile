@@ -107,15 +107,9 @@ public static partial class Game
                     double kbSpeed = 60.0 * Math.Max(0.1, 1.0 + run.KnockbackSpeedPct / 100.0);
                     // A side push replaces a travelling attack's path. Cancel its pending
                     // contact and ground effects without interrupting unrelated swings.
-                    bool interrupted = m.Walk.DisplacementAction == m.ActionGeneration;
+                    var displaced = m.Walk.DisplacementAction;
                     m.Walk.Slide(pushTo.X, pushTo.Y, Dist(mPos, pushTo) / kbSpeed, at);
-                    if (interrupted)
-                    {
-                        m.ActionGeneration++;
-                        CancelMonsterAction(owner.Area, m);
-                        m.SharedActionGeneration = null;
-                        m.LastTarget = null;
-                    }
+                    if (displaced is int action) MonsterSkills.CancelDisplacedTravel(owner.Area, m, action);
                     run.PushedMonsters.Add(mId);
                 }
             }
