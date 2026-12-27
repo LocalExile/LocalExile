@@ -89,8 +89,11 @@ public static partial class Game
             StartMonsterAi(player, state);
             StartLivingCollisions(player, state);
             StartContentTick(player, state);
-            if (!player.HasClient && GrantSets.TryGetValue(player, out var grants))
-                StartGrantSteps(player, grants);
+            if (!player.HasClient)
+            {
+                if (GrantSets.TryGetValue(player, out var grants)) StartGrantSteps(player, grants);
+                ResumeBurns(player, state);
+            }
             StartFlaskChargeRegen(player, state);
             RestoreFortification(player);
             StartCharges(player, state);

@@ -1353,10 +1353,7 @@ public static partial class Game
         }
         if (state is null) return;
         StartRighteousFireBurn(player, state);
-        EveryAsPlayer(player, PlayerTickMs, () => RighteousFireOwnerCurrentLocked(player, state),
-            p => CampaignChests.BreakWoodenBarrels(p,
-                () => !p.Paused && !InGracePeriod(p) && RighteousFireCurrentLocked(p, state), () => state.Radius),
-            () => !InGracePeriod(player));
+        StartRighteousFireBarrels(player, state);
         var current = state;
         string sourceLabel = current.SourceLifetime!.Key.ToString() ?? "exact";
         bool Current()
@@ -1389,6 +1386,19 @@ public static partial class Game
             $"0x02b9 create effect 0x{ringId:x} {ringArt} at ({at.X}, {at.Y}), " +
             $"scale {RighteousFireRingScale(initialRadius, ringArt!):0.###} for radius {initialRadius}",
             still: RingCurrent, awaitBirth: false);
+    }
+
+    static void StartRighteousFireBarrels(Player player, RighteousFireState state)
+    {
+        var owner = player.Registration.Entity;
+        EveryAsPlayer(player, PlayerTickMs, () => RighteousFireOwnerCurrentLocked(player, state),
+            p => CampaignChests.BreakWoodenBarrels(p,
+                () => !p.Paused && !InGracePeriod(p) && RighteousFireCurrentLocked(p, state), () => state.Radius),
+            () => !InGracePeriod(player), stopped: () =>
+            {
+                if (ReferenceEquals(player.RighteousFire, state) && InterruptedBurn(player, owner) is { } burns)
+                    burns.Barrels = state;
+            });
     }
 
     public static async Task<bool> EndRighteousFire(Player player, string why, RighteousFireState? expected = null, PlayerSkillSource? expectedSource = null,
