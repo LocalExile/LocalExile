@@ -89,10 +89,12 @@ public static partial class Game
     }
 
     static async Task ReconcileRejectedPredictiveLeap(Player player, int effect, ushort sequence,
-        (int Action, int Epoch) before)
+        AttackUseStart before)
     {
         bool Fresh() => !player.Connection.LockstepClient && PlayerStateAllowsAction(player)
-            && Volatile.Read(ref player.ActionCount) == before.Action && player.ProjectileActive(before.Epoch);
+            && Volatile.Read(ref player.ActionCount) == before.Action && player.ProjectileActive(before.Epoch)
+            && player.ActionInterruptionGeneration == before.Interruption && player.Walk.TeleportCount == before.Teleports
+            && !player.Walk.ChargesThrough && !player.Walk.Slides && player.ChannelMovement.Skill == 0;
         if (!Fresh() || !PredictsMovementAction(player, SkillsFor(player).EffectId(effect), sequence)) return;
         double now = ProjectileWorldTime(player);
         var state = LeapRecoveries.GetValue(player, static _ => new());
@@ -108,14 +110,20 @@ public static partial class Game
         {
             await Private(player, () => SendWorldRecords(player, player.Id, () =>
             {
+                using var gate = ProjectileMutation(player, phase: "send");
                 if (!Fresh()) return null;
-                var here = player.Walk.Position(ProjectileWorldTime(player));
-                return
-                [
-                    InstanceProtocol.ActionEnded(player.Id),
-                    InstanceProtocol.Teleport(player.Id, here.X, here.Y,
-                        worldZ: InstanceProtocol.FollowTerrainZ),
-                ];
+                // The correction clears the client's walk. Stop the same order here and tell observers
+                // only about the stop, since they never started the refused leap.
+                double worldAt = ProjectileWorldTime(player);
+                double at = Math.Max(before.At, worldAt);
+                var here = player.Walk.Position(at);
+                var stop = InstanceProtocol.Teleport(player.Id, here.X, here.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                if (!player.Walk.SettledSince(worldAt))
+                {
+                    player.Walk.Place(here.X, here.Y, at);
+                    SendPredictiveMovementToPeers(player, stop, Fresh);
+                }
+                return [InstanceProtocol.ActionEnded(player.Id), stop];
             }, "0x01ac/0x01b7 rejected predictive Leap Slam", still: Fresh));
         }
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
