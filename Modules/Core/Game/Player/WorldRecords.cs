@@ -500,30 +500,28 @@ public static partial class Game
     public static Task<bool> SendWorldRecord(Player player, uint id, Func<byte[]?> record,
         string? log = null, Func<bool>? still = null)
     {
+        if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed) return Task.FromResult(false);
         if (!player.Connection.LockstepClient && !InAreaFrame(player)) return Predictive();
         var target = player.Connection.WorldOutput.PublishedObject(id);
         return SendWorldBatch(player, [target], _ =>
         {
-            if (record() is not { } bytes) return null;
-            if (bytes.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != id)
-                throw new ArgumentException("Expected one record for the declared object.");
-            var order = new WorldOrder(BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
-                BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
+            if (record() is not { Length: > 0 } bytes) return null;
             return new(PresentedRecord(target, bytes, log));
         }, still);
+
         async Task<bool> Predictive()
         {
-            bool sent = false;
             var viewer = Program.ViewOf.Value;
-            await SendImmediate(player, [], log, still, atGate: () =>
-            {
-                var bytes = record();
-                sent = bytes is not null;
-                if (bytes is { Length: > 0 } && viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                    player.Area.Objects.RecordDirect(id, bytes, AreaDelta.Kind.World, player, log);
-                return bytes;
-            });
-            return sent;
+            var area = player.Area;
+            var rules = Program.GameLogicOrNull as IWorldAdmissionRules;
+            byte[]? packet = null;
+            bool Current() => !player.LeavingArea && ReferenceEquals(area, player.Area)
+                && (rules is null || ReferenceEquals(Program.GameLogicOrNull, rules) && rules.WorldAdmissionActive)
+                && (still is null || still());
+            if (!await Program.TrySendImmediate(player, [], log, Current, () => packet = record())) return false;
+            if (viewer is null && area.Delta.ViewerOf(id, player) is null)
+                area.Objects.RecordDirect(id, packet!, AreaDelta.Kind.World, player, log);
+            return true;
         }
     }
 }
