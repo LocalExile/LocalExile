@@ -1750,8 +1750,13 @@ public static partial class MonsterSkills
 
     // A runner handoff replaces the walker within the same visit. On detach, discard even
     // its completed steps so a new grid cannot replay them against a different area clock.
-    static void RetireTravel(SpawnedMonster m, int action, double now, double until, double otherUntil = 0)
+    static void EndTravel(SpawnedMonster m, int action, double now, bool leaving, double until, double otherUntil = 0)
     {
+        if (m.Walk.DisplacementAction != action || m.SwingGeneration is { } swing && swing != action) return;
+        m.Walk.DisplacementAction = null;
+        // An invalidated contact can wake before detach. Only a pending flinch or death
+        // packet still owns a stop frame. A completed action keeps its ordinary recovery.
+        if (!leaving && (m.ActionGeneration == action || m.Dead || now < m.FlinchUntil)) return;
         // A new visit can start at time zero. Neither an expired hold nor the old rest
         // timestamp should make an idle body appear busy or still travelling on that clock.
         if (m.BusyUntil == until) m.BusyUntil = otherUntil > now ? otherUntil : 0;
@@ -1766,13 +1771,11 @@ public static partial class MonsterSkills
         public SpawnedMonster.AreaBinding Binding => binding;
         public double LandsAt { get; private set; }
         double until;
-        int deaths;
 
         public void Begin((int X, int Y) target, double startedAt, double seconds, double leave, double land)
         {
             LandsAt = startedAt + seconds * land;
             until = m.BusyUntil;
-            deaths = m.RecipientDeathInvalidations;
             m.SharedActionGeneration = action;
             m.ClientActionWalkStop = null;
             binding.Ended += OnLeave;
@@ -1780,22 +1783,19 @@ public static partial class MonsterSkills
             if (m.Walk.Slides) m.Walk.DisplacementAction = action;
         }
 
-        void OnLeave(bool _)
+        void OnLeave(bool _) => End(leaving: true);
+
+        void End(bool leaving)
         {
-            if (m.SharedActionGeneration != action || m.Walk.DisplacementAction != action
-                || m.SwingGeneration is { } swing && swing != action) return;
+            if (m.SharedActionGeneration != action) return;
+            EndTravel(m, action, binding.Area.Time, leaving, until);
             m.SharedActionGeneration = null;
-            RetireTravel(m, action, binding.Area.Time, until);
         }
 
         public void Dispose()
         {
             binding.Ended -= OnLeave;
-            if (!ReferenceEquals(m.Binding, binding) || m.SharedActionGeneration != action) return;
-            // The last recipient can die and wake the cancelled wait before the body detaches.
-            if (m.RecipientDeathInvalidations != deaths) OnLeave(false);
-            if (m.Walk.DisplacementAction == action) m.Walk.DisplacementAction = null;
-            m.SharedActionGeneration = null;
+            if (LandsAt > 0 && ReferenceEquals(m.Binding, binding)) End(leaving: false);
         }
     }
 
@@ -1810,11 +1810,9 @@ public static partial class MonsterSkills
         // The swing and any independent hold are floors. Only our own travel deadline can
         // shrink when a slow expires, even if another hold was later overtaken by the charge.
         double swingUntil, otherUntil, lastUntil;
-        int deaths;
 
         public void Begin(SpawnedMonster m, double arrival)
         {
-            deaths = m.RecipientDeathInvalidations;
             m.Walk.DisplacementAction = Action;
             swingUntil = lastUntil = m.BusyUntil;
             Retime(m, arrival);
@@ -1826,22 +1824,26 @@ public static partial class MonsterSkills
             m.BusyUntil = lastUntil = Math.Max(Math.Max(swingUntil, otherUntil), arrival + tail);
         }
 
-        public void Release(SpawnedMonster m, SpawnedMonster.AreaBinding binding, double now, bool leaving, bool replaced = false)
+        public void End(SpawnedMonster m, SpawnedMonster.AreaBinding binding, double now, bool leaving, bool replaced = false)
+        {
+            // A flinch can already have returned the borrowed speed while the stop frame is pending.
+            EndTravel(m, Action, now, leaving, lastUntil, otherUntil);
+            Release(m, binding, now, replaced);
+        }
+
+        public void Release(SpawnedMonster m, SpawnedMonster.AreaBinding binding, double now, bool replaced = false)
         {
             if (m.SharedActionGeneration != Action || m.SwingGeneration is { } swing && swing != Action) return;
             m.SharedActionGeneration = null;
-            if ((leaving || m.RecipientDeathInvalidations != deaths) && m.Walk.DisplacementAction == Action)
-                RetireTravel(m, Action, now, lastUntil, otherUntil);
-            else if (m.ActionGeneration != Action)
+            if (m.ActionGeneration != Action)
             {
-                if (m.BusyUntil == lastUntil) m.BusyUntil = Math.Max(swingUntil, otherUntil);
+                if (m.BusyUntil == lastUntil) m.BusyUntil = lastUntil = Math.Max(swingUntil, otherUntil);
                 // Cancel a pending run before dropping ChargesThrough. Once moving, the flinch
                 // packet still owns the stop frame and its final steps.
                 double at = m.Walk.FrameOf?.Invoke(now)?.Start ?? now;
-                if (m.Walk.ChargesThrough && at < m.Walk.ArrivesAt && !m.Walk.Moving(at))
+                if (m.Walk.DisplacementAction == Action && m.Walk.ChargesThrough && at < m.Walk.ArrivesAt && !m.Walk.Moving(at))
                     m.Walk.Cancel(now);
             }
-            if (m.Walk.DisplacementAction == Action) m.Walk.DisplacementAction = null;
             if (m.Ailments.WalkFactor > 0)
                 m.Walk.SetSpeed(Baseline * m.Ailments.WalkFactor, now);
             else m.WalkSpeedAtZeroFactor = Baseline;
@@ -1860,7 +1862,7 @@ public static partial class MonsterSkills
     {
         if (m.SharedActionGeneration is not null && m.Binding is { } binding
             && Charges.TryGetValue(binding, out var charge) && charge.Action != m.ActionGeneration)
-            charge.Release(m, binding, now, leaving: false);
+            charge.Release(m, binding, now);
     }
 
     internal static int SyncChargeMovement(SpawnedMonster m, int pct)
@@ -1958,10 +1960,10 @@ public static partial class MonsterSkills
             binding.Ended -= OnLeave;
             if (Charges.TryGetValue(binding, out var current) && ReferenceEquals(current, motion)) Charges.Remove(binding);
             if (motion.Baseline > 0 && ReferenceEquals(m.Binding, binding))
-                motion.Release(m, binding, AreaTime(player), leaving: false);
+                motion.End(m, binding, AreaTime(player), leaving: false);
         }
 
-        void OnLeave(bool replaced) => motion.Release(m, binding, binding.Area.Time, leaving: true, replaced: replaced);
+        void OnLeave(bool replaced) => motion.End(m, binding, binding.Area.Time, leaving: true, replaced: replaced);
 
         if (!a.Damage.IsZero && ReferenceEquals(m.Binding, binding) && MonsterActionCurrent(player, id, m, action))
         {
