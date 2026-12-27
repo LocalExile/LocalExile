@@ -1041,7 +1041,8 @@ public static partial class Game
         || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
         || SanctusShatterShield.Handles(monster, attack.Effect);
 
-    // The spiral shots are StagedShot only to be mirrored: once fired they fly and hit even if the caster has died.
+    // Spiral shots are StagedShot for the mirroring and the pause and immunity test:
+    // once fired they fly and hit even if the caster has died.
     static bool SpiralShot(MonsterAttack attack) =>
         attack.Effect is IgnaVaalFireball or IncaMinionProjectileSpiral or IncaMinionProjectileSpiral2;
 
