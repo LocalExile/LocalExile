@@ -204,9 +204,6 @@ internal static class ArchitectProjectiles
             // OwnedFighter golems, the live Companion, DarkEffigyBodies and the player's Totems.
             else if (!FlightIntercepts(player, contact.Target.Id))
                 return HostileHit(session, contact, shot);
-            // A minion or totem this volley already struck: the ledger blocks the copy, no second hit.
-            if (contact.Target.Id != player.Id && struck.Contains(contact.Target.Id))
-                return ProjectileHitResult.Blocked;
             // A candidate met after the victim is taken flies on instead of blocking the copy.
             if (taken) return ProjectileHitResult.Miss;
             contacts.Add((session, contact));
