@@ -493,10 +493,13 @@ public static partial class Game
     // mirage's). It is not their own, so their "Enemies Ignited/Chilled/Shocked/Frozen by you" notables don't read it.
     internal static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until, bool countAsInflicted,
         IReadOnlyDictionary<uint, int>? playerStats = null, bool wasNotChilledBefore = false, bool ownAilment = true,
-        bool? inflictRulesListens = null, int? ignitedOrChilledValue = null, int? shockedOrFrozenValue = null)
+        bool? inflictRulesListens = null, int? ignitedOrChilledValue = null, int? shockedOrFrozenValue = null,
+        double? appliedAt = null)
     {
         if (m.NonTargetable) return;
-        m.MarkSource(player.Id, InflictedKeys[(int)type], until);
+        double from = type is AilmentType.Chill or AilmentType.Freeze or AilmentType.Shock
+            ? appliedAt ?? ProjectileWorldTime(player) : double.NegativeInfinity;
+        m.MarkSource(player.Id, InflictedKeys[(int)type], from, until);
         if (countAsInflicted) GainHeraldHivePressureLocked(player);
         if (type == AilmentType.Poison)
         {
@@ -512,14 +515,14 @@ public static partial class Game
             int value = ignitedOrChilledValue ?? playerStats?.GetValueOrDefault(Stat.IgnitesAndChillApplyElementalResistancePlus)
                 ?? PlayerStat(player, Stat.IgnitesAndChillApplyElementalResistancePlus);
             if (value != 0 || m.HasSourceValues)
-                OwnAilmentValueLocked(m, player.Id, type, until, IgnitedOrChilledResistance, value);
+                OwnAilmentValueLocked(m, player.Id, type, from, until, IgnitedOrChilledResistance, value);
         }
         if (ownAilment && type is AilmentType.Shock or AilmentType.Freeze)
         {
             int value = shockedOrFrozenValue ?? playerStats?.GetValueOrDefault(Stat.ShockAndFreezeApplyElementalDamageTakenPlusPct)
                 ?? PlayerStat(player, Stat.ShockAndFreezeApplyElementalDamageTakenPlusPct);
             if (value != 0 || m.HasSourceValues)
-                OwnAilmentValueLocked(m, player.Id, type, until, ShockedOrFrozenElementalTaken, value);
+                OwnAilmentValueLocked(m, player.Id, type, from, until, ShockedOrFrozenElementalTaken, value);
         }
         if (!countAsInflicted || !m.Hostile) return;
         bool rules = inflictRulesListens ?? (EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict));
@@ -574,11 +577,11 @@ public static partial class Game
 
     /// <summary>Keeps <paramref name="source"/>'s value of an "Enemies ... by you" line, read when their own ailment
     /// reached the monster, and marks that ailment as their own while they have a value.</summary>
-    static void OwnAilmentValueLocked(SpawnedMonster m, uint source, AilmentType type, double until, string key,
+    static void OwnAilmentValueLocked(SpawnedMonster m, uint source, AilmentType type, double from, double until, string key,
         int value)
     {
         m.SetSourceValue(source, key, value);
-        if (value != 0) m.MarkSource(source, OwnInflictedKeys[(int)type], until);
+        if (value != 0) m.MarkSource(source, OwnInflictedKeys[(int)type], from, until);
     }
 
     /// <summary>Snowforged: "Enemies Ignited or Chilled by you have -5% to Elemental Resistances", the strongest value
@@ -624,7 +627,7 @@ public static partial class Game
         if (effect is null) return;
         bool startsChill = wasNotChilledBefore || (effect.Kind == Kind.Chill && effect.StartsChill);
         InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted, playerStats, startsChill,
-            ownAilment, inflictRulesListens, ignitedOrChilledValue, shockedOrFrozenValue);
+            ownAilment, inflictRulesListens, ignitedOrChilledValue, shockedOrFrozenValue, effect.From);
         if (effect.Kind == Kind.Chill)
         {
             player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);

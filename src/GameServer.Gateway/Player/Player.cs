@@ -1147,7 +1147,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Values and timed marks each player keeps on it, by (the player's Id, a key the rules name): a party shares its
     // monsters, so each source sets and clears only its own entries and never another participant's.
     readonly Dictionary<(uint Source, string Stat), int> sourceValues = [];
-    readonly Dictionary<(uint Source, string Key), double> sourceMarks = [];
+    readonly Dictionary<(uint Source, string Key), (double From, double Until)> sourceMarks = [];
+    List<(uint Source, string Key, double From, double Until)>? priorMarks;
     /// <summary>Whether any source keeps a value on it.</summary>
     public bool HasSourceValues => sourceValues.Count > 0;
     /// <summary>Whether any source holds a nonzero value of <paramref name="stat"/>.</summary>
@@ -1172,33 +1173,72 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     }
     /// <summary>Marks <paramref name="key"/> as <paramref name="source"/>'s until <paramref name="until"/> (the later
     /// of this and an earlier mark).</summary>
-    public void MarkSource(uint source, string key, double until)
+    public void MarkSource(uint source, string key, double until) =>
+        MarkSource(source, key, double.NegativeInfinity, until);
+
+    /// <summary>A timed mark also has a start. Keep disjoint visits separate for damage still owed across a gap.</summary>
+    public void MarkSource(uint source, string key, double from, double until)
     {
-        ref double slot = ref CollectionsMarshal.GetValueRefOrAddDefault(sourceMarks, (source, key), out bool existed);
-        if (existed) { if (until > slot) slot = until; }
-        else if (until > double.NegativeInfinity) slot = until;
-        else sourceMarks.Remove((source, key));
+        if (!(until > from)) return;
+        ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(sourceMarks, (source, key), out bool existed);
+        if (!existed) slot = (from, until);
+        else if (from > slot.Until)
+        {
+            if (priorMarks is not null)
+                for (int i = priorMarks.Count - 1; i >= 0; i--)
+                    if (priorMarks[i].Until <= from - 10) priorMarks.RemoveAt(i);
+            if (slot.Until > from - 10) (priorMarks ??= []).Add((source, key, slot.From, slot.Until));
+            slot = (from, until);
+        }
+        else slot = (Math.Min(slot.From, from), Math.Max(slot.Until, until));
     }
     /// <summary>Whether <paramref name="source"/>'s mark of <paramref name="key"/> runs at <paramref name="now"/>.</summary>
-    public bool SourceMarked(uint source, string key, double now) =>
-        sourceMarks.TryGetValue((source, key), out double until) && until > now;
+    public bool SourceMarked(uint source, string key, double now)
+    {
+        if (!sourceMarks.TryGetValue((source, key), out var mark)) return false;
+        if (now >= mark.From) return now < mark.Until;
+        if (priorMarks is not null)
+            foreach (var past in priorMarks)
+                if (past.Source == source && past.Key == key && past.From <= now && now < past.Until) return true;
+        return false;
+    }
+
+    public void CollectSourceMarkChanges(double from, double until, ref List<double>? cuts)
+    {
+        foreach (var (_, mark) in sourceMarks)
+        {
+            if (double.IsNegativeInfinity(mark.From)) continue;
+            if (from < mark.From && mark.From < until) (cuts ??= []).Add(mark.From);
+            if (from < mark.Until && mark.Until < until) (cuts ??= []).Add(mark.Until);
+        }
+        if (priorMarks is not null)
+            foreach (var past in priorMarks)
+            {
+                if (from < past.From && past.From < until) (cuts ??= []).Add(past.From);
+                if (from < past.Until && past.Until < until) (cuts ??= []).Add(past.Until);
+            }
+    }
+
     /// <summary>Every source's mark of <paramref name="key"/> on it, expired ones included.</summary>
     public IEnumerable<(uint Source, double Until)> SourceMarks(string key)
     {
-        foreach (var ((source, k), until) in sourceMarks) if (k == key) yield return (source, until);
+        foreach (var ((source, k), mark) in sourceMarks) if (k == key) yield return (source, mark.Until);
     }
     /// <summary>Changes the remaining time of each source's active mark when its clock rate changes.</summary>
     public void RetimeSourceMarks(string key, double now, double oldRate, double newRate)
     {
         foreach (var (source, until) in SourceMarks(key).ToArray())
             if (until > now)
-                sourceMarks[(source, key)] = RecipientEffectTime.RetimedDeadline(until, now, oldRate, newRate);
+                sourceMarks[(source, key)] = (sourceMarks[(source, key)].From, RecipientEffectTime.RetimedDeadline(until, now, oldRate, newRate));
     }
     /// <summary>Removes every source's mark of <paramref name="key"/>, in place: since .NET Core 3.0 a Dictionary can
     /// remove entries while it is enumerated, so no list of them is built first.</summary>
     public void ClearSourceMarks(string key)
     {
         if (sourceMarks.Count == 0) return;
+        if (priorMarks is not null)
+            for (int i = priorMarks.Count - 1; i >= 0; i--)
+                if (priorMarks[i].Key == key) priorMarks.RemoveAt(i);
         foreach (var entry in sourceMarks.Keys)
             if (entry.Key == key) sourceMarks.Remove(entry);
     }
@@ -1207,6 +1247,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         foreach (var key in sourceValues.Keys.Where(k => k.Source == source).ToList()) sourceValues.Remove(key);
         foreach (var key in sourceMarks.Keys.Where(k => k.Source == source).ToList()) sourceMarks.Remove(key);
+        priorMarks?.RemoveAll(mark => mark.Source == source);
         presenceTimers?.Remove(source);
     }
     // Pride's more Physical Damage taken, ramped by the time this monster has stayed in the aura (EnemyDebuffsTick).
