@@ -569,7 +569,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   is created but its `active_pillars` animation is not advanced.
   Fetish rituals are life-gated at 92/73/55% (one ritual per hit, immunity for the channel); the humanoid is
   phase-locked at 50%, slams its staff and teleports the player into the same-area hedge maze (wisps, exit portal and
-  Branching Affliction). On the return the husk is set to the official 25% life and becomes the treant
+  Branching Affliction). Surviving fetishes lose ritual immunity after the maze, even if a hit skipped their ritual.
+  On the return the husk is set to the official 25% life and becomes the treant
   (`VoodooKingBoss3`, full 25.2M life) with a 7 s emergence grace, Treant Slam, Bug Bomb, Bugrend, effigy summons and a
   walk that follows a kiting player. The kill
   rolls the guaranteed unique (with That Which Was Taken paired with The Light of Meaning), Hextoad/Hexpass and The
