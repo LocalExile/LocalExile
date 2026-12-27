@@ -39,6 +39,8 @@ public sealed class AreaTimer
     /// <summary>The ticks run so far.</summary>
     public long Ticks { get; private set; }
 
+    // A registered server-driven player can run without a framed entity.
+    internal Player.AreaRegistration? UnframedOwner;
     internal long Due, Order;
     internal bool Queued;
     internal AreaTimers? Scheduler
@@ -47,13 +49,15 @@ public sealed class AreaTimer
         set => Volatile.Write(ref scheduler, value);
     }
 
-    public void Cancel()
+    public void Cancel() => TakeCancellation()?.Invoke();
+
+    internal Action? TakeCancellation()
     {
-        if (Interlocked.CompareExchange(ref state, StateCancelled, StateActive) != StateActive) return;
+        if (Interlocked.CompareExchange(ref state, StateCancelled, StateActive) != StateActive) return null;
         Volatile.Read(ref scheduler)?.Retire(this);
         var cancel = onCancel;
         ClearCallbacks();
-        cancel?.Invoke();
+        return cancel;
     }
 
     internal Action<AreaTimer>? TryComplete()
@@ -95,14 +99,19 @@ public sealed class AreaTimer
 /// </summary>
 public sealed class AreaTimers
 {
-    readonly Lock gate = new();
+    readonly Lock gate;
+    readonly Action<EntityId>? retired;
     readonly Entities entities;
     readonly HashSet<AreaTimer> active = [];
     readonly List<AreaTimer> added = [];
     bool updating;
 
-    public AreaTimers(Entities entities)
+    public AreaTimers(Entities entities) : this(entities, new(), null) { }
+
+    internal AreaTimers(Entities entities, Lock gate, Action<EntityId>? retired)
     {
+        this.gate = gate;
+        this.retired = retired;
         this.entities = entities;
         entities.Removed += DropOwner;
     }
@@ -168,13 +177,14 @@ public sealed class AreaTimers
         lock (gate) RetireLocked(timer);
     }
 
-    void RetireLocked(AreaTimer timer)
+    void RetireLocked(AreaTimer timer, bool notify = true)
     {
         if (!ReferenceEquals(timer.Scheduler, this)) return;
         if (timer.Queued) queue.Remove(timer, out _, out _);
         timer.Queued = false;
         timer.Scheduler = null;
         active.Remove(timer);
+        if (notify && timer.Owner is { } owner) retired?.Invoke(owner);
     }
 
     /// <summary>Runs every timer due at or before <paramref name="frame"/>, in due order (then in the order they were added).</summary>
@@ -192,23 +202,23 @@ public sealed class AreaTimers
                 AreaTimer timer;
                 Action<AreaTimer>? onEnd = null;
                 Action<AreaTimer>? onTick = null;
-                bool ended = false;
+                bool ended = false, missingOwner;
                 lock (gate)
                 {
                     if (!queue.TryPeek(out timer!, out var at) || at.Due > frame) break;
                     queue.Dequeue();
                     timer.Queued = false;
                     if (timer.Done) { RetireLocked(timer); continue; }
-                    if (timer.Owner is { } owner && !entities.Exists(owner))
+                    missingOwner = timer.Owner is { } owner && !entities.Exists(owner)
+                        && !(timer.UnframedOwner?.EntityOwner is { Closed: false } player
+                            && (timer.EndFrame != long.MaxValue || player.CanPublishToArea || player.LeavingArea));
+                    if (missingOwner) RetireLocked(timer);
+                    else if (timer.NextDue() != timer.Due) { EnqueueLocked(timer); continue; }
+                    else if (timer.Due >= timer.EndFrame)
                     {
-                        RetireLocked(timer);
-                        _ = timer.TryComplete();
-                        continue;
-                    }
-                    if (timer.NextDue() != timer.Due) { EnqueueLocked(timer); continue; }
-                    if (timer.Due >= timer.EndFrame)
-                    {
-                        RetireLocked(timer);
+                        // The end callback can renew an effect even during a roster gap.
+                        // Reconsider an absent owner only after its successor timer is installed.
+                        RetireLocked(timer, notify: false);
                         onEnd = timer.TryComplete();
                         ended = true;
                     }
@@ -218,9 +228,12 @@ public sealed class AreaTimers
                         onTick = timer.OnTick;
                     }
                 }
+                // A deferred addition can miss the owner's removal notification.
+                if (missingOwner) { timer.Cancel(); continue; }
                 if (ended)
                 {
-                    onEnd?.Invoke(timer);
+                    try { onEnd?.Invoke(timer); }
+                    finally { if (timer.Owner is { } id) retired?.Invoke(id); }
                     continue;
                 }
                 if (onTick is not null)
@@ -251,16 +264,30 @@ public sealed class AreaTimers
     }
 
     /// <summary>Cancels every timer owned by <paramref name="owner"/> and releases its callbacks immediately.</summary>
-    public void DropOwner(EntityId owner)
+    public void DropOwner(EntityId owner) => AreaCleanup.Run(DetachOwner(owner));
+
+    internal bool HasOwner(EntityId owner)
+    {
+        lock (gate)
+            foreach (var timer in active)
+                if (timer.Owner == owner) return true;
+        return false;
+    }
+
+    // Mark cancelled before reusing an id, but invoke the callbacks outside the roster
+    // and component locks. TakeCancellation removes the timer from active.
+    internal Action? DetachOwner(EntityId owner)
     {
         List<AreaTimer>? dropped = null;
+        Action? callbacks = null;
         lock (gate)
         {
             foreach (var timer in active)
                 if (timer.Owner == owner) (dropped ??= []).Add(timer);
+            if (dropped is not null)
+                foreach (var timer in dropped) callbacks += timer.TakeCancellation();
         }
-        if (dropped is not null)
-            foreach (var timer in dropped) timer.Cancel();
+        return callbacks;
     }
 
     /// <summary>Cancels every timer <paramref name="source"/> made (a module unloading).</summary>
@@ -273,6 +300,6 @@ public sealed class AreaTimers
                 if (ReferenceEquals(timer.Source, source)) (dropped ??= []).Add(timer);
         }
         if (dropped is not null)
-            foreach (var timer in dropped) timer.Cancel();
+            foreach (var timer in dropped) AreaCleanup.Run(timer.TakeCancellation());
     }
 }

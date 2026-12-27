@@ -73,7 +73,7 @@ public sealed partial class Player
         }
         OwnedCombatState = null;
         // The buffs the Buffs component shows on the player end with it (each system states its own again).
-        Frames.Area?.Buffs.ClearAll(Id);
+        Frames.Area?.Buffs.ClearForRetirement(this);
         SourcePhasing = false;
         WitheringStepPhasingUntil = PhaseRunPhasingUntil = 0;
         VaalUseState = null;

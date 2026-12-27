@@ -108,7 +108,7 @@ public static partial class Game
             uint removed = player.PlayerLife - 1;
             player.PlayerLife = 1;
             TrimLeechLocked(player);
-            Automation(player).Packets.Add(new([], "0x01b1 player life 1 (Coruscating Elixir)", FlaskOutputPool.Life));
+            Automation(player).QueuePacket(new([], "0x01b1 player life 1 (Coruscating Elixir)", FlaskOutputPool.Life));
             int ms = local.GetValueOrDefault(Stat.LocalUniqueRegenEsFromRemovedLifeDurationMs);
             double duration = Math.Max(0.1, ms > 0 ? ms / 1000.0 : 2.0);
             var res = UniqueFlaskResourcesFor(player);

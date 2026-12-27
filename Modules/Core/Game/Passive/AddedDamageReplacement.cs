@@ -143,7 +143,8 @@ public static partial class Game
                     MoveAdded(stats, family.Min[from], family.Max[from], family.Min[to], family.Max[to]);
         }
         // Armed weapon-scoped added physical joins attack added damage of the target type (no *_with_weapons element row exists).
-        if (WeaponIn(player, ActiveMainHand(player)) is not null || OffhandWeaponFor(player) is not null)
+        if (WeaponIn(player, ActiveMainHand(player)) is not null
+            || OffhandWeaponFor(player) is { } off && WeaponAttributeDamage.Armed(off))
             MoveAdded(stats, Stat.AttackMinimumAddedPhysicalDamageWithWeapons, Stat.AttackMaximumAddedPhysicalDamageWithWeapons,
                 AttackAdded.Min[to], AttackAdded.Max[to]);
         // The unscoped one and the condition-kept critical one are global physical added damage.

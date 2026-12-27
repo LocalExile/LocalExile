@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -35,7 +36,7 @@ public static partial class Game
         var state = Automation(player);
         state.Enqueue(new(FlaskEnchantments.Trigger.Adjacent, flask.Id, (byte)slot));
         if (use.LifePerUse > 0) state.Enqueue(new(FlaskEnchantments.Trigger.LifeFlask, flask.Id, (byte)slot));
-        state.Packets.Add(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
+        state.QueuePacket(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
             PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used (native use sound)"));
         double now = AreaTime(player);
         QueueMapFlaskMeteor(player, now, character(Stat.CreateEnemyMeteorDaemonOnFlaskUsePctChance));
@@ -131,8 +132,8 @@ public static partial class Game
         }
         (life, mana) = (player.PlayerLife, player.PlayerMana);
         TrimLeechLocked(player); // Full-Mana leech/Recoup settlement is part of the accepted pool commit.
-        if (life != lifeBefore) state.Packets.Add(new([], $"0x01b1 player life {life} (flask)", FlaskOutputPool.Life));
-        if (mana != manaBefore) state.Packets.Add(new([], $"0x01b1 player mana {mana} (flask)", FlaskOutputPool.Mana));
+        if (life != lifeBefore) state.QueuePacket(new([], $"0x01b1 player life {life} (flask)", FlaskOutputPool.Life));
+        if (mana != manaBefore) state.QueuePacket(new([], $"0x01b1 player mana {mana} (flask)", FlaskOutputPool.Mana));
         if (life == 0) return player.IncomingHitEpoch;
         QueueFlaskUseCharges(player, type.Name, local);
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskStartEnergyShieldRecharge) != 0)
@@ -389,26 +390,26 @@ public static partial class Game
         // player's curses when it is used. No other consumer of the stat existed.
         if (local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0) RemovePlayerCurses(player);
         int bleed = BleedFlaskProtection(local);
-        if (bleed > 0 && player.IncomingAilments.RemoveOrProtectBleeding(now, bleed))
-            Console.WriteLine($"[gateway] flask removed bleeding and protects for {bleed} s");
+        if (bleed > 0 && player.IncomingAilments.RemoveOrProtectBleeding(now, bleed) && ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] flask removed bleeding and protects for {bleed} s");
         if (CorruptedBloodStacks(player, now) > 0)
         {
             if (bleed > 0 || CharacterPlayerStats(player).GetValueOrDefault(Stat.RemoveCorruptedBloodWhenYouUseAFlask) != 0)
                 RemoveCorruptedBlood(player, now, bleed);
         }
         int poison = PoisonFlaskProtection(local);
-        if (poison > 0 && player.IncomingAilments.RemoveOrProtectPoison(now, poison))
-            Console.WriteLine($"[gateway] flask removed poison and protects for {poison} s");
+        if (poison > 0 && player.IncomingAilments.RemoveOrProtectPoison(now, poison) && ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] flask removed poison and protects for {poison} s");
         int chillFreeze = ChillFreezeFlaskProtection(local);
         bool dispelsFreezeChill = local.GetValueOrDefault(Stat.LocalFlaskDispelsFreezeAndChill) != 0;
-        if ((chillFreeze > 0 || dispelsFreezeChill) && RemoveFlaskChillFreezeLocked(player, now, chillFreeze))
-            Console.WriteLine($"[gateway] flask removed chill/freeze{(chillFreeze > 0 ? $" and protects for {chillFreeze} s" : "")}");
+        if ((chillFreeze > 0 || dispelsFreezeChill) && RemoveFlaskChillFreezeLocked(player, now, chillFreeze) && ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] flask removed chill/freeze{(chillFreeze > 0 ? $" and protects for {chillFreeze} s" : "")}");
         int ignite = IgniteFlaskProtection(local);
-        if (ignite > 0 && player.ElementalAilments.RemoveOrProtectIgnite(now, ignite))
-            Console.WriteLine($"[gateway] flask removed ignite and protects for {ignite} s");
+        if (ignite > 0 && player.ElementalAilments.RemoveOrProtectIgnite(now, ignite) && ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] flask removed ignite and protects for {ignite} s");
         int shock = ShockFlaskProtection(local);
-        if (shock > 0 && player.ElementalAilments.RemoveOrProtectShock(now, shock))
-            Console.WriteLine($"[gateway] flask removed shock and protects for {shock} s");
+        if (shock > 0 && player.ElementalAilments.RemoveOrProtectShock(now, shock) && ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] flask removed shock and protects for {shock} s");
         if (DispelsBurning(local))
             EndFlameTouched(player, now);
     }

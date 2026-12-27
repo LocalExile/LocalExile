@@ -932,10 +932,15 @@ exact population, reward-tier and exclusive drop weights are server policy, not 
 
 S→C `0x226` carries two BE u16 values: previous and current sulphite.
 The native gauge updates its fill fraction on this event; full `0x228` state alone refreshes its values and capacity.
-After a full-state capacity refresh, an unchanged-value `0x226` refreshes the fill without changing the saved balance.
+After a full-state capacity refresh, a `0x226` refreshes the fill; the saved balance does not change.
+The HUD shows a "+N Sulphite" gain for a `0x226` whose current is not below its previous (an equal pair shows "+0"),
+so a refresh sends the previous one above the balance, which shows no popup while the balance is below the u16 maximum
+65,535 (the shipped capacity tops out at 65,000; at 65,535 an equal pair is still sent).
 `/sulphite` sends both, so 500 with capacity 1200 targets a fill fraction of 5/12.
 The paused chart does not advance the progress bar's interpolation normally.
-Two unchanged-value events synchronize previous/target while retaining the old current value until the next UI tick.
+Two identical events for an unchanged saved balance synchronize previous/target while retaining the old current value
+until the next UI tick. Their two fields differ below the maximum: at 500 both carry (501, 500), at 65,535 both carry
+(65,535, 65,535).
 That tick raises the fill-change event and moves the numeric label to the fill edge even while paused. A third event
 overwrites current too and suppresses this invalidation (0x1404304d0, 0x1418cb100). Verified with 300 -> 301 -> 300.
 Area entry, chart opening and `/sulphite` synchronize this way; travelling resource changes can use single deltas.

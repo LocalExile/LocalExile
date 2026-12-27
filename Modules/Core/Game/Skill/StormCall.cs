@@ -340,8 +340,7 @@ public static partial class Game
         {
             if (marker.Use is not TotemStormCallUse { Loop: not null }) return;
             if (!Active) { RetireSkillEffectObject(marker.Object); return; }
-            Player.UntrackProjectileObject(marker.Object);
-            WorldRecords(marker.Object, () => [InstanceProtocol.RemoveObject(marker.Object)], remove: true);
+            RemoveTrackedObject(marker.Object);
         }
 
         void StrikeTotemStormCall(TotemState.Totem totem, StormCallMarkers.Marker marker, TotemStormCallUse use)
@@ -452,8 +451,7 @@ public static partial class Game
             if (Player.ProjectileEpoch != marker.Epoch) return;
             if (removeMarker && use.Loop is not null)
             {
-                Player.UntrackProjectileObject(marker.Object);
-                WorldRecords(marker.Object, () => [InstanceProtocol.RemoveObject(marker.Object)], remove: true);
+                RemoveTrackedObject(marker.Object);
             }
             if (Player.PlayerLife == 0 || !use.Current()) return;
             var device = use.Placement.Device;

@@ -10,7 +10,7 @@ public static partial class Game
         internal readonly List<PactCondition> Active = [];
     }
 
-    static readonly RuleTable<Player, PactConditionSet> PactConditions = new();
+    static readonly PlayerEffectTable<PactConditionSet> PactConditions = new();
     static PactCondition[] pactAfflictions = [], pactBoons = [];
     static int maximumPactConditions = 5;
     static long pactEmpowermentTime = ProjectileRuntime.Time(15);
@@ -106,8 +106,9 @@ public static partial class Game
     {
         var player = session.Player;
         var choices = boon ? pactBoons : pactAfflictions;
-        if (choices.Length == 0) return;
+        if (choices.Length == 0 || !player.CanPublishToArea) return;
 
+        var entity = player.Registration.Entity;
         var area = player.Area;
         var state = PactConditions.GetValue(player, _ => new(area));
         if (!ReferenceEquals(state.Area, area))
@@ -133,18 +134,13 @@ public static partial class Game
         void Expire()
         {
             int index = state.Active.FindIndex(effect => ReferenceEquals(effect, chosen));
-            if (index < 0 || !CurrentGameWork) return;
+            if (index < 0 || !CurrentGameWork || entity != player.Registration.Entity) return;
             state.Active.RemoveAt(index);
             area.Buffs.Clear(player.Id, chosen.Row, player.Id);
             UpdatePactConditionStats(player, state);
         }
 
-        if (player.Frames.Running)
-        {
-            long frames = Math.Max(1, (long)Math.Ceiling(chosen.Seconds * 1000 / Program.FrameMs));
-            InArea(player, a => a.Timers.After(a.Frame, frames, _ => Expire(),
-                owner: new EntityId(player.Id), source: CombatLifetime));
-        }
+        if (player.Frames.Running) AfterSeconds(player, chosen.Seconds, Expire);
         else session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(chosen.Seconds), () => true, Expire);
     }
 
@@ -193,6 +189,12 @@ public static partial class Game
     internal static void RetirePactConditions()
     {
         foreach (var (player, state) in PactConditions)
-            state.Area.Defer(_ => ClearPactConditions(player, state));
+        {
+            var owner = player.Registration.Entity;
+            state.Area.Defer(_ =>
+            {
+                if (player.Registration.Entity == owner) ClearPactConditions(player, state);
+            });
+        }
     }
 }
