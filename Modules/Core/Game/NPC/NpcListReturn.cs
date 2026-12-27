@@ -98,15 +98,19 @@ public static partial class Game
         NpcSale? sale;
         lock (player.Npcs)
         {
-            dialogue = expected is null ? new(player, player.TalkingTo, player.NpcDialogueRevision, action)
-                : expected with { Action = action ?? expected.Action };
-            if (!dialogue.Current()) return null;
+            dialogue = expected ?? new(player, player.TalkingTo, player.NpcDialogueRevision);
+            action ??= dialogue.Action;
+            if (!dialogue.Current() || action is int walk && !PlayerActionCurrent(player, walk)
+                || player.PendingTransfer is not null) return null;
             if (!HasActiveNpcPanel(player))
             {
                 // A service can close its dialogue before loading its screen. An unrelated
                 // panel also supersedes that pending continuation when no speaker remains.
                 return new(player, 0, ++player.NpcDialogueRevision, action);
             }
+            // Once the grids start closing, a short walk can cancel the incoming panel but
+            // cannot undo the close. Only a replacement dialogue or option may supersede it.
+            dialogue = new(player, dialogue.Id, dialogue.Revision);
             player.Shop = null;
             sale = player.Sale;
             player.NpcWindowOpen = false;
@@ -116,7 +120,16 @@ public static partial class Game
         }
         await GameEvents.RunNpcDialogueClosing(player, Closing);
         lock (player.Npcs)
+        {
+            // A closing subscriber may have ended the sale and sent Talk(0) itself.
+            if (sale is not null && player.NpcClosedRevision == dialogue.Revision + 1
+                && player.NpcDialogueRevision == player.NpcClosedRevision && !HasActiveNpcPanel(player))
+            {
+                var closed = new NpcDialogue(player, 0, player.NpcClosedRevision, action);
+                return closed.Current() ? closed : null;
+            }
             if (!Closing() || player.Sale is not null) return null;
+        }
         await FlushPendingNpcFinishFlags(dialogue);
         await FlushPendingTalk534OnTeardown(dialogue);
         lock (player.Npcs)

@@ -173,25 +173,31 @@ public static partial class Game
         bool Current() => PlayerActionCurrent(player, action) && player.StashObject == use.TargetId
             && player.StashAt == at
             && GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
+        NpcDialogue request;
         lock (player.Npcs)
         {
             if (!Current()) return;
+            request = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
             player.BenchOpen = false;
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
         await RefreshBenchBalance(player, clear: true, still: Current);
         if (!Current()) return;
-        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash", action);
+        if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash",
+            action, request) is not { } closed) return;
         lock (player.Npcs)
         {
             // Choosing another NPC option during cancellation need not start a new walk.
-            if (!Current() || HasActiveNpcPanel(player)) return;
+            if (!closed.Current() || !Current() || HasActiveNpcPanel(player)) return;
             player.StashOpen = true;
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
         }
-        bool Open() => Current() && player.StashOpen && !HasActiveNpcPanel(player);
+        bool Open()
+        {
+            lock (player.Npcs) return closed.Current() && Current() && player.StashOpen && !HasActiveNpcPanel(player);
+        }
         var stash = StashOf(player);
         // The panel keeps its tab while this connection lasts; only its first open here is moved to the account's last tab.
         // A second 0x7b while it is open would close it (0x140dc2640 toggles), so the choice is made now.

@@ -107,10 +107,11 @@ static class BenchFeature
         bool Current() => !player.Closed && PlayerActionCurrent(player, action) && player.CraftingBenchObject == use
             && PlayerWalk.InWalkUpRange(stop, player.CraftingBenchAt, player.StationaryInteractionSize(use));
         if (!Current()) return;
-        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening crafting bench", action);
+        if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening crafting bench",
+            action) is not { } closed) return;
         lock (player.Npcs)
         {
-            if (!Current() || HasActiveNpcPanel(player)) return;
+            if (!closed.Current() || !Current() || HasActiveNpcPanel(player)) return;
             player.StashOpen = false;
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
@@ -118,7 +119,10 @@ static class BenchFeature
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
-        bool Open() => Current() && player.BenchOpen && !HasActiveNpcPanel(player);
+        bool Open()
+        {
+            lock (player.Npcs) return closed.Current() && Current() && player.BenchOpen && !HasActiveNpcPanel(player);
+        }
         await RefreshBenchBalance(player, clear: false, still: Open);
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.CraftingBenchUi),
             "0x007b open the crafting bench window (type 0)", still: Open);

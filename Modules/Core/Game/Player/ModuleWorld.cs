@@ -70,21 +70,26 @@ public static partial class Game
             OpenWindow(player, owner, InstanceWaypoints.OpenUi(ui), log);
 
         internal static async Task OpenWindow(Player player, string owner, byte[] packet, string log,
-            NpcDialogue? request = null)
+            NpcDialogue? request = null, (int X, int Y)? anchor = null, Func<Task>? prepare = null)
         {
             var dialogue = request ?? NpcDialogue.ForOption(player);
+            int action = dialogue.Action ?? player.ActionCount;
             if (HasActiveNpcPanel(player))
             {
                 if (await CloseNpcForOtherPanel(player, $"0x0084 close NPC dialogue for {owner}",
-                    player.ActionCount, dialogue) is not { } closed) return;
+                    action, dialogue) is not { } closed) return;
                 dialogue = closed;
             }
-            var here = player.Walk.Position(AreaTime(player));
+            var here = anchor ?? player.Walk.Position(AreaTime(player));
             lock (player.Npcs)
             {
-                if (!dialogue.Current() || player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+                if (!dialogue.Current() || !PlayerActionCurrent(player, action) || player.PendingTransfer is not null
+                    || HasActiveNpcPanel(player)) return;
                 // A station can take over while a service that already closed its speaker is loading.
-                dialogue = new(player, 0, ++player.NpcDialogueRevision, player.ActionCount);
+                dialogue = new(player, 0, ++player.NpcDialogueRevision, action);
+                player.StashOpen = false;
+                player.GuildStashOpen = false;
+                player.TradeStashOpen = false;
                 player.BenchOpen = false;
                 player.ModuleWindow = owner;
                 player.ModuleWindowAnchor = (owner, here.X, here.Y);
@@ -93,6 +98,7 @@ public static partial class Game
             {
                 lock (player.Npcs) return dialogue.Current() && player.ModuleWindow == owner;
             }
+            if (prepare is not null) await prepare();
             await RefreshBenchBalance(player, clear: true, still: Current);
             await Program.Send(player, packet, log, still: Current);
         }

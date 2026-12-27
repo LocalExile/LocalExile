@@ -282,17 +282,18 @@ public static partial class Game
         }
         await RefreshBenchBalance(player, clear: true, still: previous.Current);
         if (!previous.Current()) return;
-        await GameEvents.RunNpcDialogueClosing(player, Closing);
-        if (closingSale && previous.Current() && ActiveNpcSale(player) is null)
-            await SendImmediate(player, InstanceNpcs.Talk(0), "0x0084 close sale before talking to another NPC",
-                still: previous.Current);
-        lock (player.Npcs)
+        if (closingSale)
         {
-            if (!Closing()) return;
-            previous = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
+            if (await CloseNpcForOtherPanel(player, "0x0084 close sale before talking to another NPC",
+                action, previous) is not { } closed) return;
+            previous = closed;
         }
-        await FlushPendingNpcFinishFlags(previous);
-        await FlushPendingTalk534OnTeardown(previous);
+        else
+        {
+            await GameEvents.RunNpcDialogueClosing(player, previous.Current);
+            await FlushPendingNpcFinishFlags(previous);
+            await FlushPendingTalk534OnTeardown(previous);
+        }
         NpcDialogue dialogue;
         lock (player.Npcs)
         {
@@ -326,14 +327,6 @@ public static partial class Game
         }
         await Send(player, InstanceNpcs.Talk(id), $"0x0084 talk to npc 0x{id:x} {npc.Npc.Name}",
             still: dialogue.CanList);
-
-        // A closing subscriber may have completed a full teardown of the original sale.
-        bool Closing()
-        {
-            lock (player.Npcs)
-                return previous.Current() || closingSale && PlayerActionCurrent(player, action)
-                    && player.NpcDialogueRevision == previous.Revision + 1 && !HasActiveNpcPanel(player);
-        }
     }
 
     // C→S 0x85: the dialogue window was closed or, while a talk plays, Continue was pressed. The client stays in its dialogue

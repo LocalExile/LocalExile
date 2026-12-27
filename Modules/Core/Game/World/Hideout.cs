@@ -60,9 +60,11 @@ public static partial class Game
         bool Current() => PlayerActionCurrent(player, action) && player.GuildStashObject == use.TargetId
             && player.GuildStashAt == at
             && PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
+        NpcDialogue request;
         lock (player.Npcs)
         {
             if (!Current()) return;
+            request = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
             player.StashOpen = false;
             player.TradeStashOpen = false;
             player.BenchOpen = false;
@@ -71,14 +73,18 @@ public static partial class Game
         }
         await RefreshBenchBalance(player, clear: true, still: Current);
         if (!Current() || !Allowed()) return;
-        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash", action);
+        if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash",
+            action, request) is not { } closed) return;
         if (!Allowed()) return;
         lock (player.Npcs)
         {
-            if (!Current() || HasActiveNpcPanel(player)) return;
+            if (!closed.Current() || !Current() || HasActiveNpcPanel(player)) return;
             player.GuildStashOpen = true;
         }
-        bool Open() => Current() && player.GuildStashOpen && !HasActiveNpcPanel(player);
+        bool Open()
+        {
+            lock (player.Npcs) return closed.Current() && Current() && player.GuildStashOpen && !HasActiveNpcPanel(player);
+        }
         var guild = GuildStashOf(player);
         var tabs = guild.Records(null, SnapshotTabsSent(player, guild), ItemsFor(player));
         await Send(player, InstanceStash.TabList(tabs, InstanceStash.Guild), $"0x0136 guild stash tab list: {tabs.Count} tab(s)", still: Open);

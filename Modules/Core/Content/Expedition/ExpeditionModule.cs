@@ -189,9 +189,11 @@ public sealed class ExpeditionModule : IModule
                 var world = WorldOf(player);
                 if (await world.WalkUpToStation(use.TargetId, at))
                 {
+                    var request = NpcDialogue.ForOption(player) with { Action = player.ActionCount };
                     await ExpeditionLocker.SyncBalancesAsync(player);
-                    await world.OpenWindow(ExpeditionLocker.LockerWindow, InstanceWaypoints.ExpeditionLockerUi,
-                        "0x007b open native Expedition Locker (0x3c)");
+                    await ModuleWorld.OpenWindow(player, ExpeditionLocker.LockerWindow,
+                        InstanceWaypoints.OpenUi(InstanceWaypoints.ExpeditionLockerUi),
+                        "0x007b open native Expedition Locker (0x3c)", request);
                 }
                 return true;
             }

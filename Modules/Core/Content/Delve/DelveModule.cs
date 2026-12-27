@@ -742,12 +742,13 @@ public sealed partial class DelveModule : IModule
             {
                 if (await world.WalkUpTo(state.GeneratorCell.X, state.GeneratorCell.Y, ObjectReach, at))
                 {
-                    state.GeneratorOpen = true;
-                    player.BenchOpen = false;
-                    player.ModuleWindow = GeneratorWindowOwner;
-                    player.ModuleWindowAnchor = (GeneratorWindowOwner, state.GeneratorCell.X, state.GeneratorCell.Y);
-                    await PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources");
-                    await PlayerOf(player).Send(InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades");
+                    await ModuleWorld.OpenWindow(player, GeneratorWindowOwner,
+                        InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades",
+                        anchor: state.GeneratorCell, prepare: () =>
+                        {
+                            state.GeneratorOpen = true;
+                            return PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources");
+                        });
                 }
                 return true;
             }
