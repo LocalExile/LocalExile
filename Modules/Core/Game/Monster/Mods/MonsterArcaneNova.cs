@@ -53,6 +53,15 @@ public static partial class Game
         queue.Pending.Clear();
         foreach (var monster in due)
         {
+            // The first monster's awaits may have ended the work or moved the player out of the area.
+            if (!CurrentGameWork || player.Closed || player.LeavingArea
+                || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance))
+            {
+                // Put the monsters not yet set off back, so the area's next tick can still set them off.
+                for (int j = Array.IndexOf(due, monster); j < due.Length; j++)
+                    queue.Pending.Add(due[j]);
+                return;
+            }
             uint id = monster.ObjectId;
             double now = AreaTime(player);
             // A shield emptied by the killing blow leaves no one to set the nova off.
@@ -96,6 +105,16 @@ public static partial class Game
                     Console.Error.WriteLine($"[monster] Arcane nova hit on {member.Id} failed: {ex}");
                 }
         }
+    }
+
+    // A nova shown less than a second before a module reload would otherwise stay in the area: the next
+    // tick never comes after the rule tables empty. Retire every shown effect on unload, as the
+    // neighbouring CleanupOnUnload entries do.
+    internal static void RemoveArcaneNovaEffectsOnUnload()
+    {
+        foreach (var (area, queue) in ArcaneNovas)
+            if (queue.Shown.Count > 0)
+                ArenaHazards.RetireObjects(area, [.. queue.Shown.Select(fx => fx.Id)]);
     }
 
     static async Task ShowArcaneNova(Player runner, ArcaneNovaQueue queue, (int X, int Y) at, double until)
