@@ -143,6 +143,7 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
 
 - **Map boss positions.** Precinct uses the generated room's `mapbossexilepack` for all seven exiles.
   Whakawairua Tuahu picks one of the arena's `BossSpawner` objects for the Tormented Temptress.
+  Its cliff `Teleport` portal sends players one-way to one of the upper-strand `Telepad` markers.
   In Olmec's Sanctum each exterior wing door leads to its interior telepad; its return opens after that wing boss dies.
   The fourth wing kill releases Olmec at `LegendsBossSpawner` in the central chamber.
   Native 3.29.3d verification on 2026-12-26 covered all four wing pairs and an opened return for a late arrival.
