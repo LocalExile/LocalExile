@@ -26,15 +26,20 @@ public sealed class Zone
     public Action<EntityId>? Entered { get => entered; init => entered = value; }
     /// <summary>An entity left, died or was removed.</summary>
     public Action<EntityId>? Left { get => left; init => left = value; }
+    /// <summary>Releases effects held outside the zone when the area retires its owner.</summary>
+    public Action? OwnerRemoved { get; init; }
 
     /// <summary>Updates a retained zone's targeting and callbacks while keeping its init-only setters binary-compatible.</summary>
     public void SetRules(EntityId? follows, Func<EntityId, int?> reach, Action<EntityId>? entered, Action<EntityId>? left)
     {
+        var previous = this.follows;
         this.follows = follows;
         if (this.reach != reach) center = null;
         this.reach = reach;
         this.entered = entered;
         this.left = left;
+        registered?.Renew(this);
+        if (previous is { } id && previous != follows) registered?.Released?.Invoke(id);
     }
 
     internal readonly HashSet<EntityId> inside = [];
@@ -42,7 +47,7 @@ public sealed class Zone
     internal int radius = -1;
     internal object? source;
     internal AreaZones? registered;
-    internal long registration;
+    internal long registration, ownerRegistration;
 
     /// <summary>The entities inside since the last membership update.</summary>
     public IReadOnlyCollection<EntityId> Inside => inside;
@@ -149,6 +154,19 @@ public sealed class AreaZones(AreaGrid grid)
     }
 
     public int Count => zones.Count;
+    internal volatile Action<EntityId>? Released;
+
+    internal bool HasOwner(EntityId owner)
+    {
+        foreach (var zone in zones)
+            if (Contains(zone) && (zone.Owner == owner || zone.Follows == owner)) return true;
+        return false;
+    }
+
+    internal long RegistrationLimit => Volatile.Read(ref nextRegistration);
+    // Retargeting a retained zone claims it for the new owner without interrupting
+    // a membership update already in progress.
+    internal void Renew(Zone zone) => zone.ownerRegistration = nextRegistration++;
     public bool Contains(Zone zone) => ReferenceEquals(zone.registered, this);
 
     /// <summary>Adds a zone; its first members come at the next movement update.</summary>
@@ -157,7 +175,8 @@ public sealed class AreaZones(AreaGrid grid)
         if (Contains(zone)) return zone;
         zone.registered?.Remove(zone);
         zone.registered = this;
-        zone.registration = nextRegistration++;
+        Renew(zone);
+        zone.registration = zone.ownerRegistration;
         zone.source = source;
         zones.Add(zone);
         added = true;
@@ -170,13 +189,18 @@ public sealed class AreaZones(AreaGrid grid)
         if (zones.Remove(zone)) Detach(zone);
     }
 
-    static void Detach(Zone zone)
+    void Detach(Zone zone)
     {
         zone.registered = null;
         zone.source = null;
         zone.center = null;
         zone.radius = -1;
         zone.inside.Clear();
+        if (Released is { } released)
+        {
+            if (zone.Owner is { } owner) released(owner);
+            if (zone.Follows is { } id && id != zone.Owner) released(id);
+        }
     }
 
     internal void Drop(object source)
@@ -190,15 +214,18 @@ public sealed class AreaZones(AreaGrid grid)
     }
 
     /// <summary>Removes every zone owned by or following <paramref name="owner"/> (e.g. a departed player).</summary>
-    internal void DropOwner(EntityId owner)
+    internal Action? DropOwner(EntityId owner, long before = long.MaxValue)
     {
+        Action? released = null;
         for (int i = zones.Count - 1; i >= 0; i--)
         {
             var zone = zones[i];
-            if (zone.Owner != owner && zone.Follows != owner) continue;
+            if (zone.ownerRegistration >= before || zone.Owner != owner && zone.Follows != owner) continue;
+            released += zone.OwnerRemoved;
             Detach(zone);
             zones.RemoveAt(i);
         }
+        return released;
     }
 
     /// <summary>Updates membership after movement, changes already made to the grid, or changes to a zone.

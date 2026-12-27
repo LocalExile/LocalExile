@@ -307,13 +307,12 @@ public sealed class GameArea(ulong seed) : IHasComponents
     // its gameplay state. A different player reusing the id starts with empty stores,
     // even if the old connection is still framed or has already left the roster.
     internal readonly Lock PlayerEntityGate = new();
-    readonly Dictionary<EntityId, Player.AreaRegistration> playerEntities = [];
+    // Buff and stat writers can read the current identity without taking the timer lock.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<EntityId, Player.AreaRegistration> playerEntities = new();
     volatile HashSet<EntityId>? absentOwners;
 
-    internal Player.AreaRegistration? PlayerEntity(EntityId id)
-    {
-        lock (PlayerEntityGate) return playerEntities.GetValueOrDefault(id);
-    }
+    internal Player.AreaRegistration? PlayerEntity(EntityId id) =>
+        playerEntities.TryGetValue(id, out var owner) ? owner : null;
 
     // Several players may have joined the instance before its world was seeded.
     internal void SeedPlayerEntities(Player first)
@@ -339,7 +338,17 @@ public sealed class GameArea(ulong seed) : IHasComponents
             if (previous is null) return null;
             previous.RetireEntity();
             Entities.ClearComponents(id);
-            return timers?.DetachOwner(id);
+            var cancelled = timers?.DetachOwner(id);
+            // The frame owns zones. A successor can add or retarget its own before the
+            // frame drains this cleanup, so retire only registrations predating admission.
+            long limit = Zones.RegistrationLimit;
+            if (limit == 0) return cancelled;
+            return () =>
+            {
+                if (Driven && !Owned) Defer(a => a.Zones.DropOwner(id, limit)?.Invoke());
+                else Zones.DropOwner(id, limit)?.Invoke();
+                cancelled?.Invoke();
+            };
         }
     }
 
@@ -352,8 +361,18 @@ public sealed class GameArea(ulong seed) : IHasComponents
         {
             var id = new EntityId(player.Id);
             if (playerEntities.GetValueOrDefault(id)?.BelongsTo(player) != true) return;
-            if (!Entities.HasComponents(id) && timers?.HasOwner(id) != true) playerEntities.Remove(id);
-            else (absentOwners ??= []).Add(id);
+            if (Zones.Count == 0 && !Entities.HasComponents(id) && timers?.HasOwner(id) != true)
+            {
+                playerEntities.TryRemove(id, out _);
+                return;
+            }
+            if (absentOwners is null)
+            {
+                absentOwners = [];
+                Zones.Released = EffectEnded;
+            }
+            absentOwners.Add(id);
+            EffectEnded(id);
         }
     }
 
@@ -365,14 +384,21 @@ public sealed class GameArea(ulong seed) : IHasComponents
         lock (PlayerEntityGate)
         {
             if (absentOwners?.Contains(id) != true || Entities.HasComponents(id) || timers?.HasOwner(id) == true) return;
-            playerEntities.Remove(id);
+            if (Zones.Count != 0)
+            {
+                if (Driven && !Owned) { Defer(a => a.EffectEnded(id)); return; }
+                if (Zones.HasOwner(id)) return;
+            }
+            playerEntities.TryRemove(id, out _);
             ForgetAbsence(id);
         }
     }
 
     void ForgetAbsence(EntityId id)
     {
-        if (absentOwners?.Remove(id) == true && absentOwners.Count == 0) absentOwners = null;
+        if (absentOwners?.Remove(id) != true || absentOwners.Count != 0) return;
+        absentOwners = null;
+        Zones.Released = null;
     }
 
     internal Action? RetireEntity(Player player)
@@ -384,10 +410,10 @@ public sealed class GameArea(ulong seed) : IHasComponents
             if (!Buffs.CanRetire(player, local: true)
                 || playerEntities.GetValueOrDefault(id)?.BelongsTo(player) == false) return null;
             ForgetAbsence(id);
-            if (playerEntities.Remove(id, out var previous)) previous.RetireEntity();
-            Zones.DropOwner(id);
+            if (playerEntities.TryRemove(id, out var previous)) previous.RetireEntity();
+            var released = Zones.DropOwner(id);
             Entities.ClearComponents(id, removePlayer: true);
-            return timers?.DetachOwner(id);
+            return released + timers?.DetachOwner(id);
         }
     }
 
