@@ -1409,12 +1409,16 @@ public sealed partial class MercenaryModule
     {
         var area = player.Area;
         long epoch = CurrentAreaEpoch(player);
+        var expectedInstance = player.Instance;
+        var mapStats = MercenaryEquipment.MapStatsOf(player);
+        var members = Members(player).ToArray();
+        Func<bool> still = () => SameOpenArea(player, area, epoch);
         // Authoritative victory notification runs once before any fallible presentation or departure checks.
         if (outcome is not null)
             await GameEvents.RunMercenaryDuelResolved(outcome);
         if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
         const int mercenariesTutorialCompleteLqf = 1575; // QuestStates#1904 MercenariesTutorial complete
-        foreach (var member in Members(player))
+        foreach (var member in members)
         {
             if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
                 await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false);
@@ -1423,7 +1427,7 @@ public sealed partial class MercenaryModule
         }
 
         // 1. Refund wager gold (+ any map wager return bonus) to duel initiator and any opted-in party members
-        int bonusPct = MercenaryEquipment.MapStatsOf(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
+        int bonusPct = mapStats.GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
         uint Refund(uint paid)
         {
             double amount = Math.Round(paid * (1.0 + bonusPct / 100.0));
@@ -1434,30 +1438,45 @@ public sealed partial class MercenaryModule
         }
         if (run.WagerPaidByInitiator > 0 || run.OptedInPlayers.Count > 0)
         {
-            foreach (var member in Members(player))
+            foreach (var member in members)
             {
                 string name = CharacterName(member);
-                uint paid = string.Equals(name, run.DuelInitiator, StringComparison.OrdinalIgnoreCase) ? run.WagerPaidByInitiator
+                uint paid = string.Equals(name, run.DuelInitiator, StringComparison.OrdinalIgnoreCase)
+                    ? run.WagerPaidByInitiator
                     : run.OptedInPlayers.Contains(name, StringComparer.OrdinalIgnoreCase) ? run.WagerCost : 0;
                 if (paid == 0) continue;
                 uint refund = Refund(paid);
                 uint total = PersonalStashOf(member).AddGold(refund);
-                await Send(member, InstanceEntities.Gold(total), $"0x026e refund mercenary wager {refund}g (total {total})");
+                await Send(member, InstanceEntities.Gold(total),
+                    $"0x026e refund mercenary wager {refund}g (total {total})",
+                    still: () => !member.Closed && !member.LeavingArea
+                        && ReferenceEquals(member.Instance, expectedInstance));
             }
         }
 
         // Clean up encounter manager-1 inventories on the clients that were sent them (at their first talk)
-        await Everyone(player, async member =>
+        if (still())
         {
-            if (!GotEncounterInventories(member)) return;
-            await Send(member, InstanceInventories.RemoveInventory(MercenaryWire.EncounterGearInventoryId, InstanceMercenaries.EncounterInventoryManager),
-                "0x00c1 remove encounter gear inventory");
-            if (run.RucksackItems.Count > 0)
-                await Send(member, InstanceInventories.RemoveInventory(MercenaryWire.EncounterRucksackInventoryId, InstanceMercenaries.EncounterInventoryManager),
-                    "0x00c1 remove encounter rucksack inventory");
-        });
+            var targets = area.Owned && player.Connection.WorldOutput.Started ? [player] : members;
+            foreach (var member in targets)
+            {
+                if (!GotEncounterInventories(member)) continue;
+                Func<bool> memberStill = () => !member.Closed && !member.LeavingArea
+                    && ReferenceEquals(member.Area, area)
+                    && ReferenceEquals(member.Instance, expectedInstance);
+                if (!memberStill()) continue;
+                await Send(member, InstanceInventories.RemoveInventory(
+                    MercenaryWire.EncounterGearInventoryId, InstanceMercenaries.EncounterInventoryManager),
+                    "0x00c1 remove encounter gear inventory", still: memberStill);
+                if (run.RucksackItems.Count > 0)
+                    await Send(member, InstanceInventories.RemoveInventory(
+                        MercenaryWire.EncounterRucksackInventoryId,
+                        InstanceMercenaries.EncounterInventoryManager),
+                        "0x00c1 remove encounter rucksack inventory", still: memberStill);
+            }
+        }
 
-        if (!IsDuelInitiator(player, run) || !SameOpenArea(player, area, epoch)) return;
+        if (!IsDuelInitiator(player, run) || !still()) return;
         var rng = AreaRng(player);
 
         // 2. Grant offer reward
@@ -1466,17 +1485,19 @@ public sealed partial class MercenaryModule
             case DuelOfferKind.TakeGearItem:
                 if (run.GearItems.FirstOrDefault(i => i.Id == run.ChosenItemId) is { } chosen)
                 {
-                    int count = GearRewardCount(run.GearItems.Count, MercenaryEquipment.MapStatsOf(player), rng);
+                    int count = GearRewardCount(run.GearItems.Count, mapStats, rng);
                     var other = run.GearItems.Where(i => i.Id != chosen.Id).ToList();
-                    if (!SameOpenArea(player, area, epoch)) return;
-                    await DropOrGiveReward(player, chosen.Item with { Identified = true, MercenaryLocked = false }, at, rng, "Mercenary Take Item reward");
+                    if (!still()) return;
+                    await DropOrGiveReward(player, chosen.Item with { Identified = true, MercenaryLocked = false },
+                        at, rng, "Mercenary Take Item reward", expectedInstance, still);
                     for (int i = 1; i < count; i++)
                     {
-                        if (!SameOpenArea(player, area, epoch)) return;
+                        if (!still()) return;
                         int index = rng.Next(other.Count);
                         var extra = other[index].Item with { Identified = true, MercenaryLocked = false };
                         other.RemoveAt(index);
-                        await DropOrGiveReward(player, extra, at, rng, "Mercenary additional equipment reward");
+                        await DropOrGiveReward(player, extra, at, rng,
+                            "Mercenary additional equipment reward", expectedInstance, still);
                     }
                 }
                 break;
@@ -1484,16 +1505,18 @@ public sealed partial class MercenaryModule
             case DuelOfferKind.TakeRucksack:
                 foreach (var entry in run.RucksackItems)
                 {
-                    if (!SameOpenArea(player, area, epoch)) return;
-                    await DropOrGiveReward(player, entry.Item, at, rng, "Mercenary Rucksack reward");
+                    if (!still()) return;
+                    await DropOrGiveReward(player, entry.Item, at, rng,
+                        "Mercenary Rucksack reward", expectedInstance, still);
                 }
                 break;
 
             case DuelOfferKind.Rematch:
                 if (CreateWarrantItem(run, build) is { } warrantItem)
                 {
-                    if (!SameOpenArea(player, area, epoch)) return;
-                    await DropOrGiveReward(player, warrantItem, at, rng, "Mercenary Warrant rematch reward");
+                    if (!still()) return;
+                    await DropOrGiveReward(player, warrantItem, at, rng,
+                        "Mercenary Warrant rematch reward", expectedInstance, still);
                 }
                 break;
 
@@ -1520,7 +1543,7 @@ public sealed partial class MercenaryModule
         string evt = run.ChosenOffer == DuelOfferKind.Custom
             ? (string.IsNullOrWhiteSpace(run.CustomWinVoiceEvent) ? "Banish" : run.CustomWinVoiceEvent)
             : run.ChosenOffer == DuelOfferKind.Rematch ? "Banish" : build.Infamous ? "TakeItemRare" : "TakeItemGeneric";
-        await SayVoice(player, kind, build, evt, $"duel won ({run.ChosenOffer})", run.Hired);
+        await SayVoice(player, kind, build, evt, $"duel won ({run.ChosenOffer})", run.Hired, still);
     }
 
     static MercenaryDuelOutcome? CaptureDuelOutcomeLocked(Player player, Run run, bool won)
@@ -1819,11 +1842,13 @@ public sealed partial class MercenaryModule
         Save(player, run);
     }
 
-    static async Task DropOrGiveReward(Player player, Item item, (int X, int Y) at, Random rng, string log)
+    static async Task DropOrGiveReward(Player player, Item item, (int X, int Y) at, Random rng, string log,
+        InstanceState expectedInstance, Func<bool>? still)
     {
+        if (still is not null && !still()) return;
         var dropAt = ScatterDropPosition(player, at, rng);
         var ground = new WorldItemObject(dropAt.X, dropAt.Y, item);
-        uint id = player.Instance.Ground.Add(ground, player);
-        await SendGroundItem(player, id, ground, log, justDropped: true);
+        uint id = expectedInstance.Ground.Add(ground, player);
+        await SendGroundItem(player, id, ground, log, justDropped: true, still: still);
     }
 }

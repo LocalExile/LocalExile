@@ -179,14 +179,16 @@ public sealed partial class MercenaryModule
 
     async Task<bool> WriteExiledAttributes(Player player, IReadOnlyList<MercenaryExiledAttribute> exiled)
     {
+        var area = player.Area;
+        long epoch = CurrentAreaEpoch(player);
         var updated = MutateRoster(player, r =>
         {
             r.ExiledPairs = [.. exiled
                 .Where(e => e.RemainingEncounters > 0)
                 .Select(e => new[] { e.AttributeMask, e.RemainingEncounters })];
         });
-        if (!player.Closed && !player.LeavingArea)
-            await SendAreaRosterSnapshot(player, updated);
+        if (SameOpenArea(player, area, epoch))
+            await SendAreaRosterSnapshot(player, updated, still: () => SameOpenArea(player, area, epoch));
         return true;
     }
 

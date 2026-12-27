@@ -396,12 +396,26 @@ public static partial class Game
                 if (cur.Epoch != epoch || cur.InterruptionGeneration != interruption)
                     return;
                 if (!p.Paused && cur.Generation == gen) return;
+                bool hasChannelEnd = false;
+                for (int i = start; i < items.Length; i++)
+                {
+                    if (items[i].Id == InstanceProtocol.ChannelEndId)
+                    {
+                        hasChannelEnd = true;
+                        break;
+                    }
+                }
+                if (!hasChannelEnd) return;
+                var newer = cur.Pending.Count > 0 ? cur.Pending.ToArray() : [];
+                cur.Pending.Clear();
                 for (int i = start; i < items.Length; i++)
                 {
                     if (items[i].Id != InstanceProtocol.ChannelEndId) continue;
                     EnqueueHoldGraceLocked(p, cur, items[i]);
                     preserved = true;
                 }
+                for (int ni = 0; ni < newer.Length; ni++)
+                    EnqueueHoldGraceLocked(p, cur, newer[ni].Id, newer[ni].Bytes, newer[ni].WalkedUp);
             }
             if (preserved && !p.Paused)
                 ResumeHoldGraceChannelEnds(p);
