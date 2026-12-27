@@ -1436,7 +1436,7 @@ public static partial class Game
     {
         var content = new GameEvents.AreaTickRunner(player);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, state), _ => content.Run(FrameSeconds),
-            needsWork: () => content.NeedsTick);
+            needsWork: () => content.NeedsTick, stopped: state.Clear);
         EveryAsPlayer(player, PlayerTickMs, () => PlayerUpdatesCurrent(player, state), async player =>
         {
             // Elemental Overload's diamond: the client does not expire the invisible indicator buff itself, so remove it

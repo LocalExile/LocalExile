@@ -6,6 +6,7 @@ public sealed class PlayerUpdatesState(IModuleLifetime rules, IPlayerUpdateSched
     public readonly IModuleLifetime Rules = rules;
     public readonly IPlayerUpdateSchedule Schedule = schedule;
     public readonly CancellationTokenSource Stop = new();
+    internal Player.AreaRegistration? Entity;
     public long Generation;
     public double InsanityDue;
     public Task Completion = Task.CompletedTask;
@@ -45,18 +46,20 @@ public static partial class Game
 
     public static bool PlayerUpdatesCurrent(Player player, PlayerUpdatesState state) => CurrentGameRules
         && !player.Closed && !player.RageRetired && !state.Stop.IsCancellationRequested
+        && (state.Entity is null || state.Entity == player.Registration.Entity)
         && ReferenceEquals(player.PlayerUpdatesState, state) && ReferenceEquals(CombatLifetime, state.Rules)
         && player.PlayerUpdatesWorker.Current(state.Rules, null, state, state.Generation);
 
     public static void EnsurePlayerUpdates(Player player)
     {
         if (!CurrentGameRules || player.Closed || player.RageRetired || !player.Connection.PlayerSent
-            || !player.Connection.Connected) return;
+            || !player.Connection.Connected || player.Instance?.Presence.IsReplaced(player) == true) return;
         if (player.PlayerUpdatesState is not PlayerUpdatesState state || !PlayerUpdatesCurrent(player, state))
         {
             player.RetirePlayerUpdates();
             // Tests swap in a schedule of their own; the game's runs on the connection's frames.
             state = new(CombatLifetime!, PlayerUpdatesSchedule is PlayerUpdateSchedule ? new PlayerUpdateSchedule(player) : PlayerUpdatesSchedule);
+            state.Entity = player.Registration.Entity;
             player.PlayerUpdatesState = state;
             state.PendingStages = [.. player.Area.Monsters.Where(p => p.Value.StageRunning).Select(p => (p.Key, p.Value))];
         }
@@ -76,6 +79,7 @@ public static partial class Game
         Program.ActingPlayer.Value = player;
         try
         {
+            if (!PlayerUpdatesCurrent(player, state)) return;
             StartResourceRecovery(player, state);
             StartMonsterAi(player, state);
             StartLivingCollisions(player, state);
