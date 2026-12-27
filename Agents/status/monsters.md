@@ -510,7 +510,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Generic boss kit fallback rejects unusable, blocked and out-of-range entries; boss-like actors chase into range and
   hold an arena leash while recently hit. Held-back population keeps campaign bosses; Malachai's active phases keep
   basic AI with spawn watchdogs (offline checks).
-  Malachai rebinds preserve phase two visuals and count a just-destroyed heart once (live check pending).
+  Malachai rebinds preserve phase two visuals and count a just-destroyed heart once
+  (covered by server fixtures; live check waived).
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.
@@ -522,7 +523,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 1–10 boss encounters have dedicated staged controllers (Hillock through Kitava, including Act 6–10 Pantheon gods,
   Ryslatha, Abberath, Tukohama, Shavronne/Brutus, Tolman, General Adus, Basilisk and Plaguewing) and multi-skill AI
   (not all verified live).
-  Ruthless skips the Uber Hillock roll on the Twilight Strand (live check pending).
+  Ruthless skips the Uber Hillock roll on the Twilight Strand (covered by server fixtures;
+  live check waived).
   Controller passivity fixes keep Dominus, Innocence/Avarius, Kitava 5/10, Vaal Oversoul, Doedre, Arakaali, Brine King,
   Depraved Trinity, Solaris/Lunaris, Piety, Kaom/Daresso and Act 6–10 bosses acting through cooldown gaps and holds
   (Act 5 Kitava full fight and `SinPickup` + `altClear` dock rescue verified live on 3.29.3d;
