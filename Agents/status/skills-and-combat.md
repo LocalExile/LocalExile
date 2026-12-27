@@ -451,8 +451,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mace Mastery's double damage chance applies to the default attack and area attack skills that take longer than
   1 second; Molten Strike's melee hit, totem, mirage warrior and projectile attacks do not roll it yet.
   Mace Mastery crushes on hit with maces and sceptres, including attack totem, mirage, Tawhoa's and Devastation hits.
-  Trap, mine, Flicker cuts, mirage and weapon-triggered hits keep the weapon's chill, wither, blind, maim and
-  Hallowing Flame.
+  Trap, mine, Flicker cuts, mirage, Fiery Impact, Tentacle Whip and Void Shot hits keep the weapon's chill, wither,
+  blind, maim and Hallowing Flame.
   Stun Mastery grants Adrenaline when you are stunned, for a time scaled by the stun duration.
   Stun Mastery stops hits against you from being critical strikes if you were stunned recently.
   Sword Mastery makes off hand accuracy equal to main hand accuracy while wielding a sword.
@@ -688,8 +688,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal Ground Slam and its mercenary variant are warcry-exertable via vaal_skill_exertable.
   Vaal Fireball's launched spiral continues while walking. Pending launches end on death and stay ended after revival.
   Vaal skill duration modifiers lengthen Vaal Molten Shell and Vaal Spark. [11](../docs/protocol/11-skills.md)
-  Added projectiles lengthen the spiral, one projectile per release. The client draws the spiral itself from the skill
-  record's final projectile count, which includes the spiral's own projectiles (live 2026-12-24).
   Vaal skill duration lengthens the shocked ground of the player's Vaal Lightning Trap.
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass

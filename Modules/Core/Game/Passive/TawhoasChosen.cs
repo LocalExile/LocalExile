@@ -706,7 +706,8 @@ public static partial class Game
                             hitOrigin: origin, attackerSize: LivingCollision.Size(chieftain.Monster),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
-                            weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                            weaponWitherChance: capturedInputs.Secondary ? 0
+                                : local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                             weaponAllDamageChills: !capturedInputs.Secondary
                                 && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats,
                                     spell: false, weapon),

@@ -285,7 +285,8 @@ public static partial class Game
                         ailmentStats, now, rng, attackGains: default,
                         projectileDamage: false, projectileFreezeChance: 0,
                         sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind, hitOrigin: centre,
-                        weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                        weaponWitherChance: inputs.Secondary ? 0
+                            : local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                         weaponAllDamageChills: !inputs.Secondary
                             && MasteryMechanics.WeaponAllDamageCanChill(playerStats, gem.Stats,
                                 spell: false, resolvedWeapon),

@@ -507,7 +507,7 @@ public static partial class Game
 
     // Preserve the placement-time offensive inputs. A mine chooses the recent-detonation area profile at release.
     static PlacedSkills.DamageSnapshot? CapturePlacedDamage(Player player, ushort skill, SupportedGem gem,
-        SkillCatalog.Unarmed? weapon = null)
+        SkillCatalog.Unarmed? weapon = null, bool offHand = false)
     {
         if (SupportedHitInputsFor(player, skill, weapon: weapon, capturedGem: gem) is not { } inputs) return null;
         inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
@@ -528,10 +528,12 @@ public static partial class Game
             inputs = inputs with { Projectile = false };
         int recentArea = inputs.Area && PlacedKind(gem).Mine
             ? inputs.Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0;
-        if (recentArea == 0) return CapturePlacedProfile(player, skill, gem, inputs);
+        if (recentArea == 0) return CapturePlacedProfile(player, skill, gem, inputs, offHand);
         bool recent = player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player));
-        var normal = CapturePlacedProfile(player, skill, gem, recent ? AddAreaDamage(inputs, -(long)recentArea) : inputs);
-        var active = CapturePlacedProfile(player, skill, gem, recent ? inputs : AddAreaDamage(inputs, recentArea));
+        var normal = CapturePlacedProfile(player, skill, gem,
+            recent ? AddAreaDamage(inputs, -(long)recentArea) : inputs, offHand);
+        var active = CapturePlacedProfile(player, skill, gem, recent ? inputs : AddAreaDamage(inputs, recentArea),
+            offHand);
         RecentMineAreaProfiles.Add(normal, active);
         return normal;
     }
@@ -547,7 +549,8 @@ public static partial class Game
         };
     }
 
-    static PlacedSkills.DamageSnapshot CapturePlacedProfile(Player player, ushort skill, SupportedGem gem, SupportedHitInputs inputs)
+    static PlacedSkills.DamageSnapshot CapturePlacedProfile(Player player, ushort skill, SupportedGem gem,
+        SupportedHitInputs inputs, bool offHand = false)
     {
         bool nonAttack = !inputs.Attack;
         bool spell = inputs.Plan.Kind == SkillHitKind.Spell;
@@ -568,8 +571,8 @@ public static partial class Game
         return new(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
         {
             Spider = CaptureSpiderDamage(player, inputs, AddedEffectiveness(player, gem.Effect, gem.Level), context: true,
-                local: inputs.Attack ? MainHandLocalSources(player) : null, bow: false, offHand: false,
-                forMarkedTarget: true),
+                local: offHand ? inputs.WeaponStats : inputs.Attack ? MainHandLocalSources(player) : null,
+                bow: false, offHand: offHand, forMarkedTarget: true),
             WeaponLocal = inputs.Attack ? inputs.WeaponStats : null,
             WeaponClass = inputs.Attack ? inputs.WeaponClass : null,
             NormalWithBaseChaos = paid => Profile(0, paid),
@@ -2480,7 +2483,8 @@ public static partial class Game
                 AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                 sourceEffect: placed.Effect, poison: poison, sourceSkill: placed.Skill,
                 blind: secondary ? BlindHitInput.CaptureSecondary(playerStats, placed.Own)
-                    : BlindHitInput.Capture(playerStats, placed.Own, offenseSnapshot?.WeaponLocal),
+                    : WithWeaponHandBlind(BlindHitInput.Capture(playerStats, placed.Own, offenseSnapshot?.WeaponLocal),
+                        playerStats, placed.Own, offenseSnapshot?.OffHand == true),
                 playerHit: false, weaponWitherChance: weaponWither, weaponAllDamageChills: weaponChills,
                 hitOrigin: cascade?.Pulse.HitOrigin(m.Walk.Position(now), placed.At),
                 attackerSize: cascade is null ? LivingCollision.PlayerSize : 0, attackerHasReversedStat: cascade is null,

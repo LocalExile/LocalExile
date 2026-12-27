@@ -1118,7 +1118,7 @@ public static partial class Game
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
                     bool cursed = false;
-                    int weaponWither = snap.WeaponWitherChance;
+                    int weaponWither = snap.SweepSpider is { Secondary: true } ? 0 : snap.WeaponWitherChance;
                     bool weaponChills = snap.PrimaryChills && !snap.SplitChill;
                     var handChill = profile.HandHits?.TakenFromHand(snap.PrimaryChills, rollRange, baseRoll,
                         mitigated, fireBeforeHallow, hallowFire);
