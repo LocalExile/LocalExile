@@ -997,7 +997,7 @@ public static partial class MonsterSkills
         bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
         bool timedLeap = use.Shape == MonsterSkillShape.Travel && !isDash && !corpseWarp && a.Effect is int leapEffect
             && SkillCatalog.ActionTypeId(leapEffect) is "LeapSlam" or "DashToTarget" or "WhirlingLeap";
-        using var leapMotion = timedLeap && m.Binding is { } visit ? new LeapMotion(m, action, visit) : null;
+        using var leapMotion = timedLeap && m.Binding is { } visit ? new LeapMotion(m, action, visit, player.Frames) : null;
         if (timedLeap && leapMotion is null) return;
         double Contact() => CustomAnimationContact(player, m, a, seq)
             ?? (string.IsNullOrEmpty(a.AnimationKey)
@@ -1790,7 +1790,7 @@ public static partial class MonsterSkills
         }
     }
 
-    abstract class TravelMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding)
+    abstract class TravelMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames)
     {
         protected readonly SpawnedMonster m = monster;
         public int Action { get; } = action;
@@ -1853,22 +1853,13 @@ public static partial class MonsterSkills
         {
             Unsubscribe();
             if (!ReferenceEquals(m.Binding, Binding)) return;
-            // Unlike detach, reload keeps the viewers. The wait may already have released
-            // its shared action, but the original path can still be carrying the monster.
-            bool stopping = m.ActionGeneration == Action && m.Walk.DisplacementAction == Action
-                && !m.Dead && m.Life > 0 && !m.WorldHidden && !m.Walk.SettledSince(area.Time);
-            EndTravel(area.Time, leaving: true);
+            EndTravel(area.Time, TravelEnd.Unload);
             Release(area.Time);
-            if (stopping)
-            {
-                area.Delta.DiscardActions(Binding.Id);
-                area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, m.Walk.Position(area.Time)));
-            }
         }
 
         void OnLeave(bool replaced)
         {
-            EndTravel(Binding.Area.Time, leaving: true);
+            EndTravel(Binding.Area.Time, TravelEnd.Detach);
             Release(Binding.Area.Time, replaced);
             Travels.Remove(Binding);
         }
@@ -1877,7 +1868,7 @@ public static partial class MonsterSkills
         {
             if (!ReferenceEquals(m.Binding, Binding) || !Travels.TryGetValue(Binding, out var current)
                 || !ReferenceEquals(current, this)) return;
-            EndTravel(now, leaving: false);
+            EndTravel(now, TravelEnd.Wait);
             Release(now);
             if (m.Walk.DisplacementHistoryOwner != Action && m.BusyUntil != until)
             {
@@ -1891,21 +1882,34 @@ public static partial class MonsterSkills
             if (m.SharedActionGeneration == Action) m.SharedActionGeneration = null;
         }
 
-        void EndTravel(double now, bool leaving)
+        enum TravelEnd { Wait, Detach, Unload }
+
+        void EndTravel(double now, TravelEnd reason)
         {
-            bool newerSwing = m.SwingGeneration is { } swing && swing != Action;
-            // An invalidated contact can wake before detach. Only a pending flinch or death
-            // packet still owns a stop frame. A completed action keeps its ordinary recovery.
-            if (!leaving && (m.Walk.DisplacementAction != Action || newerSwing || m.ActionGeneration == Action
-                || m.Dead || now < m.FlinchUntil)) return;
+            bool newerAction = m.SwingGeneration is { } swing && swing != Action
+                || m.QueuedActionGeneration is { } queued && queued != Action;
+            // A stop or replacement order has already taken over the path. A pending
+            // flinch or death owns its own stop frame even before it changes the walk.
+            bool ownsStop = m.Walk.DisplacementAction == Action && !newerAction
+                && !m.Dead && m.Life > 0 && now >= m.FlinchUntil;
+            if (reason == TravelEnd.Wait && (!ownsStop || m.ActionGeneration == Action)) return;
             // A runner can replace the walker during recovery. Conversely, a newer stationary
             // swing can leave the old path intact. Retire each only while we still own it.
-            if (!newerSwing && m.BusyUntil == until) m.BusyUntil = otherUntil > now ? otherUntil : 0;
+            if (!newerAction && m.BusyUntil == until) m.BusyUntil = otherUntil > now ? otherUntil : 0;
             if (m.SwingGeneration == Action) m.SwingGeneration = null;
             if (m.QueuedActionGeneration == Action) m.QueuedActionGeneration = null;
             if (m.Walk.DisplacementHistoryOwner != Action) return;
+            // The last living player can die and still watch the monster. Like a reload,
+            // this cancels contact without a client order to stop the unfinished travel.
+            bool publishStop = reason != TravelEnd.Detach && ownsStop && !m.WorldHidden && !m.Walk.SettledSince(now)
+                && frames.Players().Any(InstancePresence.IsInGame);
             var at = GroundedMonsterCell(m, m.Walk.Position(now));
             m.Walk.Place(at.X, at.Y, 0);
+            if (publishStop)
+            {
+                Binding.Area.Delta.DiscardActions(Binding.Id);
+                Binding.Area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, at));
+            }
         }
     }
 
@@ -1917,8 +1921,8 @@ public static partial class MonsterSkills
         else if (motion is ChargeMotion charge) charge.RetimeWindup(now, rate);
     }
 
-    sealed class LeapMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding)
-        : TravelMotion(monster, action, binding), IDisposable
+    sealed class LeapMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames)
+        : TravelMotion(monster, action, binding, frames), IDisposable
     {
         public double LandsAt { get; private set; }
         ActionTimeClock? clock;
@@ -1960,8 +1964,8 @@ public static partial class MonsterSkills
         public void Dispose() => Finish(Binding.Area.Time);
     }
 
-    sealed class ChargeMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding,
-        double scale, double tail, int ownPct) : TravelMotion(monster, action, binding)
+    sealed class ChargeMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames,
+        double scale, double tail, int ownPct) : TravelMotion(monster, action, binding, frames)
     {
         public double Baseline { get; set; }
 
@@ -2060,7 +2064,7 @@ public static partial class MonsterSkills
         if (m.Binding is not { } binding) return;
         uint originalTarget = player.Id;
         int ownPct = m.Mods.Effects.MovementPct;
-        var motion = new ChargeMotion(m, action, binding,
+        var motion = new ChargeMotion(m, action, binding, player.Frames,
             Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct), player.LockstepActionTail, ownPct);
         double startedAt = 0, arrives = 0;
         ushort seq = player.NextActionSequence();

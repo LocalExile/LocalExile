@@ -282,6 +282,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Lockstep bow and wand repeats release on the contact frame, pending a live check with held Move Only.
   Interrupted leaps land on legal ground. Predictive charge corpses stop at the kill cell.
   Monster leaps and charges continue when another player takes over the area.
+  When the last living player dies, the server sends the stop position of an interrupted monster leap or charge.
   A pull cancels the landing hit and ground effect. Frostblink's same-cell blocker correction preserves both.
   Changing areas clears the old travel path even after a hit recovery.
   A charge's startup clip follows action speed changes and contact follows the run through target changes.

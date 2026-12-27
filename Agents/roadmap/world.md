@@ -266,6 +266,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     On 3.29.3d, Void Sphere pulls during windup and flight interrupted Fetid Maw's leap before it hit.
     Live checks remain for a Shield Charge push, Chain Hook of Angling and Frostblink on the landing frame.
     Pending live checks cover a late join or reload in flight and Chill changing during a Rhoa charge windup.
+    A live check remains for the view from the death screen after a monster leap or charge stops mid-action.
     Three-player checks after the target leaves include both join orders, a dead runner and retargeting at contact.
     Live checks are pending for a windup stun, a Predictive charge target with a Lockstep observer,
     charges interrupted by Vaal Cyclone and corpse removal inside Void Sphere.
