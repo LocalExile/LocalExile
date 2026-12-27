@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using GameServer.Core.Protocol.Instance;
@@ -349,8 +350,8 @@ public static class KingsmarchHubWorld
     internal static bool HasCompetingNpcPanel(Player player) => G.HasActiveNpcPanel(player);
 
     internal static bool HasCompetingPanel(Player player) =>
-        player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || player.BenchOpen
-        || HasCompetingNpcPanel(player);
+        player.StashOpen || player.GuildStashOpen || player.TradeStashOpen
+        || Volatile.Read(ref player.BenchOpen) || HasCompetingNpcPanel(player);
 
     internal static bool HasOpenRecombinator(Player player, bool checkOwnership, bool allowRebuildVisuals) =>
         TryValidateOpenRecombinator(player, checkOwnership, allowRebuildVisuals, out _);
@@ -643,6 +644,12 @@ public static class KingsmarchHubWorld
         // Only guild hideouts can lose ownership mid-flight (via rank demotion/kick); keep personal alt-hideout SQLite lookups outside SendGate.
         bool checkGuildOwnership = checkHideoutOwnership && G.IsGuildHideoutInstance(player);
         bool admitted = false;
+        bool benchClosed = false;
+        long benchCloseGen = 0;
+        bool CanClearBench() => !player.Closed && !player.LeavingArea && !player.RageRetired
+            && player.PendingTransfer is null
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && G.NoBenchOpenSince(player, benchCloseGen);
         RecombinatorWindowState? openedState = null;
         try
         {
@@ -655,10 +662,6 @@ public static class KingsmarchHubWorld
                     {
                         if (!closed.Current() || HasCompetingNpcPanel(player)) return false;
                         openedState = SetRecombinatorWindow(player, use.TargetId, liveAnchor);
-                        player.StashOpen = false;
-                        player.GuildStashOpen = false;
-                        player.TradeStashOpen = false;
-                        player.BenchOpen = false;
                     }
                     // Full barrier pairs with SocialModule.AcceptTradeRequest (write Trade -> barrier -> clear ModuleWindow)
                     // and GuildFeature.SetMemberRank/LeaveOrKick (persist rank/membership -> barrier -> clear ModuleWindow).
@@ -670,13 +673,45 @@ public static class KingsmarchHubWorld
                         openedState = null;
                         return false;
                     }
+                    bool rejectPostBarrier = false;
+                    lock (player.Npcs)
+                    {
+                        if (!closed.Current() || HasCompetingNpcPanel(player)
+                            || Volatile.Read(ref player.Trade) is not null
+                            || !ReferenceEquals(Volatile.Read(ref player.ModuleWindow), openedState.Window))
+                        {
+                            rejectPostBarrier = true;
+                        }
+                        else
+                        {
+                            player.StashOpen = false;
+                            player.GuildStashOpen = false;
+                            player.TradeStashOpen = false;
+                            benchCloseGen = G.CloseBenchState(player);
+                            benchClosed = true;
+                        }
+                    }
+                    if (rejectPostBarrier)
+                    {
+                        ClearRecombinatorWindowIfCurrent(player, openedState);
+                        openedState = null;
+                        return false;
+                    }
                     admitted = true;
                     return true;
                 });
         }
-        catch
+        catch (Exception ex)
         {
             if (openedState is not null) ClearRecombinatorWindowIfCurrent(player, openedState);
+            if (benchClosed && !IsDisconnectError(ex) && player.Connection.Connected && CanClearBench())
+            {
+                try
+                {
+                    await G.RefreshBenchBalance(player, clear: true, still: CanClearBench);
+                }
+                catch (Exception clearEx) when (clearEx is not OutOfMemoryException) { }
+            }
             throw;
         }
         if (admitted && openedState is not null
@@ -686,14 +721,13 @@ public static class KingsmarchHubWorld
             ClearRecombinatorWindowIfCurrent(player, openedState);
             admitted = false;
         }
-        if (admitted)
-            await G.RefreshBenchBalance(player, clear: true,
-                still: () => !player.Closed && !player.LeavingArea && !player.RageRetired
-                    && player.PendingTransfer is null
-                    && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
-                    && !player.BenchOpen);
+        if (benchClosed)
+            await G.RefreshBenchBalance(player, clear: true, still: CanClearBench);
         return true;
     }
+
+    static bool IsDisconnectError(Exception ex) =>
+        ex is IOException or ObjectDisposedException or SocketException or OperationCanceledException;
 
     // ---- Live StateMachine updates when town state mutates ----------------------------------------------------------
 

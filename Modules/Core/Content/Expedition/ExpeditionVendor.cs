@@ -280,7 +280,7 @@ public static class ExpeditionVendor
             ActiveShops.GetOrCreateValue(player).Value = active;
             player.InNpcTalk = false;
             player.NpcWindowOpen = true;
-            player.BenchOpen = false;
+            global::Game.CloseBenchState(player);
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
@@ -395,7 +395,7 @@ public static class ExpeditionVendor
                 && player.Pools.Level >= MinVendorLevel
                 && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
                 && player.Shop is null && !player.StashOpen && !player.GuildStashOpen
-                && !player.BenchOpen && !player.TradeStashOpen
+                && !Volatile.Read(ref player.BenchOpen) && !player.TradeStashOpen
                 && player.ModuleWindow is null && player.Sale is null
                 && player.NpcRewardOffer is null && player.Trade is null;
     }

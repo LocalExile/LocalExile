@@ -306,7 +306,7 @@ internal static class DeepwaterExtraction
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
-                player.BenchOpen = false;
+                global::Game.CloseBenchState(player);
                 player.ModuleWindow = CollectionWindow;
                 player.ModuleWindowAnchor = (CollectionWindow, chest.X, chest.Y);
                 await modPlayer.Send(InstanceWaypoints.OpenUi(CollectionUi, run.DeckChest), $"0x007b open CollectionInventory (kind 0x{CollectionUi:x2}, inventory 114) at the CollectionChest 0x{run.DeckChest:x} (G)");
@@ -367,7 +367,7 @@ internal static class DeepwaterExtraction
                     run.OpenCapsule[modPlayer.Character] = device.Id;
                     run.CapsuleUsers.Add(modPlayer.Character);
                 }
-                player.BenchOpen = false;
+                global::Game.CloseBenchState(player);
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;

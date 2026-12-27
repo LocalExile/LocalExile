@@ -780,7 +780,7 @@ static class PortalsFeature
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
-        player.BenchOpen = false;
+        global::Game.CloseBenchState(player);
         player.ModuleWindow = MapDeviceWindowOwner;
         player.ModuleWindowAnchor = (MapDeviceWindowOwner, x, y);
         MapDeviceWindows.AddOrUpdate(player, new MapDeviceWindow(player.Area, deviceId, player.InstanceNumber));

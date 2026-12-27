@@ -82,6 +82,7 @@ public static partial class Game
                 dialogue = closed;
             }
             var here = anchor ?? player.Walk.Position(AreaTime(player));
+            long closeGen;
             lock (player.Npcs)
             {
                 if (!dialogue.Current() || !PlayerActionCurrent(player, action) || player.PendingTransfer is not null
@@ -91,7 +92,7 @@ public static partial class Game
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
-                player.BenchOpen = false;
+                closeGen = CloseBenchState(player);
                 player.ModuleWindow = null;
                 player.ModuleWindowAnchor = null;
                 setOpen?.Invoke(false);
@@ -102,7 +103,8 @@ public static partial class Game
                 }
             }
             if (prepare is not null) await prepare();
-            await RefreshBenchBalance(player, clear: true, still: () => dialogue.TryOpenPanel(still));
+            await RefreshBenchBalance(player, clear: true,
+                still: () => dialogue.TryOpenPanel(still) && NoBenchOpenSince(player, closeGen));
             await Program.Send(player, packet, log, still: Admit);
 
             bool Admit()
