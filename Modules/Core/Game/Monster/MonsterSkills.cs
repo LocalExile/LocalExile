@@ -1755,6 +1755,9 @@ public static partial class MonsterSkills
     /// <summary>How much later than its order a lockstep client's monster starts its charge (seconds, measured).</summary>
     internal const double ChargeStartDelay = .085;
 
+    internal static bool TravelPending(SpawnedMonster m) =>
+        m.SharedActionGeneration == m.ActionGeneration && m.Walk.DisplacementAction == m.ActionGeneration;
+
     // A pull can replace the path without stunning the attacker. Check the order itself
     // before using its arrival or applying any landing effects, even at the same destination.
     static bool ContinueTravel(ref Player player, SpawnedMonster m, int action, Player? next)
@@ -2059,7 +2062,11 @@ public static partial class MonsterSkills
                 arrives = Math.Max(runsFrom, m.Walk.ArrivesAt);
                 motion.Retime(arrives);
                 now = AreaTime(player);
-                if (now >= arrives && (player.WalkersSteppedTo >= arrives || now >= arrives + .25)) break;
+                if (now < arrives) continue;
+                // In Predictive the monster runner steps the shared path. The living player
+                // hosting this wait may have no movement of their own to advance.
+                var runner = player.Instance?.World.Runner ?? player;
+                if (runner.WalkersSteppedTo >= arrives || now >= arrives + .25) break;
             }
         }
         finally

@@ -71,13 +71,13 @@ public static partial class Game
         foreach (var (id, m) in world.Area.Monsters.Concat(world.Area.DormantRoster).OrderBy(e => e.Key))
         {
             if (!world.MonsterOrigins.ContainsKey(id)) continue;
+            bool completingTravel = MonsterSkills.TravelPending(m);
             var previous = m.Walk;
             var at = previous.Position(now);
             m.Walk = player.NewMonsterWalk(id, at.X, at.Y, m.Walk.Speed, Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127),
                 m.Rarity == MonsterRarity.Unique, m.Movement.ThroughBodies);
             // An admitted displacement already belongs to the instance. Keep its steps on the new runner's grid.
             // A landing can still be waiting for contact or the step pass after its scheduled arrival.
-            bool completingTravel = previous.DisplacementAction == m.ActionGeneration && m.SharedActionGeneration == m.ActionGeneration;
             if (previous.OrderBodies is null && (completingTravel
                 || (previous.Slides || previous.ChargesThrough) && !previous.SettledSince(now)))
                 m.Walk.Restore(previous.Save());
