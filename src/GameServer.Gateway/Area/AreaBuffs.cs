@@ -424,27 +424,50 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
+    // Player stat rules may run before admission, while another occupant's retained
+    // rows and this entrant's pending rows share a numeric id.
+    static bool Matches(Entry? entry, Player.AreaRegistration? owner) =>
+        entry is { } value && (owner is null || value.PlayerOwner is null || value.PlayerOwner.Entity == owner);
+
+    bool Active(Key key, double now, Player.AreaRegistration? owner)
+    {
+        var current = written[key];
+        return current.Ends > now && !pending.ContainsKey(key) && Matches(current.Entry, owner);
+    }
+
     /// <summary>Sets one bit per active buff definition on the entity. Bit N corresponds to buff row N.</summary>
-    public void CopyActiveRowBits(uint entity, Span<ulong> rows)
+    public void CopyActiveRowBits(uint entity, Span<ulong> rows) =>
+        CopyActiveRowBits(entity, rows, null);
+
+    public void CopyActiveRowBits(Player player, Span<ulong> rows) =>
+        CopyActiveRowBits(player.Id, rows, player.Registration.Entity);
+
+    void CopyActiveRowBits(uint entity, Span<ulong> rows, Player.AreaRegistration? owner)
     {
         lock (gate)
         {
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (pending[key] is not null && (key.Row >> 6) < rows.Length)
+                    if (Matches(pending[key], owner) && (key.Row >> 6) < rows.Length)
                         rows[key.Row >> 6] |= 1UL << (key.Row & 63);
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
             {
                 double now = area.Time;
                 foreach (var key in wKeys)
-                    if (written[key].Ends > now && !pending.ContainsKey(key) && (key.Row >> 6) < rows.Length)
+                    if (Active(key, now, owner) && (key.Row >> 6) < rows.Length)
                         rows[key.Row >> 6] |= 1UL << (key.Row & 63);
             }
         }
     }
 
     /// <summary>Copies all active BuffDefinitions row indices on <paramref name="entity"/> into <paramref name="destination"/>.</summary>
-    public void CopyActiveRows(uint entity, HashSet<ushort> destination)
+    public void CopyActiveRows(uint entity, HashSet<ushort> destination) =>
+        CopyActiveRows(entity, destination, null);
+
+    public void CopyActiveRows(Player player, HashSet<ushort> destination) =>
+        CopyActiveRows(player.Id, destination, player.Registration.Entity);
+
+    void CopyActiveRows(uint entity, HashSet<ushort> destination, Player.AreaRegistration? owner)
     {
         destination.Clear();
         lock (gate)
@@ -453,18 +476,24 @@ public sealed class AreaBuffs(GameArea area)
             {
                 double now = area.Time;
                 foreach (var key in wKeys)
-                    if (written[key].Ends > now && !pending.ContainsKey(key))
+                    if (Active(key, now, owner))
                         destination.Add(key.Row);
             }
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (pending[key] is not null)
+                    if (Matches(pending[key], owner))
                         destination.Add(key.Row);
         }
     }
 
     /// <summary>Whether any active buff on <paramref name="entity"/> has BuffDefinitions row <paramref name="row"/>.</summary>
-    public bool HasActiveRow(uint entity, ushort row)
+    public bool HasActiveRow(uint entity, ushort row) =>
+        HasActiveRow(entity, row, null);
+
+    public bool HasActiveRow(Player player, ushort row) =>
+        HasActiveRow(player.Id, row, player.Registration.Entity);
+
+    bool HasActiveRow(uint entity, ushort row, Player.AreaRegistration? owner)
     {
         lock (gate)
         {
@@ -472,12 +501,12 @@ public sealed class AreaBuffs(GameArea area)
             {
                 double now = area.Time;
                 foreach (var key in wKeys)
-                    if (key.Row == row && written[key].Ends > now && !pending.ContainsKey(key))
+                    if (key.Row == row && Active(key, now, owner))
                         return true;
             }
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (key.Row == row && pending[key] is not null)
+                    if (key.Row == row && Matches(pending[key], owner))
                         return true;
             return false;
         }
