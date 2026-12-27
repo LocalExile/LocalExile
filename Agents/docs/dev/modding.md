@@ -292,6 +292,15 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 When rebuilding a mod, replace `roll.AddTransform(delegate { … })` with `roll.AddTransform(_ => { … })`.
 Omitting the parameter list makes the call ambiguous between the one- and two-parameter overloads.
 Use `(drops, rng) => { … }` when the transform needs the roll's random stream.
+The method group in `var apply = roll.ApplyTransforms` or `roll.AddTransform(other.ApplyTransforms)` is also ambiguous.
+Select the overload with an explicit delegate, then pass that delegate to `AddTransform`.
+
+```csharp
+Action<List<ItemDrops.Drop>> apply = other.ApplyTransforms;
+roll.AddTransform(apply);
+```
+
+Use `Action<List<ItemDrops.Drop>, Random>` to forward the roll's stream to the other transforms.
 
 The other `GameEvents` entries (kills, damage, skills, items, travel, …) are the game module's hand-overs to the other
 modules; a mod subscribes to them the same way.

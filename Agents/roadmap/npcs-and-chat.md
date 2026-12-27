@@ -20,8 +20,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The client picks the NPCTalk row itself (`0x141e7d430`).
   Dialogue quest flags and the class gem choices in reward offers 0 and 8 are implemented and live-checked.
   Live-check rapid Sell → Cancel → Sell, switching between a sale and a stash or bench, and walking away during a shop load.
-  Replace Sell with /exchange and a shop with a player trade. Check the offer grids, weapon swap and final inventory.
-  Open a bench during a scripted screen or hand-in. Check that the bench stays open and the quest item is consumed once.
+  Replace Sell with /exchange and a shop or reward window with a player trade.
+  Check the offer grids and weapon swap, including offhand promotion when a trade is cancelled.
+  Open a bench during a scripted screen or hand-in.
+  Interrupt Valerie before her line starts and check that Velka's Allflame is consumed once.
   Reopen the speaker during lore, identification or merchant loading and check that only the new page appears.
   Switch panels while Lilly, Valerie or the Nameless Seer is opening a window and check that the new panel stays open.
   Request a player trade during sale teardown and check both offer grids through acceptance and cancellation.
