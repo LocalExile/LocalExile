@@ -81,7 +81,7 @@ public static partial class Game
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[monster] Arcane nova visual on {id} failed: {ex}");
+                Console.Error.WriteLine($"[monster] nova visual on {id} failed: {ex}");
             }
             foreach (var member in instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray())
                 try
