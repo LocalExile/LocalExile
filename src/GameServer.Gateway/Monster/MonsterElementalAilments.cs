@@ -203,7 +203,9 @@ public sealed class MonsterElementalAilments
         elapsedShocks ??= [];
         for (int i = elapsedShocks.Count - 1; i >= 0; i--)
             if (elapsedShocks[i].Until <= now - 10) elapsedShocks.RemoveAt(i);
-        // Replacement can retire a Shock still held beyond its natural deadline.
+        // A copy or aura can be replaced after interruption but before presentation
+        // or disposal has recorded the hold's actual end.
+        if (effect.Until <= now && !effect.FixedGroundExpiry) SettleEndedHolds(now);
         double end = Expired(effect, now) ? Math.Max(effect.Until, effect.HeldUntil) : now;
         if (end <= now - 10) return;
         lastShockEnd = Math.Max(lastShockEnd, end);
