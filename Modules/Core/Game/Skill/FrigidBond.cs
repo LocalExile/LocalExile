@@ -48,7 +48,7 @@ public static partial class Game
                 var damage = FrigidBondDamage.GetOrCreateValue(monster);
                 if (damage.ExpiryRate != monster.RecipientDebuffRate)
                     damage.SetExpiryRate(time, monster.RecipientDebuffRate);
-                damage.Renew(time, dps, seconds, source);
+                damage.Renew(time, dps, seconds, source, default, player);
                 FrigidBondTargets.GetOrCreateValue(player.Area).Add(id);
             }
             var chill = canChill ? monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, seconds, time,

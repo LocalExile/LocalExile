@@ -146,7 +146,7 @@ public static partial class Game
             {
                 player.Area.ActivePoisonMonsters.Add(mid);
                 if (playerInflicted) InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate,
-                    countAsInflicted: true, playerStats: sources);
+                    countAsInflicted: true, playerStats: sources, appliedAt: now);
                 if (stats(Stat.NonChilledEnemiesYouPoisonAreChilled) != 0)
                 {
                     var chillStats = chillPlayerStats ??= PlayerStatValues(player);

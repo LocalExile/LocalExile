@@ -120,14 +120,21 @@ public static partial class Game
             int supportCooldown = skills.CooldownMs(source.Gem.Effect, source.Gem.Level);
             state.EnduranceLossWarcryReadyAt = now + supportCooldown / 1000.0;
             state.Rotation[key] = (null, (index + 1) % cries.Length);
-            ticket.CommitNativeUse(player, id);
+            // General's Cry's synthetic native action crashes in both networking modes, including on peers.
+            // Synchronize its spent cooldown without sending 0x01ce; its warcry and Mirage Warriors still run.
+            bool skipAction = IsGeneralsCryEffect(skills.EffectId(gem.Effect));
+            ticket.CommitNativeUse(player, id, synchronizeProgress: skipAction);
             release();
 
-            var (x, y) = player.Walk.Position(now);
-            var action = InstanceProtocol.InstantAction(player.Id, id, x, y,
-                sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
-                flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-            session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Eternal Apple triggers socketed warcry"));
+            if (!skipAction)
+            {
+                var (x, y) = player.Walk.Position(now);
+                var action = InstanceProtocol.InstantAction(player.Id, id, x, y,
+                    sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+                    flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+                session.Enqueue(() => SendWorldRecord(player, player.Id, action,
+                    "0x01ce Eternal Apple triggers socketed warcry"));
+            }
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
                 session.Enqueue(() => SendSkillCost(player, paid.Life, "Eternal Apple warcry cost"));
             session.Enqueue(() => SendNativeCooldownRefresh(player));

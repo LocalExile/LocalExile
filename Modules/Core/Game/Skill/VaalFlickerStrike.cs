@@ -261,7 +261,9 @@ public static partial class Game
             await NotifyMonsterHitCore(player, id, target, hit, damage, $"{gem.Name} (wounds)",
                 melee: false, sequence: sequence, deaths: deaths, hitCode: wound.HitCode, critical: wound.Critical,
                 skillStats: source.Stats, impaleReflected: impaleReflected);
+        // Preserve melee: false on wound release: NotifyMonsterHitCore uses it for the 0x01af presentation,
+        // and its own single-target kill fallback calls MonsterKilled(player, id, m, skillStats: skillStats).
         foreach (var (id, target) in deaths)
-            await MonsterKilled(player, id, target);
+            await MonsterKilled(player, id, target, skillStats: source.Stats);
     }
 }

@@ -758,7 +758,7 @@ public static class DepravedTrinity
             if (Landing(p) is not { } to) return;
             // The tick's evacuation deadline follows the covering vortex; never block the area tick on a timer.
             if (Stopped || !CurrentGameWork || p.Closed || p.LeavingArea || p.PlayerLife == 0) return;
-            Interlocked.Increment(ref p.ActionCount);
+            BumpPlayerAction(p);
             await Fx(p, to, Art + "blood_vortex/rig.ao", AreaTime(p) + 4, 1);
             var targetArea = p.Area;
             _ = AreaFrames.Start(async () =>

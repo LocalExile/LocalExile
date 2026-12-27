@@ -175,10 +175,31 @@ public static partial class Game
         await GameEvents.RunKill(new(recipient, monster, variety.Id, position) { CreditedByGravebind = true, Producer = source });
     }
 
+    // A point earned exactly at a boundary belongs to the interval that just ended.
+    // Sample before cleanup discards Withered history or a later tick changes the spread.
+    static void CommitDotDeathLocked(GameArea area, uint id, SpawnedMonster monster, double damageEnd,
+        DegenLootSource? expiring = null)
+    {
+        double sample = Math.BitDecrement(damageEnd);
+        monster.Poisons.RememberDotDeath(damageEnd);
+        monster.BleedSourcesAtDeath = monster.Bleeds.InflictersAt(sample);
+        CaptureLootAilmentsAtDeath(monster, sample);
+        monster.WitherStacksAtDeath = ReadWithered(monster, sample).Count;
+        RecordDegenLoot(area, monster, sample, expiring);
+        monster.Contagion.Clear(damageEnd);
+        if (monster.Contagion.HasPendingSpread) monster.EssenceDrain.Clear(damageEnd);
+        monster.Dead = true;
+        CleanupDeadMonsterLocked(area, id, monster, reapDamageEnd: damageEnd);
+    }
+
     // A hit has an exact killing skill. On a degeneration death, the oldest active effect supplies the loot modifiers.
     static void RecordDegenLoot(GameArea area, SpawnedMonster monster, double at, DegenLootSource? expiring = null)
     {
+        // The ordinary death snapshot uses the payment frame. A delayed kill can
+        // precede either edge of Shock, including one already removed from presentation.
+        monster.ShockedAtDeath = monster.Ailments.ShockedAtDeath(at);
         var loot = DegenLootSource.Earliest(expiring, monster.Ignites.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.HeraldBurns.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Bleeds.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Poisons.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Decay.EarliestLootAt(at));
@@ -258,6 +279,8 @@ public static partial class Game
     // This player's frame: the shares of the host's kills.
     public static async Task ApplyKillShares(Player player)
     {
+        // A party soul is already in this player's budget. The revision coalesces pack kills and survives reload.
+        if (VaalSoulsUnpresented(player)) await SendVaalSouls(player);
         while (player.KillShares.TryDequeue(out var share)) await share(player);
     }
 }

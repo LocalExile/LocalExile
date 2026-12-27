@@ -83,18 +83,18 @@ public static partial class Game
     /// and client burning visual) on nearby living hostile enemies within 2 m (20 cells).</summary>
     internal static int IgniteOnKillProliferateLocked(
         Player player, SpawnedMonster killed, IReadOnlyDictionary<uint, int> playerStats, double now,
-        List<uint>? deferredIgniteIds = null, bool ownAilment = true)
+        List<uint>? deferredIgniteIds = null, bool ownAilment = true, double? damageEnd = null)
     {
         if (playerStats.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) <= 0) return 0;
         if (!double.IsFinite(now)) return 0;
-        double dps = killed.Ignites.StrongestDamagePerSecond(now);
+        double sample = damageEnd is double end ? Math.BitDecrement(end) : now;
+        var (dps, until, takenAsChaos) = killed.Ignites.StrongestIgniteAt(sample, damageEnd ?? now, out double rate);
         if (!double.IsFinite(dps) || dps <= 0) return 0;
-        double remaining = killed.Ignites.Until - now;
-        double duration = double.IsFinite(remaining) && remaining > 0 ? remaining : BerekIgniteDurationSeconds;
-        if (!double.IsFinite(duration) || duration <= 0) return 0;
-        bool takenAsChaos = killed.Ignites.TakenAsChaosAt(now);
+        double remaining = (until - (damageEnd ?? now)) * rate;
+        double duration = double.IsFinite(remaining) ? remaining : BerekIgniteDurationSeconds;
+        if (duration <= 0) return 0;
         bool preventsWitherExpiry = playerStats.GetValueOrDefault(Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0;
-        var loot = (killed.Ignites.DamageLoot ?? killed.Ignites.EarliestLootAt(now))?.Loot ?? default;
+        var loot = killed.Ignites.EarliestLootAt(sample)?.Loot ?? default;
 
         var at = killed.Walk.Position(now);
         int ignited = 0;
@@ -107,6 +107,7 @@ public static partial class Game
                 continue;
             if (other.Ignites.Add(now, dps, duration, loot, spreadOwner: player))
             {
+                other.Ignites.SetLastOwnAilment(ownAilment);
                 if (takenAsChaos) other.Ignites.SetLastTakenAsChaos();
                 if (preventsWitherExpiry)
                     ExtendWitherThroughIgniteLocked(other, now, now + duration / other.Ignites.ExpiryRate);
@@ -124,24 +125,24 @@ public static partial class Game
     }
 
     internal static int TryProliferateIgniteOnDotKillLocked(
-        Player runner, Player? owner, SpawnedMonster killed, double now)
+        Player runner, Player? owner, SpawnedMonster killed, double now, double damageEnd)
     {
         List<uint>? deferred = null;
-        return TryProliferateIgniteOnDotKillLocked(runner, owner, killed, now, deferActiveSetAdd: false, ref deferred);
+        return TryProliferateIgniteOnDotKillLocked(runner, owner, killed, now, damageEnd, deferActiveSetAdd: false, ref deferred);
     }
 
     internal static int TryProliferateIgniteOnDotKillLocked(
-        Player runner, Player? owner, SpawnedMonster killed, double now,
+        Player runner, Player? owner, SpawnedMonster killed, double now, double damageEnd,
         bool deferActiveSetAdd, ref List<uint>? deferredIgniteIds)
     {
-        if (!killed.Hostile || !killed.Ignites.Burning) return 0;
+        if (!killed.Hostile || !killed.Ignites.IgnitedAt(Math.BitDecrement(damageEnd))) return 0;
         var killer = OtherDotKillOwner(runner, killed) ?? owner;
         if (killer is null || killer.Closed || killer.LeavingArea || !ReferenceEquals(killer.Area, runner.Area))
             return 0;
         var stats = PlayerStatValues(killer);
         if (stats.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) <= 0) return 0;
         return IgniteOnKillProliferateLocked(killer, killed, stats, now,
-            deferActiveSetAdd ? (deferredIgniteIds ??= []) : null);
+            deferActiveSetAdd ? (deferredIgniteIds ??= []) : null, damageEnd: damageEnd);
     }
 
     /// <summary>Badge of the Brotherhood (<c>lose_a_frenzy_charge_on_travel_skill_use_%_chance</c>): when the player

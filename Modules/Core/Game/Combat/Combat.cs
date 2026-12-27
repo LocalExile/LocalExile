@@ -132,7 +132,7 @@ public static partial class Game
                 || !AttackReadyAt(player, now, player.NextAttackAt, duration)) return false;
             requestedAt = Math.Max(requestedAt, player.ProjectileRuntime?.Runtime.Now / 120000d ?? requestedAt);
             player.NextAttackAt = AttackTiming.After(now, player.NextAttackAt, duration);
-            int action = Interlocked.Increment(ref player.ActionCount);
+            int action = BumpPlayerAction(player);
             var (x, y) = player.Walk.Position(requestedAt);
             player.Walk.Order(x, y, requestedAt);
             SetChannelSkill(player, skill, requestedAt);
@@ -640,7 +640,7 @@ public static partial class Game
             departedAt = now;
             if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0
                 || PlayerActionBlocked(player, requestedAt, now)) return;
-            action = Interlocked.Increment(ref player.ActionCount);
+            action = BumpPlayerAction(player);
             target = m.Walk.Position(now);
             // A lockstep client's walk-up is placed where its 0x1ab goes out (LockstepAttackStart).
             if (player.Connection.LockstepClient) (here, stop, arrive, atOnce) = (player.Walk.Position(now), player.Walk.Position(now), now, false);
@@ -1606,7 +1606,7 @@ public static partial class Game
                 () =>
                 {
                     now = ProjectileWorldTime(player);
-                    action = Interlocked.Increment(ref player.ActionCount);
+                    action = BumpPlayerAction(player);
                     target = m.Walk.Position(now);
                     // A lockstep client's walk-up is placed where its 0x1ab goes out (LockstepAttackStart).
                     if (player.Connection.LockstepClient) (here, stop, arrive, atOnce) = (player.Walk.Position(now), player.Walk.Position(now), now, false);
@@ -1774,7 +1774,7 @@ public static partial class Game
             if (lockstep) StepWalkers(player, actionAt);
             AdvanceShieldChargeForUse(player, actionAt, immediateAttack);
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
-            castAction = Interlocked.Increment(ref player.ActionCount);
+            castAction = BumpPlayerAction(player);
             double walkAt = sampledWhirlingBlades?.WalkAt
                 ?? ((flicker || whirlingBlades) && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt);
             aim = sampledWhirlingBlades?.Aim ?? m.Walk.Position(actionAt);
@@ -2141,7 +2141,7 @@ public static partial class Game
             }
             player.SkillReadyAt[key] = acceptedAt + state.RemainingSeconds;
             var sharedUses = cooldownReset ? [] : SpendSharedCooldownPeers(player, key, effect, skillId, plan, acceptedAt, peers);
-            int action = beginAction ? Interlocked.Increment(ref player.ActionCount) : player.ActionCount;
+            int action = beginAction ? BumpPlayerAction(player) : player.ActionCount;
             double dashDuration = SkillsFor(player).CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player);
             if (quickDodge)
             {
@@ -5601,7 +5601,7 @@ public static partial class Game
             AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
         bool stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
-        int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
+        int action = uninterruptible ? player.ActionCount : BumpPlayerAction(player);
         bool wasCharging = IsShieldChargeActive(player);
         if (!uninterruptible)
         {
@@ -5725,7 +5725,11 @@ public static partial class Game
             m.StageTaken = m.StageRunning = true;
             m.SwingGeneration = null;
             m.ActionGeneration++;   // no queued ordinary order may revive after this stage finishes
-            if ((area ?? m.Target?.Area) is { } stageArea) CancelMonsterAction(stageArea, m);
+            if ((area ?? m.Target?.Area) is { } stageArea)
+            {
+                NotifyConduitTargetChanged(m, stageArea.Time);
+                CancelMonsterAction(stageArea, m);
+            }
         }
         return (life, starts);
     }

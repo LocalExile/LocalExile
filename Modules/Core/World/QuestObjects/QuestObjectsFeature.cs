@@ -259,7 +259,7 @@ static class QuestObjectsFeature
     {
         var at = nest.At;
         if (player.Instance.ChestOpened(at.X, at.Y, CharacterName(player))) return;
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         double now = AreaTime(player);
         var (here, stop, arrive) = player.Walk.WalkUpTo(at.X, at.Y, GlyphQuest.NestSize, now);
         if (!use.Started)   // a lockstep client got its start from the frame pass
@@ -297,7 +297,7 @@ static class QuestObjectsFeature
     internal static async Task UseGlyphWall(Player player, InstanceTransfer.UseSkillOnObject use)
     {
         if (player.Glyphs?.Wall is not { } wall) return;
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         double now = AreaTime(player);
         var (here, stop, arrive) = player.Walk.WalkUpTo(wall.X, wall.Y, GlyphQuest.WallSize, now);
         if (!use.Started)   // a lockstep client got its start from the frame pass

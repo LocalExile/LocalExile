@@ -1646,6 +1646,8 @@ public static partial class Game
                 : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
             if (damage > 0)   // a killing hit inflicts its ailments too
             {
+                bool cursedBeforeHit = attack && m.HasCurses && m.Curses.HasActive(now);
+                int ignitedBleedChance = attack ? IgnitedBleedChance(m, now, weaponLocal) : 0;
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),
                     attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                     sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
@@ -1668,7 +1670,10 @@ public static partial class Game
                             igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
                 }
                 if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0 && !m.Ailments.Shattered)
-                    foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
+                    foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now,
+                        reflect: false, playerOwned: true, playerStats: ownerStats, skillStats: ailmentSkillStats,
+                        cursedBeforeHit: cursedBeforeHit, attackHit: true, ownHit: false,
+                        ignitedBleedChance: ignitedBleedChance) ?? [])
                         session.World(id, packet);
             }
             if (hex is not null && id == hexblastTarget)

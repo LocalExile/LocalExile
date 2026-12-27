@@ -241,6 +241,7 @@ public static partial class Game
         if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
             m.Asleep = true;
+            NotifyConduitTargetChanged(m, now);
             area.NoteMonsterMotion();
             area.Zones.NoteMoved(at.X, at.Y, Math.Max(m.StopRange, LivingCollision.Size(m)));
             EquipmentStancesShown(view).Remove(id);
@@ -609,6 +610,7 @@ public static partial class Game
         m.WorldHidden = hidden;
         if (m.ActiveArea is { } area)
         {
+            if (hidden) NotifyConduitTargetChanged(m, area.Time);
             area.NoteMonsterMotion();
             area.Zones.Invalidate();
         }
@@ -620,6 +622,7 @@ public static partial class Game
     {
         if (m.WorldHidden == hidden) return;
         m.WorldHidden = hidden;
+        if (hidden) NotifyConduitTargetChanged(m, AreaTime(player));
         player.Area.NoteMonsterMotion();
         player.Area.Zones.Invalidate();
         if (m.ActiveArea is { } active && !ReferenceEquals(active, player.Area))

@@ -33,6 +33,29 @@ public sealed class RuleAilments
     // Active and held entries, published for Magnitude's lock-free empty check.
     int count;
 
+    // Monster damage can settle after presentation or a replacement retired an instance.
+    // Historical entries do not keep the store active or take part in retiming.
+    internal bool TrackElapsed { get; init; }
+    List<Instance>? elapsed;
+    double lastEnd = double.NegativeInfinity;
+
+    void Archive(Instance effect, double now)
+    {
+        double end = Math.Min(now, effect.Until);
+        if (!TrackElapsed || !(effect.From < end) || end <= now - 10) return;
+        elapsed ??= [];
+        for (int i = elapsed.Count - 1; i >= 0; i--)
+            if (elapsed[i].Until <= now - 10) elapsed.RemoveAt(i);
+        elapsed.Add(end == effect.Until ? effect : effect with { Until = end });
+        Volatile.Write(ref lastEnd, Math.Max(lastEnd, end));
+    }
+
+    void ArchiveHold(Held effect, double now)
+    {
+        if (TrackElapsed && double.IsFinite(now))
+            Archive(new(effect.Kind, effect.From, effect.Until, effect.Magnitude) { Source = effect.Source }, now);
+    }
+
     /// <summary>An ailment was added, updated, removed, or retimed (the presentation that shows it follows).</summary>
     public Action? Changed;
 
@@ -52,7 +75,7 @@ public sealed class RuleAilments
     /// <summary>The next start or end within the stored intervals, including effects held by an aura.</summary>
     public double NextChangeAt(double now, Func<int, bool> include)
     {
-        if (Volatile.Read(ref count) == 0) return double.PositiveInfinity;
+        if (Volatile.Read(ref count) == 0 && now >= Volatile.Read(ref lastEnd)) return double.PositiveInfinity;
         double next = double.PositiveInfinity;
         void Check(int kind, double from, double until)
         {
@@ -63,6 +86,8 @@ public sealed class RuleAilments
         lock (instances)
         {
             foreach (var e in instances) Check(e.Kind, e.From, e.Until);
+            if (now < lastEnd && elapsed is not null)
+                foreach (var e in elapsed) Check(e.Kind, e.From, e.Until);
             if (held is not null) foreach (var e in held.Values) Check(e.Kind, e.From, e.Until);
         }
         return next;
@@ -76,13 +101,17 @@ public sealed class RuleAilments
     public double Magnitude(int kind, double now)
     {
         // Read on every hit (resistances, critical chance); most stores are empty. A stale count only delays by one read.
-        if (Volatile.Read(ref count) == 0) return 0;
+        if (Volatile.Read(ref count) == 0 && now >= Volatile.Read(ref lastEnd)) return 0;
         lock (instances)
         {
             double strongest = 0, strongestExtra = 0, secondExtra = 0;
-            foreach (var e in instances)
+            foreach (var e in instances) Consider(e);
+            if (now < lastEnd && elapsed is not null)
+                foreach (var e in elapsed) Consider(e);
+
+            void Consider(Instance e)
             {
-                if (e.Kind != kind || !(e.From <= now && now < e.Until)) continue;
+                if (e.Kind != kind || !(e.From <= now && now < e.Until)) return;
                 if (!e.AllowsExtraInstance) strongest = Math.Max(strongest, e.Magnitude);
                 else if (e.Magnitude >= strongestExtra) (strongestExtra, secondExtra) = (e.Magnitude, strongestExtra);
                 else secondExtra = Math.Max(secondExtra, e.Magnitude);
@@ -141,11 +170,14 @@ public sealed class RuleAilments
     /// duration is not positive.</summary>
     public bool ActiveFrom(int kind, uint source, double now)
     {
-        if (Volatile.Read(ref count) == 0) return false;
+        if (Volatile.Read(ref count) == 0 && now >= Volatile.Read(ref lastEnd)) return false;
         lock (instances)
         {
             foreach (var e in instances)
                 if (e.Kind == kind && e.Source == source && e.From <= now && now < e.Until) return true;
+            if (now < lastEnd && elapsed is not null)
+                foreach (var e in elapsed)
+                    if (e.Kind == kind && e.Source == source && e.From <= now && now < e.Until) return true;
             if (held is not null)
                 foreach (var e in held.Values)
                     if (e.Kind == kind && e.Source == source && e.From <= now && now < e.Until) return true;
@@ -167,8 +199,14 @@ public sealed class RuleAilments
                 duration = Quantities.OfDouble("rule_ailment_duration", duration, DurationInputs, [seconds, expiryRate]);
             if (!(duration > 0)) return null;
             added = new Instance(kind, now, now + duration, magnitude) { AllowsExtraInstance = allowsExtraInstance, Source = source };
-            instances.RemoveAll(e => e.Until <= now || !e.AllowsExtraInstance && !allowsExtraInstance
-                && e.Kind == kind && e.Source == source && e.Magnitude <= magnitude && e.Until <= added.Until);
+            instances.RemoveAll(e =>
+            {
+                if (e.Until > now && (e.AllowsExtraInstance || allowsExtraInstance || e.Kind != kind
+                    || e.Source != source
+                    || e.Magnitude > magnitude || e.Until > added.Until)) return false;
+                Archive(e, now);
+                return true;
+            });
             instances.Add(added);
             count = instances.Count + (held?.Count ?? 0);
         }
@@ -209,23 +247,34 @@ public sealed class RuleAilments
                 }
                 else
                 {
+                    if (current is not null) ArchiveHold(current, now);
                     held[key] = new Held(kind, now, until, magnitude, owner);
                     changed = true;
                 }
             }
-            else if (held?.Remove((kind, source)) == true)
+            else if (held is not null && held.Remove((kind, source), out var removed))
+            {
+                ArchiveHold(removed, now);
                 changed = true;
+            }
             count = instances.Count + (held?.Count ?? 0);
         }
         if (changed) Changed?.Invoke();
     }
 
-    public void Release(int kind, uint source)
+    public void Release(int kind, uint source) => Release(kind, source, double.NaN);
+
+    public void Release(int kind, uint source, double now)
     {
         bool changed;
         lock (instances)
         {
-            changed = held?.Remove((kind, source)) == true;
+            changed = false;
+            if (held is not null && held.Remove((kind, source), out var removed))
+            {
+                ArchiveHold(removed, now);
+                changed = true;
+            }
             count = instances.Count + (held?.Count ?? 0);
         }
         if (changed) Changed?.Invoke();
@@ -274,6 +323,8 @@ public sealed class RuleAilments
         {
             had = instances.Count > 0 || held is { Count: > 0 };
             instances.Clear();
+            elapsed?.Clear();
+            lastEnd = double.NegativeInfinity;
             held?.Clear();
             count = 0;
         }
@@ -286,10 +337,19 @@ public sealed class RuleAilments
         int removed;
         lock (instances)
         {
-            removed = instances.RemoveAll(e => e.Kind == kind && e.From <= now && now < e.Until);
+            removed = instances.RemoveAll(e =>
+            {
+                if (e.Kind != kind || !(e.From <= now && now < e.Until)) return false;
+                Archive(e, now);
+                return true;
+            });
             if (held is not null)
                 foreach (var (key, e) in held)
-                    if (key.Kind == kind && e.From <= now && now < e.Until && held.Remove(key)) removed++;
+                    if (key.Kind == kind && e.From <= now && now < e.Until && held.Remove(key))
+                    {
+                        ArchiveHold(e, now);
+                        removed++;
+                    }
             count = instances.Count + (held?.Count ?? 0);
         }
         if (removed > 0) Changed?.Invoke();
@@ -302,10 +362,15 @@ public sealed class RuleAilments
     {
         lock (instances)
         {
-            instances.RemoveAll(e => e.Until <= now);
+            instances.RemoveAll(e =>
+            {
+                if (e.Until > now) return false;
+                Archive(e, now);
+                return true;
+            });
             if (held is not null)
                 foreach (var (key, value) in held)
-                    if (value.Until <= now) held.Remove(key);
+                    if (value.Until <= now && held.Remove(key)) ArchiveHold(value, now);
             count = instances.Count + (held?.Count ?? 0);
             var changes = new List<(int, int, int)>();
             foreach (int kind in instances.Select(e => e.Kind).Concat(held?.Keys.Select(key => key.Kind) ?? []).Concat(shown.Keys).Distinct().Order().ToList())

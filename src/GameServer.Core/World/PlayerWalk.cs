@@ -41,6 +41,9 @@ public sealed class PlayerWalk
         }
     }
 
+    /// <summary>Elapsed movement ends at the first time. Positions and steps are valid only through the
+    /// second time, which excludes the rejected cell when a step was blocked.</summary>
+    public event Action<double, double>? PathEnding;
     public event Action? PathChanged;
     public bool HasPath => _segments_.Count != 0;
     public bool SettledSince(double at)
@@ -236,6 +239,7 @@ public sealed class PlayerWalk
     /// 0x141e82310). The steps before stay, so a position asked for an earlier time is still the walked cell.</summary>
     public void StopAt(double at)
     {
+        if (HasPath) PathEnding?.Invoke(at, Math.BitDecrement(at));
         double before = at - 1e-9;
         var here = At(before, out _);
         _facing = PathFacing(before);
@@ -281,6 +285,10 @@ public sealed class PlayerWalk
     {
         bool atWaypoint = false;
         if (from is { } tick && WaypointIn(tick, until) is { } waypoint) (until, atWaypoint) = (waypoint, true);
+        // A stop scheduled at the start of a frame keeps its pending steps. Collision
+        // can still reject them, so only settle through the already elapsed part.
+        double elapsed = from is { } start ? Math.Min(start, until) : until;
+        if (HasPath) PathEnding?.Invoke(elapsed, elapsed);
         _facing = PathFacing(until);
         var kept = new List<Segment>();
         double last = _segments.Count > 0 ? _segments[0].T0 : until;
@@ -657,6 +665,8 @@ public sealed class PlayerWalk
         _orderSpeedScale = 1.0;
         _orderBodies = null;
         bool relocated = HasPath || _rest != (x, y);
+        // SettleDistance already notified listeners for an existing path.
+        if (relocated && !HasPath) PathEnding?.Invoke(now, now);
         _rest = (x, y);
         _restSince = now;
         _segments = EmptySegments;
@@ -692,6 +702,16 @@ public sealed class PlayerWalk
         {
             var walk = Volatile.Read(ref _segments_);
             return walk.Count == 0 ? _restSince : walk[^1].End;
+        }
+    }
+
+    /// <summary>The current path's moving interval, excluding any hold before its first step.</summary>
+    public (double From, double Until)? MovingInterval
+    {
+        get
+        {
+            var walk = _segments;
+            return walk.Count == 0 ? null : (walk[0].T0, walk[^1].End);
         }
     }
 
@@ -736,6 +756,7 @@ public sealed class PlayerWalk
 
     private void SettleDistance(double now)
     {
+        if (HasPath) PathEnding?.Invoke(now, now);
         _facing = PathFacing(now);
         if (!TrackDistance || now <= _distance.At) return;
         _distance = (now, _distance.Cells + PathDistance(_distance.At, now));

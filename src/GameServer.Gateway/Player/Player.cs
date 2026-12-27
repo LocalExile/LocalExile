@@ -645,13 +645,16 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
 
     /// <summary>Updates <see cref="TemporaryAllyUntil"/> and invalidates area zones and motion state when
     /// <see cref="TemporarilyAllied"/> changes.</summary>
-    public void SetTemporaryAllyUntil(double until)
+    public void SetTemporaryAllyUntil(double until) => SetTemporaryAllyUntil(until, ActiveArea?.Time ?? 0);
+
+    public void SetTemporaryAllyUntil(double until, double now)
     {
         bool wasAllied = TemporarilyAllied;
         TemporaryAllyUntil = until;
         if (wasAllied != TemporarilyAllied && ActiveArea is { } area)
         {
             area.Zones.Invalidate();
+            if (originallyHostile) area.NotifyMonsterHostilityChanged(this, now);
             area.NoteMonsterMotion();
         }
     }
@@ -683,6 +686,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         if (teamChanged && ActiveArea is { } area)
         {
             area.Zones.Invalidate();
+            if (!TemporarilyAllied) area.NotifyMonsterHostilityChanged(this, area.Time);
             area.NoteMonsterMotion();
         }
     }
@@ -940,6 +944,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public event Action<GameArea, uint>? LeftArea;
     internal void OnLeftArea(GameArea area, uint id)
     {
+        if (binding is null) StopWatchingPath();
         foreach (var action in Delegate.EnumerateInvocationList(LeftArea))
         {
             try { action(area, id); }
@@ -1038,7 +1043,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The chill, freeze and shock the player's hits have put on it (MonsterElementalAilments); kept on the corpse.
     public readonly MonsterElementalAilments Ailments = new();
     // The ailments of kinds the rules define (RuleAilments); kept on the corpse.
-    public readonly RuleAilments RuleAilments = new();
+    public readonly RuleAilments RuleAilments = new() { TrackElapsed = true };
     // All outgoing attacks share this defender's sequence, in the area's frame. A new spawn starts fresh.
     public readonly GameServer.Core.World.EvasionEntropy AttackEvasion = GameServer.Core.World.EvasionEntropy.ForMonster();
     // While a swing runs (Clock seconds) the monster neither chases nor swings again.
@@ -1157,7 +1162,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Values and timed marks each player keeps on it, by (the player's Id, a key the rules name): a party shares its
     // monsters, so each source sets and clears only its own entries and never another participant's.
     readonly Dictionary<(uint Source, string Stat), int> sourceValues = [];
-    readonly Dictionary<(uint Source, string Key), double> sourceMarks = [];
+    readonly Dictionary<(uint Source, string Key), (double From, double Until)> sourceMarks = [];
+    List<(uint Source, string Key, double From, double Until)>? priorMarks;
+    List<(uint Source, string Stat, double From, double Until, int Value)>? priorValues;
+    public bool HasPriorSourceValues => priorValues is { Count: > 0 };
     /// <summary>Whether any source keeps a value on it.</summary>
     public bool HasSourceValues => sourceValues.Count > 0;
     /// <summary>Whether any source holds a nonzero value of <paramref name="stat"/>.</summary>
@@ -1174,49 +1182,306 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         foreach (var ((source, key), value) in sourceValues) if (key == stat) yield return (source, value);
     }
+
+    // Copied resistance intervals stay out of sourceValues so an expired copy does not keep
+    // the source-value fast paths off. The source marks carry the same key and deadline.
+    readonly Dictionary<(uint Source, string Key), (double From, double Until, int Value)> copiedValues = [];
+    List<(uint Source, string Key, double From, double Until, int Value)>? priorCopiedValues;
+    public bool HasCopiedValues => copiedValues.Count > 0 || priorCopiedValues is { Count: > 0 };
+    public int StrongestCopiedValue(string key, double at)
+    {
+        int strongest = 0;
+        foreach (var (entry, current) in copiedValues)
+            if (entry.Key == key && current.From <= at && at < current.Until && current.Value > strongest)
+                strongest = current.Value;
+        if (priorCopiedValues is not null)
+            foreach (var past in priorCopiedValues)
+                if (past.Key == key && past.From <= at && at < past.Until && past.Value > strongest)
+                    strongest = past.Value;
+        return strongest;
+    }
+    public void SetCopiedValue(uint source, string key, int value, double from, double until)
+    {
+        if (value == 0 || !(until > from)) return;
+        var entry = (source, key);
+        if (copiedValues.TryGetValue(entry, out var current))
+        {
+            if (current.Value == value && from <= current.Until && current.From <= until)
+            {
+                if (from >= current.From && until <= current.Until) return;
+                if (from >= current.From && until >= current.Until)
+                {
+                    if (until != current.Until) copiedValues[entry] = (current.From, until, value);
+                    return;
+                }
+                copiedValues[entry] = (from, Math.Max(until, current.Until), value);
+                return;
+            }
+            double end = Math.Min(current.Until, from);
+            if (end > current.From) RememberCopied(source, key, current.From, end, current.Value, from);
+        }
+        copiedValues[entry] = (from, until, value);
+    }
+    void RememberCopied(uint source, string key, double from, double until, int value, double now)
+    {
+        if (!(until > from)) return;
+        if (priorCopiedValues is null) priorCopiedValues = [];
+        else
+            for (int i = priorCopiedValues.Count - 1; i >= 0; i--)
+                if (priorCopiedValues[i].Until <= now - 10) priorCopiedValues.RemoveAt(i);
+        priorCopiedValues.Add((source, key, from, until, value));
+    }
+    public void EndCopiedValues(string key, double now)
+    {
+        if (copiedValues.Count == 0) return;
+        List<(uint Source, string Key)>? remove = null;
+        foreach (var (entry, current) in copiedValues)
+            if (entry.Key == key)
+            {
+                double end = Math.Min(current.Until, now);
+                if (end > current.From) RememberCopied(entry.Source, key, current.From, end, current.Value, now);
+                (remove ??= []).Add(entry);
+            }
+        if (remove is not null) foreach (var entry in remove) copiedValues.Remove(entry);
+    }
+    public void RetireUnmarkedCopiedValues(string key, double now)
+    {
+        if (copiedValues.Count == 0) return;
+        List<(uint Source, string Key)>? remove = null;
+        foreach (var (entry, current) in copiedValues)
+            if (entry.Key == key && !SourceMarked(entry.Source, key, now))
+            {
+                double end = Math.Min(current.Until, now);
+                if (end > current.From) RememberCopied(entry.Source, key, current.From, end, current.Value, now);
+                (remove ??= []).Add(entry);
+            }
+        if (remove is not null) foreach (var entry in remove) copiedValues.Remove(entry);
+    }
+    public void ForgetCopiedValue(uint source, string key, double now)
+    {
+        if (!copiedValues.Remove((source, key), out var current)) return;
+        double end = Math.Min(current.Until, now);
+        if (end > current.From) RememberCopied(source, key, current.From, end, current.Value, now);
+    }
+    /// <summary>Retires expired copies to history and drops history older than ten seconds. The area's roster
+    /// pass advances this for targets no longer offered a spread.</summary>
+    public void PruneCopiedValues(double now)
+    {
+        if (copiedValues.Count > 0)
+        {
+            List<(uint Source, string Key)>? remove = null;
+            foreach (var (entry, current) in copiedValues)
+                if (current.Until <= now)
+                {
+                    RememberCopied(entry.Source, entry.Key, current.From, current.Until, current.Value, now);
+                    (remove ??= []).Add(entry);
+                }
+            if (remove is not null) foreach (var entry in remove) copiedValues.Remove(entry);
+        }
+        if (priorCopiedValues is not null)
+        {
+            for (int i = priorCopiedValues.Count - 1; i >= 0; i--)
+                if (priorCopiedValues[i].Until <= now - 10) priorCopiedValues.RemoveAt(i);
+            if (priorCopiedValues.Count == 0) priorCopiedValues = null;
+        }
+    }
+
+    /// <summary>Whether any source held a nonzero value at the time being paid, without allocating an iterator.</summary>
+    public bool HasSourceValue(string stat, double at)
+    {
+        if (priorValues is null) return HasSourceValues && HasSourceValue(stat);
+        foreach (var (source, key) in sourceValues.Keys)
+            if (key == stat && SourceValueAt(source, stat, at) != 0) return true;
+        foreach (var past in priorValues)
+            if (past.Stat == stat && past.From <= at && at < past.Until && past.Value != 0) return true;
+        return false;
+    }
+
+    /// <summary>Values at an earlier payment, including sources removed in the meantime.</summary>
+    public IEnumerable<(uint Source, int Value)> SourceValues(string stat, double at)
+    {
+        foreach (var (source, key) in sourceValues.Keys)
+        {
+            if (key != stat) continue;
+            int value = SourceValueAt(source, stat, at);
+            if (value != 0) yield return (source, value);
+        }
+        if (priorValues is not null)
+            foreach (var past in priorValues)
+                if (past.Stat == stat && past.From <= at && at < past.Until && past.Value != 0
+                    && !HasSourceValue(past.Source, stat)) yield return (past.Source, past.Value);
+    }
+
+    int SourceValueAt(uint source, string stat, double at)
+    {
+        if (priorValues is not null)
+            foreach (var past in priorValues)
+                if (past.Source == source && past.Stat == stat && at < past.Until) return past.Value;
+        return sourceValues.GetValueOrDefault((source, stat));
+    }
+
     /// <summary>Sets <paramref name="source"/>'s value of <paramref name="stat"/> on it; 0 removes the entry.</summary>
     public void SetSourceValue(uint source, string stat, int value)
     {
         if (value == 0) { if (sourceValues.Count > 0) sourceValues.Remove((source, stat)); }
         else sourceValues[(source, stat)] = value;
     }
+    // Keep old values only when the same source changes a timed modifier between payments.
+    public void SetSourceValue(uint source, string stat, int value, double at)
+    {
+        int previous = sourceValues.GetValueOrDefault((source, stat));
+        if (previous == value) return;
+        double from = double.NegativeInfinity;
+        if (priorValues is not null)
+            for (int i = priorValues.Count - 1; i >= 0; i--)
+            {
+                var past = priorValues[i];
+                if (past.Until <= at - 10) priorValues.RemoveAt(i);
+                else if (past.Source == source && past.Stat == stat) from = Math.Max(from, past.Until);
+            }
+        if (from < at && (previous != 0 || at > 0))
+            (priorValues ??= []).Add((source, stat, from, at, previous));
+        SetSourceValue(source, stat, value);
+    }
+
+    public int StrongestMarkedValue(string key, string stat, double at) => StrongestMarkedValue(key, stat, at, null);
+
+    public int StrongestMarkedValue(string key, string stat, double at, Func<SpawnedMonster, uint, double, double, bool>? held)
+    {
+        int strongest = 0;
+        foreach (var (source, name) in sourceMarks.Keys)
+        {
+            if (name != key || !SourceMarked(source, key, at, held)) continue;
+            strongest = Math.Max(strongest, SourceValueAt(source, stat, at));
+        }
+        return strongest;
+    }
+
     /// <summary>Marks <paramref name="key"/> as <paramref name="source"/>'s until <paramref name="until"/> (the later
     /// of this and an earlier mark).</summary>
-    public void MarkSource(uint source, string key, double until)
+    public void MarkSource(uint source, string key, double until) =>
+        MarkSource(source, key, double.NegativeInfinity, until);
+
+    /// <summary>A timed mark also has a start. Keep disjoint visits separate for damage still owed across a gap.</summary>
+    public void MarkSource(uint source, string key, double from, double until)
     {
-        ref double slot = ref CollectionsMarshal.GetValueRefOrAddDefault(sourceMarks, (source, key), out bool existed);
-        if (existed) { if (until > slot) slot = until; }
-        else if (until > double.NegativeInfinity) slot = until;
-        else sourceMarks.Remove((source, key));
+        if (!(until > from)) return;
+        Ailments.MarkedTarget = this;
+        ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(sourceMarks, (source, key), out bool existed);
+        if (!existed) slot = (from, until);
+        else if (from > slot.Until)
+        {
+            if (priorMarks is not null)
+                for (int i = priorMarks.Count - 1; i >= 0; i--)
+                    if (priorMarks[i].Until <= from - 10) priorMarks.RemoveAt(i);
+            if (slot.Until > from - 10) (priorMarks ??= []).Add((source, key, slot.From, slot.Until));
+            slot = (from, until);
+        }
+        else slot = (Math.Min(slot.From, from), Math.Max(slot.Until, until));
     }
+
+    public bool HasSourceMark(uint source, string key) => sourceMarks.ContainsKey((source, key));
+
     /// <summary>Whether <paramref name="source"/>'s mark of <paramref name="key"/> runs at <paramref name="now"/>.</summary>
-    public bool SourceMarked(uint source, string key, double now) =>
-        sourceMarks.TryGetValue((source, key), out double until) && until > now;
+    public bool SourceMarked(uint source, string key, double now) => SourceMarked(source, key, now, null);
+
+    public bool SourceMarked(uint source, string key, double now, Func<SpawnedMonster, uint, double, double, bool>? held)
+    {
+        if (!sourceMarks.TryGetValue((source, key), out var mark)) return false;
+        if (now >= mark.From) return Active(mark.Until);
+        if (priorMarks is not null)
+            foreach (var past in priorMarks)
+                if (past.Source == source && past.Key == key && past.From <= now && Active(past.Until)) return true;
+        return false;
+
+        bool Active(double until) => now < until || held is not null && held(this, source, until, now);
+    }
+
+    public void CollectSourceMarkChanges(double from, double until, ref List<double>? cuts)
+    {
+        if (priorValues is not null)
+            foreach (var past in priorValues)
+                if (from < past.Until && past.Until < until) (cuts ??= []).Add(past.Until);
+        foreach (var (_, current) in copiedValues)
+        {
+            if (from < current.From && current.From < until) (cuts ??= []).Add(current.From);
+            if (from < current.Until && current.Until < until) (cuts ??= []).Add(current.Until);
+        }
+        if (priorCopiedValues is not null)
+            foreach (var past in priorCopiedValues)
+            {
+                if (from < past.From && past.From < until) (cuts ??= []).Add(past.From);
+                if (from < past.Until && past.Until < until) (cuts ??= []).Add(past.Until);
+            }
+        foreach (var (_, mark) in sourceMarks)
+        {
+            if (double.IsNegativeInfinity(mark.From)) continue;
+            if (from < mark.From && mark.From < until) (cuts ??= []).Add(mark.From);
+            if (from < mark.Until && mark.Until < until) (cuts ??= []).Add(mark.Until);
+        }
+        if (priorMarks is not null)
+            foreach (var past in priorMarks)
+            {
+                if (from < past.From && past.From < until) (cuts ??= []).Add(past.From);
+                if (from < past.Until && past.Until < until) (cuts ??= []).Add(past.Until);
+            }
+    }
+
     /// <summary>Every source's mark of <paramref name="key"/> on it, expired ones included.</summary>
     public IEnumerable<(uint Source, double Until)> SourceMarks(string key)
     {
-        foreach (var ((source, k), until) in sourceMarks) if (k == key) yield return (source, until);
+        foreach (var ((source, k), mark) in sourceMarks) if (k == key) yield return (source, mark.Until);
     }
     /// <summary>Changes the remaining time of each source's active mark when its clock rate changes.</summary>
     public void RetimeSourceMarks(string key, double now, double oldRate, double newRate)
     {
         foreach (var (source, until) in SourceMarks(key).ToArray())
             if (until > now)
-                sourceMarks[(source, key)] = RecipientEffectTime.RetimedDeadline(until, now, oldRate, newRate);
+                sourceMarks[(source, key)] = (sourceMarks[(source, key)].From, RecipientEffectTime.RetimedDeadline(until, now, oldRate, newRate));
     }
+    /// <summary>Ends the current marks of this kind without erasing the interval before removal.</summary>
+    public void EndSourceMarks(string key, double now)
+    {
+        foreach (var (entry, mark) in sourceMarks)
+            if (entry.Key == key && mark.From <= now && now < mark.Until)
+                sourceMarks[entry] = (mark.From, now);
+    }
+
     /// <summary>Removes every source's mark of <paramref name="key"/>, in place: since .NET Core 3.0 a Dictionary can
     /// remove entries while it is enumerated, so no list of them is built first.</summary>
     public void ClearSourceMarks(string key)
     {
         if (sourceMarks.Count == 0) return;
+        if (priorMarks is not null)
+            for (int i = priorMarks.Count - 1; i >= 0; i--)
+                if (priorMarks[i].Key == key) priorMarks.RemoveAt(i);
         foreach (var entry in sourceMarks.Keys)
             if (entry.Key == key) sourceMarks.Remove(entry);
     }
-    /// <summary>Removes every value and mark <paramref name="source"/> keeps on it (the source left the instance).</summary>
-    public void ForgetSource(uint source)
+    /// <summary>Ends the departing source's values and marks, retaining timed history for damage already earned.</summary>
+    public void ForgetSource(uint source) => ForgetSource(source, ActiveArea?.Time ?? double.NegativeInfinity);
+
+    public void ForgetSource(uint source, double now)
     {
-        foreach (var key in sourceValues.Keys.Where(k => k.Source == source).ToList()) sourceValues.Remove(key);
-        foreach (var key in sourceMarks.Keys.Where(k => k.Source == source).ToList()) sourceMarks.Remove(key);
+        Program.GameLogicOrNull?.BeforeMonsterForgetsSource(this, source, now);
+        foreach (var key in sourceValues.Keys)
+            if (key.Source == source) sourceValues.Remove(key);
+        foreach (var entry in copiedValues.Keys)
+            if (entry.Source == source) copiedValues.Remove(entry);
+        foreach (var (key, mark) in sourceMarks)
+        {
+            if (key.Source != source) continue;
+            // Keep the key for earlier visits even if the source leaves on the exact frame of re-entry.
+            if (double.IsFinite(mark.From) && mark.From <= now)
+                sourceMarks[key] = (mark.From, Math.Min(mark.Until, now));
+            else sourceMarks.Remove(key);
+        }
+        if (!double.IsFinite(now))
+        {
+            priorMarks?.RemoveAll(mark => mark.Source == source);
+            priorValues?.RemoveAll(entry => entry.Source == source);
+            priorCopiedValues?.RemoveAll(entry => entry.Source == source);
+        }
         presenceTimers?.Remove(source);
     }
     // Pride's more Physical Damage taken, ramped by the time this monster has stayed in the aura (EnemyDebuffsTick).
@@ -1267,32 +1532,86 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (ReferenceEquals(field, value)) return;
             if (binding is { } current)
             {
+                if (field.HasPath || Ailments.HasExpiryHolds) PathEnding(current.Area.Time, current.Area.Time);
+                StopWatchingPath();
                 field.Placed -= Placed;
                 field.PathChanged -= TrackPath;
                 value.Placed += Placed;
                 value.PathChanged += TrackPath;
-                current.Area.MonsterMotionRevision++;
-                if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
-                Placed(value.Position(current.Area.Time));
+                field = value;
+                if (value.HasPath) TrackPath();
+                else
+                {
+                    if (Ailments.HasExpiryHolds) WatchPath();
+                    current.Area.MonsterMotionRevision++;
+                }
+                Relocate(value.Position(current.Area.Time), current.Area.Time);
             }
-            field = value;
+            else field = value;
         }
     } = walk;
+
+    // A hold may depend on position before the monster has taken its first step.
+    public void HoldAilmentExpiry(object owner, MonsterElementalAilments.Kind kind, double now, Func<double, bool> current)
+    {
+        Ailments.HoldExpiry(owner, kind, now, current);
+        if (binding is not null) WatchPath();
+    }
+
+    void WatchPath()
+    {
+        if (watchedPath is not null) return;
+        watchedPath = Walk;
+        watchedPath.PathEnding += PathEnding;
+    }
+
+    // Attach on the first tracked path or hold. A transfer can bind the body in its
+    // new area before the old table delivers OnLeftArea.
+    PlayerWalk? watchedPath;
+    void StopWatchingPath()
+    {
+        if (watchedPath is null) return;
+        watchedPath.PathEnding -= PathEnding;
+        watchedPath = null;
+    }
+
+    // While damage settles through the stop time, the last accepted cell has already
+    // been sampled. A second pass at the stop time could include a blocked step.
+    public bool SettlingPath { get; private set; }
+
+    void PathEnding(double at, double acceptedThrough)
+    {
+        if (life == 0 || binding is not { } current) return;
+        Ailments.SettleExpiryHolds(acceptedThrough, includeActive: true);
+        if (!Walk.HasPath) return;
+        current.Area.SampleMonsterPath(this, acceptedThrough);
+        bool previous = SettlingPath;
+        SettlingPath = true;
+        try { Program.GameLogicOrNull?.BeforeMonsterPathChange(this, at); }
+        finally { SettlingPath = previous; }
+    }
 
     void TrackPath()
     {
         if (binding is not { } current) return;
         current.Area.MonsterMotionRevision++;
+        if (Walk.HasPath) WatchPath();
         current.Area.Grid.TrackPath(new(current.Id), Walk);
     }
 
     // A projectile or aura can query the new position before the next movement pass.
-    void Placed((int X, int Y) at)
+    void Placed((int X, int Y) at) => Relocate(at, Walk.ArrivesAt);
+
+    void Relocate((int X, int Y) at, double now)
     {
         if (binding is not { } current) return;
         current.Area.MonsterMotionRevision++;
         if (life > 0)
+        {
+            Ailments.SettleEndedHolds(now);
             current.Area.Grid.Relocate(new(current.Id), at, StopRange);
+            current.Area.NotifyMonsterPlaced(this, now);
+        }
     }
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;

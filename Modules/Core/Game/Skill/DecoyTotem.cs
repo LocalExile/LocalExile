@@ -733,6 +733,8 @@ public static partial class Game
         double seconds = .35 * Math.Max(0, 1 + stun.DurationPct / 100d) * (stun.Melee ? 1.5 : 1);
         if (seconds <= 0) return;
         totem.StunnedUntil = Math.Max(totem.StunnedUntil, now + seconds);
+        if (ConduitTotemActions.TryGetValue(totem, out var watched) && watched.Action == totem.CastInterruption)
+            watched.Until = now;
         totem.CastInterruption++;
         if (totem.TauntAt is null) return;
         totem.TauntAt = null;

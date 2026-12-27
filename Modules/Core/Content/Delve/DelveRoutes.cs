@@ -456,7 +456,7 @@ public sealed partial class DelveModule
         var pos = player.Walk.Position(AreaTime(player));
         if (!skipTeleportIfNear || DelveRailRoute.Distance(pos, start) > 45)
         {
-            Interlocked.Increment(ref player.ActionCount);
+            BumpPlayerAction(player);
             await global::Game.FadeTeleportPlayer(player, player.Layout.Near((start.X + 10, start.Y)), "Delve scene reset");
         }
         await global::Game.SendWorldRecord(modPlayer, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1));

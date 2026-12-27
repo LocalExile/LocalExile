@@ -233,7 +233,8 @@ public static partial class Game
             void IgniteCorpse()
             {
                 if (target.Life == 0 && ignite.Max > 0
-                    && IgniteOnHitLocked(player, id, target, ignite, critical: false, now, default, out _,
+                    && IgniteOnHitLocked(player, id, target, ignite with { KillCreditOnly = true },
+                        critical: false, now, default, out _,
                         playerIgnite: false, ailmentOwned: false, spreadsOnKill: false) is { } packets)
                     foreach (var packet in packets)
                         player.Minions.OutputQueue.Add(new(packet, "Affliction ignite", id, target));
