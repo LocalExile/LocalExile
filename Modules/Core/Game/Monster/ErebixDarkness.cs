@@ -58,7 +58,7 @@ public static class ErebixDarkness
     {
         if (maxLife <= 0 || life <= 0) return 0;
         long lost = Math.Clamp(maxLife - life, 0, maxLife);
-        return Math.Clamp(1 + (int)(lost * 10 / maxLife), 1, MaxStacks);
+        return Math.Clamp(1 + (int)((Int128)lost * 10 / maxLife), 1, MaxStacks);
     }
 
     /// <summary>True when <paramref name="playerPos"/> is within <see cref="ArenaRadius"/> of
@@ -76,7 +76,8 @@ public static class ErebixDarkness
 
     /// <summary>True when <paramref name="monster"/> is a living hostile Erebix, Light's Bane (MV 6050).</summary>
     static bool IsLivingErebix(SpawnedMonster monster) =>
-        monster.Hostile && monster.Variety?.Row == VarietyRow && !monster.Dead && monster.Life > 0;
+        monster.Hostile && monster.Variety?.Row == VarietyRow && !monster.Dead
+        && monster.Life > 0 && monster.MaxLife > 0;
 
     /// <summary>Selects the nearest living Erebix within <see cref="ArenaRadius"/> of
     /// <paramref name="playerPos"/>.</summary>
@@ -146,7 +147,7 @@ public static class ErebixDarkness
             {
                 areaState.BossId = boss.Id;
                 int stacks = StacksForLife(boss.Monster.Life, boss.Monster.MaxLife);
-                await ApplyStacks(player, area, boss.Id, stacks);
+                if (stacks > 0) await ApplyStacks(player, area, boss.Id, stacks);
             }
             else if (hasPlayerState)
             {
@@ -156,6 +157,7 @@ public static class ErebixDarkness
         }
 
         if (hasPlayerState) await ClearPlayer(player);
+        if (unloaded) return;
         if (areaState.BossSeen && !areaState.Cleared)
             await CompleteEncounter(player, area, areaState);
     }
@@ -165,6 +167,7 @@ public static class ErebixDarkness
     {
         if (unloaded) return;
         var player = kill.Player;
+        if (!IsCemeteryArea(player.Layout?.Id)) return;
         var area = player.Area;
         var instance = player.Instance;
         uint killedId = kill.Monster.ObjectId;
@@ -178,13 +181,15 @@ public static class ErebixDarkness
         if (HasLivingErebix(area, excludeId: killedId))
         {
             // Another Erebix is alive (e.g. /spawn_mob duplicate); clear only players bound to the killed one.
-            var peers = player.Frames.Players();
+            var peers = SnapshotPeers(player, instance);
             foreach (var peer in peers)
             {
+                if (unloaded) return;
                 if (ReferenceEquals(peer.Instance, instance)
                     && Players.TryGetValue(peer, out var peerState) && peerState.BossId == killedId)
                 {
                     await ClearPlayer(peer);
+                    if (unloaded) return;
                 }
             }
             if (areaState.BossId == killedId) areaState.BossId = 0;
@@ -253,28 +258,45 @@ public static class ErebixDarkness
 
         if (prevArea is not null) ClearBuffRow(prevArea, player.Id);
         if (!ReferenceEquals(prevArea, player.Area)) ClearBuffRow(player.Area, player.Id);
-        if (hadStacks && !player.Closed) await RefreshStats(player);
+        if (hadStacks) await RefreshStats(player);
     }
 
-    static void ClearBuffRow(GameArea area, uint playerId)
+    static void ClearBuffRow(GameArea area, uint playerId) =>
+        area.Buffs.ClearRow(playerId, DespairBuffRow);
+
+    static List<Player> SnapshotPeers(Player player, InstanceState? instance)
     {
-        if (area.Driven && !area.Owned)
-            area.Defer(world => world.Buffs.ClearRow(playerId, DespairBuffRow));
-        else
-            area.Buffs.ClearRow(playerId, DespairBuffRow);
+        List<Player> peers = [];
+        if (instance is not null)
+        {
+            foreach (var p in instance.PlayersExcept(0))
+            {
+                if (ReferenceEquals(p.Instance, instance) && !peers.Contains(p))
+                    peers.Add(p);
+            }
+        }
+        if (ReferenceEquals(player.Instance, instance) && !peers.Contains(player))
+            peers.Add(player);
+        return peers;
     }
 
     static async Task CompleteEncounter(Player player, GameArea area, AreaState areaState)
     {
+        if (unloaded) return;
         areaState.Cleared = true;
         areaState.BossId = 0;
         var instance = player.Instance;
-        var peers = player.Frames.Players();
+        var peers = SnapshotPeers(player, instance);
         foreach (var peer in peers)
         {
+            if (unloaded) return;
             if (ReferenceEquals(peer.Instance, instance))
+            {
                 await ClearPlayer(peer);
+                if (unloaded) return;
+            }
         }
+        if (unloaded) return;
         Player? envTarget = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
             ? player
             : peers.FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
@@ -289,8 +311,9 @@ public static class ErebixDarkness
 
     static async Task RefreshStats(Player player)
     {
-        if (player.Closed || player.LeavingArea) return;
+        if (unloaded) return;
         MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (player.Closed || player.LeavingArea || Program.OutputEnded(player)) return;
         try { await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null); }
         catch (Exception ex) when (IsOutputFailure(player, ex)) { }
     }
