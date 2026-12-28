@@ -350,7 +350,7 @@ public static partial class Game
             && (SpellTotemEffect(player, effect) || NativeProjectileTotem(player, effect)
                 || SkillsFor(player).HasType(effect, TotemSkillType) || BallistaEffect(player, effect));
         double contact = twoStage
-            ? start + seconds * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject)
+            ? start + seconds * Animations.SpellRelease(VisualClassFor(player).AnimatedObject)
             : placedAt;
         if (await WaitUntil(contact))
             await CreateTotem(player, skillId, effect, level, variety, at, Valid,

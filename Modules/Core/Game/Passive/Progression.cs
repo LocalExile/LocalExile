@@ -4466,10 +4466,7 @@ public static partial class Game
         await ChangeArea(player, AscendancyReload(player), $"ascendancy {chosen.Name} chosen");
     }
 
-    public static PendingTransfer AscendancyReload(Player player)
-    {
-        return new(player.Layout.Hash, player.InstanceNumber, false, ArriveAt: player.Walk.Position(AreaTime(player)));
-    }
+    public static PendingTransfer AscendancyReload(Player player) => SameInstanceReload(player);
 
     // The character's passive skill tree (0x33): its level (from which the client counts the points), its class (the
     // tree's start) and the allocated nodes.

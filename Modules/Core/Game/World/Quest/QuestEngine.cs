@@ -1203,7 +1203,7 @@ public static partial class Game
                 if (pietySpikeIntro)
                 {
                     // PietyBlockage.ot has no client PlayTextAudio; send her class-specific Prisoner's Gate line via 0x1c7.
-                    ushort line = player.Character.ClassRow switch
+                    ushort line = VisualClassRow(player) switch
                     {
                         4 => 388, // Duelist
                         5 => 389, // Shadow

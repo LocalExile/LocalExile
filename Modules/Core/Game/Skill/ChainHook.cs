@@ -175,7 +175,7 @@ public static partial class Game
             }
             else
             {
-                string ao = SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+                string ao = VisualClassFor(player).AnimatedObject;
                 delay = Animations.SingleMeleeContactSeconds(ao, AnimationWeaponProfileFor(player), sequence, seconds);
             }
             // Keep early attack admission from cutting off the paired swing or the travelling beam before contact.
@@ -301,7 +301,7 @@ public static partial class Game
             double delay = maxDistance > ChainHookMaximumCloseRange
                 ? seconds + ChainHookFlight(maxDistance, range, rawAttack)
                 : Animations.SingleMeleeContactSeconds(
-                    SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject,
+                    VisualClassFor(player).AnimatedObject,
                     AnimationWeaponProfileFor(player), sequence, seconds);
             player.NextAttackAt = Math.Max(player.NextAttackAt, began + delay + seconds * AttackTiming.EarlyAllowance);
 

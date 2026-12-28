@@ -268,13 +268,15 @@ public static partial class Game
         else if (overlay.FrostboltNova is not null)
         {
             double seconds = castDuration.Value / 1000d;
-            double contact = seconds * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            double contact = seconds * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
             state.Delay = Math.Max(.05, contact) + context.Repeat * Math.Max(TickSeconds, seconds) + context.RepeatDelay;
         }
         else
         {
             state.Delay = overlay.RetainedAttack is not null ? 0 : state.Spell
-                ? castDuration.Value / 1000.0 * (context.Repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject)) + context.RepeatDelay
+                ? castDuration.Value / 1000.0
+                    * (context.Repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject))
+                    + context.RepeatDelay
                 : (state.AreaAction == HolyHammersAction
                     ? HolyHammersContactDelay(player, context.StrikeSeconds ?? SupportedAttackSeconds(player, skillId, state.Hand),
                         out state.ContactClip, out state.ContactFraction)
@@ -310,8 +312,8 @@ public static partial class Game
         {
             var shieldStats = SkillAreaStats(player, state.AreaStats, gem.Effect);
             var waves = ShieldCrushWaves.At(state.From, state.To, key => shieldStats.GetValueOrDefault(key), state.RadiusMore);
-            var actor = SkillsFor(player).ClassFor(player.Character.ClassRow);
-            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? actor.AnimatedObject;
+            var actor = VisualClassFor(player);
+            string ao = PlayerAnimatedObject(actor);
             var animation = Animations.ActAnimationEvents(ao, AnimationWeaponProfileFor(player), "ShieldBash", "wave");
             double attackSeconds = SupportedAttackSeconds(player, skillId, state.Hand);
             double start = context.SwingAt ?? AreaTime(player);
@@ -471,6 +473,11 @@ public static partial class Game
             ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem), state.SkillStat(Stat.SkillArtVariation))
             : 0;
         state.Epoch = player.ProjectileEpoch;
+        string? vaalEarthquakeAo = overlay.RetainedAttack is null && context.StrikeIndex == 0
+            && state.EffectId == VaalEarthquakeEffect && context.TriggeredCurrent is null
+            && state.PaidVaal is { Executed: true }
+            ? PlayerAnimatedObject(player)
+            : null;
 
         using (ProjectileMutation(player, advance: overlay.ScheduledSession is null))
         {
@@ -645,7 +652,7 @@ public static partial class Game
                     ScheduleVaalEarthquakeLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
                         state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore * state.ChargeRadius,
                         state.DamageMore * state.HitAndAilmentMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.AreaStats,
-                        payment, state.Radius);
+                        payment, state.Radius, vaalEarthquakeAo!);
             }
             else if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.SkillStat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,

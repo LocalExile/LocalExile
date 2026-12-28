@@ -527,8 +527,7 @@ public static partial class Game
     {
         var now = WornMorph(player);
         if (now == before) return;
-        var cls = SkillsFor(player).ClassFor(player.Character.ClassRow);
-        string model = now?.Model ?? Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? cls.AnimatedObject;
+        string model = now?.Model ?? PlayerAnimatedObject(player);
         string actor = now?.Actor ?? System.IO.Path.ChangeExtension(model, ".act").Replace('\\', '/');
         await SendWorldRecord(player, player.Id, InstanceEntities.AnimatedModel(player.Id, PlayerObject.AnimatedIndex, model),
             $"0x02bc player model {model} (morph {now?.Index ?? 0})");

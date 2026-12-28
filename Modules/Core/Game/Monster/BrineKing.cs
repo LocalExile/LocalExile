@@ -722,7 +722,7 @@ public static class BrineKing
             foreach (var peer in players)
             {
                 if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || peer.PlayerLife <= 0 || !Awake(peer)) continue;
-                ushort line = peer.Character.ClassRow switch
+                ushort line = Game.VisualClassRow(peer) switch
                 {
                     0 => 1501, // Marauder
                     4 => 1502, // Duelist

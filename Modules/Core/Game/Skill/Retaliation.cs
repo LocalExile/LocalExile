@@ -199,8 +199,7 @@ public static partial class Game
     {
         // RetaliationHandOfJustice fits SpellAreaOfEffect and GroundSlam (or GroundSlamOffhand) into
         // successive halves of the attack time. The first contact fixes the centre, the second deals damage.
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
-            ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         var profile = AnimationWeaponProfileFor(player);
         string stance = Stance(ActiveMainHand(player)?.Type?.Class) + Stance(ActiveOffHand(player)?.Type?.Class);
         if (stance.Length == 0) stance = "Unarmed";

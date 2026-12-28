@@ -165,7 +165,7 @@ public static partial class Game
         return result;
     }
 
-    static string MirageCharacterClass(Player player) => player.Character.ClassRow switch
+    static string MirageCharacterClass(Player player) => VisualClassRow(player) switch
     {
         0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar",
     };
@@ -769,8 +769,8 @@ public static partial class Game
     {
         var stats = SkillAreaStats(player, gem.Stats, gem.Effect);
         var waves = ShieldCrushWaves.At(from, aim, stats.GetValueOrDefault, radiusMore: 1);
-        var actor = SkillsFor(player).ClassFor(player.Character.ClassRow);
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? actor.AnimatedObject;
+        var actor = VisualClassFor(player);
+        string ao = PlayerAnimatedObject(actor);
         var animation = Animations.ActAnimationEvents(ao, AnimationWeaponProfileFor(player), "ShieldBash", "wave");
         return new(waves, reversed: actor.IntegerId == (int)CharacterClass.Templar, now, attackSeconds, animation);
     }
