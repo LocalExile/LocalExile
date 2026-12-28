@@ -405,9 +405,9 @@ public static partial class Game
     {
         var (effect, stats) = EssenceInsectStats(player, level, effectId);
         int Get(uint k) => stats.GetValueOrDefault(k);
-        // Its stat set names no plain spell damage (only per-power-charge lightning, and it holds no charges), so the burst
-        // hits as an ordinary monster spell without one does (G): not a secondary hit, so spell block, dodge, suppression
-        // and critical strikes apply.
+        // Its stat set names no plain spell damage (only per-power-charge lightning, and it holds no charges), so
+        // the burst hits as an ordinary monster spell without one does (G): not a secondary hit, so spell block,
+        // dodge, suppression and critical strikes apply.
         if (effectId == ConsumePhantasmEffect && Monsters.Find(ConsumePhantasmMap) is { } phantasm)
         {
             var (min, max) = Monsters.BaseDamage(phantasm, level) ?? (1, 1);
@@ -598,7 +598,8 @@ public static partial class Game
         insect.Dead = true;
         if (SpreadContagionLocked(player, id, insect, now) is { } contagion && player.Connection.PlayerSent)
             player.KillShares.Enqueue(_ => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
-        // The explosion is the death skill, except where the object script also leaves a daemon (the phantasm's ground).
+        // The explosion is the death skill, except where the object script also leaves a daemon
+        // (the phantasm's ground).
         insect.DeathSkillsTriggered = !MonsterKits.HasDeathDaemon(varietyId);
         // grant_kill_to_target_when_exploding_self on the suicide skill: the player the monster exploded on gets the
         // kill's rewards as on an ordinary hit kill; without the stat, self-destruction earns none.
@@ -649,7 +650,8 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {member.Connection.Remote} suicide blast 0x{id:x} hit failed: "
                         + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
             }
-        // The death skills read the player's instance anew: after a move during the hits they would run in the new area.
+        // The death skills read the player's instance anew: after a move during the hits they would run
+        // in the new area.
         if (ReferenceEquals(player.Instance, accepted.Instance))
             await MonsterKits.ExecuteDeathSkills(player, id, insect, accepted.At);
         // grant_kill_to_target_when_exploding_self: the player the monster exploded on (recipient) gets the kill (below).

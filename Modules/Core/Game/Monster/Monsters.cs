@@ -5771,12 +5771,12 @@ public static partial class Game
         var area = player.Area;
         await PlaceHostileGround(player, owner, ground.ClientDrawn ? kind with { Art = "" } : kind, ground.Stats, at,
             ground.Radius, ground.Seconds, lingerSeconds: ground.LingerSeconds);
-        // The lightning vortex kind names shocked ground as its second buff (GroundEffectTypes BuffDefinition2). Its skill
-        // names no magnitude, so it shocks for shocked ground's base 15%.
+        // The lightning vortex kind names shocked ground as its second buff (GroundEffectTypes BuffDefinition2).
+        // Its skill names no magnitude, so it shocks for shocked ground's base 15%.
         if (ground.Type == "LightningVortex" && GroundKindOf("Lightning") is { } shock)
             await PlaceHostileGround(player, owner, shock with { Art = "" },
-                new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 }, at, ground.Radius, ground.Seconds,
-                expectedArea: area);
+                new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 }, at, ground.Radius,
+                ground.Seconds, expectedArea: area);
     }
 
     internal const int MercenaryMoltenWell = 6874;
@@ -6566,7 +6566,8 @@ public static partial class Game
             // Overwhelm's aura lowers the multiplier of a monster in it: -30 base_critical_strike_multiplier_+.
             // Assassin's Mark on the player raises it.
             extraCriticalMultiplier: () => ActorScale.Saturate((long)EnemyAuraStatLocked(player, m, here, now,
-                Stat.BaseCriticalStrikeMultiplierPlus) + StatOf(Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf)),
+                Stat.BaseCriticalStrikeMultiplierPlus)
+                + StatOf(Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf)),
             baseCritPermyriad: baseCritPermyriad,
             increasedCriticalAgainstTarget: increasedCritical,
             criticalMore: Math.Max(0, 1 + NativeMonsterStat(fullLifeStrike, Stat.DualStrikeCriticalStrikeChancePlusPctFinalAgainstEnemiesOnFullLife) / 100d), forceCritical: forceCritical, damageSuppressed: damageSuppressed);
