@@ -713,11 +713,13 @@ public static class AtlasFeature
 
     static async Task RestoreRequirements(Player player, IReadOnlySet<string> completed)
     {
-        if (!Saves.IsOpen || completed.Count == 0 || HardcoreProgressBlocked(player)) return;
+        if (!Saves.IsOpen || HardcoreProgressBlocked(player)) return;
         var character = player.Character;
-        int[] missing = [.. SavedRequirements(completed, character.EarnedQuestFlag)
+        List<int> missing = [.. SavedRequirements(completed, character.EarnedQuestFlag)
             .Where(id => !character.HasLeagueQuestFlag(id))];
-        if (missing.Length == 0) return;
+        EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.Tangle, missing);
+        EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.CleansingFire, missing);
+        if (missing.Count == 0) return;
         PersonalStashOf(player).ChangeLeagueQuestFlags(missing, true);
         await SyncLeagueQuestFlagsFromStash(player, missing);
     }
