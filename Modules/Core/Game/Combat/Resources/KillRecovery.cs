@@ -185,7 +185,10 @@ public static partial class Game
         // Sent with the next vitals update, as instant leech is.
         session.InstantLifeChanged |= life != player.PlayerLife;
         session.InstantManaChanged |= mana != player.PlayerMana;
-        return deathEpoch ?? (player.PlayerLife == 0 ? KillRecoveryDeath(player) : null);
+        if (deathEpoch is not null || player.PlayerLife != 0) return deathEpoch;
+        // A listener left no Life. One that also processed the death (PlayerDied) already notified it at the current
+        // epoch: a new epoch would let the caller process the same death again.
+        return player.DeathNotificationEpoch == player.IncomingHitEpoch ? null : KillRecoveryDeath(player);
     }
 
     static int KillRecoveryDeath(Player player)

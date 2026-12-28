@@ -5134,8 +5134,8 @@ public static partial class Game
 
     // One tick dealt by several applications (strongest ignite, every poison stack): one report per damage type and per
     // owner and skill, so the reports sum to the tick and to its actual life and shield change. A tick that is partly taken
-    // as chaos (an ignite's "taken as chaos" share, chaosDamage) is reported per type: the part of the chaos that bypasses
-    // energy shield (chaosBypassPct) is charged to life and the rest of the tick to the shield first, as it was applied.
+    // as chaos (an ignite's "taken as chaos" share, chaosDamage) is reported per type: the chaos that bypasses
+    // energy shield (chaosBypassPct of it) is charged to life, the rest of the tick to the shield first, as applied.
     // Each part goes to its own owner while that player is still in the runner's instance (DotOwner), else to the player
     // credited with the tick (the lethal owner, else the runner); the killing blow is on exactly one report, the credited
     // player's last when it has one.

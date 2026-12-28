@@ -2553,19 +2553,22 @@ public static partial class Game
             }
             // The recovery listeners ran after the step's writes and may have changed the pools: what is sent follows them. A
             // change of theirs is one the client cannot predict, and a listener that left no Life kills the player as the
-            // step's own lethal loss does.
+            // step's own lethal loss does. A listener that also processed the death (PlayerDied) already advanced the epoch
+            // and notified it: invalidating again would move past that notification and process the same death twice.
             if (!dead)
             {
                 if (player.PlayerLife == 0)
                 {
                     using (ProjectileMutation(player, advance: false))
                     {
-                        player.InvalidateIncomingHits();
+                        bool notified = player.DeathNotificationEpoch == player.IncomingHitEpoch;
+                        if (!notified) player.InvalidateIncomingHits();
                         LeechOf(player).Clear(now);
                         FortificationOf(player).Clear();
                         player.EnergyShield.Empty();
                         ClearWardBreakOnDeath(player);
-                        RecordHardcoreDeath(player);
+                        if (!notified) RecordHardcoreDeath(player);
+                        // Notified: the step's lethal epoch is the processed death's, so its notification below is skipped.
                         DieInStepLocked();
                     }
                 }

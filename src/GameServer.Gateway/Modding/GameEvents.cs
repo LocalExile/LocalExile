@@ -1974,7 +1974,10 @@ public static class GameEvents
     /// <see cref="MonsterHitTaken"/> fires too with Blocked).</summary>
     public static readonly GameEvent<Action<PlayerHitAvoided>> PlayerHitAvoided = new();
     /// <summary>A player's Life, Mana or Energy Shield is recovered (gained or clamped off at the maximum): (pool, source, amount,
-    /// wasted, now). Reports with nothing gained and nothing wasted are skipped. Raised where the recovery is applied.</summary>
+    /// wasted, now). Reports with nothing gained and nothing wasted are skipped. Raised once the recovering work's pool writes
+    /// are done: after the gate is released for the resource step and a flask use; an on-kill recovery's may still run
+    /// under its caller's combat lock (the player's projectile gate), so a listener must not wait on work that takes it.
+    /// </summary>
     public static readonly GameEvent<Action<PlayerRecovered>> PlayerRecovered = new();
     /// <summary>Damage over time a player takes (ailments, degens, grounds), by type, after resistances and damage taken
     /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock. Legacy ground

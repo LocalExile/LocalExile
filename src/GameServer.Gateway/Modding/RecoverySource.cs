@@ -46,8 +46,10 @@ public static class RecoverySourceScope
 /// recovery attempted to add; the report is skipped entirely when no mod subscribes to <see cref="GameEvents.PlayerRecovered"/>.
 /// Callers publish after the pool change is committed, so a listener sees (and may change) the new value. Work that goes on
 /// writing pools after a recovery (a player's resource step, an on-kill recovery, a flask use under the flask-bar gate) holds a
-/// <see cref="Defer"/> scope: its reports are raised once that work is done (and its gate released), so a listener's change
-/// is never overwritten by a later write from an earlier snapshot, and a listener may take the gate itself.</summary>
+/// <see cref="Defer"/> scope: its reports are raised once its pool writes are done, so a listener's change is never
+/// overwritten by a later write from an earlier snapshot. The resource step and a flask use also release their gate first,
+/// so their listeners may take it; an on-kill recovery publishes inside its caller, which may still hold the combat lock
+/// (the player's projectile gate, for a projectile's, minion's or party member's kill).</summary>
 public static class RecoveryReport
 {
     /// <summary>Whole points are reported, so the fraction a report cannot carry stays here, per player and pool, and joins the
