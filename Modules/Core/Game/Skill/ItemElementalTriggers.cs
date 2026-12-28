@@ -785,6 +785,8 @@ public static partial class Game
         return true;
     }
 
+    const int ItemNovaRayLimit = 24;
+
     static bool ExecuteItemAttackNovaLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
         uint originTargetId, (int X, int Y) centre, double now)
     {
@@ -802,9 +804,6 @@ public static partial class Game
             var attack = TriggeredAttackHit.Of(inputs with { Projectile = true });
             if (!attack.Hit.IsZero)
             {
-                int baseCount = effectId == TriggeredStarfallEffect
-                    ? Math.Max(1, gem.Stats.GetValueOrDefault(Stat.BaseNumberOfProjectiles)) : 1;
-                int projCount = Math.Clamp(baseCount + combined.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 24);
                 const double range = 55;
                 const double rayWidth = 6;
                 var rng = AreaRng(player);
@@ -825,9 +824,10 @@ public static partial class Game
                 var leech = HitLeechSources(playerStats, attack: true, gem.Stats, weapon.LocalSources);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
-                var pierce = GatewayProjectileModifiers.Resolve(new(effectId), Get, attack: true);
-                int hitsPerRay = pierce.CannotPierce ? 1 : pierce.Pierce < 0
-                    ? nearby.Length : (int)Math.Min(nearby.Length, 1L + pierce.Pierce);
+                var volley = GatewayProjectileDefaults.Resolve(effectId, Get, 1, attack: true);
+                int projCount = Math.Min(ItemNovaRayLimit, volley.Count);
+                int hitsPerRay = volley.CannotPierce ? 1 : volley.Pierce < 0
+                    ? nearby.Length : (int)Math.Min(nearby.Length, 1L + volley.Pierce);
                 var hitSet = new HashSet<uint>();
                 for (int p = 0; p < projCount; p++)
                 {
