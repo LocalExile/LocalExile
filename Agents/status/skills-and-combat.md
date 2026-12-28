@@ -7,7 +7,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Direct casts of Summon Raging Spirit and Summon Holy Relic use the caster's position.
   Targeted summons keep their aim.
-- A newly summoned Raging Spirit walks toward the cursor (not checked with a real client).
 - Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
   Generalized to other fresh non-arrival summons with an emerge clip, excluding falling zombies, clones,
   Misty Reflection, Holy Armament, and instant/animated families.
@@ -284,6 +283,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Direct-cast Raging Spirits walk toward the aim point; combat and defensive follow take over (takeover not run live).
+- A newly summoned Raging Spirit walks toward the cursor (not checked with a real client).
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
