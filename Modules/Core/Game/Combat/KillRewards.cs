@@ -414,12 +414,6 @@ public static partial class Game
                 // drops keep their random sequence; 100 or more always adds one. The Shaper-escort removal below strips
                 // it when the Shaper did not survive. Uber Elder (ElderUber) is a separate boss and does not count.
                 int watchersEyeChance = mapMods?.Get(Stat.MapElderBossWatchersEyeDropAdditionalChancePct) ?? 0;
-                // The arena run carries the opening player's map chance in its ContentData (ElderGuardianMaps); outside
-                // the arena the map's own atlas stats apply once, so this never rolls twice.
-                if (map is { } arenaRun && arenaRun.ContentData is { } arenaContent
-                    && arenaContent.TryGetValue(ElderArenaWatchersEyeKey, out var carried)
-                    && int.TryParse(carried, out var carriedChance))
-                    watchersEyeChance = carriedChance;
                 if (boss.Id == AtlasBosses.Elder && watchersEyeChance > 0
                     && (watchersEyeChance >= 100 || rng.NextDouble() * 100 < watchersEyeChance)
                     && modded?.AllowsBossReward("Metadata/Items/Jewels/JewelPrismatic") != false)
@@ -427,7 +421,7 @@ public static partial class Game
                     var uniques = UniquesFor(player);
                     if (uniques.Find("Watcher's Eye") is { } watchersEye
                         && ItemsFor(player).Find("Metadata/Items/Jewels/JewelPrismatic")
-                            is { Supported: true } jewelType
+                            is { Supported: true }
                         && uniques.Create(watchersEye with
                             { ItemLevel = (byte)Math.Clamp(m.Level
                                 + ItemDrops.ItemLevelBonus(MonsterRarity.Unique), 1, 100) }, rng) is { } jewel
