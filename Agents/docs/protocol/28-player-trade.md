@@ -89,10 +89,16 @@ Failed settlement leaves both durable inventories unchanged.
    (`mine`) and in the other's (`theirs`) under an id from the other player's id space.
    Taking it back or cancelling restores only items hidden from that client.
    If the main hand was emptied, a returned one-handed weapon moves there from the off hand.
-   Every change clears both acceptances.
-4. **Accept:** 0xb6 counts only for the other offer's current revision; the state goes out as 0xb8 with 0x04 / 0x08.
-   Both accepted: `PlayerInventories.CanExchange` checks both sides first, then `Exchange` swaps them in one save per
-   side; 0xb9 (accepted) closes both windows. Not enough room clears the acceptances and says so.
+   Every change clears both acceptances and starts a 3-second server-side accept lock
+   (`PlayerTrade.AcceptLockUntilTicks`; `0x00b8` carries no countdown field in retail capture
+   `capture-20261210-204414`).
+4. **Accept:** 0xb6 is ignored during the 3-second accept lock and counts only for the other offer's current revision;
+   the state goes out as 0xb8 with 0x04 / 0x08 and per-side `TradeHasRoom` (0x10, matching retail clearing 0x10 so the
+   client shows `ClientStrings.TradeNoSpace` without a `0x0018`). Both accepted: `CompletePlayerTrade` rechecks the
+   revisions, lock, and `PlayerInventories.CanExchange` on both sides first, then `Exchange` swaps them in one save
+   transaction; 0xb9 (accepted) closes both windows. If a side lacks room at completion, both acceptances clear, the
+   window stays open, each lacking side receives `S→C 0x0018` `BackendErrors.NotEnoughRoomForItem` (95), and
+   `SendTradeState` clears `TradeHasRoom` for that side.
 5. **Cancel:** 0xb1, a disconnect or leaving the area (`CancelPlayerTrade`) restores each view before releasing its
    reserved cells. A cancellation that races acceptance follows the same request into the open window.
    During travel, the two hand inventories update before the area change. If travel fails, the retained area

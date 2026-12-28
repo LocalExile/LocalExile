@@ -20,7 +20,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Jeinei uses Blink Arrow, Mirror Arrow and a clone trap in Iceberg.
 - Ordinary melee with resolved clip metadata follows native timing ([11](../docs/protocol/11-skills.md) §6).
 - Encounter phases and landings: Vinktar staff, Silo sawblade and Matriarch mortar.
-- Lioneye marks siege strikes with flares, Napuatzi's pulse contracts, and Erebix fires four orb patterns.
+- Lioneye marks siege strikes with flares, Napuatzi's pulse contracts, and Erebix fires four orb patterns and applies
+  his darkness arena debuff (light-ring shrink and post-death silence; `ErebixDarkness.cs`).
 - Breaker Toruul's spectral hammers return to their caster ([11](../docs/protocol/11-skills.md)).
 - Every monster's Orb of Storms stands, charges from its caster's lightning skills and strikes whoever is in range
   ([11](../docs/protocol/11-skills.md)); a cloud whose skill lacks `storm_cloud_destroy_when_caster_dies` (e.g.

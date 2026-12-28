@@ -489,7 +489,7 @@ public static partial class Game
         InstanceTransfer.UseSkillOnObject? use = null, staleUse = null;
         using (ProjectileMutation(player, phase: "lockstep"))
         {
-            if (player.Closed || player.LeavingArea) { ClearLockstepPreFrames(player); return; }
+            if (player.Closed || player.LeavingArea) { ClearLockstepPreFrames(player); LockstepBlinkFrames.Remove(player); return; }
             // What a dead player asked for dies with it: a skill kept for the revival moved it off its checkpoint.
             if (player.PlayerLife == 0)
             {
@@ -507,6 +507,7 @@ public static partial class Game
                 player.LockstepActionBackswingSnapped = false;
                 player.LockstepUse = null;
                 ClipCombos.Remove(player);
+                LockstepBlinkFrames.Remove(player);
                 return;
             }
             // A predictive client keeps its own walk: the frame pass is a lockstep client's only.
@@ -686,7 +687,13 @@ public static partial class Game
                     HoldLockstepSkill(player, sequence, frameStart, at, player.LockstepSkill.Aim, player.LockstepSkill.Flags, cannotPreQueue);
                     skillBusySet = player.LockstepBusyUntil;
                 }
-                else if (moveFree && !pinned && LockstepMoveDue(player, frameStart) is { } due)
+                else if (moveFree && !pinned
+                    // Both held and fresh Moves defer 1 frame after a blink so 0x01ce executes from the pre-blink
+                    // cell; RefreshBlinkOnMove runs on the deferred Move frame.
+                    && !(LockstepBlinkFrames.TryGetValue(player, out var blinkFrame)
+                        && ReferenceEquals(blinkFrame.Area, player.Area)
+                        && blinkFrame.Frame == player.Connection.ServerFrame)
+                    && LockstepMoveDue(player, frameStart) is { } due)
                 {
                     target = due;
                     bool cancelsMineThrow = MineThrowAllowsMove(player, frameStart);

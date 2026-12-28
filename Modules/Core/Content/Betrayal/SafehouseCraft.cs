@@ -58,11 +58,11 @@ public sealed partial class BetrayalEncounter
         var craft = CraftFor(run.Plan.Member, ruthless);
         var timed = TimedFor(run.Plan.Member, ruthless, BenchType(player));
         if (craft == null && timed == null) return false;
-        player.BenchOpen = false;
+        long closeGen = CloseBenchState(player);
         player.ModuleWindow = CraftWindow + run.Cache;
         var here = player.Walk.Position(AreaTime(player));
         player.ModuleWindowAnchor = (player.ModuleWindow, here.X, here.Y);
-        await RefreshBenchBalance(player, clear: true);
+        await RefreshBenchBalance(player, clear: true, still: () => NoBenchOpenSince(player, closeGen));
         if (timed != null)
         {
             if (!ruthless && timed.Spree != null && CraftInput(run.Plan.Member) is { } input)

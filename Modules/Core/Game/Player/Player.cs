@@ -136,6 +136,8 @@ public static partial class Game
                 player.ApplyMovementSpeed();
             }
             restored = [.. restored.Where(aura => player.Auras.ContainsKey(aura.SkillId))];
+            if (restored.FirstOrDefault(a => a.EffectId == HeraldHiveEffect) is { } hive)
+                EnsureHeraldHiveLocked(player, hive, AreaTime(player));
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
             Console.WriteLine($"[gateway] {CharacterName(player)}: restored saved auras: {string.Join(", ", restored.Select(a => a.EffectId))}");
@@ -312,6 +314,7 @@ public static partial class Game
         bool triggersEnded = ClearCooldownTriggersLocked(player);
         ClearInstantBuffSkillsLocked(player);
         player.Auras.Clear();
+        foreach (var aura in ended) EndReservationRuntimeLocked(player, aura);
         ReconcileStanceSelectionLocked(player, persist: false);
         player.PetrifiedBlood.Clear();
         player.LeechDisplay.Clear();
@@ -3320,6 +3323,7 @@ public static partial class Game
         // Enumerating the Atlas restore updates the Map Device slot flags. Build it before the
         // inventory restrictions, but keep the presets and progress after inventories on the wire.
         var atlasMessages = AtlasPresetMessages(player, "player").ToList();
+        if (RestoreAtlasRequirements is { } restore) await restore(player);
         if (ExtraPlayerMessages is { } extra)
             atlasMessages.AddRange(extra(player));
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.

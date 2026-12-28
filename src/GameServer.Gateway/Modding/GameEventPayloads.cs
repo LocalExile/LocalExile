@@ -288,6 +288,8 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public IReadOnlyList<int>? ConsumeSlots { get; set; }
     public MapDevice.Opening? Opening { get; set; } = opening;
     public string Reason { get; set; } = reason;
+    /// <summary>Whether a subscriber refused the opening with <see cref="Refuse"/>.</summary>
+    public bool Refused { get; private set; }
     public bool ReturnToSource { get; set; }
     /// <summary>Run only after device activation succeeds and the final map is known.</summary>
     public List<Func<Player, MapDevice.OpenMap, Task>> OnActivated { get; } = [];
@@ -297,6 +299,15 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public List<(string Content, string Message)> ContentWarnings { get; } = [];
     public IEnumerable<string> UnhandledContent => ContentWarnings
         .Where(w => !HandledContent.Contains(w.Content)).Select(w => w.Message);
+
+    /// <summary>Refuses the opening for good: nothing is used, and no later subscriber is asked. Setting
+    /// <see cref="Opening"/> to null instead lets a later one open something else with the same items.</summary>
+    public void Refuse(string why)
+    {
+        Opening = null;
+        Reason = why;
+        Refused = true;
+    }
 }
 
 /// <summary>A module's special reward pool added items for a player. Subscribers may add or change

@@ -2651,6 +2651,8 @@ public static partial class Game
                     if (!player.Connection.LockstepClient && player.Walk.ArrivesAt > acceptedAt)
                         BlinkWalks.AddOrUpdate(player, new(epoch, player.ActionCount, System.Diagnostics.Stopwatch.GetTimestamp(), rawAim));
                     player.Walk.TeleportForSkill(to.X, to.Y, acceptedAt);
+                    if (player.Connection.LockstepClient && InAreaFrame(player))
+                        LockstepBlinkFrames.AddOrUpdate(player, new(player.Area, player.Connection.ServerFrame));
                     if (cooldownUse is { } blink) FinishFrostblinkCooldown(player, skillId, blink, from, to);
                     ChargesOnSkillUse(player, gem.Effect, false, to, skillId);
                     PhaseRunOnSkillUse(player, skillId);
@@ -2684,9 +2686,12 @@ public static partial class Game
         && !gem.Supports.Any(s => s.Effect.Added.Any(type => type is 25 or 32 or 35));
 
     // Input can contain a new Move press after the blink, or a release before the action pass.
-    // Only the Move actually emitted after IceDash in this frame can interrupt its cooldown sweep.
+    // On lockstep clients same-frame Moves are deferred by one frame, so the Move emitted on or after
+    // IceDash's frame can interrupt its cooldown sweep.
     sealed record PendingBlink(long Frame, CooldownUseTicket Use);
+    sealed record BlinkFrame(GameArea Area, long Frame);
     static readonly RuleTable<Player, PendingBlink> PendingBlinks = new();
+    static readonly RuleTable<Player, BlinkFrame> LockstepBlinkFrames = new();
 
     static void FinishFrostblinkCooldown(Player player, ushort skillId, CooldownUseTicket blink,
         (int X, int Y) from, (int X, int Y) to) =>
@@ -2740,7 +2745,7 @@ public static partial class Game
 
     static void RefreshBlinkOnMove(Player player)
     {
-        if (PendingBlinks.TryGetValue(player, out var pending) && pending.Frame == player.Connection.ServerFrame
+        if (PendingBlinks.TryGetValue(player, out var pending) && pending.Frame <= player.Connection.ServerFrame
             && player.ProjectileActive(pending.Use.ProjectileEpoch))
             pending.Use.State?.RequestNativeProgress(pending.Use.UseVersion);
     }
@@ -3046,6 +3051,7 @@ public static partial class Game
             player.Auras[skillId] = aura;
             StartGuardianBlessingLocked(player, aura, supported);
             if (eternal) SuspendManaReservedAurasLocked(player);
+            if (aura.EffectId == HeraldHiveEffect) EnsureHeraldHiveLocked(player, aura, AreaTime(player));
             started = aura;
             ClampReservedResources(player);
         }
@@ -6250,7 +6256,11 @@ public static partial class Game
             SporeguardOnKillLocked(player, at, now);
             await ExplodeOnKill(player, id, m, at, explosionEquipment, skillStats);
         }
-        else if (ShatterCorpseLocked(player, id, m)) await SendShatter(player, id, m, at);
+        else
+        {
+            if (ShatterCorpseLocked(player, id, m)) await SendShatter(player, id, m, at);
+            if (IsTotemKill(m)) await ExplodeOnKill(player, id, m, at, totemOnly: true);
+        }
         // Soul Eater eats the souls of anything killed nearby, the player's kill or not.
         SoulEaterSoul(player, id, at);
         if (HasAreaSummons(player))
@@ -6354,6 +6364,271 @@ public static partial class Game
         await ChestAnimations.DropAfterOpen(player, delaySeconds, viewer => PresentDrops(viewer, drops));
     }
 
+    // Staggered loot-fountain overload (keeps the 4-argument overload intact for binary mod compatibility).
+    // All drops must already be committed into instance.Ground so unload/disconnect/exit never loses items.
+    // Scoped calls (ViewOf != null or QuestKillCommitOutput != null) present only player's own personal drops.
+    static async Task<Exception?> SendPersonalDropSafe(Player recipient, GameArea area, InstanceGround ground,
+        (uint Id, WorldItemObject Item, string Log) drop, bool captureTransport = false)
+    {
+        if (recipient.Closed || recipient.LeavingArea || !recipient.Connection.CanReceiveArea
+            || !ReferenceEquals(recipient.Area, area)
+            || !ReferenceEquals(recipient.Instance?.Ground, ground)
+            || recipient.Area.Objects.Has(drop.Id) || !ReferenceEquals(ground.Get(drop.Id), drop.Item))
+            return null;
+        try
+        {
+            await Private(recipient, () => SendGroundItem(recipient, drop.Id, drop.Item, drop.Log, justDropped: true));
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+        {
+            return captureTransport ? ex : null;
+        }
+    }
+
+    public static async Task PresentDrops(Player player, List<(uint Id, WorldItemObject Item, string Log)> drops,
+        double delaySeconds, double staggerSeconds, Func<Task>? open = null,
+        double maxSpreadSeconds = ChestAnimations.MaxFountainSpreadSeconds)
+    {
+        var sourceArea = player.Area;
+        var sourceGround = player.Instance.Ground;
+        void RunInSourceArea(Action<GameArea> action)
+        {
+            if (sourceArea.Driven && !sourceArea.Owned) sourceArea.Defer(action);
+            else action(sourceArea);
+        }
+        async Task RetainAsync()
+        {
+            if (Program.ViewOf.Value is null && QuestKillCommitOutput is null)
+            {
+                List<(uint Id, WorldItemObject Item, string Log)>? shared = null;
+                List<(uint Id, WorldItemObject Item, string Log)>? personal = null;
+                foreach (var drop in drops)
+                {
+                    var (by, isShared) = sourceGround.Origin(drop.Id);
+                    if (by is Player owner && !GameEvents.AllowsLoot(owner)) continue;
+                    if (isShared) (shared ??= []).Add(drop);
+                    else if (by is Player recipient && !recipient.Closed && !recipient.LeavingArea && recipient.Connection.CanReceiveArea)
+                    {
+                        if (recipient.HasClient && recipient.Frames.Running)
+                            (personal ??= []).Add(drop);
+                        else
+                            await SendPersonalDropSafe(recipient, sourceArea, sourceGround, drop);
+                    }
+                }
+                if (shared is { Count: > 0 })
+                    RunInSourceArea(area => ScheduleSharedDrops(area, sourceGround, shared, 0));
+                if (personal is { Count: > 0 })
+                    RunInSourceArea(area => PublishPersonalDrops(area, sourceGround, personal));
+                return;
+            }
+            // Scoped calls (ViewOf or QuestKillCommitOutput) leave already-committed items in sourceGround for the caller.
+        }
+
+        if (open is not null)
+        {
+            try { await open(); }
+            catch { await RetainAsync(); throw; }
+        }
+        if (drops.Count == 0) return;
+        bool unscoped = Program.ViewOf.Value is null && QuestKillCommitOutput is null;
+        if (!player.HasClient || !player.Frames.Running || ((!double.IsFinite(delaySeconds) || delaySeconds <= 0) && (!double.IsFinite(staggerSeconds) || staggerSeconds <= 0)))
+        {
+            List<(uint Id, WorldItemObject Item, string Log)>? shared = null;
+            List<(Player Recipient, (uint Id, WorldItemObject Item, string Log) Drop)>? personal = null;
+            List<(uint Id, WorldItemObject Item, string Log)>? own = null;
+            foreach (var drop in drops)
+            {
+                var (by, isShared) = sourceGround.Origin(drop.Id);
+                if (by is Player owner && !GameEvents.AllowsLoot(owner)) continue;
+                if (isShared)
+                    (shared ??= []).Add(drop);
+                else if (by is Player recipient)
+                {
+                    if (unscoped)
+                        (personal ??= []).Add((recipient, drop));
+                    else if (ReferenceEquals(recipient, player))
+                        (own ??= []).Add(drop);
+                }
+            }
+            Exception? playerFault = null;
+            if (shared is { Count: > 0 })
+            {
+                if (unscoped && (!GameEvents.AllowsLoot(player) || !player.HasClient))
+                    RunInSourceArea(area => ScheduleSharedDrops(area, sourceGround, shared, 0));
+                else
+                {
+                    try { await PresentDrops(player, shared); }
+                    catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+                    {
+                        playerFault = ex;
+                    }
+                }
+            }
+            if (personal is { Count: > 0 })
+            {
+                foreach (var (recipient, drop) in personal)
+                {
+                    var fault = await SendPersonalDropSafe(recipient, sourceArea, sourceGround, drop, captureTransport: ReferenceEquals(recipient, player));
+                    playerFault ??= fault;
+                }
+            }
+            if (own is { Count: > 0 })
+            {
+                try { await Private(player, () => PresentDrops(player, own)); }
+                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+                {
+                    playerFault ??= ex;
+                }
+            }
+            if (playerFault is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(playerFault).Throw();
+            return;
+        }
+        double clampedDelay = double.IsFinite(delaySeconds) && delaySeconds > 0 ? delaySeconds : 0;
+        bool hasView = Program.ViewOf.Value is not null;
+        var (batchSize, stepSeconds) = ChestAnimations.FountainStep(drops.Count, staggerSeconds, maxSpreadSeconds);
+        int emittedBatchIndex = 0;
+        for (int i = 0; i < drops.Count; i += batchSize)
+        {
+            int end = Math.Min(i + batchSize, drops.Count);
+            List<(uint Id, WorldItemObject Item, string Log)>? sharedBatch = null;
+            List<(uint Id, WorldItemObject Item, string Log)>? personalBatch = null;
+            for (int j = i; j < end; j++)
+            {
+                var drop = drops[j];
+                var (by, isShared) = sourceGround.Origin(drop.Id);
+                if (by is Player owner && !GameEvents.AllowsLoot(owner)) continue;
+                if (isShared) (sharedBatch ??= []).Add(drop);
+                else if (unscoped || ReferenceEquals(by, player)) (personalBatch ??= []).Add(drop);
+            }
+            if (sharedBatch is not { Count: > 0 } && personalBatch is not { Count: > 0 }) continue;
+            double when = clampedDelay + emittedBatchIndex++ * stepSeconds;
+            if (sharedBatch is { Count: > 0 })
+            {
+                if (unscoped)
+                {
+                    RunInSourceArea(area => ScheduleSharedDrops(area, sourceGround, sharedBatch, when));
+                }
+                else if (when <= 0)
+                {
+                    if (hasView)
+                    {
+                        var previousView = Program.ViewOf.Value;
+                        Program.ViewOf.Value = player;
+                        try { await PresentDrops(player, sharedBatch); }
+                        finally { Program.ViewOf.Value = previousView; }
+                    }
+                    else await PresentDrops(player, sharedBatch);
+                }
+                else await ChestAnimations.DropAfterOpen(player, when, viewer => PresentDrops(viewer, sharedBatch), personal: hasView);
+            }
+            if (personalBatch is { Count: > 0 })
+            {
+                if (!unscoped)
+                {
+                    if (when <= 0) await Private(player, () => PresentDrops(player, personalBatch));
+                    else await ChestAnimations.DropAfterOpen(player, when, viewer => PresentDrops(viewer, personalBatch), personal: true);
+                }
+                else
+                {
+                    List<(uint Id, WorldItemObject Item, string Log)>? framedPersonal = null;
+                    List<(Player Recipient, (uint Id, WorldItemObject Item, string Log) Drop)>? unframedPersonal = null;
+                    foreach (var drop in personalBatch)
+                    {
+                        if (sourceGround.Origin(drop.Id).By is not Player recipient) continue;
+                        if (recipient.HasClient && recipient.Frames.Running)
+                            (framedPersonal ??= []).Add(drop);
+                        else
+                            (unframedPersonal ??= []).Add((recipient, drop));
+                    }
+                    if (framedPersonal is { Count: > 0 })
+                    {
+                        if (when <= 0)
+                            RunInSourceArea(area => PublishPersonalDrops(area, sourceGround, framedPersonal));
+                        else
+                            RunInSourceArea(area => CommitAfter(area, when, here => PublishPersonalDrops(here, sourceGround, framedPersonal)));
+                    }
+                    if (unframedPersonal is { Count: > 0 })
+                    {
+                        if (when <= 0 || !sourceArea.Driven)
+                        {
+                            foreach (var (recipient, drop) in unframedPersonal)
+                                await SendPersonalDropSafe(recipient, sourceArea, sourceGround, drop);
+                        }
+                        else
+                        {
+                            RunInSourceArea(area => CommitAfter(area, when, here =>
+                            {
+                                List<(uint Id, WorldItemObject Item, string Log)>? nowFramed = null;
+                                List<(Player Recipient, (uint Id, WorldItemObject Item, string Log) Drop)>? stillUnframed = null;
+                                foreach (var entry in unframedPersonal)
+                                {
+                                    if (entry.Recipient.HasClient && entry.Recipient.Frames.Running)
+                                        (nowFramed ??= []).Add(entry.Drop);
+                                    else
+                                        (stillUnframed ??= []).Add(entry);
+                                }
+                                if (nowFramed is { Count: > 0 })
+                                    PublishPersonalDrops(here, sourceGround, nowFramed);
+                                if (stillUnframed is { Count: > 0 })
+                                {
+                                    if (CombatLifetime is { IsActive: true })
+                                        _ = DeliverUnframedPersonalDropsAsync(here, sourceGround, stillUnframed);
+                                    else
+                                        foreach (var entry in stillUnframed)
+                                            sourceGround.DeferViewChange(entry.Recipient, entry.Drop.Id, show: true);
+                                }
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    static void PublishPersonalDrops(GameArea here, InstanceGround ground,
+        List<(uint Id, WorldItemObject Item, string Log)> batch)
+    {
+        foreach (var (id, item, log) in batch)
+        {
+            var (by, shared) = ground.Origin(id);
+            if (shared || by is not Player recipient) continue;
+            if (recipient.Closed || recipient.LeavingArea || !ReferenceEquals(recipient.Area, here)
+                || !recipient.HasClient || !recipient.Frames.Running || !recipient.Connection.CanReceiveArea) continue;
+            if (here.Objects.Has(id) || here.Delta.HasCreateFor(id, recipient)
+                || !ReferenceEquals(recipient.Instance?.Ground.Get(id), item)) continue;
+            var create = InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
+                GroundBlob(ground, id, item, justDropped: true));
+            here.Delta.Add(id, create, log, AreaDelta.Kind.Create, only: recipient);
+            here.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), only: recipient);
+        }
+    }
+
+    static async Task DeliverUnframedPersonalDropsAsync(GameArea area, InstanceGround ground,
+        List<(Player Recipient, (uint Id, WorldItemObject Item, string Log) Drop)> batch)
+    {
+        try
+        {
+            for (int i = 0; i < batch.Count; i++)
+            {
+                var (recipient, drop) = batch[i];
+                if (CombatLifetime is not { IsActive: true })
+                {
+                    for (int j = i; j < batch.Count; j++)
+                        ground.DeferViewChange(batch[j].Recipient, batch[j].Drop.Id, show: true);
+                    break;
+                }
+                await SendPersonalDropSafe(recipient, area, ground, drop);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[combat] delayed personal drop delivery failed: {ex.Message}");
+        }
+    }
+
     // An ordinary delay loses its continuation on rules unload. Finish the committed batch on
     // cancellation too, without retaining a connection or re-rolling its allocation.
     internal static void ScheduleSharedDrops(GameArea area, InstanceGround ground,
@@ -6364,7 +6639,8 @@ public static partial class Game
             foreach (var (id, item, log) in drops) RecordSharedDrop(area, ground, id, item, log);
         }
 
-        CommitAfter(area, seconds, _ => Publish());
+        if (!area.Driven) Publish();
+        else CommitAfter(area, seconds, _ => Publish());
     }
 
     static async Task PresentSharedDrop(Player viewer, uint id, WorldItemObject item, string log, bool framed)
@@ -6436,6 +6712,13 @@ public static partial class Game
         if (!ReferenceEquals(ground.Get(id), item) || !ground.Origin(id).Shared) return;
         bool retained = area.Objects.Has(id);
         if (retained && directRecipient is null) return;
+        if (!area.Driven && directRecipient is null)
+        {
+            var retainedCreate = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
+                GroundBlob(ground, id, item, justDropped: false));
+            area.Objects.RecordSharedCreate(id, retainedCreate, log);
+            return;
+        }
         var except = retained ? directRecipient : null;
         var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
             GroundBlob(ground, id, item, justDropped: true));

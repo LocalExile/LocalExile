@@ -7,6 +7,9 @@ using GameServer.Modding;
 
 public static partial class Game
 {
+    /// <summary>Reconcile saved Atlas progress with online siblings before local player creation.</summary>
+    public static Func<Player, Task>? RestoreAtlasRequirements;
+
     /// <summary>Extra S→C messages next to the 0x3d Atlas presets, before 0x21. The Atlas module restores completed
     /// maps here so the client's HUD is not up yet and does not announce them.</summary>
     public static Func<Player, IEnumerable<(string Log, byte[] Message)>>? ExtraPlayerMessages;

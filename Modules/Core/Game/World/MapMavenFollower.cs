@@ -118,6 +118,9 @@ public static partial class Game
                     double seconds = catalog.CastMs(effect) / 1000d;
                     int? row = SkillCatalog.EffectAnimationRow(effect);
                     byte animation = row is >= 0 and <= byte.MaxValue ? (byte)row.Value : SummonAnimation;
+                    byte? resolved = maven.Body.Variety is { } mavenVariety
+                        ? ResolveMonsterSummonAnimation(catalog, mavenVariety.Id, animation)
+                        : animation;
                     var actor = maven;
                     await SendWorldRecord(runner, actor.Id, [], null, atGate: () =>
                     {
@@ -125,8 +128,10 @@ public static partial class Game
                         double atGate = AreaTime(runner);
                         var stop = actor.Body.Walk.Position(atGate);
                         actor.Body.Walk.Order(stop.X, stop.Y, atGate);
-                        return [.. InstanceProtocol.ActionEnded(actor.Id),
-                            .. InstanceProtocol.ActorAnimation(actor.Id, (float)seconds, animation)];
+                        return resolved is byte playAnim
+                            ? [.. InstanceProtocol.ActionEnded(actor.Id),
+                                .. InstanceProtocol.ActorAnimation(actor.Id, (float)seconds, playAnim)]
+                            : InstanceProtocol.ActionEnded(actor.Id);
                     });
                     if (!Current || !MonsterPresent(runner, actor.Id, actor.Body)) return;
                     target = peer;

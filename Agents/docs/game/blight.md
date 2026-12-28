@@ -30,7 +30,51 @@ Server implementation of Path of Exile 3.29.3c Blight (`Modules/Core/Content/Bli
   (a tower still rising stands built, and no raising step follows), so the client offers no build or upgrade menu once
   the pump has won or lost.
 - **Tower chests vs reward chests (`BlightChests.cs`):** `BlightTowerChestRank1..4` (`Chests 1772..1775`) fall back to `Metadata/Chests/BlightTowerChest` (8 components, no `Transitionable`) and are spawned only by Atlas notable **Templar Ingenuity** (`map_blight_towers_are_chests`). Regular `"Blight"` lanes use `BlightMushrunes` / `MushrunesUber` / `MushrunesBlightRavaged` / `BlightInfectedMapsT1..T16` (`1750..1771`) with `TransitionState` clamped to `info.States`. A reward chest's rolled loot goes through `GameEvents.ChestDrops` (kind `chest`, the chest's type id) before it is placed, as other containers' does. Opening a reward chest also opens every unopened Blight chest within 1.5 m (15 cells; 3.27.0 change), each rolling its own loot and Epidemiology re-open roll.
-- **Minimap lane markers (`BlightEncounter.LanePortals`, `PathSegments`, `BlightObjects.cs`):** starting a defence reserves one `BlightPortal` per lane end (`portal_type` 1..5 for Cold/Lightning/Physical/Minion/Fire lanes, 0 = generic `BlightSpawner`; visual 1 opens) and `BlightPathway` beam pieces along every lane path, shared where lanes share a trunk. Pieces break at path-tree junctions and turns over ~45°, and are at most 10 cells (the `BlightPathVariation1..10` beams' 100-unit base length, ≈9.2 cells). A `BlightPathway` beam's endpoints are the two cells' world centres `(cell + 0.5) * 250/23` (fixed object ids 0), while its `Positioned` cell carries the minimap dot. At Start all pathway pieces are pre-created hidden (`pending` 1: appear paused, icon hidden); as each root spawns at `StartedAt + lane.Delay` (retail roots spawn immediately or after a topology delay; some roots are delayed, poewiki), its portal is created open and the shared pieces it uses switch `pending` 1 → 2 (appear animation and `BlightPathInactive` icon). The lane's waves still begin at `StartedAt + BuildFrames + lane.Delay`. Shared `visual` goes 1 inactive → 2 active while its lane has unresolved spawned monsters → 3 complete; the finish removes all portal and pathway objects. The client draws their `BlightPathInactive`/`BlightPath` dots and portal icons on the minimap. Objects, ids and appeared/pending state survive the instance snapshot (module reload); old saves default to already-appeared markers.
+- **Minimap lane markers (`BlightEncounter.LanePortals`, `PathSegments`, `BlightObjects.cs`):** starting a defence
+  reserves one `BlightPortal` per lane end (`portal_type` 1..5 for Cold/Lightning/Physical/Minion/Fire lanes, 0 =
+  generic `BlightSpawner`; visual 1 opens) and `BlightPathway` beam pieces along every lane path, shared where lanes
+  share a trunk. Pieces break at path-tree junctions and turns over ~45°, and are at most 10 cells (the
+  `BlightPathVariation1..10` beams' 100-unit base length, ≈9.2 cells). A `BlightPathway` beam's endpoints are the
+  two cells' world centres `(cell + 0.5) * 250/23` (fixed object ids 0), while its `Positioned` cell carries the
+  minimap dot. At Start all pathway pieces are pre-created hidden (`pending` 1: appear paused, icon hidden); as each
+  root spawns at `StartedAt + lane.Delay` (retail roots spawn immediately or after a topology delay; some roots are
+  delayed, poewiki), its portal is created open, the shared pieces it uses switch `pending` 1 → 2 (appear animation
+  and `BlightPathInactive` icon) and the foundations along them are created. A lane's delay is its own end branch's
+  (`BlightTopologyNodes.__col7`/`__col8`), not the longest on the way to it: `DaisyChain5` to `8` hold 16–36 s on
+  the splits near the pump and none on the last one, so the farthest lane shows at once and the nearer ones follow.
+  In every topology at least one lane opens within 0.2 s. The lane's waves still begin at `StartedAt + BuildFrames +
+  lane.Delay`. Shared `visual` goes 1 inactive → 2 active while its lane has unresolved spawned monsters → 3
+  complete; the finish removes all portal and pathway objects, and 44 frames later the foundations and the built
+  towers; Templar Ingenuity's tower chests stay. The client draws their `BlightPathInactive`/`BlightPath` dots and
+  portal icons on the minimap. Objects, ids and appeared/pending state survive the instance snapshot (module
+  reload); old saves default to already-appeared markers.
+- **Lane shapes (`BlightLayout.Trace`, `Bends`):** no table holds a lane's shape, and retail lanes hardly ever run
+  straight. Each branch swings off its heading in two waves (35–60° over 75–125 cells and 8–20° over 30–50 cells),
+  looks 4 steps (8 cells) ahead for walls and curves away from them; of 24 rolled bends the longest one that keeps
+  clear of the pump and the other branches, does not come back on itself (`Returns`) and runs straight the least is
+  taken. A lane end that splits off a trunk (up to 3 ends on the split) gets 0.6 of its table length, so its portal
+  stands about 25 cells off the trunk (retail: roughly 15–30, two portals judged by eye in one video). A chain's
+  trunk goes on to the side that leads off the pump. All of these numbers are ESTIMATED from footage; which topology
+  is rolled, its splits, angles and delays are the tables'.
+- **Blighted map lanes:** they may cross and share their way; only their portals keep apart (24 cells) and off the pump
+  (64 cells). They split within 65 cells of each other and head around the pump, by preference within 80 cells of it
+  and hardly beyond 120, two screens. Each is 200 to 280 cells long, bends over 1.5 times the way and turns at most
+  about 270° in all, so that it does not circle in a small room; where walls cut one short it goes on from its end or
+  farther back (`WayOn`), and if a lane stays short, circles or leads far off the whole map is laid again, up to 6
+  times (0.14 s, at most 0.19 s, measured on `MapWorldsDunes`), while the area loads. Design choice: a tower far from
+  the player who guards the pump is of no use (poewiki advises against building there), and the towers need time; the
+  table alone (30 to 150 cells per branch) made lanes of 144 to 600. Checked on the ground of six real layouts; in
+  tight ones (Laboratory, Siege) walls still leave about 1 or 2 lanes in 100 shorter (141 at the least), and some
+  still circle.
+- **Foundations (`BlightLayout.Place`, `Wanted`):** they stand 4 to 7 cells beside the lanes, on either side. Each
+  trunk's are scattered over all of its branches: the average gap is the widest that has room for them, each gap is
+  rolled at 0.7 to 1.6 times it, and some stand close to the one before (9–13 cells). A lane of its own gets 2; a
+  trunk that several lanes share gets 3 more for every 2 lanes that join it (4 lanes: 6, 6 lanes: 9). Design choice:
+  the table's numbers per branch (`__col9`, 14 and 20 there) crowd such a trunk. A Blighted map gets 3 per lane, 60
+  where the table makes 116: one per lane within 60 cells of the pump, the others within 120. They
+  keep 32 to 44 cells from the pump and 20 from a portal, less where walls leave little lane. Retail footage for
+  comparison: neighbours roughly 18–27 cells apart, the first ones 33–40 cells from the pump (judged by eye, two
+  videos).
 - **Atlas Keystone `Cassia's Pride`:** `PassiveSkills` row `4794` emits `atlas_keystone_cassias_pride = 1`; `BlightEncounter.OnOutgoingDamage` (`-75%` player damage) and `BlightTowers.StepTowers` (`+300%` more tower/minion damage) handle it directly.
 - **Anointing & Oil Extractor (`BlightAnointing.cs`, `AnointPassives.cs`):**
   - Sister Cassia's `BlightCraftingWindow` opens via `S→C 0x007b` kind `0x28` (screen table `0x142fcd610`), accepts `C→S 0x00f4` Ctrl+click quick-move and `C→S 0x026b` craft (`target = 0` for Cassia window rows 36/37, or Blight stash tab inventory id for personal/guild stash tabs).
@@ -44,5 +88,7 @@ Pending `Client/Game.exe` RE and live capture (`scripts/dev/live.ps1` + `logs\`)
 
 1. Exact field layout of Blight HUD packets `S→C 0x0266`–`0x0269` (dispatcher cases `0xc7`–`0xca`).
 2. Live confirmation of `C→S 0x0264` (2 B Fast-Forward) and `S→C 0x026c`–`0x026d`.
-3. Live visual confirmation of the corrected `BlightPathway` world endpoints and the delayed `pending` root / portal appearance timing (`.ot` shared states and Beam rows are implemented; client check of the corrected placement and delayed roots pending).
+3. Done on 3.29.3d (2026-12-28, isolated live client): the mycelium pieces, the open portals and their minimap dots
+   and icons show at `pending` 2, at the start, for delayed lanes and after Fast-Forward. Open: a retail capture to
+   measure the lane shapes, the side lanes' length and a foundation's distance from its lane.
 4. Remaining tower-family cast/buff visuals (live-verified on 3.29.3d: Hideout/wild Cassia, `0x007b kind 0x28` + `0x026b` Amulet/Map anointing, `0x0071` Oil Extractor, `AtlasNode 144` `0xf0bc` Blighted Beach/Cells `.dgr` & Blight-ravaged Beach launches, `Fireball`/`Shock Nova` towers, and regular map + `Blight Scarab` full victory + `Blight Cyst` oil drops).

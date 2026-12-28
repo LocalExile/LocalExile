@@ -1704,6 +1704,7 @@ public static class StatConditions
         "vulnerability",
         "purity_of_elements", "purity_of_fire", "purity_of_ice", "purity_of_lightning",
         "a_herald", "herald_of_ash", "herald_of_ice", "herald_of_thunder", "herald_of_purity", "herald_of_agony",
+        "herald_of_the_breach",
     };
 
     /// <summary>Whether every name in a <c>X_and_Y</c> family is an aura the server runs.</summary>
@@ -1721,6 +1722,7 @@ public static class StatConditions
         ["purity_of_elements"] = 1u << 16, ["purity_of_fire"] = 1u << 17, ["purity_of_ice"] = 1u << 18, ["purity_of_lightning"] = 1u << 19,
         ["a_herald"] = 1u << 20, ["herald_of_ash"] = 1u << 21, ["herald_of_ice"] = 1u << 22,
         ["herald_of_thunder"] = 1u << 23, ["herald_of_purity"] = 1u << 24, ["herald_of_agony"] = 1u << 25,
+        ["herald_of_the_breach"] = 1u << 26,
     };
     const uint AHeraldBit = 1u << 20;
     public const uint VulnerabilityAuraBit = 1u << 15;
