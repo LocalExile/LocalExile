@@ -72,8 +72,10 @@ public static partial class Game
         if (forceReset || m.Target is not null)
         {
             m.LastTarget = null;
+            // AI runs before the contact wait. A Predictive charge can change targets
+            // on the very frame its recovery expires, with its landing still pending.
             if (m.SwingGeneration != m.ActionGeneration || m.Attack is not { InPlace: true }
-                || now >= m.BusyUntil || !double.IsFinite(m.BusyUntil))
+                || !double.IsFinite(m.BusyUntil) || now >= m.BusyUntil && (forceReset || !MonsterSkills.TravelPending(m)))
             {
                 m.ActionGeneration++;
                 CancelMonsterAction(player.Area, m);

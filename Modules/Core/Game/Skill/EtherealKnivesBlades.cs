@@ -80,8 +80,7 @@ public static partial class Game
 
         void RemoveProjectileBlade(uint id)
         {
-            Player.UntrackProjectileObject(id);
-            WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+            RemoveTrackedObject(id);
         }
     }
 }

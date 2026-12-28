@@ -714,7 +714,7 @@ public static partial class Game
                         if (!m.Ailments.Shattered && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
                                 critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
-                                attackHit: true, impaleToken: impaleToken) is { } bld)
+                                attackHit: true, impaleToken: impaleToken, spreadOwner: player) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (direct && meleeExcludedId == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

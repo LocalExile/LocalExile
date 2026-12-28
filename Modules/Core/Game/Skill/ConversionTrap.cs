@@ -75,9 +75,7 @@ public static partial class Game
             || target.Value is not { Rarity: not MonsterRarity.Unique, Invulnerable: false } monster
             || monster.Effects[Stat.CannotBeConvertedOrDominated] > 0) return;
 
-        monster.SetTemporaryAllyUntil(now + placed.EffectDurationSeconds);
-        ConvertedMonsters.GetOrCreateValue(player.Area).Add(target.Key);
-        ResetConversionTarget(player, target.Key, monster, now);
+        ResetConversionTarget(player, target.Key, monster, now, now + placed.EffectDurationSeconds);
         // The native buff takes damage, taunt chance and original team. The area owns its instance for all observers.
         var playerStats = PlayerStatValues(player);
         int damage = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.ConvertedEnemiesDamagePlusPct)
@@ -97,9 +95,7 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || !player.Area.Monsters.TryGetValue(id, out var monster)
                 || monster.Dead || monster.Life == 0) return null;
             double now = AreaTime(player);
-            monster.SetTemporaryAllyUntil(now + seconds);
-            ConvertedMonsters.GetOrCreateValue(player.Area).Add(id);
-            ResetConversionTarget(player, id, monster, now);
+            ResetConversionTarget(player, id, monster, now, now + seconds);
             player.Area.Buffs.Set(id, new(ConversionTrapBuffRow, Values: [0, 0, 1], U68: Buff.Seconds(seconds)));
             var records = new WorldRecordBuilder(player, admission);
             records.World(id, InstanceProtocol.SetTeam(id, 0), "monster turns ally");
@@ -128,9 +124,7 @@ public static partial class Game
     static void EndConversionTrap(Player player, uint id, SpawnedMonster monster, double now,
         List<(byte[] Packet, string Log)> records)
     {
-        monster.SetTemporaryAllyUntil(0);
-        if (ConvertedMonsters.TryGetValue(player.Area, out var active)) active.Remove(id);
-        ResetConversionTarget(player, id, monster, now);
+        ResetConversionTarget(player, id, monster, now, 0);
         player.Area.Buffs.Clear(id, ConversionTrapBuffRow);
         if (!monster.Dead && monster.Life > 0)
         {
@@ -139,8 +133,14 @@ public static partial class Game
         }
     }
 
-    static void ResetConversionTarget(Player player, uint id, SpawnedMonster monster, double now)
+    static void ResetConversionTarget(Player player, uint id, SpawnedMonster monster, double now, double until)
     {
+        // Hostility observers read the position immediately. Stop on the last accepted
+        // cell while the old team still owns the elapsed walk.
+        Game.InterruptMonsterWalk(monster, now, stopImmediately: true);
+        monster.SetTemporaryAllyUntil(until, now);
+        if (until > 0) ConvertedMonsters.GetOrCreateValue(player.Area).Add(id);
+        else if (ConvertedMonsters.TryGetValue(player.Area, out var active)) active.Remove(id);
         player.Area.Zones.Invalidate();
         InvalidateRemnantAuraRoster(player.Area);
         monster.ActionGeneration++;
@@ -155,7 +155,6 @@ public static partial class Game
         monster.Fleeing = false;
         monster.Aggro = monster.TemporarilyAllied;
         monster.BusyUntil = now;
-        monster.Walk.StopAt(now);
         foreach (var peer in AreaPlayers(player))
             peer.Minions.Attacks.Remove(id);
     }

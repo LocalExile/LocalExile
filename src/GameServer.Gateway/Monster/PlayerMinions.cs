@@ -83,7 +83,7 @@ public sealed class PlayerMinions
     public enum OutputKind { Packet, Life, EnergyShield, Experience, Flinch, Remove, Vaal, QuestFlags, QuestKill, QuestTransition, QuestRoomRemove, PlayerKill, Charges, Passives, GemInventory, MonsterType, GolemAction, GolemIncoming, RighteousFireRing, GroundItem }
     /// <summary>An exact retained RF owner and ring id for create/wake output; never the generic monster-target path.</summary>
     public sealed record RighteousFireRingReceipt(RighteousFireState State, uint Ring);
-    public sealed record Output(byte[] Packet, string? Log, uint? TargetId = null, SpawnedMonster? Target = null,
+    public record Output(byte[] Packet, string? Log, uint? TargetId = null, SpawnedMonster? Target = null,
         OutputKind Kind = OutputKind.Packet, double Until = 0, int Action = 0,
         AreaTransitionObject? Transition = null, MonsterInfo? Kill = null, IReadOnlyList<AcceptedCharges>? Charges = null, IReadOnlyList<(byte Row, uint[] Items)>? GemRows = null, long GemLayout = 0, (int X, int Y)? At = null, (ushort Row, byte Level)? MonsterType = null,
         RighteousFireRingReceipt? RighteousFireRing = null, uint? WorldId = null, bool CreatesObject = false, bool RemovesObject = false, byte DeathKind = 0)
@@ -104,6 +104,20 @@ public sealed class PlayerMinions
             float groundZ = InstanceProtocol.FollowTerrainZ) =>
             new([], log, id, monster, At: at, WorldId: id) { TeleportGroundZ = groundZ };
     }
+    // Only a removed quest wall needs the flag that identified it before CommitQuestFlags cleared the map.
+    public sealed record QuestRoomRelease : Output
+    {
+        public string? Flag { get; }
+        public WorldObject? Incarnation { get; init; }
+
+        public QuestRoomRelease(uint id, string? flag)
+            : base([], null, TargetId: id, Kind: OutputKind.QuestRoomRemove)
+        {
+            Flag = flag;
+            Private = true;
+        }
+    }
+
     public sealed record AcceptedCharges(bool KillEvent, bool Critical, MonsterRarity Rarity, string? Effect,
         IReadOnlyDictionary<uint, int>? Skill, bool Primary, double At, bool Killed = false, bool Frozen = false,
         int Poisons = 0, bool Bleeding = false, bool Marked = false, bool SelfBleeding = false, bool SelfPoisoned = false)

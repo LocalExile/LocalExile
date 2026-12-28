@@ -152,7 +152,7 @@ public static partial class Game
             var effect = new EffectObject(origin.X, origin.Y, sand ? sandArt : BloodBladestormArt)
                 { Flags0 = EffectObject.FixedRotation, Scale = radius / (float)BladestormRadius };
             unremoved[visual.Id] = visual;
-            Player.TrackProjectileObject(visual.Id);
+            visual.Registration = Player.RegisterProjectileObject(visual.Id);
             Create(visual.Id, () =>
             {
                 if (!visual.TryCreate()) return null;
@@ -324,11 +324,8 @@ public static partial class Game
             if (visual.Ended) return;
             visual.End();
             bladestorms?.Remove(storm);
-            WorldRecords(visual.Id, () =>
-            {
-                Player.UntrackProjectileObject(visual.Id);
-                return visual.Created ? [InstanceProtocol.RemoveObject(visual.Id)] : null;
-            }, remove: true);
+            RemoveVisual(visual, () => Player.UntrackProjectileObject(visual.Id, visual.Registration) && visual.Created
+                ? [InstanceProtocol.RemoveObject(visual.Id)] : null);
         }
     }
 }

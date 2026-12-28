@@ -519,7 +519,7 @@ public static partial class Game
                 && VaalWeaponSources(player, SupportedSkill(player, use.SkillId), currentAim, 15).Any()
             : AnimatedItems(player, definition, SupportedSkill(player, use.SkillId), aim, use.TargetId, null) is not null;
         if (!TryBeginSkillCooldownUse(player, use.SkillId, skill.Effect, CooldownForSkill(player, use.SkillId), false,
-            () => { Interlocked.Increment(ref player.ActionCount); player.Walk.Order(here.X, here.Y, AreaTime(player)); },
+            () => { BumpPlayerAction(player); player.Walk.Order(here.X, here.Y, AreaTime(player)); },
             out var accepted, requestedAt: requestedAt, admit: Available)) return true;
         bool acknowledged = false;
         await SendWorldRecords(player, player.Id, () =>

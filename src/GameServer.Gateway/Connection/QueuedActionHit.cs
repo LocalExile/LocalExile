@@ -127,6 +127,7 @@ public partial class Program
         var connection = player.Connection;
         var wire = connection.Session;
         if (!wire.Connected) { connection.ClearHits(); return; }
+        using var pause = await PauseForDirectSend(wire.Ciphers, wire.Stream, resume: false);
         var gate = SendGates.GetValue(wire.Ciphers, _ => new(1, 1));
         await gate.WaitAsync();
         try

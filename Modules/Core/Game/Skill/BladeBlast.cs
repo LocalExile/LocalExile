@@ -93,9 +93,10 @@ public static partial class Game
                 {
                     source.Blades.RemoveAt(index);
                     World(id, InstanceEntities.TransitionableUpdate(id, GroundBladeObject.TransitionableIndex, 3));
-                    // Keep the fading object in the normal area-transfer cleanup until its removal is sent.
-                    Player.TrackProjectileObject(id);
-                    Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(.4), () => RemoveProjectileBlade(id));
+                    // Trarthus blades were created by the area. Keep that exact birth (or
+                    // the existing projectile registration) through the fade and any transfer.
+                    if (Player.AdoptProjectileObject(id) is { } registration)
+                        RemoveTrackedObject(id, registration, delay: ProjectileRuntime.Time(.4));
                 }
                 detonated++;
                 Effect(blade.At.X, blade.At.Y, "Metadata/Effects/Spells/bladeburst/bladeburst.ao", ProjectileRuntime.Time(.4), burstRadius);

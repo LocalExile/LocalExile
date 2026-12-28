@@ -522,7 +522,7 @@ public static partial class Game
         if (modded is { Stacks.Count: > 0 }) drops.AddRange(ModStacks(player, modded));
         drops = ModdedDrops(player, modded, drops, m.Level, m.Rarity, iir, balance.EquipmentRarityMultiplier, rng);
         drops.AddRange(MadeDrops(player, modded));
-        modded?.ApplyTransforms(drops);
+        if (modded is { HasTransforms: true }) modded.ApplyTransforms(drops, rng);
         if (m.Effects[Stat.MonsterEquipmentDropsConvertedToGoldPct] is > 0 and var toGold)
             EquipmentToGold(player, drops, toGold, m.Level, rng);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");

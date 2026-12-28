@@ -316,7 +316,8 @@ multiplies, so the wall was drawn 7.3 times as wide (and blocked that footprint)
 it (not yet seen live).
 On tutorial completion or skip (walls 1 and 2), or Hillock's death (wall 3), the normal quest flag path sends
 Transitionable state 2 (0x02bc) for the dissolve and a separate TriggerableBlockage open (0x01c6) for collision.
-The animation alone leaves the client's walk cells blocked.
+The animation alone leaves the client's walk cells blocked. A minion kill queues the removed wall's flag and
+object ID so the owner's private view receives the same pair when the kill output is published.
 
 The client blocks the wall by itself, but the server's walk estimate did not: it walked on through the wall, and the
 next echo (≥ ~92 units apart) snapped the player to the far side (live 2026-10-21). The wall's centre (1403, 679) is in

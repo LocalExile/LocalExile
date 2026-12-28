@@ -44,7 +44,7 @@ public static partial class Game
                 && ReferenceEquals(player.Area, area) && player.Companion?.EntityId == sourceId
                 && !source.Dead && ReferenceEquals(area.Monsters.GetValueOrDefault(sourceId), source);
             await EnsureMonsterTypeSent(player, variety, level, Valid);
-            await SendWorldBatch(player, [], admission =>
+            await SendPlacedWorldBatch(player, [], bytes =>
             {
                 if (!Valid()) return null;
                 uint id = player.TakeObjectId();
@@ -61,7 +61,6 @@ public static partial class Game
                 var blob = new MonsterObject(cell.X, cell.Y, life, variety.ComponentsOrBase, StateMachine: variety.StateMachine,
                     TransitionState: variety.TransitionStates, Team: 0, Skills: [grant])
                     { LifeData = variety.LifeData, Chain = variety.Chain, IsMinion = true };
-                var bytes = new WorldRecordBuilder(player, admission);
                 bytes.Create(id, InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level)), blob.Blob()));
                 bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
@@ -734,6 +733,8 @@ public static partial class Game
         double seconds = .35 * Math.Max(0, 1 + stun.DurationPct / 100d) * (stun.Melee ? 1.5 : 1);
         if (seconds <= 0) return;
         totem.StunnedUntil = Math.Max(totem.StunnedUntil, now + seconds);
+        if (ConduitTotemActions.TryGetValue(totem, out var watched) && watched.Action == totem.CastInterruption)
+            watched.Until = now;
         totem.CastInterruption++;
         if (totem.TauntAt is null) return;
         totem.TauntAt = null;

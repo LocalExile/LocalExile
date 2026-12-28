@@ -82,7 +82,7 @@ public static partial class Game
                 ? Profile(increased) : normal;
             var penetration = Penetration.Of(playerStats, Stats, attack: false);
             var resistanceMods = HitResistMods(playerStats);
-            var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
+            var hitRolls = CorpseExplosionRolls(playerStats);
             var weapons = MadnessExplosionWeapons.TryGetValue(receipt, out var capturedWeapons)
                 ? capturedWeapons.Weapons : WeaponProfileFor(player, activeSet: true);
             MadnessExplosionWeapons.Remove(receipt);

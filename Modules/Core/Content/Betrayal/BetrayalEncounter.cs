@@ -353,9 +353,7 @@ public sealed partial class BetrayalEncounter
         if (entityId == 0) return;
         foreach (var member in Clients(player))
         {
-            if (member.TalkingTo != entityId) continue;
-            member.TalkingTo = 0;
-            member.InNpcTalk = false;
+            if (!EndNpcTalk(member, entityId)) continue;
             await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for departing {who} 0x{entityId:x}");
         }
     }

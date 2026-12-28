@@ -256,7 +256,7 @@ public static partial class Game
         double beforeChill = monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
         double beforeShock = monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
         monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Chill, source);
-        monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, source);
+        monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, source, now);
         EndGlacialCageAuraChill(monster, player.Id, source, now);
         if (beforeChill != monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)
             || beforeShock != monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now))

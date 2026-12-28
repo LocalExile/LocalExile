@@ -26,9 +26,23 @@ public sealed class Entities
     public bool Remove(EntityId id)
     {
         if (!kinds.Remove(id)) return false;
-        foreach (var store in Volatile.Read(ref stores)) store.Remove(id);
+        ClearComponents(id);
         Removed?.Invoke(id);
         return true;
+    }
+
+    internal bool HasComponents(EntityId id)
+    {
+        foreach (var store in Volatile.Read(ref stores))
+            if (store.Has(id)) return true;
+        return false;
+    }
+
+    // The frame detaches player timers separately to run cancellation outside its locks.
+    internal void ClearComponents(EntityId id, bool removePlayer = false)
+    {
+        if (removePlayer) kinds.Remove(id);
+        foreach (var store in Volatile.Read(ref stores)) store.Remove(id);
     }
 
     /// <summary>The ids of one kind (or all), in id order: the order every system walks them in.</summary>
@@ -67,6 +81,7 @@ public sealed class Entities
 
 interface IEntityStore
 {
+    bool Has(EntityId id);
     bool Remove(EntityId id);
 }
 
@@ -82,7 +97,13 @@ public sealed class Store<T> : IEntityStore
     public T? Get(EntityId id) => values.TryGetValue(id, out var value) ? value : default;
     public bool TryGet(EntityId id, out T value) => values.TryGetValue(id, out value!);
     public void Set(EntityId id, T value) => values[id] = value;
-    public bool Remove(EntityId id) => values.TryRemove(id, out _);
+    internal Action<EntityId>? Removed { get; init; }
+    public bool Remove(EntityId id)
+    {
+        if (!values.TryRemove(id, out _)) return false;
+        Removed?.Invoke(id);
+        return true;
+    }
 
     /// <summary>The value, made by <paramref name="create"/> the first time.</summary>
     public T GetOrAdd(EntityId id, Func<EntityId, T> create)

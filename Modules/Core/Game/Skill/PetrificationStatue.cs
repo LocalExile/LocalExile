@@ -12,7 +12,7 @@ public static partial class Game
     // The skill places the statue in front of the caster. The exact offset needs client calibration.
     const int PetrificationStatueForwardOffset = 5;
 
-    readonly record struct StatueGaze(double Until, int SlowPct, int Ticks);
+    readonly record struct StatueGaze(double Until, int SlowPct, int Ticks, Buff Source);
 
     sealed class PetrificationDebuffState
     {
@@ -27,6 +27,7 @@ public static partial class Game
         public required GameArea Area;
         public required uint OwnerId;
         public required ushort SkillId;
+        public required Buff Gaze;
         public required (int X, int Y) Position;
         public required double DirX;
         public required double DirY;
@@ -106,6 +107,7 @@ public static partial class Game
             Area = player.Area,
             OwnerId = player.Id,
             SkillId = skillId,
+            Gaze = new(PetrificationStatueGazeBuffRow, player.Id, skillId),
             Position = position,
             DirX = direction.X,
             DirY = direction.Y,
@@ -158,10 +160,12 @@ public static partial class Game
             inCone.Add(id);
             var state = PetrificationDebuffs.GetOrCreateValue(monster);
             var previous = state.Gazes.GetValueOrDefault(statue.OwnerId);
-            int ticks = now < previous.Until ? Math.Min(3, previous.Ticks + 1) : 1;
+            bool continuing = ReferenceEquals(previous.Source, statue.Gaze);
+            int ticks = continuing && now < previous.Until ? Math.Min(3, previous.Ticks + 1) : 1;
             int slow = ActorScale.Saturate((long)statue.GazeSlowPct * ticks);
             AnyPetrificationStatueActive = true;
-            statue.Area.Buffs.Keep(id, new(PetrificationStatueGazeBuffRow, statue.OwnerId, statue.SkillId));
+            if (continuing) statue.Area.Buffs.Keep(id, statue.Gaze);
+            else statue.Area.Buffs.Set(id, statue.Gaze);
 
             // After 3 gaze pulses (~1.5 s), petrify the monster for petrification_statue_pertrify_duration_ms (5 s).
             if (ticks >= 3 && now >= state.PetrifiedUntil)
@@ -172,7 +176,7 @@ public static partial class Game
                 state.PetrifiedUntil = now + statue.PetrifySeconds / monster.RecipientDebuffRate;
                 PresentPetrification(statue.Area, id, monster, state, now, monster.RecipientDebuffRate);
             }
-            state.Gazes[statue.OwnerId] = new(stepUntil, slow, ticks);
+            state.Gazes[statue.OwnerId] = new(stepUntil, slow, ticks, statue.Gaze);
         }
 
         foreach (uint oldId in statue.Gazed)
@@ -186,9 +190,11 @@ public static partial class Game
 
     static void RemovePetrificationStatueGaze(ActivePetrificationStatue statue, uint monsterId)
     {
-        statue.Area.Buffs.Clear(monsterId, PetrificationStatueGazeBuffRow, statue.OwnerId);
+        statue.Area.Buffs.ClearIfCurrent(monsterId, statue.Gaze);
         if (statue.Area.Monsters.TryGetValue(monsterId, out var monster)
-            && PetrificationDebuffs.TryGetValue(monster, out var state)) state.Gazes.Remove(statue.OwnerId);
+            && PetrificationDebuffs.TryGetValue(monster, out var state)
+            && ReferenceEquals(state.Gazes.GetValueOrDefault(statue.OwnerId).Source, statue.Gaze))
+            state.Gazes.Remove(statue.OwnerId);
     }
 
     static void RetimePetrification(GameArea area, uint id, SpawnedMonster monster, double now, double oldRate, double rate)
@@ -228,6 +234,7 @@ public static partial class Game
 
     static void EndPetrificationStatue(Player player, ActivePetrificationStatue statue, double now)
     {
+        if (!ActivePetrificationStatues.TryGetValue(player, out var current) || current != statue) return;
         ActivePetrificationStatues.Remove(player);
         ClearPetrificationStatueGazeLocked(statue);
         if (statue.Cooldown is { Held: true } cooldown)
@@ -262,6 +269,6 @@ public static partial class Game
             }
             PulsePetrificationStatue(player, statue, now);
             SchedulePetrificationStatueTick(player, statue);
-        });
+        }, cancelled: () => EndPetrificationStatue(player, statue, statue.Area.Time));
     }
 }

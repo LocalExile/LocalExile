@@ -254,6 +254,12 @@ public static partial class Game
             foreach (var (player, _) in ShapersPresenceWindows) ClearShapersPresence(player);
             foreach (var (player, _) in AmbushBuffs) ClearAmbush(player);
             ClearAllSteelworms();
+            // A ward granted before frames start uses the projectile clock, with no area timer to cancel.
+            foreach (var (player, state) in SteelStates)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                if (state.WardOwner is { } owner) CancelSteelWards(player.Area, player.Id, state, owner);
+            }
             foreach (var (player, _) in WildSavagery) ClearWildSavagery(player);
             foreach (var (player, _) in InnervationBuffs) ClearInnervation(player);
             foreach (var (player, _) in ShadeFormStates) ClearShadeForm(player);

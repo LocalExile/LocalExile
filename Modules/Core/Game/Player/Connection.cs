@@ -23,13 +23,15 @@ public static partial class Game
             // Existing items must load successfully before LoadProgress can migrate gold or normalize passives.
             // A new character's start kit is built and saved only after the read-only progress preflight above succeeds.
             var startItems = ItemsOf(player);
+            // Reservations only survive a warm reconnect. On a cold load the saved slots alone tell us
+            // whether pickup deferred a promotion. Settle both sets before LoadProgress derives equipment stats.
+            if (startItems.CancelOffers().Count is > 0 and var cancelled)
+                Console.WriteLine($"[gateway] {player.Connection.Remote} released {cancelled} item(s) from an unfinished offer");
+            startItems.PromoteOffhand(PlayerInventories.Weapon1, ShapeOf);
+            startItems.PromoteOffhand(PlayerInventories.Weapon2, ShapeOf);
             level = LoadProgress(player, level);
             NormalizePassiveJewels(player);
             SettleAreaEntryFlasks(player, startItems);
-            // A sale still open when the last connection ended (a disconnect, a crash) ended as a cancel: every offered
-            // item is in its cell (it never left it).
-            if (startItems.CancelOffers().Count is > 0 and var cancelled)
-                Console.WriteLine($"[gateway] {player.Connection.Remote} {cancelled} item(s) offered in an unfinished sale are back in their cells");
         }
         ResumeForArrival(player);
         return level;

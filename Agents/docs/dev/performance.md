@@ -740,3 +740,15 @@ Note: `GolemMoveLocked` / `GolemMoveAtGate` enforce a server-side cap of 8 issue
 retry next frame) as a heuristic to prevent client 1024-node pathfinder budget starvation; it is not a retail protocol
 constant. Live-client verification against PoE 3.29.3c/d remains pending (benchmarks measured on headless Linux);
 the Windows 11 `WindowsTimerResolution` EcoQoS opt-out was confirmed on Windows 11 during PR review.
+
+## Trinity and stat diagnostics (2026-12-27)
+
+In the Release PerfBench `fight` scenario (24 skills, 400 frames), skill stat updates fell from 3,960 on
+`2fe21cc490` to 936 on `052869493c`. Each sent one full skill list. Total skill messages fell from 90.235 to
+18.798 KB. The benchmark checks the ring's buff stacks without a client.
+
+`Game_TRACE=combat` includes enemy debuffs, Rage, Soul Eater, Onslaught, Ward, Aspect of the Cat charge changes,
+Cyclone radius, timed buffs, automatic flask triggers, utility flask effects and flask charges from consumed corpses.
+These traces and stat diagnostics share a bounded queue.
+The worker reports dropped lines if the log writer falls behind.
+Its timestamps reflect when it writes the batch, so use the event's game time to compare it with an area frame.

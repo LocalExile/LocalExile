@@ -420,7 +420,17 @@ public static partial class Game
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
         {
             if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
-            foreach (uint id in quest.Removed) state.OutputQueue.Add(new([], "quest room object removed", TargetId: id, Kind: PlayerMinions.OutputKind.QuestRoomRemove));
+            foreach (uint id in quest.Removed)
+            {
+                // Pin the original create across deferred publication. Predictive creates may be unframed.
+                var target = player.Connection.WorldOutput.ActiveObject(id,
+                    allowUntracked: !player.Connection.LockstepClient);
+                if (target is null) continue;
+                state.OutputQueue.Add(new PlayerMinions.QuestRoomRelease(id, quest.RemovedFlags?.GetValueOrDefault(id))
+                {
+                    Incarnation = target,
+                });
+            }
             state.StatRevision++;
             if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
             {
@@ -597,9 +607,6 @@ public static partial class Game
         if (output.Kind == PlayerMinions.OutputKind.QuestFlags) return QuestFlagPresentation(player);
         if (output.Kind == PlayerMinions.OutputKind.QuestTransition)
             return []; // The declared transition records are built in the same admission below.
-        if (output.Kind == PlayerMinions.OutputKind.QuestRoomRemove)
-            return player.QuestRoomObjects.ContainsKey(output.TargetId!.Value) ? null
-                : InstanceProtocol.RemoveObject(output.TargetId.Value);
         if (output.Kind == PlayerMinions.OutputKind.Passives) return PassivesMessage(player).Bytes;
         if (output.Kind == PlayerMinions.OutputKind.GemInventory)
         {
@@ -661,6 +668,7 @@ public static partial class Game
         if (Current()) await RunMinionDeathHits(player);
         var state = player.Minions;
         List<SpawnedMonster>? survivors = null;
+        PlayerMinions.Output? previous = null;
         List<(PlayerMinions.Output Output, uint WorldId)>? batch = null;
         Dictionary<uint, WorldObject>? targetMap = null;
         List<WorldObject>? requires = null;
@@ -668,9 +676,11 @@ public static partial class Game
         List<(GolemState.Golem Golem, PublishedMinionSkillSignature? Signature)>? pendingSkillSignatures = null;
         while (true)
         {
-            PlayerMinions.Output output;
             if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0) break;
-            output = state.OutputQueue[0];
+            var output = state.OutputQueue[0];
+            // Admission can reject a send before its projection runs. Leave the head for a later drain.
+            if (ReferenceEquals(previous, output) || player.Connection.WorldOutput.Closed) return;
+            previous = output;
             if ((player.Connection.LockstepClient || InAreaFrame(player))
                 && state.OutputQueue.Count > 1
                 && IsBatchableWorldOutput(output, out uint firstWorldId))
@@ -834,12 +844,24 @@ public static partial class Game
                 }, output.Log, wake: true);
                 continue;
             }
+            bool TryConsume()
+            {
+                if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0
+                    || !ReferenceEquals(state.OutputQueue[0], output)) return false;
+                DrainOutputPrefix(state.OutputQueue, 1);
+                return true;
+            }
+            if (output.Kind == PlayerMinions.OutputKind.QuestRoomRemove)
+            {
+                var release = output as PlayerMinions.QuestRoomRelease;
+                await ReleaseQuestRoomObject(player, output.TargetId!.Value, release?.Flag,
+                    TryConsume, release?.Incarnation);
+                continue;
+            }
             byte[][]? actionRecords = null;
             byte[]? Project()
             {
-                if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0
-                    || !ReferenceEquals(state.OutputQueue[0], output)) return null;
-                DrainOutputPrefix(state.OutputQueue, 1);
+                if (!TryConsume()) return null;
                 (pendingSkillSignatures ??= []).Clear();
                 return ProjectMinionOutput(player, output, out actionRecords, pendingSkillSignatures);
             }
@@ -859,7 +881,7 @@ public static partial class Game
                 if (output.Private) await Private(player, () => SendWorldCreate(player, output.WorldId!.Value, Project, output.Log));
                 else await SendWorldCreate(player, output.WorldId!.Value, Project, output.Log);
             }
-            else if (output.RemovesObject || output.Kind is PlayerMinions.OutputKind.Remove or PlayerMinions.OutputKind.QuestRoomRemove)
+            else if (output.RemovesObject || output.Kind == PlayerMinions.OutputKind.Remove)
             {
                 uint id = output.WorldId ?? output.TargetId!.Value;
                 Task Remove() => SendWorldRemoval(player, id, output.Log, atGate: () =>
@@ -868,7 +890,7 @@ public static partial class Game
                     if (records is not null) player.UntrackProjectileObject(id);
                     return records;
                 });
-                if (output.Private || output.Kind == PlayerMinions.OutputKind.QuestRoomRemove) await Private(player, Remove);
+                if (output.Private) await Private(player, Remove);
                 else await Remove();
             }
             else if (output.Kind is PlayerMinions.OutputKind.GolemAction or PlayerMinions.OutputKind.EnergyShield)

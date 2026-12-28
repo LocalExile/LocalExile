@@ -42,7 +42,7 @@ public static partial class Game
             to = free;
             if (tell)
             {
-                Interlocked.Increment(ref player.ActionCount);
+                BumpPlayerAction(player);
                 SetChannelSkill(player, 0, now);
                 if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             }

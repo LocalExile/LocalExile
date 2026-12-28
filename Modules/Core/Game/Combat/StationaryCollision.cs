@@ -62,6 +62,21 @@ public static class StationaryCollision
 
     static Dictionary<string, Profile> Types = default!;
 
+    internal readonly record struct ChestProfile(int Size, bool Blocking)
+    {
+        public void Place(Player player, uint id, int x, int y, bool actorOrChest = true)
+        {
+            if (Blocking)
+                player.SetObjectBlocker(id, x, y, Size, actorOrChest, collisionRadius: null, blocks: null, phased: true);
+            else player.RemoveBlocker(id);
+        }
+    }
+
+    static Dictionary<string, ChestProfile> Chests = new(StringComparer.OrdinalIgnoreCase);
+
+    internal static ChestProfile Chest(string type, int fallback = 1) =>
+        Chests.GetValueOrDefault(type, new ChestProfile(fallback, true));
+
     static Dictionary<string, Profile> LoadTypes()
     {
         var types = Load();
@@ -70,6 +85,18 @@ public static class StationaryCollision
             if (npc.TextOrNull("Id") is { } id && !types.ContainsKey(id)
                 && npc.TextOrNull("Metadata") is { } metadata
                 && types.TryGetValue(metadata, out var shape)) types[id] = shape;
+        // Chests override the inherited Positioned size. The OT still decides whether the body is solid.
+        var chests = new Dictionary<string, ChestProfile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in ClientTables.TableOrEmpty("Chests"))
+        {
+            if (row.TextOrNull("Id") is not { Length: > 0 } id || row.IntOrNull("__col2") is not int size) continue;
+            var own = types.GetValueOrDefault(id);
+            var profile = own ?? types.GetValueOrDefault(row.TextOrNull("InheritsFrom") ?? "");
+            bool blocks = size > 0 && (profile?.Blocking ?? true);
+            chests[id] = new(Math.Max(1, size) - 1, blocks);
+            if (own is not null) types[id] = own with { Size = Math.Max(1, size), Blocking = blocks };
+        }
+        Chests = chests;
         return types;
     }
     static Dictionary<string, double> Radii = default!;

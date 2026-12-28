@@ -243,11 +243,7 @@ public static partial class Game
             if (!ReferenceEquals(waterSphere, sphere)) return;
             waterSphere = null;
             if (retire) RetireSkillEffectObject(sphere.Id);
-            else WorldRecords(sphere.Id, () =>
-            {
-                Player.UntrackProjectileObject(sphere.Id);
-                return [InstanceProtocol.RemoveObject(sphere.Id)];
-            }, remove: true);
+            else RemoveTrackedObject(sphere.Id);
         }
 
         internal (uint Id, (int X, int Y) Position)? AvailableHydrosphere()

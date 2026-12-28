@@ -2917,10 +2917,10 @@ static class PerfBench
     }
 
     // A character with over 20 skills (a six-linked Smite with Unholy Trinity, auras, Vaal and movement gems, all level 20) in
-    // 400 frames of a fight on a fixed clock: Smite hits twice every 100 frames, physical then lightning, so the support's
-    // resonance stats change in most frames, and a stat source flips every 37. Each frame's Stats phase (StepPlayerStats)
-    // is timed and its publish awaited, so the counts repeat exactly: how often the skill list was built again, and the
-    // skill messages sent (0x1b4 a skill's changed stats, 0x2bc a whole list). Then the list alone, built 200 times.
+    // 400 frames of a fight on a fixed clock: Smite hits twice every 100 frames, physical then lightning, while the
+    // support's resonance coalesces to steps of 5, and a stat source flips every 37. Each frame's Stats phase
+    // (StepPlayerStats) is timed and its publish awaited, so the counts repeat exactly: how often the skill list was
+    // built again, and the skill messages sent (0x1b4 changed stats, 0x2bc whole list). Then the list alone.
     public static async Task Many_skill_fight()
     {
         _ = ConsoleLog.Value;
@@ -3041,8 +3041,8 @@ static class PerfBench
                     publishing = found[1]!.GetType().GetField("Publishing", flags)!;
                 }
                 await (Task)publishing.GetValue(found[1])!;
-                var values = Game.PlayerStatValues(p);
-                if (values.GetValueOrDefault(Stat.PhysicalUnholyResonance) + values.GetValueOrDefault(Stat.LightningUnholyResonance) != 0) resonant++;
+                if ((p.Area.Buffs.Get(p.Id, 1680, p.Id)?.Stacks ?? 0)
+                    + (p.Area.Buffs.Get(p.Id, 1682, p.Id)?.Stacks ?? 0) != 0) resonant++;
                 if (frame < Warm) continue;
                 if (!ReferenceEquals(before, p.PlayerSkillsCache)) builds++;
                 ms += took;

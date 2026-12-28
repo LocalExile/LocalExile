@@ -241,7 +241,7 @@ public static partial class Game
                             default(AttackAilmentGains), playerIgnite: false, ownIgnite: false, ailmentOwned: false);
                     if (physical > 0 && !enemy.Ailments.Shattered)
                         foreach (var packet in BleedOnHitLocked(player, enemyId, enemy, added.IsZero ? bleed : Bleed(basis),
-                            critical, now, reflect: false, playerOwned: false) ?? [])
+                            critical, now, reflect: false, playerOwned: false, spreadOwner: player) ?? [])
                             session.World(enemyId, packet);
                     byte code = HitCode(rolled, damage, enemy.MaxLife, critical || accepted.Life == 0);
                     ushort flags = (ushort)(0x4200 | HitTypeFlag(code) | (critical ? 0x0020 : 0));
