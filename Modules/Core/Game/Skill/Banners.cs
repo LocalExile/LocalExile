@@ -25,7 +25,7 @@ public static partial class Game
     {
         public double Valour;
         public double NextValourAt;
-        public PlacedBanner? Active;
+        public readonly Dictionary<ushort, PlacedBanner> Active = [];
         public readonly Dictionary<ushort, (PlacedBanner Banner, double Until)> Lingering = [];
     }
 
@@ -65,7 +65,7 @@ public static partial class Game
     static BannerState? GainValourLocked(Player player, IReadOnlyDictionary<uint, int> stats, int amount)
     {
         Banners.TryGetValue(player, out var current);
-        if (amount <= 0 || !CanGainBannerValour(HasBannerSource(player), current?.Active is not null, stats)) return null;
+        if (amount <= 0 || !CanGainBannerValour(HasBannerSource(player), current?.Active.Count > 0, stats)) return null;
         var state = current ?? Banners.GetOrCreateValue(player);
         state.Valour = Math.Min(MaximumValour(stats), state.Valour
             + amount * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.BannerResourceGainedPlusPct) / 100d));
@@ -74,9 +74,19 @@ public static partial class Game
     }
 
     static bool CanUseBanner(Player player, ushort skill, bool triggered = false) => Banners.TryGetValue(player, out var state)
-        && (state.Active is { } active ? !triggered && active.Skill == skill
+        && (state.Active.ContainsKey(skill) ? !triggered
             : state.Valour >= 1 && (triggered && SupportedSkill(player, skill).Stats.GetValueOrDefault(Stat.NoCost) != 0
                 || CanPaySkillCost(player, skill)));
+
+    static bool OwnBannerAt(Player player, (int X, int Y) at, double now)
+    {
+        if (!Banners.TryGetValue(player, out var state) || player.Instance is not { } instance
+            || !AreaBanners.TryGetValue(instance, out var placed)) return false;
+        foreach (var banner in state.Active.Values)
+            if (ReferenceEquals(placed.GetValueOrDefault(banner.Object), banner)
+                && now < banner.Until && Dist(at, banner.At) <= banner.Radius) return true;
+        return false;
+    }
 
     static bool BannerReaches(Player recipient, PlacedBanner banner, double now) =>
         !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0 && now < banner.Until
@@ -270,7 +280,8 @@ public static partial class Game
 
     static void EndBannerLocked(Player player, BannerState state, PlacedBanner banner, bool retiring = false)
     {
-        state.Active = null;
+        if (!ReferenceEquals(state.Active.GetValueOrDefault(banner.Skill), banner)) return;
+        state.Active.Remove(banner.Skill);
         if (banner.EnemyZone is { } zone)
         {
             foreach (var id in banner.Enemies.Keys.ToArray()) RemoveBannerEnemy(player.Area, banner, id, AreaTime(player));
@@ -278,8 +289,9 @@ public static partial class Game
         }
         if (AreaBanners.TryGetValue(player.Instance, out var held)
             && ReferenceEquals(held.GetValueOrDefault(banner.Object), banner)) held.Remove(banner.Object);
-        if (!Banners.TryGetValue(player, out var other) || ReferenceEquals(other, state) || other.Active is null)
-            player.Area.Buffs.Clear(player.Id, PlacedBannerBuffRow, player.Id);
+        if (!Banners.TryGetValue(player, out var other) || ReferenceEquals(other, state)
+            || !other.Active.ContainsKey(banner.Skill))
+            player.Area.Buffs.Clear(player.Id, PlacedBannerBuffRow, player.Id, tag: banner.Skill);
         foreach (var recipient in banner.Recipients)
         {
             player.Area.Buffs.Clear(recipient.Id, banner.Row, banner.Object);
@@ -335,7 +347,8 @@ public static partial class Game
         {
             using var mutation = ProjectileMutation(player, advance: false);
             if (Banners.TryGetValue(player, out var current) && ReferenceEquals(current, state)) Banners.Remove(player);
-            if (state.Active is { } banner) EndBannerLocked(player, state, banner, retiring: true);
+            foreach (var banner in state.Active.Values.ToArray())
+                EndBannerLocked(player, state, banner, retiring: true);
             foreach (ushort row in state.Lingering.Keys.ToArray())
                 ClearBannerLinger(player, state, row);
             if (!Banners.TryGetValue(player, out var other) || other.Valour < 1)
@@ -398,7 +411,7 @@ public static partial class Game
             if (!current() || player.Paused || player.Instance is null || InTown(player)
                 || !CanUseBanner(player, skill, triggered)
                 || !Banners.TryGetValue(player, out var state)) return (false, false);
-            if (state.Active is { } previous)
+            if (state.Active.TryGetValue(skill, out var previous))
                 EndBannerLocked(player, state, previous);
             else
             {
@@ -456,7 +469,7 @@ public static partial class Game
                 var blood = (interval, ActorScale.Saturate((long)(valour * rate)), KillLootSupport.Read(gem.Stats));
                 var banner = new PlacedBanner(player, skill, gem, source, id, row, at, radius, now + duration, values, effect,
                     Own(Stat.AuraCannotAffectSelf) == 0, valour, blood) { NextCorruptedBloodAt = now + interval };
-                state.Active = banner;
+                state.Active[skill] = banner;
                 if (valour >= MaximumValour(stats))
                 {
                     int endurance = Combined(Stat.BannerGainXEnduranceChargesWhenPlacedWithMaxResources);
@@ -476,12 +489,14 @@ public static partial class Game
                 }
                 ShowValour(player, state);
                 AreaBanners.GetOrCreateValue(player.Instance)[id] = banner;
-                player.Area.Buffs.Set(player.Id, new(PlacedBannerBuffRow, player.Id, skill, U68: Buff.Seconds(duration)));
+                player.Area.Buffs.Set(player.Id, new(PlacedBannerBuffRow, player.Id, skill, U68: Buff.Seconds(duration),
+                    // Banner icons match has_placed_banner's first list word, not the ordinary aura skill association.
+                    List: [(uint)skill], Tag: skill));
                 string art = BannerArtRoot + (row == WarBannerAuraRow ? "WarBannerPole.ao" : row == DreadBannerAuraRow
                     ? "DreadBannerPole.ao" : "ArmourEvasionBannerPole.ao");
                 var visual = new EffectObject(at.X, at.Y, art);
                 banner.Registration = player.RegisterProjectileObject(id);
-                ProjectilesFor(player).Create(id, () => ReferenceEquals(state.Active, banner)
+                ProjectilesFor(player).Create(id, () => ReferenceEquals(state.Active.GetValueOrDefault(skill), banner)
                     ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob())
                     : null, wake: true);
                 StepBannerAuraLocked(player, banner, now);
@@ -501,7 +516,7 @@ public static partial class Game
         using (ProjectileMutation(player, advance: false))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
-            if (state.Active is { } banner)
+            foreach (var banner in state.Active.Values.ToArray())
             {
                 if (player.PlayerLife == 0 || now >= banner.Until
                     || !GemSourceLifetimeCurrentLocked(player, banner.Skill, banner.Gem.Effect, banner.Source))

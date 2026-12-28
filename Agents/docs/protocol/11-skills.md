@@ -3923,6 +3923,11 @@ evidence and limits: [Paladin](../game/paladin.md#link-skills).
    hash into message +0x74 and skill id into +0x72; `0x141e14d80` copies them to buff +0x4a/+0x48.
    The mandatory source skill (+0x60) alone does not satisfy this check. Automated wire/lookup tests
    cover the change; live icon verification is pending.
+   Banners use a separate branch in `0x140ad2150` (3.29.3d): it finds `has_placed_banner` (row 2482),
+   matches its source to the local player, and compares counted-list element 0 to the displayed skill id.
+   These rows are not `IsSkillBuff`; the ordinary bit3 association does not activate their frame.
+   Each planted skill has a separately tagged marker with `List = [skillId]`; its end removes only that marker.
+   The aura received from the pole is independent of this owner-only marker.
    **Correction to the earlier notes:** 0x25f in `0x140ae1e80`/`0x140ae52a0` refers to Elemental
    Overload (BuffDefinitions row 606, returned one-based by `0x14245b6a0`), not an aura UI event or a
    network opcode. Sending a standalone 0x25f packet is invalid and is not needed for aura indicators.
