@@ -772,7 +772,10 @@ public static class GameEvents
     public static void ResolveMapOpening(MapOpening request)
     {
         foreach (var (owner, run) in MapOpening.Subscribers(request.Player))
+        {
             GameEventOwners.Guard(owner, nameof(MapOpening), () => run(request));
+            if (request.Refused) break;
+        }
         if (request.Opening is not null)
             foreach (string message in request.UnhandledContent)
                 Console.WriteLine($"[map-content] {message}");

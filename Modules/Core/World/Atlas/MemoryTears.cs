@@ -622,6 +622,7 @@ public static partial class MemoryTears
         {
             ResolveMemoryLineItemOpening(request, memoryItem);
             if (memoryMap.SourceItem is not null) KeepMemoryMap(request);
+            if (isMemoryDevice && request.Opening is null) request.Refuse(request.Reason);
             return;
         }
         if (isMemoryDevice)
@@ -712,34 +713,35 @@ public static partial class MemoryTears
         var lines = LoadLines(data);
         if (lines.Count == 0)
         {
-            request.Opening = null;
-            request.Reason = "You have no active Originator Memory Line. Speak to Eagon or find a Memory Tear in T14+ maps.";
+            request.Refuse(
+                "You have no active Originator Memory Line. Speak to Eagon or find a Memory Tear in T14+ maps.");
             return;
         }
         var active = lines[0];
         bool isFinal = active.CurrentStepIndex >= active.TotalSteps - 1;
         if (map.SourceItem is { } made && !IsMapOf(made, active))
         {
-            request.Opening = null;
-            request.Reason = "This map belongs to another step of your Memory Line. Speak to Eagon again.";
+            request.Refuse("This map belongs to another step of your Memory Line. Speak to Eagon again.");
             return;
         }
         if ((map.SourceItem is { } own ? MemoryMapArea(request.Player, own, active) : StepArea(active)) is not { } area)
         {
-            request.Opening = null;
-            request.Reason = "Unable to resolve the next area in your Memory Line.";
+            request.Refuse("Unable to resolve the next area in your Memory Line.");
             return;
         }
         if (map.SourceItem is null && request.Slots.Count > 0)
         {
             // Without its map the line would open and the scarabs would be used up for nothing.
-            request.Opening = null;
-            request.Reason =
-                "The Memory Line's map is not in Eagon's Map Device. Take an item out and speak to him again.";
+            request.Refuse(
+                "The Memory Line's map is not in Eagon's Map Device. Take an item out and speak to him again.");
             return;
         }
         // The device checked the map, its scarabs and fragments against the step's area. Its refusal and reason stand.
-        if (map.SourceItem is not null && request.Opening is null) return;
+        if (map.SourceItem is not null && request.Opening is null)
+        {
+            request.Refuse(request.Reason);
+            return;
+        }
         var extraStats = new Dictionary<uint, int>
         {
             [Stat.MapZanaInfluence] = 1,
