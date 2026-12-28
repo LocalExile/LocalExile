@@ -947,6 +947,7 @@ public static partial class KingInMists
                     SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]); Note($"0x01b3 King in the Mists 0x{id:x} hides its overhead life bar during the intro");
                     await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 3, 1f),
                         $"0x01b2 King in the Mists 0x{id:x} channels (call_loop_01)");
+                    if (!Present()) return;
                     // The .ot's CTS1BossFightStart bark (TheKingInTheMists_ProximityEncounterRandom): the official
                     // client shows it as the King's chat line at spawn.
                     await Program.Send(player,
@@ -1000,6 +1001,7 @@ public static partial class KingInMists
                         _barShown = true;
                         boss.BossBarShown = true;   // ShowBossLifeBar sends only a bar that is meant to show
                         await ShowBossLifeBar(id, boss, player);
+                        if (!Present()) return;
                     }
                     if (_phase == 1 && now < _graceUntil) continue;
                     if (_phase == 1 && boss.KingGrace) boss.KingGrace = false;
@@ -1460,6 +1462,7 @@ public static partial class KingInMists
             ushort clip = _phase == 3 ? (ushort)20 : (ushort)11;
             await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 1f),
                 $"0x01b2 King in the Mists ritual hex clip {clip}");
+            if (!Present()) return;
             // Official hex barks: 0x4007 (no standing allowed) is "Keep running!", 0x4006 "You are seen!".
             await Say(move ? "You are seen!" : "Keep running!");
             await Wait(0.7);
@@ -1775,6 +1778,7 @@ public static partial class KingInMists
                 // the player. The official 0x400e targets the fetish and its beam goes into it.
                 await Game.SendWorldRecord(player, id, InstanceProtocol.Orientation(id, Facing(x, y, fx, fy), locked: true),
                     $"0x01b9 King in the Mists faces Mystic Fetish {which + 1}");
+                if (!Present()) return;
                 // The ritual bark belongs to the start of call_start_01, not to the teleport: Client.txt 11:45:27
                 // "Bid the darkness!" and 11:45:50 "Nothingness approaches!" both land on clip 4.
                 await Say(RitualBarks[ritualIndex % RitualBarks.Length]);
@@ -2027,9 +2031,10 @@ public static partial class KingInMists
                 if (_fetishes[i] is not null) continue;
                 if (!Present()) return;
                 var (x, y) = FetishPoint(i);
-                _fetishes[i] = await SpawnMonster(player, variety, boss.Level,
+                // The admission callback makes the spawn ask Present() at its create gate, as in SummonAt.
+                _fetishes[i] = await SpawnPackMonster(0, player, variety, boss.Level,
                     MonsterRarity.Normal, x, y, friendly: false, log: true, alone: true, unrisen: false,
-                    rotation: FetishRotations[i]);
+                    rotation: FetishRotations[i], ownedAdmission: Present, onAdmission: static (_, _) => { });
             }
             if (!Present()) return;
             // The fetish is immune until the King's ritual reaches it: the same invisible cannot_be_damaged buff and
@@ -2453,12 +2458,12 @@ public static partial class KingInMists
                 double at = AreaTime(player);
                 await RefreshAffliction(at);
                 // The captured maze taunts: the wisps line ~8 s after the entry, the Draiocht line later on.
-                if (!saidWisps && at - mazeAt >= 8)
+                if (!saidWisps && at - mazeAt >= 8 && Present())
                 {
                     saidWisps = true;
                     await Say("Ata... ore Wisps maah!");
                 }
-                if (!saidDraiocht && at - mazeAt >= 30)
+                if (!saidDraiocht && at - mazeAt >= 30 && Present())
                 {
                     saidDraiocht = true;
                     await Say("The Draiocht cannot help you here!");
@@ -2523,7 +2528,8 @@ public static partial class KingInMists
                 _portentBuff = null;
                 player.Area.Buffs.ClearRow(player.Id, PortentVaporsRow);
             }
-            await Say("The Wildwood's power... is mine!");
+            // The boss was just replaced, so Present() is false here: ask only whether the player is still in.
+            if (AvailableIn(player, _instance)) await Say("The Wildwood's power... is mine!");
             return true;
         }
 

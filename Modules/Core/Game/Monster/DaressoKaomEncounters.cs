@@ -598,9 +598,8 @@ public static class DaressoKaomEncounters
             lava.Clear();
             impacts.Clear();
             ResetGroundExposures(runner);
-            // This runs once, so each send is on its own: a throw costs only its own record.
-            foreach (uint id in adds.ToArray())
-                await Isolate($"retire of 0x{id:x}", () => RetireMonsters(runner, [id]));
+            // This runs once, so each step is on its own: a throw costs only its own step.
+            await Isolate("retire of the adds", () => RetireMonsters(runner, adds.ToArray()));
             adds.Clear();
             foreach (var (oid, otype, _) in skullSpawnerObjects)
                 if (oid != 0)
