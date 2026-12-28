@@ -92,7 +92,8 @@ static class AbyssLich
         if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
         int level = Math.Clamp(MapRunOf(player)?.Area.Level ?? ServerLevels.PlayedLevel(player.Layout.Id, player.Seed), 1, 100);
         var rng = AreaRng(player);
-        var jewels = ItemsFor(player).All.Where(t => t.Supported && t.Class == "AbyssJewel" && t.DropLevel <= level).ToArray();
+        var jewels = ItemsFor(player).All
+            .Where(t => t.Supported && t.DropLevel <= level && AbyssJewels.CanRollAffixes(t)).ToArray();
         if (jewels.Length == 0) return;
         var rolls = RollsFor(player);
         var placed = new List<(uint, WorldItemObject, string)>();
