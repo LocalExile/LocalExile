@@ -650,14 +650,14 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {member.Connection.Remote} suicide blast 0x{id:x} hit failed: "
                         + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
             }
-        // The death skills read the player's instance anew: after a move during the hits they would run
-        // in the new area. A failure in them does not stop the kill credit and the cleanup either.
-        if (ReferenceEquals(player.Instance, accepted.Instance))
+        // The death skills run in the player's current area, so through a player still in the blast's one. A failure in
+        // them does not stop the kill credit and the cleanup either.
+        if (StayInArea(ref player, accepted.Instance))
             try
             {
                 await MonsterKits.ExecuteDeathSkills(player, id, insect, accepted.At);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} suicide death skills 0x{id:x} failed: "
                     + GameServer.Core.Diagnostics.ServerLog.Describe(ex));

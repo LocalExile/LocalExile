@@ -665,6 +665,8 @@ public static partial class MapHarbinger
     {
         if (area.Hazards.Count == 0) { area.HasHazards = false; return; }
         var members = Members(player).Where(c => c.Connection.PlayerSent && c.PlayerLife > 0).ToArray();
+        // Each ground tick and impact is checked against its own target: the runner may leave during the awaits.
+        var instance = player.Instance;
 
         // Burning ground: the shared ground damage (the player's and their minions' defences, the degeneration death).
         GroundHazard[] burning = [.. area.Hazards.Where(h => h.Dps > 0 && h.Remaining > 0)];
@@ -683,7 +685,7 @@ public static partial class MapHarbinger
                         if (Distance(at, h.At) <= h.Radius && !(unaffected && !minion && h.Type == DamageType.Fire))
                             raw = raw.Add(h.Type, new(h.Dps, h.Dps));
                     return raw;
-                }, () => !player.Closed && !player.LeavingArea);
+                }, () => ReferenceEquals(p.Instance, instance));
             }
 
         for (int i = area.Hazards.Count - 1; i >= 0; i--)
@@ -742,7 +744,7 @@ public static partial class MapHarbinger
                                 {
                                     await ArenaHazards.Hit(member, hazard.SourceId, source, hit,
                                         at => Distance(at, hazard.At) <= hazard.Radius,
-                                        () => !player.Closed && !player.LeavingArea);
+                                        () => ReferenceEquals(member.Instance, instance));
                                 }
                                 catch (OperationCanceledException) { throw; }
                                 catch (Exception ex)

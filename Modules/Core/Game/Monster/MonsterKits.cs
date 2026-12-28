@@ -1035,8 +1035,10 @@ public static class MonsterKits
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
         // A spell_only_castable_on_death spell has no other cast: the skip would leave it never cast.
         // A type with a death daemon still leaves it: its no-rewards mod says nothing about the daemon.
-        if (BossMods.NoRewards(variety) && !CastsOnlyOnDeath(SkillsFor(player), variety)
-            && !HasDeathDaemon(variety.Id)) return;
+        // The altar's chilled and shocked ground are not part of a daemon: a no-reward type let through for its daemon
+        // alone does not leave them.
+        bool altarGrounds = !BossMods.NoRewards(variety) || CastsOnlyOnDeath(SkillsFor(player), variety);
+        if (!altarGrounds && !HasDeathDaemon(variety.Id)) return;
 
         var instance = player.Instance;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
@@ -1048,14 +1050,14 @@ public static class MonsterKits
             Stat.MonsterCausticCloudOnDeathBaseAreaOfEffectRadius, "CausticCloud", Stat.BaseChaosDamageTakenPerMinute);
         if (corpseGone || !Still()) return;
 
-        if (m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance
+        if (altarGrounds && m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance
             && RandomRolls.Chance(chilledChance, 100, AreaRng(player))
             && GroundKindOf("Ice") is { ArtCells: > 0 } ice)
             await PlaceHostileGround(player, id, ice,
                 new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = 10 }, at, ice.ArtCells, 3);
 
         if (!Still()) return;
-        if (m.Effects[Stat.ShockedGroundOnDeathPct] is > 0 and var shockedChance
+        if (altarGrounds && m.Effects[Stat.ShockedGroundOnDeathPct] is > 0 and var shockedChance
             && RandomRolls.Chance(shockedChance, 100, AreaRng(player))
             && GroundKindOf("Lightning") is { ArtCells: > 0 } lightning)
             await PlaceHostileGround(player, id, lightning,
@@ -1064,7 +1066,7 @@ public static class MonsterKits
         // Burning and Caustic Ground on death: the mod's damage is a share of the monster's maximum hit.
         async Task LeaveDeathGround(uint rateStat, uint radiusStat, string type, uint takenStat)
         {
-            // A no-reward type leaves no death ground; its death spell is still cast.
+            // A no-reward type leaves no burning or caustic ground from its mods.
             if (BossMods.NoRewards(variety)) return;
             if (!Still() || m.Effects[rateStat] is not (> 0 and var rate)
                 || m.Effects[radiusStat] is not (> 0 and var radius)
