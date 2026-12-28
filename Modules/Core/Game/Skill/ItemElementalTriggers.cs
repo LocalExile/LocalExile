@@ -467,26 +467,110 @@ public static partial class Game
         });
     }
 
+    static readonly RuleTable<Player, System.Collections.Concurrent.ConcurrentDictionary<int, (GameArea Area, double ReadyAt, SingleUseCooldownState State, int UseVersion, int ResetVersion)>> ItemTriggerLastAdmitted = new();
+
     static bool TryItemTriggerCooldown(Player player, ushort skillId, SupportedGem gem, double now)
     {
         if (CooldownForSkill(player, skillId) is not { } cooldown) return true;
+        int cooldownKey = CooldownKey(player, gem.Effect, skillId);
+        double effectiveSeconds = cooldown.EffectiveSeconds();
+        // On lockstep clients the client ticks local cooldowns on discrete ~33 ms frames, so a triggered 0x01ce
+        // emitted right at EffectiveSeconds() can fail Action::CanExecute until the next frame completes.
+        bool enforceLockstepMargin = player.Connection.LockstepClient && cooldown.Uses == 1
+            && double.IsFinite(effectiveSeconds) && effectiveSeconds > 0;
+        if (ItemTriggerLastAdmitted.TryGetValue(player, out var perSkill))
+        {
+            foreach (var entry in perSkill)
+                if (!ReferenceEquals(entry.Value.Area, player.Area))
+                    perSkill.TryRemove(entry.Key, out _);
+            if (player.Connection.LockstepClient && cooldown.Uses == 1 && perSkill.TryGetValue(cooldownKey, out var last))
+            {
+                var currentState = SingleUseState(player, gem.Effect, skillId);
+                if (currentState is null
+                    || !ReferenceEquals(currentState, last.State)
+                    || currentState.UseVersion != last.UseVersion
+                    || currentState.ResetVersion != last.ResetVersion)
+                    perSkill.TryRemove(cooldownKey, out _);
+                else if (currentState.FullyRecovered)
+                {
+                    double margin = FrameMs / 1000.0 - 1e-3;
+                    double recoveredDeadline = currentState.RecoveredAt is double recAt && double.IsFinite(recAt)
+                        ? recAt + margin
+                        : last.ReadyAt;
+                    if (now < recoveredDeadline) return false;
+                    perSkill.TryRemove(cooldownKey, out _);
+                }
+                else
+                {
+                    double liveRate = currentState.PreviewRecoveryRate(cooldown.RecoveryRate);
+                    bool stateRateValid = double.IsFinite(currentState.Rate) && currentState.Rate > 0;
+                    bool liveRateValid = double.IsFinite(liveRate) && liveRate > 0;
+                    if (!double.IsFinite(currentState.RemainingSeconds) || !double.IsFinite(currentState.ReadyAt)
+                        || !stateRateValid || !liveRateValid)
+                    {
+                        if (!stateRateValid && liveRateValid && !currentState.RecoveryFrozen)
+                        {
+                            currentState.RefreshForPlan(now, cooldown.RecoveryRate);
+                            double margin = FrameMs / 1000.0 - 1e-3;
+                            if (currentState.FullyRecovered)
+                            {
+                                double recoveredDeadline = currentState.RecoveredAt is double recAt && double.IsFinite(recAt)
+                                    ? recAt + margin
+                                    : last.ReadyAt;
+                                if (now < recoveredDeadline) return false;
+                                perSkill.TryRemove(cooldownKey, out _);
+                            }
+                            else if (!double.IsFinite(currentState.ReadyAt) || now < currentState.ReadyAt + margin)
+                                return false;
+                        }
+                        else if (currentState.RecoveryFrozen) return false;
+                        else
+                        {
+                            double margin = FrameMs / 1000.0 - 1e-3;
+                            double deadline = stateRateValid && double.IsFinite(currentState.ReadyAt)
+                                ? currentState.ReadyAt + margin
+                                : last.ReadyAt;
+                            if (now < deadline) return false;
+                        }
+                    }
+                    else
+                    {
+                        double trueReadyAt = currentState.ReadyAt <= now
+                            ? currentState.ReadyAt
+                            : now + (currentState.ReadyAt - now) * currentState.Rate / liveRate;
+                        if (!double.IsFinite(trueReadyAt) || now < trueReadyAt + FrameMs / 1000.0 - 1e-3)
+                            return false;
+                    }
+                }
+            }
+        }
         if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
                 null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
                 cooldownAt: now) || ticket?.TryExecute(player, gem.Effect) != true) return false;
-        CommitItemTrigger(player, skillId, ticket);
+        if (!CommitItemTrigger(player, skillId, ticket)) return false;
+        if (enforceLockstepMargin && !ticket.CooldownReset && ticket.State is { FullyRecovered: false } state)
+        {
+            double margin = FrameMs / 1000.0 - 1e-3;
+            double readyAt = double.IsFinite(state.ReadyAt) ? state.ReadyAt + margin : now + effectiveSeconds + margin;
+            ItemTriggerLastAdmitted.GetOrCreateValue(player)[cooldownKey] =
+                (player.Area, readyAt, state, state.UseVersion, state.ResetVersion);
+        }
+        else if (ItemTriggerLastAdmitted.TryGetValue(player, out var stale))
+            stale.TryRemove(cooldownKey, out _);
         return true;
     }
 
-    static void CommitItemTrigger(Player player, ushort skillId, CooldownUseTicket ticket)
+    static bool CommitItemTrigger(Player player, ushort skillId, CooldownUseTicket ticket)
     {
-        if (!ticket.CommitNativeUse(player, skillId, synchronizeProgress: true)) return;
-        if (!player.Connection.LockstepClient || !InAreaFrame(player)) return;
+        if (!ticket.CommitNativeUse(player, skillId, synchronizeProgress: true)) return false;
+        if (!player.Connection.LockstepClient || !InAreaFrame(player)) return true;
         // Other publishers (including stat deltas) must also wait for this action's delimiter.
         ticket.DeferNativeRefreshUntil(player.Connection.ServerFrame + 1);
         AfterSeconds(player, 0, () =>
         {
             if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
         });
+        return true;
     }
 
     static void PublishItemTrigger(Player player, ProjectileSession session, byte[] action, string log)

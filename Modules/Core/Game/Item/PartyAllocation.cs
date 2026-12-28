@@ -111,7 +111,7 @@ public static partial class Game
     public static byte[] GroundBlob(Player player, uint id, WorldItemObject item, bool justDropped) =>
         GroundBlob(player.Instance.Ground, id, item, justDropped);
 
-    static byte[] GroundBlob(InstanceGround ground, uint id, WorldItemObject item, bool justDropped)
+    public static byte[] GroundBlob(InstanceGround ground, uint id, WorldItemObject item, bool justDropped)
     {
         var (owner, remaining) = AllocationWire(ground, id);
         return item.Blob(justDropped, GroundItemTasks(item), owner, remaining);
