@@ -75,7 +75,7 @@ public sealed partial class BestiaryEncounter
         public readonly List<RedWave> Waves = [];
         public uint Einhar;
         public int EinharNpc = -1;
-        public bool EinharArriving, EinharDialogueSent, Left, Done, Stopped;
+        public bool EinharArriving, EinharDialogueSent, Leaving, Left, Done, Stopped;
         public double Clock;
         public double KeptAt;
         /// <summary>Area time of Einhar's next follow walk (at most one a second). Frame-only (the follow runs in the
@@ -143,6 +143,11 @@ public sealed partial class BestiaryEncounter
     public bool Has(Player player) => LiveOf(player) is { Done: false };
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
+
+    static bool IsOutputFailure(Player p, Exception error) =>
+        error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || (p.Closed || p.LeavingArea || p.Connection.Ended.Task.IsCompleted)
+            && error is OperationCanceledException or InvalidOperationException;
 
     static IEnumerable<Player> Clients(Player player) =>
         InGame.Keys.Where(c => c.HasClient && ReferenceEquals(c.Instance, player.Instance) && Current(c));
@@ -375,11 +380,15 @@ public sealed partial class BestiaryEncounter
             || BestiaryTables.KillBeastsScoreStringRow1Based == 0) return;
         int captured = run.Captured, total = run.Total;
         foreach (var peer in Clients(player))
-            await Send(peer, InstanceTimers.NonQuestTrackerRecord(BestiaryTables.EinharNpcRow,
-                InstanceTimers.TrackerKind.MasterNpc,
-                [InstanceTimers.TrackerEntry.ForFlag(0, BestiaryTables.EinharReceivedFlagRow1Based,
-                    BestiaryTables.KillBeastsScoreStringRow1Based, [(0, captured), (0, total)])]),
-                $"0x015f Bestiary tracker progress ({captured}/{total})");
+            try
+            {
+                await Send(peer, InstanceTimers.NonQuestTrackerRecord(BestiaryTables.EinharNpcRow,
+                    InstanceTimers.TrackerKind.MasterNpc,
+                    [InstanceTimers.TrackerEntry.ForFlag(0, BestiaryTables.EinharReceivedFlagRow1Based,
+                        BestiaryTables.KillBeastsScoreStringRow1Based, [(0, captured), (0, total)])]),
+                    $"0x015f Bestiary tracker progress ({captured}/{total})");
+            }
+            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
     }
 
     static async Task SyncFlags(Player player, BestiaryRun? run)
@@ -785,6 +794,7 @@ public sealed partial class BestiaryEncounter
             else
                 await SayEinhar(player, einharId, BestiaryTables.EinharMissionEndVoices,
                     "mission complete", delayMs: 300);
+            lock (live.Gate) { if (live.Stopped) return; }
             await SendCompleteDialogue(player, live);
             lock (live.Gate) live.CompletedAt ??= live.Clock;
             return;
@@ -802,8 +812,12 @@ public sealed partial class BestiaryEncounter
         if (rows.Count == 0 || BestiaryTables.EinharNpcRow == 0) return;
         ushort row = rows[Random.Shared.Next(rows.Count)];
         foreach (var peer in Clients(player))
-            await Send(peer, InstanceNpcs.TextAudio(entityId, BestiaryTables.EinharNpcRow, row, delayMs),
-                $"0x01c7 Einhar {what} (row {row})");
+            try
+            {
+                await Send(peer, InstanceNpcs.TextAudio(entityId, BestiaryTables.EinharNpcRow, row, delayMs),
+                    $"0x01c7 Einhar {what} (row {row})");
+            }
+            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
     }
 
     static void CreditCapture(Player player, Live live, BestiaryRun.Capture capture, (int X, int Y) cell)
@@ -981,22 +995,60 @@ public sealed partial class BestiaryEncounter
         uint id;
         lock (live.Gate)
         {
-            if (live.Stopped || live.Left) return;
-            live.Left = true;
+            if (live.Stopped || live.Left || live.Leaving) return;
+            live.Leaving = true;
             id = live.Einhar;
-            live.Einhar = 0;
         }
-        if (id == 0) return;
-        ClearCompanionSharedAuras(player, id);
-        foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player).Distinct())
+        try
         {
-            if (member.Closed || member.LeavingArea || !EndNpcTalk(member, id)) continue;
-            await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for departing Einhar 0x{id:x}");
+            if (id == 0)
+            {
+                lock (live.Gate) { if (!live.Stopped) live.Left = true; }
+                return;
+            }
+            ClearCompanionSharedAuras(player, id);
+            foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player).Distinct())
+            {
+                if (member.Closed || member.LeavingArea || !EndNpcTalk(member, id)) continue;
+                try
+                {
+                    await Send(member, InstanceNpcs.Talk(0),
+                        $"0x0084 close dialogue for departing Einhar 0x{id:x}");
+                }
+                catch (Exception ex) when (IsOutputFailure(member, ex)) { }
+                lock (live.Gate) { if (live.Stopped) return; }
+            }
+            var recipient = LiveAreaPlayer(player, player.Instance) ?? player;
+            var at = player.Area.Monsters.TryGetValue(id, out var body)
+                ? body.Walk.Position(AreaTime(recipient))
+                : recipient.Walk.Position(AreaTime(recipient));
+            await SendEffect(recipient, live, BestiaryEffects.LeaveBody(at, id),
+                BestiaryEffects.EffectLifeFrames, "einhar leaves");
+            lock (live.Gate)
+            {
+                if (live.Stopped) return;
+                live.Left = true;
+                live.Einhar = 0;
+            }
+            int miIdx = -1;
+            if (player.Area.Monsters.TryGetValue(id, out var existing) && existing.Variety is { } ev)
+                miIdx = ev.ComponentsOrBase.ToList().IndexOf("MinimapIcon");
+            if (player.Area.Monsters.Remove(id, out var einhar))
+            {
+                einhar.Dead = true;
+                einhar.Life = 0;
+                einhar.ActionGeneration++;
+            }
+            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+            recipient = LiveAreaPlayer(recipient, player.Instance) ?? recipient;
+            if (miIdx >= 0)
+                await SendWorldRecord(recipient, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx),
+                    $"0x02bc hide Einhar 0x{id:x} minimap icon");
+            await SendWorldRemoval(recipient, id, $"0x02bd Einhar 0x{id:x} removed on departure");
         }
-        var at = player.Area.Monsters.TryGetValue(id, out var body) ? body.Walk.Position(AreaTime(player)) : player.Walk.Position(AreaTime(player));
-        await SendEffect(player, live, BestiaryEffects.LeaveBody(at, id), BestiaryEffects.EffectLifeFrames, "einhar leaves");
-        if (player.Area.Monsters.Remove(id, out var einhar)) { einhar.Dead = true; einhar.Life = 0; einhar.ActionGeneration++; }
-        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-        await SendWorldRemoval(player, id, $"0x02bd Einhar 0x{id:x} removed on departure");
+        finally
+        {
+            lock (live.Gate) live.Leaving = false;
+        }
     }
 }
