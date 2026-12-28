@@ -575,7 +575,7 @@ public static class BreachHub
             hs.LockerReach = 10;
             hs.LockerOpen = true;
             hs.IsHideoutLocker = true;
-            player.BenchOpen = false;
+            global::Game.CloseBenchState(player);
             player.StashOpen = false;
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
@@ -594,7 +594,7 @@ public static class BreachHub
             if (!await world.WalkUpTo(state.LockerAt.X, state.LockerAt.Y, state.LockerReach, at)) return true;
             state.LockerOpen = true;
             state.IsHideoutLocker = false;
-            player.BenchOpen = false;
+            global::Game.CloseBenchState(player);
             player.StashOpen = false;
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
@@ -624,7 +624,7 @@ public static class BreachHub
             await BreachHiveblood.SyncAsync(player, "open Genesis Tree");
             await BreachGenesisTree.SyncStateAsync(player, "open Genesis Tree");
             await BreachGenesisTree.SyncAffinityTabsAsync(player);
-            player.BenchOpen = false;
+            global::Game.CloseBenchState(player);
             player.StashOpen = false;
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;

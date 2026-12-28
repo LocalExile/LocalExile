@@ -212,7 +212,7 @@ public sealed class SanctumHub
 
     async Task OpenRelicAltarWindow(Player player, uint objectId)
     {
-        player.BenchOpen = false;
+        global::Game.CloseBenchState(player);
         player.ModuleWindow = SanctumWire.RelicAltarWindow;
         var here = player.Walk.Position(AreaTime(player));
         player.ModuleWindowAnchor = (SanctumWire.RelicAltarWindow, here.X, here.Y);
