@@ -1035,10 +1035,10 @@ public static class MonsterKits
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
         // A spell_only_castable_on_death spell has no other cast: the skip would leave it never cast.
         // A type with a death daemon still leaves it: its no-rewards mod says nothing about the daemon.
-        // The altar's chilled and shocked ground are not part of a daemon: a no-reward type let through for its daemon
-        // alone does not leave them.
-        bool altarGrounds = !BossMods.NoRewards(variety) || CastsOnlyOnDeath(SkillsFor(player), variety);
-        if (!altarGrounds && !HasDeathDaemon(variety.Id)) return;
+        if (BossMods.NoRewards(variety) && !CastsOnlyOnDeath(SkillsFor(player), variety)
+            && !HasDeathDaemon(variety.Id)) return;
+        // A no-reward type let through for its death spell or daemon still leaves none of the altar's grounds.
+        bool altarGrounds = !BossMods.NoRewards(variety);
 
         var instance = player.Instance;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
