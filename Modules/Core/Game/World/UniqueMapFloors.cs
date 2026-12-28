@@ -211,9 +211,7 @@ public static class UniqueMapFloors
                     finally
                     {
                         foreach (var p in CampaignBossHelpers.ActivePlayers(player))
-                            try { await RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow); }
-                            catch (Exception ex) when (ex is not OperationCanceledException)
-                                { Console.WriteLine($"[gateway] Doomed removal failed: {ex.Message}"); }
+                            await Isolated("Doomed removal", () => RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow));
                     }
                 }
                 else await Tell(player, ObaDoorUnlocked);
@@ -271,7 +269,7 @@ public static class UniqueMapFloors
     static async Task RefreshGates(Player runner)
     {
         foreach (var p in CampaignBossHelpers.ActivePlayers(runner))
-            await UpdateShownTransitions(p, "unique map floor cleared");
+            await Isolated("Floor gate update", () => UpdateShownTransitions(p, "unique map floor cleared"));
     }
 
     // The floor's hostile monsters still standing (or not yet created on a client), spiders aside in Oba's rooms.
@@ -410,7 +408,7 @@ public static class UniqueMapFloors
         if (MapModsOf(player)?.Get(Stat.DisplayMapHasOxygen) is not > 0) return;
         var players = CampaignBossHelpers.ActivePlayers(player);
         foreach (var p in players)
-            if (run.Greeted.Add(p) && !run.Done) await TellOne(p, ObaPlayerJoined);
+            if (run.Greeted.Add(p) && !run.Done) await Isolated("Oba greeting", () => TellOne(p, ObaPlayerJoined));
         if (run.Done || !IsMonsterRunner(player)) return;
         bool timerChanged = false;
         if (run.TimerStart < 0)
@@ -442,10 +440,8 @@ public static class UniqueMapFloors
             foreach (var p in players)
                 if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !p.Paused
                     && !HasPlayerDebuff(p, ObaDoomedBuffRow))
-                    try { await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(),
-                        run.Countdown, true); }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                        { Console.WriteLine($"[gateway] Doomed apply failed: {ex.Message}"); }
+                    await Isolated("Doomed apply", () => AddPlayerDebuff(p, ObaDoomedBuffRow, 0,
+                        new Dictionary<uint, int>(), run.Countdown, true));
             SaveObaTimer(player, run);
             await Tell(player, ObaFinalCountdown, run.Countdown.ToString());
             return;
@@ -462,15 +458,28 @@ public static class UniqueMapFloors
             if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || p.Paused || p.Immune) continue;
             p.PlayerLife = 0;
             p.EnergyShield.Empty();
-            await SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)");
-            await SendPlayerEnergyShield(p);
-            await PlayerDied(p, "consumed by Oba's corruption");
+            // The life is already 0, so no later tick retries this player: a failed send must not skip the death.
+            await Isolated("Oba kill send", async () =>
+            {
+                await SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)");
+                await SendPlayerEnergyShield(p);
+            });
+            await Isolated("Oba kill", () => PlayerDied(p, "consumed by Oba's corruption"));
         }
     }
 
     static async Task Tell(Player runner, ushort id, string? arg = null)
     {
-        foreach (var p in CampaignBossHelpers.ActivePlayers(runner)) await TellOne(p, id, arg);
+        foreach (var p in CampaignBossHelpers.ActivePlayers(runner))
+            await Isolated("Floor message", () => TellOne(p, id, arg));
+    }
+
+    // One player's failed send must not cost the other players theirs.
+    static async Task Isolated(string what, Func<Task> act)
+    {
+        try { await act(); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+            { Console.WriteLine($"[gateway] {what} failed: {ex.Message}"); }
     }
 
     static Task TellOne(Player player, ushort id, string? arg = null) =>
