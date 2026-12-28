@@ -26,7 +26,8 @@ Server implementation of Path of Exile 3.29.3c Blight (`Modules/Core/Content/Bli
   - Damage towers hit with their damage skill's `GrantedEffectStatSetsPerLevel` damage at the area level (`BlightTowers.DamageSkills`, scaled by `GolemData.TrySkill`): Fireball Tower Mk III explodes for 44,477–66,716 at level 68. Fireball Towers cast every 3 s (`EmptyActionBlightFireballTower` cast time).
   - Cast speed (the Empowering aura and anoints) only shortens a cast (`BlightTowers.BaseInterval`). It leaves alone
     the towers with a client cooldown: Glacial Cage, Stone Gaze, Freezebolt, Chilling, Seismic, Lightning Storm and
-    the minion towers (Summoning 3 s, Scout 8 s, Sentinel 10 s). Cooldown recovery shortens Glacial Cage and Stone Gaze.
+    the minion towers (Summoning 3 s, Scout 8 s, Sentinel 10 s). Cooldown recovery shortens Glacial Cage and
+    Stone Gaze, but only down to their cast time (0.35 s and 1.5 s); cast speed shortens that floor.
     Chilling and Seismic are paced by the server's pulse and cascade intervals, not by their 4 s client cooldown.
     Lightning Storm keeps its 10 s client cooldown.
   - `BlightTowerSummonedAirSupportRank4` sets `visible = 1`; Unique Blight Bosses set `blight_boss = 1`; failed encounters set `encounter_failed = 1`; lane monsters keep `shape = null` and `March` respects `BusyUntil`. Lane monsters have no leash anchor (`SpawnAnchor = default`), and a last-leg monster stopped short of the pump walks on to it (`NextLaneStep`).
