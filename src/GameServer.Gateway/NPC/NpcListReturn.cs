@@ -6,6 +6,8 @@ public sealed class NpcListReturn(uint npc, double at, bool listShown)
     public uint Npc => npc;
     public double At => at;
     public bool ListShown => listShown;
+    /// <summary>A window close was received. Movement confirms it even if the close arrived first.</summary>
+    public bool CloseRequested;
     /// <summary>The player walked or clicked an object meanwhile: the dialogue ends instead.</summary>
     public volatile bool WalkedOff;
 }

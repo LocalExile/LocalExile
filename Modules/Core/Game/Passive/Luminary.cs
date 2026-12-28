@@ -824,15 +824,17 @@ public static partial class Game
                 && m.Effects[Stat.ChillEnemyWhenHitDurationMs] is > 0 and var chillMs)
             {
                 int SourceStat(uint key) => m.Effects[key];
-                InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
-                    SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30),
+                InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
+                    chillMs / 1000d, now, SourceStat, key => source.Effects[key],
+                    AilmentArea(SourceStat, _ => 0, spell: false), stated: 30,
+                    default(MonsterElementalAilments.ShockRules), attachment: null, ownAilment: false),
                     countAsInflicted: true, ownAilment: false);
             }
             if (comp.IsPermanent && MinionMayTarget(source)
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
                 && RandomRolls.Chance(m.Effects[Stat.ApplyCoveredInAshToAttackerWhenHitPct], 100, random))
             {
-                source.CoveredInAshUntil = Math.Max(source.CoveredInAshUntil, now + HitDebuffSeconds / source.RecipientDebuffRate);
+                CoverInAshLocked(source, now, now + HitDebuffSeconds / source.RecipientDebuffRate);
                 source.PresentationChanged?.Invoke();
             }
         }

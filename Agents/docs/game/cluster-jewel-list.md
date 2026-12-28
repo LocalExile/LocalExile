@@ -371,7 +371,7 @@ A small cluster jewel with one of these mods adds a single keystone node; alloca
 | **Secrets Of Suffering** | `JewelExpansionSecretsOfSuffering` | works: no Ignite, Chill, Freeze or Shock; critical strikes inflict Scorch, Brittle and Sapped (`MonsterAlternateAilments`) |
 | **Kineticism** | `JewelExpansionKineticism` | works: attack projectiles always Bleed, Maim and Knock Back; projectiles cannot Pierce, Fork or Chain |
 | **Veterans Awareness** | `JewelExpansionVeteransAwareness_` | works: +10% elemental resistances and maximum, 20% physical damage reduction with a non-Vaal Guard; 20% more damage taken after losing one recently (`KeystoneMechanics`) |
-| **Hollow Palm Technique** | `JewelExpansionHollowPalmTechnique` | works: while Unencumbered, dual wielding, 40% more melee attack speed, 14-20 added physical per 10 Dexterity (`KeystoneMechanics`) |
+| **Hollow Palm Technique** | `JewelExpansionHollowPalmTechnique` | works: Unencumbered dual wield, alternating hands (incl. Ambidexterity), 40% more melee AS, 14-20 phys/10 Dex (`KeystoneMechanics`) |
 
 ## Small-passive effect
 

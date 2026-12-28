@@ -846,7 +846,7 @@ public static partial class MapStrongboxes
             area.Shown[box.Id] = box;
         }
         // The box blocks each player's own walk (passed while phasing/Cyclone, 0x141e65ae0).
-        player.SetObjectBlocker(box.Id, box.X, box.Y, 1, true, collisionRadius: null, blocks: null, phased: true);
+        StationaryCollision.Chest(type.Id).Place(player, box.Id, box.X, box.Y);
         shown.Add(box.Id);
         await Wear(player, box);
     }
@@ -976,7 +976,8 @@ public static partial class MapStrongboxes
                 still: () => PlayerActionCurrent(player, current));
             return true;
         }
-        if (!TryBeginObjectWalk(player, requestedAt, box.X, box.Y, 1, out var walk)) return true;
+        int size = StationaryCollision.Chest(box.Type).Size;
+        if (!TryBeginObjectWalk(player, requestedAt, box.X, box.Y, size, out var walk)) return true;
         var (action, now, here, stop, arrive) = walk;
         if (!use.Started)
             await SendWorldRecord(player, player.Id,
@@ -987,8 +988,9 @@ public static partial class MapStrongboxes
         try
         {
             box = area.Boxes!.First(b => b.Id == use.TargetId);
-            if (box.Phase != 0 || !CanUse(player, area, box) || !PlayerActionCurrent(player, action) || player.PlayerLife == 0
-                || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (box.X, box.Y), 1)) return true;
+            if (box.Phase != 0 || !CanUse(player, area, box) || !PlayerActionCurrent(player, action)
+                || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+                || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (box.X, box.Y), size)) return true;
             await Open(player, area, box);
         }
         finally

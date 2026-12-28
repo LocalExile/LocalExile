@@ -13,6 +13,7 @@ public static partial class Game
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
         bool AffectsOwner, double ValourSpent, (double Interval, int BaseDamagePerMinute, KillLootSupport Loot) CorruptedBlood)
     {
+        public Player.ProjectileRegistration? Registration;
         public bool LinksOnly;
         public readonly HashSet<Player> Recipients = [];
         public readonly Dictionary<EntityId, SpawnedMonster> Enemies = [];
@@ -286,10 +287,16 @@ public static partial class Game
         }
         banner.Recipients.Clear();
         MarkBannerAllyAurasChanged(player);
-        player.UntrackProjectileObject(banner.Object);
-        if (player.LeavingArea || player.Closed) return;
-        if (retiring) player.RetiredCombatObjects.Add(banner.Object);
-        else ProjectilesFor(player).WorldRecords(banner.Object, () => [InstanceProtocol.RemoveObject(banner.Object)], remove: true);
+        if (banner.Registration is not { } registration) return;
+        if (retiring || player.LeavingArea || player.Closed)
+        {
+            if (!player.UntrackProjectileObject(banner.Object, registration)) return;
+            var area = player.Area;
+            registration.Retire(area, area.DriverGeneration);
+            if (!area.Driven && !player.LeavingArea && !player.Closed)
+                player.RetiredCombatObjects.Add(banner.Object);
+        }
+        else ProjectilesFor(player).RemoveTrackedObject(banner.Object, registration);
     }
 
     static void LeaveBannerRangeLocked(Player player, BannerState state, PlacedBanner banner, double now)
@@ -473,7 +480,7 @@ public static partial class Game
                 string art = BannerArtRoot + (row == WarBannerAuraRow ? "WarBannerPole.ao" : row == DreadBannerAuraRow
                     ? "DreadBannerPole.ao" : "ArmourEvasionBannerPole.ao");
                 var visual = new EffectObject(at.X, at.Y, art);
-                player.TrackProjectileObject(id);
+                banner.Registration = player.RegisterProjectileObject(id);
                 ProjectilesFor(player).Create(id, () => ReferenceEquals(state.Active, banner)
                     ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob())
                     : null, wake: true);

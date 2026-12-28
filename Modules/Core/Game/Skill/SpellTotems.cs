@@ -1309,7 +1309,7 @@ public static partial class Game
                 int radius = SkillRadius(player, SkillArea.BaseRadius(effect, spell.Stats.GetValueOrDefault), spell.Stats,
                     spell: true, gem.Effect, caster);
                 var centre = aim;
-                var conduitCast = ConsumesConduitShock(effect) ? HoldConduitShocks(player, centre, radius, seconds, Current) : null;
+                var conduitCast = ConsumesConduitShock(effect) ? HoldConduitShocks(player, centre, radius, seconds, Pending, totem: totem) : null;
                 session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
                 {
                     using var held = conduitCast;

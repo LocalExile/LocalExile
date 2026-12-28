@@ -23,11 +23,7 @@ public static class HeistPlanning
             BlueprintUi => BlueprintWindow,
             _ => "heist-equipment",
         };
-        var here = p.Walk.Position(AreaTime(p));
-        p.BenchOpen = false;
-        p.ModuleWindow = window;
-        p.ModuleWindowAnchor = (window, here.X, here.Y);
-        return PlayerOf(p).Send(InstanceWaypoints.OpenUi(ui, first, second), log);
+        return ModuleWorld.OpenWindow(p, window, InstanceWaypoints.OpenUi(ui, first, second), log);
     }
 
     static bool IsPlanningSlot(byte row) => row is HeistTables.ContractMissionRow or HeistTables.BlueprintMissionRow;

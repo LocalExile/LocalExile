@@ -70,8 +70,7 @@ public static partial class Game
         void RemoveDivineBlastOrb(DivineBlastOrb orb)
         {
             if (!divineBlastOrbs.Remove(orb)) return;
-            Player.UntrackProjectileObject(orb.Id);
-            WorldRecords(orb.Id, () => [InstanceProtocol.RemoveObject(orb.Id)], remove: true);
+            RemoveTrackedObject(orb.Id);
         }
 
         void ShowDivineBlastExplosion((int X, int Y) at, int radius)
@@ -83,8 +82,7 @@ public static partial class Game
             Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(.75), () =>
             {
                 if (!divineBlastEffects.Remove(id)) return;
-                Player.UntrackProjectileObject(id);
-                WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+                RemoveTrackedObject(id);
             });
         }
 
@@ -93,10 +91,7 @@ public static partial class Game
         void ClearDivineBlastOrbs()
         {
             foreach (uint id in divineBlastOrbs.Select(o => o.Id).Concat(divineBlastEffects))
-            {
-                Player.UntrackProjectileObject(id);
-                if (!Player.LeavingArea) Player.RetiredCombatObjects.Add(id);
-            }
+                RetireSkillEffectObject(id);
             divineBlastOrbs.Clear();
             divineBlastEffects.Clear();
         }

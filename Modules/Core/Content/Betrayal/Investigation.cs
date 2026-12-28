@@ -285,9 +285,7 @@ internal static class Investigation
                 {
                     foreach (var member in BetrayalEncounter.Clients(player))
                     {
-                        if (member.TalkingTo != relocateId) continue;
-                        member.TalkingTo = 0;
-                        member.InNpcTalk = false;
+                        if (!EndNpcTalk(member, relocateId)) continue;
                         try
                         {
                             await Send(member, InstanceNpcs.Talk(0),
@@ -426,9 +424,7 @@ internal static class Investigation
             foreach (var member in BetrayalEncounter.Clients(player))
             {
                 lock (member.Npcs) member.Npcs.Remove(replaceId);
-                if (member.TalkingTo != replaceId) continue;
-                member.TalkingTo = 0;
-                member.InNpcTalk = false;
+                if (!EndNpcTalk(member, replaceId)) continue;
                 try
                 {
                     await Send(member, InstanceNpcs.Talk(0),

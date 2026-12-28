@@ -231,12 +231,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Movement speed and action speed. Docs: [07](../docs/protocol/07-latency-visibility-movement.md) Â§3.
 - Block and Spell Block. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Endurance, Frenzy, Power, converted, Brine and Blood Charges, including named grant durations, Reap's life cost and
-  mixed-target hits.
+  mixed-target hits. Frenzy and Power gains keep their observed modifiers across a party stat rebuild.
+  Frenzy duration uses the resulting count. The Gluttonous Tide grants arrows for charges actually lost.
   Docs: [11](../docs/protocol/11-skills.md) §15.
 - Exsanguinate and its Transmission variant apply up to three physical damage-over-time stacks. Reap and
   Butchery use the strongest active application and settle Blood Charges when a marked enemy dies.
   Blood tendrils start within a forward cone and follow each beam's chain limit through distinct enemies.
   Vaal Reap spends souls to hit and create boiling blood, and player casts temporarily raise and fill Blood Charges.
+- Charge degeneration counts each interval once during party updates. Invalid clock samples no longer expire charges.
+  A reduced minimum becomes timed charges when the clock resumes.
 - Discharge and Discharge of Misery. Docs: [11](../docs/protocol/11-skills.md) Â§15.
 - Character panel sums. Docs: [11](../docs/protocol/11-skills.md) Â§14.
 - Character-panel leech limits and hit leech. Docs: [20](../docs/protocol/20-damage.md) Â§5b.
@@ -271,6 +274,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
+- Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
+  end behind a walking target.
 - Vaal Power Siphon and Lightning Arrow totems fire once.
   Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
   [Doc](../docs/game/projectile-skills.md)
@@ -552,13 +558,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   including when Generosity makes the aura ally-only. The aura ends when the last qualifying minion is gone.
 
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-  A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
-  Another attack may start at a Leap Slam's landing; a held Leap Slam still repeats at its attack time.
+  Lockstep players and observers receive the in-range Leap Slam aim, including Groundbreaking's shorter range.
+  Other attacks can start at landing, and Predictive repeats use the remaining clip time after skipping startup.
+  A rejected Predictive leap stops an unfinished walk at the same cell for the player and observers.
   Leap Slam and its variants (including Groundbreaking) force landing knockback through
   leap_slam_always_knockback_within_range.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
-  application deals more damage. Each spread keeps its remaining duration. Affected monsters show the debuff.
+  application deals more damage. Death spreads keep the caster and duration left at death. Monsters show the debuff.
   All combat kill paths spread it once; Transference spreads on hit and Subsiding keeps 75% per spread.
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
@@ -681,6 +688,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Venom Gyre catches returning blades, releases them with Whirling Blades and replenishes them during the Vaal buff.
 - Vaal souls (#308), including passive gain from Soulwick outside soul gain prevention,
   Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
+  Delayed kills grant nearby party souls at the killer's cap regardless of loot bonuses (client check pending).
   Vaal Ground Slam and its mercenary variant are warcry-exertable via vaal_skill_exertable.
   Vaal Fireball's launched spiral continues while walking. Pending launches end on death and stay ended after revival.
   Vaal skill duration modifiers lengthen Vaal Molten Shell and Vaal Spark. [11](../docs/protocol/11-skills.md)
@@ -849,7 +857,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Infernal Blow charges detonate on expiry or the sixth charge, and marked corpses explode in a separate radius;
   Immolation charges the attacker.
 - Poison contact uses the captured damage for the target's active ailments and vines, and reads recent poison at impact.
-- Pestilent Strike spreads a marked corpse's remaining poison damage as a separate chaos debuff.
+- Pestilent Strike spreads poison damage left at death as a chaos debuff even if a cleanse follows a lethal ignite.
 - Lightning Strike of Arcing resolves the melee strike and the bolt's escalating chain damage.
   Docs: [11](../docs/protocol/11-skills.md).
 - Molten Strike and its Zenith and Vaal versions: a melee hit that launches magma balls from the struck enemies, and
@@ -1073,6 +1081,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   clone-arrow attacks explicitly.
 - Lightning Conduit protects Shock within the cast area until contact, scales its hit with the target's Shock, and
   consumes that Shock on hit. Conduit of the Heavens selects up to its own target limit.
+  Server checks cover Shock ownership through pulls, equal replacements and interruption before contact.
 - Shock Nova releases a ring and a larger nova, including when cast by a totem, trap or mine. The ring applies the
   skill's shock chance, and the maximum shock modifier applies to both contacts. Triggered, it draws both in the
   worn skin.
@@ -1290,6 +1299,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.
 - Whirling Blades selects targets along its resolved slide and hits them in travel order.
+  Targeted Predictive uses preserve the landing for observers near walls, pending a live check in moving packs.
 - Suspend in Time records up to three manual non-channelled spell casts and replays them from sand mirages.
 - Flame Dash deals direct spell hits along its departure, travel segment, and landing.
 - Hexblast prioritizes hexed enemies when untargeted/triggered and removes a hex only from the primary target.

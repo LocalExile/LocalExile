@@ -501,6 +501,7 @@ public static class ChargeGains
             bool channellingSpell = false)
         {
             var gains = new List<Gain>();
+            if (!double.IsFinite(seconds) || seconds < 0) return gains;
             if (!ReferenceEquals(previous, periodics))
             {
                 var next = new double[periodics.Count];
@@ -531,8 +532,19 @@ public static class ChargeGains
                 var (period, count) = value != 0 ? p.Rate(value) : (0, 0);
                 // A negative count takes charges away (Replica Fragility and its two siblings); a random type
                 // ("gain X random charges") only ever adds them.
-                if (!holds || period <= 0 || count == 0 || (p.Type is null && count < 0)) { elapsed[i] = 0; continue; }
-                elapsed[i] += Math.Max(0, seconds);
+                if (!holds || !double.IsFinite(period) || period <= 0 || count == 0 || (p.Type is null && count < 0))
+                {
+                    elapsed[i] = 0;
+                    continue;
+                }
+                // Bound even a finite clock jump or a corrupt random-charge count before expanding it.
+                // Ignore that sample, keeping any fractional interval earned on earlier frames.
+                const int maxGrants = 4096;
+                double total = elapsed[i] + seconds;
+                int perTick = p.Type is null ? count : 1;
+                if (!double.IsFinite(total) || Math.Floor(total / period) > (maxGrants - gains.Count) / perTick)
+                    continue;
+                elapsed[i] = total;
                 while (elapsed[i] >= period)
                 {
                     elapsed[i] -= period;

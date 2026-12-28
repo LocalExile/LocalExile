@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
@@ -71,10 +72,63 @@ public static partial class Game
 
     sealed class LeapSlamRecovery
     {
-        public double LandAt, NextLeapAt;
+        public double LandAt, NextLeapAt, EndSeconds, LastRejectResyncAt;
+        public ushort LastRejectSeq;
+        public bool HasRejectSeq, OwnsNextAttackAt;
     }
 
     static readonly Store<Player, LeapSlamRecovery> LeapRecoveries = new();
+
+    static void ClearLeapRecovery(Player player, double? resetNextAttackAt = null)
+    {
+        if (!LeapRecoveries.TryGetValue(player, out var recovery)) return;
+        if (resetNextAttackAt is double now && recovery.OwnsNextAttackAt && recovery.LandAt > now
+            && player.NextAttackAt == recovery.LandAt)
+            player.NextAttackAt = now;
+        LeapRecoveries.Remove(player);
+    }
+
+    static async Task ReconcileRejectedPredictiveLeap(Player player, int effect, ushort sequence,
+        AttackUseStart before)
+    {
+        bool Fresh() => !player.Connection.LockstepClient && PlayerStateAllowsAction(player)
+            && Volatile.Read(ref player.ActionCount) == before.Action && player.ProjectileActive(before.Epoch)
+            && player.ActionInterruptionGeneration == before.Interruption && player.Walk.TeleportCount == before.Teleports
+            && !player.Walk.ChargesThrough && player.ChannelMovement.Skill == 0
+            && (!player.Walk.Slides || player.Walk.SettledSince(before.At));
+        if (!Fresh() || !PredictsMovementAction(player, SkillsFor(player).EffectId(effect), sequence)) return;
+        double now = ProjectileWorldTime(player);
+        var state = LeapRecoveries.GetValue(player, static _ => new());
+        lock (state)
+        {
+            if (state.HasRejectSeq && state.LastRejectSeq == sequence && now - state.LastRejectResyncAt < 0.15)
+                return;
+            state.HasRejectSeq = true;
+            state.LastRejectSeq = sequence;
+            state.LastRejectResyncAt = now;
+        }
+        try
+        {
+            await Private(player, () => SendWorldRecords(player, player.Id, () =>
+            {
+                using var gate = ProjectileMutation(player, phase: "send");
+                if (!Fresh()) return null;
+                // The correction clears the client's walk. Stop the same order here and tell observers
+                // only about the stop, since they never started the refused leap.
+                double worldAt = ProjectileWorldTime(player);
+                double at = Math.Max(before.At, worldAt);
+                var here = player.Walk.Position(at);
+                var stop = InstanceProtocol.Teleport(player.Id, here.X, here.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                if (!player.Walk.SettledSince(worldAt))
+                {
+                    player.Walk.Place(here.X, here.Y, at);
+                    SendPredictiveMovementToPeers(player, stop, Fresh);
+                }
+                return [InstanceProtocol.ActionEnded(player.Id), stop];
+            }, "0x01ac/0x01b7 rejected predictive Leap Slam", still: Fresh));
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+    }
 
     // Predictive attack packets may arrive up to a quarter-swing early. That allowance applies to recovery
     // between swings, but cannot move a different attack ahead of the previous leap's hit_ground.
@@ -103,36 +157,48 @@ public static partial class Game
     public static LeapSlam.Use? PlanLeapSlam(Player player, ushort skillId, int effect, (int X, int Y) aim, double at,
         ushort sequence = 0)
     {
-        double seconds = SupportedAttackSeconds(player, skillId);
+        double seconds = SupportedAttackSeconds(player, skillId, sequence);
+        bool lockstep = player.Connection.LockstepClient;
         double previous = LeapRecoveries.TryGetValue(player, out var recovery) ? recovery.NextLeapAt : 0;
-        if (!AttackTiming.Ready(at, previous, seconds)) return null;
-        double planAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame ? frame.Start : at;
-        if (player.Connection.LockstepClient) StepWalkers(player, planAt);
+        double cadence = !lockstep && recovery is { EndSeconds: > 0 } ? recovery.EndSeconds : seconds;
+        // The first Predictive use can skip startup. Its repeat window follows the shortened clip,
+        // while hit_ground still gates moves and other attacks.
+        if (!AttackTiming.Ready(at, previous, cadence)) return null;
+        double planAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start : at;
+        if (lockstep) StepWalkers(player, planAt);
         var from = player.Walk.Position(planAt);
         // Reject landing on any walk barrier and reject leaping through any sight barrier (closed doors, walls).
         var landing = LeapSlam.Landing(player.Layout, player.Barrier, player.SightBarrier, from, aim, SkillsFor(player).BehaviourVariation(effect));
+        int nextToken = player.ActionCount + 1;
         LeapSlam.Phases timing;
-        try { timing = LeapSlamTiming(player, skillId, effect, seconds, MovementSkillDelayed(player, at, sequence)); }
+        try
+        {
+            timing = LeapSlamTiming(player, skillId, effect, seconds,
+                MovementSkillDelayed(player, at, sequence, nextToken));
+        }
         catch (InvalidOperationException ex)
         {
             Console.WriteLine($"[gateway] Leap Slam unavailable: {ex.Message}");
             return null;
         }
-        return new(from, landing, planAt, timing, player.ActionCount + 1, player.ActionInterruptionGeneration)
+        double baseStart = Math.Max(previous, MeleeRepeatAttackDeadline(player, at));
+        double nextAt = AttackTiming.After(LockstepScheduledAt(player, at), baseStart, lockstep ? seconds : timing.End);
+        return new(from, landing, planAt, timing, nextToken, player.ActionInterruptionGeneration)
         {
-            NextLeapAt = AttackTiming.After(LockstepScheduledAt(player, at), previous, seconds)
+            NextLeapAt = nextAt
         };
     }
 
     public static void CommitLeapSlam(Player player, LeapSlam.Use use)
     {
-        // Both target types commit under the attack reservation. At hit_ground another attack can cancel
-        // the leap (LeapSlam::CanCancel); another leap still follows the full attack cadence.
+        // The generic reservation covers a full swing. Only a Predictive repeat uses the shortened clip end.
         if (!LeapRecoveries.TryGetValue(player, out var recovery))
             recovery = LeapRecoveries.GetValue(player, static _ => new());
-        recovery.NextLeapAt = Math.Max(player.NextAttackAt, use.NextLeapAt);
+        recovery.NextLeapAt = player.Connection.LockstepClient ? Math.Max(player.NextAttackAt, use.NextLeapAt) : use.NextLeapAt;
+        recovery.EndSeconds = use.Timing.End;
         recovery.LandAt = use.At + use.Timing.Land;
         player.NextAttackAt = Math.Min(player.NextAttackAt, recovery.LandAt);
+        recovery.OwnsNextAttackAt = player.NextAttackAt == recovery.LandAt;
         player.Walk.TeleportForSkill(use.Landing.X, use.Landing.Y, use.At);
         player.LandingUntil = Math.Max(player.LandingUntil, use.At + use.Timing.End);
     }

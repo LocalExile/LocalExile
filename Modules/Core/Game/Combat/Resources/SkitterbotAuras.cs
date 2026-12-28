@@ -193,8 +193,8 @@ public static partial class Game
     static void RemoveSkitterAura(GolemState.Golem bot, SpawnedMonster monster, string? curse, double now)
     {
         if (curse is not null) RemoveEmittedHex(monster, bot.Id, curse, now);
-        else if (SkitterAilment(bot) is { } ailment) monster.Ailments.RemoveAura(ailment, bot.Id);
-        else monster.RuleAilments.Release((int)AlternateKind.Scorch, bot.Id);
+        else if (SkitterAilment(bot) is { } ailment) monster.Ailments.RemoveAura(ailment, bot.Id, now);
+        else monster.RuleAilments.Release((int)AlternateKind.Scorch, bot.Id, now);
     }
 
     static void ClearSkitterAuraLocked(Player player, GolemState.Golem fighter, double now)

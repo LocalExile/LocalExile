@@ -634,6 +634,7 @@ public sealed partial class BestiaryEncounter
         double now = area.Time;
         uint killer = m.LastHitBy is { Closed: false, LeavingArea: false } by && ReferenceEquals(by.Area, area) ? by.Id : 0;
         m.DamageImmune = true;
+        global::Game.NotifyConduitTargetChanged(m, now);
         m.ScriptHeld = true;
         m.EntranceGrace = true;
         var at = m.Walk.Position(now);
@@ -982,9 +983,7 @@ public sealed partial class BestiaryEncounter
         ClearCompanionSharedAuras(player, id);
         foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player).Distinct())
         {
-            if (member.Closed || member.LeavingArea || member.TalkingTo != id) continue;
-            member.TalkingTo = 0;
-            member.InNpcTalk = false;
+            if (member.Closed || member.LeavingArea || !EndNpcTalk(member, id)) continue;
             await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for departing Einhar 0x{id:x}");
         }
         var at = player.Area.Monsters.TryGetValue(id, out var body) ? body.Walk.Position(AreaTime(player)) : player.Walk.Position(AreaTime(player));

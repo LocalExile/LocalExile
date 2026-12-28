@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using HitSkill = (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem);
@@ -143,12 +144,12 @@ public static partial class Game
         public HashSet<SpawnedMonster> Contacts = [];
         public HashSet<SpawnedMonster> Scratch = [];
 
-        public void Clear(SpawnedMonster monster) =>
-            monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, SourceId);
+        public void Clear(SpawnedMonster monster, double now) =>
+            monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, SourceId, now);
 
-        public void ClearContacts()
+        public void ClearContacts(double now)
         {
-            foreach (var monster in Contacts) Clear(monster);
+            foreach (var monster in Contacts) Clear(monster, now);
             Contacts.Clear();
             Scratch.Clear();
         }
@@ -171,7 +172,8 @@ public static partial class Game
     internal static void ClearItemShockedGrounds(Player player)
     {
         if (!ItemShockedGrounds.TryGetValue(player, out var patches)) return;
-        foreach (var patch in patches) patch.ClearContacts();
+        double now = AreaTime(player);
+        foreach (var patch in patches) patch.ClearContacts(now);
         patches.Clear();
         ItemShockedGrounds.Remove(player);
     }
@@ -860,24 +862,20 @@ public static partial class Game
         if (GroundKindOf("Lightning") is { Art.Length: > 0 } kind)
         {
             uint id = player.TakeObjectId();
-            player.TrackProjectileObject(id);
+            var registration = player.RegisterProjectileObject(id);
             float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1f;
             var groundObj = new GroundEffectObject(centre.X, centre.Y, kind.ArtRow, kind.Art, (float)duration)
             {
                 Scale = scale,
                 Team = 0,
             };
-            int objEpoch = player.ProjectileEpoch;
-            session.Enqueue(() => SendWorldCreate(player, id,
-                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), groundObj.Blob()),
-                "0x02bb allied shocked ground",
-                still: () => CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea));
-            AfterSeconds(player, duration + 0.05, () =>
+            if (registration is not null)
             {
-                player.UntrackProjectileObject(id);
-                if (CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea)
-                    _ = SendWorldRemoval(player, id, "0x02bd allied shocked ground end");
-            });
+                session.Create(id, () => InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), groundObj.Blob()), log: "0x02bb allied shocked ground");
+                long until = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now)) + ProjectileRuntime.Time(duration + .05);
+                session.RemoveTrackedObject(id, registration, "0x02bd allied shocked ground end", until - session.Runtime.Now);
+            }
         }
 
         ApplyItemShockedGroundPulseLocked(player, patch, now);
@@ -891,7 +889,7 @@ public static partial class Game
             var patch = list[i];
             if (!player.ProjectileActive(patch.Epoch) || now >= patch.EndsAt)
             {
-                patch.ClearContacts();
+                patch.ClearContacts(now);
                 list.RemoveAt(i);
                 continue;
             }
@@ -915,7 +913,7 @@ public static partial class Game
                 standing.Add(monster);
         }
         foreach (var monster in patch.Contacts)
-            if (!standing.Contains(monster)) patch.Clear(monster);
+            if (!standing.Contains(monster)) patch.Clear(monster, now);
         patch.Contacts.Clear();
         (patch.Contacts, patch.Scratch) = (standing, patch.Contacts);
     }
@@ -1014,6 +1012,7 @@ public static partial class Game
         {
             double FallbackTime() => !double.IsNaN(frames.Time) ? frames.Time : now + offset;
             long delayFrames = AreaDelayFrames(delay);
+            var owner = player.Registration.Entity;
             InArea(player, a =>
             {
                 var timer = new AreaTimer
@@ -1037,7 +1036,7 @@ public static partial class Game
                     OnCancel = () => PruneStack(FallbackTime()),
                 };
                 stack.Timer = timer;
-                a.Timers.Add(timer, a.Frame);
+                a.AddPlayerTimer(owner, timer);
             });
         }
 

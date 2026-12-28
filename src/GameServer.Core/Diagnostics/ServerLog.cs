@@ -13,6 +13,37 @@ namespace GameServer.Core.Diagnostics;
 public static class ServerLog
 {
     static int installed;
+    static PacketLogQueue? diagnosticQueue;
+    static volatile bool diagnosticsDrained;
+    static readonly Lock DiagnosticGate = new();
+
+    static PacketLogQueue? EnsureDiagnosticQueue()
+    {
+        if (diagnosticsDrained) return null;
+        if (Volatile.Read(ref diagnosticQueue) is { } existing) return existing;
+        lock (DiagnosticGate)
+        {
+            if (diagnosticsDrained) return null;
+            if (diagnosticQueue is null)
+                Volatile.Write(ref diagnosticQueue, new(Console.WriteLine, 4096, "diagnostic-log", "lines"));
+            return diagnosticQueue;
+        }
+    }
+
+    /// <summary>Queues a diagnostic without waiting for console output. Overflow is reported by the worker.</summary>
+    public static void EnqueueDiagnostic(string line) => EnsureDiagnosticQueue()?.Write(line);
+
+    /// <summary>Waits up to <paramref name="timeout"/> for queued diagnostic lines to drain at shutdown.</summary>
+    public static void DrainDiagnostics(TimeSpan timeout)
+    {
+        PacketLogQueue? queue;
+        lock (DiagnosticGate)
+        {
+            diagnosticsDrained = true;
+            queue = diagnosticQueue;
+        }
+        queue?.CompleteAndWait(timeout);
+    }
 
     public static void Install(string name)
     {

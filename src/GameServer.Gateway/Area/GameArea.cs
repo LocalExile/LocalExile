@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameServer.Core.Diagnostics;
 
 /// <summary>
 /// An area instance's world as one object the area owns: its entities and their data (stores), its timers, events,
@@ -94,6 +95,19 @@ public sealed class GameArea(ulong seed) : IHasComponents
     int deadSyncedLivingCount = -1;
     public int MonstersVersion;
     public long MonsterMotionRevision { get; internal set; }
+
+    /// <summary>Observe steps through a cutoff before settlement or replacement of the current path.</summary>
+    public event Action<SpawnedMonster, double>? MonsterWalking;
+    public void SampleMonsterPath(SpawnedMonster monster, double at) => MonsterWalking?.Invoke(monster, at);
+
+    /// <summary>Raised synchronously after a placement replaces a monster's path, before another system can sample it.</summary>
+    public event Action<SpawnedMonster, double>? MonsterPlaced;
+    internal void NotifyMonsterPlaced(SpawnedMonster monster, double at) => MonsterPlaced?.Invoke(monster, at);
+
+    /// <summary>Raised after a team transition changes whether the monster is hostile.</summary>
+    public event Action<SpawnedMonster, double>? MonsterHostilityChanged;
+    internal void NotifyMonsterHostilityChanged(SpawnedMonster monster, double at) =>
+        MonsterHostilityChanged?.Invoke(monster, at);
 
     /// <summary>Notifies area motion caches (e.g. blocker frame samples) that a monster's sleep/motion state changed.</summary>
     public void NoteMonsterMotion() => MonsterMotionRevision++;
@@ -281,17 +295,330 @@ public sealed class GameArea(ulong seed) : IHasComponents
 
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((double X, double Y) at, double radius) =>
         MonstersNear(((int)Math.Round(at.X), (int)Math.Round(at.Y)), radius + 1);
-    public AreaTimers Timers => timers ??= new(Entities);
-    AreaTimers? timers;
+    public AreaTimers Timers => timers ?? StartTimers();
+    volatile AreaTimers? timers;
+
+    AreaTimers StartTimers()
+    {
+        lock (PlayerEntityGate) return timers ??= new(Entities, PlayerEntityGate, EffectEnded);
+    }
+
+    /// <summary>Install deferred work only while its original player still owns the entity.
+    /// A transfer can leave a live entity temporarily absent from the roster.</summary>
+    public AreaTimer AddPlayerTimer(Player.AreaRegistration registration, AreaTimer timer)
+    {
+        lock (PlayerEntityGate)
+        {
+            if (timer.Owner is { } id && (playerEntities.TryGetValue(id, out var owner)
+                ? owner == registration.Entity : registration.CurrentEntity(this)))
+            {
+                if (registration.EntityOwner is { HasClient: false }) timer.UnframedOwner = registration.Entity;
+                if (owner is null && !timer.Done) TrackEntrant(id, registration.Entity);
+                return Timers.Add(timer, Frame);
+            }
+        }
+        timer.Cancel();
+        return timer;
+    }
+
+    // A queued effect belongs to the entity just as an installed timer or component does.
+    // Keep its marker through a roster gap until the frame accepts or rejects the work.
+    public void DeferPlayerEffect(EntityId id, Player.AreaRegistration entity, Action<GameArea> work)
+    {
+        lock (PlayerEntityGate) entity.PendingEffects++;
+        Defer(a =>
+        {
+            try { work(a); }
+            finally
+            {
+                lock (PlayerEntityGate)
+                    if (--entity.PendingEffects == 0) EffectEnded(id);
+            }
+        });
+    }
+
+    // The same player can leave the roster and resume a failed transfer without losing
+    // its gameplay state. A different player reusing the id starts with empty stores,
+    // even if the old connection is still framed or has already left the roster.
+    internal readonly Lock PlayerEntityGate = new();
+    // Buff and stat writers can read the current identity without taking the timer lock.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<EntityId, Player.AreaRegistration> playerEntities = new();
+    volatile HashSet<EntityId>? absentOwners;
+
+    internal Player.AreaRegistration? PlayerEntity(EntityId id) =>
+        playerEntities.TryGetValue(id, out var owner) ? owner : null;
+
+    // Several players may have joined the instance before its world was seeded.
+    internal void SeedPlayerEntities(Player first)
+    {
+        lock (PlayerEntityGate)
+        {
+            foreach (var player in first.Instance?.PlayersSnapshot ?? [])
+                if (ReferenceEquals(player.Frames.Area, this) && player.CanPublishToArea)
+                    playerEntities.TryAdd(new(player.Id), player.Registration.Entity);
+            if (first.CanPublishToArea) playerEntities.TryAdd(new(first.Id), first.Registration.Entity);
+        }
+    }
+
+    internal Action? AdmitEntity(Player player)
+    {
+        lock (PlayerEntityGate)
+        {
+            var id = new EntityId(player.Id);
+            ForgetAbsence(id);
+            var previous = playerEntities.GetValueOrDefault(id);
+            var entity = player.Registration.Entity;
+            playerEntities[id] = entity;
+            if (entity.EntryStats is { } grants)
+            {
+                entity.EntryStats = null;
+                foreach (var (key, stats) in grants) this.SetStatBuffForPlayer(player, key, stats);
+            }
+            if (previous is null || previous == entity) return null;
+            previous.RetireEntity();
+            Entities.ClearComponents(id);
+            var cancelled = timers?.DetachOwner(id);
+            // The frame owns zones. A successor can add or retarget its own before the
+            // frame drains this cleanup, so retire only registrations predating admission.
+            long limit = Zones.RegistrationLimit;
+            if (limit == 0 && cancelled is null) return null;
+            // Cancellation callbacks can own zones too. Detach the timers immediately,
+            // then release all frame state together, outside the roster and timer locks.
+            return () =>
+            {
+                if (Driven && !Owned) Defer(Release);
+                else Release(this);
+            };
+
+            void Release(GameArea area)
+            {
+                if (limit != 0) AreaCleanup.Run(area.Zones.DropOwner(id, limit));
+                AreaCleanup.Run(cancelled);
+            }
+        }
+    }
+
+    // Unframed players may never reach Prune. Only remember an absent occupant
+    // while it has effects for a subsequent admission to retire.
+    internal void ReleaseEntity(Player player, bool transferEnded = false)
+    {
+        if (!transferEnded && player.LeavingArea && !player.Closed) return;
+        lock (PlayerEntityGate)
+        {
+            var id = new EntityId(player.Id);
+            if (PlayerEntity(id) is not { } entity || !entity.BelongsTo(player)) return;
+            if (entity.PendingEffects == 0 && Zones.Count == 0
+                && !Entities.HasComponents(id) && timers?.HasOwner(id) != true)
+            {
+                playerEntities.TryRemove(id, out _);
+                return;
+            }
+            TrackAbsence(id);
+            EffectEnded(id);
+        }
+    }
+
+    void TrackAbsence(EntityId id)
+    {
+        if (absentOwners is null)
+        {
+            absentOwners = [];
+            Zones.Released = EffectEnded;
+        }
+        absentOwners.Add(id);
+    }
+
+    // A creation effect can be committed before the first admission. Until then
+    // it needs the same displacement and final-effect cleanup as a retained one.
+    internal void TrackEntrant(EntityId id, Player.AreaRegistration entity)
+    {
+        if (playerEntities.TryAdd(id, entity)) TrackAbsence(id);
+    }
+
+    // Timer retirement and admission share the gate. A component can end on another
+    // thread, so recheck absence after taking the gate even when notified late.
+    void EffectEnded(EntityId id)
+    {
+        if (absentOwners is null) return;
+        lock (PlayerEntityGate)
+        {
+            if (absentOwners?.Contains(id) != true || PlayerEntity(id)?.PendingEffects > 0
+                || Entities.HasComponents(id) || timers?.HasOwner(id) == true) return;
+            if (Zones.Count != 0)
+            {
+                if (Driven && !Owned) { Defer(a => a.EffectEnded(id)); return; }
+                if (Zones.HasOwner(id)) return;
+            }
+            playerEntities.TryRemove(id, out _);
+            ForgetAbsence(id);
+        }
+    }
+
+    void ForgetAbsence(EntityId id)
+    {
+        if (absentOwners?.Remove(id) != true || absentOwners.Count != 0) return;
+        absentOwners = null;
+        Zones.Released = null;
+    }
+
+    internal Action? RetireEntity(Player player)
+    {
+        lock (Buffs.PlayerRemovalGate)
+        lock (PlayerEntityGate)
+        {
+            var id = new EntityId(player.Id);
+            if (!Buffs.CanRetire(player)
+                || playerEntities.GetValueOrDefault(id)?.BelongsTo(player) == false) return null;
+            ForgetAbsence(id);
+            if (playerEntities.TryRemove(id, out var previous)) previous.RetireEntity();
+            var released = Zones.DropOwner(id);
+            Entities.ClearComponents(id, removePlayer: true);
+            var callbacks = released + timers?.DetachOwner(id);
+            return callbacks is null ? null : () => AreaCleanup.Run(callbacks);
+        }
+    }
 
     readonly record struct AreaStoreEntry(Type Type, object Key, object Store, object? Source);
     AreaStoreEntry[] stores = [];
     readonly object storesLock = new();
-    readonly System.Collections.Concurrent.ConcurrentQueue<Action<GameArea>> deferred = new();
+    readonly Queue<(Action<GameArea> Work, bool DriverOnly)> deferred = new();
+    long generation;
+    volatile bool driven;
 
     /// <summary>Runs <paramref name="work"/> at the start of the area's next frame, on its frame (any thread may ask): a
     /// module's setup or removal, what another area or a service sends this one.</summary>
-    public void Defer(Action<GameArea> work) => deferred.Enqueue(work);
+    public void Defer(Action<GameArea> work)
+    {
+        lock (deferred) deferred.Enqueue((work, false));
+    }
+
+    /// <summary>The current driver's lifetime, or zero when no driver runs this area.</summary>
+    public long DriverGeneration { get { lock (deferred) return driven ? generation : 0; } }
+
+    /// <summary>Queues transient output only for this driver. Durable setup uses Defer instead.</summary>
+    public bool TryDeferIfDriven(Action<GameArea> work, long? expectedGeneration = null)
+    {
+        lock (deferred)
+        {
+            if (!driven || expectedGeneration is { } expected && generation != expected) return false;
+            deferred.Enqueue((work, true));
+            return true;
+        }
+    }
+
+    // A replacement can reach its send gate before the driver drains deferred work,
+    // or after that drain but before the frame write. Keep the original removal visible
+    // to those writers until the step after its delta was taken.
+    // A private reconstruction shares its sequence with the broadcast object.
+    // Retiring one viewer must leave both the broadcast and other viewers independent.
+    readonly Dictionary<(long Sequence, Player? Viewer, long Copy),
+        (AreaDelta.Record Record, Player? HeldFor)> pendingRemovals = [];
+    readonly List<(long Sequence, Player? Viewer, long Copy)> takenRemovals = [];
+
+    internal void RouteRemoval(AreaDelta.Record record, long? expectedGeneration)
+    {
+        lock (deferred)
+        {
+            if (expectedGeneration.HasValue && expectedGeneration != (driven ? generation : 0)) return;
+            if (record.Only is { } recipient && !recipient.Connection.CanReceiveArea) return;
+            if (record.Only is { } viewer && record.LocalRemoval is null)
+                record = record with { LocalRemoval = new(viewer, WorldObject.LatestSequence) };
+            var key = (record.DirectRemoval!.Value, record.Only, record.ViewerSequence);
+            if (driven && !pendingRemovals.TryAdd(key, (record, null)))
+            {
+                if (pendingRemovals[key].Record.LocalRemoval?.Consumed != true) return;
+                takenRemovals.Remove(key);
+                pendingRemovals[key] = (record, null);
+            }
+            if (!Owned)
+            {
+                if (driven) deferred.Enqueue((a =>
+                {
+                    // Prune can run between this off-frame retirement and the next step.
+                    if (record.Only is { } target && !target.Connection.CanReceiveArea)
+                        a.TookDelta([record], discarded: true);
+                    else a.Delta.RemoveDirect(record);
+                }, true));
+                return;
+            }
+        }
+        Delta.RemoveDirect(record);
+    }
+
+    internal AreaDelta.Record? PendingRemoval(long sequence, Player? viewer = null)
+    {
+        lock (deferred)
+        {
+            // A new birth must wait for any previous private terminal for this viewer.
+            if (viewer is not null)
+                foreach (var (key, pending) in pendingRemovals)
+                    if (key.Sequence == sequence && key.Viewer == viewer && pending.Record.For(viewer))
+                        return pending.Record;
+            return PendingRemoval(sequence, null, 0);
+        }
+    }
+
+    internal AreaDelta.Record? PendingRemoval(long sequence, Player? viewer, long copy)
+    {
+        lock (deferred)
+        {
+            if (viewer is not null && pendingRemovals.TryGetValue((sequence, viewer, copy), out var local)
+                && local.Record.For(viewer)) return local.Record;
+            return pendingRemovals.TryGetValue((sequence, null, 0), out var shared) ? shared.Record : null;
+        }
+    }
+
+    // Entry cleanup fills a missed broadcast. A removal still queued for
+    // a future frame must keep its place behind the original presentations.
+    internal bool RemovalQueued(AreaDelta.Record record, Player recipient)
+    {
+        var key = (record.DirectRemoval!.Value, record.Only, record.ViewerSequence);
+        lock (deferred)
+            return pendingRemovals.TryGetValue(key, out var pending)
+                && (pending.HeldFor is null || pending.HeldFor == recipient) && !takenRemovals.Contains(key);
+    }
+
+    internal void TookDelta(List<AreaDelta.Record> records, bool discarded = false)
+    {
+        lock (deferred)
+        {
+            if (pendingRemovals.Count == 0) return;
+            // A joining viewer can split a broadcast into an immediate Except and a
+            // held Only. Keep the retirement available until the held copy leaves too.
+            foreach (var record in records)
+            {
+                if (record.DirectRemoval is not { } sequence) continue;
+                var key = (sequence, record.LocalRemoval?.Viewer, record.ViewerSequence);
+                if (!pendingRemovals.TryGetValue(key, out var original)
+                    || !ReferenceEquals(record.LocalRemoval, original.Record.LocalRemoval)) continue;
+                if (record.Only is null && record.Except != original.Record.Except)
+                {
+                    // The immediate part is taken. Only the viewer behind the birth fence is still covered.
+                    pendingRemovals[key] = (original.Record, record.Except);
+                    continue;
+                }
+                if (discarded) pendingRemovals.Remove(key);
+                else takenRemovals.Add(key);
+            }
+        }
+    }
+
+    void DrainDeferred()
+    {
+        lock (deferred)
+        {
+            foreach (var key in takenRemovals) pendingRemovals.Remove(key);
+            takenRemovals.Clear();
+        }
+        while (true)
+        {
+            (Action<GameArea> Work, bool DriverOnly) next;
+            lock (deferred)
+                if (!deferred.TryDequeue(out next)) return;
+            next.Work(this);
+        }
+    }
+
     [ThreadStatic] static GameArea? stepping;
 
     /// <summary>The frame being stepped (the area's frame count).</summary>
@@ -318,7 +645,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
             foreach (var entry in stores)
                 if (entry.Type == type && Equals(entry.Key, key))
                     return (Store<T>)entry.Store;
-            var store = new Store<T>();
+            var store = new Store<T> { Removed = EffectEnded };
             Entities.Track(store);
             var next = new AreaStoreEntry[stores.Length + 1];
             stores.CopyTo(next, 0);
@@ -340,7 +667,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
         try
         {
             (Frame, Time) = (frame, time);
-            while (deferred.TryDequeue(out var work)) work(this);
+            DrainDeferred();
             long t1 = Stopwatch.GetTimestamp();
             Commands.Apply(this);
             long t2 = Stopwatch.GetTimestamp();
@@ -366,7 +693,29 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public bool Owned => ReferenceEquals(stepping, this);
 
     /// <summary>Whether a driver runs the area's frames (AreaFrames): its state is then the frame's alone.</summary>
-    public bool Driven { get; set; }
+    public bool Driven
+    {
+        get => driven;
+        set
+        {
+            lock (deferred)
+            {
+                if (driven == value) return;
+                driven = value;
+                if (value) generation++;
+                else
+                {
+                    pendingRemovals.Clear();
+                    takenRemovals.Clear();
+                    for (int i = deferred.Count; i > 0; i--)
+                    {
+                        var item = deferred.Dequeue();
+                        if (!item.DriverOnly) deferred.Enqueue(item);
+                    }
+                }
+            }
+        }
+    }
 
     /// <summary>This thread runs <paramref name="area"/>'s frame from now (null: none); returns the one it ran before.</summary>
     public static GameArea? Own(GameArea? area)
@@ -411,5 +760,39 @@ public sealed class GameArea(ulong seed) : IHasComponents
             }
             if (kept is not null) Volatile.Write(ref stores, [.. kept]);
         }
+        lock (PlayerEntityGate)
+        {
+            if (absentOwners is not null)
+                foreach (var id in absentOwners.ToArray()) EffectEnded(id);
+        }
+    }
+}
+
+// Detachment is final. A failing subscriber cannot prevent the other owners from releasing
+// their effects, including other subscribers to the same zone or cancellation.
+internal static class AreaCleanup
+{
+    public static void Run(Action? callbacks)
+    {
+        foreach (var callback in Delegate.EnumerateInvocationList(callbacks))
+        {
+            try { callback(); }
+            catch (Exception ex) { Report(ex); }
+        }
+    }
+
+    public static void Notify(Action<EntityId> callbacks, EntityId member)
+    {
+        foreach (var callback in Delegate.EnumerateInvocationList(callbacks))
+        {
+            try { callback(member); }
+            catch (Exception ex) { Report(ex); }
+        }
+    }
+
+    static void Report(Exception error)
+    {
+        try { ServerLog.EnqueueDiagnostic($"[area] cleanup failed: {ServerLog.Describe(error)}"); }
+        catch { /* A custom exception can itself throw while formatting. */ }
     }
 }

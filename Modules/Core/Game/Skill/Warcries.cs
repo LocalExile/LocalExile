@@ -598,7 +598,7 @@ public static partial class Game
                     if (debilitate) ApplyDebilitateLocked(player, id, enemy, now, 1);
                     double until = now + ashMs / 1000d / enemy.RecipientDebuffRate;
                     if (ashMs <= 0 || enemy.CoveredInAshUntil >= until) continue;
-                    enemy.CoveredInAshUntil = until;
+                    CoverInAshLocked(enemy, now, until);
                     enemy.PresentationChanged?.Invoke();
                 }
             if (stats.GetValueOrDefault(Stat.WarcryPhysicalDamageReductionRatingPlusPctPer5PowerFor8Seconds) is int armour and > 0)

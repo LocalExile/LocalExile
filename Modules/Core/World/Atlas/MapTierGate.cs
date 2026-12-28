@@ -24,18 +24,22 @@ public static class MapTierGate
         if (maps.Count != 1 || maps[0].Rarity == ItemRarity.Unique
             || atlas.TierOf(maps[0].TypeHash) is not int mapTier || atlas.IsSpecialKey(maps[0].TypeHash)) return;
 
-        int required = layout.Tier;
-        if (layout.Region >= 0)
-        {
-            int mask = MapBossFights.CachedVoidstoneMask(PersonalStashOf(request.Player), ItemsFor(request.Player));
-            var slots = new HashSet<int>();
-            for (int slot = 0; slot < 4; slot++)
-                if ((mask & (1 << slot)) != 0) slots.Add(slot);
-            if (AtlasProgress.IsRegionElevated(layout.Region, slots)) required = Math.Max(required, ElevatedTier);
-        }
+        int required = TierOf(request.Player, layout);
         if (mapTier >= required) return;
         request.Opening = null;
         // ClientStrings MapDeviceWarningMapTierMismatch; the refusal path only carries chat text.
         request.Reason = $"Map Item tier is too low for this Map. Requires at least tier {required}";
+    }
+
+    /// <summary>The node's tier for this player: its own tier, or 16 when a Voidstone elevates its quadrant.</summary>
+    public static int TierOf(Player player, AtlasCatalog.Layout layout)
+    {
+        int tier = layout.Tier;
+        if (layout.Region < 0) return tier;
+        int mask = MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), ItemsFor(player));
+        var slots = new HashSet<int>();
+        for (int slot = 0; slot < 4; slot++)
+            if ((mask & (1 << slot)) != 0) slots.Add(slot);
+        return AtlasProgress.IsRegionElevated(layout.Region, slots) ? Math.Max(tier, ElevatedTier) : tier;
     }
 }

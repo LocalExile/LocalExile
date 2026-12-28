@@ -50,7 +50,7 @@ public static partial class Game
         public readonly ushort BuffRow = buffRow;
         public readonly ushort BuffTag = buffTag;
         int ended, removed;
-        public bool AnchorCreated, BeamCreated;
+        public bool BeamCreated;
 
         public bool Ended => Volatile.Read(ref ended) != 0;
         public void End() => Interlocked.Exchange(ref ended, 1);
@@ -184,12 +184,8 @@ public static partial class Game
                 return;
             }
             Enqueue(() => ReleasePlayerDebuff(Player, rope));
-            foreach (uint visual in new[] { rope.Beam, rope.Anchor })
-                WorldRecords(visual, () =>
-                {
-                    Player.UntrackProjectileObject(visual);
-                    return [InstanceProtocol.RemoveObject(visual)];
-                }, remove: true);
+            RemoveTrackedObject(rope.Beam);
+            RemoveTrackedObject(rope.Anchor);
         }
 
         void ClearEnsnares()
@@ -219,8 +215,8 @@ public static partial class Game
                     lock (ropes) ropes.Remove(rope);
                 if (rope.ClaimRemoval() && rope.BuffRow != 0)
                     Player.Area.Buffs.Clear(rope.TargetId, rope.BuffRow, rope.SourceId, tag: rope.BuffTag);
-                Player.UntrackProjectileObject(rope.AnchorId);
-                Player.UntrackProjectileObject(rope.BeamId);
+                RetireSkillEffectObject(rope.BeamId);
+                RetireSkillEffectObject(rope.AnchorId);
             }
         }
 
@@ -311,7 +307,6 @@ public static partial class Game
             Create(anchorId, () =>
             {
                 if (rope.Ended) return null;
-                rope.AnchorCreated = true;
                 return InstanceEntities.CreateObject(anchorId,
                     InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                     new EffectObject(x, y, demonic ? DemonicSnareArrowAo : SnareArrowAo).Blob());
@@ -407,24 +402,9 @@ public static partial class Game
             rope.End();
             if (!rope.ClaimRemoval()) return;
             if (rope.BuffRow != 0) Player.Area.Buffs.Clear(rope.TargetId, rope.BuffRow, rope.SourceId, tag: rope.BuffTag);
-            if (!Active)
-            {
-                lock (activeSnares) activeSnares.Remove(rope);
-                Player.UntrackProjectileObject(rope.AnchorId);
-                Player.UntrackProjectileObject(rope.BeamId);
-                return;
-            }
-            WorldRecords(rope.BeamId, () =>
-            {
-                Player.UntrackProjectileObject(rope.BeamId);
-                return rope.BeamCreated ? [InstanceProtocol.RemoveObject(rope.BeamId)] : null;
-            }, remove: true);
-            WorldRecords(rope.AnchorId, () =>
-            {
-                lock (activeSnares) activeSnares.Remove(rope);
-                Player.UntrackProjectileObject(rope.AnchorId);
-                return rope.AnchorCreated ? [InstanceProtocol.RemoveObject(rope.AnchorId)] : null;
-            }, remove: true);
+            lock (activeSnares) activeSnares.Remove(rope);
+            RemoveTrackedObject(rope.BeamId);
+            RemoveTrackedObject(rope.AnchorId);
         }
     }
 }

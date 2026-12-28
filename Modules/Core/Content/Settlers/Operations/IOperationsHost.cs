@@ -684,9 +684,17 @@ public static class OperationsSubsystem
         // Dispatch Operations C→S 0x02ca subtags for Ruleset 0x9b (returns false for Town/Worker subtags 0x00..0x05, 0x18, 0x19).
         GameEvents.RulesetAction(InstanceVillage.RulesetRow).Add(id, HandleRulesetCommandAsync);
 
-        // Recombinator C→S 0x010b (quick-move) and 0x028f (preview / execute).
+        // Recombinator C→S 0x010b (quick-move), 0x028f (preview / execute), and 0x02b1 (window close).
         GameEvents.Packet(InstanceVillage.RecombinatorQuickMoveId).Add(id, Recombinator.HandleQuickMoveAsync);
         GameEvents.Packet(InstanceVillage.RecombinateId).Add(id, Recombinator.HandleRecombinateAsync);
+        GameEvents.Packet(InstanceBench.CloseId).Add(id, (player, bytes) =>
+        {
+            if (bytes.Length < InstanceBench.CloseLength
+                || InstanceBench.ReadClose(bytes).UiKind != InstanceVillage.RecombinatorWindowUi)
+                return Task.FromResult(false);
+            Town.KingsmarchHubWorld.ClearRecombinatorWindow(player);
+            return Task.FromResult(true);
+        });
 
         // Ctrl + click quick-move into/out of shared rows 87 (C→S 0x0109) and 88 (C→S 0x010a).
         GameEvents.Packet(InstanceItems.KalguurDisenchantingMoveId).Add(id, (player, bytes) =>
@@ -721,11 +729,20 @@ public static class OperationsSubsystem
         GameEvents.InventoryRefusal.Add(id, ValidateInventoryRefusal);
         GameEvents.InventoryPlacementRefusal.Add(id, ValidateInventoryPlacementRefusal);
         GameEvents.InventoryChanged.Add(id, OnInventoryChangedAsync);
+        GameEvents.RowHoldsItems.Add(id, (player, row) =>
+            row is PlayerInventories.RecombinatorInput or PlayerInventories.RecombinatorOutput
+            && !RecombinatorService.CanActLockSafe(player));
 
-        // Area enter / leave lifecycle: sync ships, quotas, reward badges, and flush deferred progress.
+        // Area enter / leave / death lifecycle: sync ships, quotas, reward badges, and flush deferred progress.
         GameEvents.PlayerEntered.Add(id, OnPlayerEnteredAsync);
+        GameEvents.PlayerDied.Add(id, (player, _) =>
+        {
+            Town.KingsmarchHubWorld.ClearRecombinatorWindow(player);
+            return Task.CompletedTask;
+        });
         GameEvents.PlayerLeaving.Add(id, (player, _) =>
         {
+            Town.KingsmarchHubWorld.ClearRecombinatorWindow(player);
             Rewards.ClearSession(player);
             Recombinator.ClearPlayerState(player);
             var (account, league) = VillageStore.ScopeOf(player);
@@ -788,14 +805,23 @@ public static class OperationsSubsystem
         };
     }
 
+    static bool IsRecombinatorRow(uint inventoryId) =>
+        PlayerInventories.Row(inventoryId) is PlayerInventories.RecombinatorInput or PlayerInventories.RecombinatorOutput;
+
     static Task<bool> HandleInventoryPickAsync(Player player, InstanceItems.PickUpItem pick) =>
-        VillageSharedInventories.HandlePickUpAsync(player, pick, Host, Mapping, Disenchanting);
+        IsRecombinatorRow(pick.InventoryId)
+            ? Task.FromResult(!RecombinatorService.CanAct(player))
+            : VillageSharedInventories.HandlePickUpAsync(player, pick, Host, Mapping, Disenchanting);
 
     static Task<bool> HandleInventoryPlaceAsync(Player player, InstanceItems.PlaceItem place) =>
-        VillageSharedInventories.HandlePlaceAsync(player, place, Host, Mapping, Disenchanting);
+        IsRecombinatorRow(place.InventoryId)
+            ? Task.FromResult(!RecombinatorService.CanAct(player))
+            : VillageSharedInventories.HandlePlaceAsync(player, place, Host, Mapping, Disenchanting);
 
     static Task<bool> HandleInventoryItemActionAsync(Player player, InstanceItems.ItemAction action) =>
-        VillageSharedInventories.HandleItemActionAsync(player, action, Host, Mapping, Disenchanting);
+        IsRecombinatorRow(action.InventoryId)
+            ? Task.FromResult(!RecombinatorService.CanAct(player))
+            : VillageSharedInventories.HandleItemActionAsync(player, action, Host, Mapping, Disenchanting);
 
     static string? ValidateInventoryRefusal(Player player, byte row, Item item) => row switch
     {
@@ -809,7 +835,8 @@ public static class OperationsSubsystem
     static string? ValidateInventoryPlacementRefusal(InventoryPlacement placement) => placement.Row switch
     {
         PlayerInventories.KalguurMapping => Mapping.ValidatePlacementAt(placement.Player, placement.X, placement.Y, placement.Replaced),
-        PlayerInventories.RecombinatorInput => Recombinator.ValidateInputPlacementAt(placement.Player, placement.Item, placement.Replaced, placement.X, placement.Y),
+        PlayerInventories.RecombinatorInput => RecombinatorService.RefusalForOpenWindow(placement.Player)
+            ?? Recombinator.ValidateInputPlacementAt(placement.Player, placement.Item, placement.Replaced, placement.X, placement.Y),
         _ => null,
     };
 

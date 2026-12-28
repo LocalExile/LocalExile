@@ -1641,7 +1641,7 @@ public sealed class IncursionEncounter
     /// <summary>Fades and teleports the character onto a cell (0x00bb + 0x00cb + 0x01b7).</summary>
     static async Task Place(Player player, (int X, int Y) cell, string through = "incursion portal")
     {
-        Interlocked.Increment(ref player.ActionCount);
+        BumpPlayerAction(player);
         await FadeTeleportPlayer(player, cell, through, () => player.PlayerLife > 0);
     }
 

@@ -12,24 +12,7 @@ public sealed partial class ChargeSession
     // Endurance Charges, never a mix (poewiki, Tidebreaker / Brine Charge). A gain "up to maximum" grants the Endurance
     // Charges missing to maximum, at least one when already at maximum. A Brine Charge lasts as long as the Endurance
     // Charge it replaces. Brutal Charges are not Endurance Charges (Arn's Anguish), so nothing converts under them.
-    readonly record struct EnduranceGain(Charges.Limits Limit, int Held, int MaximumChance, int BrineChance,
-        bool Converted, bool Blocked);
-
-    EnduranceGain ReadEnduranceGain()
-    {
-        const ChargeType type = ChargeType.Endurance;
-        lock (observationGate)
-        {
-            var limit = limits[(int)type];
-            return new(limit, State.Effective(type, limit),
-                observed.GetValueOrDefault(ChargeGains.ToMaximumStat(type)),
-                observed.GetValueOrDefault(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge),
-                observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0,
-                ChargeTriggers.CannotGain(type, observed.GetValueOrDefault));
-        }
-    }
-
-    bool TakeBrine(ChargeGains.Gain gain, EnduranceGain inputs, bool toMaximum, double now, Random rng,
+    bool TakeBrine(ChargeGains.Gain gain, GainInputs inputs, bool toMaximum, double now, Random rng,
         ref List<string>? log)
     {
         if (gain.Count <= 0 || inputs.Converted || inputs.BrineChance <= 0) return false;

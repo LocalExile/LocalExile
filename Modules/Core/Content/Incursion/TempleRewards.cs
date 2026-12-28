@@ -196,13 +196,12 @@ static class TempleRewards
         if (opened)
         {
             player.RemoveBlocker(id);
-            player.DoorBarriers.Remove(id);
-            player.SightDoorBarriers.Remove(id);
+            player.RemoveDoorBarrier(id);
         }
         else if (ServerLevels.ModelWalkCells(at.Model, at.X, at.Y, at.Rotation) is { Count: > 0 } cells)
         {
-            player.DoorBarriers[id] = cells;
-            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(at.Model, at.X, at.Y, at.Rotation);
+            player.SetDoorBarrier(id, cells,
+                ServerLevels.ModelSightCells(at.Model, at.X, at.Y, at.Rotation));
         }
         else player.SetBlocker(id, at.X, at.Y, 4);
         player.UpdateBarrier();

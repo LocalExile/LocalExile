@@ -131,7 +131,7 @@ public static partial class Game
         {
             visited.Add(id);
             monster.Ailments.WithoutDamage(ailment, seconds, now, Get, n => monster.Effects[n], area: 1,
-                stated: magnitude, rules: MonsterShockRules(Get));
+                stated: magnitude, rules: MonsterShockRules(Get), attachment: null, ownAilment: false);
             monster.PresentationChanged?.Invoke();
             if (jump == chains) break;
             var next = HarbingerNextEnemy(player, monster.Walk.Position(now), HarbingerChainRadius, now, visited: visited);

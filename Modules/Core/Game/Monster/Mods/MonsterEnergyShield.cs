@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 // Hostile monster Energy Shield: initialized from MonsterCatalog.BaseEnergyShield (Game.exe 0x141e780ef:
 // 40% × MonsterTypes.EnergyShield% of base life) plus ES mods (maximum_life_%_to_add_as_maximum_energy_shield,
@@ -164,20 +165,73 @@ public static partial class Game
     public static (uint Current, uint Max) MonsterEnergyShieldOf(SpawnedMonster m) =>
         AnyMonsterEsState && MonsterEsStates.TryGetValue(m, out var s) ? (s.Current, s.Max) : (0u, 0u);
 
+    /// <summary>True when a monster is immune to <paramref name="type"/> (stat or CI).</summary>
+    internal static bool MonsterIsImmuneTo(MonsterModEffects effects, DamageType type) =>
+        effects.IsImmuneTo(type) || (type == DamageType.Chaos && effects[Stat.KeystoneChaosInoculation] != 0);
+
+    /// <summary>True when a monster is immune to chaos damage (Chaos Immunity stat or Chaos Inoculation).</summary>
+    internal static bool MonsterChaosImmune(SpawnedMonster m) =>
+        MonsterIsImmuneTo(m.Effects, DamageType.Chaos);
+
+    /// <summary>Computes a monster's effective Energy Shield bypass percentages (0..100) and chaos immunity,
+    /// matching <see cref="AbsorbMonsterEnergyShieldLocked"/>.</summary>
+    internal static (bool ChaosImmune, int NonChaosBypassPct, int ChaosBypassPct)
+        MonsterEnergyShieldBypass(SpawnedMonster m)
+    {
+        var effects = m.Effects;
+        bool chaosImmune = MonsterChaosImmune(m);
+        bool divine = effects[Stat.KeystoneDivineFlesh] != 0;
+        if (divine || effects[Stat.VirtualEnergyShieldProtectsMana] != 0 || effects[Stat.KeystoneEldritchBattery] != 0)
+            return (chaosImmune, 100, 100);
+        int nonChaosBypass = Math.Clamp(effects[Stat.BaseNonChaosDamageBypassEnergyShieldPct], 0, 100);
+        int chaosBypass = 0;
+        if (!chaosImmune && effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+            && effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0
+            && (effects[Stat.ChaosDamageDoesNotBypassEnergyShieldWhileNotLowLife] == 0
+                || (long)m.Life * 100 <= (long)m.MaxLife * LowLifeThresholdPct(effects.Stats)))
+        {
+            long protectedPct = (long)effects[Stat.BaseChaosDamageDamagesEnergyShieldPct]
+                + effects[Stat.ChaosDamageDamagesEnergyShieldPct];
+            chaosBypass = (int)Math.Clamp(100 - protectedPct, 0, 100);
+        }
+        return (chaosImmune, nonChaosBypass, chaosBypass);
+    }
+
+    // A single damage type reaches life through either the bypassed points or the exhausted shield.
+    static uint DotDamageToKill(SpawnedMonster m, bool chaos)
+    {
+        uint shield = MonsterEnergyShieldOf(m).Current;
+        if (shield == 0) return m.Life;
+        var bypasses = MonsterEnergyShieldBypass(m);
+        int bypass = chaos ? bypasses.ChaosBypassPct : bypasses.NonChaosBypassPct;
+        long throughShield = (long)m.Life + shield;
+        long lethal = bypass == 0 ? throughShield : Math.Min(throughShield, (m.Life * 100L + bypass - 1) / bypass);
+        return (uint)Math.Min(uint.MaxValue, lethal);
+    }
+
+    static MonsterIgnites.Projection MonsterDotProjection(SpawnedMonster monster, DamageType primary)
+    {
+        var (immune, nonChaosBypass, chaosBypass) = MonsterEnergyShieldBypass(monster);
+        return new(monster.Life, MonsterEnergyShieldOf(monster).Current,
+            primary == DamageType.Chaos ? chaosBypass : nonChaosBypass, chaosBypass, immune);
+    }
+
     /// <summary>Absorbs non-chaos hit or DoT damage into the monster's Energy Shield before Life, interrupts ES recharge,
     /// publishes the updated ES pool via S→C 0x1b1 (pool 2), and returns the remaining damage to apply to Life.</summary>
     public static int AbsorbMonsterEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, int chaosDamage, double now)
     {
-        if (damage <= 0 || !HasAreaMonsterEs(area)) return damage;
-        if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return damage;
-        var effects = m.Effects;
+        if (damage <= 0) return damage;
         chaosDamage = Math.Clamp(chaosDamage, 0, damage);
-        if (chaosDamage > 0 && effects[Stat.KeystoneChaosInoculation] != 0)
+        if (chaosDamage > 0 && MonsterChaosImmune(m))
         {
             damage -= chaosDamage;
             if (damage == 0) return 0;
             chaosDamage = 0;
         }
+        if (!HasAreaMonsterEs(area)) return damage;
+        if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return damage;
+        var effects = m.Effects;
+        var (_, nonChaosBypassPct, chaosBypassPct) = MonsterEnergyShieldBypass(m);
         bool divine = effects[Stat.KeystoneDivineFlesh] != 0;
         if (!divine && (effects[Stat.VirtualEnergyShieldProtectsMana] != 0 || effects[Stat.KeystoneEldritchBattery] != 0))
             return damage;
@@ -187,15 +241,8 @@ public static partial class Game
             state.RechargeCarry = 0;
         }
         if (divine) return damage;
-        int bypassDamage = (int)((long)(damage - chaosDamage) * Math.Clamp(effects[Stat.BaseNonChaosDamageBypassEnergyShieldPct], 0, 100) / 100);
-        if (chaosDamage > 0 && effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
-            && effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0
-            && (effects[Stat.ChaosDamageDoesNotBypassEnergyShieldWhileNotLowLife] == 0
-                || (long)m.Life * 100 <= (long)m.MaxLife * LowLifeThresholdPct(effects.Stats)))
-        {
-            long protectedPct = (long)effects[Stat.BaseChaosDamageDamagesEnergyShieldPct] + effects[Stat.ChaosDamageDamagesEnergyShieldPct];
-            bypassDamage += (int)(chaosDamage * Math.Clamp(100 - protectedPct, 0, 100) / 100);
-        }
+        int bypassDamage = (int)((long)(damage - chaosDamage) * nonChaosBypassPct / 100)
+            + (int)((long)chaosDamage * chaosBypassPct / 100);
         int shieldDamage = damage - bypassDamage;
         uint absorbed = state.Current > 0 && shieldDamage > 0 ? Math.Min(state.Current, (uint)shieldDamage) : 0;
         if (absorbed > 0)
@@ -379,12 +426,18 @@ public static partial class Game
     {
         // A dead body owns no action or pending pull slide: release the executor entry so a later body with the same identity is free.
         m.SlidePending = null;
+        // A Predictive walker has no stop frame. Corpse skills can sample the body before
+        // the kill's presentation runs, so end the displacement with the lethal hit.
+        if ((m.Walk.Slides || m.Walk.ChargesThrough) && !m.Walk.OnFrames(area.Time)
+            && ReferenceEquals(m.ActiveArea, area))
+            InterruptMonsterWalk(m, area.Time);
         ForgetMonsterAction(area, m);
         if (m.Variety?.Row == 7783) SanctusShatterShield.Retire(m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         UnionOfSoulsDeathLocked(area, id, m);
         MaimDotTaken.Remove(m);
         TimedWitherResistances.Remove(m);
+        WitherHistories.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
         ClearMonsterWardLocked(area, id, m);
         ClearMonsterAegisLocked(area, id, m);

@@ -852,7 +852,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         }
         finally { live.Gate.Release(); }
 
-        Interlocked.Increment(ref player.ActionCount);
+        BumpPlayerAction(player);
         await FadeTeleportPlayer(player, live.LandingCell, "Viridian Wildwood entrance", () => player.PlayerLife > 0);
     }
 
@@ -966,7 +966,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         if (!dead && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
         {
             var returnCell = player.Layout.Near((live.BurrowCell.X + 8, live.BurrowCell.Y + 8));
-            Interlocked.Increment(ref player.ActionCount);
+            BumpPlayerAction(player);
             await FadeTeleportPlayer(player, returnCell, "Viridian Wildwood exit", () => player.PlayerLife > 0);
         }
 

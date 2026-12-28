@@ -21,5 +21,8 @@ public sealed class PlayerTrade(Player a, Player b)
     /// <summary>Per offering client: its item id → the id the other client sees it under (its own id space).</summary>
     public readonly Dictionary<Player, Dictionary<uint, uint>> Views = new() { [a] = [], [b] = [] };
 
+    /// <summary>Items absent from each owner's inventory view. An offer can be cancelled before its removal is sent.</summary>
+    public readonly Dictionary<Player, HashSet<uint>> Hidden = new() { [a] = [], [b] = [] };
+
     public Player Other(Player c) => ReferenceEquals(c, A) ? B : A;
 }

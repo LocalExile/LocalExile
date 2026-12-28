@@ -232,7 +232,10 @@ public sealed class AtlasModule : IModule
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.MapOpening.Add(module.Manifest.Id, VoidstoneRewards.DeviceOpening);
-        GameEvents.MapOpening.Add(module.Manifest.Id, request => request.OnActivated.Add(MavenWitnessing.ConsumeFearedWitnesses));
+        GameEvents.MapOpening.Add(module.Manifest.Id, MavenWitnessing.PlanInvitation);
+        GameEvents.MapOpening.Add(module.Manifest.Id,
+            request => request.OnActivated.Add(MavenWitnessing.ConsumeInvitationWitnesses));
+        GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) => MavenWitnessing.OnPlayerDied(player));
         GameEvents.AreaPopulated.Add(module.Manifest.Id, VoidstoneRewards.TempleCreated);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
@@ -342,7 +345,8 @@ public sealed class AtlasModule : IModule
             if (EnvoyEncounters.PostBossEnvoyForKill(kill.Player.Layout.Id, kill.VarietyId) is not null)
                 kill.Later(() => EnvoyEncounters.OnBossKilled(kill.Player, monster));
             if (kill.Player.Layout.Id is MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
-                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash))
+                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash)
+                || MavenWitnessing.WatchesConqueror(kill.Player, kill.VarietyId))
                 kill.Later(() => MavenWitnessing.OnMonsterKilled(kill.Player, monster));
         });
         GameEvents.Command(module.Manifest.Id, "atlas_complete", "/atlas_complete <map name or AtlasNode id | all> (dev: mark Atlas maps completed, saved)",
@@ -1196,10 +1200,8 @@ public static class AtlasFeature
         ScryOffers.Remove(player);
         if (sourceObjectId != 0 && player.TalkingTo == sourceObjectId && AtlasProgress.OfArea(player.Layout.Id) is { IsNormalMap: true } source)
             ScryOffers.AddOrUpdate(player, new(player.Instance, sourceObjectId, source.Id));
-        if (player.TalkingTo != 0)
+        if (EndNpcTalk(player))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue before scrying");
         }
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasScryingUi, 1, sourceObjectId),
@@ -1236,10 +1238,8 @@ public static class AtlasFeature
         await SendScryPairs(player, data);
         if (player.Layout.Id == AtlasAnomalies.NamelessSeerArea)
             await AtlasAnomalies.ConsumeAnomaly(player, 1836);
-        if (player.TalkingTo != 0)
+        if (EndNpcTalk(player))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue after scry");
         }
         await PlayerOf(player).Tell($"Atlas Scrying: {to.Name} now drops the divination cards from {from.Name}.");

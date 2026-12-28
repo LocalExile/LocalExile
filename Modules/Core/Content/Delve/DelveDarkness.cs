@@ -320,6 +320,7 @@ public sealed partial class DelveModule
                 if (!m.DamageImmune)
                 {
                     m.DamageImmune = true;
+                    NotifyConduitTargetChanged(m, now);
                     state.DarkImmuneMonsters.Add(mid);
                 }
             }

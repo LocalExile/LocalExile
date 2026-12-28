@@ -258,6 +258,16 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
+- Colossal Leap brings up to 30 Unstable Aberrations (our safety limit; the client names none), with no Caustic
+  Ground. They are put on the usual ring of 20 cells around the landing (our choice).
+- Spectral Sawblade bounces off terrain at random.
+  Docs: [terrain bounces](../docs/re/projectiles/continuation-and-memory.md) §9.
+- Plated Spider, Vaal lightning champion and lightning Architect spark novas fire and take monster modifiers.
+- The pirate bosses' alchemist orb leaves burning ground.
+- Igna, Fragment and Archaic Construct spiral novas fire as spirals and reach the whole party.
+  Docs: [projectile counts](../docs/re/projectiles/count-stat-inputs.md) §2.
+- The Abyss Vendigo's combo hits at its three contacts.
+- Ahuatotli releases its blood meteors, with our own spread and landing size.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
@@ -402,6 +412,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Native variety weapons, helmets, back attachments, `MonsterArmours` slots, and deterministic non-zero `Actor`
   animation seeds (`+0x21c`) reach ordinary monster inventories/creation; explicit equipment overrides remain
   authoritative. Native appearance references resolve; rendered model parity remains unverified.
+  Bandit armour requires an exact mesh match to keep player meshes off the bandit skeleton.
 
 - Betrayal combos, Hillock's leap and Stitched Brute wheel attacks follow their clip contacts in automated checks.
 - Native ranged actions receive final projectile counts, including `MonsterProjectileSpell` and `rolling_magma`
@@ -509,6 +520,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Generic boss kit fallback rejects unusable, blocked and out-of-range entries; boss-like actors chase into range and
   hold an arena leash while recently hit. Held-back population keeps campaign bosses; Malachai's active phases keep
   basic AI with spawn watchdogs (offline checks).
+  Malachai rebinds preserve phase two visuals and count a just-destroyed heart once
+  (covered by server fixtures; live check waived).
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.
@@ -520,6 +533,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 1–10 boss encounters have dedicated staged controllers (Hillock through Kitava, including Act 6–10 Pantheon gods,
   Ryslatha, Abberath, Tukohama, Shavronne/Brutus, Tolman, General Adus, Basilisk and Plaguewing) and multi-skill AI
   (not all verified live).
+  Ruthless skips the Uber Hillock roll on the Twilight Strand (covered by server fixtures;
+  live check waived).
   Controller passivity fixes keep Dominus, Innocence/Avarius, Kitava 5/10, Vaal Oversoul, Doedre, Arakaali, Brine King,
   Depraved Trinity, Solaris/Lunaris, Piety, Kaom/Daresso and Act 6–10 bosses acting through cooldown gaps and holds
   (Act 5 Kitava full fight and `SinPickup` + `altClear` dock rescue verified live on 3.29.3d;
@@ -566,7 +581,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   is created but its `active_pillars` animation is not advanced.
   Fetish rituals are life-gated at 92/73/55% (one ritual per hit, immunity for the channel); the humanoid is
   phase-locked at 50%, slams its staff and teleports the player into the same-area hedge maze (wisps, exit portal and
-  Branching Affliction). On the return the husk is set to the official 25% life and becomes the treant
+  Branching Affliction). Surviving fetishes lose ritual immunity after the maze, even if a hit skipped their ritual.
+  On the return the husk is set to the official 25% life and becomes the treant
   (`VoodooKingBoss3`, full 25.2M life) with a 7 s emergence grace, Treant Slam, Bug Bomb, Bugrend, effigy summons and a
   walk that follows a kiting player. The kill
   rolls the guaranteed unique (with That Which Was Taken paired with The Light of Meaning), Hextoad/Hexpass and The
@@ -664,7 +680,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   hostile, giving no experience or items when the skill says so, and not kept in the instance; the summoner plays its
   actor's `SpellAreaOfEffect` clip (0x1d1), as the skill's own action plays nothing on the client.
   Built for the Crematorium trial: its Immolators' skeletons checked live (2026-11-01), their opening being checked.
-  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSummon`), Gateway.
+  A dead minion costs its summoner the life its `remove_parent_life_on_death_permyriad` names, which can kill it.
+  A summoner that cannot be damaged pays nothing. Neither rule has been checked on the client.
+  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSummon`),
+  `Modules/Core/Game/Monster/MonsterSummons.cs` (`TickMonsterLifeShares`), Gateway.
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md) ("Monsters").
 - Monster flee: a player hit with a chance to cause monsters to flee (Surfcaster's small nodes, Chance to Flee Support)
   makes a living monster walk to a floor cell 5 m away from the player and not attack until that walk ends.

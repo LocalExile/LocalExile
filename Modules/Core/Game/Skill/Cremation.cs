@@ -157,8 +157,7 @@ public static partial class Game
         {
             uint id = geyser.Value.Id;
             cremationGeysers.Remove(geyser);
-            Player.UntrackProjectileObject(id);
-            WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+            RemoveTrackedObject(id);
         }
 
         internal void RetireCremationGeysers(IReadOnlyCollection<ushort> skills)

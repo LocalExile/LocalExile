@@ -67,22 +67,36 @@ internal static class ArchitectProjectiles
         }
     }
 
-    // SummonedSparkDaemonLightningEpic places UseSkillOnceDaemon 5723. The
-    // daemon grants only 7844. Emit its nova from the marker, independently
-    // of the Architect's current action, without another visible actor.
-    internal static void Spark(Player player, uint id, SpawnedMonster monster, (int X, int Y) at, ushort sequence)
+    // A spark summon (DelayedSparks.DelayedSparkPairs) places a
+    // UseSkillOnceDaemon that grants only its nova. Emit it from the marker,
+    // independently of the summoner's current action, without another visible
+    // actor.
+    internal static void Spark(Player player, uint id, SpawnedMonster monster, (int X, int Y) at,
+        ushort sequence, int effect)
     {
-        const int daemon = 5723, effect = 7844;
+        var pair = SparkPair(effect);
+        if (pair is null) return;
+        var daemon = pair.Value.Daemon;
+        effect = pair.Value.Spark;
         var catalog = SkillsFor(player);
-        if (daemon >= Monsters.All.Count || Monsters.All[daemon] is not { GrantedEffects: [effect] } body
-            || catalog.ActionHash(effect) is not ushort hash
+        if (daemon >= Monsters.All.Count) return;
+        var body = Monsters.All[daemon];
+        var ge = body?.GrantedEffects;
+        if (ge is null || ge.Count != 1 || ge[0] != effect) return;
+        if (catalog.ActionHash(effect) is not ushort hash
             || BossKits.ArtShot(catalog, effect, monster.Level) is not { } shot) return;
         var stats = GolemData.Skill(catalog, effect, monster.Level).Stats;
         double life = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
         int variation = stats.GetValueOrDefault(Stat.SparkRandomDurationPct);
-        var attack = BossKits.AttackFor(player, body, monster.Level, effect, (ushort)(hash & 0x3fff))
-            with { Effect = effect, Projectile = shot };
-        Launch(player, id, monster, attack, shot, monster.ActionGeneration, (at.X + 150, at.Y), sequence, at,
+        var raw = BossKits.AttackFor(player, body!, monster.Level, effect, (ushort)(hash & 0x3fff)) with
+            { Effect = effect, Projectile = shot };
+        // The nova takes the summoner's rarity and map modifiers (damage, added projectiles), as its own kit casts do.
+        var mods = monster.Mods.Effects;
+        var attack = (mods.Ids.Count > 0
+            ? BossKits.ScaleOwnedKit([new MonsterKitSkill(effect, raw, 0)], mods, monster.Level)[0].Attack
+            : BossKits.ApplyNativeConversion(raw, monster.Level));
+        Launch(player, id, monster, attack, attack.Projectile!, monster.ActionGeneration,
+            (at.X + 150, at.Y), sequence, at,
             use => use with { Profile = use.Profile with
             {
                 Legs = i => new SparkLegs(sequence, i, id, life, variation, use.Profile.Speed),
@@ -98,8 +112,10 @@ internal static class ArchitectProjectiles
     {
         var area = player.Area;
         var from = origin ?? monster.Walk.Position(AreaTime(player));
+        // A spark nova placed by a marker outlives the action that set it off; every other shot ends with its action.
         bool Current(Player p) => p.Area == area && p.PlayerLife > 0 && !InGracePeriod(p)
-            && (attack.Effect == 7844 ? MonsterPresent(p, id, monster) : MonsterActionCurrent(p, id, monster, action));
+            && (IsSparkNova(attack.Effect) ? MonsterPresent(p, id, monster)
+                : MonsterActionCurrent(p, id, monster, action));
         var peers = player.Instance.PlayersExcept(player.Id).Prepend(player)
             .Where(p => Current(p) && InWakeZone(from, p.Walk.Position(AreaTime(p)))).ToArray();
         ProjectileSession? visible = null;
@@ -116,7 +132,7 @@ internal static class ArchitectProjectiles
                 if (shape is not null) use = shape(use);
                 if (peers.Length == 1 || use.Profile is not { Pierce: 0, Split: 0, Chain: 0, Fork: 0 }
                     || use.Payload is not HostileProjectileOffense offense) return use;
-                paths ??= Enumerable.Range(0, use.Profile.Count).Select(_ => Path(offense, visible)).ToArray();
+                paths ??= VolleyPaths(offense, visible, use.Profile.Count);
                 return use with { ProjectilePayloads = paths };
             });
         }
@@ -125,28 +141,76 @@ internal static class ArchitectProjectiles
     // Non-piercing flights in a party have one victim. Compare actual contact
     // times after the area frame so the first session stepped cannot win a
     // later hit. Each copy still traces the terrain and moving players.
-    static ObjectProjectileOffense Path(HostileProjectileOffense shot, ProjectileSession visible)
+    // One volley hits a minion or totem once: every projectile of the volley shares
+    // one set of struck victims, so a later copy cannot hit the same one twice.
+    internal static ObjectProjectileOffense[] VolleyPaths(HostileProjectileOffense shot, ProjectileSession visible,
+        int count)
     {
-        ProjectileDamage? earliest = null;
+        var struck = new HashSet<uint>();
+        return Enumerable.Range(0, count).Select(_ => Path(shot, visible, struck)).ToArray();
+    }
+
+    internal static ObjectProjectileOffense Path(HostileProjectileOffense shot, ProjectileSession visible,
+        HashSet<uint>? struck = null)
+    {
+        struck ??= new HashSet<uint>();
+        // Every contact of the flight stays a candidate until one of them is really hit.
+        var contacts = new List<(ProjectileSession Session, ProjectileDamage Contact)>();
+        bool taken = false;
+        void DiscardCopy(ProjectileDamage contact)
+        {
+            if (visible.Active)
+                visible.ScheduleContact(visible.Runtime.Now, () => true, () =>
+                    visible.Runtime.Discard(u => ReferenceEquals(u.Payload, contact.Projectile.Use.Payload)));
+        }
+        void Resolve(ProjectileSession session, ProjectileDamage contact, int waits)
+        {
+            if (taken) return;
+            // An earlier candidate goes first. A disconnected one no longer counts, and the wait is bounded (8
+            // ticks, about a quarter second) so that a session that stops stepping cannot swallow the hit.
+            if (waits > 0 && contacts.Any(c => c.Session.Active
+                && (c.Contact.At < contact.At
+                    || c.Contact.At == contact.At && c.Contact.Target.Id < contact.Target.Id)))
+            {
+                session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.TickQuanta, () => !taken,
+                    () => Resolve(session, contact, waits - 1));
+                return;
+            }
+            contacts.Remove((session, contact));
+            // A minion or totem an earlier projectile of this volley already struck: no second hit.
+            if (contact.Target.Id != session.Player.Id && struck.Contains(contact.Target.Id))
+            {
+                taken = true;
+                DiscardCopy(contact);
+                return;
+            }
+            if (HostileHit(session, contact, shot) == ProjectileHitResult.Miss) return;
+            if (contact.Target.Id != session.Player.Id) struck.Add(contact.Target.Id);
+            taken = true;
+            DiscardCopy(contact);
+        }
         ProjectileHitResult Contact(ProjectileSession session, ProjectileDamage contact)
         {
             var player = session.Player;
-            if (contact.Target.Id != player.Id || contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true)
-                return HostileHit(session, contact, shot);
-            if (InGracePeriod(player)) return ProjectileHitResult.Miss;
-            if (earliest is null || contact.At < earliest.At || contact.At == earliest.At && player.Id < earliest.Target.Id)
+            // A piercing shot keeps each copy's own flight; once one copy has taken the victim the rest miss.
+            if (contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true)
+                return taken ? ProjectileHitResult.Miss : HostileHit(session, contact, shot);
+            if (contact.Target.Id == player.Id)
             {
-                earliest = contact;
-                long afterFrame = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))) + 1;
-                session.ScheduleContact(afterFrame, () => ReferenceEquals(earliest, contact), () =>
-                {
-                    HostileHit(session, contact, shot);
-                    if (visible != session && visible.Active)
-                        visible.ScheduleContact(visible.Runtime.Now, () => true, () =>
-                            visible.Runtime.Discard(u => ReferenceEquals(u.Payload, contact.Projectile.Use.Payload)));
-                });
+                // A paused or immune player is passed through, not counted as the flight's one victim.
+                if (InGracePeriod(player) || player.Paused || player.Immune) return ProjectileHitResult.Miss;
             }
-            return ProjectileHitResult.Blocked;
+            // FlightIntercepts (a Game partial in DelayedSparks) tests the four interceptors HostileHit uses:
+            // OwnedFighter golems, the live Companion, DarkEffigyBodies and the player's Totems.
+            else if (!FlightIntercepts(player, contact.Target.Id))
+                return HostileHit(session, contact, shot);
+            // A candidate met after the victim is taken flies on instead of blocking the copy.
+            if (taken) return ProjectileHitResult.Miss;
+            contacts.Add((session, contact));
+            long afterFrame = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))) + 1;
+            session.ScheduleContact(afterFrame, () => !taken, () => Resolve(session, contact, 8));
+            // A minion candidate must let the copy fly on: Resolve stops the copy only when the hit lands.
+            return contact.Target.Id == player.Id ? ProjectileHitResult.Blocked : ProjectileHitResult.Miss;
         }
         return new(shot.Label, Contact) { Presentation = shot.Presentation };
     }

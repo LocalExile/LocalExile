@@ -1410,7 +1410,7 @@ public static partial class Game
                         BleedReflected(playerStats), playerOwned: state.OwnerContact, playerStats: playerStats,
                         skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
                         attackHit: true, exerted: snap.TotalExertWarcries > 0, impaleToken: impaleToken,
-                        ignitedBleedChance: ignitedBleedChance) is { } cut)
+                        ignitedBleedChance: ignitedBleedChance, spreadOwner: player) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                 if (victim == 0 && hex is not null)
                 {

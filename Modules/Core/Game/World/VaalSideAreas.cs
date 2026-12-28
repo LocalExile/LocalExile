@@ -303,7 +303,7 @@ public static partial class VaalSideAreas
                     createTask = state.CreateCompletion.Task;
                 }
             }
-            player.SetBlocker(id, x, y, 1);
+            RegisterVesselBlocker(player, id, x, y, def);
         }
         finally { state.Gate.Release(); }
 
@@ -576,7 +576,8 @@ public static partial class VaalSideAreas
             Console.WriteLine($"[gateway] {player.Connection.Remote} Vaal Vessel 0x{state.Id:x}: sealed until the side-area boss dies");
             return true;
         }
-        if (!TryBeginObjectWalk(player, requestedAt, state.X, state.Y, 1, out var walk)) return true;
+        int vesselSize = StationaryCollision.Chest(def.Id).Size;
+        if (!TryBeginObjectWalk(player, requestedAt, state.X, state.Y, vesselSize, out var walk)) return true;
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
             await SendWorldRecord(player, player.Id,
@@ -591,7 +592,8 @@ public static partial class VaalSideAreas
             {
                 if (!CurrentViewer(player, instance) || state.Id != use.TargetId || !PlayerActionCurrent(player, action)
                     || player.PlayerLife == 0
-                    || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (state.X, state.Y), 1))
+                    || !GameServer.Core.World.PlayerWalk.InWalkUpRange(
+                        player.Walk.Position(AreaTime(player)), (state.X, state.Y), vesselSize))
                     return true;
                 // Recheck the designated boss after the walk-up; a missing/unknown boss keeps the chest sealed.
                 if (SideBossAlive(player)) return true;
@@ -620,7 +622,7 @@ public static partial class VaalSideAreas
             {
                 if (!ReferenceEquals(member.Instance, instance)) continue;
                 member.RemoveBlocker(oldId);
-                member.SetBlocker(openedId, state.X, state.Y, 1);
+                RegisterVesselBlocker(member, openedId, state.X, state.Y, def);
             }
             await DropVesselLoot(player, state, def);
             if (admitted && def.Components.Contains("Animated"))
@@ -634,6 +636,12 @@ public static partial class VaalSideAreas
                 still: () => PlayerActionCurrent(player, action));
         }
         return true;
+    }
+
+    static void RegisterVesselBlocker(Player player, uint id, int x, int y, VesselDef def)
+    {
+        StationaryCollision.Chest(def.Id).Place(player, id, x, y,
+            actorOrChest: def.Components.Contains("Actor") || def.Components.Contains("Chest"));
     }
 
     static async Task DropVesselLoot(Player player, VesselState vessel, VesselDef def)

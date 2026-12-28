@@ -10,7 +10,8 @@ public static partial class MapStrongboxes
     const double GhostNovaReach = 40, GhostNovaWidth = 3;
 
     /// <summary>A ghost nova between its two halves: the daemon shown while the cast winds up, and when the hit lands.</summary>
-    internal sealed record GhostNovaCast(uint Shown, SpawnedMonster Daemon, (int X, int Y) At, DamagePacket Packet, double HitAt);
+    internal sealed record GhostNovaCast(uint Shown, SpawnedMonster Daemon, GameArea Area, InstanceState? Instance,
+        (int X, int Y) At, DamagePacket Packet, double HitAt);
 
     /// <summary>Starts one cast of the Final Gasp ghost's nova (<see cref="MapFinalGasp"/>): daemon 6705 shows skill GE 2797 at
     /// <paramref name="at"/>. The owner calls <see cref="FinishGhostNova"/> at <see cref="GhostNovaCast.HitAt"/> (the area's
@@ -24,9 +25,11 @@ public static partial class MapStrongboxes
             if (row < 0 || Monsters.Find(GhostNovaDaemon) is not { Supported: true } variety) return null;
             var packet = BossKits.AttackFor(player, variety, (byte)Math.Clamp(AreaLevel(player), 1, 100), row, 0x4000).Damage;
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
-            uint shown = await Show(player, GhostNovaDaemon, row, at);
-            if (shown == 0 || player.Area.Monsters.GetValueOrDefault(shown) is not { } daemon) return null;
-            return new(shown, daemon, at, packet, now + cast);
+            var (area, instance) = (player.Area, player.Instance);
+            SpawnedMonster? daemon = null;
+            uint shown = await Show(player, GhostNovaDaemon, row, at, spawnedBody: body => daemon = body);
+            if (shown == 0 || daemon is null) return null;
+            return new(shown, daemon, area, instance, at, packet, now + cast);
         }
         catch (Exception ex)
         {
@@ -39,15 +42,16 @@ public static partial class MapStrongboxes
     /// the skill's physical damage; the daemon then goes either way. <paramref name="player"/> is any live player of the area.</summary>
     internal static async Task FinishGhostNova(Player player, GhostNovaCast cast, bool hit)
     {
-        var area = player.Area;
-        var instance = player.Instance;
-        bool Current() => ReferenceEquals(area.Monsters.GetValueOrDefault(cast.Shown), cast.Daemon);
+        var area = cast.Area;
+        var instance = cast.Instance;
+        bool Current() => ReferenceEquals(player.Area, area)
+            && ReferenceEquals(area.Monsters.GetValueOrDefault(cast.Shown), cast.Daemon);
         try
         {
             if (hit && Current())
             {
                 await EndAction(player, cast.Shown);
-                if (!cast.Packet.IsZero)
+                if (Current() && !cast.Packet.IsZero)
                 {
                     var hurt = new List<Player>();
                     foreach (var target in PlayersNear(player, cast.At, GhostNovaReach))
@@ -55,7 +59,9 @@ public static partial class MapStrongboxes
                         var pos = target.Walk.Position(AreaTime(target));
                         if (OnGhostNovaLine(pos.X - cast.At.X, pos.Y - cast.At.Y)) hurt.Add(target);
                     }
-                    foreach (var target in hurt) await HitPlayer(player.Instance, target, DamageType.Physical, cast.Packet);
+                    foreach (var target in hurt)
+                        if (ReferenceEquals(target.Area, area))
+                            await HitPlayer(instance, target, DamageType.Physical, cast.Packet);
                 }
             }
         }

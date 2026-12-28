@@ -23,27 +23,58 @@ public sealed class MonsterEssenceDrain
     }
 
     // Each hit's instance counts from Start (when it landed) to Until.
-    readonly List<(Cast Cast, double Start, double Until)> instances = [];
+    // A delayed death can compare equal-strength hits across live and retired lists.
+    long sequence;
+    readonly record struct Application(Cast Cast, double Start, EffectDeadline Expiry, long Order)
+    {
+        public double Until => Expiry.Until;
+    }
+    readonly List<Application> instances = [];
     double last, carry, expiryRate = 1;
     // The strongest instance it had when it died (Clear), with its expiry, for Contagion's spread on death.
-    (Cast Cast, double Start, double Until)? diedWith;
+    Application? diedWith;
+    double? deathAt;
+    // Other effects can still be paying for time before these applications expired.
+    List<Application>? ended;
 
     /// <summary>The strongest instance affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => ActiveAt(last);
+    public double AccruedThrough => last;
     public Cast? ActiveAt(double now) => Strongest(now)?.Cast;
     public DegenLootSource? DamageLoot { get; private set; }
     public double DamageLootAt { get; private set; }
+
+    // Idle targets leave the damage pass. The area also advances this window as it observes the roster.
+    double earliestEnd = double.PositiveInfinity;
+    public void PruneHistory(double now)
+    {
+        double cutoff = now - 10;
+        if (earliestEnd > cutoff || ended is null) return;
+        earliestEnd = double.PositiveInfinity;
+        int kept = 0;
+        for (int i = 0; i < ended.Count; i++)
+        {
+            var effect = ended[i];
+            if (effect.Until <= cutoff) continue;
+            earliestEnd = Math.Min(earliestEnd, effect.Until);
+            ended[kept++] = effect;
+        }
+        ended.RemoveRange(kept, ended.Count - kept);
+    }
 
     public DegenLootSource? EarliestLootAt(double now)
     {
         DegenLootSource? earliest = null;
         foreach (var effect in instances)
             earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
+        if (ended is not null)
+            foreach (var effect in ended)
+                earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
         return earliest;
     }
 
     public Cast? ForHitSpread(double now) => Strongest(now, spreadOnly: true) is { } active
-        ? active.Cast with { Seconds = (active.Until - now) * expiryRate } : null;
+        ? active.Cast with { Seconds = active.Expiry.Remaining(now, now) } : null;
 
     public void ApplySpread(double now, Cast cast)
     {
@@ -78,7 +109,7 @@ public sealed class MonsterEssenceDrain
         }
         // A hit timed before the last advance starts counting from that advance (that time is already paid).
         double start = Math.Max(now, last);
-        instances.Add((cast, start, start + cast.Seconds / expiryRate));
+        instances.Add(new(cast, start, new(start + cast.Seconds / expiryRate, expiryRate), ++sequence));
     }
 
     public void SetExpiryRate(double now, double rate)
@@ -87,9 +118,11 @@ public sealed class MonsterEssenceDrain
         if (rate == expiryRate) return;
         for (int i = 0; i < instances.Count; i++)
         {
-            var (cast, start, until) = instances[i];
-            double pivot = Math.Max(now, start);
-            if (until > pivot) instances[i] = (cast, start, pivot + (until - pivot) * expiryRate / rate);
+            var effect = instances[i];
+            double pivot = Math.Max(now, effect.Start);
+            if (effect.Until <= pivot) continue;
+            double end = pivot + (effect.Until - pivot) * expiryRate / rate;
+            instances[i] = effect with { Expiry = effect.Expiry.Change(effect.Start, now, end, rate) };
         }
         expiryRate = rate;
     }
@@ -124,17 +157,26 @@ public sealed class MonsterEssenceDrain
 
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
         Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
-        Func<Cast, double>? casterFactor, Action<Cast, double>? baseDamage)
+        Func<Cast, double>? casterFactor, Action<Cast, double>? baseDamage) =>
+        Advance(now, factor, dealt, factorBetween, damageToKill, regenerate, casterFactor, baseDamage, null, out _);
+
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
+        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
+        Func<Cast, double>? casterFactor, Action<Cast, double>? baseDamage, IReadOnlyList<double>? changes, out Cast? dealer)
     {
+        dealer = null;
         DamageLoot = null;
+        PruneHistory(now);
         if (instances.Count == 0 || !(now > last)) return (0, 0);
         bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, leech = 0, t = last;
+        int change = 0;
         while (t < now)
         {
             // Up to the next start or expiry of any instance (the strongest can change there) or now; an instance applied
             // after an earlier one expired deals nothing for the gap before it landed.
-            double next = now;
+            while (changes is not null && change < changes.Count && changes[change] <= t) change++;
+            double next = changes is not null && change < changes.Count ? Math.Min(now, changes[change]) : now;
             foreach (var i in instances)
             {
                 if (i.Until > t) next = Math.Min(next, i.Until);
@@ -144,15 +186,17 @@ public sealed class MonsterEssenceDrain
             {
                 double dealtBasis = strongest.Cast.DamagePerSecond * (casterFactor?.Invoke(strongest.Cast) ?? 1) * (next - t);
                 double segment = dealtBasis * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
-                if (segment > 0 && damage < damageToKill)
+                bool alive = RecoveryPool.SnapWholePoint(damage) < damageToKill;
+                if (segment > 0 && alive)
                 {
+                    dealer = strongest.Cast;
                     DamageLoot = EarliestLootAt(t);
                     double killAt = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
                     DamageLootAt = !hasOverrides ? killAt
                         : Quantities.OfDouble("essence_drain_kill_time", killAt, s_essenceDrainKillTimeInputs,
                             [t, next, damageToKill, damage, segment]);
                 }
-                if (regenerate is not null && damage < damageToKill && strongest.Cast.PlayerRegenerationPerSecond > 0)
+                if (regenerate is not null && alive && strongest.Cast.PlayerRegenerationPerSecond > 0)
                 {
                     double aliveFraction = segment > 0 ? Math.Min(1, (damageToKill - damage) / segment) : 1;
                     regenerate(strongest.Cast, (next - t) * aliveFraction * strongest.Cast.PlayerRegenerationPerSecond);
@@ -170,15 +214,34 @@ public sealed class MonsterEssenceDrain
             t = next;
         }
         last = now;
+        foreach (var effect in instances)
+        {
+            if (effect.Until > now) continue;
+            // Only loot needs a non-spreading cast after payment. Release the proxy and its recovery closure.
+            var cast = effect.Cast;
+            if (!cast.CanSpread) cast = cast with { Caster = null, CastingTotem = null, RecoverLife = null };
+            earliestEnd = Math.Min(earliestEnd, effect.Until);
+            (ended ??= []).Add(effect with { Cast = cast });
+        }
         instances.RemoveAll(i => i.Until <= now);
-        int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
+        int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = instances.Count == 0 ? 0 : damage - whole;
         return (whole, leech);
+    }
+
+    public void Clear(double damageEnd)
+    {
+        deathAt = damageEnd;
+        diedWith = Strongest(Math.BitDecrement(damageEnd), spreadOnly: true, remainingAt: damageEnd);
+        ended?.Clear();
+        instances.Clear();
+        carry = 0;
     }
 
     public void Clear()
     {
         if (Strongest(last, spreadOnly: true) is { } strongest) diedWith = strongest;
+        ended?.Clear();
         instances.Clear();
         carry = 0;
     }
@@ -189,24 +252,37 @@ public sealed class MonsterEssenceDrain
     public Cast? TakeSpread(double now)
     {
         var taken = Strongest(now, spreadOnly: true) ?? Strongest(last, spreadOnly: true) ?? diedWith;
+        double at = deathAt ?? now;
+        double sample = deathAt.HasValue ? Math.BitDecrement(at) : at;
+        deathAt = null;
+        ended?.Clear();
         diedWith = null;
         instances.Clear();
         carry = 0;
-        return taken is { } t && t.Until > now ? t.Cast with { Seconds = (t.Until - now) * expiryRate } : null;
+        return taken is { } t && t.Expiry.Remaining(at, sample) is > 0 and var seconds
+            ? t.Cast with { Seconds = seconds } : null;
     }
 
-    (Cast Cast, double Start, double Until)? Strongest(double t, bool spreadOnly = false, Func<Cast, double>? casterFactor = null)
+    Application? Strongest(double t, bool spreadOnly = false, Func<Cast, double>? casterFactor = null,
+        double? remainingAt = null)
     {
-        (Cast Cast, double Start, double Until)? best = null;
+        Application? best = null;
         double bestDps = double.NegativeInfinity;
-        foreach (var i in instances)
-        {
-            if (i.Start > t || i.Until <= t || spreadOnly && !i.Cast.CanSpread) continue;
-            double dps = i.Cast.DamagePerSecond * (casterFactor?.Invoke(i.Cast) ?? 1);
-            if (dps <= bestDps) continue;
-            best = i;
-            bestDps = dps;
-        }
+        Consider(instances);
+        if (remainingAt.HasValue && ended is not null) Consider(ended);
         return best;
+
+        void Consider(List<Application> candidates)
+        {
+            foreach (var i in candidates)
+            {
+                if (i.Start > t || i.Until <= t || spreadOnly && !i.Cast.CanSpread
+                    || remainingAt is double at && i.Expiry.Remaining(at, t) <= 0) continue;
+                double dps = i.Cast.DamagePerSecond * (casterFactor?.Invoke(i.Cast) ?? 1);
+                if (dps < bestDps || dps == bestDps && best is { } first && first.Order < i.Order) continue;
+                best = i;
+                bestDps = dps;
+            }
+        }
     }
 }

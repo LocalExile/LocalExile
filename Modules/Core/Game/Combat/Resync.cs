@@ -35,10 +35,11 @@ public static partial class Game
             if (landing)
             {
                 if (!m.Hostile || !LivingCollision.Blocks(m)
-                    || m.Walk.Slides || m.Walk.ChargesThrough) continue;
-                // A Positioned correction clears the client's current walk and partial step.
-                // Keep the estimate on that same cell until the next monster order.
-                m.Walk.Teleport(at.X, at.Y, now);
+                    || (m.Walk.Slides && now < m.Walk.ArrivesAt) || m.Walk.ChargesThrough) continue;
+                // Clear an ordinary walk and partial step with the client. An arrived leap
+                // may still be waiting for contact this frame and has no steps left to clear.
+                if (m.Walk.DisplacementAction is not int action || m.SharedActionGeneration != action)
+                    m.Walk.Teleport(at.X, at.Y, now);
             }
             bytes.AddRange(MonsterPositionCorrection(id, m, at));
         }
@@ -177,21 +178,8 @@ public static partial class Game
             // (0x1406722c0), then 0x141b633f0 stops before the first cell on the line the player cannot stand on. Live
             // 2026-12-08: aims of 44 to 51 cells travelled exactly, 65 and more 55.6, 11 to 20 stretched to 40.
             int variation = SkillsFor(player).BehaviourVariation(effect);
-            int least = variation switch { 1 => 55, 2 => 25, _ => 40 }, most = variation == 2 ? 25 : 55;
-            int dx = aim.X - from.X, dy = aim.Y - from.Y, d2 = dx * dx + dy * dy;
-            float length = MathF.Sqrt(d2);
-            float f = d2 < least * least ? least / length : d2 > most * most ? most / length : 1f;
-            var end = (from.X + (int)MathF.Floor(dx * f + 0.5f), from.Y + (int)MathF.Floor(dy * f + 0.5f));
-            var last = from;
-            bool hasGrid = player.Layout.GridW > 0 && player.Layout.GridH > 0;
-            foreach (var cell in ClientPathfinder.Line(from, end).Skip(1))
-            {
-                if (hasGrid && (cell.X < 0 || cell.Y < 0 || cell.X >= player.Layout.GridW || cell.Y >= player.Layout.GridH
-                    || !player.Layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize))
-                    || player.Barrier.Contains(cell)) break;
-                last = cell;
-            }
-            return last;
+            var offset = WhirlingBladesOffset(variation, aim.X - from.X, aim.Y - from.Y);
+            return WhirlingBladesPath(player, from, offset).Last();
         }
         var sight = player.Layout.Sight;
         var sightBarrier = player.SightBarrier;

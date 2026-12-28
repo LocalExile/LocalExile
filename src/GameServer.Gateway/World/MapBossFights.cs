@@ -114,7 +114,8 @@ public sealed class MapBossFights
     public IReadOnlyList<string> Witnesses(int itemRow) =>
         DeferMavenHubSpawn ? [] : CrucibleWitnesses(itemRow);
 
-    /// <summary>Fallback bosses for a Maven Crucible invitation when invoked by the Crucible device.</summary>
+    /// <summary>The bosses of a Maven invitation's witness areas, or as many ordinary Atlas map bosses as it needs when
+    /// the row has none, whatever <see cref="DeferMavenHubSpawn"/> says.</summary>
     public IReadOnlyList<string> CrucibleWitnesses(int itemRow)
     {
         if (InvitationOf(itemRow) is not { } fight) return [];

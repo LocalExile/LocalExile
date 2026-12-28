@@ -27,6 +27,7 @@ public sealed class AreaLife(GameArea area)
     struct Pool
     {
         public Player? Player;
+        public Player.AreaRegistration? Registration;
         public SpawnedMonster? Monster;
         public int First, Previous, Last, Count;
         public (uint Before, byte Reason, WorldOrder Order)? Loss;
@@ -40,17 +41,19 @@ public sealed class AreaLife(GameArea area)
     }
     readonly Lock gate = new();
     Batch pending = new(), publishing = new();
-    readonly Dictionary<(uint Id, byte Pool), (uint Current, uint Flat, ushort Bp)> written = [];
+    readonly Dictionary<(uint Id, byte Pool), (uint Current, uint Flat, ushort Bp, Player.AreaRegistration? Owner)> written = [];
 
     void Queue(uint id, byte pool, Step value, Player? player = null, SpawnedMonster? monster = null)
     {
         lock (gate)
         {
+            var registration = player?.Registration.Entity;
+            if (registration is not null && !registration.CurrentEntity(area)) return;
             ref var p = ref CollectionsMarshal.GetValueRefOrAddDefault(pending.Pools, (id, pool), out _);
             // An id may be reused between removal and publication.
             if (monster != null && p.Monster != null && monster != p.Monster
-                || player != null && p.Player != null && player != p.Player) p = default;
-            if (player != null) p.Player = player;
+                || player != null && p.Player != null && registration != p.Registration) p = default;
+            if (player != null) (p.Player, p.Registration) = (player, registration);
             if (monster != null) p.Monster = monster;
             if (p.Loss is { } loss && value.Current < loss.Before)
             {
@@ -109,8 +112,11 @@ public sealed class AreaLife(GameArea area)
     {
         lock (gate)
         {
+            var registration = player.Registration.Entity;
+            if (!registration.CurrentEntity(area)) return;
             ref var p = ref CollectionsMarshal.GetValueRefOrAddDefault(pending.Pools, (player.Id, LifePool), out _);
-            p.Player = player;
+            if (p.Player != null && p.Registration != registration) p = default;
+            (p.Player, p.Registration) = (player, registration);
             p.Loss = (player.PlayerLife, reason, order == default ? new(player.Id) : order);
         }
     }
@@ -158,6 +164,7 @@ public sealed class AreaLife(GameArea area)
     {
         lock (gate)
         {
+            if (!player.CanPublishToArea) return;
             player.LifeAheadOfWire = true;
             pending.Pools.Remove((player.Id, LifePool));
         }
@@ -179,33 +186,62 @@ public sealed class AreaLife(GameArea area)
         byte reason = InstanceProtocol.LifeReasonHit) =>
         Queue(id, pool, new(current, reserved, reservedPctBp, reason, new(id), false));
 
+    // The entity marker can already be gone across an unframed roster gap.
+    // Even a temporary successor breaks continuity of the previous player's queue.
+    internal void AdmitPlayer(Player player)
+    {
+        lock (gate)
+            for (byte pool = LifePool; pool <= EnergyShieldPool; pool++)
+                if (pending.Pools.TryGetValue((player.Id, pool), out var queued)
+                    && queued.Registration is { } owner && owner != player.Registration.Entity)
+                    pending.Pools.Remove((player.Id, pool));
+    }
+
     public void RemovePlayer(Player player)
     {
         lock (gate)
             for (byte pool = LifePool; pool <= EnergyShieldPool; pool++)
-                pending.Pools.Remove((player.Id, pool));
+                if (pending.Pools.TryGetValue((player.Id, pool), out var queued) && ReferenceEquals(queued.Player, player))
+                    pending.Pools.Remove((player.Id, pool));
     }
 
     public void Removed(uint id)
     {
         area.AssertOwner();
+        RemoveWritten(id);
+        RemovePending(id);
+    }
+
+    internal void RemoveWritten(uint id)
+    {
+        for (byte pool = LifePool; pool <= EnergyShieldPool; pool++) written.Remove((id, pool));
+    }
+
+    internal void RemovePending(uint id)
+    {
         lock (gate)
-            for (byte pool = LifePool; pool <= EnergyShieldPool; pool++)
-            {
-                written.Remove((id, pool));
-                pending.Pools.Remove((id, pool));
-            }
+            for (byte pool = LifePool; pool <= EnergyShieldPool; pool++) pending.Pools.Remove((id, pool));
     }
 
     public void Publish()
     {
         area.AssertOwner();
-        lock (gate) (pending, publishing) = (publishing, pending);
+        while (true)
+        {
+            area.Delta.DrainRetiredComponents();
+            lock (gate)
+            {
+                if (area.Delta.RetirementPending) continue;
+                (pending, publishing) = (publishing, pending);
+                break;
+            }
+        }
         try { PublishBatch(); }
         finally
         {
             publishing.Pools.Clear();
             publishing.Steps.Clear();
+            area.Delta.DrainRetiredComponents();
         }
     }
 
@@ -219,7 +255,7 @@ public sealed class AreaLife(GameArea area)
             (uint Flat, ushort Bp) reservation = default;
             if (player != null)
             {
-                if (player.Closed || !ReferenceEquals(player.Frames.Area, area) || !player.Connection.PlayerSent) continue;
+                if (!p.Registration!.CurrentEntity(area) || !player.Connection.PlayerSent) continue;
                 if (key.Pool == LifePool)
                 {
                     reservation = Volatile.Read(ref ReservedLifeWire)?.Invoke(player) ?? (player.PlayerReservedLife, (ushort)0);
@@ -229,7 +265,8 @@ public sealed class AreaLife(GameArea area)
                 else if (key.Pool == ManaPool)
                     reservation = Volatile.Read(ref ReservedManaWire)?.Invoke(player)
                         ?? (Volatile.Read(ref ReservedMana)?.Invoke(player) ?? 0, (ushort)0);
-                else if (player.EnergyShield.Maximum == 0 && !written.ContainsKey(key)) continue;
+                else if (player.EnergyShield.Maximum == 0
+                    && (!written.TryGetValue(key, out var last) || last.Owner != p.Registration)) continue;
             }
 
             WorldOrder order = default;
@@ -238,13 +275,14 @@ public sealed class AreaLife(GameArea area)
                 var step = publishing.Steps[i];
                 i = step.Next;
                 if (player == null) reservation = (step.Flat, step.Bp);
-                var value = (step.Current, reservation.Flat, reservation.Bp);
+                var value = (step.Current, reservation.Flat, reservation.Bp, p.Registration);
                 if (!predicted && !step.Force && written.TryGetValue(key, out var was) && was == value) continue;
                 predicted = false;
                 written[key] = value;
                 // WorldOutput sorts by W. A recovery earlier in that sort must stay behind the damage it follows.
                 if (step.Order.CompareTo(order) > 0) order = step.Order;
-                area.Delta.Add(key.Id, InstanceProtocol.LifeUpdate(key.Id, step.Current, reservation.Flat, key.Pool,
+                area.Delta.AddComponent(key.Id,
+                    InstanceProtocol.LifeUpdate(key.Id, step.Current, reservation.Flat, key.Pool,
                     reservation.Bp, step.Reason, order.Key, order.Checkpoint));
             }
         }

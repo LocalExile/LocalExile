@@ -304,8 +304,8 @@ public static partial class Game
             string art = Art.Animated(artId, variation) ?? Art.Animated(artId, 0)
                 ?? (vaal ? "Metadata/Effects/Spells/vaal_skills/cold_snap/aura/fadein.ao" : "Metadata/Effects/Spells/cold_snap_02/grd_fx.ao");
             uint id = Player.TakeObjectId();
-            var visual = new Visual(id, default);
-            Player.TrackProjectileObject(id);
+            var visual = unremoved[id] = new Visual(id, default, Player.Area);
+            visual.Registration = Player.RegisterProjectileObject(id);
             float scale = AreaArtScale(end, art);
             var effect = new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = scale };
             Create(id, () =>
@@ -331,8 +331,8 @@ public static partial class Game
         {
             if (duration <= 0 || radius <= 0) return;
             uint id = Player.TakeObjectId();
-            var visual = new Visual(id, default);
-            Player.TrackProjectileObject(id);
+            var visual = unremoved[id] = new Visual(id, default, Player.Area);
+            visual.Registration = Player.RegisterProjectileObject(id);
             var effect = new EffectObject((int)Math.Round(centre.X), (int)Math.Round(centre.Y),
                 "Metadata/Effects/Spells/arctic_breath_02/aura/arctic_aura.ao")
                 { Flags0 = EffectObject.FixedRotation, Scale = radius / 23f };
