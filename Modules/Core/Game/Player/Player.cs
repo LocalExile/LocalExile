@@ -3382,6 +3382,7 @@ public static partial class Game
         // Enumerating the Atlas restore updates the Map Device slot flags. Build it before the
         // inventory restrictions, but keep the presets and progress after inventories on the wire.
         var atlasMessages = AtlasPresetMessages(player, "player").ToList();
+        if (RestoreAtlasRequirements is { } restore) await restore(player);
         if (ExtraPlayerMessages is { } extra)
             atlasMessages.AddRange(extra(player));
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.

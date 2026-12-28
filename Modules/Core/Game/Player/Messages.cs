@@ -224,6 +224,8 @@ public static partial class Game
             : OperatingSystem.IsLinux() && ClockGetTime(3, out var time) == 0 ? time.Seconds * 1000 + time.Nanoseconds / 1_000_000
             : 0;
 
+    readonly record struct HeldInput(ushort Id, byte[] Bytes, bool WalkedUp, long ReadAt, WhirlingBladesInput? Whirl);
+
     sealed class HoldGraceState
     {
         public int Generation;
@@ -232,14 +234,22 @@ public static partial class Game
         public int Retries;
         public bool Scheduled;
         public bool InFlight;
-        public readonly List<(ushort Id, byte[] Bytes, bool WalkedUp)> Pending = [];
+        public readonly List<HeldInput> Pending = [];
     }
 
     static readonly Store<Player, HoldGraceState> HoldGraceStates = new();
     const int MaxHoldGraceDefers = 3;
     const int MaxHoldGracePending = 16;
 
-    static void EnqueueHoldGrace(Player player, HoldGraceState slot, ushort msgId, byte[] msgBytes, bool msgWalkedUp)
+    static void EnqueueHoldGrace(Player player, HoldGraceState slot, ushort msgId, byte[] msgBytes,
+        bool msgWalkedUp, long msgReadAt)
+    {
+        var whirl = msgId == InstanceTransfer.UseSkillOnObjectId
+            ? BufferWhirlingBlades(player, InstanceTransfer.ReadUseSkillOnObject(msgBytes), msgReadAt) : null;
+        EnqueueHoldGrace(player, slot, new(msgId, msgBytes, msgWalkedUp, msgReadAt, whirl));
+    }
+
+    static void EnqueueHoldGrace(Player player, HoldGraceState slot, HeldInput input)
     {
         if (slot.Pending.Count >= MaxHoldGracePending)
         {
@@ -271,7 +281,7 @@ public static partial class Game
             }
             slot.Pending.RemoveAt(evict >= 0 ? evict : 0);
         }
-        slot.Pending.Add((msgId, msgBytes, msgWalkedUp));
+        slot.Pending.Add(input);
     }
 
     static void ClearHoldGraceDeferral(Player player, bool preserveChannelEnd = false)
@@ -312,7 +322,7 @@ public static partial class Game
         InstanceProtocol.IsChannelUpdate(id)
             || id is InstanceProtocol.ChannelEndId or InstanceProtocol.RetargetActionId;
 
-    static bool HasNonChannelAction(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp)> items)
+    static bool HasNonChannelAction(ReadOnlySpan<HeldInput> items)
     {
         for (int i = 0; i < items.Length; i++)
             if (!IsHoldGraceFollowUp(items[i].Id)) return true;
@@ -346,7 +356,8 @@ public static partial class Game
 
     static async Task DrainHoldGraceAsync(Player p, HoldGraceState cur, int gen, int epoch, int interruption)
     {
-        void PreserveRemainingChannelEnds(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp)> items, int start)
+        void PreserveRemainingChannelEnds(
+            ReadOnlySpan<HeldInput> items, int start)
         {
             if (p.Closed || p.LeavingArea || p.PlayerLife == 0
                 || p.Connection.LockstepClient
@@ -358,7 +369,7 @@ public static partial class Game
             for (int i = start; i < items.Length; i++)
             {
                 if (items[i].Id != InstanceProtocol.ChannelEndId) continue;
-                EnqueueHoldGrace(p, cur, items[i].Id, items[i].Bytes, items[i].WalkedUp);
+                EnqueueHoldGrace(p, cur, items[i]);
                 preserved = true;
             }
             if (preserved && !p.Paused)
@@ -384,7 +395,7 @@ public static partial class Game
                         cur.Epoch = epoch;
                         cur.InterruptionGeneration = interruption;
                         for (int ri = 0; ri < batch.Length; ri++)
-                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp);
+                            EnqueueHoldGrace(p, cur, batch[ri]);
                         ScheduleHoldGraceReplay(p, cur, epoch, interruption, again, cur.Retries + 1);
                         return;
                     }
@@ -403,7 +414,7 @@ public static partial class Game
                     for (int k = 0; k < batch.Length; k++)
                     {
                         if (batch[k].Id != InstanceProtocol.ChannelEndId) continue;
-                        await OnClientMessagesCore([(batch[k].Id, batch[k].Bytes)], [], p, 0, batch[k].WalkedUp,
+                        await OnClientMessagesCore([(batch[k].Id, batch[k].Bytes)], [], p, batch[k].ReadAt, batch[k].WalkedUp,
                             MaxHoldGraceDefers, replayed: true);
                         if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                             || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
@@ -435,17 +446,17 @@ public static partial class Game
                         cur.Epoch = epoch;
                         cur.InterruptionGeneration = interruption;
                         for (int ri = qi; ri < batch.Length; ri++)
-                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp);
+                            EnqueueHoldGrace(p, cur, batch[ri]);
                         for (int ni = 0; ni < newer.Length; ni++)
-                            EnqueueHoldGrace(p, cur, newer[ni].Id, newer[ni].Bytes, newer[ni].WalkedUp);
+                            EnqueueHoldGrace(p, cur, newer[ni]);
                         if (HasNonChannelAction(batch.AsSpan(qi)) || HasNonChannelAction(newer))
                             p.HeldMove = null;
                         ScheduleHoldGraceReplay(p, cur, epoch, interruption, reLeft, cur.Retries + 1);
                         return;
                     }
                     var item = batch[qi];
-                    await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, 0, item.WalkedUp, MaxHoldGraceDefers,
-                        replayed: true);
+                    await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, item.ReadAt, item.WalkedUp, MaxHoldGraceDefers,
+                        replayed: true, bufferedWhirl: item.Whirl);
                     if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                         || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                         || p.ActionInterruptionGeneration != interruption)
@@ -473,8 +484,12 @@ public static partial class Game
         OnClientMessagesCore(messages, unknown, player, readAt, walkedUp, holdGraceRetries: 0);
 
     static async Task OnClientMessagesCore(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
-        Player player, long readAt, bool walkedUp, int holdGraceRetries, bool replayed = false)
+        Player player, long readAt, bool walkedUp, int holdGraceRetries, bool replayed = false,
+        WhirlingBladesInput? bufferedWhirl = null)
     {
+        // Replaying after a hold starts the use now, but the aim still belongs to the original socket read.
+        long aimReadAt = readAt;
+        if (replayed) readAt = 0;
         for (int msgIndex = 0; msgIndex < messages.Count; msgIndex++)
         {
             var (id, bytes) = messages[msgIndex];
@@ -544,7 +559,8 @@ public static partial class Game
                 if (player.PendingTransfer is { } leaving) _ = AreaFrames.Start(() => RunTransfer(player, leaving));
                 continue;
             }
-            if (id is InstanceProtocol.UseSkillAtLocationId or InstanceTransfer.UseSkillOnObjectId) WalkOffNpcList(player);
+            if (id is InstanceProtocol.UseSkillAtLocationId or InstanceTransfer.UseSkillOnObjectId)
+                await WalkOffNpcList(player);
             if (!replayed && !player.Connection.LockstepClient
                 && id is InstanceProtocol.ChannelEndId or InstanceProtocol.RetargetActionId
                 && HoldGraceStates.TryGetValue(player, out var channelSlot)
@@ -555,7 +571,7 @@ public static partial class Game
                 if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
                     && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
                 {
-                    EnqueueHoldGrace(player, channelSlot, id, bytes, walkedUp);
+                    EnqueueHoldGrace(player, channelSlot, id, bytes, walkedUp, aimReadAt);
                     if (!channelSlot.InFlight && HoldEndsWithin(player, HoldEndGraceSeconds) <= 0)
                     {
                         channelSlot.Scheduled = false;
@@ -596,7 +612,7 @@ public static partial class Game
                         }
                         // Defer only hold-grace-subject action/channel messages so flasks, pause, exit, and chat run
                         // immediately.
-                        EnqueueHoldGrace(player, slot, id, bytes, walkedUp);
+                        EnqueueHoldGrace(player, slot, id, bytes, walkedUp, aimReadAt);
                         if (!IsHoldGraceFollowUp(id)) player.HeldMove = null;
                         if (!slot.Scheduled && !slot.InFlight)
                             ScheduleHoldGraceReplay(player, slot, epoch, interruption, left,
@@ -612,7 +628,7 @@ public static partial class Game
                         if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
                             && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
                         {
-                            EnqueueHoldGrace(player, slotToDrain, id, bytes, walkedUp);
+                            EnqueueHoldGrace(player, slotToDrain, id, bytes, walkedUp, aimReadAt);
                             if (!IsHoldGraceFollowUp(id)) player.HeldMove = null;
                             if (!slotToDrain.InFlight)
                             {
@@ -738,7 +754,7 @@ public static partial class Game
                             {
                                 at = Math.Max(at, ProjectileWorldTime(player));
                                 CancelMeleeRepeats(player, at);
-                                walkAction = Interlocked.Increment(ref player.ActionCount);
+                                walkAction = BumpPlayerAction(player);
                                 if (player.Connection.LockstepClient) player.Walk.Order(use.X, use.Y, at);
                                 else arrive = player.Walk.Approach(use.X, use.Y, walkRange, at, tolerance, projectile?.Precision ?? 1).At;
                                 SetChannelSkill(player, 0, at);
@@ -850,7 +866,7 @@ public static partial class Game
                     if (chargeBonus == 0) EndShieldChargeIfInterrupted(player, isMove: actionName == "Move");
                     CancelMeleeRepeats(player, at);
                     int previousAction = Volatile.Read(ref player.ActionCount);
-                    action = Interlocked.Increment(ref player.ActionCount);
+                    action = BumpPlayerAction(player);
                     if (canContinueChargeMove)
                         MarkShieldChargeMoveCancel(player, previousAction, action);
                     // Predictive starts a Move at input time. A queued order must see the bodies at
@@ -862,8 +878,9 @@ public static partial class Game
                     // the walk in progress first, and its own path starts a frame later (RepathLockstepCyclone).
                     if (inPlace && chargeBonus == 0)
                     {
-                        if (lockstep) player.Walk.Cancel(actionAt);
-                        else if (!movingChannelCast) player.Walk.Order(px, py, at);
+                        // A default swing stops the walk at the frame that actually carries its start below.
+                        if (lockstep && cast) player.Walk.Cancel(actionAt);
+                        else if (!lockstep && !movingChannelCast) player.Walk.Order(px, py, at);
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
@@ -874,7 +891,7 @@ public static partial class Game
                     else if (resolvedTravel && travelTo is { } fd)
                     {
                         // A Flame Dash that plays its start-up moves at its contact (FlameDashMoveDelay).
-                        dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Slot, actionAt) : 0;
+                        dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Slot, actionAt, action) : 0;
                         if (dashMoveDelay > 0)
                         {
                             int moving = action;
@@ -925,8 +942,13 @@ public static partial class Game
                 {
                     if (!TryBeginAttackUse(player, use.SkillId, gem.Effect, at,
                         acceptedAt => { at = acceptedAt; StartAction(); }, out cooldownUse,
-                        acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt, use.Slot)) is not null))
+                        acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y),
+                            acceptedAt, use.Slot)) is not null,
+                        use.Slot, out var beforeLeap))
+                    {
+                        await ReconcileRejectedPredictiveLeap(player, gem.Effect, use.Slot, beforeLeap);
                         continue;
+                    }
                 }
                 else if (resolvedTravel)
                 {
@@ -1005,6 +1027,14 @@ public static partial class Game
                         shieldCharge: chargeBonus != 0);
                 Func<Task> echo = async () =>
                 {
+                    // Both lockstep players and observers can discard a raw out-of-range leap
+                    // (live 2026-12-01, 128 cells). Use the client's variant-specific aim clamp.
+                    byte[] StartRecord()
+                    {
+                        var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
+                            SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
+                        return InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
+                    }
                     string echoPrefix = predictedMovement
                         ? $"0x01ac predicted {gem.Name} acknowledged"
                         : "0x01ab action started";
@@ -1026,20 +1056,19 @@ public static partial class Game
                         await Send(player, [], echoLog, still: EchoStill, atGate: () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                            byte[] reply = [.. InstanceProtocol.ActionStarted(player.Id, px, py, use.X, use.Y, use.SkillId, use.Slot, use.Flags),
-                                .. cast ? InstanceProtocol.ActionEnded(player.Id) : []];
+                            byte[] reply = [.. StartRecord(), .. cast ? InstanceProtocol.ActionEnded(player.Id) : []];
                             return LeapSlamAcknowledgement(player, reply);
                         });
                     else
                         await SendWorldRecords(player, player.Id, () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                            // A Leap Slam aimed beyond its range is sent with the in-range point it lands toward (LeapSlam.Target,
-                            // the client's own clamp): a lockstep client did not play the action at the far aim a zoomed-out
-                            // camera allows, and stood still while the server landed it (live 2026-12-01, aim 128 cells away).
-                            var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
-                                SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
-                            var started = InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
+                            if (player.Connection.LockstepClient && !cast && inPlace)
+                            {
+                                if (StopLockstepDefaultAttack(player, action, delayActionAt) is not { } stop) return null;
+                                (px, py) = stop.From;
+                            }
+                            var started = StartRecord();
                             if (flicker && flickerTo is { } to)
                             {
                                 using (ProjectileMutation(player, phase: "send"))
@@ -1071,7 +1100,8 @@ public static partial class Game
                 Mark("echo");
                 if (acknowledged && (leap is not null || flameDash && travelTo is not null))
                     StartMovementSkillDelay(player, use.Slot, delayActionAt,
-                        MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Slot, leap is not null));
+                        MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Slot, leap is not null),
+                        cooldownUse?.ActionToken ?? action);
                 if (chargeBonus != 0 && !acknowledged) continue;
                 if (!projectileRuntime && !acknowledged) continue;
                 if (!cast && inPlace && use.SkillId == SkillCatalog.FirstSkillId)
@@ -1132,9 +1162,10 @@ public static partial class Game
             {
                 // The client chose lockstep (07 §6): it is served as it asks. Only accepted requests are timed, after
                 // the handler decides whether they were ignored/rejected.
-                bool accepted = ApplyLockstepRequest(player, id, bytes);
+                bool accepted = ApplyLockstepRequest(player, id, bytes, out var terminal);
                 if (accepted && ConnectionPerformance.TraceLockstep)
                     player.Connection.Performance.LockstepRequest(readAt, id);
+                if (!terminal.IsCompletedSuccessfully) await terminal;
                 if (id == InstanceProtocol.LockstepMoveUpdateId && !HeldLockstepAimedChannel(player))
                     await AimLockstepChannel(player);
             }
@@ -1169,7 +1200,7 @@ public static partial class Game
             {
                 var use = InstanceTransfer.ReadUseSkillOnObject(bytes);
                 // In the background: the player may first walk to the target, and the read loop must keep answering ticks.
-                _ = OnUseObject(player, use, player.ClockAt(readAt));
+                _ = OnUseObject(player, use, player.ClockAt(readAt), player.RawClockAt(aimReadAt), bufferedWhirl);
             }
             else if (id == InstanceProtocol.BindSkillId)
             {
@@ -1586,32 +1617,36 @@ public static partial class Game
                     {
                         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00de weapon swap to set {wanted + 1}: refused ({swapRefusal})");
                     }
-                    else if (wanted != swapItems.WeaponSet && TryAdmitWeaponSwapLocked(player, swapNow))
+                    else if (wanted != swapItems.WeaponSet && !swapItems.HasOfferedWeapon()
+                        && TryAdmitWeaponSwapLocked(player, swapNow))
                     {
                         var sourcesBefore = PlayerSkillSourcesLocked(player);
                         var before = new[] { PlayerInventories.Weapon1, PlayerInventories.Offhand1, PlayerInventories.Weapon2, PlayerInventories.Offhand2 }
                             .ToDictionary(r => r, r => swapItems.Items(r).ToArray());
                         swapItems.SwapWeaponSets(wanted);
-                        finalWeaponSet = wanted;
-                        swapped = true;
-                        player.Summons.RefreshAt = 0;
-                        RemoveRallyingCryOnWeaponSwapLocked(player);
-                        using (new PlayerStatScope(player, fresh: true))
+                        finalWeaponSet = swapItems.WeaponSet;
+                        swapped = finalWeaponSet == wanted;
+                        if (swapped)
                         {
-                            if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
-                            else RecomputePoolsAndSpeed(player);
-                            ReconcileBeastCompanionsLocked(player);
-                            ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
-                            RefreshVaalSouls(player);
-                        }
-                        foreach (var (row, old) in before)
-                        {
-                            uint inv = PlayerInventories.InventoryId(row);
-                            var now = swapItems.Items(row).ToArray();
-                            if (old.Length + now.Length == 0) continue;
-                            swapOutputs.Add((InstanceItems.InventoryChange(inv, swapItems.NextRevision(row),
-                                [.. old.Select(i => i.Id)], now),
-                                $"0x00bf inventory {inv}: weapon swap, {old.Length} out, {now.Length} in"));
+                            player.Summons.RefreshAt = 0;
+                            RemoveRallyingCryOnWeaponSwapLocked(player);
+                            using (new PlayerStatScope(player, fresh: true))
+                            {
+                                if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
+                                else RecomputePoolsAndSpeed(player);
+                                ReconcileBeastCompanionsLocked(player);
+                                ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
+                                RefreshVaalSouls(player);
+                            }
+                            foreach (var (row, old) in before)
+                            {
+                                uint inv = PlayerInventories.InventoryId(row);
+                                var now = swapItems.Items(row).ToArray();
+                                if (old.Length + now.Length == 0) continue;
+                                swapOutputs.Add((InstanceItems.InventoryChange(inv, swapItems.NextRevision(row),
+                                    [.. old.Select(i => i.Id)], now),
+                                    $"0x00bf inventory {inv}: weapon swap, {old.Length} out, {now.Length} in"));
+                            }
                         }
                     }
                 }

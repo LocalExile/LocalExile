@@ -37,8 +37,9 @@ after the status are the research done before the act was built. What differs fr
 - a9q5: the Bottled Storm is used by carrying it to the sand barrier (`On.NearWith`: it has no use action and the barrier
   no interaction), which takes it, transitions the barrier and opens The Oasis.
 - The membrane into The Belly of the Beast is created from the layout's graph node and gated by `SinEnterBeast`; its seven
-  blockers lift with it. SinQuarry, SinCore and Lilly (after the Trinity) are created; the heart portals and the seed of
-  corruption are not (the driver teleports to the spirits and the Trinity).
+  blockers lift with it. SinQuarry, SinCore, Lilly (after the Trinity) and the seed of corruption are created. The three
+  heart portals are the layout's `UnholyTrioSubBossPortal` transitions, retargeted to the organ rooms; the driver
+  teleports to the spirits and the Trinity.
 - In `boss_2.arm`, `MalachaiDepthsReturn` is the hub's `teleport2-%areaname%`, paired with `telepad2` at the
   Black Core entrance in `core_entrance_1.arm`. The organ portal slots share the hub room.
 
@@ -94,7 +95,7 @@ with `a9q1-PortalsOpen` missing. No reward offer.
 | General Adus | MV 6211 | `mapboss` of `Act9/Area9/Rooms/boss.arm` | placed | kill → chest state 2 |
 | Theurgic Precipitate Machine | `TheurgicPrecipitate` (Positioned, BaseEvents, Animated, Chest, Stats, ObjectMagicProperties, InteractionAction, MinimapIcon, Transitionable) | room line (232, 217) of `boss.arm` (in room-points) | not created | chest→item drop, Transitionable 1→2 on Adus' death |
 | The Basilisk | MV 6150 | `mapboss` of `Act9/Area6/Rooms/Unique/boss_01.arm` | placed | drop Ingredient2 on death (once, while not carried/delivered) |
-| SinQuarry | `Metadata/NPC/Act9/SinQuarry` (NPCs 289; StateMachine `open_animation`) | room line (166, 90) of `Act9/Area8/Rooms/exit.arm` | **not created (out-of-town NPC)** | create; row 1376's script |
+| SinQuarry | `Metadata/NPC/Act9/SinQuarry` (NPCs 289; StateMachine `open_animation`) | room line (166, 90) of `Act9/Area8/Rooms/exit.arm` | created (out-of-town NPC); row 1376 is scripted | |
 | Beast membrane | `Metadata/QuestObjects/Act9/BeastMembraneTransition` (AreaTransition + Transitionable; MinimapIcon `show_flag = SinEnterBeast`; client Timer 4.3 s) and `BeastMembraneAnimated` (server_only, Transitionable) | tile `Mountain/Quarry/Feature/BeastMembrane.tdt` records `…_membrane_transition` / `…_BeastMembrane` | not created | quest-gated transition into 2_9_10_1 (`FlagToEnter(2_9_8 → 2_9_10_1)` = `SinEnterBeast`), created transitioned when the flag is set |
 | Membrane blockers | `Metadata/QuestObjects/Act9/BeastMembraneBlocker` ×7 (`blocking`, `unblock_quest_flag = SinEnterBeast`, no_serialise) | room lines of `exit.arm` (125, 105…140) | client-side | close the server walk estimate (QuestBarriers) until the flag |
 | SinCore | `Metadata/NPC/Act9/SinCore` (NPCs 292; StateMachine `open_portals`, `dark_ember`) | room line (329, 268) of `IntroRooms/Unique/boss_2.arm` | created; scripts of 1386/1388 | per-instance portal deaths also gate access for characters replaying completed quests |

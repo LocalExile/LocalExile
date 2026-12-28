@@ -1078,8 +1078,7 @@ public static class GuildFeature
         }
         if (error is not null) { await Reply(player, error); return true; }
 
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
+        EndNpcTalk(player);
         ushort personalHash = global::Game.HomeHideout(player)?.Hash16 ?? 0;
         await SendSafely(player, InstanceNpcs.Talk(0), "0x0084 close guild hideout dialogue");
         await PushGuildLeagueFlags(player);

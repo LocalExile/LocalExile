@@ -566,6 +566,7 @@ public static class DeepwaterProgression
         bool isHubOwner)
     {
         if (talk.Npc is < ValerieRow or > VesperCraftingRow) return true;
+        var dialogue = NpcDialogue.ForOption(player);
         var modPlayer = PlayerOf(player);
 
         // 1. Auto-Lanterns toggle (NPCTalkCategory RightMenu: #3950/#3978 enable, #3951/#3979 disable).
@@ -573,14 +574,14 @@ public static class DeepwaterProgression
         {
             await SetLeagueQuestFlags(player, [AutoLanternsLqf]);
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": Auto-Lanterns enabled (LQF {AutoLanternsLqf})");
-            await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed (Auto-Lanterns on)");
+            await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options refreshed (Auto-Lanterns on)", still: dialogue.Current);
             return false;
         }
         if (talk.Row is 3951 or 3979 || talk.Script.Contains("DeepwaterAutoLanternsActive", StringComparison.Ordinal))
         {
             await SetLeagueQuestFlags(player, [AutoLanternsLqf], on: false);
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": Auto-Lanterns disabled (LQF {AutoLanternsLqf} cleared)");
-            await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed (Auto-Lanterns off)");
+            await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options refreshed (Auto-Lanterns off)", still: dialogue.Current);
             return false;
         }
 
@@ -597,17 +598,14 @@ public static class DeepwaterProgression
             }
             if (!ClientHasQuestFlag(player, CraftSeenFlag))
                 await SetQuestFlags(player, [CraftSeenFlag]);
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Valerie's dialogue ends (NPCTalk {talk.Row})");
-            await modPlayer.Send(InstanceWaypoints.OpenUi(DeepwaterCrafting.CraftingUi),
-                $"0x007b open DeepwaterCraftingWindow (kind 0x{DeepwaterCrafting.CraftingUi:x2}, NPCTalk {talk.Row})");
+            await DeepwaterCrafting.OpenCrafting(dialogue, talk, "Valerie");
             return false;
         }
 
         // 3. Normal ring tutorial offers (#132 Coral Ring ilvl 11, #134 Iron/Paua Ring ilvl 3):
         //    QuestRewards has Level > 1 with Rarity = null, which QuestRewardCatalog.Create omits; open the native 0x600 window directly.
         if (talk.RewardOffer is OfferVesperRing or OfferTutorialRing)
-            return await OpenNormalRingOffer(module, player, talk, talk.RewardOffer.Value);
+            return await OpenNormalRingOffer(module, dialogue, talk, talk.RewardOffer.Value);
 
         // 4. Fallback quest-item offers (#137 Velka's Allflame, #138 Sulphur Purifier):
         //    Deepwater quest items have no .it quest_grant_flag (only QuestItems.dat TriggeredQuestFlag), so QuestRewardCatalog.Taken
@@ -643,12 +641,16 @@ public static class DeepwaterProgression
         return true;
     }
 
+    internal static Task FinishHandIn(Player player, NpcCatalog.Talk talk) =>
+        talk.Row == 3975 && HasLeagueFlag(player, VelkaFlameGivenLqf)
+            ? ReviveVesper(player) : Task.CompletedTask;
+
     /// <summary><c>GameEvents.NpcTalkScript</c>: a Deepwater row's talk ended (FinishNPCChat already closed it). Runs what
     /// its Script does then: "The Allflame's Power" (#3964/#3972) hands in Fairgraves' Allflame, completes Q210 (LQF 1859,
     /// 1891) and plays give_flame = 1, Vesper's cansee = 1 and the Stage 1 bench's disable_targetable = 1 (the
-    /// DirtyStateMachine calls); "Velka's Allflame" (#3975) hands in Velka's Allflame, completes Q211 (LQF 1885, 1888) and
-    /// plays revive_vesper = 1 and the CorpseBattery's open = 1; "Velka's Barrier" (#3911) adds VelkaFightableBuff for 2 s
-    /// after 0.5 s. False for any other row.</summary>
+    /// DirtyStateMachine calls). After the Q211 hand-in, "Velka's Allflame" (#3975) plays revive_vesper = 1 and the
+    /// CorpseBattery's open = 1. "Velka's Barrier" (#3911) adds VelkaFightableBuff for 2 s after 0.5 s.
+    /// False for any other row.</summary>
     public static async Task<bool> OnTalkEnded(IModuleContext module, Player player, NpcCatalog.Talk talk, Func<Player, Task>? onVesperAwoke = null)
     {
         if (talk.Npc is < ValerieRow or > VesperCraftingRow) return false;
@@ -672,7 +674,10 @@ public static class DeepwaterProgression
         if (talk.Row == 3975)
         {
             if (player.Closed || player.LeavingArea) return true;
-            await ReviveVesper(player);
+            // A line already playing at module reload may still have its item.
+            if (ClientHasQuestFlag(player, HaveBossAllflameFlag)
+                || QuestItems.Carried(ItemsOf(player)).Any(c => c.Item.Item.TypeHash == VelkaAllflameHash))
+                await ReviveVesper(player);
             if (Scenes.TryGetValue(player, out var scene))
             {
                 if (scene.DeckValerieId != 0 && scene.DeckValerieNpc?.Row == ValerieVesperReviveRow)
@@ -749,8 +754,10 @@ public static class DeepwaterProgression
             await SetLeagueQuestFlags(player, [ReturnTheFavourLqf]);
     }
 
-    static async Task<bool> OpenNormalRingOffer(IModuleContext module, Player player, NpcCatalog.Talk talk, int offer)
+    static async Task<bool> OpenNormalRingOffer(IModuleContext module, NpcDialogue dialogue, NpcCatalog.Talk talk, int offer)
     {
+        var player = dialogue.Player;
+        if (!dialogue.Current()) return false;
         var modPlayer = PlayerOf(player);
         bool alreadyTaken = offer == OfferVesperRing
             ? HasLeagueFlag(player, VesperRingTakenLqf)
@@ -758,8 +765,8 @@ public static class DeepwaterProgression
         if (alreadyTaken)
         {
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} offer {offer}: refused (already taken)");
-            if (player.TalkingTo != 0)
-                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
+            if (dialogue.Id != 0)
+                await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options refreshed after refusal", still: dialogue.Current);
             return false;
         }
 
@@ -782,8 +789,8 @@ public static class DeepwaterProgression
         }
         if (rewardItems.Count == 0)
         {
-            if (player.TalkingTo != 0)
-                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after empty offer");
+            if (dialogue.Id != 0)
+                await Send(player, InstanceNpcs.Talk(dialogue.Id), $"0x0084 npc 0x{dialogue.Id:x}: options refreshed after empty offer", still: dialogue.Current);
             return false;
         }
 
@@ -793,14 +800,7 @@ public static class DeepwaterProgression
         if (talk.StartFlag is { } sf && !ClientHasQuestFlag(player, sf))
             await SetQuestFlags(player, [sf]);
 
-        player.InNpcTalk = false;
-        player.NpcRewardOffer = offer;
-        player.NpcRewardItems = rewardItems.ToDictionary(x => x.Id, x => x.Item);
-        await modPlayer.Send(InstanceInventories.AddInventory(0x600, NpcShops.Tab, NpcShops.Manager,
-            QuestRewardCatalog.Arrange(rewardItems, catalog)),
-            $"0x00c0 quest reward inventory: offer {offer}, {rewardItems.Count} ring choice(s)");
-        await modPlayer.Send(InstanceNpcs.OpenQuestReward(0x600, checked((ushort)offer)),
-            $"0x0087 reward inventory 0x600: quest reward offer {offer}");
+        await PublishNpcReward(dialogue, offer, rewardItems);
         return false;
     }
 
@@ -808,6 +808,7 @@ public static class DeepwaterProgression
         string itemId, string questFlag, int requiredLqf, int refusedLqf, int[] setLqfs)
     {
         var modPlayer = PlayerOf(player);
+        var dialogue = NpcDialogue.ForOption(player);
         var catalog = ItemsFor(player);
         if (!HasLeagueFlag(player, requiredLqf) || HasLeagueFlag(player, refusedLqf)
             || catalog.Find(itemId) is not { Supported: true } type)
@@ -822,8 +823,7 @@ public static class DeepwaterProgression
         {
             module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (already carried)");
             await SyncQuestItemFlags(player);
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: {talk.Option} (already carried)");
+            await CloseTalk(dialogue, $"0x0084 object 0: {talk.Option} (already carried)");
             return false;
         }
 
@@ -840,8 +840,7 @@ public static class DeepwaterProgression
         {
             await modPlayer.Send(InstanceChat.ChatLine($"Make room in your inventory to take {type.Name}."),
                 "0x0017 chat line: inventory full for fallback quest item");
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: {talk.Option} (no room)");
+            await CloseTalk(dialogue, $"0x0084 object 0: {talk.Option} (no room)");
             return false;
         }
 
@@ -857,19 +856,16 @@ public static class DeepwaterProgression
             await SetQuestFlags(player, [questFlag]);
         if (setLqfs.Length > 0)
             await SetLeagueQuestFlags(player, setLqfs);
-        ClearTalk(player);
-        await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: {talk.Option} granted");
+        await CloseTalk(dialogue, $"0x0084 object 0: {talk.Option} granted");
         module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": granted {type.Name}");
         return false;
     }
 
-    static void ClearTalk(Player player)
+    internal static async Task<NpcDialogue?> CloseTalk(NpcDialogue dialogue, string log)
     {
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
-        player.NpcTalkScript = null;
+        if (dialogue.TryClose() is not { } closed) return null;
+        await closed.SendClose(log);
+        return closed.Current() ? closed : null;
     }
 
     static async Task<NpcCatalog.Npc> SendNpcState(Player player, uint id, NpcCatalog.Npc npc, string stateName, int value)

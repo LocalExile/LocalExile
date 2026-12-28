@@ -394,14 +394,24 @@ public static partial class Game
 
     /// <summary>Accepts an attack before its movement and action echo, with one time for readiness and the swing.</summary>
     public static bool TryBeginAttackUse(Player player, ushort skillId, int effect, double requestedAt,
-        Action<double> sideEffects, out CooldownUseTicket? ticket, Func<double, bool>? admit = null)
+        Action<double> sideEffects, out CooldownUseTicket? ticket, Func<double, bool>? admit = null) =>
+        TryBeginAttackUse(player, skillId, effect, requestedAt, sideEffects, out ticket, admit, null, out _);
+
+    readonly record struct AttackUseStart(int Action, int Epoch, int Interruption, int Teleports, double At);
+
+    static bool TryBeginAttackUse(Player player, ushort skillId, int effect, double requestedAt,
+        Action<double> sideEffects, out CooldownUseTicket? ticket, Func<double, bool>? admit,
+        ushort? sequence, out AttackUseStart before)
     {
         using (ProjectileMutation(player))
         {
             double at = Math.Max(requestedAt, ProjectileWorldTime(player));
+            before = new(player.ActionCount, player.ProjectileEpoch, player.ActionInterruptionGeneration,
+                player.Walk.TeleportCount, at);
             return TryBeginCooldownUseCore(player, effect, CooldownForSkill(player, skillId), false,
                 () => sideEffects(at), out ticket, null, true, at, skillId,
-                admit is null ? null : () => admit(at), reserveAttack: true);
+                admit is null ? null : () => admit(at), reserveAttack: true, triggered: false,
+                advanceProjectiles: false, attackSequence: sequence);
         }
     }
 
@@ -413,7 +423,8 @@ public static partial class Game
 
     static bool TryBeginCooldownUseCore(Player player, int effect, SingleUseCooldown? plan, bool instant,
         Action sideEffects, out CooldownUseTicket? ticket, int? actionToken, bool reserve, double? requestedAt,
-        ushort? skillId, Func<bool>? admit, bool reserveAttack, bool triggered, bool advanceProjectiles, double? cooldownAt = null)
+        ushort? skillId, Func<bool>? admit, bool reserveAttack, bool triggered, bool advanceProjectiles,
+        double? cooldownAt = null, ushort? attackSequence = null, double? attackDuration = null)
     {
         using (ProjectileMutation(player, advance: advanceProjectiles && !reserveAttack))
         {
@@ -489,7 +500,8 @@ public static partial class Game
                 if (!reserve || skillId is not ushort attacking || !SkillsFor(player).IsAttack(effect)
                     || IsTotemSkill(player, attacking) || vaal is not null) return false;
                 double at = requestedAt ?? ProjectileWorldTime(player);
-                double seconds = SupportedAttackSeconds(player, attacking);
+                double seconds = attackDuration ?? (attackSequence is ushort seq
+                    ? SupportedAttackSeconds(player, attacking, seq) : SupportedAttackSeconds(player, attacking));
                 if (!AttackReadyAt(player, at, MeleeRepeatAttackDeadline(player, at), seconds)) return false;
                 attack = (attacking, at, seconds);
             }

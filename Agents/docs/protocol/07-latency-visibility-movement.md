@@ -526,14 +526,16 @@ by 0x128. The [build contract manifest](../re/tooling.md#network-contract-eviden
 
 The Gateway currently differs: `ResyncPacketLocked` sends an unconditional 0x1b7 for each selected nearby monster
 and omits the player, to avoid correcting the player to an inaccurate server estimate. Both `landing` and `!landing`
-scans skip `Dead`, `Life <= 0`, `Asleep`, and `LivingCollision.PlayerPassesThrough(m)`; `landing` additionally skips
-`!m.Hostile || !LivingCollision.Blocks(m) || m.Walk.Slides || m.Walk.ChargesThrough`. `/oos`, recovery and the other
-resync callers use that substitution. It can move monsters that the native thresholded snapshot would leave alone;
-restoring player-first snapshots requires validating the server's player estimate as well.
+scans skip `Dead`, `Life <= 0`, `Asleep`, and `LivingCollision.PlayerPassesThrough(m)`.
+The landing scan also skips non-hostile monsters, non-blockers, slides before arrival and active charges.
+`/oos`, recovery and the other resync callers use that substitution.
+It can move monsters that the native thresholded snapshot would leave alone.
+Restoring player-first snapshots requires validating the server's player estimate as well.
 
-After a solo Predictive Frostblink or Shield Charge, the Gateway aligns hostile blockers with 0x1b7. It ends
-their server walks on the transmitted cells because the client clears its partial steps there. The check includes
-the step search margin. A one-cell difference can send the next walk around opposite sides of a pack.
+After a solo Predictive Frostblink or Shield Charge, the Gateway aligns hostile blockers with 0x1b7.
+It ends ordinary walks at the transmitted cells because the client clears its partial steps there.
+A leap that has arrived but still awaits contact gets the same correction and keeps its pending impact.
+The check includes the step search margin. A one-cell difference can send the next walk around opposite sides of a pack.
 Shared instances and Lockstep skip this adjustment.
 
 After a solo Frostblink in either mode, the Gateway allows time to cross the landing region and finish the current
@@ -1046,6 +1048,11 @@ the 0x1d1's frame to its next order, 14 frames later (tick trace 2026-11-10), wh
 walk when the recovery ends. So the Gateway ends a lockstep player's walk in the frame the 0x1d1 goes out in
 (`PlayerHitRecoveryRecordLocked`) and holds and resumes only a predictive player's; a freeze's 0x1d1 is the same message
 and is handled the same way, though no freeze is traced.
+
+A viewer can join after a stun interrupts a leap or charge but before the 0x1d1 goes out. Neither TakeHit nor the
+life update on death carries a position. The last Lockstep steps can still hit a body after that frame is written.
+If a viewer missed the movement and the monster left its create cell, the server sends that viewer the checked
+stop cell (0x1b7) after the movement pass.
 
 **Keeping the estimate's walk the client's.** The client's walk is exact in time (§5, the lockstep tick), so the
 estimate's steps fall in the client's frames as long as the two start a walk in the same frame with the same phase. The

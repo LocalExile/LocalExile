@@ -58,6 +58,11 @@ public static partial class Game
             public int Damage, Chaos;
             public byte HitCode;
             public bool Critical;
+            /// <summary>The release is one hit: its cuts inflict one Hallowing Flame between them.</summary>
+            public bool Hallowed;
+            /// <summary>The Hallowing Flame the one cut that gained from one used:
+            /// the released hit removes one.</summary>
+            public HallowingFlameEntry? Flame;
             public Cull Cull;
             /// <summary>The cuts' physical damage before reduction: what the released hit's one impale stores a share of.</summary>
             public double ImpalePhysical;
@@ -66,12 +71,14 @@ public static partial class Game
         }
 
         public void Add(uint id, SpawnedMonster target, int damage, int chaos, bool critical, byte hitCode,
-            Cull cull, double impalePhysical, ImpaleRules impale, Action<double, CutPart, ulong> effects)
+            Cull cull, double impalePhysical, ImpaleRules impale, HallowingFlameEntry? flame,
+            Action<double, CutPart, ulong> effects)
         {
             if (!Targets.TryGetValue(target, out var wound)) Targets.Add(target, wound = new(id));
             wound.Damage = ActorScale.Saturate((long)wound.Damage + damage);
             wound.Chaos = ActorScale.Saturate((long)wound.Chaos + chaos);
             wound.HitCode = hitCode;
+            wound.Flame = flame ?? wound.Flame;
             wound.ImpalePhysical += impalePhysical;
             // The release is critical when any cut was, so it impales as a critical cut would.
             if (critical || !wound.Critical) wound.Impale = impale;
@@ -211,6 +218,15 @@ public static partial class Game
         KillLootSupport.Read(skillStats).Record(target);
     }
 
+    // The flame the cuts used or, once it has been replaced or has run out, the one an ordinary hit would remove now.
+    static void ConsumeVaalFlickerFlameLocked(Player player, SpawnedMonster target,
+        HallowingFlameEntry used, double now)
+    {
+        var chosen = used.Until > now && HallowingFlameStacks.TryGetValue(target, out var list) && list.Contains(used)
+            ? used : SelectHallowingFlameLocked(target, player, false, now);
+        if (chosen is not null) ConsumeHallowingFlameLocked(player, target, chosen, now);
+    }
+
     static async Task SettleVaalFlickerCuts(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         VaalFlickerCuts cuts, ushort sequence, Func<bool> current)
@@ -235,7 +251,9 @@ public static partial class Game
                     RampageOnMeleeHitLocked(player, target, true, stats), stats, allyAt: null,
                     cull: wound.Cull, cullPlayer: stats, chaosDamage: wound.Chaos,
                     ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true,
-                    impaleBonus: impaled.Damage - wound.Damage);
+                    impaleBonus: impaled.Damage - wound.Damage,
+                    onAccepted: wound.Flame is null ? null
+                        : () => ConsumeVaalFlickerFlameLocked(player, target, wound.Flame, now));
                 if (hit is not { } applied) continue;
                 if (applied.StageStarts)
                 {
@@ -261,7 +279,9 @@ public static partial class Game
             await NotifyMonsterHitCore(player, id, target, hit, damage, $"{gem.Name} (wounds)",
                 melee: false, sequence: sequence, deaths: deaths, hitCode: wound.HitCode, critical: wound.Critical,
                 skillStats: source.Stats, impaleReflected: impaleReflected);
+        // Preserve melee: false on wound release: NotifyMonsterHitCore uses it for the 0x01af presentation,
+        // and its own single-target kill fallback calls MonsterKilled(player, id, m, skillStats: skillStats).
         foreach (var (id, target) in deaths)
-            await MonsterKilled(player, id, target);
+            await MonsterKilled(player, id, target, skillStats: source.Stats);
     }
 }

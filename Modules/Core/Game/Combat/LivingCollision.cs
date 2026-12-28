@@ -68,7 +68,7 @@ public static partial class Game
 
         }, needsWork: () =>
         {
-            if (ServerTrace.Sync || !player.KillShares.IsEmpty) return true;
+            if (ServerTrace.Sync || VaalSoulsUnpresented(player) || !player.KillShares.IsEmpty) return true;
             if (player.Paused)
                 return IsMonsterRunner(player)
                     && (player.Instance.World.HeldBackMonsters.Count > 0 || MonsterEmerge.Unwatched(player));
@@ -129,7 +129,7 @@ public static partial class Game
                 double now = ProjectileWorldTime(player);
                 if (PlayerActionBlocked(player, now, now)) return null;
                 player.HeldMove = null;
-                Interlocked.Increment(ref player.ActionCount);
+                BumpPlayerAction(player);
                 var from = player.Walk.Order(use.X, use.Y, Math.Max(player.HitRecovery.Until, now - MonsterAiCadence.StepSeconds));
                 SetChannelSkill(player, 0, now);
                 return InstanceProtocol.ActionStarted(player.Id, from.X, from.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags);
@@ -248,7 +248,8 @@ public static partial class Game
         walks.Clear();
         // A Predictive visitor can advance its own walk-up between AI passes. Only the
         // runner may replay the shared monsters' and totems' steps against the area's bodies.
-        if (frame is not null || IsMonsterRunner(player))
+        bool stepMonsters = frame is not null || IsMonsterRunner(player);
+        if (stepMonsters)
         {
             // A lockstep client's killed monster walks until its death reaches the client (Player.Corpse). A monster the
             // grid has not listed yet joins it before this pass's steps (ClientEntityGrid: in the order the server added its
@@ -277,6 +278,7 @@ public static partial class Game
         if (frame is { } f)
         {
             StepFrames(player, walks, from, now, f.End - f.Start);
+            MonsterSkills.SettleTravelStops(player.Area, now);
             return;
         }
         var pending = buffers.Pending;
@@ -287,7 +289,11 @@ public static partial class Game
             if (walk.ArrivesAt > from) pending.Add((id, from));
             else if (!walk.Reached) repath = true;
         }
-        if (pending.Count == 0 && !repath) return;
+        if (pending.Count == 0 && !repath)
+        {
+            if (stepMonsters) MonsterSkills.SettleTravelStops(player.Area, now);
+            return;
+        }
         using var bodies = player.BeginMonsterBlockerFrame(from);
         for (int round = 0; round < 8; round++)
         {
@@ -316,6 +322,7 @@ public static partial class Game
             }
             if (pending.Count == 0) break;
         }
+        if (stepMonsters) MonsterSkills.SettleTravelStops(player.Area, now);
     }
 
     // A lockstep client's world ticks each server frame with every object in turn, in ascending object id (the object
@@ -510,6 +517,16 @@ public static partial class Game
         m.ClientChase = null;
     }
 
+    // Terrain can change after charge admission. A body can also stop the last
+    // step after a flinch has removed the charge's pass-through flag.
+    static void StopBlockedWalk(Player player, uint id, PlayerWalk walk, double at)
+    {
+        int? action = walk.DisplacementAction;
+        walk.StopAt(at);
+        if (action is int owner && player.Area.Monsters.TryGetValue(id, out var m) && ReferenceEquals(m.Walk, walk))
+            MonsterSkills.TravelStopped(m, owner, at);
+    }
+
     // One step of a walk, as the client checks it: false when it was blocked and ended the walk.
     static bool Step(Player player, Player.MonsterBlockerFrame bodies, uint id, GameServer.Core.World.PlayerWalk walk, double at, (int X, int Y) cell)
     {
@@ -517,14 +534,14 @@ public static partial class Game
         bool floor = walk.Slides || walk.Floor(cell.X, cell.Y);
         if (!floor)
         {
-            walk.StopAt(at);
+            StopBlockedWalk(player, id, walk, at);
             return false;
         }
         if (walk.ChargesThrough && !walk.Slides)
         {
             if (ShieldChargeStepBlocked(player, id, walk, at, cell))
             {
-                walk.StopAt(at);
+                StopBlockedWalk(player, id, walk, at);
                 return false;
             }
             if (id == player.Id) bodies.MovePlayer(cell.X, cell.Y);
@@ -537,7 +554,7 @@ public static partial class Game
             cell.X, cell.Y, walk.Size + 1, walk.Size + 4);
         if (body && !walk.WalksThrough && !walk.Slides)
         {
-            walk.StopAt(at);
+            StopBlockedWalk(player, id, walk, at);
             return false;
         }
         if (!body) walk.WalksThrough = false;

@@ -20,10 +20,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
+- Death clears timed charges and a volley consumes its arrows once, even during party stat updates.
+- Charge spends respect raised minimums and record the loss before callbacks can grant another charge.
 - Charge bonuses and displayed counts use the same stat inputs during overlapping party stat updates.
 
 - Party members can rebuild their charge stats concurrently during a Game module reload.
 - An Endurance Charge gain uses the same stat inputs for its maximum roll and Brine conversion.
+- Skills and flasks consume only charges above the minimum. Expiry triggers count only charges actually lost.
+  If the requested charge has expired, its loss effects still run when the spend fails.
 - Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
   and queue one ordered output item per projectile step; critical-hit Profane Ground rolls enqueue only with
   Rational Doctrine's chance. Kinetic Blast crit storms no longer fill the output queue and disconnect the client.
@@ -169,7 +173,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   out-of-range uses are refused and cost nothing.
   Each swing checks the area's living monsters in object ID order.
   Vaal Flicker Strike's cuts grant Rage as they land (live-verified); they use up Impales and the release leaves one
-  (offline checks only).
+  and removes a Hallowing Flame they used, or another eligible one if that is gone (offline checks only).
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Aspect of the Cat's phases follow every duration support and mastery, Swift Affliction included.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
@@ -454,7 +458,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Reservation Mastery's increased duration applies to non-curse aura skills.
   Mace Mastery's double damage chance applies to the default attack and area attack skills that take longer than
   1 second; Molten Strike's melee hit, totem, mirage warrior and projectile attacks do not roll it yet.
-  Mace Mastery crushes enemies on hit with maces and sceptres.
+  Mace Mastery crushes on hit with maces and sceptres, including attack totem, mirage, Tawhoa's and Devastation hits.
   Stun Mastery grants Adrenaline when you are stunned, for a time scaled by the stun duration.
   Stun Mastery stops hits against you from being critical strikes if you were stunned recently.
   Sword Mastery makes off hand accuracy equal to main hand accuracy while wielding a sword.
@@ -477,6 +481,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Trap, mine, totem, corpse explosion and item-triggered hits that now stun by their owner's rules use the player's
   stun chance, threshold and duration modifiers, with or without the mastery.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
+- Trap, mine, Flicker cuts, mirage, Fiery Impact, Tentacle Whip and Void Shot hits keep the weapon's chill, wither,
+  blind and maim.
+  The projectile hits of totems, traps, mines and mirages do not inflict Hallowing Flame yet.
+  Monsters can block trapped and mined attacks and the item attack novas.
 - Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
   Righteous Fire and the damaging ailments are not checked in game yet.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
@@ -558,13 +566,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   including when Generosity makes the aura ally-only. The aura ends when the last qualifying minion is gone.
 
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-  A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
-  Another attack may start at a Leap Slam's landing; a held Leap Slam still repeats at its attack time.
+  Lockstep players and observers receive the in-range Leap Slam aim, including Groundbreaking's shorter range.
+  Other attacks can start at landing, and Predictive repeats use the remaining clip time after skipping startup.
+  A rejected Predictive leap stops an unfinished walk at the same cell for the player and observers.
   Leap Slam and its variants (including Groundbreaking) force landing knockback through
   leap_slam_always_knockback_within_range.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
-  application deals more damage. Each spread keeps its remaining duration. Affected monsters show the debuff.
+  application deals more damage. Death spreads keep the caster and duration left at death. Monsters show the debuff.
   All combat kill paths spread it once; Transference spreads on hit and Subsiding keeps 75% per spread.
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
@@ -687,9 +696,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Venom Gyre catches returning blades, releases them with Whirling Blades and replenishes them during the Vaal buff.
 - Vaal souls (#308), including passive gain from Soulwick outside soul gain prevention,
   Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
+  Delayed kills grant nearby party souls at the killer's cap regardless of loot bonuses (client check pending).
   Vaal Ground Slam and its mercenary variant are warcry-exertable via vaal_skill_exertable.
   Vaal Fireball's launched spiral continues while walking. Pending launches end on death and stay ended after revival.
   Vaal skill duration modifiers lengthen Vaal Molten Shell and Vaal Spark. [11](../docs/protocol/11-skills.md)
+  Vaal skill duration lengthens the shocked ground of the player's Vaal Lightning Trap.
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
   and lucky damage rolls apply to socketed Vaal hits. Its on-use modifiers grant Elusive without refreshing an existing
@@ -855,7 +866,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Infernal Blow charges detonate on expiry or the sixth charge, and marked corpses explode in a separate radius;
   Immolation charges the attacker.
 - Poison contact uses the captured damage for the target's active ailments and vines, and reads recent poison at impact.
-- Pestilent Strike spreads a marked corpse's remaining poison damage as a separate chaos debuff.
+- Pestilent Strike spreads poison damage left at death as a chaos debuff even if a cleanse follows a lethal ignite.
 - Lightning Strike of Arcing resolves the melee strike and the bolt's escalating chain damage.
   Docs: [11](../docs/protocol/11-skills.md).
 - Molten Strike and its Zenith and Vaal versions: a melee hit that launches magma balls from the struck enemies, and
@@ -1079,6 +1090,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   clone-arrow attacks explicitly.
 - Lightning Conduit protects Shock within the cast area until contact, scales its hit with the target's Shock, and
   consumes that Shock on hit. Conduit of the Heavens selects up to its own target limit.
+  Server checks cover Shock ownership through pulls, equal replacements and interruption before contact.
 - Shock Nova releases a ring and a larger nova, including when cast by a totem, trap or mine. The ring applies the
   skill's shock chance, and the maximum shock modifier applies to both contacts. Triggered, it draws both in the
   worn skin.
@@ -1296,6 +1308,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.
 - Whirling Blades selects targets along its resolved slide and hits them in travel order.
+  Targeted Predictive uses preserve the landing for observers near walls, pending a live check in moving packs.
 - Suspend in Time records up to three manual non-channelled spell casts and replays them from sand mirages.
 - Flame Dash deals direct spell hits along its departure, travel segment, and landing.
 - Hexblast prioritizes hexed enemies when untargeted/triggered and removes a hex only from the primary target.

@@ -186,7 +186,7 @@ public static partial class Game
     {
         var burns = TrarthusBurns.GetOrCreateValue(monster);
         burns.SetExpiryRate(now, monster.RecipientDebuffRate);
-        if (!burns.Add(now, burn.DamagePerSecond, burn.RemainingSeconds)) return;
+        if (!burns.Add(now, burn.DamagePerSecond, burn.RemainingSeconds, default, spreadOwner: player)) return;
         TrarthusBurnTargets.GetOrCreateValue(player.Area).Add(id);
         ShowDotBuffLocked(player, id, burns, TrarthusBurnBuff, now);
         if (ServerTrace.Projectiles)

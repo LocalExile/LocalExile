@@ -823,6 +823,76 @@ public static partial class Game
         if (m.FleeTo is null && now >= m.Walk.ArrivesAt) FleeFromPlayer();
     }
 
+    // An interrupted leap can be above a gap. Follow the remaining line to its first legal landing.
+    internal static (int X, int Y) GroundedMonsterCell(SpawnedMonster m, (int X, int Y) at,
+        (int X, int Y)? landing = null)
+    {
+        if (!landing.HasValue && !m.Walk.Slides || m.Walk.Floor(at.X, at.Y)) return at;
+        foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(at, landing ?? m.Walk.Destination))
+            if (m.Walk.Floor(cell.X, cell.Y)) return cell;
+        // A barrier can close on the landing during flight. Search back toward takeoff as a fallback.
+        foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(at, m.Walk.Position(0)))
+            if (m.Walk.Floor(cell.X, cell.Y)) return cell;
+        return at;
+    }
+
+    internal static void InterruptMonsterWalk(SpawnedMonster m, double now, bool stopImmediately = false)
+    {
+        var walk = m.Walk;
+        void Stop()
+        {
+            if (stopImmediately) walk.StopAt(now);
+            else walk.Cancel(now);
+        }
+        if (!walk.Slides && walk.DisplacementAction is null) { Stop(); return; }
+        InterruptMonsterTravel(m, now, Stop);
+    }
+
+    // Death also commits the corpse clock when it stops the walk. Keep the original landing
+    // until the stop frame's last step has been checked, even if the frame began on the bank.
+    static void InterruptMonsterTravel(SpawnedMonster m, double now, Action stop)
+    {
+        var walk = m.Walk;
+        int? action = walk.DisplacementAction;
+        if (walk.Slides)
+        {
+            var here = walk.Position(now);
+            var landing = walk.Destination;
+            var ground = GroundedMonsterCell(m, here);
+            stop();
+            bool overGap = ground != here;
+            if (!overGap) ground = GroundedMonsterCell(m, walk.Destination, landing);
+            if (overGap || ground != walk.Destination)
+            {
+                walk.Teleport(ground.X, ground.Y, now);
+                if (action is int leap) MonsterSkills.TravelStopped(m, leap, now, placed: true);
+                if (m.Binding is { } binding)
+                    binding.Area.Delta.Add(binding.Id, MonsterPositionCorrection(binding.Id, m, ground));
+                return;
+            }
+        }
+        else stop();
+        if (action is int owner) MonsterSkills.TravelStopped(m, owner, now);
+    }
+
+    internal static bool HasLockstepViewer(Player player) =>
+        player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient);
+
+    // All viewers share this stop. A Lockstep client rejects a Move onto its own cell (07 §6).
+    static void StopHeldMonster(in MonsterPlanStep step, string reason)
+    {
+        var (player, id, m, plan, cadence, now, at, _) = step;
+        var ground = GroundedMonsterCell(m, at);
+        int action = NextPlannedAction(m);
+        if (ground != at || HasLockstepViewer(player))
+        {
+            m.Walk.Teleport(ground.X, ground.Y, now);
+            m.KnockbackPending = ground;
+        }
+        else plan.Moves.Add((id, m, action, PlaceMove(plan, m, ground, now), ground, reason));
+        CancelMonsterAction(player.Area, m, cadence);
+    }
+
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when
     /// the caller must skip the rest of this monster's pass. <paramref name="action"/> is the action factor the later
     /// phases also read.</summary>
@@ -834,18 +904,7 @@ public static partial class Game
         if (action == 0)
         {
             if (now < m.Walk.ArrivesAt || m.LastTarget is not null)
-            {
-                // A lockstep client takes no Move onto the walker's own cell (07 §6), so it gets a knockback's
-                // teleport onto that cell, as a Bear Trap's hold (below). How GGG stops a frozen monster is not traced.
-                if (player.Connection.LockstepClient)
-                {
-                    NextPlannedAction(m);
-                    m.Walk.Teleport(mx, my, now);
-                    m.KnockbackPending = (mx, my);
-                }
-                else plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is frozen"));
-                CancelMonsterAction(player.Area, m, cadence);
-            }
+                StopHeldMonster(step, "is frozen");
             else if (m.SwingGeneration == m.ActionGeneration && m.Attack is { InPlace: true })
             {
                 // No walk to stop. Invalidate the pending contacts even if the monster thaws before the next cue.
@@ -864,18 +923,7 @@ public static partial class Game
             bool walking = now < m.Walk.ArrivesAt || m.LastTarget is not null;
             Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) held by a Bear Trap at ({mx}, {my})"
                 + (walking ? $", its walk to {m.Walk.Destination} stopped" : ""));
-            if (walking)
-            {
-                if (!player.Connection.LockstepClient)
-                    plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is held by a Bear Trap"));
-                else
-                {
-                    NextPlannedAction(m);
-                    m.Walk.Teleport(mx, my, now);
-                    m.KnockbackPending = (mx, my);
-                }
-                CancelMonsterAction(player.Area, m, cadence);
-            }
+            if (walking) StopHeldMonster(step, "is held by a Bear Trap");
             m.ClientSwingAt = null;
             m.LastTarget = null;
             return true;

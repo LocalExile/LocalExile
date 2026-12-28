@@ -50,7 +50,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         {
             area.AssertOwner();
             if (fast.TryGetValue(id, out var previous) && ReferenceEquals(previous, value)) previous = null;
-            if (previous is not null) Detach(id, previous);
+            if (previous is not null) Detach(id, previous, replaced: true);
             fast[id] = value;
             base[id] = value;
             Volatile.Write(ref sorted, null);
@@ -214,14 +214,14 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         public readonly void Dispose() { }
     }
 
-    void Detach(uint id, SpawnedMonster monster)
+    void Detach(uint id, SpawnedMonster monster, bool replaced = false)
     {
         if (monster.Binding is { } current && ReferenceEquals(current.Area, area) && current.Id != id) return;
         marked.TryRemove(monster, out _);
         // A transfer can attach the body to the next area before the old table lets go.
         if (!ReferenceEquals(monster.StatsMarked, marked)) return;
         monster.StatsMarked = null;
-        monster.Bind(null);
+        monster.Bind(null, replaced);
         monster.LifeChanged = null;
         monster.LifeReservedChanged = null;
     }
@@ -230,10 +230,10 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     // area's grid at once, not only from the next movement phase.
     void Join(uint id, SpawnedMonster monster)
     {
-        if (!monster.Dead) area.Grid.Set(new(id), monster.Walk.Position(area.Time), monster.StopRange);
-        else area.Grid.Remove(new(id));
         if (monster.Binding is not { } current || !ReferenceEquals(current.Area, area) || current.Id != id)
             monster.Bind(new(area, id));
+        if (!monster.Dead) area.Grid.Set(new(id), monster.Walk.Position(area.Time), monster.StopRange);
+        else area.Grid.Remove(new(id));
         monster.StatsMarked = marked;
         monster.LifeChanged = () =>
         {

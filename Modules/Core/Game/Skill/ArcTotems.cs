@@ -254,7 +254,8 @@ public static partial class Game
             using var _source = DamageSourceScope.Enter(SkillDamageSource(player, skillId, "totem"));
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
             if (m.Invulnerable) return;
-            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats) ? MonsterBlockedDamagePct(m) : -1;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats, caster, player.Id)
+                ? MonsterBlockedDamagePct(m) : -1;
             if (blockedPct == 0) return;
             double more = damageMore * Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
             uint lifeBefore = m.Life;

@@ -410,7 +410,10 @@ public static partial class Game
             var ailmentStats = WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand,
                 otherWeapon: hand == AttackHand.Both ? OffhandWeaponFor(player)?.LocalSources : null,
                 weaponClass: attackSource.ItemClass);
-            var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, skillStats, local), playerStats, skillStats, offHand);
+            var blind = WithWeaponHandBlind(
+                BlindHitInput.Capture(playerStats, skillStats, local)
+                    .WithWeapon(hand == AttackHand.Both ? OffhandWeaponFor(player)?.LocalSources : null),
+                playerStats, skillStats, offHand || hand == AttackHand.Both && OffhandWeaponFor(player) is not null);
             bool allDamageChills = MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, attackSource);
             var swingWeapon = OffHandSwing(player, hand);
             var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);

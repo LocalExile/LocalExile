@@ -66,14 +66,64 @@ public static partial class Game
         public Task<bool> WalkUpToStation(uint objectId, double requestedAt) => StationAt(objectId) is { } at
             ? WalkUpTo(at.X, at.Y, (int)player.StationaryInteractionSize(objectId), requestedAt) : Task.FromResult(false);
 
-        public async Task OpenWindow(string owner, byte ui, string log)
+        public Task OpenWindow(string owner, byte ui, string log) =>
+            OpenWindow(player, owner, InstanceWaypoints.OpenUi(ui), log);
+
+        internal static async Task OpenWindow(Player player, string owner, byte[] packet, string log,
+            NpcDialogue? request = null, (int X, int Y)? anchor = null, Func<Task>? prepare = null,
+            Action<bool>? setOpen = null, Func<bool>? still = null)
         {
-            player.BenchOpen = false;
-            player.ModuleWindow = owner;
-            var here = player.Walk.Position(AreaTime(player));
-            player.ModuleWindowAnchor = (owner, here.X, here.Y);
-            await RefreshBenchBalance(player, clear: true);
-            await Send(InstanceWaypoints.OpenUi(ui), log);
+            var dialogue = request ?? NpcDialogue.ForOption(player);
+            int action = dialogue.Action ?? player.ActionCount;
+            if (HasActiveNpcPanel(player))
+            {
+                if (await CloseNpcForOtherPanel(player, $"0x0084 close NPC dialogue for {owner}",
+                    action, dialogue) is not { } closed) return;
+                dialogue = closed;
+            }
+            var here = anchor ?? player.Walk.Position(AreaTime(player));
+            long closeGen;
+            lock (player.Npcs)
+            {
+                if (!dialogue.Current() || !PlayerActionCurrent(player, action) || player.PendingTransfer is not null
+                    || HasActiveNpcPanel(player) || still is not null && !still()) return;
+                // A station can take over while a service that already closed its speaker is loading.
+                dialogue = AdvanceNpcDialogue(player, 0, action);
+                player.StashOpen = false;
+                player.GuildStashOpen = false;
+                player.TradeStashOpen = false;
+                closeGen = CloseBenchState(player);
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+                setOpen?.Invoke(false);
+                if (player.Trade is not null)
+                {
+                    CancelAnsweredNpcDeparture(player);
+                    return;
+                }
+            }
+            if (prepare is not null) await prepare();
+            await RefreshBenchBalance(player, clear: true,
+                still: () => dialogue.TryOpenPanel(still) && NoBenchOpenSince(player, closeGen));
+            await Program.Send(player, packet, log, still: Admit);
+
+            bool Admit()
+            {
+                lock (player.Npcs)
+                {
+                    if (dialogue.TryOpenPanel(still, Open)) return true;
+                    // A refused reopen is no longer pending even if eligibility returns before the next tick.
+                    if (player.NpcDialogueRevision == dialogue.Revision) CancelAnsweredNpcDeparture(player);
+                    return false;
+                }
+            }
+
+            void Open()
+            {
+                player.ModuleWindowAnchor = (owner, here.X, here.Y);
+                player.ModuleWindow = owner;
+                setOpen?.Invoke(true);
+            }
         }
 
         public string? OpenWindowOwner => player.ModuleWindow;
@@ -289,16 +339,26 @@ public static partial class Game
 
         public Task NpcSay(string npc, string option, int index, int row)
         {
-            player.InNpcTalk = true;
-            return Send(InstanceNpcs.Talk(player.TalkingTo, (byte)index), $"0x0084 npc 0x{player.TalkingTo:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})");
+            var dialogue = NpcDialogue.ForOption(player);
+            return dialogue.SendPage(index, row,
+                $"0x0084 npc 0x{dialogue.Id:x} {npc} talks: NPCTalk row {row} \"{option}\" (index {index})");
         }
 
-        public void NpcEndTalk() => player.InNpcTalk = false;
+        public void NpcEndTalk()
+        {
+            lock (player.Npcs)
+                if (NpcDialogue.ForOption(player).Current())
+                {
+                    player.PendingNpcPage = null;
+                    player.InNpcTalk = false;
+                }
+        }
 
         public Task NpcClose(string log)
         {
-            ClearNpcDialogueState(player);
-            return Send(InstanceNpcs.Talk(0), log);
+            return NpcDialogue.ForOption(player).TryClose() is { } closed
+                ? closed.SendClose(log)
+                : Task.CompletedTask;
         }
 
         public Task NpcIdentifyItems() => TalkingTo() is { } npc ? IdentifyInventory(player, npc) : Task.CompletedTask;

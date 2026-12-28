@@ -234,15 +234,18 @@ public sealed class MonsterIgnites
 
     // Spread: its proliferation radius in cells (0: it does not spread). Proliferated: the copy another monster's
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
-    readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
+    readonly record struct Ignite(double From, EffectDeadline Expiry, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
         KillLootSupport Loot = default, Player? SpreadOwner = null)
     {
         public bool Malediction { get; init; }
         public int PhysicalConversion { get; init; }
         public double BaseSeconds { get; init; }
+        public double Until => Expiry.Until;
+        public double SettledThrough { get; init; } = double.NegativeInfinity;
         public bool TakenAsChaos { get; init; }
         public bool KillCreditOnly { get; init; }
+        public bool OwnAilment { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         /// <summary>The skill that applied it (the ambient damage source's), for damage reports.</summary>
         public string? Skill { get; init; }
@@ -256,8 +259,10 @@ public sealed class MonsterIgnites
         public bool Malediction { get; init; }
         public bool TakenAsChaos { get; init; }
         public bool KillCreditOnly { get; init; }
+        public bool OwnAilment { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         public string? Skill { get; init; }
+        public double ExpiryRate { get; init; } = 1;
         /// <summary>The ignites it is one of, for the copies of it that spread on.</summary>
         public MonsterIgnites? Holder { get; init; }
     }
@@ -266,9 +271,71 @@ public sealed class MonsterIgnites
     {
         foreach (var ignite in active)
             if (ignite.Malediction && ignite.From <= now && now < ignite.Until) return true;
+        if (now < latestEnd && elapsed is not null)
+            foreach (var ignite in elapsed)
+                if (ignite.Malediction && ignite.From <= now && now < ignite.Until) return true;
         return false;
     }
+
     readonly List<Ignite> active = [];
+    // Other effects can still be settling an earlier interval. Keep the values they sample,
+    // without retaining a player, a proliferation holder or the expired effect itself.
+    readonly record struct PastIgnite(double From, double Until, uint? Source, bool Own,
+        bool Malediction, int DamageTakenPct, KillLootSupport Loot, double DamagePerSecond, bool TakenAsChaos, long Id,
+        EffectDeadline Expiry);
+    List<PastIgnite>? elapsed;
+    double latestEnd = double.NegativeInfinity;
+
+    void RememberElapsed(Ignite effect, double now)
+    {
+        double end = Math.Min(effect.Until, now);
+        if (end <= effect.From || end <= now - 10) return;
+        latestEnd = Math.Max(latestEnd, end);
+        (elapsed ??= []).Add(new(effect.From, end, effect.KillCreditOnly ? null : effect.SpreadOwner?.Id,
+            effect.OwnAilment, effect.Malediction, effect.DamageTakenPct, effect.Loot,
+            effect.DamagePerSecond, effect.TakenAsChaos, effect.Id, effect.Expiry));
+    }
+
+    public bool InflictedBy(uint source, double at, bool own = false)
+    {
+        foreach (var effect in active)
+            if (!effect.KillCreditOnly && effect.SpreadOwner?.Id == source && (!own || effect.OwnAilment)
+                && effect.From <= at && at < effect.Until) return true;
+        if (at < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed)
+                if (effect.Source == source && (!own || effect.Own) && effect.From <= at && at < effect.Until) return true;
+        return false;
+    }
+
+    /// <summary>Latest deadline of a direct application by this source that can be refreshed.</summary>
+    public double AppliedUntil(uint source, double now, bool own)
+    {
+        double until = now;
+        foreach (var effect in active)
+            if (effect.BaseSeconds > 0 && !effect.KillCreditOnly && effect.SpreadOwner?.Id == source
+                && (!own || effect.OwnAilment) && effect.From <= now)
+                until = Math.Max(until, effect.Until);
+        return until;
+    }
+
+    /// <summary>Distinct inflicters, including effects removed after the sampled instant.
+    /// A proxy that only grants its owner kill credit contributes no inflicter.</summary>
+    public IReadOnlyList<uint> InflictersAt(double at)
+    {
+        List<uint>? sources = null;
+        foreach (var effect in active)
+            if (!effect.KillCreditOnly && effect.From <= at && at < effect.Until) Include(effect.SpreadOwner?.Id);
+        if (at < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed)
+                if (effect.From <= at && at < effect.Until) Include(effect.Source);
+        return sources ?? (IReadOnlyList<uint>)Array.Empty<uint>();
+
+        void Include(uint? source)
+        {
+            if (source is uint id && !(sources ??= []).Contains(id)) sources.Add(id);
+        }
+    }
+
     long nextId;
     // The spreading ignites it had when it died: a corpse goes on spreading them until they end (wiki Ignite
     // Proliferation Support: the aura continues through death on intact corpses). They deal no damage.
@@ -369,7 +436,7 @@ public sealed class MonsterIgnites
             var ig = active[i];
             // Proliferation and renewed ground effects follow their source's clock.
             if (ig.From > now || ig.Until <= now || ig.BaseSeconds <= 0) continue;
-            active[i] = ig with { Until = now + ig.BaseSeconds / expiryRate };
+            active[i] = ChangeExpiry(ig, now, now + ig.BaseSeconds / expiryRate, expiryRate);
             refreshed = true;
         }
         return refreshed;
@@ -405,20 +472,23 @@ public sealed class MonsterIgnites
         return total;
     }
 
+    static double EffectiveRate(Ignite effect, double extra, double primary, double secondary)
+    {
+        double dps = effect.DamagePerSecond;
+        if (effect.Aggravated && extra > 0) dps *= 1 + extra;
+        return dps * (effect.TakenAsChaos ? secondary : primary);
+    }
+
     void DealingSplit(List<Ignite> live, double nonChaosFactor, double chaosFactor, double aggravatedExtra,
-        out double nonChaosRate, out double chaosRate, out Player? spreadOwner)
+        out double nonChaosRate, out double chaosRate, out Player? primaryOwner, out Player? secondaryOwner)
     {
         nonChaosRate = 0;
         chaosRate = 0;
-        spreadOwner = null;
+        primaryOwner = secondaryOwner = null;
         if (live.Count == 0) return;
         int limit = DealingLimit(live);
         double extra = Math.Max(0, aggravatedExtra);
-        double Mitigated(Ignite i)
-        {
-            double dps = i.Aggravated && extra > 0 ? i.DamagePerSecond * (1 + extra) : i.DamagePerSecond;
-            return dps * (i.TakenAsChaos ? chaosFactor : nonChaosFactor);
-        }
+        double Mitigated(Ignite i) => EffectiveRate(i, extra, nonChaosFactor, chaosFactor);
         if (limit == 1)
         {
             double strongest = 0;
@@ -429,39 +499,55 @@ public sealed class MonsterIgnites
                 if (dps <= strongest) continue;
                 strongest = dps;
                 strongestChaos = ignite.TakenAsChaos;
-                spreadOwner = ignite.SpreadOwner;
+                if (strongestChaos) secondaryOwner = ignite.SpreadOwner;
+                else primaryOwner = ignite.SpreadOwner;
             }
             if (strongestChaos) chaosRate = strongest;
             else nonChaosRate = strongest;
             return;
         }
-        bool first = true;
         foreach (var ignite in live.OrderByDescending(Mitigated).Take(limit))
         {
             double dps = Mitigated(ignite);
-            if (first && dps > 0)
+            if (ignite.TakenAsChaos)
             {
-                spreadOwner = ignite.SpreadOwner;
-                first = false;
+                if (chaosRate == 0) secondaryOwner = ignite.SpreadOwner;
+                chaosRate += dps;
             }
-            if (ignite.TakenAsChaos) chaosRate += dps;
-            else nonChaosRate += dps;
+            else
+            {
+                if (nonChaosRate == 0) primaryOwner = ignite.SpreadOwner;
+                nonChaosRate += dps;
+            }
         }
     }
 
-    // Records who dealt a cut: the same Stacks strongest by mitigated rate that Dealing and DealingSplit pick, each skill's
-    // share of the seconds. Unsplit, one factor serves every ignite (as in Dealing).
-    void AddShares(List<Ignite> live, double aggravatedExtra, double factor, double chaosFactor, bool split, double seconds)
+    // Records who dealt an integrated interval: the same strongest ignites, at the same mitigated rates, that DealingSplit
+    // picks (null live: the only effect, active[0]), each skill's raw damage over the seconds.
+    void AddShares(List<Ignite>? live, double extra, double primary, double secondary, double seconds)
     {
-        double extra = Math.Max(0, aggravatedExtra);
-        double Rate(Ignite i)
+        var record = shares ??= new();
+        if (live is null)
         {
-            double dps = i.Aggravated && extra > 0 ? i.DamagePerSecond * (1 + extra) : i.DamagePerSecond;
-            return dps * (split && i.TakenAsChaos ? chaosFactor : factor);
+            var only = active[0];
+            record.Add(only.SpreadOwner, only.Skill, EffectiveRate(only, extra, primary, secondary) * seconds);
+            return;
         }
         int limit = DealingLimit(live);
-        foreach (var ignite in live.OrderByDescending(Rate).Take(limit))
-            (shares ??= new()).Add(ignite.SpreadOwner, ignite.Skill, Rate(ignite) * seconds);
+        if (limit == 1)
+        {
+            Ignite? strongest = null;
+            double best = 0;
+            foreach (var ignite in live)
+            {
+                double dps = EffectiveRate(ignite, extra, primary, secondary);
+                if (dps > best) (best, strongest) = (dps, ignite);
+            }
+            if (strongest is { } s) record.Add(s.SpreadOwner, s.Skill, best * seconds);
+            return;
+        }
+        foreach (var ignite in live.OrderByDescending(i => EffectiveRate(i, extra, primary, secondary)).Take(limit))
+            record.Add(ignite.SpreadOwner, ignite.Skill, EffectiveRate(ignite, extra, primary, secondary) * seconds);
     }
 
     int DealingLimit(List<Ignite> live)
@@ -474,12 +560,42 @@ public sealed class MonsterIgnites
 
     bool hasConcurrentIgnites;
     bool hasTakenAsChaos;
-    double last, carry, chaosCarry;
-    int accrued, accruedChaos;
-    List<(double Fire, double Chaos, Player? Owner)>? accruedSources;
+    double last;
+    // Amounts in a carry have not been paid. In particular, a transfer merges raw fractions, not
+    // independently rounded points. A slightly negative remainder repays a previous rounding credit.
+    readonly record struct Remainder(double Amount, Player? Owner, DegenLootSource? Loot, double Weight)
+    {
+        public Remainder Merge(Remainder other)
+        {
+            var strongest = other.Weight > Weight || other.Weight == Weight && other.Owner?.Id < Owner?.Id ? other : this;
+            return strongest with { Amount = Amount + other.Amount, Loot = DegenLootSource.Earliest(Loot, other.Loot) };
+        }
+    }
+    Remainder carry, chaosCarry;
+    List<(double At, Remainder Primary, Remainder Secondary)>? incoming;
+
+    // Each interval is the only record of its whole points and their provenance. A partial commit
+    // advances Paid, so a transfer across unequal clocks cannot duplicate a point or its owner.
+    readonly record struct Interval(double From, double Until, double Initial, double Rate, int Whole,
+        bool Secondary, Player? Owner, DegenLootSource? Loot, int Paid = 0)
+    {
+        public int At(double time, bool snap = true)
+        {
+            if (time < From) return 0;
+            if (time >= Until) return Whole;
+            double amount = Math.FusedMultiplyAdd(Rate, time - From, Initial);
+            return snap ? Math.Min(Whole, WholePoints(amount)) : (int)Math.Clamp(amount, 0, Whole);
+        }
+
+        public double Crossing(int point) => Rate > 0
+            ? Math.Clamp(From + (point - Initial) / Rate, From, Until) : Until;
+    }
+    List<Interval>? pending;
 
     /// <summary>Whether any active, accrued or carried ignite damage is taken as chaos damage.</summary>
-    public bool HasTakenAsChaos => hasTakenAsChaos || accruedChaos > 0 || chaosCarry > 0;
+    public bool HasTakenAsChaos => hasTakenAsChaos || chaosCarry.Amount != 0
+        || pending?.Exists(static part => part.Secondary) == true
+        || incoming?.Exists(static item => item.Secondary.Amount != 0) == true;
 
     public double AccruedThrough => last;
     public DegenLootSource? DamageLoot { get; private set; }
@@ -494,49 +610,54 @@ public sealed class MonsterIgnites
         return owner;
     }
 
-    // Repair only roundoff below an integer. The next source, early settlement and the
-    // final tick must all see the same whole points, independently for each damage type.
-    static double SnapDamage(double value)
+    static int WholePoints(double value)
     {
         double nearest = Math.Round(value);
-        return nearest > value && nearest - value <= 1e-10 ? nearest : value;
+        if (nearest > value && nearest - value <= 1e-10) value = nearest;
+        return (int)Math.Clamp(value, 0, int.MaxValue);
     }
 
-    // A refresh can cross several sources before the damage commits. Life and shield are
-    // only known at commit, so keep cumulative whole damage at each change of owner.
-    void RememberSource(double fire, double chaos, Player? owner)
+    void Earn(ref Remainder bank, bool secondary, double from, double until, double rate, Player? owner,
+        DegenLootSource? loot)
     {
-        // Match the committed int total and its separately capped chaos component,
-        // including when MoveTo appends a second set of already accrued damage.
-        chaos = Math.Min(int.MaxValue, chaos);
-        fire = Math.Min(int.MaxValue - chaos, fire);
-        if (fire + chaos <= 0) return;
-        if (accruedSources is { Count: > 0 })
-        {
-            var previous = accruedSources[^1];
-            if (previous.Fire == fire && previous.Chaos == chaos) return;
-            if (ReferenceEquals(previous.Owner, owner))
-            {
-                accruedSources[^1] = (fire, chaos, owner);
-                return;
-            }
-        }
-        (accruedSources ??= []).Add((fire, chaos, owner));
+        double amount = Math.FusedMultiplyAdd(rate, until - from, bank.Amount);
+        // Do not snap an open interval independently. Another holder may contribute at this
+        // very cutoff. FoldAt rounds the combined balance only when committing or moving past it.
+        int whole = rate == 0 ? WholePoints(amount) : (int)Math.Clamp(amount, 0, int.MaxValue);
+        if (whole > 0)
+            (pending ??= []).Add(new(from, until, bank.Amount, rate, whole, secondary, owner, loot));
+        double rest = amount - whole;
+        bank = rest == 0 || amount >= int.MaxValue ? default : new(rest, owner, loot, Math.Abs(rest));
     }
 
-    static double ToLife(double fire, double chaos, double shield, bool bypass) =>
-        bypass ? chaos + Math.Max(0, fire - shield) : Math.Max(0, fire + chaos - shield);
+    bool HasDeferredBalance => incoming is { Count: > 0 } || WholePoints(carry.Amount) > 0 || WholePoints(chaosCarry.Amount) > 0;
 
-    void ResolveAccruedSource(double life, double shield, bool bypass)
+    void StartIfIdle(double now)
     {
-        if (accruedSources is null) return;
-        foreach (var part in accruedSources)
-            if (ToLife(part.Fire, part.Chaos, shield, bypass) >= life)
+        if (active.Count != 0) return;
+        // A late transfer may have brought a balance due before this new effect starts.
+        if (HasDeferredBalance) last = Math.Min(last, now);
+        else { last = now; carry = chaosCarry = default; shares?.DiscardFraction(); }
+    }
+
+    void MergeDueAt(double time)
+    {
+        if (incoming is { Count: > 0 })
+            for (int i = incoming.Count - 1; i >= 0; i--)
             {
-                DamageSpreadOwner = part.Owner;
-                break;
+                var item = incoming[i];
+                if (item.At > time) continue;
+                carry = carry.Merge(item.Primary);
+                chaosCarry = chaosCarry.Merge(item.Secondary);
+                incoming.RemoveAt(i);
             }
-        accruedSources = null;
+    }
+
+    void FoldAt(double time)
+    {
+        MergeDueAt(time);
+        if (WholePoints(carry.Amount) > 0) Earn(ref carry, false, time, time, 0, carry.Owner, carry.Loot);
+        if (WholePoints(chaosCarry.Amount) > 0) Earn(ref chaosCarry, true, time, time, 0, chaosCarry.Owner, chaosCarry.Loot);
     }
 
     public DegenLootSource? EarliestLootAt(double now)
@@ -544,20 +665,19 @@ public sealed class MonsterIgnites
         DegenLootSource? earliest = null;
         foreach (var effect in active)
             earliest = DegenLootSource.Include(earliest, effect.From, effect.Until, now, effect.Loot);
+        if (now < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed)
+                earliest = DegenLootSource.Include(earliest, effect.From, effect.Until, now, effect.Loot);
         return earliest;
     }
 
     /// <summary>Settle damage before an effect changes, retaining it for the normal damage-commit tick.</summary>
     public void Accrue(double until, double factor, double aggravatedExtra = 0) =>
-        accrued = AdvanceSingle(until, factor, aggravatedExtra, out _, double.PositiveInfinity, accruing: true);
+        Integrate(until, factor, factor, aggravatedExtra);
 
     /// <summary>Settle damage when active ignites may be split between non-chaos and chaos damage taken.</summary>
     public void Accrue(double until, double nonChaosFactor, double chaosFactor, double aggravatedExtra = 0)
-    {
-        accrued = AdvanceSplit(until, nonChaosFactor, chaosFactor, aggravatedExtra, out int chaos, out _,
-            double.PositiveInfinity, 0, true, accruing: true);
-        accruedChaos = chaos;
-    }
+        => Integrate(until, nonChaosFactor, chaosFactor, aggravatedExtra);
 
     double expiryRate = 1;
     public double ExpiryRate => expiryRate;
@@ -565,10 +685,14 @@ public sealed class MonsterIgnites
     public void SetExpiryRate(double now, double rate)
     {
         rate = Math.Max(.25, rate);
+        if (rate == expiryRate) return;
         for (int i = 0; i < active.Count; i++)
-            if (!active[i].Proliferated)
-                active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until,
-                    Math.Max(active[i].From, now), expiryRate, rate) };
+        {
+            var effect = active[i];
+            if (effect.Proliferated || effect.Until <= now) continue;
+            double end = RecipientEffectTime.RetimedDeadline(effect.Until, Math.Max(effect.From, now), effect.Expiry.Rate, rate);
+            active[i] = ChangeExpiry(effect, now, end, rate);
+        }
         expiryRate = rate;
     }
     public double RemainingBase(double now) => Math.Max(0, Until - now) * expiryRate;
@@ -576,9 +700,9 @@ public sealed class MonsterIgnites
     /// <summary>Discards uncommitted damage without removing or extending the timed instances.</summary>
     public void DiscardDamageCarry()
     {
-        carry = chaosCarry = 0;
-        accrued = accruedChaos = 0;
-        accruedSources = null;
+        carry = chaosCarry = default;
+        pending?.Clear();
+        incoming?.Clear();
         shares?.Clear();
         DamageSpreadOwner = null;
     }
@@ -606,37 +730,50 @@ public sealed class MonsterIgnites
     public void MoveTo(MonsterIgnites target)
     {
         if (ReferenceEquals(this, target)) return;
+        if (active.Count == 0 && pending is not { Count: > 0 } && !HasDeferredBalance) return;
+        bool empty = target.active.Count == 0;
+        double start = empty && !target.HasDeferredBalance ? last
+            : active.Count == 0 && !HasDeferredBalance ? target.last : Math.Min(last, target.last);
+        // Preserve application times for loot. Only the integration cursors move.
+        void TransferCursor(MonsterIgnites holder)
+        {
+            if (holder.last <= start) return;
+            for (int i = 0; i < holder.active.Count; i++)
+            {
+                var effect = holder.active[i];
+                holder.active[i] = effect with { SettledThrough = Math.Max(effect.SettledThrough, holder.last) };
+            }
+            if (holder.carry.Amount != 0 || holder.chaosCarry.Amount != 0)
+                (target.incoming ??= []).Add((holder.last, holder.carry, holder.chaosCarry));
+            holder.carry = holder.chaosCarry = default;
+        }
+        TransferCursor(target);
+        TransferCursor(this);
+        if (incoming is { Count: > 0 }) (target.incoming ??= []).AddRange(incoming);
+        if (pending is { Count: > 0 }) (target.pending ??= []).AddRange(pending);
+        target.carry = target.carry.Merge(carry);
+        target.chaosCarry = target.chaosCarry.Merge(chaosCarry);
+        target.last = start;
         target.active.AddRange(active);
-        target.carried = carried;
+        if (elapsed is not null) (target.elapsed ??= []).AddRange(elapsed);
+        target.latestEnd = Math.Max(target.latestEnd, latestEnd);
+        elapsed = null;
+        latestEnd = double.NegativeInfinity;
+        target.carried ??= carried;
         carried = null;
         target.nextId = Math.Max(target.nextId, nextId);
-        target.last = last;
-        target.carry = carry;
-        target.chaosCarry = chaosCarry;
-        bool empty = target.accrued == 0 && target.accruedChaos == 0;
-        if (empty)
-            target.accruedSources = accruedSources;
-        else if (accrued > 0)
-        {
-            int fire = target.accrued - target.accruedChaos;
-            target.RememberSource(fire, target.accruedChaos, target.DamageSpreadOwner);
-            if (accruedSources is not null)
-                foreach (var part in accruedSources)
-                    target.RememberSource(fire + part.Fire, target.accruedChaos + part.Chaos, part.Owner);
-        }
-        accruedSources = null;
-        if (accrued > 0 || empty) target.DamageSpreadOwner = DamageSpreadOwner;
-        target.accrued = (int)Math.Min(int.MaxValue, (long)target.accrued + accrued);
-        target.accruedChaos = (int)Math.Min(int.MaxValue, (long)target.accruedChaos + accruedChaos);
         target.hasConcurrentIgnites |= hasConcurrentIgnites;
         target.hasTakenAsChaos |= hasTakenAsChaos;
-        target.DamageLoot = DamageLoot;
-        target.DamageLootAt = DamageLootAt;
-        target.expiryRate = expiryRate;
-        target.Stacks = Stacks;
-        target.LastApplied = LastApplied;
-        target.DiedBurning = DiedBurning;
-        target.BuffSource = BuffSource;
+        if (empty)
+        {
+            target.DamageLoot = DamageLoot;
+            target.DamageLootAt = DamageLootAt;
+            target.expiryRate = expiryRate;
+            target.DiedBurning = DiedBurning;
+            target.BuffSource = BuffSource;
+        }
+        target.Stacks = empty ? Stacks : Math.Max(Stacks, target.Stacks);
+        target.LastApplied = Math.Max(target.LastApplied, LastApplied);
         target.Buff = null;
         if (shares is not null) shares.MoveTo(target.shares ??= new());
         target.BuffAura = 0;
@@ -645,10 +782,7 @@ public sealed class MonsterIgnites
 
         active.Clear();
         last = 0;
-        carry = 0;
-        chaosCarry = 0;
-        accrued = 0;
-        accruedChaos = 0;
+        DiscardDamageCarry();
         hasConcurrentIgnites = false;
         hasTakenAsChaos = false;
         DamageLoot = null;
@@ -685,6 +819,11 @@ public sealed class MonsterIgnites
         if (active.Count == 0) return;
         active[^1] = active[^1] with { TakenAsChaos = true };
         hasTakenAsChaos = true;
+    }
+
+    public void SetLastOwnAilment(bool own)
+    {
+        if (active.Count > 0) active[^1] = active[^1] with { OwnAilment = own };
     }
 
     /// <summary>The ignite just added prevents Withered from expiring on its target.</summary>
@@ -724,7 +863,7 @@ public sealed class MonsterIgnites
     }
 
     /// <summary>Nothing burns and no buff is shown.</summary>
-    public bool Idle => active.Count == 0 && Buff is null && accrued == 0 && accruedChaos == 0;
+    public bool Idle => active.Count == 0 && Buff is null && pending is not { Count: > 0 } && !HasDeferredBalance;
 
     /// <summary>Runs out the active ignites without dealing damage (a broken-out Legion shell): no expiry damage
     /// while the monster is out of target selection.</summary>
@@ -745,12 +884,15 @@ public sealed class MonsterIgnites
         }
     }
 
-    /// <summary>The strongest damage-taken modifier retained by a currently live ignite.</summary>
+    /// <summary>The strongest damage-taken modifier in effect at the sampled time.</summary>
     public int DamageTaken(double now)
     {
         int value = 0;
         foreach (var ignite in active)
             if (ignite.From <= now && now < ignite.Until) value = Math.Max(value, ignite.DamageTakenPct);
+        if (now < latestEnd && elapsed is not null)
+            foreach (var ignite in elapsed)
+                if (ignite.From <= now && now < ignite.Until) value = Math.Max(value, ignite.DamageTakenPct);
         return value;
     }
 
@@ -790,6 +932,9 @@ public sealed class MonsterIgnites
     /// <summary>Whether this monster or its intact corpse still has an unexpired ignite.</summary>
     public bool IgnitedAt(double now)
     {
+        if (now < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed)
+                if (effect.From <= now && now < effect.Until) return true;
         if (active.Count == 0)
         {
             if (now < corpseIgnitedUntil) return true;
@@ -806,10 +951,27 @@ public sealed class MonsterIgnites
         return false;
     }
 
+    public void CollectChanges(double from, double until, ref List<double>? cuts)
+    {
+        foreach (var effect in active) Collect(effect.From, effect.Until, ref cuts);
+        if (from < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed) Collect(effect.From, effect.Until, ref cuts);
+
+        void Collect(double start, double end, ref List<double>? result)
+        {
+            if (from < start && start < until) (result ??= []).Add(start);
+            if (from < end && end < until) (result ??= []).Add(end);
+        }
+    }
+
     /// <summary>The next start or expiry of an ignite after this time.</summary>
     public double NextChangeAt(double now)
     {
         double next = double.PositiveInfinity;
+        if (now < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed)
+                if (effect.From > now) next = Math.Min(next, effect.From);
+                else if (effect.Until > now) next = Math.Min(next, effect.Until);
         foreach (var ignite in active)
             if (ignite.From > now) next = Math.Min(next, ignite.From);
             else if (ignite.Until > now) next = Math.Min(next, ignite.Until);
@@ -819,6 +981,40 @@ public sealed class MonsterIgnites
     /// <summary>The strongest ignite's damage per second at <paramref name="now"/> (0 when none burns; the
     /// <see cref="Stacks"/> strongest together).</summary>
     public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _);
+
+    /// <summary>All properties of the same strongest application, including one that ended before payment.</summary>
+    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at) =>
+        StrongestIgniteAt(at, out _);
+
+    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at, out double rate) =>
+        StrongestIgniteAt(at, at, out rate);
+
+    // Death samples the last damaging interval but can only spread a burn with time left at the crossing.
+    public (double DamagePerSecond, double Until, bool TakenAsChaos) StrongestIgniteAt(double at, double remainingAt, out double rate)
+    {
+        (double DamagePerSecond, double Until, bool TakenAsChaos) best = default;
+        long first = long.MaxValue;
+        double clock = expiryRate;
+        foreach (var effect in active)
+            if (effect.From <= at && at < effect.Until)
+                Consider(effect.DamagePerSecond, effect.Expiry, effect.TakenAsChaos, effect.Id);
+        if (at < latestEnd && elapsed is not null)
+            foreach (var effect in elapsed)
+                if (effect.From <= at && at < effect.Until)
+                    Consider(effect.DamagePerSecond, effect.Expiry, effect.TakenAsChaos, effect.Id);
+        rate = clock;
+        return best;
+
+        void Consider(double dps, EffectDeadline expiry, bool chaos, long id)
+        {
+            if (dps < best.DamagePerSecond || dps == best.DamagePerSecond && id >= first) return;
+            var (until, currentRate) = expiry.At(at);
+            if (until <= remainingAt) return;
+            best = (dps, until, chaos);
+            clock = currentRate;
+            first = id;
+        }
+    }
 
     public double StrongestDamagePerSecond(double now)
     {
@@ -918,6 +1114,10 @@ public sealed class MonsterIgnites
     public bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, bool malediction) =>
         Add(now, perSecond, seconds, aggravated, spread, damageTakenPct, 1, default, spreadOwner: null, malediction: malediction);
 
+    public bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct,
+        bool malediction, Player? spreadOwner) =>
+        Add(now, perSecond, seconds, aggravated, spread, damageTakenPct, 1, default, spreadOwner, malediction);
+
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
         Add(now, perSecond, seconds, loot, spreadOwner: null);
 
@@ -928,22 +1128,52 @@ public sealed class MonsterIgnites
         KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false, bool killCreditOnly = false)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
-        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; shares?.DiscardFraction(); }
+        StartIfIdle(now);
         int radius = Math.Max(0, spread);
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
-        active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
+        active.Add(new(now, new(now + seconds / expiryRate, expiryRate), perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: spreadOwner) { Malediction = malediction, BaseSeconds = seconds, KillCreditOnly = killCreditOnly, Skill = DamageSourceScope.Current?.Skill });
+            SpreadOwner: spreadOwner)
+            {
+                Malediction = malediction, BaseSeconds = seconds, KillCreditOnly = killCreditOnly,
+                Skill = DamageSourceScope.Current?.Skill,
+            });
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
+    }
+
+    // Ground effects renew continuously and never spread on death.
+    static Ignite ChangeExpiry(Ignite effect, double now, double until, double rate) => effect with
+    {
+        Expiry = effect.Source.HasValue ? new(until, rate) : effect.Expiry.Change(effect.From, now, until, rate)
+    };
+
+    // Equal DPS is resolved in application order. A support change splits the loot
+    // interval in place so it cannot move this effect behind a competing burn.
+    void RefreshSupport(int index, double now, double until, KillLootSupport loot)
+    {
+        var current = active[index];
+        if (current.Loot != loot)
+        {
+            if (current.From < now)
+            {
+                active.Insert(index, ChangeExpiry(current, now, now, current.Expiry.Rate));
+                index++;
+            }
+            current = current with { From = now, Loot = loot };
+        }
+        active[index] = current with { Expiry = new(until, current.Expiry.Rate) };
     }
 
     /// <summary>Renews a strongest-only damage effect while its source still reaches this actor.</summary>
     public void Renew(double now, double perSecond, double seconds, ulong source) =>
         Renew(now, perSecond, seconds, source, default);
 
-    public void Renew(double now, double perSecond, double seconds, ulong source, KillLootSupport loot)
+    public void Renew(double now, double perSecond, double seconds, ulong source, KillLootSupport loot) =>
+        Renew(now, perSecond, seconds, source, loot, null);
+
+    public void Renew(double now, double perSecond, double seconds, ulong source, KillLootSupport loot, Player? owner)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return;
         double end = now + seconds / expiryRate;
@@ -951,15 +1181,16 @@ public sealed class MonsterIgnites
         if (index >= 0)
         {
             var current = active[index];
-            if (current.DamagePerSecond == perSecond && current.Loot == loot)
+            if (current.DamagePerSecond == perSecond && ReferenceEquals(current.SpreadOwner, owner))
             {
-                active[index] = current with { Until = end };
+                RefreshSupport(index, now, end, loot);
                 return;
             }
-            active[index] = current with { Until = now };
+            active[index] = ChangeExpiry(current, now, now, current.Expiry.Rate);
         }
-        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; shares?.DiscardFraction(); }
-        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot) { Skill = DamageSourceScope.Current?.Skill });
+        StartIfIdle(now);
+        active.Add(new(now, new(end, expiryRate), perSecond, Source: source, Id: ++nextId, Loot: loot, SpreadOwner: owner)
+            { Skill = DamageSourceScope.Current?.Skill });
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to
@@ -974,191 +1205,225 @@ public sealed class MonsterIgnites
         Advance(until, factor, aggravatedExtra, out lastDamageAt, double.PositiveInfinity);
 
     public int Advance(double until, double factor, double aggravatedExtra, out double? lastDamageAt, double damageToKill) =>
-        AdvanceSingle(until, factor, aggravatedExtra, out lastDamageAt, damageToKill, accruing: false);
+        Advance(until, factor, factor, aggravatedExtra, out _, out lastDamageAt, new Projection(damageToKill, 0, 0, 0));
 
-    int AdvanceSingle(double until, double factor, double aggravatedExtra, out double? lastDamageAt, double damageToKill, bool accruing)
+    /// <summary>Applies independent whole-percent deductions to the two damage streams before a shared pool.</summary>
+    public readonly record struct Projection(double Life, double Shield, int PrimaryBypass, int SecondaryBypass,
+        bool IgnoreSecondary = false)
     {
-        if (!accruing) ResolveAccruedSource(damageToKill, 0, false);
-        lastDamageAt = null;
-        int pending = accrued;
-        accrued = 0;
-        accruedChaos = 0;
-        if (active.Count == 0 || !(until > last)) return pending;
-        var cuts = active.SelectMany(i => new[] { i.From, i.Until }).Where(t => last < t && t < until)
-            .Append(last).Append(until).Distinct().Order().ToArray();
-        double damage = carry;
-        for (int k = 1; k < cuts.Length; k++)
+        public double ToLife(long primary, long secondary)
         {
-            double mid = (cuts[k - 1] + cuts[k]) / 2;
-            double seconds = cuts[k] - cuts[k - 1];
-            var live = active.Where(i => i.From <= mid && mid < i.Until).ToList();
-            double mitigated = Dealing(live, aggravatedExtra, out var spreadOwner) * Math.Max(0, factor);
-            if (mitigated > 0 && seconds > 0)
-            {
-                lastDamageAt = cuts[k];
-                if (TrackSkills) AddShares(live, aggravatedExtra, Math.Max(0, factor), 0, split: false, seconds);
-                if (pending + damage < damageToKill)
-                {
-                    DamageLoot = EarliestLootAt(mid);
-                    if (accruing && !ReferenceEquals(DamageSpreadOwner, spreadOwner))
-                        RememberSource(pending + Math.Floor(damage), 0, DamageSpreadOwner);
-                    DamageSpreadOwner = spreadOwner;
-                    DamageLootAt = cuts[k - 1] + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
-                }
-            }
-            damage = SnapDamage(damage + mitigated * seconds);
+            secondary = IgnoreSecondary ? 0 : Math.Min(int.MaxValue, secondary);
+            primary = Math.Min(int.MaxValue - secondary, primary);
+            long bypass = primary * PrimaryBypass / 100 + secondary * SecondaryBypass / 100;
+            return Math.Max(bypass, primary + secondary - Math.Max(0, Math.Floor(Shield)));
         }
-        last = until;
-        active.RemoveAll(i => i.Until <= until);
-        int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
-        if (active.Count == 0 && pending == 0 && whole == 0) DiscardDamageCarry();
-        carry = active.Count == 0 ? 0 : damage - whole;
-        int dealt = (int)Math.Min(int.MaxValue, (long)pending + whole);
-        if (shares is not null)
-        {
-            shares.Owe(dealt);
-            if (active.Count == 0) shares.DiscardFraction();
-        }
-        return dealt;
     }
 
-    /// <summary>Advances active ignites when some may be taken as chaos damage (Blackflame) and others as their base type:
-    /// each subinterval ranks live ignites by effective mitigated DPS and accumulates non-chaos and chaos damage separately.</summary>
     public int Advance(double until, double nonChaosFactor, double chaosFactor, double aggravatedExtra,
         out int chaosDamage, out double? lastDamageAt,
         double lifeToKill = double.PositiveInfinity, double shieldToKill = 0, bool chaosBypassesShield = true) =>
-        AdvanceSplit(until, nonChaosFactor, chaosFactor, aggravatedExtra, out chaosDamage, out lastDamageAt,
-            lifeToKill, shieldToKill, chaosBypassesShield, accruing: false);
+        Advance(until, nonChaosFactor, chaosFactor, aggravatedExtra, out chaosDamage, out lastDamageAt,
+            new Projection(lifeToKill, shieldToKill, 0, chaosBypassesShield ? 100 : 0));
 
-    int AdvanceSplit(double until, double nonChaosFactor, double chaosFactor, double aggravatedExtra,
-        out int chaosDamage, out double? lastDamageAt, double lifeToKill, double shieldToKill,
-        bool chaosBypassesShield, bool accruing)
+    public int Advance(double until, double nonChaosFactor, double chaosFactor, double aggravatedExtra,
+        out int chaosDamage, out double? lastDamageAt, Projection projection)
     {
-        if (!HasTakenAsChaos)
+        lastDamageAt = Integrate(until, nonChaosFactor, projection.IgnoreSecondary ? 0 : chaosFactor, aggravatedExtra);
+        if (until >= last)
         {
-            chaosDamage = 0;
-            return AdvanceSingle(until, nonChaosFactor, aggravatedExtra, out lastDamageAt,
-                lifeToKill + Math.Max(0, shieldToKill), accruing);
+            FoldAt(last);
+            if (active.Count == 0) carry = chaosCarry = default;
         }
-        double shield = Math.Floor(Math.Max(0, shieldToKill));
-        if (!accruing) ResolveAccruedSource(lifeToKill, shield, chaosBypassesShield);
-        lastDamageAt = null;
-        int pending = accrued, pendingChaos = accruedChaos;
-        accrued = 0;
-        accruedChaos = 0;
-        if (active.Count == 0 || !(until > last))
+        DamageSpreadOwner = null;
+        DamageLoot = null;
+        DamageLootAt = 0;
+        chaosDamage = 0;
+        if (pending is not { Count: > 0 }) { DiscardSharesIfSpent(); return 0; }
+        var (primary, secondary) = Totals(until, projection.IgnoreSecondary);
+        chaosDamage = (int)Math.Min(int.MaxValue, secondary);
+        int total = (int)Math.Min(int.MaxValue, primary + secondary);
+        if (total > 0) SelectSource(until, projection, primary, secondary);
+        shares?.Owe(total);
+        for (int i = pending.Count - 1; i >= 0; i--)
         {
-            chaosDamage = pendingChaos;
-            return pending;
+            var part = pending[i];
+            int paid = part.At(until);
+            if (paid >= part.Whole) pending.RemoveAt(i);
+            else if (paid > part.Paid) pending[i] = part with { Paid = paid };
         }
-        var cuts = active.SelectMany(i => new[] { i.From, i.Until }).Where(t => last < t && t < until)
-            .Append(last).Append(until).Distinct().Order().ToArray();
-        double nonChaosF = Math.Max(0, nonChaosFactor);
-        double chaosF = Math.Max(0, chaosFactor);
-        double nonChaosAcc = carry, chaosAcc = chaosCarry;
-        double shieldLeft = Math.Max(0, shieldToKill);
-        double lifeLeft = Math.Max(0, lifeToKill);
-        if (double.IsFinite(lifeLeft))
+        DiscardSharesIfSpent();
+        return total;
+    }
+
+    // Nothing burns and nothing is still due: the skill weights recorded for the dropped fraction go with it
+    // (DamageShares.DiscardFraction keeps them while returned damage waits to be split).
+    void DiscardSharesIfSpent()
+    {
+        if (shares is not null && active.Count == 0 && pending is not { Count: > 0 } && !HasDeferredBalance)
+            shares.DiscardFraction();
+    }
+
+    (long Primary, long Secondary) Totals(double at, bool ignoreSecondary, bool snap = true)
+    {
+        long primary = 0, secondary = 0;
+        foreach (var part in pending!)
         {
-            double pendingNonChaos = Math.Max(0, pending - pendingChaos);
-            double absorbed = Math.Min(shieldLeft, pendingNonChaos);
-            shieldLeft -= absorbed;
-            double pendingToLife = pendingNonChaos - absorbed;
-            if (chaosBypassesShield) pendingToLife += pendingChaos;
+            int count = Math.Max(0, part.At(at, snap) - part.Paid);
+            if (!part.Secondary) primary += count;
+            else if (!ignoreSecondary) secondary += count;
+        }
+        return (primary, secondary);
+    }
+
+    void SelectSource(double until, Projection projection, long primary, long secondary)
+    {
+        bool lethal = projection.ToLife(primary, secondary) >= projection.Life;
+        double end = until;
+        // Intervals can overlap after transfer. Search their monotonic sum, without expanding
+        // a high DPS interval into individual points. Most advances do not need this search.
+        if (lethal && pending!.Count > 1)
+        {
+            double lo = pending.Min(static part => part.From);
+            for (int i = 0; i < 64 && lo < end; i++)
+            {
+                double mid = lo + (end - lo) * .5;
+                if (mid <= lo || mid >= end) break;
+                var (a, b) = Totals(mid, projection.IgnoreSecondary, snap: false);
+                if (projection.ToLife(a, b) >= projection.Life) end = mid;
+                else lo = mid;
+            }
+            (primary, secondary) = Totals(end, projection.IgnoreSecondary, snap: end == until);
+        }
+        // A single stream needs only the first lethal integer, even if a long tick overshot it.
+        int singlePoint = 0;
+        if (lethal && pending!.Count == 1)
+        {
+            var only = pending[0];
+            int lo = 1, hi = only.At(end) - only.Paid;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if ((only.Secondary ? projection.ToLife(0, mid) : projection.ToLife(mid, 0)) >= projection.Life) hi = mid;
+                else lo = mid + 1;
+            }
+            singlePoint = only.Paid + lo;
+        }
+        double latest = double.NegativeInfinity, bestRate = -1;
+        bool decisive = false;
+        foreach (var part in pending!)
+        {
+            if (part.Secondary && projection.IgnoreSecondary) continue;
+            int count = singlePoint > 0 ? singlePoint : part.At(end, snap: end == until);
+            if (count <= part.Paid) continue;
+            double crossing = part.Crossing(count);
+            bool needed = lethal && (part.Secondary ? projection.ToLife(primary, secondary - 1)
+                : projection.ToLife(primary - 1, secondary)) < projection.Life;
+            if (crossing < latest) continue;
+            if (crossing == latest && (decisive != needed ? decisive : part.Rate <= bestRate)) continue;
+            latest = crossing;
+            decisive = needed;
+            bestRate = part.Rate;
+            DamageSpreadOwner = part.Owner;
+            DamageLoot = part.Loot;
+            DamageLootAt = crossing;
+        }
+    }
+
+    double? Integrate(double until, double primaryFactor, double secondaryFactor, double extra)
+    {
+        if (!(until > last)) return null;
+        double? lastDamageAt = null;
+        if (active.Count == 0 && !HasDeferredBalance) return null;
+        primaryFactor = Math.Max(0, primaryFactor);
+        secondaryFactor = Math.Max(0, secondaryFactor);
+        // A walk can change several times between payments. A single effect needs
+        // neither a list of competitors nor a sort to find its owner and rate.
+        var live = active.Count > 1 ? new List<Ignite>(active.Count) : null;
+        while (last < until)
+        {
+            FoldAt(last);
+            double end = until;
+            if (incoming is not null)
+                foreach (var item in incoming) end = Math.Min(end, item.At);
+            live?.Clear();
+            bool fire = false, chaos = false;
+            foreach (var effect in active)
+            {
+                double start = Math.Max(effect.From, effect.SettledThrough);
+                if (start > last) { end = Math.Min(end, start); continue; }
+                if (effect.Until <= last) continue;
+                end = Math.Min(end, effect.Until);
+                live?.Add(effect);
+                if (effect.TakenAsChaos) chaos = true;
+                else fire = true;
+            }
+            if (!fire) carry = default;
+            if (!chaos) chaosCarry = default;
+            double a = 0, b = 0;
+            Player? primaryOwner = null, secondaryOwner = null;
+            if (live is not null)
+                DealingSplit(live, primaryFactor, secondaryFactor, extra, out a, out b,
+                    out primaryOwner, out secondaryOwner);
+            else if (fire || chaos)
+            {
+                var effect = active[0];
+                double rate = EffectiveRate(effect, extra, primaryFactor, secondaryFactor);
+                if (chaos) (b, secondaryOwner) = (rate, effect.SpreadOwner);
+                else (a, primaryOwner) = (rate, effect.SpreadOwner);
+            }
+            if (a > 0 || b > 0)
+            {
+                lastDamageAt = end;
+                if (TrackSkills) AddShares(live, extra, primaryFactor, secondaryFactor, end - last);
+                var loot = EarliestLootAt(last);
+                if (a > 0) Earn(ref carry, false, last, end, a, primaryOwner, loot);
+                if (b > 0) Earn(ref chaosCarry, true, last, end, b, secondaryOwner, loot);
+            }
+            last = end;
+        }
+        if (elapsed is not null)
+            for (int i = elapsed.Count - 1; i >= 0; i--)
+                if (elapsed[i].Until <= until - 10) elapsed.RemoveAt(i);
+        int keep = 0;
+        for (int i = 0; i < active.Count; i++)
+        {
+            var effect = active[i];
+            if (effect.Until <= until) RememberElapsed(effect, until);
             else
             {
-                double chaosAbsorbed = Math.Min(shieldLeft, pendingChaos);
-                shieldLeft -= chaosAbsorbed;
-                pendingToLife += pendingChaos - chaosAbsorbed;
-            }
-            lifeLeft = Math.Max(0, lifeLeft - pendingToLife);
-        }
-        for (int k = 1; k < cuts.Length; k++)
-        {
-            double mid = (cuts[k - 1] + cuts[k]) / 2;
-            double seconds = cuts[k] - cuts[k - 1];
-            var live = active.Where(i => i.From <= mid && mid < i.Until).ToList();
-            DealingSplit(live, nonChaosF, chaosF, aggravatedExtra, out double fireRate, out double chaosRate, out var spreadOwner);
-            double totalRate = fireRate + chaosRate;
-            if (totalRate > 0 && seconds > 0)
-            {
-                lastDamageAt = cuts[k];
-                if (TrackSkills) AddShares(live, aggravatedExtra, nonChaosF, chaosF, split: true, seconds);
-                // Credit the interval that reaches lethal whole damage. Fire and chaos carry
-                // separate fractions from the previous tick, unlike the continuous loot clock.
-                double fire = pending - pendingChaos + Math.Floor(nonChaosAcc);
-                double chaos = pendingChaos + Math.Floor(chaosAcc);
-                if (accruing && !ReferenceEquals(DamageSpreadOwner, spreadOwner))
-                    RememberSource(fire, chaos, DamageSpreadOwner);
-                if (ToLife(fire, chaos, shield, chaosBypassesShield) < lifeToKill) DamageSpreadOwner = spreadOwner;
-                if (lifeLeft > 0)
-                {
-                    DamageLoot = EarliestLootAt(mid);
-                    double timeToKill;
-                    if (!double.IsFinite(lifeLeft))
-                        timeToKill = seconds;
-                    else if (!chaosBypassesShield)
-                    {
-                        timeToKill = Math.Min(seconds, (shieldLeft + lifeLeft) / totalRate);
-                        double dealt = totalRate * seconds;
-                        double absorbed = Math.Min(shieldLeft, dealt);
-                        shieldLeft -= absorbed;
-                        lifeLeft = Math.Max(0, lifeLeft - (dealt - absorbed));
-                    }
-                    else
-                    {
-                        double shieldClearTime = fireRate > 0 ? shieldLeft / fireRate : double.PositiveInfinity;
-                        if (shieldClearTime >= seconds)
-                        {
-                            timeToKill = chaosRate > 0 ? Math.Min(seconds, lifeLeft / chaosRate) : seconds;
-                            shieldLeft = Math.Max(0, shieldLeft - fireRate * seconds);
-                            lifeLeft = Math.Max(0, lifeLeft - chaosRate * seconds);
-                        }
-                        else
-                        {
-                            double lifeLostBeforeBreak = chaosRate * shieldClearTime;
-                            if (lifeLostBeforeBreak >= lifeLeft)
-                                timeToKill = chaosRate > 0 ? lifeLeft / chaosRate : shieldClearTime;
-                            else
-                                timeToKill = Math.Min(seconds, shieldClearTime + (lifeLeft - lifeLostBeforeBreak) / totalRate);
-                            shieldLeft = 0;
-                            lifeLeft = Math.Max(0, lifeLeft - lifeLostBeforeBreak - totalRate * (seconds - shieldClearTime));
-                        }
-                    }
-                    DamageLootAt = cuts[k - 1] + timeToKill;
-                }
-                nonChaosAcc = SnapDamage(nonChaosAcc + fireRate * seconds);
-                chaosAcc = SnapDamage(chaosAcc + chaosRate * seconds);
+                if (keep != i) active[keep] = effect;
+                keep++;
             }
         }
-        last = until;
-        active.RemoveAll(i => i.Until <= until);
-        bool anyChaos = false, anyNonChaos = false;
-        foreach (var i in active)
-        {
-            if (i.TakenAsChaos) anyChaos = true;
-            else anyNonChaos = true;
-        }
-        hasTakenAsChaos = anyChaos;
-        int fireWhole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, nonChaosAcc)));
-        int chaosWhole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, chaosAcc)));
-        if (active.Count == 0 && pending == 0 && fireWhole == 0 && chaosWhole == 0) DiscardDamageCarry();
-        carry = anyNonChaos ? nonChaosAcc - fireWhole : 0;
-        chaosCarry = anyChaos ? chaosAcc - chaosWhole : 0;
-        chaosDamage = (int)Math.Min(int.MaxValue, (long)pendingChaos + chaosWhole);
-        int dealtTotal = (int)Math.Min(int.MaxValue, (long)pending + fireWhole + chaosWhole);
-        if (shares is not null)
-        {
-            shares.Owe(dealtTotal);
-            if (active.Count == 0) shares.DiscardFraction();
-        }
-        return dealtTotal;
+        if (keep < active.Count) active.RemoveRange(keep, active.Count - keep);
+        // A transfer due at this exact expiry shares the ending stream's fraction. Keep the
+        // combined balance unsnapped until payment, just as for an interval ending mid-effect.
+        MergeDueAt(until);
+        hasTakenAsChaos = active.Exists(static i => i.TakenAsChaos);
+        if (!hasTakenAsChaos && WholePoints(chaosCarry.Amount) == 0) chaosCarry = default;
+        if (!active.Exists(static i => !i.TakenAsChaos) && WholePoints(carry.Amount) == 0) carry = default;
+        return lastDamageAt;
+    }
+
+    /// <summary>After settlement, remove a living target's effects without discarding earned damage.</summary>
+    public void RemoveActive(double now)
+    {
+        FoldAt(now);
+        foreach (var effect in active) RememberElapsed(effect, now);
+        active.Clear();
+        carried = null;
+        hasTakenAsChaos = hasConcurrentIgnites = false;
+        carry = chaosCarry = default;
+        // Later incoming balances were earned on another clock. They remain due at their own cutoffs.
     }
 
     /// <summary>Ends a dead monster's ignites. <paramref name="burnt"/>: its ignite killed it, so it died ignited even if
     /// that ignite ran out in the same advance.</summary>
     public void Clear(bool burnt = false)
     {
+        elapsed?.Clear();
+        latestEnd = double.NegativeInfinity;
         DiedBurning |= burnt || Burning;
         if (active.Count > 0 || carried is not null)
         {
@@ -1253,7 +1518,8 @@ public sealed class MonsterIgnites
             if (CanSpread(i, now))
                 yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
                 { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos, PreventsWitherExpiry = i.PreventsWitherExpiry,
-                    Holder = this, KillCreditOnly = i.KillCreditOnly, Skill = i.Skill };
+                    Holder = this, ExpiryRate = i.Expiry.Rate, KillCreditOnly = i.KillCreditOnly, OwnAilment = i.OwnAilment,
+                    Skill = i.Skill };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -1276,22 +1542,26 @@ public sealed class MonsterIgnites
         {
             var current = active[at];
             if (source is { } same && radius == current.Spread && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
-                && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
-                && same.KillCreditOnly == current.KillCreditOnly
+                && same.ExpiryRate == current.Expiry.Rate && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
+                && same.KillCreditOnly == current.KillCreditOnly && same.OwnAilment == current.OwnAilment
                 && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
                 && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry
                 && same.Skill == current.Skill
                 && (radius <= 0 || ReferenceEquals(same.Holder, current.Holder)))
+            {
+                if (same.Loot != current.Loot) RefreshSupport(at, now, same.Until, same.Loot);
                 return false;
-            active[at] = current with { Until = now };
+            }
+            active[at] = ChangeExpiry(current, now, now, current.Expiry.Rate);
         }
         carried = null;
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
-        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; shares?.DiscardFraction(); }
-        active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
+        StartIfIdle(now);
+        active.Add(new(now, new(s.Until, s.ExpiryRate), s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
-                PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly, Skill = s.Skill });
+                PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly, OwnAilment = s.OwnAilment,
+                Skill = s.Skill });
         if (radius > 0) carried = active[^1];
         hasTakenAsChaos |= s.TakenAsChaos;
         return true;

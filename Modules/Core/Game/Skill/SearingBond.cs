@@ -167,7 +167,7 @@ public static partial class Game
         var burns = SearingBondBurns.GetOrCreateValue(monster);
         if (burns.ExpiryRate != monster.RecipientDebuffRate)
             burns.SetExpiryRate(now, monster.RecipientDebuffRate);
-        burns.Renew(now, dps, duration, source, loot);
+        burns.Renew(now, dps, duration, source, loot, player);
         SearingBondTargets.GetOrCreateValue(player.Area).Add(id);
     }
 

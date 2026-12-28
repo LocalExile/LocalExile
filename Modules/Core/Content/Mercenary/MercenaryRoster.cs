@@ -481,10 +481,8 @@ public sealed partial class MercenaryModule
             player.MinionOrigins.TryRemove(entityId, out _);
             RemoveEntitySync(player, entityId);
             lock (player.Npcs) player.Npcs.Remove(entityId);
-            if (player.TalkingTo == entityId)
+            if (EndNpcTalk(player, entityId))
             {
-                player.TalkingTo = 0;
-                player.InNpcTalk = false;
                 await Send(player, InstanceNpcs.Talk(0), $"0x0084 close dialogue for dismissed mercenary 0x{entityId:x}");
             }
             if (miIdx >= 0)

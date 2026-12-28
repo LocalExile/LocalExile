@@ -573,7 +573,7 @@ static partial class QuestobjectsRules
         o = player.TrialObjects.GetValueOrDefault(use.TargetId);
         if (o is null) return false;
         var trial = LabyrinthTrials.For(player.Layout.Id);
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         double now = AreaTime(player);
         int size = LabyrinthTrials.Size(o.Type);
         var (here, stop, arrive) = player.Walk.WalkUpTo(o.X, o.Y, size, now);
@@ -703,7 +703,7 @@ static partial class QuestobjectsRules
                 if (!player.Instance.Transitioned(o.Type, o.X, o.Y)) break;   // closed until the plaque is used
                 if (NearestTrialObject(player, LabyrinthTrials.IntroDoor, (o.X, o.Y), closed: false) is not { } entrance) break;
                 var to = player.Layout.Near((entrance.Object.X, entrance.Object.Y));
-                Interlocked.Increment(ref player.ActionCount);
+                BumpPlayerAction(player);
                 player.Walk.Teleport(to.X, to.Y, AreaTime(player));
                 await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
                 await global::Game.SendTransitionFade(player, to, "the trial's return portal");
@@ -1404,7 +1404,7 @@ static partial class QuestobjectsRules
         }
         if (found is not { } cellTo) return;
         to = cellTo;
-        Interlocked.Increment(ref player.ActionCount);
+        BumpPlayerAction(player);
         player.Walk.Teleport(to.X, to.Y, AreaTime(player));
         await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
         await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), $"0x01b7 thrown back from tile trap 0x{t.Id:x} to ({to.X}, {to.Y})");

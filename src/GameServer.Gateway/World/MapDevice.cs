@@ -334,6 +334,10 @@ public sealed class MapDevice
         /// <summary>The full source item in the Map Device slot when available (for custom item components).</summary>
         public Item? SourceItem { get; init; }
 
+        /// <summary>The area the map opens in place of the selected Atlas node
+        /// (<see cref="GameEvents.MapItemArea"/>).</summary>
+        public MapArea? OwnArea { get; init; }
+
         public bool IsMap =>
             Class is MapClass or MapKeyClass
             || Components is { } c && (c.Contains("Map") || c.Contains("MapKey"));
@@ -418,6 +422,7 @@ public sealed class MapDevice
             // maps drop at varied tiers in 3.29); a dedicated base (The Beachhead's) keeps its own area's level.
             if (uniqueArea is not null && ReferenceEquals(area, uniqueArea) && _atlas?.TierOf(maps[0].TypeHash) is int keyTier)
                 area = uniqueArea with { Tier = keyTier, Level = MapLevel(keyTier) };
+            area = maps[0].OwnArea ?? area;
             if (area is null && _atlas?.TierOf(maps[0].TypeHash) is int tier)
             {
                 if (_atlas.Selected(character) is { } layout)

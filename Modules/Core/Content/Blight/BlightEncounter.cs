@@ -75,7 +75,14 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public byte PumpTransition = 1;
     public int PumpStep;
     public BlightLayout.Plan? Plan;
+    /// <summary>The plan the defence will start with, laid ahead.</summary>
+    internal BlightLayout.Plan? Laid;
     public readonly Dictionary<uint, Spot> Spots = [];
+    /// <summary>The plan's foundations (their indexes) that no open lane runs along yet: not created so far.</summary>
+    public readonly HashSet<int> HiddenFoundations = [];
+    /// <summary>While <see cref="BlightEncounter.Start"/> still creates the lane markers: a tick must not update them
+    /// before that.</summary>
+    internal bool Starting;
     internal BlightTowers.TowerLayout? Towers;
     internal readonly AreaGrid TowerTargets = new();
     internal readonly List<EntityId> NearbyTargets = [];
@@ -166,6 +173,7 @@ public sealed class SavedDefence
     public double StartedAt, EndedAt = double.PositiveInfinity, EncounterDuration;
     public int[] PumpStates = [];
     public List<SavedSpot> Spots = [];
+    public List<int> HiddenFoundations = [];
     public Dictionary<int, double> LaneNext = [];
     public Dictionary<int, int> LaneSpawned = [];
     public Dictionary<int, int> LaneEncounterTypes = [];
@@ -286,7 +294,8 @@ public sealed class BlightEncounter
     public static readonly string[] PumpStateNames =
         ["ready_to_build", "health", "ui_description", "next_path", "activated", "success", "fail", "build_step", "ready_to_start"];
 
-    const int PumpHealth = 1, PumpNextPath = 3, PumpActivated = 4, PumpSuccess = 5, PumpFail = 6, PumpBuildStep = 7, PumpReadyToStart = 8;
+    const int PumpReadyToBuild = 0, PumpHealth = 1, PumpNextPath = 3, PumpActivated = 4, PumpSuccess = 5,
+        PumpFail = 6, PumpBuildStep = 7, PumpReadyToStart = 8;
 
     /// <summary>The pump's component order (the .ot): the indexes of the components a defence updates.</summary>
     const byte PumpStateMachine = 6, PumpTransitionable = 7, PumpInteraction = 10;
@@ -317,7 +326,7 @@ public sealed class BlightEncounter
     // Separate the additional Blightheart wave from the ordinary spawns.
     const int AdditionalWaveDelayFrames = 60;
 
-    /// <summary>The empty foundations go 44 frames after the defence ends.</summary>
+    /// <summary>The foundations and the towers on them go 44 frames after the defence ends.</summary>
     public const int FoundationsGoFrames = 44;
 
     static readonly (int Frame, int State, int Value, int Transition)[] PumpTimeline =
@@ -547,7 +556,8 @@ public sealed class BlightEncounter
         foreach (var member in Members(player))
         {
             member.Connection.SentMonsterTypes.TryAdd(((ushort)row, level), 0);
-            await Send(member, InstanceEntities.MonsterTypes([((ushort)row, level)], preload: 0), log);
+            try { await Send(member, InstanceEntities.MonsterTypes([((ushort)row, level)], preload: 0), log); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
         }
     }
 
@@ -622,7 +632,7 @@ public sealed class BlightEncounter
         {
             var probeRng = new Random(HashCode.Combine(player.Seed, cand.X, cand.Y));
             if (BlightLayout.Pick(BlightTables.Topologies, level, probeRng, blighted: true) is { } topo
-                && BlightLayout.Lay(BlightTables.Nodes, topo, (cand.X, cand.Y), Walkable, probeRng).Lanes.Count > 0)
+                && BlightLayout.HasWay(BlightTables.Nodes, topo, (cand.X, cand.Y), Walkable, probeRng))
                 return cand;
         }
         return ordered[0];
@@ -707,6 +717,7 @@ public sealed class BlightEncounter
                 if (p.Minions is { Count: > 0 }) spot.Minions.AddRange(p.Minions);
                 d.Spots[p.Id] = spot;
             }
+            d.HiddenFoundations.UnionWith(s.HiddenFoundations);
             foreach (var (lane, at) in s.LaneNext) d.LaneNext[lane] = at;
             foreach (var (lane, n) in s.LaneSpawned) d.LaneSpawned[lane] = n;
             foreach (var (lane, et) in s.LaneEncounterTypes) d.LaneEncounterTypes[lane] = et;
@@ -806,6 +817,7 @@ public sealed class BlightEncounter
                             Upgrade = s.Upgrade, NextFire = s.NextFire, Minions = [.. s.Minions],
                             CounterOverride = s.CounterOverride,
                         })],
+                        HiddenFoundations = [.. d.HiddenFoundations],
                         LaneNext = new(d.LaneNext), LaneSpawned = new(d.LaneSpawned), LaneEncounterTypes = new(d.LaneEncounterTypes),
                         LaneRewards = new(d.LaneRewards), BossLanes = [.. d.BossLanes], BossOnlyLanes = [.. d.BossOnlyLanes],
                         PathIndex = new(d.PathIndex), Resolved = [.. d.Resolved],
@@ -857,6 +869,12 @@ public sealed class BlightEncounter
             if (first)
             {
                 changed = true;
+                // A Blighted map's 20 lanes take 0.1 to 0.2 s to lay: while the area loads, not at the click.
+                if (d.Blighted && d.Phase == Phase.Ready)
+                {
+                    d.PlanSeed = HashCode.Combine(player.Seed, d.Cell.X, d.Cell.Y);
+                    d.Laid = MakePlan(player, d);
+                }
                 await ShowPump(player, d);
                 await BlightCassia.SpawnNearPump(player, d, Members);
                 foreach (var spot in spots) await ShowSpot(player, d, spot);
@@ -1159,16 +1177,17 @@ public sealed class BlightEncounter
 
     /// <summary>Lane roots grow out while the pump builds and the fight runs: at <c>StartedAt + lane.Delay</c> its
     /// portal opens and any pathway pieces not yet shown switch pending 1 → 2 (the .ot appear animation and minimap
-    /// icon). Shared trunk pieces appear with the first lane that uses them. The lane's waves still start at
-    /// <c>StartedAt + BuildFrames + lane.Delay</c>.</summary>
+    /// icon). Shared trunk pieces and the foundations along them appear with the first lane that uses them. The lane's
+    /// waves still start at <c>StartedAt + BuildFrames + lane.Delay</c>.</summary>
     async Task UpdateLaneRoots(Player player, Defence d, double now)
     {
         if (d.Plan is not { } plan) return;
         List<LanePortalVisual> portals = [];
         List<PathSegmentVisual> segments = [];
+        List<SpotView> spots = [];
         lock (d)
         {
-            if (d.Phase is not (Phase.Building or Phase.Running)) return;
+            if (d.Phase is not (Phase.Building or Phase.Running) || player.Instance is not { } instance) return;
             foreach (var portal in d.LanePortals)
             {
                 if (portal.Lane < 0 || portal.Lane >= plan.Lanes.Count || portal.Appeared
@@ -1181,6 +1200,17 @@ public sealed class BlightEncounter
                     segment.Pending = BlightObjectState.PathwayPendingShown;
                     segments.Add(segment);
                 }
+            }
+            foreach (int i in d.HiddenFoundations.Count > 0 ? d.HiddenFoundations.Order().ToList() : [])
+            {
+                if (now + 1e-6 < d.StartedAt + plan.FoundationDelays.ElementAtOrDefault(i)) continue;
+                d.HiddenFoundations.Remove(i);
+                if (i >= plan.Foundations.Count) continue;
+                var (x, y) = plan.Foundations[i];
+                var spot = new Spot(instance.World.TakeObjectId(), x, y);
+                d.Spots[spot.Id] = spot;
+                d.Towers = null;
+                spots.Add(View(spot));
             }
         }
         foreach (var portal in portals)
@@ -1199,6 +1229,7 @@ public sealed class BlightEncounter
             await Update(player, id, () => InstanceEntities.StateMachineUpdate(id, BlightObjectState.PathwayStateMachineIndex,
                 BlightObjectState.PathwayStates(visual, pending)), $"Blight pathway 0x{id:x} pending {pending}");
         }
+        foreach (var spot in spots) await ShowSpot(player, d, spot);
     }
 
     /// <summary>Updates each pathway beam's visual state (inactive/active/complete) from the lanes that use it.</summary>
@@ -1483,20 +1514,27 @@ public sealed class BlightEncounter
     {
         double now = AreaTime(player);
         var stats = AreaStats(player);
-        List<SpotView> spots;
         lock (d)
         {
             if (d.Phase != Phase.Ready) return;
-            d.PlanSeed = HashCode.Combine(player.Seed, d.Cell.X, d.Cell.Y);
-            if (MakePlan(player, d) is not { } plan)
+            if (d.Laid is null) d.PlanSeed = HashCode.Combine(player.Seed, d.Cell.X, d.Cell.Y);
+        }
+        var laid = d.Laid ?? MakePlan(player, d);
+        lock (d)
+        {
+            if (d.Phase != Phase.Ready) return;
+            if (laid is not { } plan)
             {
                 Console.WriteLine($"[blight] {player.Layout.Id}: pump 0x{d.Pump:x} at {d.Cell} has no walkable lane; the defence does not start");
                 return;
             }
             d.Plan = plan;
             d.Phase = Phase.Building;
+            d.Starting = true;
             d.StartedAt = now;
             d.PumpStates[PumpReadyToStart] = 0;
+            // The only state that takes the pump's own click away (its .ot), also for whoever comes in later.
+            d.PumpStates[PumpReadyToBuild] = 1;
             d.PumpStates[PumpActivated] = 1;
             d.PumpStep = 0;
             int pack = Math.Max(10, 100 + stats.GetValueOrDefault(Stat.MapBlightEncounterPackSizePlusPctFinal));
@@ -1538,18 +1576,20 @@ public sealed class BlightEncounter
 
             for (int lane = 0; lane < plan.Lanes.Count; lane++)
                 d.LaneNext[lane] = now + Frames(BuildFrames) + plan.Lanes[lane].Delay;
-            foreach (var (x, y) in plan.Foundations)
-            {
-                uint id = player.Instance.World.TakeObjectId();
-                d.Spots[id] = new Spot(id, x, y);
-            }
-            spots = [.. d.Spots.Values.Select(View)];
+            d.HiddenFoundations.UnionWith(Enumerable.Range(0, plan.Foundations.Count));
         }
-        await CreateLaneMarkers(player, d);
-        if (d.Plan is not null) await UpdateLaneRoots(player, d, now);
-        await SendPumpStates(player, d, "activated");
-        await Update(player, d.Pump, () => InstanceEntities.ComponentUpdate(d.Pump, PumpInteraction, [0]), $"Blight pump 0x{d.Pump:x} InteractionAction 0");
-        foreach (var spot in spots) await ShowSpot(player, d, spot);
+        try
+        {
+            await CreateLaneMarkers(player, d);
+            await SendPumpStates(player, d, "activated");
+            await Update(player, d.Pump, () => InstanceEntities.ComponentUpdate(d.Pump, PumpInteraction, [0]),
+                $"Blight pump 0x{d.Pump:x} InteractionAction 0");
+            await UpdateLaneRoots(player, d, now);
+        }
+        finally
+        {
+            lock (d) d.Starting = false;
+        }
         await SendResource(player, d);
         await BroadcastHudSnapshot(player, d, now);
         await Tell(player, () => BuildTimer(Frames(BuildFrames)), BuildTimerLog(Frames(BuildFrames)));
@@ -1587,6 +1627,7 @@ public sealed class BlightEncounter
                 bool showLegacyMarkers;
                 lock (d)
                 {
+                    if (d.Starting) continue;
                     phase = d.Phase;
                     showLegacyMarkers = d.ShowLegacyMarkersOnEnter;
                     d.ShowLegacyMarkersOnEnter = false;
@@ -1960,17 +2001,21 @@ public sealed class BlightEncounter
         }
     }
 
+    /// <summary>Clears the defence's ground a moment after it ends, won or lost: the empty foundations and the towers.
+    /// Templar Ingenuity's salvaged towers are chests of their own and stay
+    /// (<see cref="BlightChests.SpawnVictoryChests"/>).</summary>
     async Task RemoveFoundations(Player player, Defence d, double now)
     {
-        List<uint> go;
+        List<(uint Id, int Row)> go;
         lock (d)
         {
             if (now < d.EndedAt + Frames(FoundationsGoFrames)) return;
-            go = [.. d.Spots.Where(s => s.Value.Row == 0).Select(s => s.Key)];
-            foreach (uint id in go) d.Spots.Remove(id);
+            go = [.. d.Spots.Select(s => (s.Key, s.Value.Row))];
+            d.Spots.Clear();
             if (go.Count > 0) d.Towers = null;
         }
-        foreach (uint id in go) await Remove(player, id, $"Blight foundation 0x{id:x} goes");
+        foreach (var (id, row) in go)
+            await Remove(player, id, $"Blight {(row > 0 ? "tower" : "foundation")} 0x{id:x} goes");
         if (go.Count > 0 && Of(player) is { } run) Save(player, run);
     }
 

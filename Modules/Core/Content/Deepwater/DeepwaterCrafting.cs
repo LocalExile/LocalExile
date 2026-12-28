@@ -304,14 +304,16 @@ public static class DeepwaterCrafting
                 await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
-        player.NpcTalkScript = null;
-        await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Vesper's dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
-        await modPlayer.Send(InstanceWaypoints.OpenUi(CraftingUi), $"0x007b open DeepwaterCraftingWindow (kind 0x{CraftingUi:x2}, NPCTalk {talk.Row})");
+        await OpenCrafting(NpcDialogue.ForOption(player), talk, "Vesper");
         return false;
+    }
+
+    internal static async Task OpenCrafting(NpcDialogue dialogue, NpcCatalog.Talk talk, string speaker)
+    {
+        if (await DeepwaterProgression.CloseTalk(dialogue,
+            $"0x0084 object 0: {speaker}'s dialogue ends (NPCTalk {talk.Row})") is not { } closed) return;
+        await Send(dialogue.Player, InstanceWaypoints.OpenUi(CraftingUi),
+            $"0x007b open DeepwaterCraftingWindow (kind 0x{CraftingUi:x2}, NPCTalk {talk.Row})", still: closed.Current);
     }
 
     // ---- executing a craft (C→S 0x02ca ruleset 172 op 2 DoCraft) ----

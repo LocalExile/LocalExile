@@ -2364,7 +2364,7 @@ public static partial class Game
         TotemState.Totem? totem = null)
     {
         if (m.Invulnerable) return;
-        bool blocked = MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats);
+        bool blocked = MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats, playerStats, player.Id);
         if (blocked && MonsterBlockedDamagePct(m) == 0 && !HitReaction.CanStun(m, now, blocked: true)) return;
         bool playerHit = placement is null && totem is null;
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem, totem: totem is not null) is not { } inputs) return;

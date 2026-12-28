@@ -242,7 +242,7 @@ public static partial class Game
             if (now >= ground.Until)
             {
                 foreach (var m in ground.Contacts)
-                    m.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource);
+                    m.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource, now);
                 ground.Contacts.Clear();
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.ObjectId), null,
                     WorldId: ground.ObjectId, RemovesObject: true));
@@ -277,7 +277,7 @@ public static partial class Game
 
         foreach (var prior in ground.Contacts)
             if (!standing.Contains(prior))
-                prior.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource);
+                prior.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource, now);
         ground.Contacts.Clear();
         (ground.Contacts, ground.Scratch) = (standing, ground.Contacts);
     }
@@ -287,7 +287,12 @@ public static partial class Game
     /// <see cref="Stat.LightningTrapProjectilesLeaveShockingGround"/> (Vaal Lightning Trap).
     /// </summary>
     public static ProjectileUse MaybeAttachTrapShockedGround(Player player, ProjectileUse use,
-        IReadOnlyDictionary<uint, int> skillStats, IReadOnlyDictionary<uint, int> casterStats)
+        IReadOnlyDictionary<uint, int> skillStats, IReadOnlyDictionary<uint, int> casterStats) =>
+        MaybeAttachTrapShockedGround(player, use, skillStats, casterStats, SkillDurationModifiers.Kinds.None);
+
+    public static ProjectileUse MaybeAttachTrapShockedGround(Player player, ProjectileUse use,
+        IReadOnlyDictionary<uint, int> skillStats, IReadOnlyDictionary<uint, int> casterStats,
+        SkillDurationModifiers.Kinds kinds)
     {
         if (use.Payload is null || skillStats.GetValueOrDefault(Stat.LightningTrapProjectilesLeaveShockingGround) == 0)
             return use;
@@ -295,7 +300,8 @@ public static partial class Game
         int baseMagnitude = ResolveShockedGroundBaseMagnitude(skillStats);
         int baseMs = skillStats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
         double duration = baseMs > 0
-            ? SkillDurationModifiers.Seconds(baseMs, casterStats.GetValueOrDefault, skillStats.GetValueOrDefault)
+            ? SkillDurationModifiers.Seconds(baseMs, casterStats.GetValueOrDefault, skillStats.GetValueOrDefault,
+                kinds)
             : 4.0;
         double radius = GroundKindOf("Lightning") is { ArtCells: > 0 } shockGround
             ? shockGround.ArtCells : DefaultShockedGroundRadius;

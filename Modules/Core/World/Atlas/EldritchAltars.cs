@@ -22,7 +22,8 @@ public static class EldritchAltars
     public const int TargetInfluencedMonsters = 1;
     public const int TargetMapBoss = 2;
 
-    const int BasePackAltarSpawnChancePct = 24;
+    // ESTIMATED: base chance per completed influence pack, including packs from activated altars.
+    const int BasePackAltarSpawnChancePct = 10;
 
     public sealed record AltarModDef(
         int ChoiceRow,

@@ -770,23 +770,20 @@ public static class AstrolabesAndVaults
         if (string.Equals(option.Category, "ApplyAtlasMission", StringComparison.OrdinalIgnoreCase)
             || option.Row == 3728)
         {
-            if (player.TalkingTo != 0)
-            {
-                player.TalkingTo = 0;
-                player.InNpcTalk = false;
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Eagon dialogue before opening Atlas");
-            }
+            if (NpcDialogue.ForOption(player).TryClose() is not { } closed) return true;
+            await closed.SendClose("0x0084 close Eagon dialogue before opening Atlas");
             await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasScryingUi, 0),
-                $"0x007b open Atlas for Astrolabe/Memory Thread application (NPCTalk {option.Row})");
+                $"0x007b open Atlas for Astrolabe/Memory Thread application (NPCTalk {option.Row})", still: closed.Current);
             return true;
         }
         if (string.Equals(option.Category, "OpenAtlasMissionVault", StringComparison.OrdinalIgnoreCase)
             || option.Row == 3729)
         {
+            var dialogue = NpcDialogue.ForOption(player);
+            if (!dialogue.Current()) return true;
             await OpenNextMemoryVault(player);
-            if (player.TalkingTo != 0)
-                await Send(player, InstanceNpcs.Talk(player.TalkingTo),
-                    "0x0084 refresh Eagon dialogue after Memory Vault");
+            await Send(player, InstanceNpcs.Talk(dialogue.Id),
+                "0x0084 refresh Eagon dialogue after Memory Vault", still: dialogue.CanList);
             return true;
         }
         return false;

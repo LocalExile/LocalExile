@@ -446,36 +446,28 @@ static partial class Game
                 }
                 // The kill belongs to the instance whose damage crossed the monster's remaining life.
                 double before = m.Life, sum = 0;
-                bool shieldProtects = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
-                    || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0;
-                double damageToKill = before + (shieldProtects ? MonsterEnergyShieldOf(m).Current : 0);
-                MonsterEssenceDrain.Cast? winner = null, lastDamaging = null;
+                var cuts = MonsterDotTakenBoundaries(m, m.EssenceDrain.AccruedThrough, now);
                 List<(MonsterEssenceDrain.Cast Cast, double Damage)>? losses = null;
                 List<(Action<double> Recover, double Life)>? recoveries = null;
-                var (damage, _) = m.EssenceDrain.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now),
-                    (cast, dealt, _) =>
+                var (damage, _) = m.EssenceDrain.Advance(now,
+                    cuts is null ? MonsterDotTaken(m, DamageType.Chaos, Math.BitDecrement(now)) : 0,
+                    (_, dealt, _) => sum += dealt,
+                    cuts is null ? null : (_, end) => MonsterDotTaken(m, DamageType.Chaos, Math.BitDecrement(end)),
+                    ChaosDamageToKill(m), m.Invulnerable ? null : (cast, earned) =>
                     {
-                        sum += dealt;
-                        if (dealt > 0) lastDamaging = cast;
-                        if (winner is null && sum >= before) winner = cast;
-                    }, MaimDotTaken.TryGetValue(m, out _)
-                        ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
-                        : null, damageToKill, m.Invulnerable ? null : (cast, earned) =>
+                        // An invulnerable target grants none (SiphonRegenerationRate skips it the same way).
+                        if (cast.RecoverLife is { } recover) (recoveries ??= []).Add((recover, earned));
+                        else
                         {
-                            // An invulnerable target grants none (SiphonRegenerationRate skips it the same way).
-                            if (cast.RecoverLife is { } recover) (recoveries ??= []).Add((recover, earned));
-                            else
-                            {
-                                CreditSiphonRegenerationLocked(player, cast.Caster, earned);
-                                regeneration += earned;
-                            }
-                        }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
-                    ? RavenousDealtFactor(caster, m) : 1,
-                    m.Invulnerable ? null : (cast, basis) => (losses ??= []).Add((cast, basis)));
+                            CreditSiphonRegenerationLocked(player, cast.Caster, earned);
+                            regeneration += earned;
+                        }
+                    }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
+                        ? RavenousDealtFactor(caster, m) : 1,
+                    m.Invulnerable ? null : (cast, basis) => (losses ??= []).Add((cast, basis)), cuts, out var winner);
                 ShowEssenceDrain(player, id, m);
                 ApplyLosses();
                 if (damage <= 0) continue;
-                if (winner is null && damage >= before) winner = lastDamaging;
                 // Its damage, Rampage, Vaal soul and kill go to that instance's owner, never to this connection for running
                 // the world; with the owner gone, the death without any player's on-kill effects.
                 var owner = DotOwner(player, winner?.Caster);
@@ -493,14 +485,11 @@ static partial class Game
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
-                    if (owner is null) CaptureLootAilmentsAtDeath(m, now);
-                    var loot = m.EssenceDrain.DamageLoot;
-                    RecordDegenLoot(player.Area, m, loot is null ? now : m.EssenceDrain.DamageLootAt, loot);
-                    m.Dead = true;
-                    CleanupDeadMonsterLocked(player.Area, id, m);
+                    CommitDotDeathLocked(player.Area, id, m, m.EssenceDrain.DamageLootAt, m.EssenceDrain.DamageLoot);
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
-                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now);
+                    else CollectPartyVaalSoulsAtDeathLocked(player, m, winner?.Caster);
+                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, m.EssenceDrain.DamageLootAt);
                     m.EssenceDrain.Clear();
                     ShowEssenceDrain(player, id, m);
                 }

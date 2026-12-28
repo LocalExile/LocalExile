@@ -11,6 +11,16 @@ public interface IGameLogic
     /// <summary>The registering module's lifetime, used to recognize replacement of the active rules.</summary>
     IModuleLifetime? Lifetime => null;
 
+    /// <summary>Settle any work that depends on the old walk while its path is still readable.</summary>
+    void BeforeMonsterPathChange(SpawnedMonster monster, double at) { }
+
+    /// <summary>Close source-owned intervals when the source leaves a monster's area.</summary>
+    void BeforeMonsterForgetsSource(SpawnedMonster monster, uint source, double at) { }
+
+    /// <summary>Update marks when an instance is refreshed, or the whole kind is consumed (null).</summary>
+    void MonsterAilmentChanged(SpawnedMonster monster, MonsterElementalAilments.Kind kind, double at,
+        MonsterElementalAilments.Effect? refreshed) { }
+
     /// <summary>Adjust the incoming ailment limit using the target's current stats.</summary>
     int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) => limit;
 

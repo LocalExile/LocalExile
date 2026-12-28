@@ -271,13 +271,15 @@ public static partial class Game
         };
         if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
             ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), player,
-            appliedPoisonDamage: appliedPoisonDamage, preventsLifeRegeneration: playerOwned && Player(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0)) return false;
+            appliedPoisonDamage: appliedPoisonDamage, inflicted: playerOwned,
+            preventsLifeRegeneration: playerOwned && Player(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0)) return false;
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             bool notChilledBefore = wasNotChilledBefore ?? PreHitNotChilledLocked(target, now);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate,
-                countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
+                countAsInflicted: true, playerStats: playerStats,
+                    wasNotChilledBefore: notChilledBefore, appliedAt: now);
             if (target.Hostile)
             {
                 player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
@@ -320,7 +322,7 @@ public static partial class Game
     static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps, out int appliedCount,
         int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
         KillLootSupport loot = default, Player? owner = null, bool preventsLifeRegeneration = false,
-        List<double>? appliedPoisonDamage = null)
+        List<double>? appliedPoisonDamage = null, bool inflicted = false)
     {
         // Decide whether Lethal Dose applies before inserting any poisons from this hit.
         int extra = additional > 0 && target.Stacks(now) == 0 ? additional : 0;
@@ -344,7 +346,7 @@ public static partial class Game
                 ? perSecond * 2 : perSecond;
             if (poisonSkill.QuadrupleChance > 0 && random is not null
                 && RandomRolls.Chance(poisonSkill.QuadrupleChance, 100, random)) dps *= 4;
-            if (!target.Add(now, dps, seconds, loot, owner, preventsLifeRegeneration, poisonSkill.AppliedByPlayer)) return false;
+            if (!target.Add(now, dps, seconds, loot, owner, preventsLifeRegeneration, poisonSkill.AppliedByPlayer, inflicted)) return false;
             appliedPoisonDamage?.Add(dps);
             totalDps += dps;
             count++;
@@ -444,15 +446,12 @@ public static partial class Game
                 if (m.Dead || m.Life == 0) dots.ClearAtDeath(now);
                 else
                 {
-                    uint damageToKill = m.Life;
-                    if (m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
-                        || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0)
-                        damageToKill = (uint)Math.Min(uint.MaxValue, (long)m.Life + MonsterEnergyShieldOf(m).Current);
+                    uint damageToKill = DotDamageToKill(m, chaos: true);
                     double reflectionTaken = leechReflection ? LeechReflectionTaken(m) : 1;
-                    if (MaimDotTaken.TryGetValue(m, out var maim) && maim.Overlaps(dots.AccruedThrough, now))
-                        damage = dots.Advance(now, maim.Boundaries(dots.AccruedThrough, now),
+                    if (MonsterDotTakenBoundaries(m, dots.AccruedThrough, now) is { } cuts)
+                        damage = dots.Advance(now, cuts,
                             at => MonsterDotTaken(m, DamageType.Chaos, at) * reflectionTaken, damageToKill);
-                    else damage = dots.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now, maimTaken: 0) * reflectionTaken, damageToKill);
+                    else damage = dots.Advance(now, MonsterDotTaken(m, DamageType.Chaos, Math.BitDecrement(now)) * reflectionTaken, damageToKill);
                 }
                 if (damage > 0)
                 {
@@ -470,14 +469,13 @@ public static partial class Game
                     m.Aggro = m.Life > 0;
                     if (m.Life == 0)
                     {
-                        if (credited is null) CaptureLootAilmentsAtDeath(m, now);
-                        m.Dead = true;
-                        CleanupDeadMonsterLocked(player.Area, id, m);
+                        double damageEnd = dots.DeathLootAt ?? now;
+                        CommitDotDeathLocked(player.Area, id, m, damageEnd, dots.DeathLoot);
                         if (source is not null) m.LastHitBy = credited;
                         if (credited is not null) CollectVaalSoulAtDeathLocked(credited, m);
+                        else CollectPartyVaalSoulsAtDeathLocked(player, m, source);
                         dots.ClearAtDeath(now, poisonDeath: !leechReflection);
-                        RecordDegenLoot(player.Area, m, dots.DeathLootAt ?? now, dots.DeathLoot);
-                        TryProliferateIgniteOnDotKillLocked(player, credited, m, now);
+                        TryProliferateIgniteOnDotKillLocked(player, credited, m, now, damageEnd);
                     }
                     ReportMonsterDotPartsLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now,
                         "poison", parts ?? NoDotParts);

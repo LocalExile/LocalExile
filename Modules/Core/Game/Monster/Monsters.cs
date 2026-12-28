@@ -3104,7 +3104,7 @@ public static partial class Game
         return false;
     }
 
-    const int MonsterActionRecheckMs = 100;
+    internal const int MonsterActionRecheckMs = 100;
 
     public static async Task<bool> WaitMonsterActionTime(Player player, uint id, SpawnedMonster m, int action, double until)
     {
@@ -3249,10 +3249,16 @@ public static partial class Game
     static double PublishedFlinchUntil(SpawnedMonster monster) =>
         PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Until : double.NegativeInfinity;
 
+    // A Lockstep stun may be presented after a Predictive runner took over the path.
+    static void StopForTakeHit(SpawnedMonster m, double now)
+    {
+        if (m.Walk.OnFrames(now) || MonsterSkills.InterruptedTravel(m)) InterruptMonsterWalk(m, now);
+    }
+
     public static byte[] TakeHitPacket(Player player, uint id, SpawnedMonster m, double until, double now)
     {
         float seconds = (float)(until - now);
-        if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        StopForTakeHit(m, now);
         double publishedUntil = until;
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && m.FlinchUntil == until)
             m.FlinchUntil = publishedUntil = LockstepRecoveryEnds(frame, seconds);
@@ -6108,8 +6114,9 @@ public static partial class Game
         uint id, SpawnedMonster m, int action, ushort sequence = MonsterActionSequence, MonsterAttack? use = null) =>
         MonsterContact(player, id, m, action, sequence, use, hammerAim: null);
 
-    static async Task MonsterContact(Player player, uint id, SpawnedMonster m, int action, ushort sequence,
-        MonsterAttack? use, (int X, int Y)? hammerAim, uint? arcMinion = null, (int X, int Y)? strikeAim = null)
+    internal static async Task MonsterContact(Player player, uint id, SpawnedMonster m, int action, ushort sequence,
+        MonsterAttack? use, (int X, int Y)? hammerAim, uint? arcMinion = null, (int X, int Y)? strikeAim = null,
+        SpawnedMonster.AreaBinding? binding = null)
     {
         if ((use ?? m.Attack) is not { } a) return;
         if (a.Effect == MercenarySmite)
@@ -6123,7 +6130,8 @@ public static partial class Game
         (int X, int Y)? doubleAt = null;
         bool sent = await SendMonsterAction(player, id, m, action, () =>
         {
-            // Entry protection: the player standing protected on the arrival cell takes no hit.
+            // A monster removed and reattached under the same id no longer owns the original contact.
+            if (binding is not null && !ReferenceEquals(binding, m.Binding)) return null;
             if (InGracePeriod(player)) return null;
             // The contact time is the later of the projectile runtime's committed time (a buffered input cannot rewrite
             // that history) and the connection clock: the runtime is not advanced at this gate, so its time can lag a
@@ -6386,8 +6394,10 @@ public static partial class Game
         if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
         if (MercenaryChainHookContact(player, id, m, a, here, now, sequence)) return null;
         bool spellHit = a.Spell && !a.Secondary, attackHit = !a.Spell && !a.Secondary;
-        bool projectile = a.Projectile is not null;
-        bool meleeHit = attackHit && !a.Ranged && !projectile;
+        bool projectile = a.ProjectileContact;
+        bool isProjectileArea = !a.ProjectileContact && a.Projectile is not null
+            && (areaHit || a.AreaRadius > 0 || a.Projectile.AreaRadius > 0 || a.Projectile.Lobbed);
+        bool meleeHit = attackHit && !a.Ranged && !projectile && !isProjectileArea;
         int priorContacts = player.RecentEnemyHits.Count(now);
         using var defenceTime = FortificationOf(player).Capture(now);
         // Resolve lazy final defences here, never at AI collection or before a queued echo/pause wait.
@@ -6684,7 +6694,7 @@ public static partial class Game
                     value = Math.Max(0, value + perBark * barkStacks);
             }
             if (type == DamageType.Physical)
-                value = WardBreakEffects.RangedPhysical(value, attackHit && (a.Ranged || projectile || a.Projectile is not null), StatOf);
+                value = WardBreakEffects.RangedPhysical(value, attackHit && (a.Ranged || projectile), StatOf);
             int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct : 0);
             double prideFactor = type == DamageType.Physical && value > 0 ? MonsterPrideTakenFactorLocked(player, here, now) : 1;
             double unblockedRaw = value * prideFactor * PlayerAilmentDamageTakenFactor(player, now,
@@ -7059,7 +7069,7 @@ public static partial class Game
             if (KnockbackDestination(pushFrom, here, cells, (x, y) =>
                 player.Layout.WalkableFor(x, y, targetSize) && !player.Barrier.Contains((x, y))) is { } pushTo)
             {
-                Interlocked.Increment(ref player.ActionCount);
+                BumpPlayerAction(player);
                 SetChannelSkill(player, 0, now);
                 player.Walk.Teleport(pushTo.X, pushTo.Y, now);
                 int speed = NativeMonsterStat(pushStats, Stat.BaseKnockbackSpeedPlusPct);
@@ -7227,11 +7237,12 @@ public static partial class Game
             stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         }
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
-        int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
+        int action = uninterruptible ? player.ActionCount : BumpPlayerAction(player);
         bool wasCharging = IsShieldChargeActive(player);
         if (!uninterruptible)
         {
             CancelMeleeRepeats(player, now);
+            ClearLeapRecovery(player);
             EndShieldChargeIfInterrupted(player);
             SetChannelSkill(player, 0, now); player.NextAttackAt = now;
             // A lockstep client's held channel starts again after the recovery: the server repeats a held key.

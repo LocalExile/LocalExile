@@ -426,7 +426,7 @@ public static partial class Game
         Func<uint, int> skillGet = key => skillStats.GetValueOrDefault(key);
         var sweepBlind = WithWeaponHandBlind(
             BlindHitInput.Capture(playerStats, skillStats, local).WithWeapon(offHandLocal),
-            playerStats, skillStats, overlay.OffHandWeapon);
+            playerStats, skillStats, overlay.OffHandWeapon || state.Hand == AttackHand.Off || offHandLocal is not null);
         double ailmentArea = AilmentArea(playerGet, skillGet, state.Spell);
         var ailmentContext = BuildHitAilmentContext(player, playerStats, skillStats, ailmentSkillStats,
             sweepBlind, weaponWitherChance, state.Spell, skillId, ailmentArea,
@@ -695,6 +695,7 @@ public static partial class Game
             var immolateFire = snap.SweepSpider is not null
                 ? ImmolateAddedFire(player, snap.SweepSpider.Stats, m, hitAt) : default;
             var flame = !state.Spell && !coldSplash && m.HallowingFlameUntil > hitAt && snap.SweepSpider is { Secondary: false } sourceAttack
+                && overlay.FlickerCuts?.Targets.GetValueOrDefault(m)?.Flame is null
                 && (sourceAttack.Raw[DamageType.Physical].Max > 0 || snap.SweepOffSpider?.Raw[DamageType.Physical].Max > 0 || addedPhysical.Max > 0)
                 ? SelectHallowingFlameLocked(m, player, false, hitAt, state.MirageProxy ? state.ProxyActor?.Id : null) : null;
             int flameGain = (int)Math.Round((double)(flame?.Pct ?? 0));
@@ -971,7 +972,11 @@ public static partial class Game
             if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
             // Add an eligible Hallowing Flame's damage now, and remove that stack only on an accepted hit.
             double fireBeforeHallow = profile.HandHits is null ? 0 : rolled[DamageType.Fire].Min;
-            var hallowingFlame = state.Spell || coldSplash ? null : flameGain > 0 ? flame : AddHallowingFlameDamageLocked(player, m, ref rolled, at, actor: state.MirageProxy ? state.ProxyActor?.Id : null);
+            var hallowingFlame = state.Spell || coldSplash
+                    || overlay.FlickerCuts?.Targets.GetValueOrDefault(m)?.Flame is not null ? null
+                : flameGain > 0 ? flame
+                : AddHallowingFlameDamageLocked(player, m, ref rolled, at,
+                    actor: state.MirageProxy ? state.ProxyActor?.Id : null);
             double hallowFire = hallowingFlame is null ? 0 : rolled[DamageType.Fire].Min - fireBeforeHallow;
             double decayMore = overlay.DecayMore;
             if (state.Attack && (long)skillStats.GetValueOrDefault(DecayOnHit) + playerStats.GetValueOrDefault(DecayOnHit) > 0)
@@ -1113,8 +1118,12 @@ public static partial class Game
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
                     bool cursed = false;
+                    int weaponWither = snap.SweepSpider is { Secondary: true } ? 0 : snap.WeaponWitherChance;
+                    bool weaponChills = snap.PrimaryChills && !snap.SplitChill;
+                    var handChill = profile.HandHits?.TakenFromHand(snap.PrimaryChills, rollRange, baseRoll,
+                        mitigated, fireBeforeHallow, hallowFire);
                     flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
-                        ImpalePhysical(rolled, critical, impaleMultiplier, more), impaleRules,
+                        ImpalePhysical(rolled, critical, impaleMultiplier, more), impaleRules, hallowingFlame,
                         (when, part, impaleToken) =>
                         {
                             if (part != CutPart.KillDamaging)
@@ -1125,7 +1134,21 @@ public static partial class Game
                                     ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect,
                                     poison: part == CutPart.Survived ? captured.Poison : default,
                                     sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
-                                    meleeStrike: true, resolvesKill: part != CutPart.KillElemental);
+                                    meleeStrike: true, resolvesKill: part != CutPart.KillElemental,
+                                    weaponWitherChance: weaponWither, weaponAllDamageChills: weaponChills,
+                                    maceChillDamage: handChill, blind: snap.SweepBlind, hallowHandledByMelee: true);
+                                // Once a release, from its first cut with a source of Hallowing Flame.
+                                if (!m.Invulnerable && flickerCuts.Targets[m] is { Hallowed: false } wound
+                                    && (ailmentStats?.GetValueOrDefault(
+                                            global::Stat.SupportHallowInflictHallowingFlameOnMeleeHit) > 0
+                                        || ailmentStats?.GetValueOrDefault(
+                                            global::Stat.LocalInflictHallowingFlameOnHit) > 0
+                                        || playerStats.GetValueOrDefault(
+                                            global::Stat.InflictHallowingFlameOnMeleeHitChancePct) > 0))
+                                {
+                                    wound.Hallowed = true;
+                                    HallowOnMeleeHit(player, m, ailmentStats, when, playerStats);
+                                }
                                 if (part != CutPart.Survived) return;
                             }
                             else
@@ -1368,7 +1391,8 @@ public static partial class Game
                     attackGains: snap.SweepAttackGains,
                     playerHit: state.OwnerContact, attackerSize: state.OwnerContact ? LivingCollision.PlayerSize : 1, ownHit: state.OwnerContact,
                     projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: state.GlacialFreezeMore,
-                    weaponWitherChance: snap.WeaponWitherChance, extraShockChance: overlay.ExtraShockChance, cascadeBurst: overlay.CascadeBurst,
+                    weaponWitherChance: snap.SweepSpider is { Secondary: true } ? 0 : snap.WeaponWitherChance,
+                    extraShockChance: overlay.ExtraShockChance, cascadeBurst: overlay.CascadeBurst,
                     targetLowLifeBeforeHit: targetLowLifeBeforeHit, meleeSplashHit: isSplashVictim,
                     decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
                     meleeStrike: snap.IsStrikeSkill && !isSplashVictim, witherAttacker: witherAttacker,
@@ -1410,7 +1434,7 @@ public static partial class Game
                         BleedReflected(playerStats), playerOwned: state.OwnerContact, playerStats: playerStats,
                         skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
                         attackHit: true, exerted: snap.TotalExertWarcries > 0, impaleToken: impaleToken,
-                        ignitedBleedChance: ignitedBleedChance) is { } cut)
+                        ignitedBleedChance: ignitedBleedChance, spreadOwner: player) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                 if (victim == 0 && hex is not null)
                 {
@@ -1423,9 +1447,9 @@ public static partial class Game
                 CommitBossStage(player, id, m, at);
                 applied = staged with { StageStarts = false };
             }
-            if (state.MirageProxy && applied is not null && !isSplashVictim)
+            if (state.MirageProxy && applied is not null)
             {
-                ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
+                if (!isSplashVictim) ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
                 if (!m.Invulnerable && (overlay.Melee ?? snap.IsMeleeSkill))
                     HallowOnMeleeHit(player, m, snap.AilmentSkillStats, at, playerStats, actor: state.ProxyActor?.Id);
             }

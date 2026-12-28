@@ -313,7 +313,8 @@ public static class EarlyActBossPolish
             if (!hillockCheckedUber)
             {
                 hillockCheckedUber = true;
-                bool qualifyUber = ActivePlayers(runner).Any(p => p.Pools.Level >= 7)
+                bool qualifyUber = !LeagueFor(runner).HardMode
+                    && ActivePlayers(runner).Any(p => p.Pools.Level >= 7)
                     && boss.Life == boss.MaxLife
                     && AreaRng(runner).Next(UberHillockOneInN) == 0;
                 if (qualifyUber)

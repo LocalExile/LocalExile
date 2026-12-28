@@ -389,12 +389,12 @@ public sealed partial class Connection(Player player)
     }
 
     // A direct Talk (closing a panel, for example) supersedes older Talks still waiting for a world frame.
-    List<byte[]>? pendingTalks;
+    List<(byte[] Bytes, Func<bool>? Still)>? pendingTalks;
     int supersededTalks;
-    internal void QueueTalk(byte[] bytes)
+    internal void QueueTalk(byte[] bytes, Func<bool>? still)
     {
         var pages = LazyInitializer.EnsureInitialized(ref pendingTalks);
-        lock (pages) pages.Add(bytes);
+        lock (pages) pages.Add((bytes, still));
     }
     internal void SupersedeTalks()
     {
@@ -405,20 +405,27 @@ public sealed partial class Connection(Player player)
     {
         var pages = pendingTalks;
         if (pages is null) return false;
+        Func<bool>? still;
         lock (pages)
         {
-            int index = pages.IndexOf(bytes);
+            int index = pages.FindIndex(p => ReferenceEquals(p.Bytes, bytes));
             if (index < 0)
             {
                 for (int i = 0; i < pages.Count; i++)
-                    if (pages[i].AsSpan().SequenceEqual(bytes)) { index = i; break; }
+                    if (pages[i].Bytes.AsSpan().SequenceEqual(bytes)) { index = i; break; }
                 if (index < 0) return false;
             }
+            still = pages[index].Still;
             pages.RemoveAt(index);
-            if (index >= supersededTalks) return true;
-            supersededTalks--;
-            return false;
+            if (index < supersededTalks)
+            {
+                supersededTalks--;
+                return false;
+            }
         }
+        // An immediate panel can replace a queued page without sending another Talk.
+        // Evaluate the original guard at frame delivery, outside the queue lock.
+        return still is null || still();
     }
     // The mode-only C→S messages this connection (one area) has had, by mode (ClientPackets, 07 §6). A client sends
     // only one mode's, so the first one is the mode the handlers serve; one of each is a fault to report. Until then a

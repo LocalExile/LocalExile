@@ -1746,7 +1746,8 @@ public static partial class Game
                 var blockAttacker = !shot.Spell && CanBlockContact(target, false, directProjectile, contactTime)
                     ? StatSourceValues(Player) : null;
                 int rampageBlockPct = MonsterBlocks(target, random, shot.Spell, contactTime, shot.SkillStats, blockAttacker,
-                    projectile: directProjectile) ? MonsterBlockedDamagePct(target) : -1;
+                    projectile: directProjectile, playerId: Player.Id, weaponClass: shot.WeaponClass,
+                    weaponLocal: shot.WeaponLocal) ? MonsterBlockedDamagePct(target) : -1;
                 if (rampageBlockPct == 0) return ProjectileHitResult.Blocked;
                 var added = PoachersAddedPhysical(target, contactTime)
                     .Add(target.Impale.Stacks > 0 ? MasterOfMetalAddedPhysical(blockAttacker ?? StatSourceValues(Player), target) : default)
@@ -2438,7 +2439,8 @@ public static partial class Game
                     decay: shot.FromTotem ? new(DecayActor.Totem, contact.Projectile.Use.Emitter.Id)
                         : shot.FromTrapOrMine ? new(shot.FromMine ? DecayActor.Mine : DecayActor.Trap) : default,
                     witherAttacker: shot.MirageAttacker,
-                    weaponWitherChance: contactCache.WeaponWitherChance,
+                    weaponWitherChance: (contact.IsArea ? shot.SpiderArea?.Secondary : shot.Spider?.Secondary)
+                        ?? shot.Secondary ? 0 : contactCache.WeaponWitherChance,
                     closeRangeBowKnockback: ownHit && contactCache.CloseRangeBowKnockbackStat && InCloseRange(Player, target, at),
                     weaponAllDamageChills: contactCache.WeaponAllDamageChills,
                     who: who,
@@ -2498,7 +2500,7 @@ public static partial class Game
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
                     attackHit: shot.DirectAttackContact, exerted: shotExertWarcries > 0, ownHit: ownHit, impaleToken: impaleToken,
-                    ignitedBleedChance: ignitedBleedChance);
+                    ignitedBleedChance: ignitedBleedChance, spreadOwner: Player);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,

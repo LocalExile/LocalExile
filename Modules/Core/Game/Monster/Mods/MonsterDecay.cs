@@ -101,7 +101,7 @@ public static partial class Game
     {
         var decay = target.Decay;
         decay.SetExpiryRate(now, target.RecipientDebuffRate);
-        if (!decay.Add(now, dps, MonsterDecaySeconds, loot)) return;
+        if (!decay.Add(now, dps, MonsterDecaySeconds, loot, spreadOwner: player)) return;
         player.Area.ActiveDecayMonsters.Add(id);
         ShowDot(player, id, ref decay.Buff, ref decay.BuffSource,
             new(DecayBuffRow, source, U68: Buff.Seconds(decay.RemainingBase(now))));

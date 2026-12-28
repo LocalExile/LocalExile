@@ -85,8 +85,8 @@ public static partial class MemoryTears
 
         var obj = new PrimordialAltarObject(x, y,
         [
-            new(PrimordialAltarObject.Choice1UpsidePrimary, first.Mod.Hash, first.Values),
-            new(PrimordialAltarObject.Choice2UpsidePrimary, second.Mod.Hash, second.Values),
+            new(PrimordialAltarObject.MemoryAltarChoice1, first.Mod.Hash, first.Values),
+            new(PrimordialAltarObject.MemoryAltarChoice2, second.Mod.Hash, second.Values),
         ]);
         await global::Game.SendWorldCreate(player, altar.Id,
             () => InstanceEntities.CreateObject(altar.Id, InstanceEntities.ObjectTypeHash(MemoryAltarPath), obj.Blob()),

@@ -44,19 +44,28 @@ public static partial class Game
 
     sealed class BloodSpellDamage(double at, ushort buffRow)
     {
-        internal readonly record struct Application(BloodSpellCast Cast, double Ends);
+        internal readonly record struct Application(BloodSpellCast Cast, double From, double Ends);
         internal readonly List<Application> Active = [];
-        internal Player? Owner;
+        internal PendingDotDamage Damage;
         internal List<Application>? ExpiredMarks;
-        internal double? LastReapDamageEnd;
-        internal bool Idle => Active.Count == 0;
+        internal bool Idle => Active.Count == 0 && ExpiredMarks is not { Count: > 0 };
+
+        // Ray, Blight and Essence Drain can still kill inside this payment interval.
+        // Keep its marks for the rest of the pass, even when the last Reap expired.
+        double paidThrough = double.NegativeInfinity;
+        internal void FinishPayment(double now)
+        {
+            if (ExpiredMarks is { } marks)
+                for (int i = marks.Count - 1; i >= 0; i--)
+                    if (marks[i].Ends <= paidThrough) marks.RemoveAt(i);
+            paidThrough = now;
+        }
         internal bool HasBurningAt(double now)
         {
             foreach (var application in Active)
-                if (application.Cast.Type == DamageType.Fire && application.Ends > now) return true;
+                if (application.Cast.Type == DamageType.Fire && application.From <= now && application.Ends > now) return true;
             return false;
         }
-        double carry;
         uint shownSource;
         ushort shownSkill;
         int shownStacks;
@@ -67,6 +76,7 @@ public static partial class Game
             while (at < now && Active.Count != 0)
             {
                 double end = now, physical = 0, fire = 0, strongest = 0;
+                Player? caster = null;
                 DamageType strongestType = DamageType.Physical;
                 foreach (var application in Active)
                 {
@@ -76,17 +86,20 @@ public static partial class Game
                     if (application.Cast.Dps <= strongest) continue;
                     strongest = application.Cast.Dps;
                     strongestType = application.Cast.Type;
-                    Owner = application.Cast.Caster;
+                    caster = application.Cast.Caster;
                 }
                 if (end > at)
                 {
-                    // Reap uses one application. Exsanguinate can have stacks from different casters or gear sets.
-                    double Taken(double dps, DamageType type) => dps == 0 ? 0
-                        : (end - at) * dps * MonsterDotTakenOver(monster, type, at, end, at);
-                    double damage = buffRow == ReapDamageRow ? Taken(strongest, strongestType)
-                        : Taken(physical, DamageType.Physical) + Taken(fire, DamageType.Fire);
-                    carry += damage;
-                    if (buffRow == ReapDamageRow && damage > 0) LastReapDamageEnd = end;
+                    if (buffRow == ReapDamageRow)
+                        Damage.Accrue(monster, at, end, strongestType, strongest, caster);
+                    else if (fire == 0 || physical == 0)
+                        Damage.Accrue(monster, at, end, strongestType, physical + fire, caster);
+                    else
+                    {
+                        if (MonsterDotTakenBoundaries(monster, at, end) is { } cuts)
+                            foreach (double cut in cuts) AccrueMixed(monster, cut);
+                        AccrueMixed(monster, end);
+                    }
                 }
                 at = Math.Max(at, end);
                 for (int i = Active.Count - 1; i >= 0; --i)
@@ -99,21 +112,43 @@ public static partial class Game
             at = Math.Max(at, now);
         }
 
-        internal int TakeDamage()
+        // Exsanguinate can stack physical and converted fire damage. Compare each stack
+        // after mitigation so a resisted or immune application cannot take another's kill.
+        void AccrueMixed(SpawnedMonster monster, double end)
         {
-            int whole = (int)Math.Clamp(carry, 0, int.MaxValue);
-            carry -= whole;
-            return whole;
+            double sample = Math.BitDecrement(end);
+            double physical = MonsterDotTaken(monster, DamageType.Physical, sample);
+            double fire = MonsterDotTaken(monster, DamageType.Fire, sample);
+            double total = 0, strongest = 0;
+            Player? caster = null;
+            foreach (var application in Active)
+            {
+                var cast = application.Cast;
+                double rate = cast.Dps * (cast.Type == DamageType.Fire ? fire : physical);
+                total += rate;
+                if (rate <= strongest) continue;
+                strongest = rate;
+                caster = cast.Caster;
+            }
+            Damage.Add(at, end, total, caster);
+            at = end;
         }
 
         internal void Add(BloodSpellCast cast, double now, double rate)
         {
-            double until = now + cast.Seconds / Math.Max(.25, rate);
+            double from = now, until = now + cast.Seconds / Math.Max(.25, rate);
             if (cast.Reap)
             {
-                // Keep weaker applications that outlast the strongest one, and marks from other casters.
-                Active.RemoveAll(a => ReferenceEquals(a.Cast.Caster, cast.Caster) && a.Cast.SourceId == cast.SourceId
-                    && a.Cast.BloodCharges == cast.BloodCharges && a.Ends <= until && a.Cast.Dps <= cast.Dps);
+                // A stronger refresh replaces the damage after accrual, but the same
+                // caster's mark was already present during the unpaid interval.
+                for (int i = Active.Count - 1; i >= 0; i--)
+                {
+                    var prior = Active[i];
+                    if (!ReferenceEquals(prior.Cast.Caster, cast.Caster) || prior.Cast.SourceId != cast.SourceId
+                        || prior.Cast.BloodCharges != cast.BloodCharges || prior.Ends > until || prior.Cast.Dps > cast.Dps) continue;
+                    from = Math.Min(from, prior.From);
+                    Active.RemoveAt(i);
+                }
             }
             else if (Active.Count == 3)
             {
@@ -122,7 +157,7 @@ public static partial class Game
                     if (Active[i].Ends < Active[first].Ends) first = i;
                 Active.RemoveAt(first);
             }
-            Active.Add(new(cast, until));
+            Active.Add(new(cast, from, until));
         }
 
         internal void Retime(SpawnedMonster monster, double now, double from, double to)
@@ -278,9 +313,12 @@ public static partial class Game
         double? reapDamageEnd)
     {
         if (!BloodSpellDebuffs.TryGetValue(monster, out var effects)) return;
-        // Reap's own last partial tick can kill after the mark has reached its deadline.
         var marks = effects.Reap.Active;
-        if (reapDamageEnd.HasValue && effects.Reap.ExpiredMarks is { } expired) marks.AddRange(expired);
+        if (effects.Reap.ExpiredMarks is { } expired)
+        {
+            if (reapDamageEnd.HasValue) marks.AddRange(expired);
+            expired.Clear();
+        }
         // Charge loss is once per marked caster, even when someone else deals the killing blow.
         while (marks.Count > 0)
         {
@@ -288,8 +326,9 @@ public static partial class Game
             marks.RemoveAt(marks.Count - 1);
             var caster = mark.Cast.Caster;
             if (!mark.Cast.BloodCharges || ReferenceEquals(caster, reapHitOwner) || caster.Area != area
-                || caster.Closed || caster.LeavingArea || caster.PlayerLife == 0 || caster.BloodCharges == 0
-                || mark.Ends <= (reapDamageEnd is { } end ? Math.BitDecrement(end) : ProjectileWorldTime(caster))) continue;
+                || caster.Closed || caster.LeavingArea || caster.PlayerLife == 0 || caster.BloodCharges == 0) continue;
+            double at = reapDamageEnd is { } end ? Math.BitDecrement(end) : ProjectileWorldTime(caster);
+            if (at < mark.From || at >= mark.Ends) continue;
             --caster.BloodCharges;
             caster.KillShares.Enqueue(_ => SendBloodCharges(caster, "marked by Reap"));
             marks.RemoveAll(mark => ReferenceEquals(mark.Cast.Caster, caster));

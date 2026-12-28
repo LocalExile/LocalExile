@@ -1490,11 +1490,15 @@ public static partial class Game
         var criticalRoll = sharedCritical ?? CaptureSkillCriticalRoll(player, totem.SkillId);
         var penetration = WithLowManaLightningPenetration(player, caster, skill.Stats,
             Penetration.Of(caster, Stats, attack, skill.Stats));
-        var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
-            ? HandWeapon(player, AttackHand.Main).LocalSources : null;
+        var weapon = attack && !SkillsFor(player).RequiresShield(skill.Effect)
+            ? HandWeapon(player, AttackHand.Main) : null;
+        var weaponLocal = weapon?.LocalSources;
         var resistance = HitResistMods(caster, skill.Stats, weaponLocal);
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
-        var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
+        // As the player's area hits: the weapon hand's debuffs need a weapon (not a shield attack or an unarmed hit).
+        var ailmentSkillStats = weapon?.ItemClass is not null
+            ? WithWeaponHandDebuffStats(skill.Stats, caster, weaponLocal, weaponClass: weapon.ItemClass) ?? skill.Stats
+            : WithWeaponAilmentStats(skill.Stats, weaponLocal);
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
             elementalSkill: IsElementalSkill(player, skill.Effect), area: SkillsFor(player).IsArea(skill.Effect))
             .ForWeapon(weaponLocal);
@@ -1547,7 +1551,8 @@ public static partial class Game
                 hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
-            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster) ? MonsterBlockedDamagePct(m) : -1;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, caster,
+                playerId: player.Id, weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
             if (blockedPct == 0) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var hitInputs = ResolveRandomElementInputs(inputs, AreaRng(player));
@@ -1645,13 +1650,25 @@ public static partial class Game
                 HitSummonsOnHitLocked(player, m, skill.Stats, totem.SkillId, now, AreaRng(player), playerConsumesCorpse: false);
             double ailmentMore = ailmentDamageMore ?? (hex is null ? damageMore
                 : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
+            // A slam totem's melee hit (Vaal Ancestral Warchief, Earthbreaker) inflicts
+            // Hallowing Flame like the player's. A non-melee attack totem keeps the weapon's own flame.
+            if (!m.Invulnerable && attack && SkillsFor(player).HasType(skill.Effect, "Melee"))
+                HallowOnMeleeHit(player, m, ailmentSkillStats, now, caster, actor: totem.Id);
+            else if (!m.Invulnerable && attack && !inputs.Secondary)
+                HallowOnWeaponHitLocked(player, m, ailmentSkillStats, now, caster, totem.Id);
             if (damage > 0)   // a killing hit inflicts its ailments too
             {
+                bool cursedBeforeHit = attack && m.HasCurses && m.Curses.HasActive(now);
+                int ignitedBleedChance = attack ? IgnitedBleedChance(m, now, weaponLocal) : 0;
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),
                     attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                     sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
                     poison: RepeatAilment(poison, ailmentMore),
+                    weaponWitherChance: !inputs.Secondary && weapon?.ItemClass is not null
+                        ? weaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0 : 0,
+                    weaponAllDamageChills: !inputs.Secondary
+                        && MasteryMechanics.WeaponAllDamageCanChill(caster, skill.Stats, spell: !attack, weapon),
                     extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
                     decay: new(DecayActor.Totem, totem.Id, More: decayMore), who: CombatActors.Totem);
                 var hitIgnite = !ReferenceEquals(hitInputs, inputs)
@@ -1669,7 +1686,10 @@ public static partial class Game
                             igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
                 }
                 if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0 && !m.Ailments.Shattered)
-                    foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
+                    foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now,
+                        reflect: false, playerOwned: true, playerStats: ownerStats, skillStats: ailmentSkillStats,
+                        cursedBeforeHit: cursedBeforeHit, attackHit: true, ownHit: false,
+                        ignitedBleedChance: ignitedBleedChance) ?? [])
                         session.World(id, packet);
             }
             if (hex is not null && id == hexblastTarget)

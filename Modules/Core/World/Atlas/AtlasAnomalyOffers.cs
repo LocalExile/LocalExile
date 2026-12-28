@@ -33,11 +33,11 @@ public static partial class AtlasAnomalies
     static readonly JsonSerializerOptions OfferJson = new(JsonSerializerDefaults.Web)
         { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
-    sealed class ActiveOffer(InstanceState instance, uint npcObject, bool corrupted, Dictionary<uint, InventoryItem> offers)
+    sealed class ActiveOffer(InstanceState instance, NpcDialogue dialogue, bool corrupted, Dictionary<uint, InventoryItem> offers)
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public InstanceState Instance { get; } = instance;
-        public uint NpcObject { get; } = npcObject;
+        public NpcDialogue Dialogue { get; } = dialogue;
         public bool Corrupted { get; } = corrupted;
         public Dictionary<uint, InventoryItem> Offers { get; } = offers;
         public uint Revision;
@@ -46,14 +46,20 @@ public static partial class AtlasAnomalies
     // The window a player has open, emptied with the module's unload; it closes with the dialogue and when the player leaves.
     static readonly Store<Player, ActiveOffer> ActiveOffers = new();
 
-    static bool OfferWindowOpen(Player player) =>
-        ActiveOffers.TryGetValue(player, out var active) && ReferenceEquals(active.Instance, player.Instance)
-        && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Shop is null && player.ModuleWindow is null
-        && !player.BenchOpen && !player.StashOpen && !player.GuildStashOpen && !player.TradeStashOpen;
+    static bool OfferWindowOpen(Player player, ActiveOffer? expected = null)
+    {
+        lock (player.Npcs)
+            return ActiveOffers.TryGetValue(player, out var active) && (expected is null || active == expected)
+                && active.Dialogue.Current() && ReferenceEquals(active.Instance, player.Instance)
+                && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.NpcWindowOpen
+                && player.Shop is null && player.Sale is null && player.ModuleWindow is null
+                && !Volatile.Read(ref player.BenchOpen) && !player.StashOpen && !player.GuildStashOpen
+                && !player.TradeStashOpen;
+    }
 
     static Task ClearOfferWindow(Player player)
     {
-        ActiveOffers.Remove(player);
+        lock (player.Npcs) ActiveOffers.Remove(player);
         return Task.CompletedTask;
     }
 
@@ -176,30 +182,38 @@ public static partial class AtlasAnomalies
     }
 
     /// <summary>Opens the NPC's selection as a vendor window (S→C 0x00c0 + 0x008c) while the dialogue is open.</summary>
-    static async Task OpenOfferAsync(Player player, EncounterState state, bool twiceCorrupted)
+    static async Task OpenOfferAsync(NpcDialogue dialogue, EncounterState state, bool twiceCorrupted)
     {
+        var player = dialogue.Player;
+        uint npcObject = dialogue.Id;
         if (await LiveAnomalyOwner(player, state) is not { } owner) return;
         var offered = LoadOrRollOffer(player, owner, state.AnomalyLqf, twiceCorrupted);
-        if (offered.Count == 0 || player.Instance is not { } instance || player.TalkingTo == 0)
+        if (offered.Count == 0 || player.Instance is not { } instance || npcObject == 0)
         {
             await PlayerOf(player).Tell("There is nothing on offer.");
             return;
         }
         var items = ItemsOf(player);
         var arranged = QuestRewardCatalog.Arrange(offered.Select(i => (items.NewItemId(), i)), ItemsFor(player));
-        var npcObject = player.TalkingTo;
-        ActiveOffers.AddOrUpdate(player, new ActiveOffer(instance, npcObject, twiceCorrupted, arranged.ToDictionary(i => i.Id)));
-        player.Shop = null;
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
+        var active = new ActiveOffer(instance, dialogue, twiceCorrupted, arranged.ToDictionary(i => i.Id));
+        lock (player.Npcs)
+        {
+            if (!dialogue.Current() || player.Sale is not null || state.Cleared) return;
+            ActiveOffers.AddOrUpdate(player, active);
+            player.Shop = null;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = true;
+            global::Game.CloseBenchState(player);
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
+        bool Current() => OfferWindowOpen(player, active);
         string title = twiceCorrupted ? "Ipaatiki's Gift" : "The Nameless Seer's Gift";
         var display = arranged.Select(i => i with { Item = i.Item with { ExplicitEmptyPrice = true } }).ToArray();
         await Send(player, InstanceInventories.AddInventory(OfferTabId, NpcShops.Tab, NpcShops.Manager, display),
-            $"0x00c0 Anomaly offer tab {OfferTabId} ({title}): {arranged.Count} item(s)");
-        player.InNpcTalk = false;
-        player.NpcWindowOpen = true;
+            $"0x00c0 Anomaly offer tab {OfferTabId} ({title}): {arranged.Count} item(s)", still: Current);
         await Send(player, InstanceNpcs.Dialogue(npcObject, 0, false, [OfferTabId], [new InstanceNpcs.Choice(0, title)]),
-            $"0x008c open {title}");
+            $"0x008c open {title}", still: Current);
     }
 
     static async Task<bool> HandleOfferBuy(Player player, byte[] bytes)
@@ -230,8 +244,7 @@ public static partial class AtlasAnomalies
         void ReleaseGateOnce() { if (!gateReleased) { gateReleased = true; active.Gate.Release(); } }
         try
         {
-            if (!ActiveOffers.TryGetValue(player, out var still) || !ReferenceEquals(still, active) || state.Cleared
-                || !OfferWindowOpen(player) || player.TalkingTo != active.NpcObject || !GameEvents.AllowsLoot(player)
+            if (state.Cleared || !OfferWindowOpen(player, active) || !GameEvents.AllowsLoot(player)
                 || !active.Offers.TryGetValue(offerId, out var offer)) return;
             if (await LiveAnomalyOwner(player, state) is not { } owner) return;
             var items = ItemsOf(player);
@@ -258,7 +271,12 @@ public static partial class AtlasAnomalies
             bool taken = false;
             var ownerStash = PersonalStashOf(owner);
             var itemLimits = PlayerInventories.ResolveStackLimits(item, ShapeOf);
-            PlayerInventories.Placement? Claim() => Saves.Atomically<PlayerInventories.Placement?>(() =>
+            PlayerInventories.Placement? Claim()
+            {
+                lock (player.Npcs)
+                    return OfferWindowOpen(player, active) ? Saves.Atomically(ClaimLocked) : null;
+            }
+            PlayerInventories.Placement? ClaimLocked()
             {
                 if (!CurrentGiftOwner(player, out int flag) || flag != state.AnomalyLqf || !ownerStash.LeagueQuestFlags.Contains(flag))
                 { taken = true; return null; }
@@ -279,10 +297,13 @@ public static partial class AtlasAnomalies
                 ownerStash.ChangeModuleData(OfferVersionKey(flag), _ => "");
                 ownerStash.ChangeLeagueQuestFlags([flag], false);
                 return placement;
-            });
+            }
             if (!await ClaimNpcItemAt(player, item, row, x, y, Claim) && !taken) return;
-            ActiveOffers.Remove(player);
-            state.Cleared = true;
+            lock (player.Npcs)
+            {
+                if (ActiveOffers.TryGetValue(player, out var current) && current == active) ActiveOffers.Remove(player);
+                state.Cleared = true;
+            }
             ReleaseGateOnce();
             if (taken)
             {
@@ -291,13 +312,10 @@ public static partial class AtlasAnomalies
             }
             await global::Game.SyncLeagueQuestFlagsFromStash(owner, [state.AnomalyLqf]);
             await Send(player, InstanceItems.InventoryChange(OfferTabId, ++active.Revision, [.. active.Offers.Keys], [], NpcShops.Manager),
-                "0x00bf Anomaly offer: the other items removed");
+                "0x00bf Anomaly offer: the other items removed", still: active.Dialogue.Current);
             await TransitionAnomalyDealerAsync(player, active.Corrupted ? VaalUniqueDealerPath : NamelessSeerPath);
-            if (player.TalkingTo != 0)
-            {
-                ClearNpcDialogueState(player);
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue after the gift");
-            }
+            if (active.Dialogue.TryClose() is { } closed)
+                await closed.SendClose("0x0084 close Anomaly dealer dialogue after the gift");
             await ClearInstanceAnomaly(player, state);
             await PlayerOf(player).Tell(active.Corrupted ? "Ipaatiki grants you a twice corrupted Vaal gift." : "The Nameless Seer grants you a gift.");
         }

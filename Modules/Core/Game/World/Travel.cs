@@ -24,7 +24,7 @@ public static partial class Game
                 ? player.Connection.LockstepFrame?.Start ?? checkNow
                 : checkNow;
             if (player.Connection.LockstepClient) StepWalkers(player, now);
-            int action = Interlocked.Increment(ref player.ActionCount);
+            int action = BumpPlayerAction(player);
             SetChannelSkill(player, 0, now);
             var (here, stop, arrive) = centreRange ? player.Walk.Approach(x, y, reach, now, tolerance) : player.Walk.WalkUpTo(x, y, (int)reach, now);
             started = (action, now, here, stop, arrive);
@@ -67,8 +67,13 @@ public static partial class Game
 
     // An area transition click. Plain: change area (0x2b4 now, the move itself once the client acknowledges with 0x2cd).
     // With Ctrl: list the destination's instances (0xae) for the client's instance chooser.
-    public static async Task OnUseObject(Player player,
-        InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    public static Task OnUseObject(Player player,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt) =>
+        OnUseObject(player, use, requestedAt, rawRequestedAt: null);
+
+    internal static async Task OnUseObject(Player player,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt, double? rawRequestedAt,
+        WhirlingBladesInput? bufferedWhirl = null)
     {
         if (PlayerActionBlocked(player, requestedAt, AreaTime(player))) return;
         ushort skill = InteractionSkill(player, use.TargetId, use.SkillId);
@@ -111,7 +116,8 @@ public static partial class Game
         }
         if (target is not null)
         {
-            if (use.SkillId != SkillCatalog.FirstSkillId) await CastOn(player, use, target, requestedAt);
+            if (use.SkillId != SkillCatalog.FirstSkillId)
+                await CastOn(player, use, target, requestedAt, walkedUp: false, rawRequestedAt, bufferedWhirl);
             else if (target.Hostile) await Attack(player, use, target, requestedAt);   // not the player's own minion
             return;
         }
@@ -129,7 +135,7 @@ public static partial class Game
                 gem.Name is null ? null : CooldownForSkill(player, use.SkillId), false,
                 () =>
                 {
-                    Interlocked.Increment(ref player.ActionCount);
+                    BumpPlayerAction(player);
                     self = player.Walk.Position(at);
                     aim = recipient.Walk.Position(at);
                     player.Walk.Order(self.X, self.Y, at);
@@ -508,7 +514,7 @@ public static partial class Game
             double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start : at;
             if (lockstep) StepWalkers(player, actionAt);
             CancelMeleeRepeats(player, at);
-            action = Interlocked.Increment(ref player.ActionCount);
+            action = BumpPlayerAction(player);
             (px, py) = player.Walk.Position(actionAt);
             if (target is not null) aim = target.Walk.Position(actionAt);
             if (lockstep) player.Walk.Cancel(actionAt);
@@ -1519,8 +1525,7 @@ public static partial class Game
                 && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
         if (!hasHideoutFlags)
             await SetLeagueQuestFlags(player, [Quests.League.UnlockedHideouts, Quests.League.HaveHideout]);
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
+        EndNpcTalk(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 close hideout dialogue");
         await SendWorldRecord(player, player.Id, InstanceEntities.PlayerHideoutsUpdate(player.Id, hideout.Hash16, GameEvents.ResolveGuildHideoutHash(player) ?? 0),
             $"0x02bc selected personal hideout: {hideout.Name}");

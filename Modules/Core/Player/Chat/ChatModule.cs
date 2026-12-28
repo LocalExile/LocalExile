@@ -112,15 +112,18 @@ sealed class ChatService : IDisposable
 
     static Item? FindShopOrTradeItem(Player player, uint inventoryId, uint itemId)
     {
-        if (player.Shop is { } shop && shop.Items.TryGetValue(itemId, out var entry) && entry.Tab == inventoryId)
-            return entry.Item.Item;
-        if (player.Sale is { } sale)
+        bool mineForSale;
+        lock (player.Npcs)
         {
-            if (inventoryId == sale.Mine && ItemsOf(player).Offered().FirstOrDefault(i => i.Id == itemId) is { } mine)
-                return mine.Item;
-            if (inventoryId == sale.Theirs && sale.Reward.FirstOrDefault(i => i.Id == itemId) is { } reward)
+            if (player.Shop is { } shop && shop.Items.TryGetValue(itemId, out var entry) && entry.Tab == inventoryId)
+                return entry.Item.Item;
+            if (player.Sale is { } sale && inventoryId == sale.Theirs
+                && sale.Reward.FirstOrDefault(i => i.Id == itemId) is { } reward)
                 return reward.Item;
+            mineForSale = player.Sale?.Mine == inventoryId;
         }
+        if (mineForSale && ItemsOf(player).Offered().FirstOrDefault(i => i.Id == itemId) is { } offered)
+            return offered.Item;
         if (player.Trade is { } trade)
         {
             if (inventoryId == PlayerTradeMine && ItemsOf(player).Offered().FirstOrDefault(i => i.Id == itemId) is { } mine)

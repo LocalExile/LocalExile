@@ -498,7 +498,7 @@ public sealed partial class DelveModule : IModule
             if (next is null) return false;
             player.AutomaticNpcTalkRows.Add(next.Row);
             await global::Game.ExecuteQuestConversation(player, id, npc, next, onClick: !player.InNpcTalk);
-            return player.InNpcTalk || player.NpcRewardOffer is not null || player.TalkingTo != id;
+            lock (player.Npcs) return player.InNpcTalk || player.NpcRewardOffer is not null || player.TalkingTo != id;
         });
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));
@@ -740,14 +740,19 @@ public sealed partial class DelveModule : IModule
             }
             if (state.Generator != 0 && use.TargetId == state.Generator)
             {
-                if (await world.WalkUpTo(state.GeneratorCell.X, state.GeneratorCell.Y, ObjectReach, at))
+                var generatorCell = state.GeneratorCell;
+                var instance = player.Instance;
+                bool SameGenerator() => module.Lifetime.IsActive && Current(player)
+                    && ReferenceEquals(instance, player.Instance)
+                    && _states.TryGetValue(PlayerOf(player), out var current) && ReferenceEquals(current, state)
+                    && state.Generator == use.TargetId && state.GeneratorCell == generatorCell;
+                if (await world.WalkUpTo(generatorCell.X, generatorCell.Y, ObjectReach, at) && SameGenerator())
                 {
-                    state.GeneratorOpen = true;
-                    player.BenchOpen = false;
-                    player.ModuleWindow = GeneratorWindowOwner;
-                    player.ModuleWindowAnchor = (GeneratorWindowOwner, state.GeneratorCell.X, state.GeneratorCell.Y);
-                    await PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources");
-                    await PlayerOf(player).Send(InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades");
+                    await ModuleWorld.OpenWindow(player, GeneratorWindowOwner,
+                        InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades",
+                        anchor: generatorCell,
+                        prepare: () => PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources"),
+                        setOpen: open => state.GeneratorOpen = open, still: SameGenerator);
                 }
                 return true;
             }
@@ -1047,10 +1052,14 @@ public sealed partial class DelveModule : IModule
 
     async Task OpenChart(IModuleContext module, IPlayer player)
     {
+        var raw = PlayerOf(player);
+        var current = GameEvents.NpcOptionGuard(raw);
+        if (current is not null && !current()) return;
         if (_states.TryGetValue(player, out var st)) st.GeneratorOpen = false;
         if (player.AreaId is HubId or MineId) PrepareNikoTunnel(player);
         await PublishChart(module, player);
-        await player.Send(InstanceWaypoints.OpenUi(InstanceNpcs.DelveMapUi, 1), "Open Delve chart at saved checkpoint");
+        await Send(raw, InstanceWaypoints.OpenUi(InstanceNpcs.DelveMapUi, 1), "Open Delve chart at saved checkpoint",
+            still: current);
     }
 
     async Task PublishChart(IModuleContext module, IPlayer player)

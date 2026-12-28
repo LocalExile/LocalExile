@@ -984,7 +984,7 @@ public static partial class DominusEncounter
                             || !Alive(grab.Boss) || grab.Boss.ActionGeneration != grab.Generation)
                             return null;
                         double at = AreaTime(p);
-                        Interlocked.Increment(ref p.ActionCount);
+                        BumpPlayerAction(p);
                         if (p.Connection.LockstepClient) p.LockstepSkill.Interrupt();
                         SetChannelSkill(p, 0, at);
                         p.Walk.Teleport(pullCell.X, pullCell.Y, at);
