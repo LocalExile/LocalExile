@@ -51,14 +51,19 @@ public static partial class Game
         scan.NextScan = now + ThornedVinesScan;
         var daemon = Monsters.Find(ThornedVinesDaemon);
         if (daemon is null) return;
-        KeyValuePair<uint, SpawnedMonster>[] pairs;
+        // Only the carriers are copied: most areas have none, and the casts below run outside the lock.
+        List<(uint Id, SpawnedMonster Monster)>? casters = null;
         lock (area.Monsters)
-            pairs = [.. area.Monsters];
-        foreach (var (id, monster) in pairs)
+            foreach (var (id, monster) in area.Monsters)
+            {
+                if (monster.Rarity < MonsterRarity.Rare || !monster.Aggro || monster.Asleep
+                    || !monster.Hostile || monster.Dead || monster.Life == 0
+                    || !HasThornedVinesMod(monster)) continue;
+                (casters ??= []).Add((id, monster));
+            }
+        if (casters is null) return;
+        foreach (var (id, monster) in casters)
         {
-            if (monster.Rarity < MonsterRarity.Rare || !monster.Aggro || monster.Asleep
-                || !monster.Hostile || monster.Dead || monster.Life == 0
-                || !HasThornedVinesMod(monster)) continue;
             var cast = ThornedVinesCasters.GetOrCreateValue(monster);
             if (now < cast.Next) continue;
             var catalog = SkillsFor(player);
