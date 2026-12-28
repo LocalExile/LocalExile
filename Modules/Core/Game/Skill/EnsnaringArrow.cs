@@ -158,13 +158,15 @@ public static partial class Game
             Create(rope.Anchor, () =>
             {
                 if (rope.Ended) return null;
-                return InstanceEntities.CreateObject(rope.Anchor, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                return InstanceEntities.CreateObject(rope.Anchor,
+                    InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                     new EffectObject(at.Item1, at.Item2, web ? WebSnareAo : SnareArrowAo).Blob());
             }, wake: true);
             Create(rope.Beam, () =>
             {
                 if (rope.Ended) return null;
-                return InstanceEntities.CreateObject(rope.Beam, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
+                return InstanceEntities.CreateObject(rope.Beam,
+                    InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
                     new BeamEffectObject(at.Item1, at.Item2, rope.Anchor,
                         (float)from.X * BeamEffectObject.WorldPerCell,
                         (float)from.Y * BeamEffectObject.WorldPerCell, Player.Id, beamRow).Blob());

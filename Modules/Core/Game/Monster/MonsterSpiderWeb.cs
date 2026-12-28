@@ -33,13 +33,15 @@ public static partial class MonsterSkills
     {
         // A web with no duration would spawn its art and then do nothing.
         if (use.Seconds <= 0) return;
-        // The caller captured area and instance before its await SendMonsterAction; a player who left in
-        // that time gets the web in the new area at the caster's old coordinates, so return here instead.
-        if (player.Area != area || player.Instance != instance)
+        // The caller captured area and instance before its await SendMonsterAction; the first player may have
+        // left in that time, so take a viewer still in this area (AreaViewer) and read its clock; with none,
+        // return instead of placing the web at the caster's old coordinates.
+        var viewer = AreaViewer(player, instance, area);
+        if (viewer is null)
             return;
-        var centre = caster.Walk.Position(AreaTime(player));
-        double until = AreaTime(player) + use.Seconds;
-        await SpawnMonsterEffectObject(player, instance, area, centre, SpiderWebArt, use.Seconds);
+        var centre = caster.Walk.Position(AreaTime(viewer));
+        double until = AreaTime(viewer) + use.Seconds;
+        await SpawnMonsterEffectObject(viewer, instance, area, centre, SpiderWebArt, use.Seconds);
         // Each spider in this web, with the tag of this web's buff on it: another web's buff stays when it
         // leaves this one.
         var inside = new Dictionary<uint, (SpawnedMonster Spider, ushort Tag)>();
