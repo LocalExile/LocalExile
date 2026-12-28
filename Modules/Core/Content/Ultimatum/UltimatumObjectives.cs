@@ -434,8 +434,9 @@ public sealed partial class UltimatumModule
             }
             else if (view.Shown.GetValueOrDefault(id) != clip)
             {
-                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 1),
-                    captured && order == 0 ? "Ultimatum circle captured: fades out" : null);
+                await SendChecked(p, () => SendWorldRecord(p, id,
+                    InstanceProtocol.AnimationUpdate(id, 0, clip, 1),
+                    captured && order == 0 ? "Ultimatum circle captured: fades out" : null));
                 if (captured) live.CapturedGoneAt = AreaTime(p) + CircleFadeSeconds;
             }
             view.Shown[id] = clip;
