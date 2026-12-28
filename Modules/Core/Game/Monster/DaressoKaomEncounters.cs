@@ -342,12 +342,14 @@ public static class DaressoKaomEncounters
             {
                 var (oid, otype, closeAt) = closingScriptObjects[i];
                 if (now < closeAt || !Drives(runner)) continue;
-                // Kept until the send is accepted, so the next runner still closes it.
-                await Isolate($"close of 0x{oid:x}", async () =>
+                // An accepted close is done and one whose send threw is dropped, not retried. A refused one stays, so
+                // the next runner still closes it.
+                bool sent = await Isolate($"close of 0x{oid:x}", async () =>
                 {
                     if (await SetArenaQuestObject(runner, oid, otype, 1, "volcano/skull spawner idle"))
                         closingScriptObjects.RemoveAt(i);
                 });
+                if (!sent) closingScriptObjects.RemoveAt(i);
             }
             lava.RemoveAll(z => now >= z.Ends);
             if (!Drives(runner)) return;

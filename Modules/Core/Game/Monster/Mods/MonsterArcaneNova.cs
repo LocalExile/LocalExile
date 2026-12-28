@@ -118,6 +118,8 @@ public static partial class Game
                 Console.Error.WriteLine($"[monster] nova visual on {id} failed: {ex}");
             }
             bool pushes = NativeMonsterStat(stats, Stat.GlobalKnockback) != 0;
+            double minionFactor = Math.Max(0, 1 + NativeMonsterStat(stats,
+                Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
             foreach (var member in instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray())
                 try
                 {
@@ -130,7 +132,8 @@ public static partial class Game
                         cell => Dist(cell, at) <= radius,
                         () => CurrentGameWork && ReferenceEquals(member.Area, area)
                             && !monster.Dead && monster.Life > 0
-                            && ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster));
+                            && ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster),
+                        minionFactor);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
