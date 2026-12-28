@@ -317,6 +317,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         if (VaalSoulInput(player, playerStats, gem.Stats, Stat.VaalAttackRageCostInsteadOfSoulsPerUse) != 0
             && SkillsFor(player).IsAttack(gem.Effect)) Put(Stat.VirtualVaalSkillRequireNoSoulsPerUse, 1);
+        if (TotemIgnoresVaalSoulCost(gem.Stats)) Put(Stat.VirtualVaalSkillRequireNoSoulsPerUse, 1);
     }
 
     static async Task PublishVaalUse(Player player,
