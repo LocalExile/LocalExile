@@ -1394,12 +1394,14 @@ public sealed partial class UltimatumModule : IModule
     static async Task SendChecked(Player p, Func<Task> send)
     {
         try { await send(); }
+        catch (OutputWriteFailedException) { throw; }
         catch (Exception e) when (IsOutputFailure(p, e)) { throw new OutputWriteFailedException(e); }
     }
 
     static async Task<T> SendChecked<T>(Player p, Func<Task<T>> send)
     {
         try { return await send(); }
+        catch (OutputWriteFailedException) { throw; }
         catch (Exception e) when (IsOutputFailure(p, e)) { throw new OutputWriteFailedException(e); }
     }
 
