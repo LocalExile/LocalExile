@@ -144,7 +144,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Their life, hit, attack time, walk (sent as movement_velocity_+%, the client walks at the same speed), resistances,
   physical reduction, block, evasion, critical strikes and regeneration act on the server (each checked live); the
   instance keeps them.
-  Only the 38 mods the server can honour roll; the other 73 are listed in [14](../docs/protocol/14-monster-packs.md)
+  Only the 97 supported mods roll; the other 14 are listed in [14](../docs/protocol/14-monster-packs.md)
   §5. Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
   the DefaultMonsterStats Armour column), ES/evasion/accuracy/crit/ailment thresholds, pack aggro and leash also apply.
   Code: `MonsterMods.cs`, `Modules/Core/Game/Monster/Mods/MonsterMods.cs`, `MagicProperties.cs`.
@@ -742,8 +742,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;
-  73 monster mods need systems the server lacks (auras on allies, monster skills, ailments on the player …) and do
-  not roll;
+  14 monster mods are not supported and do not roll ([14](../docs/protocol/14-monster-packs.md) §5);
   Drowned ignore their ground types; how near the player must come before an emerge monster rises is our choice;
   a layout that gives an area no boss room point stands its unique boss at the walk map's deepest cell from the
   entrance, so a new (area, seed) has its boss; the room points themselves are still what `-Walkmaps` captures

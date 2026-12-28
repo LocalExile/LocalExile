@@ -411,16 +411,14 @@ its name (live 2026-11-18). Its stats still come only from the server (0x1b3).
 | `reflect_non_damaging_ailments_%_chance` (Mirrored) | the chill, freeze and shock a player hit inflicts on it act on the player too |
 | `monster_chance_to_not_flee_%` (the rarity's MonsterMagic7 50, MonsterRare7 and MonsterUnique7 100) | its chance to ignore a player hit's flee ([11](11-skills.md) §6) |
 
-**Unsupported mods do not roll.** 38 of the 111 can be honoured: 32 fully (every stat acts, or only stops what the
-server never does to monsters: Hexproof, of Congealment, Reflector's, the wither parts of the resistance mods) and 6
-in part (of Flames / of Rime / of Electricity: the extra damage without the exposure on hit; of
-Haste / of Damaging: the aura reaches only the monster itself; of Precision: its accuracy, not its increased critical
-strike chance, which raises a base of 0). The other 73 need a system the server does not have: an aura or buff without
-stats of its own, a granted or retaliation skill, a monster or ground on death, ailments, curses, blind or stun on the
-player, charges, energy shield, leech, projectiles, area of effect, minions; Berserking's buff has a trigger of its
-own; of Incision only increases a critical strike chance monster attacks do not have. Such a mod's name would promise something that does not happen, so the
-pool leaves them out and the others keep their weights against each other. `Game_MONSTER_MODS=all` rolls the whole
-pool (to see how the client shows them). `MonsterModCatalog.SupportOf` decides.
+**Unsupported mods do not roll.** 97 of the 111 count as supported. The other 14 have no stat the server applies and
+are not listed as implemented: of the Taskmaster, of the Undead, Ice Prison, Caustic Orb on Death (two rows), Cursing,
+of Clones, of Bombardment, of Detonation, Volatile, Storm Herald, Heralding, of Effigies and Spectral. Such a mod's name
+would promise something that does not happen, so the pool leaves them out and the others keep their weights against
+each other. `Game_MONSTER_MODS=all` rolls the whole pool (to see how the client shows them).
+`MonsterModCatalog.SupportOf` and the monster module's `AdditionalSupportedMods` decide: a mod named in
+`SupportedSpecialMods` or `AdditionalSupportedMods` counts whatever its stats are, any other by the stats the server
+applies.
 
 **Dev:** `/mob_mods [id]` lists a monster's affixes and name; `/mob_mods [id] <mod …>` creates it again with those
 affixes (a Mods.dat Id, the Id without `MonsterMod`, or the name with `_` for spaces: `/mob_mods Quick of_Flames`);
@@ -435,7 +433,7 @@ only by the tests (the player was never evaded).
 
 **Open:** the variety's own mods (MonsterVarieties `ModsKeys`) are not sent or applied; monsters have no base
 resistance or armour yet (open PRs #225 / #226 add base resistance), the player no penetration, so the mods'
-resistances cannot be penetrated; no monster energy shield and no auras on their allies; the unsupported mods' systems;
+resistances cannot be penetrated; the unsupported mods' systems;
 whether the real server sends the rarity's own mods, and in which list. The monster's attack stats on the client
 (`MonsterAttack.Stats`) keep only its physical damage: the client shows no monster damage, and the server rolls the
 hit.
