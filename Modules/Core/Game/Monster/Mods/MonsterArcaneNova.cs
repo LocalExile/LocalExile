@@ -110,7 +110,7 @@ public static partial class Game
             };
             try
             {
-                await ShowArcaneNova(player, area, queue, at, now + 1.0);
+                await ShowArcaneNova(player, area, instance, queue, at, now + 1.0);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
@@ -167,13 +167,13 @@ public static partial class Game
         }
     }
 
-    static async Task ShowArcaneNova(Player runner, GameArea area, ArcaneNovaQueue queue, (int X, int Y) at,
-        double until)
+    static async Task ShowArcaneNova(Player runner, GameArea area, InstanceState instance, ArcaneNovaQueue queue,
+        (int X, int Y) at, double until)
     {
         uint fxId = runner.TakeObjectId();
         var blob = new EffectObject(at.X, at.Y, ArcaneNovaAo).Blob();
-        bool Current() => CurrentGameWork && !runner.Closed && !runner.LeavingArea
-            && ReferenceEquals(runner.Area, area);
+        bool Current() => CurrentGameWork && !runner.Closed && !runner.LeavingArea && !runner.RageRetired
+            && ReferenceEquals(runner.Area, area) && ReferenceEquals(runner.Instance, instance);
         if (!await SendWorldCreate(runner, fxId,
             () => InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
             null, still: Current, wake: true, awaitBirth: false))

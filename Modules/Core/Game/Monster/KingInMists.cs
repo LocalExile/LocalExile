@@ -2032,9 +2032,11 @@ public static partial class KingInMists
                 if (!Present()) return;
                 var (x, y) = FetishPoint(i);
                 // The admission callback makes the spawn ask Present() at its create gate, as in SummonAt.
-                _fetishes[i] = await SpawnPackMonster(0, player, variety, boss.Level,
+                uint made = await SpawnPackMonster(0, player, variety, boss.Level,
                     MonsterRarity.Normal, x, y, friendly: false, log: true, alone: true, unrisen: false,
                     rotation: FetishRotations[i], ownedAdmission: Present, onAdmission: static (_, _) => { });
+                // A refused spawn leaves the slot empty.
+                if (made != 0) _fetishes[i] = made;
             }
             if (!Present()) return;
             // The fetish is immune until the King's ritual reaches it: the same invisible cannot_be_damaged buff and
