@@ -358,13 +358,15 @@ public sealed class AtlasModule : IModule
         {
             if (kill.PlayerKill) return;
             var monster = global::Game.ModMonster(kill.Monster, kill.At);
-            bool eldritchOrBoss = EldritchInfluence.ContextOf(kill.Player) is { } eCtx
-                && EldritchInfluence.IsEldritchMonster(eCtx, monster.ObjectId, kill.VarietyId)
-                || kill.VarietyId is EldritchInfluence.InfiniteHungerVariety
-                    or EldritchInfluence.BlackStarVariety
-                    or EldritchInfluence.EaterOfWorldsVariety
-                    or EldritchInfluence.SearingExarchVariety;
-            if (eldritchOrBoss)
+            if (EldritchInfluence.IsPrimordialBoss(kill.VarietyId))
+            {
+                // Freeze the party at death, before deferred work can pick up late arrivals.
+                var peers = EldritchAltars.InstanceClients(kill.Player);
+                peers.RemoveAll(peer => !AtlasFeature.EligibleForBossProgress(peer, kill.Player));
+                kill.Later(() => EldritchAltars.ProcessMonsterKill(kill.Player, monster, peers));
+            }
+            else if (EldritchInfluence.ContextOf(kill.Player) is { } eCtx
+                && EldritchInfluence.IsEldritchMonster(eCtx, monster.ObjectId, kill.VarietyId))
                 kill.Later(() => EldritchAltars.OnMonsterKilled(kill.Player, monster));
             if (AtlasProgress.OfArea(kill.Player.Layout.Id) is { } node
                 && node.FinalBosses.Contains(kill.VarietyId))

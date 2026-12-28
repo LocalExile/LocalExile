@@ -623,10 +623,12 @@ public static class EldritchAltars
 
     // ---- Altar Spawning on Eldritch Pack Kills ----
 
-    public static async Task OnMonsterKilled(Player player, MonsterInfo monster)
+    public static Task OnMonsterKilled(Player player, MonsterInfo monster) =>
+        ProcessMonsterKill(player, monster, InstanceClients(player));
+
+    internal static async Task ProcessMonsterKill(Player player, MonsterInfo monster, List<Player> peers)
     {
         // Always check Primordial Pinnacle / Mini-boss kills (Infinite Hunger, Black Star, Eater, Exarch).
-        var peers = InstanceClients(player);
         await EldritchInfluence.OnPrimordialBossKilled(player, monster.VarietyId, peers);
 
         var ctx = EldritchInfluence.ContextOf(player);

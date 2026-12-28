@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core;
@@ -1461,16 +1462,22 @@ public static class EldritchInfluence
         }
     }
 
+    internal static bool IsPrimordialBoss(string varietyId) =>
+        varietyId is InfiniteHungerVariety or BlackStarVariety or EaterOfWorldsVariety or SearingExarchVariety;
+
     /// <summary>Handles kills of The Infinite Hunger, The Black Star, The Eater of Worlds, and The Searing Exarch:
     /// sets completion LQFs (<c>207</c>, <c>323</c>, <c>212+221</c>, <c>328+222</c>), clears transient arena/portal
     /// quest flags, and unlocks Voidstone Slot 2 (<c>LQF 708</c>) once BOTH <c>221</c> and <c>222</c> are earned.</summary>
-    public static async Task OnPrimordialBossKilled(Player player, string varietyId, IReadOnlyList<Player> peers)
-    {
-        if (varietyId is not (InfiniteHungerVariety or BlackStarVariety or EaterOfWorldsVariety or SearingExarchVariety))
-            return;
+    public static Task OnPrimordialBossKilled(Player player, string varietyId, IReadOnlyList<Player> peers) =>
+        IsPrimordialBoss(varietyId) ? GrantBossProgress(player, varietyId, peers) : Task.CompletedTask;
 
-        foreach (var peer in peers)
+    static async Task GrantBossProgress(Player player, string varietyId, IReadOnlyList<Player> peers)
+    {
+        // A dead spectator must not become eligible while another recipient's send is pending.
+        var recipients = peers.Where(peer => AtlasFeature.EligibleForBossProgress(peer, player)).ToArray();
+        foreach (var peer in recipients)
         {
+            if (!AtlasFeature.EligibleForBossProgress(peer, player)) continue;
             var setLqfs = new List<int>();
             var clearQfs = new List<string>();
             switch (varietyId)
@@ -1509,13 +1516,24 @@ public static class EldritchInfluence
             var boss = varietyId is InfiniteHungerVariety or EaterOfWorldsVariety
                 ? PrimordialBoss.Tangle : PrimordialBoss.CleansingFire;
             AddStoryPrerequisites(peer, boss, setLqfs);
-            if (setLqfs.Count > 0)
-                await SetLeagueQuestFlags(peer, setLqfs, on: true);
-            var activeClear = clearQfs.Where(f => peer.Character.HasQuestFlag(f)).ToList();
-            if (activeClear.Count > 0)
-                await SetQuestFlags(peer, activeClear, on: false);
-            if (setLqfs.Count > 0)
-                await AtlasFeature.Refresh(peer);
+            try
+            {
+                if (!AtlasFeature.EligibleForBossProgress(peer, player)) continue;
+                if (setLqfs.Count > 0)
+                    await SetLeagueQuestFlags(peer, setLqfs, on: true);
+                if (!AtlasFeature.EligibleForBossProgress(peer, player)) continue;
+                // SetQuestFlags enumerates after acquiring QuestGate. A transfer can start during that wait.
+                if (clearQfs.Any(peer.Character.HasQuestFlag))
+                    await SetQuestFlags(peer, clearQfs.Where(flag =>
+                        AtlasFeature.EligibleForBossProgress(peer, player) && peer.Character.HasQuestFlag(flag)),
+                        on: false);
+                if (setLqfs.Count > 0 && AtlasFeature.EligibleForBossProgress(peer, player))
+                    await AtlasFeature.Refresh(peer);
+            }
+            catch (Exception ex) when (ex is OutputWriteFailedException or ObjectDisposedException or SocketException)
+            {
+                // Progress commits before notification. Keep it and continue with the remaining recipients.
+            }
         }
     }
 
