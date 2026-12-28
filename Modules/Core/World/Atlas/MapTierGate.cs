@@ -21,7 +21,8 @@ public static class MapTierGate
         if (atlas?.ByHash16(opening.Area.Hash16) is not { RequiresSpecificItem: false, Tier: > 0 } layout
             || layout.Id != opening.Area.Id) return;
         var maps = request.Slots.Where(s => s.IsMap).ToList();
-        if (maps.Count != 1 || maps[0].Rarity == ItemRarity.Unique
+        // A Memory Line's map opens the line's area, not the selected node.
+        if (maps.Count != 1 || maps[0].Rarity == ItemRarity.Unique || MemoryTears.IsMemoryMap(maps[0].SourceItem)
             || atlas.TierOf(maps[0].TypeHash) is not int mapTier || atlas.IsSpecialKey(maps[0].TypeHash)) return;
 
         int required = TierOf(request.Player, layout);

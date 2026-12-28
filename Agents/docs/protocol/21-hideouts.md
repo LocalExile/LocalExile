@@ -233,6 +233,16 @@ HideoutEditing module emits it on hideout entry for the placed Delirium/Ritual/E
 The window's button handler `0x140c284f0` sends 0x00d8 in mode 0xd (`Map1`, row 13), **C→S 0x0297** (3 bytes: u8 boss
 option) in mode 0x5e (`MemoryLineMaps1`, row 94), and **C→S 0x0298** (3 bytes: u8 invitation slot 0..10) in mode 0x56
 (`MavenInvitations`, row 86).
+Row 94 holds the active Memory Line's next map: before UI `0x42` opens, the server puts a map of the line type's tier
+(`MemoryLineType.Tier`) into its first free cell with 0xbf, and the item's map-key word names the step's WorldAreas
+`HASH16`. It is crafted in place. 0x0297 checks it, its scarabs and a Divine Vessel against that area, whatever node is
+selected (`GameEvents.MapItemArea`), and uses them up together. Picking the map up, displacing it, offering it in a
+trade or a sale, copying it and making it unique are refused. With all four cells taken the map is not placed, and
+0x0297 refuses the items without using them, also when they would open a map of their own. A refusal of 0x0297 is final
+(`MapOpening.Refuse`): no other module opens something else with these items. [ESTIMATE] The map starts as a normal,
+identified map without an implicit mod.
+Ctrl + click sends 0x00e4 / 0x00e5 for this window as for the hideout device's, so the open window decides whether the
+item moves to or from row 94 or row 13.
 The server checks the slots itself (`MapDevice.Check`): only maps and map fragments, and exactly one map. Otherwise
 nothing is consumed and a chat line (S→C 0x17) gives the reason. Then the slots are emptied (0xbf), the map's area
 opens (Maps.dat `BaseItemTypesKey` → `Regular_WorldAreasKey`), and six portals appear around the device (where they
