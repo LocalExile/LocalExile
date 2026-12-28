@@ -20,7 +20,8 @@ public static partial class Game
         var clip = monster.Variety is { } variety
             ? SkillsFor(player).MonsterContact(variety.Id, "SpellAreaOfEffectLightning", sequence) : null;
         double[] contacts = clip is { Contacts: { Count: > 0 } frames, LengthMs: > 0 }
-            ? [.. frames.Select(frame => (double)frame.Ms / clip.LengthMs)] : [clip?.ContactFraction ?? .5];
+            ? [.. frames.Select(frame => Math.Clamp((double)frame.Ms, 0, clip.LengthMs) / clip.LengthMs)]
+            : [clip?.ContactFraction ?? .5];
         bool Current() => MonsterActionRunning(area, id, monster, action);
         async Task PeerHit(Player peer, (int X, int Y) centre, double radius, MonsterAttack hit)
         {
@@ -44,6 +45,7 @@ public static partial class Game
                 await WaitSharedMonsterAction(player, id, monster, action, due))) return;
             var centre = monster.Walk.Position(area.Driven ? area.Time : AreaTime(player));
             double radius = ExpandingNovaRadius(stats.GetValueOrDefault, contact) * monster.Effects.AreaScaleFactor;
+            if (!double.IsFinite(radius) || radius < 0) continue;
             var hit = attack with { AreaRadius = radius, Projectile = null, Release = null };
             // the players of the action's own area: the driver may have moved since it began
             await Task.WhenAll(AreaPlayersIn(instance, area).Select(peer => PeerHit(peer, centre, radius, hit)));

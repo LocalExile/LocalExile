@@ -299,18 +299,34 @@ public static class DaressoKaomEncounters
             effects.Clear();
         }
 
+        // Whether this runner may still act for the fight: asked again after every await.
+        bool Drives(Player runner) => !stopped && CurrentGameWork && !runner.Closed && !runner.LeavingArea
+            && ReferenceEquals(runner.Area, area);
+
+        // One closing time per object: opening it again moves that time.
+        void CloseLater(uint id, string type, double at)
+        {
+            int k = closingScriptObjects.FindIndex(c => c.Id == id);
+            if (k < 0) closingScriptObjects.Add((id, type, at));
+            else closingScriptObjects[k] = (id, type, at);
+        }
+
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            // A runner who left while waiting for the gate would find no Kaom in their new area and clean up.
+            if (!Drives(runner) || runner.Paused) return;
+            var instance = runner.Instance;
             await ExpireEffects(runner, effects, now);
             for (int i = closingScriptObjects.Count - 1; i >= 0; i--)
             {
                 var (oid, otype, closeAt) = closingScriptObjects[i];
-                if (now < closeAt) continue;
-                closingScriptObjects.RemoveAt(i);
-                await SetArenaQuestObject(runner, oid, otype, 1, "volcano/skull spawner idle");
+                if (now < closeAt || !Drives(runner)) continue;
+                // Kept until the send is accepted, so the next runner still closes it.
+                if (await SetArenaQuestObject(runner, oid, otype, 1, "volcano/skull spawner idle"))
+                    closingScriptObjects.RemoveAt(i);
             }
             lava.RemoveAll(z => now >= z.Ends);
+            if (!Drives(runner)) return;
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == KaomBoss);
             if (entry.Value is not { } boss || !Alive(boss))
@@ -323,11 +339,14 @@ public static class DaressoKaomEncounters
             var pos = boss.Walk.Position(now);
             if (!initialized)
             {
-                initialized = true;
                 nextEruptionAt = 0;
+                // A try whose runner left is done again; objects already made are found in the instance's scene.
+                volcanoObjects.Clear();
+                skullSpawnerObjects.Clear();
                 // The waves already sent stay sent when a reload starts the fight's state over.
-                if (runner.Instance.ContentState.TryGetValue(KaomWavesKey, out string? sent))
-                    wavesTriggered = int.Parse(sent, CultureInfo.InvariantCulture);
+                if (instance.ContentState.TryGetValue(KaomWavesKey, out string? sent)
+                    && int.TryParse(sent, NumberStyles.Integer, CultureInfo.InvariantCulture, out int waves))
+                    wavesTriggered = Math.Clamp(waves, 0, WaveThresholds.Length);
                 if (volcanoes.Count == 0)
                     for (int i = 0; i < 3; i++) volcanoes.Add(RingSpot(runner, pos, i * (Math.Tau / 3.0), 26));
                 for (int i = 0; i < volcanoPlacements.Count; i++)
@@ -341,6 +360,11 @@ public static class DaressoKaomEncounters
                     // A spawner whose object was not created (id 0) still gives its skull, at its place.
                     skullSpawnerObjects.Add((oid, sp.Type, (sp.X, sp.Y)));
                 }
+                if (!Drives(runner)) return;
+                initialized = true;
+                // The boss's living adds from before a reload leave with it too.
+                foreach (var (id, monster) in area.Monsters)
+                    if (monster.SummonerId == bossId) adds.Add(id);
                 if (TraceEnabled)
                     Console.WriteLine($"[gateway] Kaom controller active for 0x{bossId:x} ({volcanoes.Count} volcanoes, {skullSpawnerObjects.Count} skull spawners)");
             }
@@ -353,16 +377,11 @@ public static class DaressoKaomEncounters
                     introTransitioned = true;
             }
 
-            while (wavesTriggered < WaveThresholds.Length && Alive(boss)
-                && !stopped && ReferenceEquals(runner.Area, area)
+            while (wavesTriggered < WaveThresholds.Length && Alive(boss) && Drives(runner)
                 && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * (ulong)WaveThresholds[wavesTriggered])
-            {
-                wavesTriggered++;
-                runner.Instance.ContentState[KaomWavesKey] = wavesTriggered.ToString(CultureInfo.InvariantCulture);
-                await SpawnKaomWave(runner, bossId, boss, pos);
-            }
+                if (!await SpawnKaomWave(runner, instance, bossId, boss, pos)) break;
             // A runner who left during a wave drives nothing more here.
-            if (stopped || !ReferenceEquals(runner.Area, area)) return;
+            if (!Drives(runner)) return;
 
             for (int i = impacts.Count - 1; i >= 0; i--)
             {
@@ -420,7 +439,7 @@ public static class DaressoKaomEncounters
                 {
                     uint vid = volcanoObjects[vIdx];
                     await SetArenaQuestObject(runner, vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 2, "eruption");
-                    closingScriptObjects.Add((vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", now + 3.0));
+                    CloseLater(vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", now + 3.0);
                 }
                 await SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f);
                 // The scripted impacts/lava below own the eruption damage and visuals; spawning KaomVolcanoMortar as
@@ -434,12 +453,36 @@ public static class DaressoKaomEncounters
             }
         }
 
-        async Task SpawnKaomWave(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) center)
+        /// <summary>Sends the next wave; false when its runner left or the fight ended before a monster spawned, so
+        /// it is still to be sent.</summary>
+        async Task<bool> SpawnKaomWave(Player runner, InstanceState instance, uint bossId, SpawnedMonster boss,
+            (int X, int Y) center)
         {
-            // A wave stops where its runner leaves or the fight ends; it stays counted as sent.
-            bool WaveOwned() => !stopped && !cleaned && !runner.Closed && !runner.LeavingArea
-                && ReferenceEquals(runner.Area, area) && Alive(boss);
-            if (!WaveOwned()) return;
+            // A wave stops where its runner leaves or the fight ends.
+            bool WaveOwned() => !cleaned && Drives(runner) && Alive(boss);
+            if (!WaveOwned()) return false;
+            // Counted with its first monster: a wave cut short after that is not topped up, so none spawns twice. One
+            // that ran to its end with no monster counts too, or it would be tried again every tick.
+            bool counted = false;
+            void Count()
+            {
+                if (counted) return;
+                counted = true;
+                wavesTriggered++;
+                instance.ContentState[KaomWavesKey] = wavesTriggered.ToString(CultureInfo.InvariantCulture);
+            }
+            async Task Add(string variety, (int X, int Y) at)
+            {
+                if (await SpawnAdd(runner, variety, boss.Level, at, bossId, adds, ownedCurrent: WaveOwned) != 0)
+                    Count();
+            }
+            bool Cut()
+            {
+                if (WaveOwned()) return false;
+                if (TraceEnabled)
+                    Console.WriteLine($"[gateway] Kaom wave cut short, {wavesTriggered}/3 sent");
+                return true;
+            }
             var rng = AreaRng(runner);
             // TriggerKaomSkullSpawners: kaom_number_of_spawners_triggered (by the skill's level) of the arena's skull
             // spawners let their skull out of the wall. A spawner object (KaomBossSkullSpawner*.ot) is one wall skull,
@@ -452,36 +495,33 @@ public static class DaressoKaomEncounters
             bool[] open = [.. skullSpawnerObjects.Select(s => closingScriptObjects.Any(c => c.Id == s.Id))];
             foreach (int i in PickSpawners(open, count, rng))
             {
-                if (!WaveOwned()) return;
+                if (Cut()) return counted;
                 var (oid, otype, spot) = skullSpawnerObjects[i];
                 // Read before the send: an opened spawner must still close when the runner leaves during it.
                 double closeAt = AreaTime(runner) + 2.0;
                 if (await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull"))
-                    closingScriptObjects.Add((oid, otype, closeAt));
-                if (!WaveOwned()) return;
-                await SpawnAdd(runner, KaomSkull, boss.Level, spot, bossId, adds, ownedCurrent: WaveOwned);
+                    CloseLater(oid, otype, closeAt);
+                if (Cut()) return counted;
+                await Add(KaomSkull, spot);
             }
             if (skullSpawnerObjects.Count == 0)
                 for (int i = 0; i < count; i++)
                 {
-                    if (!WaveOwned()) return;
-                    await SpawnAdd(runner, KaomSkull, boss.Level,
-                        RingSpot(runner, center, rng.NextDouble() * Math.Tau, 24),
-                        bossId, adds, ownedCurrent: WaveOwned);
+                    if (Cut()) return counted;
+                    await Add(KaomSkull, RingSpot(runner, center, rng.NextDouble() * Math.Tau, 24));
                 }
             // Each wave also brings an archer and a fire add.
-            if (!WaveOwned()) return;
+            if (Cut()) return counted;
             var aSpot = archerSpawners.Count > 0
                 ? archerSpawners[rng.Next(archerSpawners.Count)]
                 : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 28);
-            await SpawnAdd(runner, KaomArcher, boss.Level, aSpot, bossId, adds,
-                ownedCurrent: WaveOwned);
-            if (!WaveOwned()) return;
-            var fSpot = RingSpot(runner, center, rng.NextDouble() * Math.Tau, 20);
-            await SpawnAdd(runner, KaomFireAdd, boss.Level, fSpot, bossId, adds,
-                ownedCurrent: WaveOwned);
+            await Add(KaomArcher, aSpot);
+            if (Cut()) return counted;
+            await Add(KaomFireAdd, RingSpot(runner, center, rng.NextDouble() * Math.Tau, 20));
+            if (WaveOwned()) Count();
             if (TraceEnabled)
                 Console.WriteLine($"[gateway] Kaom wave {wavesTriggered}/3 spawned");
+            return counted;
         }
 
         /// <summary><paramref name="count"/> different spawners, the shut ones before the open ones, each as likely as

@@ -1797,6 +1797,7 @@ public static partial class KingInMists
                 if (!interrupted)
                 {
                     await AdvanceCentralShrine();
+                    if (!Present()) return;
                     await CastFetish(which);
                 }
                 // The action's end has the client play the channel's end (ChannelEnd: call_end_01), unless a hit reaction
@@ -1933,12 +1934,12 @@ public static partial class KingInMists
             var obj = new RitualPillarObject(x, y, 0f, CentralShrineModel,
                 new StateMachineData([0], 0, ["active_pillars"]));
             uint type = InstanceEntities.ObjectTypeHash(CentralShrine);
+            var shrineTypes = new HashSet<uint> { type };
             foreach (var (kept, keptType, blob) in player.Area.Objects.SnapshotCreates())
             {
                 // Where it was built, not where this fight would put it: without a KingOrigin
                 // the origin follows the boss.
-                if (keptType != type || player.Area.Objects.StaticPosition(kept,
-                        new HashSet<uint> { type }) is not { } at)
+                if (keptType != type || player.Area.Objects.StaticPosition(kept, shrineTypes) is not { } at)
                     continue;
                 for (int value = 0; value <= 3; value++)
                 {
@@ -1952,9 +1953,12 @@ public static partial class KingInMists
                 }
             }
             uint shrineId = player.TakeObjectId();
+            // A refused create leaves no shrine to wake or advance.
+            if (!await Game.SendWorldCreate(player, shrineId,
+                InstanceEntities.CreateObject(shrineId, type, obj.Blob()),
+                $"0x02bb create central HugeRitualShrine 0x{shrineId:x} at ({x}, {y}), state active_pillars = 0"))
+                return;
             (_centralShrine, _centralShrineObject) = (shrineId, obj);
-            await Game.SendWorldCreate(player, shrineId, InstanceEntities.CreateObject(shrineId, type, obj.Blob()),
-                $"0x02bb create central HugeRitualShrine 0x{shrineId:x} at ({x}, {y}), state active_pillars = 0");
             await Game.SendWorldRecord(player, shrineId, InstanceProtocol.EnterWakeZone(shrineId),
                 $"0x01a9 central HugeRitualShrine 0x{shrineId:x} enters wake zone");
             await Game.RegisterStationaryCollision(player, shrineId, CentralShrine, x, y, 0);
@@ -1967,13 +1971,16 @@ public static partial class KingInMists
             if (!Present() || _centralShrine is not { } shrineId || _centralShrineObject is not { } obj) return;
             int value = Math.Min(3, obj.States.SharedStates[0] + 1);
             obj = obj with { States = obj.States.Set("active_pillars", value) };
+            var area = player.Area;
+            var update = InstanceEntities.StateMachineUpdate(shrineId,
+                RitualPillarObject.StateMachineComponentIndex, obj.States);
+            // The count moves only with an accepted update.
+            if (!await Game.SendWorldRecord(player, shrineId, () => update,
+                $"0x02bc central HugeRitualShrine 0x{shrineId:x} active_pillars = {value}"))
+                return;
             _centralShrineObject = obj;
-            player.Area.Objects.ReplaceCreate(shrineId,
+            area.Objects.ReplaceCreate(shrineId,
                 InstanceEntities.CreateObject(shrineId, InstanceEntities.ObjectTypeHash(CentralShrine), obj.Blob()));
-            await Game.SendWorldRecord(player, shrineId,
-                InstanceEntities.StateMachineUpdate(shrineId,
-                    RitualPillarObject.StateMachineComponentIndex, obj.States),
-                $"0x02bc central HugeRitualShrine 0x{shrineId:x} active_pillars = {value}");
         }
 
         // The three Mystic Fetishes are room objects of arena.arm (not doodads), so the server has to create them. They

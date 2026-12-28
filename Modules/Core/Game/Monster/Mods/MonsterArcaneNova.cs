@@ -18,7 +18,8 @@ public static partial class Game
     sealed class ArcaneNovaQueue
     {
         public readonly List<SpawnedMonster> Pending = [];
-        public readonly List<(uint Id, double Until)> Shown = [];
+        public readonly List<(uint Id, double Until)> Shown = []; // guarded by its own lock
+        public bool Unloaded; // under Shown's lock: the module's unload has retired the effects
     }
     sealed class ArcaneNovaState { public double NextAt; }
     static readonly RuleTable<GameArea, ArcaneNovaQueue> ArcaneNovas = new();
@@ -31,9 +32,16 @@ public static partial class Game
         foreach (var applied in monster.Mods.Mods)
             if (applied.Hash == mod.Hash)
             {
-                ArcaneNovas.GetOrCreateValue(area).Pending.Add(monster);
+                QueueOnce(ArcaneNovas.GetOrCreateValue(area), monster);
                 return;
             }
+    }
+
+    // A monster waits once, and the dead leave: an area nobody ticks holds no more than its living carriers.
+    static void QueueOnce(ArcaneNovaQueue queue, SpawnedMonster monster)
+    {
+        queue.Pending.RemoveAll(static m => m.Dead);
+        if (!queue.Pending.Contains(monster)) queue.Pending.Add(monster);
     }
 
     // Runs every tick in every driven area, so its idle paths allocate nothing: no lambda or async state belongs here.
@@ -51,12 +59,13 @@ public static partial class Game
         if (queue.Shown.Count == 0) return;
         double time = AreaTime(player);
         List<uint>? ended = null;
-        for (int i = queue.Shown.Count - 1; i >= 0; i--)
-        {
-            if (queue.Shown[i].Until > time) continue;
-            (ended ??= []).Add(queue.Shown[i].Id);
-            queue.Shown.RemoveAt(i);
-        }
+        lock (queue.Shown)
+            for (int i = queue.Shown.Count - 1; i >= 0; i--)
+            {
+                if (queue.Shown[i].Until > time) continue;
+                (ended ??= []).Add(queue.Shown[i].Id);
+                queue.Shown.RemoveAt(i);
+            }
         if (ended is not null) ArenaHazards.RetireObjects(player.Area, [.. ended]);
     }
 
@@ -64,15 +73,16 @@ public static partial class Game
     {
         SpawnedMonster[] due = [.. queue.Pending];
         queue.Pending.Clear();
-        foreach (var monster in due)
+        for (int i = 0; i < due.Length; i++)
         {
+            var monster = due[i];
             // The first monster's awaits may have ended the work or moved the player out of the area.
             if (!CurrentGameWork || player.Closed || player.LeavingArea
                 || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance))
             {
                 // Put the monsters not yet set off back, so the area's next tick can still set them off.
-                for (int j = Array.IndexOf(due, monster); j < due.Length; j++)
-                    queue.Pending.Add(due[j]);
+                for (int j = i; j < due.Length; j++)
+                    QueueOnce(queue, due[j]);
                 return;
             }
             uint id = monster.ObjectId;
@@ -98,17 +108,23 @@ public static partial class Game
             };
             try
             {
-                await ShowArcaneNova(player, queue, at, now + 1.0);
+                await ShowArcaneNova(player, area, queue, at, now + 1.0);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"[monster] nova visual on {id} failed: {ex}");
             }
+            bool pushes = NativeMonsterStat(stats, Stat.GlobalKnockback) != 0;
             foreach (var member in instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray())
                 try
                 {
-                    await ArenaHazards.Hit(member, id, monster, attack,
+                    // Pushed away from the nova's centre, not from where the monster has walked to since.
+                    var (x, y) = member.Walk.Position(AreaTime(member));
+                    double length = double.Hypot(x - at.X, y - at.Y);
+                    var hit = pushes && length > 0
+                        ? attack with { KnockbackDirection = ((x - at.X) / length, (y - at.Y) / length) } : attack;
+                    await ArenaHazards.Hit(member, id, monster, hit,
                         cell => Dist(cell, at) <= radius,
                         () => CurrentGameWork && ReferenceEquals(member.Area, area)
                             && !monster.Dead && monster.Life > 0
@@ -128,17 +144,35 @@ public static partial class Game
     internal static void RemoveArcaneNovaEffectsOnUnload()
     {
         foreach (var (area, queue) in ArcaneNovas)
-            if (queue.Shown.Count > 0)
-                ArenaHazards.RetireObjects(area, [.. queue.Shown.Select(fx => fx.Id)]);
+        {
+            uint[] shown;
+            lock (queue.Shown)
+            {
+                queue.Unloaded = true;
+                shown = [.. queue.Shown.Select(fx => fx.Id)];
+                queue.Shown.Clear();
+            }
+            ArenaHazards.RetireObjects(area, shown);
+        }
     }
 
-    static async Task ShowArcaneNova(Player runner, ArcaneNovaQueue queue, (int X, int Y) at, double until)
+    static async Task ShowArcaneNova(Player runner, GameArea area, ArcaneNovaQueue queue, (int X, int Y) at,
+        double until)
     {
         uint fxId = runner.TakeObjectId();
         var blob = new EffectObject(at.X, at.Y, ArcaneNovaAo).Blob();
-        if (await SendWorldCreate(runner, fxId,
+        bool Current() => CurrentGameWork && !runner.Closed && !runner.LeavingArea && ReferenceEquals(runner.Area, area);
+        if (!await SendWorldCreate(runner, fxId,
             () => InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-            null, wake: true, awaitBirth: false))
-            queue.Shown.Add((fxId, until));
+            null, still: Current, wake: true, awaitBirth: false))
+            return;
+        lock (queue.Shown)
+            if (!queue.Unloaded)
+            {
+                queue.Shown.Add((fxId, until));
+                return;
+            }
+        // The module unloaded during the send: nothing else would retire this one.
+        ArenaHazards.RetireObjects(area, [fxId]);
     }
 }
