@@ -115,14 +115,14 @@ public static class BreachFlesh
             int mutations = target.Mods.Count(m => m.Section == ModSection.Explicit && sourceMods.Contains(m.Hash));
             // A new form rolls its own replacements, not the old form's modifier IDs. Refuse an unsupported
             // mapping rather than consuming the currency and silently losing a mutation.
-            if (mutations == 0 || MutatedUniqueCatalog.FoulbornSlots(created, other, mods).Count < mutations)
+            if (mutations == 0)
             {
                 context.Refusal = $"{other} cannot preserve this item's Foulborn mutations";
                 return Task.CompletedTask;
             }
-            if (MutatedUniqueCatalog.Mutate(created, other, mutations, mods, context.Random) is not { } mutated)
+            if (MutatedUniqueCatalog.MutateExact(created, other, mutations, mods, context.Random) is not { } mutated)
             {
-                context.Refusal = $"{other} has no available Foulborn mutation";
+                context.Refusal = $"{other} cannot preserve this item's Foulborn mutations";
                 return Task.CompletedTask;
             }
             created = mutated;
