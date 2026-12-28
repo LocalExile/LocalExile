@@ -18,7 +18,7 @@ using static Program;
 /// </list>
 /// The floors come from the area's forward local transitions in X order: a floor ends halfway between its exit and the
 /// next floor's arrival (both maps lay their floors out left to right). Spiders do not hold Oba's rooms shut (poewiki).
-/// Not modelled: the Doomed debuff's skull, the stairs' and doors' own animations. The area level's +1 a floor is
+/// Not modelled: the stairs' and doors' own animations. The area level's +1 a floor is
 /// modelled for both unique maps: the Coward's Trial's waves and its boss use FloorLevel, Oba's rooms use LevelAt.
 /// </summary>
 public static class UniqueMapFloors
@@ -440,7 +440,8 @@ public static class UniqueMapFloors
             // Doomed for the countdown's remaining seconds, scaled by the player's effect-time rate (ApplyPlayerDebuff
             // divides seconds by RecipientEffectTime.Rate); the kill follows the countdown, not the debuff's expiry.
             foreach (var p in players)
-                if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !HasPlayerDebuff(p, ObaDoomedBuffRow))
+                if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !p.Paused
+                    && !HasPlayerDebuff(p, ObaDoomedBuffRow))
                     try { await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(),
                         run.Countdown, true); }
                     catch (Exception ex) when (ex is not OperationCanceledException)
@@ -458,7 +459,7 @@ public static class UniqueMapFloors
         run.Countdown = 0;
         foreach (var p in players)
         {
-            if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || p.Immune) continue;
+            if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || p.Paused || p.Immune) continue;
             p.PlayerLife = 0;
             p.EnergyShield.Empty();
             await SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)");
