@@ -76,7 +76,8 @@ public static partial class Game
                 Get(Stat.CostPlusPctFinal), Sum(Stat.BaseSkillCostEfficiencyPlusPct, Stat.BaseAttackSkillCostEfficiencyPlusPct),
                 Get(Stat.BaseRageCostEfficiencyPlusPct), free));
         rage = ActorScale.Saturate((long)rage + ChainbreakerRageCost(Get));
-        uint souls = conversion || free ? 0 : (uint)VaalSoulCost.Required(definition.BaseCost, Get);
+        uint souls = conversion || free || TotemIgnoresVaalSoulCost(gem.Stats) ? 0
+            : (uint)VaalSoulCost.Required(definition.BaseCost, Get);
         uint mana = 0, life = 0;
         if (!free)
         {

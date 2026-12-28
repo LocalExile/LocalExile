@@ -133,7 +133,8 @@ public static partial class Game
             int required = VaalSoulCost.Required(definition.BaseCost,
                 name => VaalSoulInput(player, playerStats, own, name));
             if (skills.IsAttack(gem.Effect)
-                && VaalSoulInput(player, playerStats, own, Stat.VaalAttackRageCostInsteadOfSoulsPerUse) != 0)
+                && VaalSoulInput(player, playerStats, own, Stat.VaalAttackRageCostInsteadOfSoulsPerUse) != 0
+                || TotemIgnoresVaalSoulCost(own))
                 required = 0;
             if (skills.IsAttack(gem.Effect)) (cache.AttackRows ??= []).Add(definition.ActiveSkillsRow);
             if (skills.IsSpell(gem.Effect) && (skills.HasType(gem.Effect, "Damage")

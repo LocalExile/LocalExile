@@ -574,9 +574,10 @@ public static partial class Game
                 if (reserve && skillId is ushort totemSkill && IsTotemSkill(player, totemSkill))
                 {
                     // Each totem uses a stored cooldown, but the placement skill pays once per action.
-                    totemPlacements = bypass is null && !cooldownReset && state.Ready
+                    bool totemFree = !triggered && TotemIgnoresCooldown(supported?.Stats);
+                    totemPlacements = bypass is null && (totemFree || !cooldownReset && state.Ready)
                         && TotemLimit(player, totemSkill) >= 2 && WantsTwoTotems(player, totemSkill)
-                        && state.TryUse(now, cooldown) ? 2 : 1;
+                        && (totemFree || state.TryUse(now, cooldown)) ? 2 : 1;
                 }
                 player.SkillReadyAt[key] = now + state.RemainingSeconds;
                 if (reserve && bypass is null && !cooldownReset)
@@ -649,13 +650,25 @@ public static partial class Game
         }
     }
 
+    /// <summary>totem_ignores_cooldown on the totem skill itself (Decoy Totem): casting it ignores its cooldown.
+    /// </summary>
+    public static bool TotemIgnoresCooldown(IReadOnlyDictionary<uint, int>? own) =>
+        own is not null && own.GetValueOrDefault(Stat.IsTotem) != 0
+            && own.GetValueOrDefault(Stat.TotemIgnoresCooldown) != 0;
+
+    /// <summary>totem_ignores_vaal_skill_cost on the totem skill itself (Vaal Ancestral Warchief): its Vaal use
+    /// pays no souls.</summary>
+    public static bool TotemIgnoresVaalSoulCost(IReadOnlyDictionary<uint, int> own) =>
+        own.GetValueOrDefault(Stat.IsTotem) != 0 && own.GetValueOrDefault(Stat.TotemIgnoresVaalSkillCost) != 0;
+
     // Mirrors Client/Game.exe 0x142826ae0 (virtual_skill_ignores_cooldown, 0x29d0) and 0x14288f17e
     // (skill_is_instant, 0x2064): Howlcrack ("Non-Instant Warcries ignore their Cooldown when Used").
     static bool IgnoresCooldown(Player player, int effect, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? own, bool triggered, bool instant = false)
     {
         if (playerStats.GetValueOrDefault(Stat.SkillIgnoresCooldown) != 0
-            || own is not null && own.GetValueOrDefault(Stat.SkillIgnoresCooldown) != 0)
+            || own is not null && own.GetValueOrDefault(Stat.SkillIgnoresCooldown) != 0
+            || !triggered && TotemIgnoresCooldown(own))
             return true;
         var skills = SkillsFor(player);
         if (triggered || instant || !skills.IsWarcry(effect)

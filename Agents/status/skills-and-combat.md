@@ -567,6 +567,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Embrace Madness from Beacon of Madness and the Delirious bloodline. Losing its active source clears Glorious Madness
   and the Touched debuffs. Self Vulnerability (#504). Docs: [11](../docs/protocol/11-skills.md).
   The Delirious Bloodline's Mania pulses on nearby enemies while affected by Glorious Madness.
+- Totem skills with totem_ignores_cooldown ignore their cooldown when cast, and
+  totem_ignores_vaal_skill_cost makes that totem's Vaal use cost no souls.
 - Incoming bleed/poison and qualified Elusive (#504). Docs: [20](../docs/protocol/20-damage.md).
 - Divine Blessing (including March of the Legion) pays a one-time cost and grants one temporary Blessing;
   Vaal Haste has a soul-paid temporary aura. Smite/SmiteAltX/Vaal Smite apply area more damage, support strike-spirit
