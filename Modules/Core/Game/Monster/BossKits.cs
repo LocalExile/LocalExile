@@ -264,6 +264,8 @@ public static class BossKits
             || variety.Row == TowerPair.Bazur && effect == 6710
             || JeineiCloneArrows.Handles(variety, effect) || CellsGhostBrutus(variety, effect) || StrandBladeFlurry(variety, effect))
             return true;
+        // Dario's "Daemon" skill is the summon of his storm daemon (MaelstromCellStormDaemon.cs).
+        if (effect == MaelstromCellStormSummon) return true;
         if (id is not null && (id.Contains("Teleport", StringComparison.Ordinal)
             || (!forSummon && id.Contains("Daemon", StringComparison.Ordinal))
             || id.Contains("MemoryGame", StringComparison.Ordinal)
@@ -2330,7 +2332,8 @@ public static class BossKits
         attack = attack with
         {
             Debuffs = nativeDebuffs.Count > 0 ? nativeDebuffs : SkillDebuffs(catalog, effect, kind, Get, names),
-            AlwaysBleedsOnHit = attack.AlwaysBleedsOnHit || Get(Stat.GlobalBleedOnHit) != 0,
+            AlwaysBleedsOnHit = attack.AlwaysBleedsOnHit || Get(Stat.GlobalBleedOnHit) != 0
+                || !attack.Spell && Get(Stat.MainHandBleedOnHit) != 0,
         };
         // Burtok's Bone Roil: a hit of the skill adds one stack of BuffDefinitions talisman_degen
         // for the skill's duration.
@@ -2736,6 +2739,13 @@ public static class BossKits
 
     internal static IReadOnlyList<MonsterDebuffSpec> NativeHitDebuffs(SkillCatalog catalog, int effect, Func<uint, int> get)
     {
+        // A skill's own curse_on_hit_level_temporal_chains (BansheeScreechMapBoss): its hits apply that hex.
+        if (get(Stat.CurseOnHitLevelTemporalChains) is > 0 and var chains)
+        {
+            List<MonsterDebuffSpec> hex = [];
+            AddMonsterLevelHex(hex, catalog, "TemporalChains", chains);
+            return hex;
+        }
         if (get(Stat.RainOfArrowsPin) != 0 && get(Stat.BaseSkillEffectDuration) is > 0 and var time
             && BuffRows.Find("pinned") is > 0 and var pinRow)
             return [new(pinRow, new Dictionary<uint, int> { [Stat.NoMovementSpeed] = 1 }, time / 1000.0)];

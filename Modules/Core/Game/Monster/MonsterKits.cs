@@ -568,7 +568,8 @@ public static class MonsterKits
                 int effectLevel = catalog.MaxLevelAt(effect, level);
                 double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
                 var built = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
-                if (use.Shape == MonsterSkillShape.Corpse && (built.Summon is not null
+                if (use.Shape == MonsterSkillShape.Corpse && !Game.IsNonPlayerOffering(effect)
+                    && (built.Summon is not null
                     || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level))))
                     continue;
 

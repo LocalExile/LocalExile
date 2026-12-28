@@ -120,8 +120,10 @@ public static partial class MonsterSkills
             or MercenaryChargedDash or MercenarySmokeMine or MercenaryLightningWarpTrap or MercenaryElementalTornado) return null;
         if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
         if (effect == 11461 || TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
-        if (IsFleshrendRaise(effect) || IsMercenaryOffering(effect) || effect == MercenaryRaiseSpectre) return MonsterSkillShape.Corpse;
-        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
+        if (IsFleshrendRaise(effect) || IsNonPlayerOffering(effect) || effect == MercenaryRaiseSpectre)
+            return MonsterSkillShape.Corpse;
+        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield
+            or MercenaryTempestShield or Game.PerandusTempestShield or Game.MonsterTempestShield)
             return MonsterSkillShape.Self;
         if (effect is MercenaryMoltenShell or MercenaryWitheringStep) return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
@@ -175,10 +177,10 @@ public static partial class MonsterSkills
         if (effect == BramblebackEnrage)
             return new(shape, BuffRows.GetValueOrDefault("harvest_hulk_enrage"), SelfSeconds, BramblebackRunning);
 
-        if (IsMercenaryOffering(effect))
+        if (IsNonPlayerOffering(effect))
         {
             var offeringStats = GolemData.Skill(skills, effect, level).Stats;
-            return new(shape, effect == MercenaryBoneOffering ? (ushort)296 : (ushort)295,
+            return new(shape, NonPlayerOfferingBuffRow(effect),
                 offeringStats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d, offeringStats, OnCorpse: true,
                 Radius: SkillArea.Radius(OfferingBaseRadius, offeringStats.GetValueOrDefault, spell: true), Corpses: 5);
         }
@@ -278,6 +280,9 @@ public static partial class MonsterSkills
         if (MonsterMark(effect) is > 0 and var markRow) row = markRow;
         if (AllyThornsRow(effect) is > 0 and var thornsRow) row = thornsRow;
         if (effect == IceElementalColdThorns) row = ColdThornsBuffRow;
+        // Grenn's and the Perandus variant are the same ActiveSkill (tempest_shield); their family names do not say so.
+        if (effect is Game.GrennTempestShield or Game.PerandusTempestShield or Game.MonsterTempestShield)
+            row = AuraCatalog.BuffRow("TempestShield");
         if (effect is MercenaryArcticArmour or HailrakeArcticArmour or DrenchedArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
         return shape switch
         {
@@ -494,7 +499,7 @@ public static partial class MonsterSkills
         bool eats = a.Effect == BirdmanConsumeCorpse;
         bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
         bool spectre = a.Effect == MercenaryRaiseSpectre;
-        bool offering = IsMercenaryOffering(a.Effect);
+        bool offering = IsNonPlayerOffering(a.Effect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         uint bestId = uint.MaxValue;
@@ -552,7 +557,7 @@ public static partial class MonsterSkills
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
         && (a.Effect != MercenaryRaiseSpectre || a.Use is { } spectralUse && CanRaiseMercenarySpectre(m, spectralUse, now))
-        && (!IsMercenaryOffering(a.Effect) || MercenaryOfferingHasSummons(player.Area, id, cachedAreaLists))
+        && (!IsNonPlayerOffering(a.Effect) || MercenaryOfferingHasSummons(player.Area, id, cachedAreaLists))
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CanSwapToLivingTarget(a.Effect)
             || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
         && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
@@ -1691,7 +1696,7 @@ public static partial class MonsterSkills
             await RaiseMercenarySpectre(player, id, m, action, corpseId, use);
             return true;
         }
-        bool offering = IsMercenaryOffering(a.Effect);
+        bool offering = IsNonPlayerOffering(a.Effect);
         if (offering && !MercenaryOfferingHasSummons(player.Area, id, cached: false)) return true;
         if (offering && a.Effect is int offeringEffect)
         {

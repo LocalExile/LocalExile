@@ -462,24 +462,31 @@ public static partial class Game
             GrantMonsterChargeCore(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now, AreaRng(player));
     }
 
-    static void GainFrenzyFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after, double now)
+    static void GainChargesFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after,
+        double now)
     {
         if (after == 0 || after >= before || monster.MaxLife == 0) return;
-        int perQuarter = monster.Effects.GainFrenzyChargePerQuarterLifeValue;
-        if (perQuarter <= 0) return;
+        // One charge of a kind a quarter: both stats are flags (Stats.dat Semantics 4; Mods holds 100 or 1),
+        // not counts.
+        bool frenzy = monster.Effects.GainFrenzyChargePerQuarterLifeValue > 0;
+        bool power = monster.Effects.GainPowerChargePerQuarterLifeValue > 0;
+        if (!frenzy && !power) return;
         uint maximum = monster.MaxLife;
         int previousQuarter = (int)(4L * (maximum - Math.Min(before, maximum)) / maximum);
         int currentQuarter = (int)(4L * (maximum - Math.Min(after, maximum)) / maximum);
-        if (currentQuarter > previousQuarter)
-            GrantMonsterChargeLocked(area, monster.ObjectId, monster, ChargeType.Frenzy, now,
-                ActorScale.Saturate((long)perQuarter * (currentQuarter - previousQuarter)));
+        int quarters = currentQuarter - previousQuarter;
+        if (quarters <= 0) return;
+        if (frenzy)
+            GrantMonsterChargeLocked(area, monster.ObjectId, monster, ChargeType.Frenzy, now, quarters);
+        if (power)
+            GrantMonsterChargeLocked(area, monster.ObjectId, monster, ChargeType.Power, now, quarters);
     }
 
     static (uint Life, bool StageStarts) TakeAreaDamageLocked(GameArea area, SpawnedMonster monster, int damage, double now)
     {
         uint before = monster.Life;
         var result = TakeDamageLocked(monster, damage, area);
-        GainFrenzyFromQuarterLifeLostLocked(area, monster, before, result.Life, now);
+        GainChargesFromQuarterLifeLostLocked(area, monster, before, result.Life, now);
         return result;
     }
 
@@ -829,6 +836,10 @@ public static partial class Game
                 if (tempPower > 0)
                 {
                     buf[Stat.CriticalStrikeChancePlusPct] = 200 * tempPower;
+                    // Hostile only: a mercenary companion's and a minion's gear already counts this stat.
+                    if (m.Hostile && m.Effects[Stat.CastSpeedPlusPctPerPowerCharge] is not 0 and var castSpeed)
+                        buf[Stat.BaseCastSpeedPlusPct] = buf.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
+                            + castSpeed * tempPower;
                 }
                 m.SetTemporaryStats(MonsterChargeStatsKey, new Dictionary<uint, int>(buf));
             }

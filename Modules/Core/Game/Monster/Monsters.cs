@@ -1971,7 +1971,8 @@ public static partial class Game
                 && !mods.AppliedSources.Contains(titanicLegend))
             {
                 FlushEffects();
-                mods = MonsterModRolls.AddRareAffixes(mods, variety, level, legendAffixes, AreaRng(player), packId == 0);
+                mods = MonsterModRolls.AddRareAffixes(mods, variety, level, legendAffixes, AreaRng(player), packId == 0,
+                    MonsterSpawnTag(player, variety));
                 mods = mods with { AppliedSources = [.. mods.AppliedSources, titanicLegend] };
             }
             var mapLeague = LeagueFor(player);
@@ -4202,7 +4203,7 @@ public static partial class Game
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
                 using (ProjectileMutation(player))
                     if (MonsterActionCurrent(player, id, m, action))
-                        ProjectilesFor(player).ReleaseExileFrostWall(id, m, beamOrigin, areaAim);
+                        EncounterProjectiles(player).ReleaseExileFrostWall(id, m, beamOrigin, areaAim);
             return false;
         }
         if (ThornmaulWall(m.Variety, a.Effect))
@@ -4577,7 +4578,7 @@ public static partial class Game
         {
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
-                    ProjectilesFor(player).ReleaseMercenaryMeteorUpheaval(id, m, a, beamOrigin, beamAim, seq);
+                    EncounterProjectiles(player).ReleaseMercenaryMeteorUpheaval(id, m, a, beamOrigin, beamAim, seq);
             return false;
         }
         if (a.Effect == MercenaryChaosCascadeEffect)
@@ -4620,7 +4621,7 @@ public static partial class Game
             using (ProjectileMutation(player))
             {
                 if (MonsterActionCurrent(player, id, m, action))
-                    ProjectilesFor(player).ReleaseHostileStormOrb(id, m, a, areaAim);
+                    EncounterProjectiles(player).ReleaseHostileStormOrb(id, m, a, areaAim);
             }
             return false;
         }
@@ -4628,7 +4629,7 @@ public static partial class Game
         {
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
-                    ProjectilesFor(player).ReleaseMercenaryTornado(id, m, a, seq, beamOrigin, areaAim);
+                    EncounterProjectiles(player).ReleaseMercenaryTornado(id, m, a, seq, beamOrigin, areaAim);
             return false;
         }
         if (a.Effect == MercenaryArtilleryBallista && a.Proxy)
@@ -5493,6 +5494,7 @@ public static partial class Game
                 continue;
             }
             var spawnedAt = spot;
+            bool stormDaemon = member.Id == MaelstromCellStormDaemon;
             bool hurricane = IsIncursionHurricane(member.Row);
             bool healing = member.Row == 2634 && m.Variety?.GrantedEffects?.Contains(ArchitectTotems) == true;
             SpawnedMonster? summonBody = null;
@@ -5502,10 +5504,16 @@ public static partial class Game
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
                     ? MonsterPlacement.Established : MonsterPlacement.Proposed,
                 extraMods: modifiers,
+                extraStats: stormDaemon ? [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)] : null,
                 ownedSkills: skills, ownedLooks: doubleLooks, ownedKit: doubleKit,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane, instanceOwned: hurricane || healing,
-                extraKit: holyRelic is not null || summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
+                scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing
+                    || hurricane || stormDaemon || member.Row == EmpireBannerVariety,
+                unrisen: falling is not null || summon.ActorScalePct != 0 || stormDaemon ? false : null,
+                nonBlocking: holyRelic is not null || falling is not null || hurricane || stormDaemon,
+                instanceOwned: hurricane || healing || stormDaemon,
+                extraKit: holyRelic is not null || summon.Effect >= 0 || stormDaemon
+                    || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 // At admission: a buried body gets no owned callback, and may rise before this call returns.
                 onAdmission: (_, summoned) =>
@@ -5519,8 +5527,17 @@ public static partial class Game
                     if (summon.Effect == MercenaryHolyFlameTotem && summoned.Hostile)
                         PlaceMonsterHolyFlameGroundLocked(player, summoned);
                     if (acts is not null) summoned.Attack = acts;
+                    if (stormDaemon)
+                    {
+                        // Left out of MonstersNear (NonTargetable: orbs, curses, minions), takes no damage,
+                        // not counted as left.
+                        summoned.NonTargetable = summoned.ProjectileUntargetable = true;
+                        summoned.DamageImmune = summoned.ExcludedFromRemaining = true;
+                        summoned.Attack = null;
+                    }
                     spawnedAt = summoned.Walk.Position(now);
-                    if (ringBallista || falling is not null || hurricane || healing) summonBody = summoned;
+                    if (ringBallista || falling is not null || hurricane || healing || stormDaemon)
+                        summonBody = summoned;
                     if (decoy && acts is not null) RegisterMercenaryDecoyLocked(player.Area, spawnedId, summoned, acts);
                     if (holyRelic is not null)
                         RegisterMercenaryRelicLocked(player, m, spawnedId, summoned, holyRelic);
@@ -5532,6 +5549,7 @@ public static partial class Game
                 if (ringBallista && acts?.Projectile is { } bolt)
                     StartMercenaryRingBallista(player, spawnedId, summonBody, acts, bolt, at);
                 else if (falling is not null) StartFallingMercenaryZombie(player, spawnedId, summonBody, falling);
+                else if (stormDaemon) StartMaelstromCellStorm(player, spawnedId, summonBody, member);
                 else if (healing) StartArchitectHealingBeam(player, spawnedId, summonBody, id, m);
                 else await StartIncursionHurricane(player, spawnedId, summonBody, member, spawnedAt, aim ?? playerAt);
             }
@@ -7428,6 +7446,9 @@ public static partial class Game
             || playerStats.GetValueOrDefault(Stat.EnemiesThatHitYouInflictTemporalChains) != 0;
         int vulnerabilityChance = ActorScale.Saturate((long)e[Stat.CurseOnHitPctVulnerability] + attack.VulnerabilityOnHitPct);
         bool vulnerability = GameServer.Core.World.RandomRolls.Chance(vulnerabilityChance, 100, random);
+        // A species' own curse_on_hit_level_* mod: every hit that lands applies that hex at the mod's level.
+        int vulnerabilityLevel = e[Stat.CurseOnHitLevelVulnerability];
+        int enfeebleLevel = e[Stat.CurseOnHitLevelEnfeeble];
         int randomCurses = Math.Max(0, e[Stat.ApplyXRandomCursesOnHit]);
         int uncursedChance = e[Stat.RandomCurseOnHitPctAgainstUncursedEnemies];
         if (randomCurses == 0 && uncursedChance > 0 && !HasAnyPlayerCurse(player, now)
@@ -7442,6 +7463,7 @@ public static partial class Game
             || e[Stat.CoverInFrostOnHitPct] > 0
                 && GameServer.Core.World.RandomRolls.Chance(e[Stat.CoverInFrostOnHitPct], 100, random);
         if (!intimidate && !coveredInFrost && !crush && !suppressingFire && wither <= 0 && !maim && !hinder && !vulnerability && !temporalChains
+            && vulnerabilityLevel <= 0 && enfeebleLevel <= 0
             && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0 && !debilitate)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;
@@ -7450,7 +7472,7 @@ public static partial class Game
         List<MonsterDebuffSpec> list = [.. baseDebuffs, .. hitDebuffs];
         if (coveredInFrost) list.Add(MonsterHitCoveredInFrost);
         if (intimidate) list.Add(new(IntimidatedBuffRow, new Dictionary<uint, int> { [Stat.IsIntimidated] = 1 }, HitDebuffSeconds));
-        if (vulnerability) list.Add(MonsterVulnerabilityOnHit);
+        if (vulnerability && vulnerabilityLevel <= 0) list.Add(MonsterVulnerabilityOnHit);
         if (crush) list.Add(new(CrushedBuffRow, PlayerCrushedDebuffStats, CrushSeconds));
         if (suppressingFire) list.Add(SuppressingFireOnHit);
         if (wither > 0) list.Add(new(WitheredBuffRow, new Dictionary<uint, int>
@@ -7459,7 +7481,7 @@ public static partial class Game
         }, wither));
         if (maim) list.Add(new(MaimedBuffRow, MonsterHitMaimStats, MaimSeconds));
         if (hinder) list.Add(new(HinderedBuffRow, HinderAuraPlayerStats, HinderSeconds));
-        if (temporalChains)
+        if (temporalChains && !list.Exists(x => x.Row == CurseCatalog.All["TemporalChains"].Buff))
         {
             var curse = ItemCurseStats(SkillsFor(player), "TemporalChains", 1);
             if (curse.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var duration)
@@ -7476,6 +7498,10 @@ public static partial class Game
                 int pick = random.Next(i, order.Length);
                 (order[i], order[pick]) = (order[pick], order[i]);
                 var hex = MonsterHitRandomHexes[order[i]];
+                // The skill's own hex of this row (the screech's level 15) stays: a later level 1 entry
+                // would replace it.
+                int own = list.FindIndex(x => x.Row == hex.Buff);
+                if (own >= 0 && own < baseDebuffs.Count + hitDebuffs.Count) continue;
                 var native = ItemCurseStats(skills, hex.Effect, 1);
                 var curseStats = MonsterSkills.CursePlayerStats(native);
                 curseStats[hex.Flag] = 1;
@@ -7483,6 +7509,8 @@ public static partial class Game
                 list.Add(new(hex.Buff, curseStats, duration));
             }
         }
+        if (vulnerabilityLevel > 0) AddMonsterLevelHex(list, SkillsFor(player), "Vulnerability", vulnerabilityLevel);
+        if (enfeebleLevel > 0) AddMonsterLevelHex(list, SkillsFor(player), "Enfeeble", enfeebleLevel);
         if (petrifySeconds > 0)
             list.Add(new(PetrifiedPlayerBuffRow, MonsterHitPetrifiedStats, petrifySeconds));
         if (debilitate) list.Add(new(DebilitateBuffRow, DebilitateStats, 1));
@@ -7490,6 +7518,18 @@ public static partial class Game
         if (coldExp < 0) list.Add(new(ExposureBuffRows[1], new Dictionary<uint, int> { [Stat.BaseColdDamageResistancePct] = coldExp }, ExposureSeconds));
         if (lightExp < 0) list.Add(new(ExposureBuffRows[2], new Dictionary<uint, int> { [Stat.BaseLightningDamageResistancePct] = lightExp }, ExposureSeconds));
         return list;
+    }
+
+    internal static void AddMonsterLevelHex(List<MonsterDebuffSpec> list, SkillCatalog catalog, string effect,
+        int level)
+    {
+        var native = ItemCurseStats(catalog, effect, level);
+        if (native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is not (> 0 and var duration)) return;
+        var hex = Array.Find(MonsterHitRandomHexes, h => h.Effect == effect);
+        var stats = MonsterSkills.CursePlayerStats(native);
+        stats[hex.Flag] = 1;
+        if (effect == "Vulnerability") stats[Stat.CursedByVulnerability] = 1;
+        list.Add(new(hex.Buff, stats, duration / 1000d));
     }
 
     // The packets after a committed hit: energy shield, native recovery, the life bar and life, mana, death or flask charges.

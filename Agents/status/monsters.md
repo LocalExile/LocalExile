@@ -142,7 +142,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Their life, hit, attack time, walk (sent as movement_velocity_+%, the client walks at the same speed), resistances,
   physical reduction, block, evasion, critical strikes and regeneration act on the server (each checked live); the
   instance keeps them.
-  Only the 37 mods the server can honour roll; the other 74 are listed in [14](../docs/protocol/14-monster-packs.md)
+  Only the 38 mods the server can honour roll; the other 73 are listed in [14](../docs/protocol/14-monster-packs.md)
   §5. Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
   the DefaultMonsterStats Armour column), ES/evasion/accuracy/crit/ailment thresholds, pack aggro and leash also apply.
   Code: `MonsterMods.cs`, `Modules/Core/Game/Monster/Mods/MonsterMods.cs`, `MagicProperties.cs`.
@@ -161,17 +161,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   two steps past the cadence ([07](../docs/protocol/07-latency-visibility-movement.md) §6).
   A ranged chaser stands off one cell inside its reach (MonsterVarieties `MaximumAttackDistance`: the Sand Spitter's
   30), moving inward only when that ring is full, instead of taking a melee contact cell (`MonsterSurround.Asker.Ranged`;
-  live 2026-10-29: Spitters came in close). A straight projectile shooter inside range approaches instead when the
-  projectile grid blocks its shot. `MinimumAttackDistance` is not read yet.
+  live 2026-10-29: Spitters came in close).
   Stand, then act: an in-place action or a summon (a shot, a cast) is ordered only once the actor's walk has ended,
   for every hostile monster, minion and Rampage weapon chase; in reach it gets no new walk (`StandsToAct`). Before, a
   Brittle Poacher shot while it walked and teleported back at each order. Checked live 2026-11-16.
-  live 2026-10-29: Spitters came in close).
   A straight projectile shooter or non-lobbed ranged spellcaster inside range approaches instead when the sight grid
   blocks its shot.
   Ordinary monster spells use level-scaled `GrantedEffectStatSets` elemental/chaos base damage, native cast-speed
   modifiers and cooldowns, and on-screen reach capped by `spell_maximum_action_distance_+%`.
-  `MinimumAttackDistance` is not read yet.
+  A hostile ranged monster whose attack uses no skill shape may step back from a player
+  inside its `MinimumAttackDistance`.
   A monster notices at its MinAgroRange and gives up past its MaxAgroRange (twice the aggro range for a row
   without a MinAgroRange); a give-up ends the client's chase action with S→C 0x1ac before its Move (GGG's server
   does the same: 925 of 1166 live give-ups carried one, 3.29 capture; a predictive client needs it, a lockstep one
@@ -258,9 +257,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   leech in `MonsterSkills.cs`).
 - Monster mods leave Burning/Caustic Ground on death; not on no-reward types, nor Burning on a consumed corpse.
   Docs: [14](../docs/protocol/14-monster-packs.md).
+- Species Vulnerability and Enfeeble on hit apply at the mod level; their Flammability on hit does nothing yet.
+- Rare monsters can roll of Fleeing (flight behind Frost Walls), but not on essence, Legion, mine or Abyss ones
+  ([14](../docs/protocol/14-monster-packs.md)).
+- The Sanguine Siren's screech applies Temporal Chains on hit (headless checks only).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
+- The alt gem Gemling Corpsemage's zombies land and hit but show no fall on the client. No fire golem yet.
+- Brute hook hits always inflict a short, heavier bleeding (headless checks only).
 - Colossal Leap brings up to 30 Unstable Aberrations (our safety limit; the client names none), with no Caustic
   Ground. They are put on the usual ring of 20 cells around the landing (our choice).
 - Spectral Sawblade bounces off terrain at random.
@@ -296,6 +301,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
+- A hostile animated two-hand sword deals its skill's 20% less Melee Splash damage (hit damage verified live).
+  Its splash onto nearby targets is not implemented.
+- Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions;
+  several summon none yet (headless check).
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -358,7 +367,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   one unique item.
   Atlas Mercenary notables apply in maps: chance, Infamous, supports, Rucksack, wager, drops, scarabs, House and
   alignment class weights, unique chance, aura effect, cooldown and Onslaught on map-found Mercenaries, and Contract
-  Killers on allied Mercenaries (not verified live). Faith in Arms' shrine and Civil War's league chance are not read.
+  Killers on allied Mercenaries (not verified live). Civil War's block on Trarthan Scarab drops is not read.
   A lost duel (death or leaving the area) keeps the wager; the Mercenary plays its failed state (3) and leaves with
   its Scarab of Infamy escorts, none of them dropping items. Rematch is offered only in maps. Their
   `EASMercenaryPortalOut` exit (`portal_out_01`) is sent before removal; its portal is not yet confirmed visible live.
@@ -386,7 +395,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   build's weapon types and items within 70% of their level. A hired Mercenary on screen gets its owner's buff shrines
   (not spell or lesser shrines) and every player aura reaching it (Defence panel included).
   It notices enemies at MinAgroRange 105, chases to 200 and moves closer when a wall blocks targeted attacks.
-  It rotates attacks and uses cooldown skills when ready. Cyclone is not in its kit.
+  It rotates attacks and uses cooldown skills when ready.
   Its strikes release their follow-ups (Frost Blades, Lightning Strike, Molten Strike, Wild Strike, Elemental Hit),
   its projectiles fly at their row's speed, Frost Bomb is a pulsing crystal and spells are cast in place; its other
   spells use the generic area and projectile shapes. Companion auras apply gear aura area, per-aura effect, pool
@@ -426,7 +435,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   server-published projectiles. Shaper volleys and the Bow Lieutenant’s Split Arrow hit on flight contact.
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
-  variant-0 fallback, ahead of the shared-skill borrow); the default attack (`MavenNucleus.Shot`) still has none.
+  variant-0 fallback, ahead of the shared-skill borrow); a hostile, unscripted default attack can get it too.
 - `SlaveCatcherNetThrow` (the Slavers' net) leaves Tar ground (-80% movement, 2 s) where each of its three shots ends.
 - Suicide chasers, low-life Incinerators and Hazarat explode on a player or targetable summon, not a decoy or ally
   ([14](../docs/protocol/14-monster-packs.md)).
@@ -576,10 +585,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vaal Oversoul's burrow uses the encounter duration. Its native rise completes and it can animate subsequent attacks.
   Its AI timing is uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
 - Act bosses' own row mods (not yet played against the real client): `ImmuneToKnockback` stops knockback;
-  `MonsterNoDropsOrExperience` and `MonsterNoDrops` take a stage's rewards on the player's own melee and area kills,
-  not yet on projectile or party-share kills; `StunRepeatImmunity*` sets the repeat-stun immunity (2 s for act
-  bosses); `CannotBeSlowedBelowValueBosses` floors Temporal Chains at half speed. `BossHealOnPlayerDeath` is not
-  read. Code: `BossMods.cs`.
+  `MonsterNoDropsOrExperience` takes a stage's kill loot and kill experience, `MonsterNoDrops` only its kill loot;
+  `StunRepeatImmunity*` sets the repeat-stun immunity (2 s for act bosses); `CannotBeSlowedBelowValueBosses` floors
+  Temporal Chains at half speed. `BossHealOnPlayerDeath` can heal a nearby boss, but not every way of dying calls it.
+  Code: `BossMods.cs`, `KillRewards.cs`, `CampaignBossHelpers.cs`.
 - The King in the Mists' Crux of Nothingness encounter: `An Audience With The King` alone opens the area in the map
   device; the humanoid form fights with the default attack, spell projectile, Vine Slam and Vine Cascade, spawns the three
   Mystic Fetishes as visible shrines, teleports next to them and channels its `0x400e` ritual into one (the fetish is
@@ -716,6 +725,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `GolemDamage.cs`, `Luminary.cs`, `MinionTactics.cs`.
 - Burtok hits put on Bone Roil, Grasping Vines rares put on Thorned Vines; the client shows both icons.
 
+- Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless checks).
+- Benevolent rares give allies within 50 five seconds of damage immunity every six seconds (not seen on the client).
+- A Marketplace statue, Marceus the Emperor Radiant statue or a Perandus guard under Tempest Shield lashes back
+  with lightning on a block (headless only).
+
 ## Not working yet
 
 - Area monsters: pack counts (except The Blood Aqueduct's, scaled 3.2x to an official capture's ~605 monsters; map
@@ -724,7 +738,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;
-  74 monster mods need systems the server lacks (auras on allies, monster skills, ailments on the player …) and do
+  73 monster mods need systems the server lacks (auras on allies, monster skills, ailments on the player …) and do
   not roll;
   Drowned ignore their ground types; how near the player must come before an emerge monster rises is our choice;
   a layout that gives an area no boss room point stands its unique boss at the walk map's deepest cell from the
