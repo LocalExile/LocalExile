@@ -25,9 +25,11 @@ public static partial class Game
         {
             if (spawn.Rarity != MonsterRarity.Rare || spawn.PackId == 0 || spawn.AdditionalSource == MapStatMonsters.TricksterSource) continue;
             var mods = given(spawn);
-            if (mods is null && UniqueMapFloors.LevelAt(player, level, spawn.X) >= horde.Level)
+            byte ownLevel = UniqueMapFloors.LevelAt(player, level, spawn.X);
+            if (mods is null && ownLevel >= horde.Level)
             {
-                mods = MonsterModsFor(player, Monsters.Find(spawn.Variety)!, UniqueMapFloors.LevelAt(player, level, spawn.X), MonsterRarity.Rare, null, alone: false);
+                mods = MonsterModsFor(player, Monsters.Find(spawn.Variety)!,
+                    ownLevel, MonsterRarity.Rare, null, alone: false);
                 (rolled ??= [])[spawn] = mods;
             }
             if (mods is null) continue;

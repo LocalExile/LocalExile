@@ -19,7 +19,7 @@ using static Program;
 /// The floors come from the area's forward local transitions in X order: a floor ends halfway between its exit and the
 /// next floor's arrival (both maps lay their floors out left to right). Spiders do not hold Oba's rooms shut (poewiki).
 /// Not modelled: the Doomed debuff's skull, the stairs' and doors' own animations. The area level's +1 a floor is
-/// modelled: Oba's rooms place their monsters one level higher per room after the first (LevelAt).
+/// modelled for both unique maps: the Coward's Trial's floors use FloorLevel, Oba's rooms use LevelAt.
 /// </summary>
 public static class UniqueMapFloors
 {
@@ -203,10 +203,12 @@ public static class UniqueMapFloors
                 {
                     run.Done = true;
                     player.Instance.SetState(DoneFlag);
-                    foreach (var p in players)
-                        await RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow);
                     await Tell(player, ObaCompleted);
                     await CompleteMap(player, "Oba's fifth room");
+                    foreach (var p in players)
+                        try { await RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow); }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                            { Console.WriteLine($"[gateway] Doomed removal failed: {ex.Message}"); }
                 }
                 else await Tell(player, ObaDoorUnlocked);
             }
@@ -387,7 +389,8 @@ public static class UniqueMapFloors
             run.TimerStage = stage;
             run.Countdown = countdown;
         }
-        if (parts.Length >= 5 && double.TryParse(parts[4], System.Globalization.CultureInfo.InvariantCulture, out double next))
+        if (parts.Length >= 5
+            && double.TryParse(parts[4], System.Globalization.CultureInfo.InvariantCulture, out double next))
             run.NextCountdownAt = next;
     }
 
