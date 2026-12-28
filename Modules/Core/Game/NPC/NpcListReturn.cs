@@ -100,7 +100,7 @@ public static partial class Game
 
     static bool HasCompetingPanelForNpcList(Player player, bool includeModuleWindow) =>
         player.Trade is not null || player.StashOpen || player.GuildStashOpen || player.TradeStashOpen
-        || player.BenchOpen || (includeModuleWindow && player.ModuleWindow is not null);
+        || Volatile.Read(ref player.BenchOpen) || (includeModuleWindow && player.ModuleWindow is not null);
 
     /// <summary>Ends any active NPC dialogue/shop/sale before opening an unrelated panel (stash, guild stash) so a
     /// client-side panel close (0x140dc2640) never bounces back to the NPC's option list over the new panel.</summary>

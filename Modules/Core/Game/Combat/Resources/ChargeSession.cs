@@ -32,7 +32,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     {
         lock (observationGate)
         {
-            if (observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0) return default;
+            if (ReadLocked(Charges.ConversionFlag(type)) != 0) return default;
             var limit = limits[(int)type];
             return (limit.Minimum, State.Effective(type, limit), State.ExpiresAt(type));
         }
@@ -43,8 +43,15 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     readonly Charges.Limits[] limits = [Default, Default, Default];
     readonly int[] applied = new int[3];
     Charges.Shown[] shown => State.Presented;
+    // Peers can preserve a dropped minimum or clear a volley during observation. Commit owner
+    // mutations under the same gate, never calling out to the player, rolls or other sessions inside it.
     readonly Lock observationGate = new();
+    internal Lock StateGate => observationGate;
     long nextObservation, publishedObservation;
+    // An owner callback may span death and revival. Carry this generation through nested triggers.
+    long resets;
+    internal long ResetGeneration => Volatile.Read(ref resets);
+    bool Current(long generation) => generation == ResetGeneration && Owner is not { PlayerLife: 0 };
     Dictionary<uint, int> observed = [];
     Dictionary<uint, int>? spare;
     bool observedOnce;
@@ -57,9 +64,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     int lastObservedHeld0 = -1, lastObservedHeld1 = -1, lastObservedHeld2 = -1;
     IReadOnlyList<ChargeGains.Periodic>? lastObservedPeriodics;
     double lastStep = double.NaN;
-    // The gained charges as the session last left them (State.Held): a lower count at the next step is a loss someone
-    // else made (a skill's State.Lose), which the loss triggers count too.
-    readonly int[] expected = new int[3];
+    // A spend can precede settlement. A new minimum plus the losses still owed can exceed Int32.
+    readonly long[] expected = new long[3];
     readonly double[] lastLost = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     readonly bool[] forcePresent = new bool[3];
     readonly double[] holdPresentationUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
@@ -67,6 +73,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     int pendingSelfColdDamage;
     bool pendingSelfShockOnMaximumPower;
     bool enduranceChargeLost;
+    int bowArrows;
     int appliedBowArrows;
 
     static readonly Charges.Limits Default = new(ChargePanelStats.BaseMaximumCharges, 0, Charges.BaseDurationMs);
@@ -100,17 +107,22 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
 
     /// <summary>
     /// Whether the ticker must give <see cref="State"/> the character's expiry rate before the next <see cref="Step"/>:
-    /// a charge is held (its deadline follows the rate), an event waits (its gain is timed by it), or a periodic stat
-    /// may grant one in the step. Otherwise a step can gain or expire nothing, and the rate costs a full stat build 20
+    /// a held charge follows the rate, or a queued event, pending loss or periodic stat can grant a timed charge.
+    /// Otherwise a step can gain or expire nothing, and the rate costs a full stat build 20
     /// times a second for nothing. A gain rolled outside the ticker (a projectile hit's own <see cref="Step"/>, an
-    /// accepted hit's <see cref="Admit"/>) comes with the character's stats: <see cref="TimeGains"/> takes the rate
+    /// accepted hit's <c>Admit</c>) comes with the character's stats: <see cref="TimeGains"/> takes the rate
     /// from those.
     /// </summary>
     public bool TimesCharges
     {
         get
         {
-            if (Pending || Holds || deferredMinimum is not null) return true;
+            lock (observationGate)
+            {
+                if (Pending || Holds || deferredMinimum is not null) return true;
+                // With none held, any count left by the previous step is a loss still to settle.
+                if (expected[0] > 0 || expected[1] > 0 || expected[2] > 0) return true;
+            }
             var periodics = ChargeGains.PeriodicsFor(Owner);
             for (int i = 0; i < periodics.Count; i++)
                 if (Observed(periodics[i].Stat) != 0) return true;
@@ -123,9 +135,13 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
 
     // With nothing held the ticker may have left the rate as it last was (TimesCharges): a gain rolled with these stats
     // is timed by their rate. Held charges keep the ticker's, as their deadlines always did.
-    void TimeGains(double now, Func<uint, int> stats)
+    void TimeGains(double now, Func<uint, int> stats, long generation)
     {
-        if (!Holds) State.SetExpiryRate(now, RecipientEffectTime.Rate(3, stats));
+        lock (observationGate)
+            if (!Current(generation) || Holds) return;
+        double rate = RecipientEffectTime.Rate(3, stats);
+        lock (observationGate)
+            if (Current(generation) && !Holds) State.SetExpiryRate(now, rate);
     }
 
     /// <summary>
@@ -239,11 +255,17 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                 if (type == ChargeType.Frenzy && held != frenzy)
                     next = Charges.LimitsOf(type, seen.GetValueOrDefault, held, next.Maximum);
                 uint conversion = Charges.ConversionFlag(type);
+                // Keep a loss incurred before a minimum change, without counting the change itself.
+                if (previous.Minimum != next.Minimum && expected[i] > held)
+                {
+                    long owed = Math.Max(0, expected[i] - Math.Max(held, previous.Minimum));
+                    expected[i] = owed == 0 ? held : Math.Max(held, next.Minimum) + owed;
+                }
                 int dropped = Math.Min(next.Maximum, Math.Max(previous.Minimum, pending?[i] ?? 0));
                 if (pending is not null) pending[i] = 0;
                 if (observedOnce && dropped > next.Minimum && Owner is not { PlayerLife: 0 }
                     && lifetime == Degeneration.Lifetime
-                    && (observed.GetValueOrDefault(conversion) != 0) == (seen[conversion] != 0))
+                    && (ReadLocked(conversion) != 0) == (seen[conversion] != 0))
                 {
                     if (double.IsFinite(now))
                         wake |= PreserveMinimumLocked(type, dropped, ref next, seen, now);
@@ -291,17 +313,19 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             limit = Charges.LimitsOf(type, stats.GetValueOrDefault, dropped, limit.Maximum);
         if (!State.PreserveDroppedMinimum(type, limit with { Minimum = dropped }, limit, now)) return false;
         // A spend can still be awaiting its loss triggers when the minimum turns into timed charges.
-        expected[(int)type] = State.Held(type) + Math.Max(0, expected[(int)type] - held);
+        int i = (int)type;
+        expected[i] = State.Held(type) + Math.Max(0, expected[i] - Math.Max(held, limit.Minimum));
         return true;
     }
 
     // The first valid player update may arrive without another stat rebuild.
-    void ResumeMinimums(double now)
+    void ResumeMinimums(double now, long generation)
     {
-        if (deferredMinimum is null) return;
+        if (deferredMinimum is null || generation != ResetGeneration) return;
         SettleDegeneration(now);
         lock (observationGate)
         {
+            if (generation != ResetGeneration) return;
             var pending = deferredMinimum;
             deferredMinimum = null;
             if (pending is null || Owner is { PlayerLife: 0 }) return;
@@ -316,14 +340,16 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
 
     int Observed(uint name)
     {
-        lock (observationGate) return observed.GetValueOrDefault(name);
+        lock (observationGate) return ReadLocked(name);
     }
 
-    Charges.Limits RefreshLimits(ChargeType type, int held)
-    {
-        lock (observationGate)
-            return limits[(int)type] = ChargeMaxima.LimitsOf(type, observed.GetValueOrDefault, held);
-    }
+    // The dictionaries swap on publication. Cache the getter on the session, never on one dictionary.
+    Func<uint, int>? readObserved;
+    int ReadLocked(uint name) => observed.GetValueOrDefault(name);
+    Func<uint, int> GetterLocked => readObserved ??= ReadLocked;
+
+    Charges.Limits RefreshLimitsLocked(ChargeType type) =>
+        limits[(int)type] = ChargeMaxima.LimitsOf(type, GetterLocked, State.Held(type));
 
     /// <summary>A stat the session observes (<see cref="ChargeTriggers.Observed"/> and the limits'), as last observed.</summary>
     public int ObservedStat(uint name) => Observed(name);
@@ -343,77 +369,120 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         while (events.TryDequeue(out _)) { }
         timers.Reset();
         Degeneration.Clear(clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep));
-        lock (observationGate) deferredMinimum = null;
         LastHitAt = double.NegativeInfinity;
-        bool hadHeldBrine = State.Brine.Held > 0;
-        bool any = State.Clear();
+        bool hadBrine, hadBowArrows, any;
+        lock (observationGate)
+        {
+            // A scan started before death must not turn the old minimum into timed charges afterwards.
+            publishedObservation = ++nextObservation;
+            observedOnce = false;
+            deferredMinimum = null;
+            lastObservedRef = null;
+            Interlocked.Increment(ref resets);
+            hadBrine = State.Brine.Held > 0 || appliedBrine != 0;
+            any = State.Clear();
+            Array.Clear(expected);
+            pendingSelfColdDamage = pendingLife = 0;
+            pendingSelfShockOnMaximumPower = enduranceChargeLost = false;
+            hadBowArrows = BowArrows != 0;
+            BowArrows = 0;
+        }
         if (any && Owner is { } owner) Game.SkillDynamic.MarkChanged(owner,
             (1UL << (int)Game.SkillDynamicKey.ChargeEndurance) | (1UL << (int)Game.SkillDynamicKey.ChargeFrenzy)
             | (1UL << (int)Game.SkillDynamicKey.ChargePower));
-        Array.Clear(expected);
         Array.Clear(forcePresent);
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
-        pendingSelfColdDamage = 0;
-        pendingSelfShockOnMaximumPower = false;
-        enduranceChargeLost = false;
-        bool hadBowArrows = BowArrows != 0;
-        BowArrows = 0;
-        if ((hadHeldBrine || appliedBrine != 0) && Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
-        if (any || hadBowArrows || hadHeldBrine || appliedBrine != 0) Woken?.Invoke();
+        if (hadBrine && Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (any || hadBowArrows || hadBrine) Woken?.Invoke();
         return any;
     }
 
     /// <summary>When a charge of the type was last lost (game clock seconds; −∞: never). Death is not a loss.</summary>
-    public double LastLost(ChargeType type) => lastLost[(int)type];
+    public double LastLost(ChargeType type) { lock (observationGate) return lastLost[(int)type]; }
 
     internal bool TakeEnduranceChargeLoss()
     {
-        bool lost = enduranceChargeLost;
-        enduranceChargeLost = false;
-        return lost;
+        lock (observationGate)
+        {
+            bool lost = enduranceChargeLost;
+            enduranceChargeLost = false;
+            return lost;
+        }
     }
 
     /// <summary>The Life the loss triggers granted since the last call ("Gain X Life when you lose an Endurance
     /// Charge"), for the Gateway to recover.</summary>
     public int TakeLifeGained()
     {
-        int life = pendingLife;
-        pendingLife = 0;
-        return life;
+        lock (observationGate)
+        {
+            int life = pendingLife;
+            pendingLife = 0;
+            return life;
+        }
     }
 
     /// <summary>The Cold damage queued on reaching maximum Power Charges (Replica Tulfall) since the last call.</summary>
     public int TakeSelfColdDamage()
     {
-        int cold = pendingSelfColdDamage;
-        pendingSelfColdDamage = 0;
-        return cold;
+        lock (observationGate)
+        {
+            int cold = pendingSelfColdDamage;
+            pendingSelfColdDamage = 0;
+            return cold;
+        }
     }
 
     /// <summary>Whether reaching maximum Power Charges queued a 4 s self-shock (Malachai's Loop) since the last call.</summary>
     public bool TakeSelfShockOnMaximumPower()
     {
-        bool shocked = pendingSelfShockOnMaximumPower;
-        pendingSelfShockOnMaximumPower = false;
-        return shocked;
+        lock (observationGate)
+        {
+            bool shocked = pendingSelfShockOnMaximumPower;
+            pendingSelfShockOnMaximumPower = false;
+            return shocked;
+        }
     }
 
     /// <summary>The additional arrows the next bow attack fires: the Frenzy Charges lost on reaching the maximum
     /// (<see cref="ChargeTriggers.BowArrowsOnMaximumFrenzy"/>). Reaching it again replaces them.</summary>
-    public int BowArrows { get; private set; }
+    public int BowArrows
+    {
+        get { lock (observationGate) return bowArrows; }
+        private set => bowArrows = value;
+    }
 
     /// <summary>How often <see cref="BowArrows"/> was set: a Barrage settles its volley when it starts and takes no later arrows.</summary>
-    internal int BowArrowsGains { get; private set; }
+    internal int BowArrowsGains
+    {
+        get { lock (observationGate) return bowArrowsGains; }
+    }
+    int bowArrowsGains;
+
+    internal (int Arrows, int Gains) ReadBowArrows()
+    {
+        lock (observationGate) return (bowArrows, bowArrowsGains);
+    }
 
     /// <summary>Whether <see cref="BowArrows"/> changed since the last step: the skill records carry the count.</summary>
-    internal bool BowArrowsChanged => BowArrows != appliedBowArrows;
+    internal bool BowArrowsChanged
+    {
+        get { lock (observationGate) return bowArrows != appliedBowArrows; }
+    }
 
     /// <summary>The bow attack released now fires them.</summary>
-    internal int TakeBowArrows()
+    internal int TakeBowArrows() => TakeCurrentArrows(null, 0);
+
+    internal int TakeCurrentArrows(int? gains, int counted)
     {
-        int arrows = BowArrows;
-        if (arrows == 0) return 0;
-        BowArrows = 0;
+        int arrows;
+        lock (observationGate)
+        {
+            if (gains.HasValue && gains != bowArrowsGains) return counted;
+            arrows = BowArrows;
+            if (arrows == 0) return 0;
+            BowArrows = 0;
+        }
         Woken?.Invoke();
         return arrows;
     }
@@ -448,47 +517,63 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         }
         double elapsed = double.IsNaN(lastStep) ? 0 : Math.Max(0, now - lastStep);
         if (double.IsNaN(lastStep) || now > lastStep) lastStep = now;
+        long generation = ResetGeneration;
         if (!alive)
         {
             if (Die()) (log ??= []).Add("charges lost on death");
+            generation = ResetGeneration;
         }
         else
         {
-            ResumeMinimums(now);
+            ResumeMinimums(now, generation);
             long lifetime = Degeneration.Lifetime;
-            if (stats is not null && Pending) TimeGains(now, stats);
-            while (stats is not null && lifetime == Degeneration.Lifetime && events.TryDequeue(out var e))
-                ApplyEvent(e, now, stats, weapon, rng, ref log, lifetime, activeRules);
-            if (!inTown)
+            if (stats is not null && Pending) TimeGains(now, stats, generation);
+            while (stats is not null && Current(generation) && lifetime == Degeneration.Lifetime
+                && events.TryDequeue(out var e))
+                ApplyEvent(e, now, stats, weapon, rng, ref log, generation, lifetime, activeRules);
+            if (!inTown && Current(generation))
                 foreach (var gain in timers.Advance(elapsed, Observed, now - LastHitAt <= RecentlySeconds, moving, rng,
-                             mineDetonatedRecently, type => now - lastLost[(int)type] <= RecentlySeconds, channelling,
+                             mineDetonatedRecently, type => now - LastLost(type) <= RecentlySeconds, channelling,
                              ChargeGains.PeriodicsFor(Owner), channellingSpell))
-                    Apply(gain, now, rng, ref log);
+                    Apply(gain, now, rng, ref log, generation);
         }
-        return Finish(now, log, rng);
+        return Finish(now, log, generation, rng);
     }
 
     // An admitted contact resolves only its own events at the original contact time. It never steps periodic/moving
     // timers, drains unrelated queued events, or changes lastStep. Call in the same mutation transaction as the hit.
     public StepResult Admit(double now, IEnumerable<ChargeEvent> accepted, Func<uint, int> stats,
-        Func<WeaponProfile> weapon, bool alive, Random rng)
+        Func<WeaponProfile> weapon, bool alive, Random rng) =>
+        Admit(now, accepted, stats, weapon, alive, rng, ResetGeneration);
+
+    // A caller that already captured charges must not restart its operation after death and revival.
+    internal StepResult Admit(double now, IEnumerable<ChargeEvent> accepted, Func<uint, int> stats,
+        Func<WeaponProfile> weapon, bool alive, Random rng, long generation)
     {
         List<string>? log = null;
         if (!double.IsFinite(now)) return new(false, []);
         if (alive)
         {
+            if (!Current(generation)) return new(false, []);
             long lifetime = Degeneration.Lifetime;
-            TimeGains(now, stats);
-            ResumeMinimums(now);
-            foreach (var e in accepted) ApplyEvent(e, now, stats, weapon, rng, ref log, lifetime);
+            TimeGains(now, stats, generation);
+            if (!Current(generation)) return new(false, []);
+            ResumeMinimums(now, generation);
+            if (!Current(generation)) return new(false, []);
+            foreach (var e in accepted)
+            {
+                if (!Current(generation)) return new(false, []);
+                ApplyEvent(e, now, stats, weapon, rng, ref log, generation, lifetime);
+            }
         }
-        return Finish(now, log, rng);
+        return Finish(now, log, generation, rng);
     }
 
     // Current presentation can expire/clamp, but cannot integrate already processed time or reset a moving timer.
-    public StepResult Refresh(double now) => double.IsFinite(now)
-        ? Finish(double.IsNaN(lastStep) ? now : Math.Max(now, lastStep), null)
-        : new(false, []);
+    public StepResult Refresh(double now) => Refresh(now, ResetGeneration);
+
+    internal StepResult Refresh(double now, long generation) => double.IsFinite(now)
+        ? Finish(double.IsNaN(lastStep) ? now : Math.Max(now, lastStep), null, generation) : new(false, []);
 
     /// <summary>Whether a charge of the type is held above the minimum (<c>current_removable_*_charges</c>) and not converted.</summary>
     public bool CanSpend(ChargeType type)
@@ -496,10 +581,23 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         lock (observationGate) return CanSpendLocked(type);
     }
 
+    // Like a skill's direct State.Lose, leave the loss triggers for the next settlement.
+    internal int SkillCharges(ChargeType type, bool consume, int maximum = int.MaxValue)
+    {
+        lock (observationGate)
+        {
+            if (!CanSpendLocked(type)) return 0;
+            var limit = limits[(int)type];
+            int count = Math.Min(maximum, State.Effective(type, limit) - limit.Minimum);
+            if (consume) State.Lose(type, count, limit);
+            return count;
+        }
+    }
+
     bool CanSpendLocked(ChargeType type)
     {
         var current = limits[(int)type];
-        return observed.GetValueOrDefault(Charges.ConversionFlag(type)) == 0
+        return ReadLocked(Charges.ConversionFlag(type)) == 0
             && State.Effective(type, current) > current.Minimum;
     }
 
@@ -551,28 +649,31 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     internal int Spend(ChargeType type, int count, double now)
     {
         if (!double.IsFinite(now)) return 0;
+        long generation = ResetGeneration;
         SettleDegeneration(now);
-        ResumeMinimums(now);
-        int spent;
+        ResumeMinimums(now, generation);
+        int spent = 0;
+        bool expired;
         lock (observationGate)
         {
-            if (State.Held(type) > 0 && now >= State.ExpiresAt(type)) State.Expire(now);
-            if (count <= 0 || !CanSpendLocked(type)) return 0;
-            var (before, left) = State.Lose(type, count, limits[(int)type]);
-            RefreshLimits(type, left);
-            spent = before - left;
+            if (!Current(generation)) return 0;
+            expired = State.Held(type) > 0 && now >= State.ExpiresAt(type);
+            if (expired) State.Expire(now);
+            else if (count > 0 && CanSpendLocked(type))
+            {
+                var (before, left) = State.Lose(type, count, limits[(int)type]);
+                RefreshLimitsLocked(type);
+                spent = before - left;
+            }
         }
-        // The loss triggers run at the next step, which finds the count lower than it left it (Settle).
-        if (spent > 0)
-        {
-            forcePresent[(int)type] = true;
-            Woken?.Invoke();
-        }
+        // Expiry can also remove other types. Settle their losses even when the spend failed.
+        if (spent > 0) forcePresent[(int)type] = true;
+        if (expired || spent > 0) Woken?.Invoke();
         return spent;
     }
 
     void ApplyEvent(ChargeEvent e, double now, Func<uint, int> stats, Func<WeaponProfile> weapon, Random rng, ref List<string>? log,
-        long lifetime, ItemEffectRules.ActorActiveRules? activeRules = null)
+        long generation, long lifetime, ItemEffectRules.ActorActiveRules? activeRules = null)
     {
         if (!double.IsFinite(now) || lifetime != Degeneration.Lifetime) return;
         SettleDegeneration(now);
@@ -587,6 +688,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         int converted = stats(conversion);
         lock (observationGate)
         {
+            if (!Current(generation)) return;
             publishedObservation = ++nextObservation;
             lastObservedRef = null;
             lastObservedVersion = -1;
@@ -614,21 +716,25 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         if (e is ChargeEvent.TotemCritical) return;
         if (e is ChargeEvent.Set set)
         {
-            foreach (var type in set.Type is { } only ? [only] : Charges.Types)
+            lock (observationGate)
             {
-                State.Set(type, set.Count, now, Limits(type));
-                expected[(int)type] = State.Held(type);   // the /charges command is not a loss
+                if (!Current(generation)) return;
+                foreach (var type in set.Type is { } only ? [only] : Charges.Types)
+                {
+                    State.Set(type, set.Count, now, limits[(int)type]);
+                    expected[(int)type] = State.Held(type);   // the /charges command is not a loss
+                }
+                if (set is { Type: null, Count: 0 }) State.Brine.Clear();
             }
-            if (set is { Type: null, Count: 0 }) State.Brine.Clear();
             (log ??= []).Add(set.Type is { } t ? $"{Charges.Name(t)} charges set to {set.Count}" : "charges cleared");
             return;
         }
         if (e is ChargeEvent.Hit { Primary: true, Skill: { } skill }
             && skill(Stat.FrenzyConsumeChargesToOnslaughtForMsPerCharge) is > 0 and var perCharge)
-            FrenzyOfOnslaughtHit(now, perCharge, rng, ref log);
+            FrenzyOfOnslaughtHit(now, perCharge, rng, ref log, generation);
         if (e is ChargeEvent.RuleGain ruleGain)
         {
-            Apply(ruleGain.Gain, now, rng, ref log);
+            Apply(ruleGain.Gain, now, rng, ref log, generation);
             return;
         }
         IReadOnlyList<ChargeGains.Rule> rules;
@@ -661,7 +767,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             else rules = ItemEffectRules.Enabled ? ItemEffectRules.For(Owner).PlayerCharges(e) : ChargeGains.LegacyRules(e);
             rollBuffer.Clear();
             ChargeGains.RollInto(e, stats, weapon(), rng, rules, rollBuffer);
-            for (int i = 0; i < rollBuffer.Count; i++) Apply(rollBuffer[i], now, rng, ref log);
+            for (int i = 0; i < rollBuffer.Count; i++) Apply(rollBuffer[i], now, rng, ref log, generation);
         }
         finally
         {
@@ -669,25 +775,43 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         }
     }
 
-    void FrenzyOfOnslaughtHit(double now, int perCharge, Random rng, ref List<string>? log)
+    void FrenzyOfOnslaughtHit(double now, int perCharge, Random rng, ref List<string>? log, long generation)
     {
         const ChargeType frenzy = ChargeType.Frenzy;
-        if (State.Held(frenzy) > 0 && now >= State.ExpiresAt(frenzy))
+        ExpireBeforeGain(frenzy, now, rng, ref log, generation);
+        int removable, held, left, maximum;
+        lock (observationGate)
         {
-            ExpireCharges(now, ref log);
-            Settle(now, rng, ref log);
+            if (!Current(generation)) return;
+            var limit = limits[(int)frenzy];
+            maximum = limit.Maximum;
+            held = State.Effective(frenzy, limit);
+            removable = CanSpendLocked(frenzy) && now < State.ExpiresAt(frenzy) && held >= maximum
+                ? held - limit.Minimum : 0;
+            left = held;
+            if (removable > 0)
+            {
+                (_, left) = State.Lose(frenzy, removable, limit);
+                maximum = FinishFrenzySpendLocked(now);
+            }
         }
-        var limit = Limits(frenzy);
-        int held = Effective(frenzy);
-        int removable = !Converted(frenzy) && now < State.ExpiresAt(frenzy) && held >= limit.Maximum
-            ? Math.Max(0, held - limit.Minimum) : 0;
         if (removable == 0)
         {
-            Apply(new(frenzy, 1, "Frenzy of Onslaught hit"), now, rng, ref log);
+            Apply(new(frenzy, 1, "Frenzy of Onslaught hit"), now, rng, ref log, generation);
             return;
         }
-        Apply(new(frenzy, -removable, "Frenzy of Onslaught"), now, rng, ref log);
-        OnslaughtFromFrenzy?.Invoke(now, (double)perCharge * removable / 1000);
+        (log ??= []).Add($"Frenzy of Onslaught: frenzy charges {held} -> {left}/{maximum}");
+        if (Current(generation)) OnslaughtFromFrenzy?.Invoke(now, (double)perCharge * removable / 1000);
+    }
+
+    void ExpireBeforeGain(ChargeType type, double now, Random rng, ref List<string>? log, long generation)
+    {
+        lock (observationGate)
+        {
+            if (!Current(generation) || State.Held(type) == 0 || now < State.ExpiresAt(type)) return;
+            ExpireCharges(now, ref log);
+        }
+        Settle(now, rng, ref log, generation);
     }
 
     void ExpireCharges(double now, ref List<string>? log)
@@ -695,31 +819,48 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         foreach (var type in State.Expire(now)) (log ??= []).Add($"{Charges.Name(type)} charges expired");
     }
 
-    StepResult Finish(double now, List<string>? log, Random? rng = null)
+    StepResult Finish(double now, List<string>? log, long generation, Random? rng = null)
     {
+        if (generation != ResetGeneration) return new(false, []);
         SettleDegeneration(now);
-        ResumeMinimums(now);
-        ExpireCharges(now, ref log);
-        foreach (var type in Charges.Types)
+        ResumeMinimums(now, generation);
+        lock (observationGate)
         {
-            var limit = Limits(type);
-            if (State.Clamp(type, limit))
-                (log ??= []).Add($"{Charges.Name(type)} charges down to the maximum {limit.Maximum}");
-        }
-        Settle(now, rng ?? Random.Shared, ref log);
-        bool changed = (log is not null ? SettleBrine(now, log) : SettleBrineIfAny(now, ref log)) | BowArrowsChanged;
-        appliedBowArrows = BowArrows;
-        foreach (var type in Charges.Types)
-        {
-            int count = Effective(type);
-            if (count != applied[(int)type])
+            if (generation != ResetGeneration) return new(false, []);
+            ExpireCharges(now, ref log);
+            foreach (var type in Charges.Types)
             {
-                applied[(int)type] = count;
-                changed = true;
-                if (Owner is { } owner) Game.MarkChargeDynamicChanged(owner, type);
+                var limit = limits[(int)type];
+                if (State.Clamp(type, limit))
+                    (log ??= []).Add($"{Charges.Name(type)} charges down to the maximum {limit.Maximum}");
             }
         }
-        return new(changed, (IReadOnlyList<string>?)log ?? []);
+        Settle(now, rng ?? Random.Shared, ref log, generation);
+        bool changed, brineChanged;
+        int dirty = 0;
+        lock (observationGate)
+        {
+            if (generation != ResetGeneration) return new(false, []);
+            brineChanged = log is not null ? SettleBrine(now, log) : SettleBrineIfAny(now, ref log);
+            changed = brineChanged || BowArrowsChanged;
+            appliedBowArrows = BowArrows;
+            foreach (var type in Charges.Types)
+            {
+                int i = (int)type;
+                int count = State.Effective(type, limits[i]);
+                if (count == applied[i]) continue;
+                applied[i] = count;
+                dirty |= 1 << i;
+            }
+        }
+        if (Owner is { } player)
+        {
+            if (brineChanged) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+            if (dirty != 0)
+                foreach (var type in Charges.Types)
+                    if ((dirty & (1 << (int)type)) != 0) Game.MarkChargeDynamicChanged(player, type);
+        }
+        return new(changed || dirty != 0, (IReadOnlyList<string>?)log ?? []);
     }
 
     bool SettleBrineIfAny(double now, ref List<string>? log)
@@ -731,140 +872,241 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
 
     // The charges lost since the session last left them (expiry, a lower maximum, a skill that consumed them outside the
     // session, Phase Run's or Immortal Call's State.Lose), each type's loss once, with its triggers.
-    void Settle(double now, Random rng, ref List<string>? log)
+    void Settle(double now, Random rng, ref List<string>? log, long generation)
     {
         foreach (var type in Charges.Types)
         {
-            int held = State.Held(type);
-            if (held < expected[(int)type]) Lost(type, expected[(int)type] - held, now, rng, ref log);
-            expected[(int)type] = State.Held(type);
+            int count;
+            lock (observationGate)
+            {
+                if (!Current(generation)) return;
+                count = ClaimLossLocked(type, now);
+            }
+            RunLossTriggers(type, count, now, rng, ref log, generation);
         }
     }
 
-    // Lost charges (not death): "recently" and the loss triggers (ChargeTriggers.OnLoss).
-    void Lost(ChargeType type, int count, double now, Random rng, ref List<string>? log)
+    // Publish the new count and loss time together. A callback can spend again, so never reset
+    // expected after running it.
+    int ClaimLossLocked(ChargeType type, double now)
+    {
+        int i = (int)type;
+        int held = State.Held(type);
+        // A minimum is effective even after all timed stacks have expired or been consumed.
+        long count = expected[i] - Math.Max(held, limits[i].Minimum);
+        expected[i] = held;
+        if (count <= 0) return 0;
+        lastLost[i] = now;
+        if (ReadLocked(Charges.ConversionFlag(type)) != 0) return 0;
+        if (type == ChargeType.Endurance) enduranceChargeLost = true;
+        return (int)Math.Min(count, int.MaxValue);
+    }
+
+    void RunLossTriggers(ChargeType type, int count, double now, Random rng, ref List<string>? log, long generation)
     {
         if (count <= 0) return;
-        expected[(int)type] = State.Held(type);
-        lastLost[(int)type] = now;
-        if (Converted(type)) return;   // a Brutal, Affliction or Absorption Charge is not one of the type's
-        if (type == ChargeType.Endurance) enduranceChargeLost = true;
         foreach (var trigger in ChargeTriggers.OnLoss(type, count, Observed))
         {
             if (trigger.Life > 0)
             {
-                pendingLife += trigger.Life;
+                lock (observationGate)
+                {
+                    if (!Current(generation)) return;
+                    pendingLife += trigger.Life;
+                }
                 (log ??= []).Add($"{trigger.Source}: {trigger.Life} Life for {count} {Charges.Name(type)} charge(s) lost");
             }
-            if (trigger.Gain is { } gain) Apply(gain, now, rng, ref log);
+            if (trigger.Gain is { } gain) Apply(gain, now, rng, ref log, generation);
         }
     }
 
     // Only Frenzy duration depends on the number held after the roll. Freeze its modifiers, not that count.
-    readonly record struct FrenzyTiming(int Increased, int PerCharge)
+    sealed class FrenzyTiming(int increased, int perCharge)
     {
-        public int Get(uint stat) => stat switch
+        public int Increased => increased;
+        public int PerCharge => perCharge;
+        Func<uint, int>? getter;
+        public Func<uint, int> Getter => getter ??= Get;
+
+        int Get(uint stat) => stat switch
         {
-            Stat.BaseFrenzyChargeDurationPlusPct => Increased,
-            Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge => PerCharge,
+            Stat.BaseFrenzyChargeDurationPlusPct => increased,
+            Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge => perCharge,
             _ => 0,
         };
     }
 
-    readonly record struct GainInputs(Charges.Limits Limit, int Held, int MaximumChance, int BrineChance,
-        bool Converted, bool Blocked, int Cold, bool Shock, FrenzyTiming Timing, ChargeTriggers.MaximumEffects Effects);
+    // Reuse immutable modifiers across rolls. An in-flight roll retains its own reference on a stat change.
+    FrenzyTiming? frenzyTiming;
 
-    GainInputs ReadGain(ChargeType type)
+    readonly record struct GainInputs(Charges.Limits Limit, int MaximumChance, int BrineChance,
+        bool Converted, bool Blocked, int Cold, bool Shock, FrenzyTiming? Timing,
+        ChargeTriggers.MaximumEffects Effects);
+
+    GainInputs ReadGainLocked(ChargeType type)
     {
-        lock (observationGate)
+        var get = GetterLocked;
+        if (ChargeTriggers.CannotGain(type, get)) return default(GainInputs) with { Blocked = true };
+        var limit = limits[(int)type];
+        FrenzyTiming? timing = null;
+        if (type == ChargeType.Frenzy)
         {
-            Func<uint, int> get = observed.GetValueOrDefault;
-            if (ChargeTriggers.CannotGain(type, get)) return default(GainInputs) with { Blocked = true };
-            var limit = limits[(int)type];
-            FrenzyTiming timing = default;
-            if (type == ChargeType.Frenzy)
+            int per = get(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge);
+            if (per != 0)
             {
-                int per = get(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge);
-                if (per != 0)
-                    timing = new(get(Stat.ChargeDurationPlusPct) + get(Stat.BaseChargeDurationPlusPct)
-                        + get(Stat.BaseFrenzyChargeDurationPlusPct), per);
+                int increased = get(Stat.ChargeDurationPlusPct) + get(Stat.BaseChargeDurationPlusPct)
+                    + get(Stat.BaseFrenzyChargeDurationPlusPct);
+                if (frenzyTiming?.PerCharge != per || frenzyTiming.Increased != increased)
+                    frenzyTiming = new(increased, per);
+                timing = frenzyTiming;
             }
-            return new(limit, State.Effective(type, limit), get(ChargeGains.ToMaximumStat(type)),
-                type == ChargeType.Endurance ? get(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) : 0,
-                get(Charges.ConversionFlag(type)) != 0, false,
-                type == ChargeType.Power ? get(ChargeTriggers.ColdDamageOnMaximumPower) : 0,
-                type == ChargeType.Power && get(ChargeTriggers.ShockOnMaximumPower) != 0,
-                timing, ChargeTriggers.ReadMaximum(type, get));
         }
+        return new(limit, get(ChargeGains.ToMaximumStat(type)),
+            type == ChargeType.Endurance ? get(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) : 0,
+            get(Charges.ConversionFlag(type)) != 0, false,
+            type == ChargeType.Power ? get(ChargeTriggers.ColdDamageOnMaximumPower) : 0,
+            type == ChargeType.Power && get(ChargeTriggers.ShockOnMaximumPower) != 0,
+            timing, ChargeTriggers.ReadMaximum(type, get));
+    }
+
+    // Expiry and loss callbacks can redirect the grant or spend the new target again.
+    // Settle outside the gate, then read the destination and its modifiers together.
+    bool SelectGain(ref ChargeGains.Gain gain, bool fromFrenzy, double now, Random rng,
+        ref List<string>? log, long generation, out GainInputs inputs)
+    {
+        inputs = default;
+        const int maxSettlements = 4;
+        for (int pass = 0; ; pass++)
+        {
+            ChargeType type;
+            int count = 0;
+            bool expired;
+            lock (observationGate)
+            {
+                if (!Current(generation)) return false;
+                type = fromFrenzy && ReadLocked(Stat.KeystoneQuietMight) != 0
+                    ? ChargeType.Power : gain.Type;
+                int held = State.Held(type);
+                expired = gain.Count != 0 && held > 0 && now >= State.ExpiresAt(type);
+                if (!expired && expected[(int)type] <= Math.Max(held, limits[(int)type].Minimum))
+                {
+                    expected[(int)type] = held;
+                    gain = gain with { Type = type };
+                    inputs = ReadGainLocked(type);
+                    return true;
+                }
+                // Never spin or overwrite an unsettled loss if callbacks keep changing the target.
+                if (pass == maxSettlements) break;
+                if (expired) ExpireCharges(now, ref log);
+                else count = ClaimLossLocked(type, now);
+            }
+            if (expired) Settle(now, rng, ref log, generation);
+            else RunLossTriggers(type, count, now, rng, ref log, generation);
+        }
+        (log ??= []).Add($"{gain.Source}: skipped gain after repeated charge losses or expiries during settlement");
+        return false;
+    }
+
+    // Frenzy has no loss trigger beyond the recent-loss clock. Keep the count, duration and clock together.
+    int FinishFrenzySpendLocked(double now)
+    {
+        const ChargeType type = ChargeType.Frenzy;
+        expected[(int)type] = State.Held(type);
+        lastLost[(int)type] = now;
+        return RefreshLimitsLocked(type).Maximum;
+    }
+
+    // A roll can cross a peer observation. Enforce live bounds without combining an old successful
+    // roll with a larger cap from a configuration that could not have made that roll.
+    Charges.Limits CommitLimitLocked(ChargeType type, in GainInputs inputs, bool brine, bool fromFrenzy = false)
+    {
+        var live = limits[(int)type];
+        var rolled = inputs.Limit;
+        // A grant can override duration, and Frenzy duration can depend on the post-gain count.
+        if (live == rolled || live.Maximum <= 0) return live;
+        if (rolled.Maximum <= 0) return rolled;
+        var get = GetterLocked;
+        // Only a positive Frenzy grant depends on Quiet Might. Native Power gains never redirect.
+        if ((!fromFrenzy || (get(Stat.KeystoneQuietMight) != 0) == (type == ChargeType.Power))
+            && !ChargeTriggers.CannotGain(type, get)
+            && (get(Charges.ConversionFlag(type)) != 0) == inputs.Converted
+            && get(ChargeGains.ToMaximumStat(type)) == inputs.MaximumChance
+            && (type != ChargeType.Endurance
+                || get(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) == inputs.BrineChance))
+            return live;
+
+        int held = State.Effective(type, live);
+        if (brine) held = Math.Max(held, State.Brine.Held);
+        int maximum = Math.Min(live.Maximum, Math.Max(rolled.Maximum, held));
+        return live with { Maximum = maximum, DurationMs = rolled.DurationMs };
     }
 
     // Removing the bow cancels both sides. Never spend a new minimum or replace a pending volley with zero.
-    void ConvertFrenzyToArrows(double now, ref List<string>? log)
+    void ConvertFrenzyToArrows(double now, ref List<string>? log, long generation)
     {
         const ChargeType type = ChargeType.Frenzy;
         const int i = (int)type;
-        int before, left;
+        int before, left, maximum;
         lock (observationGate)
         {
-            if (observed.GetValueOrDefault(ChargeTriggers.BowArrowsOnMaximumFrenzy) == 0
-                || observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0) return;
+            if (!Current(generation) || ReadLocked(ChargeTriggers.BowArrowsOnMaximumFrenzy) == 0
+                || ReadLocked(Charges.ConversionFlag(type)) != 0) return;
             var limit = limits[i];
             if (State.Effective(type, limit) <= limit.Minimum) return;
             (before, left) = State.Lose(type, int.MaxValue, limit);
-            expected[i] = State.Held(type);
-            lastLost[i] = now;
-            RefreshLimits(type, left);
+            maximum = FinishFrenzySpendLocked(now);
             BowArrows = before - left;
-            BowArrowsGains++;
+            bowArrowsGains++;
         }
-        (log ??= []).Add($"{ChargeTriggers.LoseAll(type).Source}: frenzy charges {before} -> {left}");
+        (log ??= []).Add($"{ChargeTriggers.LoseAll(type).Source}: frenzy charges {before} -> {left}/{maximum}");
     }
 
-    void Apply(ChargeGains.Gain gain, double now, Random rng, ref List<string>? log)
+    void Apply(ChargeGains.Gain gain, double now, Random rng, ref List<string>? log, long generation)
     {
-        if (gain is { Type: ChargeType.Frenzy, Count: > 0 } && Observed(Stat.KeystoneQuietMight) != 0)
-            gain = gain with { Type = ChargeType.Power };
-        if (gain.Count != 0 && State.Held(gain.Type) > 0 && now >= State.ExpiresAt(gain.Type))
-        {
-            ExpireCharges(now, ref log);
-            Settle(now, rng, ref log);
-        }
         if (gain.Count < 0)
         {
-            // A per-second loss (Replica Fragility, Replica Pacifism, Replica Powerlessness), a consumption (Discharge) or
-            // a "lose all" stat (Gain.All: every charge above the minimum).
-            var current = Limits(gain.Type);
-            var (lost, left) = State.Lose(gain.Type, gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count, current);
-            var remaining = RefreshLimits(gain.Type, left);
-            (log ??= []).Add($"{gain.Source}: {Charges.Name(gain.Type)} charges {lost} -> {left}/{remaining.Maximum}");
-            Lost(gain.Type, expected[(int)gain.Type] - State.Held(gain.Type), now, rng, ref log);
+            ExpireBeforeGain(gain.Type, now, rng, ref log, generation);
+            int previous, left, maximum, count;
+            lock (observationGate)
+            {
+                if (!Current(generation)) return;
+                int remove = gain.Count <= ChargeGains.Gain.All ? int.MaxValue : -gain.Count;
+                (previous, left) = State.Lose(gain.Type, remove, limits[(int)gain.Type]);
+                maximum = RefreshLimitsLocked(gain.Type).Maximum;
+                count = ClaimLossLocked(gain.Type, now);
+            }
+            (log ??= []).Add($"{gain.Source}: {Charges.Name(gain.Type)} charges " +
+                $"{previous} -> {left}/{maximum}");
+            RunLossTriggers(gain.Type, count, now, rng, ref log, generation);
             return;
         }
-        // A loss made outside the session since it last settled counts before this gain hides it.
-        if (State.Held(gain.Type) < expected[(int)gain.Type])
-            Lost(gain.Type, expected[(int)gain.Type] - State.Held(gain.Type), now, rng, ref log);
-        // Expiry and loss can re-enter Observe. Read the gain only after those callbacks have settled.
-        var inputs = ReadGain(gain.Type);
+        bool fromFrenzy = gain is { Type: ChargeType.Frenzy, Count: > 0 };
+        if (!SelectGain(ref gain, fromFrenzy, now, rng, ref log, generation, out var inputs)) return;
         if (inputs.Blocked)
         {
             (log ??= []).Add($"{gain.Source}: cannot gain {Charges.Name(gain.Type)} charges");
             return;
         }
         bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(inputs.MaximumChance, rng);
-        if (gain.Type == ChargeType.Endurance && TakeBrine(gain, inputs, toMaximum, now, rng, ref log)) return;
-        var l = inputs.Limit;
-        int before, now2;
+        if (gain.Type == ChargeType.Endurance
+            && TakeBrine(gain, inputs, toMaximum, now, rng, ref log, generation)) return;
+        Charges.Limits l;
+        int before, now2, liveMaximum;
         Charges.Limits timed;
         lock (observationGate)
         {
+            if (!Current(generation)) return;
+            liveMaximum = limits[(int)gain.Type].Maximum;
+            l = CommitLimitLocked(gain.Type, inputs, brine: false, fromFrenzy);
+            if (l.Maximum <= 0) return;
             // A minimum can drop during RNG and leave timed charges. Size this gain from the actual commit count.
             timed = l;
             if (gain.DurationMs is int ms) timed = l with { DurationMs = Math.Max(0, ms) };
-            else if (inputs.Timing.PerCharge != 0)
+            else if (inputs.Timing is { } timing)
             {
                 int after = toMaximum ? l.Maximum
                     : (int)Math.Min(l.Maximum, (long)State.Effective(gain.Type, l) + gain.Count);
-                int duration = Charges.LimitsOf(gain.Type, inputs.Timing.Get, after, l.Maximum).DurationMs;
+                int duration = Charges.LimitsOf(gain.Type, timing.Getter, after, l.Maximum).DurationMs;
                 timed = l with { DurationMs = duration };
             }
             if (timed.DurationMs <= 0)
@@ -875,39 +1117,48 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             (before, now2) = State.Gain(gain.Type, gain.Count, now, timed, toMaximum);
             expected[(int)gain.Type] = State.Held(gain.Type);
             if (gain.Type == ChargeType.Frenzy
-                && observed.GetValueOrDefault(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge) != 0)
+                && ReadLocked(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge) != 0)
             {
                 ref var live = ref limits[(int)gain.Type];
-                live = Charges.LimitsOf(gain.Type, observed.GetValueOrDefault, State.Held(gain.Type), live.Maximum);
+                live = Charges.LimitsOf(gain.Type, GetterLocked, State.Held(gain.Type), live.Maximum);
             }
         }
-        // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
+        // A successful gain refreshes the type even at its cap. Minimums, direct sets and inputs.Converted charges
         // cannot manufacture a standard-charge gain history.
         if (gain.Count > 0 && l.Maximum > 0 && !inputs.Converted)
         {
             gained?.Invoke(gain.Type, now);
-            if (!gain.Shared && now2 > l.Minimum)
+            if (!gain.Shared && now2 > l.Minimum && Current(generation))
                 ShareCharges?.Invoke(gain.Type, Math.Max(1, now2 - before), now);
         }
         (log ??= []).Add($"{gain.Source}: {Charges.Label(gain.Type, inputs.Converted)} charges " +
-            $"{before} -> {now2}/{l.Maximum}" +
+            $"{before} -> {now2}/{liveMaximum}" +
             (toMaximum ? " (to maximum)" : "") + $", {timed.DurationMs / 1000.0:0.###} s");
         // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple, The Gluttonous Tide): only the gain that reaches it.
-        if (before < l.Maximum && now2 >= l.Maximum && !inputs.Converted)
+        if (before < liveMaximum && now2 >= liveMaximum && !inputs.Converted)
         {
-            if (inputs.Cold is int selfCold and > 0)
+            if (gain.Type == ChargeType.Power)
             {
-                pendingSelfColdDamage = ActorScale.Saturate((long)pendingSelfColdDamage + selfCold);
-                (log ??= []).Add($"self_cold_damage_on_reaching_maximum_power_charges: {selfCold} Cold damage on reaching maximum Power Charges");
+                lock (observationGate)
+                {
+                    if (!Current(generation)) return;
+                    if (inputs.Cold is int selfCold and > 0)
+                    {
+                        pendingSelfColdDamage = ActorScale.Saturate((long)pendingSelfColdDamage + selfCold);
+                        (log ??= []).Add("self_cold_damage_on_reaching_maximum_power_charges: " +
+                            $"{selfCold} Cold damage on reaching maximum Power Charges");
+                    }
+                    if (inputs.Shock)
+                    {
+                        pendingSelfShockOnMaximumPower = true;
+                        (log ??= []).Add("shocked_for_4_seconds_on_reaching_maximum_power_charges: " +
+                            "Shocked for 4 s on reaching maximum Power Charges");
+                    }
+                }
             }
-            if (inputs.Shock)
-            {
-                pendingSelfShockOnMaximumPower = true;
-                (log ??= []).Add("shocked_for_4_seconds_on_reaching_maximum_power_charges: Shocked for 4 s on reaching maximum Power Charges");
-            }
-            if (inputs.Effects.GainFrenzy) Apply(ChargeTriggers.GainFrenzy(), now, rng, ref log);
-            if (inputs.Effects.LoseAll) Apply(ChargeTriggers.LoseAll(gain.Type), now, rng, ref log);
-            if (inputs.Effects.BowArrows) ConvertFrenzyToArrows(now, ref log);
+            if (inputs.Effects.GainFrenzy) Apply(ChargeTriggers.GainFrenzy(), now, rng, ref log, generation);
+            if (inputs.Effects.LoseAll) Apply(ChargeTriggers.LoseAll(gain.Type), now, rng, ref log, generation);
+            if (inputs.Effects.BowArrows) ConvertFrenzyToArrows(now, ref log, generation);
         }
     }
 
@@ -932,12 +1183,13 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             if (!resend && PresentationHeld(type, now)) continue;
             int count;
             bool timed, converted;
-            double expires;
+            double expires, expiryRate;
             lock (observationGate)
             {
                 count = State.Effective(type, limits[i]);
                 timed = State.Held(type) > limits[i].Minimum;
-                converted = observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0;
+                converted = ReadLocked(Charges.ConversionFlag(type)) != 0;
+                expiryRate = State.ExpiryRate;
                 expires = timed ? State.ExpiresAt(type) : double.PositiveInfinity;
             }
             var old = shown[i];
@@ -946,7 +1198,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             forcePresent[i] = false;
             if (count == 0 && old.Buff == 0) continue;
             ushort add = count > 0 ? nextBuff() : (ushort)0;
-            changes.Add(new(type, old.Buff, add, count, timed ? Math.Max(0, expires - now) * State.ExpiryRate : null, converted));
+            double? remaining = timed ? Math.Max(0, expires - now) * expiryRate : null;
+            changes.Add(new(type, old.Buff, add, count, remaining, converted));
             shown[i] = new(count, expires, add, converted);
         }
         return changes;

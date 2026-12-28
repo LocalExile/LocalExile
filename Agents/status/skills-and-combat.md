@@ -21,10 +21,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
+- Death clears timed charges and a volley consumes its arrows once, even during party stat updates.
+- Charge spends respect raised minimums and record the loss before callbacks can grant another charge.
 - Charge bonuses and displayed counts use the same stat inputs during overlapping party stat updates.
 
 - Party members can rebuild their charge stats concurrently during a Game module reload.
 - An Endurance Charge gain uses the same stat inputs for its maximum roll and Brine conversion.
+- Skills and flasks consume only charges above the minimum. Expiry triggers count only charges actually lost.
+  If the requested charge has expired, its loss effects still run when the spend fails.
 - Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
   and queue one ordered output item per projectile step; critical-hit Profane Ground rolls enqueue only with
   Rational Doctrine's chance. Kinetic Blast crit storms no longer fill the output queue and disconnect the client.
@@ -170,7 +174,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   out-of-range uses are refused and cost nothing.
   Each swing checks the area's living monsters in object ID order.
   Vaal Flicker Strike's cuts grant Rage as they land (live-verified); they use up Impales and the release leaves one
-  (offline checks only).
+  and removes a Hallowing Flame they used, or another eligible one if that is gone (offline checks only).
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Aspect of the Cat's phases follow every duration support and mastery, Swift Affliction included.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
@@ -455,7 +459,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Reservation Mastery's increased duration applies to non-curse aura skills.
   Mace Mastery's double damage chance applies to the default attack and area attack skills that take longer than
   1 second; Molten Strike's melee hit, totem, mirage warrior and projectile attacks do not roll it yet.
-  Mace Mastery crushes enemies on hit with maces and sceptres.
+  Mace Mastery crushes on hit with maces and sceptres, including attack totem, mirage, Tawhoa's and Devastation hits.
   Stun Mastery grants Adrenaline when you are stunned, for a time scaled by the stun duration.
   Stun Mastery stops hits against you from being critical strikes if you were stunned recently.
   Sword Mastery makes off hand accuracy equal to main hand accuracy while wielding a sword.
@@ -478,6 +482,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Trap, mine, totem, corpse explosion and item-triggered hits that now stun by their owner's rules use the player's
   stun chance, threshold and duration modifiers, with or without the mastery.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
+- Trap, mine, Flicker cuts, mirage, Fiery Impact, Tentacle Whip and Void Shot hits keep the weapon's chill, wither,
+  blind and maim.
+  The projectile hits of totems, traps, mines and mirages do not inflict Hallowing Flame yet.
+  Monsters can block trapped and mined attacks and the item attack novas.
 - Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
   Righteous Fire and the damaging ailments are not checked in game yet.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
@@ -693,6 +701,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal Ground Slam and its mercenary variant are warcry-exertable via vaal_skill_exertable.
   Vaal Fireball's launched spiral continues while walking. Pending launches end on death and stay ended after revival.
   Vaal skill duration modifiers lengthen Vaal Molten Shell and Vaal Spark. [11](../docs/protocol/11-skills.md)
+  Vaal skill duration lengthens the shocked ground of the player's Vaal Lightning Trap.
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
   and lucky damage rolls apply to socketed Vaal hits. Its on-use modifiers grant Elusive without refreshing an existing
