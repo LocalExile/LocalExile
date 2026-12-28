@@ -275,6 +275,8 @@ public static class DaressoKaomEncounters
         readonly List<uint> volcanoObjects = [];
         readonly List<(uint Id, string Type, (int X, int Y) At)> skullSpawnerObjects = [];
         readonly List<(uint Id, string Type, double At)> closingScriptObjects = [];
+        // Arena props still to be made; Index is the prop's place in its object list.
+        readonly List<(bool Volcano, int Index, string Type, GlyphQuest.Placement At)> unraised = [];
         bool introTransitioned;
 
         bool initialized, cleaned, stopped;
@@ -362,27 +364,23 @@ public static class DaressoKaomEncounters
             if (!initialized)
             {
                 nextEruptionAt = 0;
-                // A try whose runner left is done again; objects already made are found in the instance's scene.
-                volcanoObjects.Clear();
-                skullSpawnerObjects.Clear();
                 // The waves already sent stay sent when a reload starts the fight's state over.
                 if (instance.ContentState.TryGetValue(KaomWavesKey, out string? sent)
                     && int.TryParse(sent, NumberStyles.Integer, CultureInfo.InvariantCulture, out int waves))
                     wavesTriggered = Math.Clamp(waves, 0, WaveThresholds.Length);
                 if (volcanoes.Count == 0)
                     for (int i = 0; i < 3; i++) volcanoes.Add(RingSpot(runner, pos, i * (Math.Tau / 3.0), 26));
+                // Every prop has its entry from the start, at id 0 until made: a spawner without an object still gives its
+                // skull, at its place.
                 for (int i = 0; i < volcanoPlacements.Count; i++)
                 {
-                    uint oid = await SpawnArenaQuestObject(runner, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", volcanoPlacements[i], 1);
-                    if (!Drives(runner)) return;
-                    volcanoObjects.Add(oid);
+                    volcanoObjects.Add(0);
+                    unraised.Add((true, i, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", volcanoPlacements[i]));
                 }
                 foreach (var sp in skullSpawnerPlacements)
                 {
-                    uint oid = await SpawnArenaQuestObject(runner, sp.Type, sp, 1);
-                    if (!Drives(runner)) return;
-                    // A spawner whose object was not created (id 0) still gives its skull, at its place.
-                    skullSpawnerObjects.Add((oid, sp.Type, (sp.X, sp.Y)));
+                    unraised.Add((false, skullSpawnerObjects.Count, sp.Type, sp));
+                    skullSpawnerObjects.Add((0, sp.Type, (sp.X, sp.Y)));
                 }
                 initialized = true;
                 // The boss's living adds from before a reload leave with it too.
@@ -390,6 +388,19 @@ public static class DaressoKaomEncounters
                     if (monster.SummonerId == bossId) adds.Add(id);
                 if (TraceEnabled)
                     Console.WriteLine($"[gateway] Kaom controller active for 0x{bossId:x} ({volcanoes.Count} volcanoes, {skullSpawnerObjects.Count} skull spawners)");
+            }
+            // A prop whose send threw, or whose runner left, is tried again on the next tick; a refused one stays at 0.
+            foreach (var prop in unraised.ToArray())
+            {
+                await Isolate($"prop {prop.Type} at ({prop.At.X}, {prop.At.Y})", async () =>
+                {
+                    uint oid = await SpawnArenaQuestObject(runner, prop.Type, prop.At, 1);
+                    if (oid == 0 && !Drives(runner)) return;
+                    if (prop.Volcano) volcanoObjects[prop.Index] = oid;
+                    else skullSpawnerObjects[prop.Index] = (oid, prop.Type, skullSpawnerObjects[prop.Index].At);
+                    unraised.Remove(prop);
+                });
+                if (!Drives(runner)) return;
             }
             // Prefight dialogue plays on aggro/approach, not at area entry.
             bool playerNear = ActivePlayers(runner).Any(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)
