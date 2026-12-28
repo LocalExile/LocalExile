@@ -626,7 +626,7 @@ public static partial class Game
     // own current charges (remove_%_of_targets_current_flask_charges_on_hit, carried by the monster's skill stat set).
     // Queued on the projectile session like QueueMonsterFlaskChargeLossLocked, so the drain runs after the hit's sends
     // and is dropped when the player has left.
-    static void QueueMonsterFlaskChargeRemovalLocked(Player player, int removePct)
+    static void ApplyMonsterFlaskChargeRemoval(Player player, int removePct)
     {
         if (player.PlayerLife == 0 || removePct <= 0) return;
         var session = ProjectilesFor(player);

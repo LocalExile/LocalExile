@@ -6982,7 +6982,7 @@ public static partial class Game
                     int flaskDrainPct = NativeMonsterStat(
                         NativeMonsterSkillStats(SkillsFor(player), drainEffect, m.Level),
                         Stat.RemovePctOfTargetsCurrentFlaskChargesOnHit);
-                    if (flaskDrainPct > 0) QueueMonsterFlaskChargeRemovalLocked(player, flaskDrainPct);
+                    if (flaskDrainPct > 0) ApplyMonsterFlaskChargeRemoval(player, flaskDrainPct);
                 }
             }
         }
