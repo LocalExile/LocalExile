@@ -785,7 +785,8 @@ public static partial class Game
                 var profile = webs > 0 || !added.IsZero
                     ? Profile(blinded ? additionalIncreased : 0, webs, added)
                     : blinded ? blindedProfile : normalProfile;
-                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, AreaTime(player)) ? MonsterBlockedDamagePct(m) : -1;
+                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, AreaTime(player), own, playerStats,
+                    player.Id) ? MonsterBlockedDamagePct(m) : -1;
                 if (blockedPct == 0) continue;
                 var targetRoll = damageRoll.Against(m, hitAt);
                 var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);

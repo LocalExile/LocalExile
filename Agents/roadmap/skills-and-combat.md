@@ -101,7 +101,6 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Live-check Vaal Lightning Arrow's mine, and Vaal Power Siphon's totem and mine.
   Vaal Power Siphon's volley still drops added projectiles and can aim at untargetable or sleeping monsters, directly
   and from devices.
-- The player's Vaal Lightning Trap shocked ground does not read Vaal skill duration (`MaybeAttachTrapShockedGround`).
 - Compare shield skill timings and life costs after gear swaps, then verify debuff expiry on a second client
   while the recipient changes effect duration.
 - **Execution-context audit:** keep `scripts/re/execution_context_audit.py` at zero unexplained gaps when new skills,

@@ -754,11 +754,20 @@ public static partial class Game
                         }
                         if (bestMonster is null) break;
                         hitSet.Add(bestId);
+                        int blockedPct = 0;
+                        if (MonsterBlocks(bestMonster, rng, spell: false, now, gem.Stats, playerStats,
+                            projectile: true, playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: local))
+                        {
+                            QueueMonsterTempestShieldLocked(player, bestMonster, now);
+                            blockedPct = MonsterBlockedDamagePct(bestMonster);
+                            if (blockedPct == 0) continue;
+                        }
                         // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
                         StunHit stun = default;
                         if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
                             baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
-                            out bool critical, out var resisted, out _, out _, leech, beforeHit: (cull, amount, parts, crit) =>
+                            out bool critical, out var resisted, out _, out _, leech, blockedPct: blockedPct,
+                            beforeHit: (cull, amount, parts, crit) =>
                             {
                                 stun = ItemSkillStun(player, gem, bestMonster, amount, parts, true, crit, playerStats);
                                 return StunCullsLocked(ref stun, cull, bestMonster, playerStats, gem.Stats, now, rng);

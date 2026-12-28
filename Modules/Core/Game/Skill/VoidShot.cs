@@ -235,7 +235,13 @@ public static partial class Game
         var leech = HitLeechSources(playerStats, attack: true, gem.Stats, local);
         var impale = WeaponImpaleRules(playerStats, Stats, attack: true, gem.Stats, resolvedWeapon);
         var criticalImpale = WeaponImpaleRules(playerStats, Stats, attack: true, gem.Stats, resolvedWeapon, critical: true);
-        var blind = BlindHitInput.Capture(playerStats, gem.Stats, local);
+        bool offHand = hand == AttackHand.Off;
+        var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, gem.Stats, local),
+            playerStats, gem.Stats, offHand);
+        var ailmentStats = resolvedWeapon.ItemClass is null ? gem.Stats
+            : WithWeaponHandDebuffStats(gem.Stats, playerStats, local, offHand, weaponClass: resolvedWeapon.ItemClass)
+                ?? gem.Stats;
+        bool melee = SkillsFor(player).HasType(gem.Effect, "Melee");
         string poisonHand = hand == AttackHand.Off ? "off_hand" : "main_hand";
         var ailmentRows = AilmentPanelStats.Compute(
             new(poisonHand, Spell: false) { WeaponStats = local }, inputs.Raw, inputs.Conversion, inputs.Get);
@@ -274,9 +280,20 @@ public static partial class Game
                     }) is not { } accepted)
                     continue;
                 if (damage > 0 && !accepted.StageStarts)
+                {
                     AilmentsOnHitLocked(player, id, monster, resisted, spell: false, critical, multiplier, playerStats,
-                        gem.Stats, now, rng, sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind,
-                        hitOrigin: centre);
+                        ailmentStats, now, rng, attackGains: default,
+                        projectileDamage: false, projectileFreezeChance: 0,
+                        sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind, hitOrigin: centre,
+                        weaponWitherChance: inputs.Secondary ? 0
+                            : local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                        weaponAllDamageChills: !inputs.Secondary
+                            && MasteryMechanics.WeaponAllDamageCanChill(playerStats, gem.Stats,
+                                spell: false, resolvedWeapon),
+                        hallowHandledByMelee: melee, secondaryHit: inputs.Secondary);
+                    if (melee && !monster.Invulnerable)
+                        HallowOnMeleeHit(player, monster, ailmentStats, now, playerStats);
+                }
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
