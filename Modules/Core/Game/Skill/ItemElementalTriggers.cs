@@ -467,7 +467,13 @@ public static partial class Game
         });
     }
 
-    static readonly RuleTable<Player, System.Collections.Concurrent.ConcurrentDictionary<int, (GameArea Area, double ReadyAt, SingleUseCooldownState State, int UseVersion, int ResetVersion)>> ItemTriggerLastAdmitted = new();
+    sealed class ItemTriggerCooldownLedger
+    {
+        public GameArea? Area;
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<int, (GameArea Area, double ReadyAt, SingleUseCooldownState State, int UseVersion, int ResetVersion)> Entries = new();
+    }
+
+    static readonly RuleTable<Player, ItemTriggerCooldownLedger> ItemTriggerLastAdmitted = new();
 
     static bool TryItemTriggerCooldown(Player player, ushort skillId, SupportedGem gem, double now)
     {
@@ -478,19 +484,31 @@ public static partial class Game
         // emitted right at EffectiveSeconds() can fail Action::CanExecute until the next frame completes.
         bool enforceLockstepMargin = player.Connection.LockstepClient && cooldown.Uses == 1
             && double.IsFinite(effectiveSeconds) && effectiveSeconds > 0;
-        if (ItemTriggerLastAdmitted.TryGetValue(player, out var perSkill))
+        var area = player.Area;
+        if (ItemTriggerLastAdmitted.TryGetValue(player, out var ledger))
         {
-            foreach (var entry in perSkill)
-                if (!ReferenceEquals(entry.Value.Area, player.Area))
-                    perSkill.TryRemove(entry.Key, out _);
-            if (player.Connection.LockstepClient && cooldown.Uses == 1 && perSkill.TryGetValue(cooldownKey, out var last))
+            if (!ReferenceEquals(Volatile.Read(ref ledger.Area), area))
+            {
+                lock (ledger)
+                {
+                    if (!ReferenceEquals(ledger.Area, area))
+                    {
+                        foreach (var entry in ledger.Entries)
+                            if (!ReferenceEquals(entry.Value.Area, area))
+                                ledger.Entries.TryRemove(entry.Key, out _);
+                        Volatile.Write(ref ledger.Area, area);
+                    }
+                }
+            }
+            if (player.Connection.LockstepClient && cooldown.Uses == 1 && ledger.Entries.TryGetValue(cooldownKey, out var last))
             {
                 var currentState = SingleUseState(player, gem.Effect, skillId);
-                if (currentState is null
+                if (!ReferenceEquals(last.Area, area)
+                    || currentState is null
                     || !ReferenceEquals(currentState, last.State)
                     || currentState.UseVersion != last.UseVersion
                     || currentState.ResetVersion != last.ResetVersion)
-                    perSkill.TryRemove(cooldownKey, out _);
+                    ledger.Entries.TryRemove(cooldownKey, out _);
                 else if (currentState.FullyRecovered)
                 {
                     double margin = FrameMs / 1000.0 - 1e-3;
@@ -498,7 +516,7 @@ public static partial class Game
                         ? recAt + margin
                         : last.ReadyAt;
                     if (now < recoveredDeadline) return false;
-                    perSkill.TryRemove(cooldownKey, out _);
+                    ledger.Entries.TryRemove(cooldownKey, out _);
                 }
                 else
                 {
@@ -518,7 +536,7 @@ public static partial class Game
                                     ? recAt + margin
                                     : last.ReadyAt;
                                 if (now < recoveredDeadline) return false;
-                                perSkill.TryRemove(cooldownKey, out _);
+                                ledger.Entries.TryRemove(cooldownKey, out _);
                             }
                             else if (!double.IsFinite(currentState.ReadyAt) || now < currentState.ReadyAt + margin)
                                 return false;
@@ -552,11 +570,14 @@ public static partial class Game
         {
             double margin = FrameMs / 1000.0 - 1e-3;
             double readyAt = double.IsFinite(state.ReadyAt) ? state.ReadyAt + margin : now + effectiveSeconds + margin;
-            ItemTriggerLastAdmitted.GetOrCreateValue(player)[cooldownKey] =
-                (player.Area, readyAt, state, state.UseVersion, state.ResetVersion);
+            var targetLedger = ItemTriggerLastAdmitted.GetOrCreateValue(player);
+            targetLedger.Entries[cooldownKey] =
+                (area, readyAt, state, state.UseVersion, state.ResetVersion);
+            if (Volatile.Read(ref targetLedger.Area) is null)
+                Interlocked.CompareExchange(ref targetLedger.Area, area, null);
         }
         else if (ItemTriggerLastAdmitted.TryGetValue(player, out var stale))
-            stale.TryRemove(cooldownKey, out _);
+            stale.Entries.TryRemove(cooldownKey, out _);
         return true;
     }
 

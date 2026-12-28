@@ -138,8 +138,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Local tests cover staggered entry, private replacements, replay updates, canceled travel and reload cleanup.
 
 - Chests, breakables, quest containers, strongboxes, Vaal vessels, Expedition, Allflame, and Heist caches fountain
-  committed loot with retail stagger and open in place with unlocked `0x01bd` flags (not checked live).
-  Ultimatum shatters the altar before fountaining rewards and destroys daemons via `0x01a8`.
+  committed loot with retail stagger; strongboxes, Vaal vessels, and Expedition open in place with unlocked `0x01bd`
+  flags, while Allflame replaces the entity via `0x01b2` (not checked live).
+  Ultimatum shatters the altar before fountaining rewards and destroys daemons via `0x01a8` (not checked live).
   Incursion delays return loot and portal `fadein_present` teardown (not checked live).
   Chest collision and interaction range use the same client footprint, including Rhoa nests.
 - Both temple plates unlock one [Twilight's End](../docs/game/campaign/act8.md) reward per character.
