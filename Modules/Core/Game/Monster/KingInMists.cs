@@ -1796,8 +1796,8 @@ public static partial class KingInMists
                 }
                 if (!interrupted)
                 {
-                    await CastFetish(which);
                     await AdvanceCentralShrine();
+                    await CastFetish(which);
                 }
                 // The action's end has the client play the channel's end (ChannelEnd: call_end_01), unless a hit reaction
                 // owns the actor (the flinch ends it).
@@ -1962,7 +1962,7 @@ public static partial class KingInMists
 
         async Task AdvanceCentralShrine()
         {
-            // The cast before this awaits its summons; the player may have left the area meanwhile.
+            // Still re-reads Present(): the ritual awaits before this call (the channel loop), so the player may have left the area meanwhile.
             if (!Present() || _centralShrine is not { } shrineId || _centralShrineObject is not { } obj) return;
             int value = Math.Min(3, obj.States.SharedStates[0] + 1);
             obj = obj with { States = obj.States.Set("active_pillars", value) };
