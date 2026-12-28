@@ -80,25 +80,6 @@ public static class ErebixDarkness
         monster.Hostile && monster.Variety?.Row == VarietyRow && !monster.Dead
         && monster.Life > 0 && monster.MaxLife > 0;
 
-    /// <summary>Selects the nearest living Erebix within <see cref="ArenaRadius"/> of
-    /// <paramref name="playerPos"/>.</summary>
-    public static uint? SelectNearestInArena(
-        IEnumerable<(uint Id, (int X, int Y) Pos)> candidates, (int X, int Y) playerPos)
-    {
-        uint? bestId = null;
-        double bestDistSq = ArenaRadius * ArenaRadius;
-        foreach (var (id, pos) in candidates)
-        {
-            double dx = (double)playerPos.X - pos.X;
-            double dy = (double)playerPos.Y - pos.Y;
-            double distSq = dx * dx + dy * dy;
-            if (!double.IsFinite(distSq) || distSq > bestDistSq) continue;
-            bestDistSq = distSq;
-            bestId = id;
-        }
-        return bestId;
-    }
-
     static bool HasLivingErebix(GameArea area, uint excludeId = 0)
     {
         foreach (var (id, monster) in area.Monsters)
