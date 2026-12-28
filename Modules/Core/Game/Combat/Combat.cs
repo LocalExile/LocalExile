@@ -5689,6 +5689,13 @@ public static partial class Game
         {
             EndShieldChargeIfInterrupted(player);
             player.Walk.Cancel(now);
+            // TakeHit ends the cast. Its cancellation window must not allow Move during recovery or
+            // carry the interrupted cast's remainder into the next attack. Keep independent longer holds.
+            double interruptedUntil = player.LockstepCastWindow is { } cast
+                ? cast.Start + cast.Duration : player.LockstepTotemHoldUntil;
+            if (player.LockstepBusyUntil <= interruptedUntil + 1e-9) player.LockstepBusyUntil = now;
+            player.LockstepCastWindow = null;
+            player.LockstepTotemHoldUntil = 0;
             if (player.Connection.LockstepFrame is { } frame)
                 player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, LockstepRecoveryEnds(frame, seconds));
         }

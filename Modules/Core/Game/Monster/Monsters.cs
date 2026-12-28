@@ -6954,6 +6954,12 @@ public static partial class Game
         }
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
+        // HitRecovery.Begin retires the current skill's immunity. Check the skill that actually took the hit.
+        bool mercenaryLeapSlam = a.Effect == MonsterSkills.MercenaryLeapSlam;
+        bool nativePush = mercenaryLeapSlam || (m.Variety?.Row, a.Effect) is (8681, 534 or 540 or 11666) or (8720, 7224);
+        bool canKnockBack = !blocked && !player.Immune && player.PlayerLife > 0
+            && (nativePush || a.Effect is MonsterSkills.MercenaryCyclone or MercenaryShockwaveTotemEffect)
+            && StatOf(Stat.CannotBeKnockedBack) == 0 && !ActiveSkillCannotBeKnockedBack(player, now);
         PlayerRecoveryIntent? recovery = null;
         bool stunningHit = false;
         bool alwaysStun = a.AlwaysStuns || m.Effects[Stat.AlwaysStun] > 0
@@ -7021,19 +7027,16 @@ public static partial class Game
         // its own stun roll; the player's recovery is the authoritative 0x1d1 (SendPlayerHitRecovery).
         ushort hitFlags = MonsterHitFlags(blocked, monsterCritical);
         byte hitKind = 0x03, hitAngle = HitAngle(here.X - from.X, here.Y - from.Y);
-        var knockback = !blocked && !damageSuppressed && life > 0
+        var knockback = canKnockBack && !damageSuppressed && life > 0
             ? MercenaryHitKnockbackLocked(player, m, a, here, from, stats, now) : null;
         var direction = a.KnockbackDirection;
-        bool mercenaryLeapSlam = a.Effect == MonsterSkills.MercenaryLeapSlam;
         if (mercenaryLeapSlam) direction ??= GroundSlamWave.Direction(from, here);
-        var pushStats = !blocked && life > 0 && !player.Immune && a.Effect is int pushEffect
-            && ((m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224) || mercenaryLeapSlam)
+        var pushStats = canKnockBack && life > 0 && nativePush && a.Effect is int pushEffect
             ? NativeMonsterSkillStats(SkillsFor(player), pushEffect, m.Level) : null;
         bool guaranteedPush = NativeMonsterStat(pushStats, Stat.GlobalKnockback) != 0
             || NativeMonsterStat(pushStats, Stat.LeapSlamAlwaysKnockbackWithinRange) != 0;
-        if (!blocked && life > 0 && (direction is not null && pushStats is not null || guaranteedPush)
+        if (pushStats is not null && (direction is not null || guaranteedPush)
             && m.Effects[Stat.CannotKnockback] == 0 && NativeMonsterStat(pushStats, Stat.CannotKnockback) == 0
-            && StatOf(Stat.CannotBeKnockedBack) <= 0 && !ActiveSkillCannotBeKnockedBack(player, now)
             && !GameServer.Core.World.RandomRolls.Chance(StatOf(Stat.AvoidKnockbackPct), 100, player.IncomingHitRandom))
         {
             var pushFrom = direction is { } vector
@@ -7045,7 +7048,9 @@ public static partial class Game
             if (KnockbackDestination(pushFrom, here, cells, (x, y) =>
                 player.Layout.WalkableFor(x, y, targetSize) && !player.Barrier.Contains((x, y))) is { } pushTo)
             {
-                BumpPlayerAction(player);
+                // Recovery already interrupted the action. Another increment invalidates its pending TakeHit
+                // at the send gate, including when a second push lands in this same batch of hits.
+                if (!player.HitRecovery.Active(now)) BumpPlayerAction(player);
                 SetChannelSkill(player, 0, now);
                 player.Walk.Teleport(pushTo.X, pushTo.Y, now);
                 int speed = NativeMonsterStat(pushStats, Stat.BaseKnockbackSpeedPlusPct);

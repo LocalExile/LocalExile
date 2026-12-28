@@ -277,6 +277,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
+- After a Move interrupts a swing, the next Lockstep attack waits for the first frame after its remaining time.
+  Uninterrupted attacks keep their timing. A stunning knockback now preserves the player's TakeHit record.
 - Vaal Power Siphon and Lightning Arrow totems fire once.
   Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
   [Doc](../docs/game/projectile-skills.md)

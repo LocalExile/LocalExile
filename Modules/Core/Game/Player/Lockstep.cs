@@ -695,16 +695,15 @@ public static partial class Game
                     CancelMeleeRepeats(player, at);
                     action = BumpPlayerAction(player);
                     SetChannelSkill(player, 0, at);
-                    // Late Move-cancel after a spell's contact sets Actor +0x2a0 to the remaining cast duration
-                    // (0x141e947d0 -> 0x141942f00), gating subsequent non-Move actions while allowing Move.
+                    // Cutting a swing or late cast with Move leaves its remainder in Actor +0x2a0 (07 §6).
+                    // CancelMeleeRepeats kept just the current swing. An uninterrupted clip can still pre-queue.
+                    double backswingEnd = player.NextAttackAt;
                     if (player.LockstepCastWindow is { } cast && frameStart >= cast.Start + cast.LateFrom)
+                        backswingEnd = Math.Max(backswingEnd, cast.Start + cast.Duration);
+                    if (backswingEnd > frameStart && backswingEnd > player.LockstepActionBackswingUntil)
                     {
-                        double castEnd = cast.Start + cast.Duration;
-                        if (castEnd > player.LockstepActionBackswingUntil)
-                        {
-                            player.LockstepActionBackswingUntil = castEnd;
-                            player.LockstepActionBackswingSnapped = false;
-                        }
+                        player.LockstepActionBackswingUntil = backswingEnd;
+                        player.LockstepActionBackswingSnapped = false;
                     }
                     // Actor's gate reads +0x2a0 before its tick runs it down, so what waits for it starts with the first
                     // frame that begins after it, where an action queued behind a whole clip starts inside the clip's last.
