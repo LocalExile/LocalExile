@@ -265,7 +265,7 @@ public static partial class Game
     {
         var player = session.Player;
         using var statScope = new PlayerStatScope(player);
-        var recipients = GameEvents.CaptureKillRecipients(player, monster);
+        var recipients = GameEvents.TakeKillRecipients(player, monster);
         BeginPortTransition(player, id, monster);
         bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);

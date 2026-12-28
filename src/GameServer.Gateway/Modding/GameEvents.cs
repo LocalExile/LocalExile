@@ -838,7 +838,21 @@ public static class GameEvents
     /// unrelated varieties. The first matching provider supplies both kill notifications.</summary>
     public static readonly GameEvent<Func<Player, string, IReadOnlyList<Player>?>> KillRecipients = new();
 
-    public static IReadOnlyList<Player>? CaptureKillRecipients(Player player, SpawnedMonster monster)
+    // Distinguish an unrelated kill from a tracked encounter with no eligible recipients.
+    static readonly IReadOnlyList<Player> UntrackedKill = new List<Player>();
+
+    public static void FreezeKillRecipients(Player player, SpawnedMonster monster) =>
+        monster.PendingKillRecipients = CaptureKillRecipients(player, monster) ?? UntrackedKill;
+
+    public static IReadOnlyList<Player>? TakeKillRecipients(Player player, SpawnedMonster monster)
+    {
+        var pending = Interlocked.Exchange(ref monster.PendingKillRecipients, null);
+        if (ReferenceEquals(pending, UntrackedKill)) return null;
+        // Scripted kills can enter the kill pipeline directly without a lethal combat hit.
+        return pending ?? CaptureKillRecipients(player, monster);
+    }
+
+    static IReadOnlyList<Player>? CaptureKillRecipients(Player player, SpawnedMonster monster)
     {
         if (monster.Variety is not { } variety) return null;
         foreach (var (owner, run) in KillRecipients.SubscribersArray(player))

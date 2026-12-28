@@ -320,7 +320,7 @@ public static partial class Game
 
     internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId, bool destroyCorpse = false, IReadOnlyDictionary<uint, int>? skill = null)
     {
-        var recipients = GameEvents.CaptureKillRecipients(player, monster);
+        var recipients = GameEvents.TakeKillRecipients(player, monster);
         playerKill = CountsAsPlayerKill(player, monster, playerKill);
         SetStats(player, victimId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         monster.RecordRitualTributeAtDeath(player, now);

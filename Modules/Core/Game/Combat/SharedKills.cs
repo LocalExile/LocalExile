@@ -42,7 +42,7 @@ public static partial class Game
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null) =>
         ShareKillCore(host, id, m, variety, at, shares, now, gravebindRecipient,
             host.Instance.World.MonsterOrigins.ContainsKey(id),
-            DescribeMonster(m, at, GameEvents.CaptureKillRecipients(host, m)));
+            DescribeMonster(m, at, GameEvents.TakeKillRecipients(host, m)));
 
     static void ShareKillCore(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient,
