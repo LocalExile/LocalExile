@@ -6975,12 +6975,14 @@ public static partial class Game
                     EndFlaskEffectsOnMonsterHitLocked(player, now);
                 QueueMonsterFlaskChargeLossLocked(player, m);
                 ApplyMonsterFlaskDrainLocked(player, m, now);
-                // remove_%_of_targets_current_flask_charges_on_hit: the monster's skill drains a share of the player's charges.
+                // remove_%_of_targets_current_flask_charges_on_hit: the monster's skill drains a share
+                // of the player's charges.
                 if (a.Effect is int drainEffect)
                 {
-                    int flaskDrainPct = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), drainEffect, m.Level),
+                    int flaskDrainPct = NativeMonsterStat(
+                        NativeMonsterSkillStats(SkillsFor(player), drainEffect, m.Level),
                         Stat.RemovePctOfTargetsCurrentFlaskChargesOnHit);
-                    if (flaskDrainPct > 0) ApplyMonsterFlaskChargeRemoval(player, flaskDrainPct, now);
+                    if (flaskDrainPct > 0) QueueMonsterFlaskChargeRemovalLocked(player, flaskDrainPct);
                 }
             }
         }

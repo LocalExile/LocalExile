@@ -624,11 +624,15 @@ public static partial class Game
 
     // A monster removes a percentage of the player's current flask charges on hit: each flask loses that share of its
     // own current charges (remove_%_of_targets_current_flask_charges_on_hit, carried by the monster's skill stat set).
-    static Task ApplyMonsterFlaskChargeRemoval(Player player, int removePct, double now)
+    // Queued on the projectile session like QueueMonsterFlaskChargeLossLocked, so the drain runs after the hit's sends
+    // and is dropped when the player has left.
+    static void QueueMonsterFlaskChargeRemovalLocked(Player player, int removePct)
     {
-        if (player.PlayerLife == 0 || removePct <= 0) return Task.CompletedTask;
-        return ChangeFlaskBar(player, items =>
+        if (player.PlayerLife == 0 || removePct <= 0) return;
+        var session = ProjectilesFor(player);
+        session.Enqueue(() => ChangeFlaskBar(player, items =>
         {
+            if (!session.Active || player.Closed || player.LeavingArea) return null;
             var catalog = ItemsFor(player);
             List<InventoryItem> changed = [];
             foreach (var flask in items.Items(PlayerInventories.Flask))
@@ -644,7 +648,7 @@ public static partial class Game
             }
             if (changed.Count == 0) return null;
             return ([.. changed.Select(item => item.Id)], changed);
-        }, changed => $"0x00c6 monster flask drain {removePct}% on hit affected {changed.Count} flasks");
+        }, changed => $"0x00c6 monster flask drain {removePct}% on hit affected {changed.Count} flasks"));
     }
 
     // A flask put on the flask bar in a hostile area has no charges (FlaskCharges.WhenEquipped); in a town or hideout

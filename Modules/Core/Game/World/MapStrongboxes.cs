@@ -892,6 +892,7 @@ public static partial class MapStrongboxes
     /// <summary>The spawn column and its sound at a cell, removed when its 5 s clip is over.</summary>
     static async Task SummonEffect(Player player, int x, int y)
     {
+        var shownIn = player.Instance;
         uint id = player.TakeObjectId();
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(x, y, SummonEffectAo).Blob()),
