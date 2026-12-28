@@ -1018,8 +1018,23 @@ public static partial class Game
             // The Duelist base row is DuelistCloneImmobile_ (MonsterVarieties 3964, trailing DAT disambiguation
             // underscore); the other classes' base rows have no suffix.
             int visualClassRow = VisualClassRow(player);
-            path = "Metadata/Monsters/Clone/" + (visualClassRow switch { 0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar" })
-                + "CloneImmobile" + variant + (visualClassRow switch { 2 when variant.Length > 0 => "__", 4 when variant.Length == 0 => "_", _ => "" });
+            string className = visualClassRow switch
+            {
+                0 => "Marauder",
+                1 => "Witch",
+                2 => "Scion",
+                3 => "Ranger",
+                4 => "Duelist",
+                5 => "Shadow",
+                _ => "Templar",
+            };
+            string suffix = visualClassRow switch
+            {
+                2 when variant.Length > 0 => "__",
+                4 when variant.Length == 0 => "_",
+                _ => "",
+            };
+            path = $"Metadata/Monsters/Clone/{className}CloneImmobile{variant}{suffix}";
         }
         var variety = corpseVariety ?? Monsters.Find(path);
         if (definition.Family == "Spectre" && variety is not null)

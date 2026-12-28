@@ -55,13 +55,13 @@ public static partial class Game
     }
 
     static bool ScheduleAmbush(Player player, ushort skill, int effect, AmbushTarget target, int castMs,
-        int action, double? began, Func<bool> current)
+        int action, double? began, Func<bool> current, string? visualAo = null)
     {
         if (CaptureGemSourceLifetimeLocked(player, skill, effect) is not { } source) return false;
         var session = ProjectilesFor(player);
         int recoveryGeneration = player.ActionInterruptionGeneration;
         double contact = (began ?? AreaTime(player)) + castMs / 1000d
-            * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
+            * Animations.SpellAreaRelease(visualAo ?? VisualClassFor(player).AnimatedObject);
         session.ScheduleContact(ProjectileRuntime.Time(contact),
             () => recoveryGeneration == player.ActionInterruptionGeneration && current()
                 && GemSourceLifetimeCurrentLocked(player, skill, effect, source), () =>

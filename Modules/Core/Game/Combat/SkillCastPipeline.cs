@@ -58,7 +58,7 @@ public static partial class Game
             && (VaalUse is null || VaalAdmissionCurrent(Player, VaalUse))
             && (ChannelGeneration is not int generation || ChannelCurrent(Player, SkillId, Action, generation));
 
-        public void RecordSpellWindup()
+        public void RecordSpellWindup(string? visualAo = null)
         {
             if (ActionToken is null || Context.LocationInstant) return;
             double now = AreaTime(Player);
@@ -76,7 +76,7 @@ public static partial class Game
                     SpellWindups.AddOrUpdate(Player, new(Action, Player.ActionInterruptionGeneration, Player.ProjectileEpoch,
                         now + duration));
                 double contact = SpellCastMs.Value / 1000d
-                    * Animations.SpellAreaRelease(VisualClassFor(Player).AnimatedObject);
+                    * Animations.SpellAreaRelease(visualAo ?? VisualClassFor(Player).AnimatedObject);
                 RecordActiveSkillImmunity(Player, Action, supportedStats, now, duration, contact, Gem.Effect);
             }
             else if (SkillsFor(Player).IsAttack(Gem.Effect))
@@ -239,13 +239,15 @@ public static partial class Game
         }
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
         {
+            string visualAo = VisualClassFor(player).AnimatedObject;
             using var mutation = ProjectileMutation(player, advance: false);
             double now = ProjectileWorldTime(player);
             if (state.CooldownUse is not { Reserved: false } || state.SpellCastMs is not int duration
                 || FindAmbushTarget(player, gem.Effect, state.TargetId, state.To, now) is not { } target)
                 return false;
-            state.RecordSpellWindup();
-            return ScheduleAmbush(player, skillId, gem.Effect, target, duration, state.Action, context.SwingAt, state.Current);
+            state.RecordSpellWindup(visualAo);
+            return ScheduleAmbush(player, skillId, gem.Effect, target, duration, state.Action,
+                context.SwingAt, state.Current, visualAo);
         }
         // A placed cast (trap, mine) looks for its corpse at the trigger point, and a cost paid when the cooldown use was
         // accepted is already spent: both keep the release's own check.
@@ -597,7 +599,8 @@ public static partial class Game
                         until = (context.SwingAt ?? state.CooldownUse?.Attack?.At ?? activeAt)
                             + GemAttackContactDelay(player, gem.Effect, SupportedAttackSeconds(player, skillId, state.Sequence), out _, out _);
                     else if (!context.LocationInstant)
-                        until = activeAt + duration * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
+                        until = activeAt + duration
+                            * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
                     RetaliationWindups.AddOrUpdate(player, new(state.Action, player.ActionInterruptionGeneration,
                         player.ProjectileEpoch, until));
                 }

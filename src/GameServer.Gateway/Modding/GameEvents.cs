@@ -1119,7 +1119,9 @@ public static class GameEvents
     /// <c>PlayerClass</c> byte / <c>ClassIndex</c> for equipment and MTX mesh fitting, wrist FX, and character voice
     /// lines/sounds, <c>.ao</c> / <c>.act</c> rig and animations, area preloads, animation contact timing, and player
     /// clones/mirages) without altering gameplay class identity (server stats, passive tree <c>0x0033</c>, ascendancy,
-    /// descendancy, base attributes, and gem/item requirements). Return a valid row index or null to keep the previous
+    /// descendancy, base attributes, and gem/item requirements). Resolved outside locks via
+    /// <see cref="RefreshPlayerVisualClassRow"/> at area entry and cached on
+    /// <see cref="Player.ResolvedVisualClassRow"/>. Return a valid row index or null to keep the previous
     /// value.</summary>
     public static readonly GameEvent<Func<Player, int, int?>> PlayerVisualClassRow = new();
 
@@ -1142,6 +1144,16 @@ public static class GameEvents
             }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerVisualClassRow), ex); }
         }
+        return resolved;
+    }
+
+    /// <summary>Resolves <see cref="PlayerVisualClassRow"/> and caches the result on
+    /// <see cref="Player.ResolvedVisualClassRow"/> so locked combat, projectile, and mirage paths read the player's
+    /// active area visual class without invoking mod callbacks under a lock. Call outside locks.</summary>
+    public static int RefreshPlayerVisualClassRow(Player player)
+    {
+        int resolved = ResolvePlayerVisualClassRow(player);
+        player.SetResolvedVisualClassRow(resolved);
         return resolved;
     }
 

@@ -3202,8 +3202,16 @@ public static partial class Game
 
     /// <summary>The <c>Characters.dat</c> row used for this player's visual presentation (may differ from
     /// <see cref="Character.ClassRow"/> when a mod subscribes to <see cref="GameEvents.PlayerVisualClassRow"/>).
-    /// </summary>
-    public static int VisualClassRow(Player player) => GameEvents.ResolvePlayerVisualClassRow(player);
+    /// Reads the cached area presentation row (<see cref="Player.ResolvedVisualClassRow"/>) once resolved so locked
+    /// combat, projectile, and mirage paths never invoke mod callbacks under a lock.</summary>
+    public static int VisualClassRow(Player player)
+    {
+        int cached = player.ResolvedVisualClassRow;
+        if (cached >= 0) return cached;
+        return LevelUpdatesFor(player).Gate.IsHeldByCurrentThread
+            ? player.Character.ClassRow
+            : GameEvents.ResolvePlayerVisualClassRow(player);
+    }
 
     /// <summary>The <c>Characters.dat</c> class info used for this player's visual presentation.</summary>
     public static SkillCatalog.ClassInfo VisualClassFor(Player player) =>
@@ -3525,7 +3533,10 @@ public static partial class Game
             foreach (var (label, bytes) in messages)
                 if (label == creationLabel)
                 {
-                    int visualRow = VisualClassRow(player);
+                    int cachedRow = player.ResolvedVisualClassRow;
+                    int visualRow = cachedRow >= 0
+                        ? cachedRow
+                        : GameEvents.RefreshPlayerVisualClassRow(player);
                     uint visualType = InstanceEntities.ObjectTypeHash(SkillsFor(player).ClassFor(visualRow).ObjectType);
                     bool createdPlayer = await SendWorldCreate(player, player.Id, () =>
                     {

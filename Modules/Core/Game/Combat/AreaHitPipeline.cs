@@ -274,7 +274,9 @@ public static partial class Game
         else
         {
             state.Delay = overlay.RetainedAttack is not null ? 0 : state.Spell
-                ? castDuration.Value / 1000.0 * (context.Repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject)) + context.RepeatDelay
+                ? castDuration.Value / 1000.0
+                    * (context.Repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject))
+                    + context.RepeatDelay
                 : (state.AreaAction == HolyHammersAction
                     ? HolyHammersContactDelay(player, context.StrikeSeconds ?? SupportedAttackSeconds(player, skillId, state.Hand),
                         out state.ContactClip, out state.ContactFraction)
