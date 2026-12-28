@@ -980,6 +980,15 @@ static class PortalsFeature
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var items = ItemsOf(player);
+        // As a drag does.
+        if (items.Items(PlayerInventories.MainInventory).FirstOrDefault(i => i.Id == request.ItemId) is { } entering
+            && GameEvents.FirstInventoryRefusal(player, PlayerInventories.MapDevice, entering.Item) is { } refusal)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e8 Ctrl + click item {request.ItemId} "
+                + $"on the map device: refused ({refusal})");
+            await Send(player, InstanceChat.ChatLine(refusal), $"0x0017 chat line \"{refusal}\"");
+            return;
+        }
         if (ItemMoves.MoveToMapDevice(items, request.ItemId, ShapeOf, player) is not { } move)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e8 Ctrl + click item {request.ItemId} on the map device: refused (not there, wrong class or no room) ({request})");

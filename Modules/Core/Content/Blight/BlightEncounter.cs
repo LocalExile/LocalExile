@@ -108,10 +108,25 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<uint, (int Lane, MonsterRarity Rarity)> Monsters = [];
     public readonly Dictionary<uint, int> PathIndex = [];
     public readonly HashSet<uint> Resolved = [];
+    /// <summary>The monsters whose kill has been counted and paid, apart from <see cref="Resolved"/>: the frame that
+    /// finds a monster dead can come before its kill event.</summary>
+    public readonly HashSet<uint> Credited = [];
+    /// <summary>Kills since the last spawn started of monsters no lane knows: one shot down on its first frame dies
+    /// before its spawn has joined it to the lane.</summary>
+    public readonly HashSet<uint> KilledEarly = [];
+    /// <summary>When a dead monster without a kill event yet was first seen.</summary>
+    public readonly Dictionary<uint, double> DeadSince = [];
     // Keep the saved history for loot attribution, but only march and target unresolved lanes.
     internal readonly List<uint> ActiveMonsters = [];
-    /// <summary>End-of-lane Blight reward chests, GigaChest, or salvaged tower chests spawned when the defence succeeds.</summary>
+    /// <summary>Monsters that noticed a player and walk on all the same, and the action that stops them.</summary>
+    internal readonly Dictionary<uint, double> WalkingOn = [];
+    /// <summary>When each lane monster came out; one that has not walked yet stands there since then.</summary>
+    internal readonly Dictionary<uint, double> SpawnedAt = [];
+    /// <summary>The reward chests of the lanes beaten so far, and the GigaChest or salvaged tower chests a victory
+    /// brings.</summary>
     public readonly Dictionary<uint, BlightChestState> Chests = [];
+    /// <summary>The lanes whose reward chests have spawned.</summary>
+    internal readonly HashSet<int> ChestLanes = [];
     /// <summary>Serializes chest opening batches (cluster opens mutate several chests) across awaited opens.</summary>
     internal readonly SemaphoreSlim ChestOpenGate = new(1, 1);
     /// <summary>Old saves had no lane marker records; the rebuilt markers are sent when the next player enters.</summary>
@@ -151,8 +166,9 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     internal readonly Dictionary<Item, string> BankedPumpKillers = new(ReferenceEqualityComparer.Instance);
     /// <summary>Total Blight monsters slain (scales Blightheart GigaChest rewards).</summary>
     public int KilledCount;
-    /// <summary>Extra lane chests awarded by slain Blight bosses (Atlas Notable Blightspawn).</summary>
-    public int ExtraBossChests;
+    /// <summary>Extra chests at a lane's end for the Blight bosses slain on it (Atlas Notable Blightspawn: "add an
+    /// additional Reward to their Lane").</summary>
+    public readonly Dictionary<int, int> LaneExtraChests = [];
     /// <summary>Spawned Sister Cassia NPC entity id and cell beside this pump (0 when not spawned).</summary>
     public uint CassiaId;
     public (int X, int Y) CassiaCell;
@@ -186,7 +202,7 @@ public sealed class SavedDefence
     public byte Level;
     public bool Blighted, UberBlighted, Shown;
     public Phase Phase;
-    public int Durability, MaxDurability, PumpTransition, PumpStep, MonstersPerLane, PlanSeed, KilledCount, ExtraBossChests;
+    public int Durability, MaxDurability, PumpTransition, PumpStep, MonstersPerLane, PlanSeed, KilledCount;
     public int FirstWaveMonstersPerLane;
     public bool ShowLegacyMarkersOnEnter;
     public uint Resource;
@@ -198,6 +214,8 @@ public sealed class SavedDefence
     public Dictionary<int, int> LaneSpawned = [];
     public Dictionary<int, int> LaneEncounterTypes = [];
     public Dictionary<int, string> LaneRewards = [];
+    public Dictionary<int, int> LaneExtraChests = [];
+    public List<int> ChestLanes = [];
     public List<int> BossLanes = [];
     public List<int> BossOnlyLanes = [];
     public List<SavedMonster> Monsters = [];
@@ -333,6 +351,13 @@ public sealed class BlightEncounter
 
     /// <summary>Boss-only lanes (Atlas Notable Blightspawn) send repeated Unique Blight Bosses (4 per lane by default).</summary>
     public const int BossOnlyLaneCount = 4;
+
+    /// <summary>How many monsters one lane of a Blighted and of a Blight-ravaged map sends, over the whole time of the
+    /// encounter, and in how many waves [estimated].</summary>
+    const int BlightedMonstersPerLane = 120, RavagedMonstersPerLane = 150, BlightedWaves = 10;
+
+    /// <summary>The last wave of a Blighted map's lane is out this many seconds before the time is up.</summary>
+    const double LastWaveMargin = 2;
 
     /// <summary>The build phase: 20 s (606 frames) before the first wave starts unless skipped via Fast-Forward (0x0264). A retail
     /// 3.30.0e defence showed a 20.0 s timer in its HUD snapshot and counted down 20 s; the older 758 frames (25 s) was the
@@ -521,7 +546,11 @@ public sealed class BlightEncounter
             UsesAtlas = false,
             Level = level,
         };
-        request.Opening = new MapDevice.Opening(area, mods, mapSlot.BaseRow) { BossOption = 0 };
+        request.Opening = new MapDevice.Opening(area, mods, mapSlot.BaseRow)
+        {
+            BossOption = 0,
+            ContentData = BlightedMapRules.Remember(mods),
+        };
         request.Reason = "";
     }
 
@@ -764,7 +793,7 @@ public sealed class BlightEncounter
                 MonstersPerLane = s.MonstersPerLane, FirstWaveMonstersPerLane = s.FirstWaveMonstersPerLane,
                 Shown = s.Shown, Blighted = s.Blighted,
                 UberBlighted = s.UberBlighted, PlanSeed = s.PlanSeed, CassiaId = s.CassiaId, CassiaCell = (s.CassiaX, s.CassiaY),
-                KilledCount = s.KilledCount, ExtraBossChests = s.ExtraBossChests,
+                KilledCount = s.KilledCount,
                 ShowLegacyMarkersOnEnter = s.ShowLegacyMarkersOnEnter,
             };
             Array.Copy(s.PumpStates, d.PumpStates, Math.Min(s.PumpStates.Length, d.PumpStates.Length));
@@ -784,6 +813,8 @@ public sealed class BlightEncounter
             foreach (var (lane, n) in s.LaneSpawned) d.LaneSpawned[lane] = n;
             foreach (var (lane, et) in s.LaneEncounterTypes) d.LaneEncounterTypes[lane] = et;
             foreach (var (lane, rw) in s.LaneRewards) d.LaneRewards[lane] = rw;
+            foreach (var (lane, n) in s.LaneExtraChests) d.LaneExtraChests[lane] = n;
+            d.ChestLanes.UnionWith(s.ChestLanes);
             d.BossLanes.UnionWith(s.BossLanes);
             d.BossOnlyLanes.UnionWith(s.BossOnlyLanes);
             foreach (var m in s.Monsters) d.Monsters[m.Id] = (m.Lane, m.Rarity);
@@ -877,7 +908,7 @@ public sealed class BlightEncounter
                         MonstersPerLane = d.MonstersPerLane, FirstWaveMonstersPerLane = d.FirstWaveMonstersPerLane,
                         PlanSeed = d.PlanSeed, Resource = d.Resource, StartedAt = d.StartedAt,
                         EndedAt = d.EndedAt, EncounterDuration = d.EncounterDuration,
-                        KilledCount = d.KilledCount, ExtraBossChests = d.ExtraBossChests, PumpStates = [.. d.PumpStates],
+                        KilledCount = d.KilledCount, PumpStates = [.. d.PumpStates],
                         ShowLegacyMarkersOnEnter = d.ShowLegacyMarkersOnEnter,
                         Spots = [.. d.Spots.Values.Select(s => new SavedSpot
                         {
@@ -888,7 +919,9 @@ public sealed class BlightEncounter
                         })],
                         HiddenFoundations = [.. d.HiddenFoundations],
                         LaneNext = new(d.LaneNext), LaneSpawned = new(d.LaneSpawned), LaneEncounterTypes = new(d.LaneEncounterTypes),
-                        LaneRewards = new(d.LaneRewards), BossLanes = [.. d.BossLanes], BossOnlyLanes = [.. d.BossOnlyLanes],
+                        LaneRewards = new(d.LaneRewards), LaneExtraChests = new(d.LaneExtraChests),
+                        ChestLanes = [.. d.ChestLanes],
+                        BossLanes = [.. d.BossLanes], BossOnlyLanes = [.. d.BossOnlyLanes],
                         PathIndex = new(d.PathIndex), Resolved = [.. d.Resolved],
                         Monsters = [.. d.Monsters.Select(m => new SavedMonster { Id = m.Key, Lane = m.Value.Lane, Rarity = m.Value.Rarity })],
                         Chests = [.. d.Chests.Values],
@@ -1303,6 +1336,12 @@ public sealed class BlightEncounter
         foreach (var spot in spots) await ShowSpot(player, d, spot);
     }
 
+    /// <summary>Whether all monsters of a lane came and none is left to fight. Call it with <paramref name="d"/>
+    /// locked; <paramref name="fights"/> is asked about the ones not resolved yet.</summary>
+    static bool LaneBeaten(Defence d, int lane, Func<uint, bool> fights) =>
+        LaneTargetCount(d, lane) is > 0 and var target && d.LaneSpawned.GetValueOrDefault(lane) >= target
+        && !d.Monsters.Any(m => m.Value.Lane == lane && !d.Resolved.Contains(m.Key) && fights(m.Key));
+
     /// <summary>Updates each pathway beam's visual state (inactive/active/complete) from the lanes that use it.</summary>
     async Task UpdateLaneMarkers(Player player, Defence d)
     {
@@ -1312,13 +1351,8 @@ public sealed class BlightEncounter
             if (d.Plan is not { } plan || d.PathSegments.Count == 0) return;
             for (int lane = 0; lane < plan.Lanes.Count; lane++)
             {
-                int target = LaneTargetCount(d, lane);
-                int spawned = d.LaneSpawned.GetValueOrDefault(lane);
-                bool active = spawned > 0;
-                bool complete = target > 0 && spawned >= target;
-                if (complete)
-                    foreach (var (id, info) in d.Monsters)
-                        if (info.Lane == lane && !d.Resolved.Contains(id)) { complete = false; break; }
+                bool active = d.LaneSpawned.GetValueOrDefault(lane) > 0;
+                bool complete = LaneBeaten(d, lane, _ => true);
                 if (active && !complete) d.ActiveLanes.Add(lane); else d.ActiveLanes.Remove(lane);
                 if (complete) d.DoneLanes.Add(lane); else d.DoneLanes.Remove(lane);
             }
@@ -1343,6 +1377,16 @@ public sealed class BlightEncounter
             await Update(player, id, () => InstanceEntities.StateMachineUpdate(id, BlightObjectState.PathwayStateMachineIndex, states),
                 $"Blight pathway 0x{id:x} visual {visual}");
         }
+    }
+
+    /// <summary>Spawns the reward chests of the lanes beaten by now.</summary>
+    async Task SpawnLaneChests(Player player, Defence d, Run run, double now)
+    {
+        List<int> beaten;
+        lock (d) beaten = [.. d.DoneLanes.Except(d.ChestLanes)];
+        if (beaten.Count == 0 || !await BlightChests.SpawnLaneChests(player, d, beaten, Shared, Members)) return;
+        await BroadcastHudSnapshot(player, d, now);
+        Save(player, run);
     }
 
     /// <summary>Removes the lane portal and pathway objects when the defence ends.</summary>
@@ -1393,7 +1437,7 @@ public sealed class BlightEncounter
         return Update(player, d.Pump, () => InstanceEntities.TransitionableUpdate(d.Pump, PumpTransitionable, to), $"Blight pump 0x{d.Pump:x} Transitionable {to}");
     }
 
-    static Task SendResource(Player player, Defence d)
+    internal static Task SendResource(Player player, Defence d)
     {
         uint total;
         lock (d) total = d.Resource;
@@ -1408,6 +1452,7 @@ public sealed class BlightEncounter
         float ffSeconds;
         var lanes = new List<InstanceBlight.BlightLaneHud>();
         int minX, minY, maxX, maxY;
+        bool over;
         lock (d)
         {
             plan = d.Plan;
@@ -1419,6 +1464,8 @@ public sealed class BlightEncounter
             ffSeconds = phase == Phase.Building ? (float)Math.Max(0, (d.StartedAt + Frames(BuildFrames)) - now) : 0f;
             minX = maxX = d.Cell.X;
             minY = maxY = d.Cell.Y;
+            // Nothing is left to show once the chests are open. They come just after the end.
+            over = phase is Phase.Won or Phase.Lost && now > d.EndedAt && d.Chests.Values.All(c => c.Opened);
             for (int i = 0; i < plan.Lanes.Count; i++)
             {
                 foreach (var (lx, ly) in plan.Lanes[i].Path)
@@ -1434,7 +1481,9 @@ public sealed class BlightEncounter
                 byte rewardRow = rewardRowRaw is >= 0 and < byte.MaxValue ? (byte)rewardRowRaw.Value : InstanceBlight.NoRow;
                 byte laneState = phase switch
                 {
+                    _ when over => InstanceBlight.LaneHidden,
                     Phase.Won => LaneChestStateLocked(d, i),
+                    Phase.Running or Phase.Lost when d.ChestLanes.Contains(i) => LaneChestStateLocked(d, i),
                     Phase.Lost => InstanceBlight.LaneHidden,
                     Phase.Building => InstanceBlight.LanePortalInactive,
                     _ => InstanceBlight.LanePortalActive,
@@ -1444,6 +1493,7 @@ public sealed class BlightEncounter
         }
         byte hudState = phase switch
         {
+            _ when over => InstanceBlight.StateEnded,
             Phase.Ready => InstanceBlight.StateIdle,
             Phase.Won => InstanceBlight.StateVictory,
             Phase.Lost => InstanceBlight.StateDefeat,
@@ -1610,7 +1660,8 @@ public sealed class BlightEncounter
             d.PumpStep = 0;
             int pack = Math.Max(10, 100 + stats.GetValueOrDefault(Stat.MapBlightEncounterPackSizePlusPctFinal));
             int subWaves = Math.Max(0, stats.GetValueOrDefault(Stat.MapBlightHasXSubWaves));
-            int baseCount = d.UberBlighted ? 75 : d.Blighted ? 60 : BaseMonstersPerLane;
+            int baseCount = d.UberBlighted ? RavagedMonstersPerLane
+                : d.Blighted ? BlightedMonstersPerLane : BaseMonstersPerLane;
             d.MonstersPerLane = Math.Max(1, baseCount * pack / 100 + subWaves * 10);
             if (!d.Blighted && stats.GetValueOrDefault(Stat.MapGigaBlightEncounters) > 0)
             {
@@ -1723,6 +1774,7 @@ public sealed class BlightEncounter
                     await Spawn(player, d, now);
                     await March(player, d, now);
                     await UpdateLaneMarkers(player, d);
+                    await SpawnLaneChests(player, d, run, now);
                     await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
                     await CheckEnd(player, d, now, pump);
                 }
@@ -1774,6 +1826,9 @@ public sealed class BlightEncounter
         }
     }
 
+    /// <summary>How long a dead monster waits for its kill event; one removed without a kill has none.</summary>
+    const double KillEventSeconds = 1;
+
     async Task Settle(Player player, Defence d, double now, PumpArea pump)
     {
         List<(uint Id, SpawnedMonster M, MonsterRarity Rarity)> leaked = [];
@@ -1782,7 +1837,14 @@ public sealed class BlightEncounter
             foreach (uint id in d.ActiveMonsters)
             {
                 if (d.Resolved.Contains(id)) continue;
-                if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) { d.Resolved.Add(id); continue; }
+                if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0)
+                {
+                    // A lane's chests come with its last monster: a boss's kill has to be counted first.
+                    if (d.Credited.Contains(id)
+                        || !d.DeadSince.TryAdd(id, now) && now - d.DeadSince[id] >= KillEventSeconds)
+                        d.Resolved.Add(id);
+                    continue;
+                }
                 var (x, y) = m.Walk.Position(now);
                 if (Math.Max(Math.Abs(x - d.Cell.X), Math.Abs(y - d.Cell.Y)) <= PumpReach) leaked.Add((id, m, d.Monsters[id].Rarity));
             }
@@ -1794,7 +1856,8 @@ public sealed class BlightEncounter
             int loss = rarity == MonsterRarity.Unique ? BlightWaves.BossDurabilityLoss : 1;
             lock (d)
             {
-                if (d.Phase is Phase.Won or Phase.Lost || !d.Resolved.Add(id)) continue;
+                // One killed during the sends for the monsters before it reached nothing.
+                if (d.Phase is Phase.Won or Phase.Lost || m.Dead || m.Life == 0 || !d.Resolved.Add(id)) continue;
                 d.Durability = Math.Max(0, d.Durability - loss);
                 d.PumpStates[PumpHealth] = d.Durability;
             }
@@ -1839,6 +1902,20 @@ public sealed class BlightEncounter
         LaneWaveCount(d, lane, d.FirstWaveMonstersPerLane)
         + LaneWaveCount(d, lane, d.MonstersPerLane - d.FirstWaveMonstersPerLane);
 
+    /// <summary>When monster <paramref name="index"/> (from 0) of a Blighted map's lane comes, in seconds after the
+    /// build time. The lane sends its monsters in waves, evenly from its opening until the time is up. Faster spawning
+    /// (<paramref name="rate"/>) shortens the usual time. A Teal Oil has both faster spawning and less time (30% and
+    /// 50 s): they are one effect, not two.</summary>
+    internal static double WaveTime(double open, double duration, int total, int index, double step, double rate)
+    {
+        int perWave = Math.Max(1, (total + BlightedWaves - 1) / BlightedWaves), waves = (total + perWave - 1) / perWave;
+        double usual = (BaseBlightedDurationSeconds - LastWaveMargin - open) / rate;
+        double span = Math.Max(0, Math.Min(usual, duration - LastWaveMargin - open));
+        step = Math.Min(step / rate, span / Math.Max(1, total));
+        double every = waves > 1 ? (span - (perWave - 1) * step) / (waves - 1) : 0;
+        return open + index / perWave * every + index % perWave * step;
+    }
+
     async Task Spawn(Player player, Defence d, double now)
     {
         if (d.Plan is not { } plan) return;
@@ -1856,6 +1933,9 @@ public sealed class BlightEncounter
                 .Plus(MonsterModCatalog.EncounterLifeStat, astrolabe * 30)
                 .Plus(Stat.DamagePlusPct, astrolabe * 20) };
         }
+        // What a Soul Conduit raised belonged to no lane: no tower shot at it and it outlived the defence.
+        var rareMods = laneDamage ?? MonsterModSet.None;
+        rareMods = rareMods with { Effects = rareMods.Effects.Plus(Stat.MonsterRaisesAfterDeath, -1) };
         double spawnRateFactor = Math.Max(0.25, 1.0 + stats.GetValueOrDefault(Stat.MapBlightEncounterSpawnRatePlusPct) / 100.0);
         // If a Blighted/Blight-ravaged timer has elapsed (300s - Teal Oil), stop spawning new wave monsters.
         bool timedOut = d.EncounterDuration > 0 && now >= d.StartedAt + Frames(BuildFrames) + d.EncounterDuration;
@@ -1871,8 +1951,12 @@ public sealed class BlightEncounter
                 if (now < d.LaneNext.GetValueOrDefault(lane) || d.LaneSpawned.GetValueOrDefault(lane) >= totalPerLane) continue;
                 double baseStep = Frames(lane == d.FirstLane ? FirstLaneFrames : OtherLaneFrames);
                 if (d.BossOnlyLanes.Contains(lane)) baseStep *= 4.0;
-                d.LaneNext[lane] = Math.Max(d.LaneNext[lane] + baseStep / spawnRateFactor, now);
                 index = d.LaneSpawned.GetValueOrDefault(lane) + 1;
+                double next = d.EncounterDuration > 0
+                    ? d.StartedAt + Frames(BuildFrames) + WaveTime(plan.Lanes[lane].Delay, d.EncounterDuration,
+                        totalPerLane, index, baseStep, spawnRateFactor)
+                    : d.LaneNext[lane] + baseStep / spawnRateFactor;
+                d.LaneNext[lane] = Math.Max(next, now);
                 encType = d.LaneEncounterTypes.GetValueOrDefault(lane, 0);
                 hasBoss = d.BossLanes.Contains(lane);
                 bossOnly = d.BossOnlyLanes.Contains(lane);
@@ -1892,14 +1976,17 @@ public sealed class BlightEncounter
             Func<MonsterObject, MonsterObject>? bossShape = rarity == MonsterRarity.Unique && variety.StateMachine?.IndexOf("blight_boss") >= 0
                 ? m => m with { StateMachine = m.StateMachine?.Set("blight_boss", 1) }
                 : null;
+            lock (d) d.KilledEarly.Clear();
             uint id = await SpawnMonster(player, variety, d.Level, rarity, end.X, end.Y,
-                log: rarity == MonsterRarity.Unique, alone: false, extraMods: laneDamage, instanceOwned: true,
+                log: rarity == MonsterRarity.Unique, alone: false,
+                extraMods: rarity == MonsterRarity.Rare ? rareMods : laneDamage, instanceOwned: true,
                 ownedMaximumLife: ownedLife, shape: bossShape);
             if (id == 0) continue;
             // A lane monster has no home to leash back to: it walks to the pump and only stops to fight on the way
             // (poewiki Blight league). Its anchor at the lane's end walked it back there for good (CanLeashReturn).
             using (ProjectileMutation(player))
                 if (player.Area.Monsters.TryGetValue(id, out var spawned)) spawned.ForgetSpawnAnchor();
+            int gained = 0;
             lock (d)
             {
                 d.LaneSpawned[lane] = index;
@@ -1907,8 +1994,11 @@ public sealed class BlightEncounter
                     d.LaneNext[lane] = Math.Max(d.LaneNext[lane], now + Frames(AdditionalWaveDelayFrames));
                 d.Monsters[id] = (lane, rarity);
                 d.ActiveMonsters.Add(id);
+                d.SpawnedAt[id] = now;
                 d.PathIndex[id] = plan.Lanes[lane].Path.Count - 1;
+                if (d.KilledEarly.Contains(id)) gained = CreditLocked(player, d, id);
             }
+            if (gained > 0) await SendResource(player, d);
         }
     }
 
@@ -1921,9 +2011,10 @@ public sealed class BlightEncounter
             {
                 var info = d.Monsters[id];
                 if (d.Resolved.Contains(id) || !d.PathIndex.TryGetValue(id, out int index) || index < 0) continue;
-                // Never interrupt aggro'd monsters or an active skill/EmptyAction* combo (BusyUntil) by incrementing ActionGeneration.
-                if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0 || m.Aggro
+                // Finish the current action and show any pending swing before returning to the lane.
+                if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0
                     || now < m.Walk.ArrivesAt || m.Busy(now)) continue;
+                if (m.Aggro && !WalksOn(d, id, m, now)) continue;
                 if (m.Ailments.ActionFactor(now) <= 0 || m.Effects[Stat.ActionSpeedMinusPct] >= 100) continue;
                 var path = plan.Lanes[info.Lane].Path;
                 var from = m.Walk.Position(now);
@@ -1936,6 +2027,31 @@ public sealed class BlightEncounter
         foreach (var (id, from, to) in orders)
             await Update(player, id, () => InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, player.MonsterOrderFlags),
                 "Blight enemy walks its lane");
+    }
+
+    /// <summary>Seconds a monster that has noticed a player stands without an action before it walks its lane on
+    /// [estimated].</summary>
+    const double StandingSeconds = 2;
+
+    /// <summary>Seconds a monster fights from one place before it walks its lane on between its attacks
+    /// [estimated].</summary>
+    const double StandingFightSeconds = 10;
+
+    /// <summary>Whether a monster that has noticed a player walks its lane on. One that could neither reach nor lose
+    /// them stood there for good, and one that shot at them out of the towers' reach fought there for good: the
+    /// defence never ended. The next attack of the first stops it again.</summary>
+    static bool WalksOn(Defence d, uint id, SpawnedMonster m, double now)
+    {
+        if (d.WalkingOn.TryGetValue(id, out double since))
+        {
+            if (m.BusyUntil <= since) return true;
+            d.WalkingOn.Remove(id);
+        }
+        double stood = Math.Max(m.Walk.ArrivesAt, d.SpawnedAt.GetValueOrDefault(id));
+        bool fought = now - stood >= StandingFightSeconds;
+        if (!fought && !(now - Math.Max(stood, m.BusyUntil) >= StandingSeconds)) return false;
+        d.WalkingOn[id] = fought ? double.PositiveInfinity : now;
+        return true;
     }
 
     /// <summary>Seconds a last-leg monster stands short of the pump before it is ordered on again,
@@ -1957,12 +2073,21 @@ public sealed class BlightEncounter
 
     async Task CheckEnd(Player player, Defence d, double now, PumpArea pump)
     {
-        bool done;
         lock (d)
-            done = d.Plan is { } plan && plan.Lanes.Count > 0
-                && Enumerable.Range(0, plan.Lanes.Count).All(l => d.LaneSpawned.GetValueOrDefault(l) >= LaneTargetCount(d, l))
-                && d.Monsters.Keys.All(d.Resolved.Contains);
-        if (done) await Finish(player, d, now, pump, won: true);
+            if (d.Plan is not { Lanes.Count: > 0 } plan
+                || Enumerable.Range(0, plan.Lanes.Count)
+                    .Any(l => d.LaneSpawned.GetValueOrDefault(l) < LaneTargetCount(d, l))
+                || !d.Monsters.Keys.All(d.Resolved.Contains)) return;
+        // A Blighted Map has no other monsters than the lanes' and what those summoned. They fall with the last lane,
+        // as a tower's kills.
+        uint[] summoned = !d.Blighted ? []
+            : [.. player.Area.Monsters.Where(m => m.Value.Hostile && !m.Value.Dead).Select(m => m.Key)];
+        lock (d) summoned = [.. summoned.Where(id => !d.Monsters.ContainsKey(id))];
+        await Finish(player, d, now, pump, won: true);
+        foreach (uint id in summoned)
+            if (player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead)
+                await HitMonsterFromSource(player, id, m, int.MaxValue / 4, "the end of the Blight",
+                    playerSource: false, log: false);
     }
 
     /// <summary>The area, instance and layout of a defence's pump, as they were when its tick started.</summary>
@@ -1971,9 +2096,15 @@ public sealed class BlightEncounter
     async Task Finish(Player player, Defence d, double now, PumpArea pump, bool won)
     {
         List<(uint Id, SpawnedMonster M)> left = [];
+        List<int> beaten = [];
         lock (d)
         {
             if (d.Phase is Phase.Won or Phase.Lost) return;
+            // A lane whose last monster fell as the pump did was beaten all the same.
+            if (!won && d.Plan is { } plan)
+                beaten = [.. Enumerable.Range(0, plan.Lanes.Count).Where(lane => !d.ChestLanes.Contains(lane)
+                    && LaneBeaten(d, lane, id => player.Area.Monsters.TryGetValue(id, out var m)
+                        && !m.Dead && m.Life != 0))];
             d.Phase = won ? Phase.Won : Phase.Lost;
             d.EndedAt = now;
             d.PumpStates[PumpNextPath] = 0;
@@ -1988,6 +2119,7 @@ public sealed class BlightEncounter
         }
         try
         {
+            if (won) BlightChests.BankPumpUniques(player, d);
             await BlightTowers.CleanupDefence(player, d, Members);
             await MarkSpotsDone(player, d);
             foreach (var (id, m) in left)
@@ -2013,6 +2145,8 @@ public sealed class BlightEncounter
             await RemoveLaneMarkers(player, d);
             await SendPumpStates(player, d, won ? "success" : "fail");
             await SendPumpTransition(player, d, 4);
+            // Before the HUD goes out: it shows the lanes whose chests have come.
+            if (!won) await BlightChests.SpawnLaneChests(player, d, beaten, Shared, Members);
             await BroadcastHudSnapshot(player, d, now);
             await Tell(player, () => InstanceBlight.EncounterState(won ? InstanceBlight.StateVictory : InstanceBlight.StateDefeat),
                 $"0x0267 Blight encounter {(won ? "victory" : "defeat")}");
@@ -2203,36 +2337,39 @@ public sealed class BlightEncounter
         }
     }
 
-    /// <summary>A kill (the player's or a minion's): grants Blight resource, increments kill counter, and rolls Blightspawn boss extra chests.</summary>
-    public async Task Killed(KillContext kill)
+    /// <summary>A kill (the player's, a minion's or a tower's): grants its Blight resource, counts it and rolls a
+    /// Blightspawn boss's extra chest, all with the kill itself. Returns the defence whose resource grew.</summary>
+    internal Defence? Credit(KillContext kill)
     {
         var player = kill.Player;
-        if (Of(player) is not { } run) return;
-        Defence? d = null;
-        int gained = 0;
-        bool wasBoss = false;
+        if (Of(player) is not { } run) return null;
+        uint id = kill.Monster.ObjectId;
         lock (run.Gate)
-            foreach (var x in run.Defences)
-                lock (x)
-                    if (x.Monsters.TryGetValue(kill.Monster.ObjectId, out var info) && x.Resolved.Add(kill.Monster.ObjectId))
-                    {
-                        d = x;
-                        wasBoss = info.Rarity == MonsterRarity.Unique;
-                        var balance = BlightTables.BalanceFor(x.Level, x.Blighted, x.UberBlighted);
-                        var res = balance.KillResource.Count > 0 ? balance.KillResource : BlightTables.KillResource;
-                        gained = (int)info.Rarity < res.Count ? res[(int)info.Rarity] : 0;
-                        x.Resource += (uint)gained;
-                        x.KilledCount++;
-                        break;
-                    }
-        if (d is null) return;
-        if (wasBoss)
         {
-            int bossChestChance = AreaStats(player).GetValueOrDefault(Stat.MapBlightBossesHavePctChanceToAddAdditionalReward);
-            if (bossChestChance > 0 && AreaRng(player).Next(100) < bossChestChance)
-                lock (d) d.ExtraBossChests++;
+            foreach (var d in run.Defences)
+                lock (d)
+                    if (d.Monsters.ContainsKey(id)) return CreditLocked(player, d, id) > 0 ? d : null;
+            foreach (var d in run.Defences)
+                lock (d)
+                    if (d.Phase == Phase.Running) d.KilledEarly.Add(id);
         }
-        if (gained > 0) await SendResource(player, d);
+        return null;
+    }
+
+    static int CreditLocked(Player player, Defence d, uint id)
+    {
+        if (!d.Credited.Add(id)) return 0;
+        var (lane, rarity) = d.Monsters[id];
+        // Counted here: the lane's chests spawn as soon as its last monster is dead.
+        if (rarity == MonsterRarity.Unique && AreaRng(player).Next(100) < AreaStats(player)
+                .GetValueOrDefault(Stat.MapBlightBossesHavePctChanceToAddAdditionalReward))
+            d.LaneExtraChests[lane] = d.LaneExtraChests.GetValueOrDefault(lane) + 1;
+        var balance = BlightTables.BalanceFor(d.Level, d.Blighted, d.UberBlighted);
+        var resource = balance.KillResource.Count > 0 ? balance.KillResource : BlightTables.KillResource;
+        int gained = (int)rarity < resource.Count ? resource[(int)rarity] : 0;
+        d.Resource += (uint)gained;
+        d.KilledCount++;
+        return gained;
     }
 
     // ---- Towers ----------------------------------------------------------------------------------------------------------------
