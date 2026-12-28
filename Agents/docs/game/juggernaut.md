@@ -88,10 +88,11 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
 - A minion attack hit that stuns with its own stats cannot stun on a critical strike that deals cold damage, even when
   that strike cannot inherently freeze. The player's own stun rules do have that exception.
 - A hit's local threshold reduction is that of its own weapon for attack projectiles, trapped and mined attacks and
-  totem, Tawhoa's Chosen, Devastation, Void Shot, Tentacle Whip and Fiery Impact hits. Melee swings (off-hand ones
-  too) and mirage warrior hits take the main hand's. A mirage warrior hit resolved by the mirage's own per-target loop
-  takes the off hand's (the main hand's without an off-hand weapon), a both-hands one the main hand's; the skills that
-  strike through the shared area path still take the main hand's reduction. A mirage Shield Crush hit takes neither hand's.
+  totem, Tawhoa's Chosen, Devastation, Void Shot, Tentacle Whip and Fiery Impact hits, ordinary strikes and Molten
+  Strike (off-hand ones too), and mirage warrior hits resolved by the mirage's own per-target loop (the main hand's
+  without an off-hand weapon or for a both-hands hit). Other melee swings, and the mirage skills that strike through
+  the shared area path, take the main hand's. A mirage Shield Crush hit takes neither hand's. The player's own Shield
+  Charge hits, glove enchant attack hits, item attack novas and item-proc attack hits take none either.
   The off hand's attack speed uses the main accuracy.
 - Prevented damage stays behind on an area change, as Life Recoup does.
 - The wiki names Kitava stun-immune; no gate exists unless the monster's mods say so.
