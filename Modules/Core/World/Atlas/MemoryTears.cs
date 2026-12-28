@@ -624,7 +624,7 @@ public static partial class MemoryTears
             if (memoryMap.SourceItem is not null) KeepMemoryMap(request);
             return;
         }
-        if (isMemoryDevice && (request.Opening is null || memoryMap.SourceItem is not null))
+        if (isMemoryDevice)
         {
             ResolveActiveOriginatorMemoryOpening(request, data, memoryMap);
             return;
