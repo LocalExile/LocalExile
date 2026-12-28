@@ -329,7 +329,7 @@ public static partial class Game
     // Evasion and Block). ESTIMATED: no 3.29 source gives Thorns' accuracy or block type; it uses the Thorns monster's own
     // accuracy and the attack block chance, as that monster's melee attack hit does. Returns null when evaded, else the
     // share of the packet kept: 100, or the player's "% of damage taken from blocked hits" for the packet's type when
-    // blocked. No on-block recovery or triggers fire.
+    // blocked. The block counts as a recent block, but no on-block recovery or triggers fire.
     static double? MapThornsKeptLocked(Player player, uint id, SpawnedMonster monster, DamageType type,
         IReadOnlyDictionary<uint, int> stats, MapMods? map, double now)
     {
@@ -385,7 +385,8 @@ public static partial class Game
         }
 
         // Percentage reflected attack/spell damage can be blocked (respecting Glancing Blows and cannot-block sources)
-        // without triggering any on-block effects or block recovery. Secondary reflected damage cannot be blocked.
+        // and counts as a recent block, but still fires no on-block effects or block recovery. Secondary reflected
+        // damage cannot be blocked.
         if (!secondary && (pctPhys > 0 || anyPctElem)
             && ReflectBlockedLocked(player, monster, playerStats, skillStats, mapMods, now, spell, projectile))
         {

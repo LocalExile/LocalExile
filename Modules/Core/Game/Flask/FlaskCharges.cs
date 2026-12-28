@@ -628,6 +628,7 @@ public static partial class Game
     // and is dropped when the player has left.
     static void ApplyMonsterFlaskChargeRemoval(Player player, int removePct)
     {
+        removePct = Math.Min(removePct, 100);
         if (player.PlayerLife == 0 || removePct <= 0) return;
         var session = ProjectilesFor(player);
         session.Enqueue(() => ChangeFlaskBar(player, items =>
