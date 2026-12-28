@@ -2456,7 +2456,7 @@ public static partial class Game
             StunHit stun = OwnerStun(player, placed.Effect, m, StunDamage(player, m, damage), mitigated, melee: false,
                 spell: !attack, critical, playerStats, placed.Own,
                 localStunReduction: offenseSnapshot?.WeaponLocal?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
-                weaponClass: offenseSnapshot?.WeaponClass,
+                weaponClass: offenseSnapshot is null ? null : offenseSnapshot.WeaponClass ?? "",
                 takenOverride: MonsterTakenComponents(m, mitigated, spell))
                 // Not the player's stun: none of their on-stun gains, bleed aggravation or chill.
                 .NotThePlayers();
