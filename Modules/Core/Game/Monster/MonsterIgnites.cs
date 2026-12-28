@@ -78,15 +78,23 @@ public static partial class Game
         if (!m.Ignites.Add(now, ignite.DamagePerSecond, ignite.RemainingSeconds,
                 aggravated: false, spread: 0, damageTakenPct: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat),
                 malediction: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
-                    || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0)) return null;
+                    || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0,
+                spreadOwner: player)) return null;
+        player.Area.ActiveIgniteMonsters.Add(id);
+        player.Area.RecentlyIgnitedMonsters.Add(id);
         if (PlayerStat(player, Stat.EnemiesYouIgniteTakeChaosDamageFromIgniteInstead) != 0) m.Ignites.SetLastTakenAsChaos();
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
-        InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds / m.Ignites.ExpiryRate);
+        if (m.Hostile && PlayerStat(player, Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0)
+        {
+            m.Ignites.SetLastPreventsWitherExpiry();
+            ExtendWitherThroughIgniteLocked(m, now, now + ignite.RemainingSeconds / m.Ignites.ExpiryRate);
+        }
+        m.Ignites.SetLastOwnAilment(true);
+        double igniteUntil = now + ignite.RemainingSeconds / m.Ignites.ExpiryRate;
+        InflictedLocked(player, m, AilmentType.Ignite, igniteUntil);
         if (m.Hostile)
         {
-            if (PlayerStat(player, Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0)
-                ExtendWitherThroughIgniteLocked(m, now, now + ignite.RemainingSeconds / m.Ignites.ExpiryRate);
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             ApplyPolaricAshOnIgniteLocked(player, m, now);
             DraugurflameOnIgniteLocked(player, now, ignite.DamagePerSecond);
@@ -359,7 +367,8 @@ public static partial class Game
         List<uint>? expired = null;
         foreach (uint id in set)
         {
-            if (player.Area.Monsters.TryGetValue(id, out var m) && m.Ignites.LastApplied > 0 && m.Ignites.LastApplied >= cutoff)
+            if (player.Area.Monsters.TryGetValue(id, out var m)
+                && double.IsFinite(m.Ignites.LastApplied) && m.Ignites.LastApplied >= cutoff)
                 count++;
             else
                 (expired ??= []).Add(id);
@@ -501,17 +510,19 @@ public static partial class Game
         if (playerIgnite)
             target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         if (controlledBlaze is not null) ControlledBlazeIgnitesLocked(player, controlledBlaze, now, record: true);
-        bool notChilledBefore = PreHitNotChilledLocked(target, now);
-        // The ignite lasts its duration over the monster's debuff expiry rate, and so do its marks (as bleeding's do).
-        InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds / target.Ignites.ExpiryRate,
-            countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore,
-            ownAilment: ailmentOwned);
+        if (!settings.KillCreditOnly)
+        {
+            target.Ignites.SetLastOwnAilment(ailmentOwned);
+            InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds / target.Ignites.ExpiryRate,
+                countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: PreHitNotChilledLocked(target, now),
+                ownAilment: ailmentOwned);
+        }
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (target.Hostile && settings.PreventsWitherExpiry)
             ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds / target.Ignites.ExpiryRate);
         // The kill already spread what the monster burned with (ShockOnKillLocked): the killing hit's own ignite if stronger.
         // spreadsOnKill false: a minion's hit, whose kill spreads nothing.
-        if (killed && spreadsOnKill && target.Hostile && target.Ignites.StrongestDamagePerSecond(now) > burning)
+        if (killed && spreadsOnKill && !settings.KillCreditOnly && target.Hostile && target.Ignites.StrongestDamagePerSecond(now) > burning)
             IgniteOnKillProliferateLocked(player, target, playerStats ?? StatSourceValues(player), now, ownAilment: ailmentOwned);
         if (playerIgnite && target.Hostile)
         {
@@ -631,8 +642,33 @@ public static partial class Game
     {
         var ignites = monster.Ignites;
         if (!ignites.IgnitedAt(now)) return;
-        if (MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(ignites.AccruedThrough, now))
-            foreach (double boundary in maim.Boundaries(ignites.AccruedThrough, now).Distinct().Order())
+        AccrueIgniteLocked(monster, now);
+        if (!ignites.Refresh(now)) return;
+        Extend(InflictedKeys[(int)AilmentType.Ignite], own: false);
+        Extend(OwnInflictedKeys[(int)AilmentType.Ignite], own: true);
+
+        void Extend(string key, bool own)
+        {
+            foreach (var (source, until) in monster.SourceMarks(key))
+                if (until > now && monster.SourceMarked(source, key, now))
+                    monster.MarkSource(source, key, now, ignites.AppliedUntil(source, now, own));
+        }
+    }
+
+    internal static void SettleMovingIgnite(SpawnedMonster monster, double now)
+    {
+        var defense = Derived(monster.Effects);
+        if (defense.MovingFire != 0 || defense.StationaryElemental != 0
+            || monster.Ignites.HasTakenAsChaos && defense.ChaosResStationary != 0)
+            AccrueIgniteLocked(monster, now);
+    }
+
+    static void AccrueIgniteLocked(SpawnedMonster monster, double now)
+    {
+        var ignites = monster.Ignites;
+        if (!ignites.Burning) return;
+        if (MonsterDotTakenBoundaries(monster, ignites.AccruedThrough, now) is { } cuts)
+            foreach (double boundary in cuts)
             {
                 double at = Math.BitDecrement(boundary);
                 ignites.Accrue(boundary, MonsterDotTaken(monster, DamageType.Fire, at),
@@ -641,7 +677,6 @@ public static partial class Game
         double sample = Math.BitDecrement(now);
         ignites.Accrue(now, MonsterDotTaken(monster, DamageType.Fire, sample),
             chaosFactor: ignites.HasTakenAsChaos ? MonsterDotTaken(monster, DamageType.Chaos, sample) : 0);
-        ignites.Refresh(now);
     }
 
     public static Task BurnIgnited(Player player) =>
@@ -684,38 +719,25 @@ public static partial class Game
                 if (m.Dead || m.Life == 0) set.Clear();
                 else
                 {
-                    double sample = now;
+                    double sample = now > set.AccruedThrough ? Math.BitDecrement(now) : now;
                     if (settle is not null) settle(m, now);
-                    else if (MaimDotTaken.TryGetValue(m, out var maim))
-                    {
-                        if (maim.Overlaps(set.AccruedThrough, now))
-                            foreach (double boundary in maim.Boundaries(set.AccruedThrough, now).Distinct().Order())
-                            {
-                                double at = Math.BitDecrement(boundary);
-                                if (chaosFactor is not null)
-                                    set.Accrue(boundary, factor(m, at), chaosFactor: set.HasTakenAsChaos ? chaosFactor(m, at) : 0);
-                                else
-                                    set.Accrue(boundary, factor(m, at));
-                            }
-                        sample = Math.BitDecrement(now);
-                    }
+                    else if (MonsterDotTakenBoundaries(m, set.AccruedThrough, now) is { } cuts)
+                        foreach (double boundary in cuts)
+                        {
+                            double at = Math.BitDecrement(boundary);
+                            if (chaosFactor is not null)
+                                set.Accrue(boundary, factor(m, at), chaosFactor: set.HasTakenAsChaos ? chaosFactor(m, at) : 0);
+                            else
+                                set.Accrue(boundary, factor(m, at));
+                        }
                     beforeAdvance?.Invoke(m, now);
-                    bool chaosBypassesShield = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
-                        && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
-                    double shield = MonsterEnergyShieldOf(m).Current;
-                    if (chaosFactor is not null)
-                    {
-                        damage = set.Advance(now, factor(m, sample), set.HasTakenAsChaos ? chaosFactor(m, sample) : 0,
-                            aggravated?.Invoke(m, sample) ?? 0, out chaosDamage, out _,
-                            m.Life, shield, chaosBypassesShield);
-                    }
-                    else
-                    {
-                        bool shieldProtects = type != DamageType.Chaos || !chaosBypassesShield;
-                        double damageToKill = m.Life + (shieldProtects ? shield : 0);
-                        damage = set.Advance(now, factor(m, sample), aggravated?.Invoke(m, sample) ?? 0, out _, damageToKill);
-                        chaosDamage = type == DamageType.Chaos ? damage : 0;
-                    }
+                    var projection = MonsterDotProjection(m, type);
+                    double primary = factor(m, sample);
+                    double secondary = chaosFactor is not null && set.HasTakenAsChaos && !projection.IgnoreSecondary
+                        ? chaosFactor(m, sample) : 0;
+                    damage = set.Advance(now, primary, secondary, aggravated?.Invoke(m, sample) ?? 0,
+                        out chaosDamage, out _, projection);
+                    if (type == DamageType.Chaos) chaosDamage = damage;
                 }
                 if (!set.Burning) EndDotBuffLocked(player, id, set);
                 if (set.Idle) (done ??= []).Add(id);
@@ -732,14 +754,12 @@ public static partial class Game
                 if (!m.EntranceGrace) m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
-                    if (owner is null) CaptureLootAilmentsAtDeath(m, now);
                     if (spreadOwner is not null) m.LastHitBy = owner;
-                    m.Dead = true;
-                    CleanupDeadMonsterLocked(player.Area, id, m);
+                    CommitDotDeathLocked(player.Area, id, m, set.DamageLootAt, set.DamageLoot);
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
+                    else CollectPartyVaalSoulsAtDeathLocked(player, m, spreadOwner);
                     EndDotBuffLocked(player, id, set);
-                    RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
-                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);
+                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, set.DamageLootAt, deferIgniteAdd, ref proliferatedIgnites);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }

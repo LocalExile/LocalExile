@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -131,6 +132,7 @@ public sealed class SocialModule : IModule
         GameEvents.GuildStorageKey.Add(module.Manifest.Id, GuildFeature.StorageKeyOf);
         GameEvents.GuildPeers.Add(module.Manifest.Id, GuildFeature.PeersOf);
         GameEvents.PartyMembers.Add(module.Manifest.Id, player => PartyRoster.Players(PartyRoster.PartyOf(player)));
+        GameEvents.PartySnapshot.Add(module.Manifest.Id, PartyRoster.SnapshotFor);
         GameEvents.GuildHideoutSelected.Add(module.Manifest.Id, GuildFeature.SelectGuildHideout);
         GameEvents.GuildHideoutHash.Add(module.Manifest.Id, GuildFeature.HideoutHashOf);
         GameEvents.GuildTagQuery.Add(module.Manifest.Id, GuildFeature.TagOf);
@@ -183,6 +185,7 @@ public sealed class SocialModule : IModule
             return true;
         });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, why) => SocialFeature.CancelPlayerTrade(player, why));
+        module.Lifetime.Own(GameEvents.InventoryChanged.Add(module.Manifest.Id, SocialFeature.OnInventoryChanged));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => PvpQueue.Leaving(player));
         GameEvents.Packet(InstancePvp.LeaveQueueId).Add(module.Manifest.Id, async (player, _) =>
         {
@@ -230,11 +233,12 @@ public sealed class SocialModule : IModule
         });
         GameEvents.Packet(InstanceNpcs.TradeAnswerId).Add(module.Manifest.Id, async (player, bytes) =>
         {
-            if (player.Trade is not null) await SocialFeature.CancelPlayerTrade(player, "cancelled");
-            else if (player.TradeRequestTo != 0) await SocialFeature.CancelTradeRequest(player);
-            else if (InstanceNpcs.ReadTradeAnswer(bytes).Other != 0 && player.Sale is null)
-                await SocialFeature.DeclineTradeRequest(player, InstanceNpcs.ReadTradeAnswer(bytes).Other);
-            else return false;
+            uint other = InstanceNpcs.ReadTradeAnswer(bytes).Other;
+            // Promotion publishes Trade before clearing PendingTrade. Capture that same object
+            // across the handoff and decide how to cancel it after acquiring both offer gates.
+            var trade = player.PendingTrade ?? Volatile.Read(ref player.Trade);
+            if (trade is null || other != trade.Other(player).Id) return false;
+            await SocialFeature.CancelPlayerTrade(player, "cancelled", trade);
             return true;
         });
         GameEvents.Packet(InstanceSocial.TradeRequestAcceptId).Add(module.Manifest.Id, async (player, bytes) =>
@@ -285,6 +289,8 @@ public sealed class SocialModule : IModule
 
 static class SocialFeature
 {
+    internal static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, object?> Rebound = new();
+
     /// <summary>The two offer inventories of a player trade (manager 1): the NPC sale's (OpenNpcSale), as a player is never
     /// in both. The grid stayed empty with 0x7e0 / 0x7e1 although the item's 0xbf was the sale's (live 2026-10-28).</summary>
 
@@ -292,6 +298,14 @@ static class SocialFeature
     /// alone the requester's "Waiting for player to accept trade request..." box (with Cancel), both bits the trade window
     /// (and bit 0 the active trade for Ctrl + click, 0x140d60630); 0x10 lets Accept send 0xb6 without hovering each item.
     /// Neither bit shows nothing (live 2026-10-28).</summary>
+
+    static readonly long TradeAcceptLockTicks = Stopwatch.Frequency * 3;
+
+    static bool IsTradeAcceptLocked(PlayerTrade trade, out long remainingTicks)
+    {
+        remainingTicks = trade.AcceptLockUntilTicks - Stopwatch.GetTimestamp();
+        return trade.AcceptLockUntilTicks != 0 && remainingTicks > 0;
+    }
 
     internal static Task SendTo(Player c, byte[] bytes, string? log) => c.Connection.Outbox is { } outbox ? outbox(bytes, log) : Task.CompletedTask;
 
@@ -306,149 +320,168 @@ static class SocialFeature
 
     // Each side must know the other (0xa7) before 0xb8: the request is looked up by character name in that table. The
     // third field is the player's area as a WorldAreas HASH16 (+0xa8), not the character's level (#715).
-    internal static async Task Introduce(Player to, Player about) =>
-        await SendTo(to, InstanceSocial.KnownPlayer(about.Character.Account ?? CharacterName(about), CharacterName(about), about.Layout.Hash,
-            PackedClass(about), about.Character.PortraitFrame, WornPortrait(about), FriendsFeature.StatusOf(about.Character.Account)), $"0x00a7 known player {CharacterName(about)}");
+    internal static Task Introduce(Player to, Player about) =>
+        SendTo(to, KnownPlayer(about), $"0x00a7 known player {CharacterName(about)}");
+
+    static byte[] KnownPlayer(Player about) =>
+        InstanceSocial.KnownPlayer(about.Character.Account ?? CharacterName(about), CharacterName(about), about.Layout.Hash,
+            PackedClass(about), about.Character.PortraitFrame, WornPortrait(about), FriendsFeature.StatusOf(about.Character.Account));
+
+    // The request already binds both players' grids. Order their creation, acceptance and withdrawal
+    // with vendor removals on each connection, always taking the gates in peer-id order.
+    static async Task WithOfferWindows(PlayerTrade trade, Func<Task> body)
+    {
+        var first = trade.A.Id < trade.B.Id ? trade.A : trade.B;
+        var second = trade.Other(first);
+        await first.SaleWindowGate.WaitAsync();
+        try
+        {
+            await second.SaleWindowGate.WaitAsync();
+            try { await body(); }
+            finally { second.SaleWindowGate.Release(); }
+        }
+        finally { first.SaleWindowGate.Release(); }
+    }
 
     // 0xb8 builds the trade window's two offer grids at once, even for the request and the waiting notice: their
     // inventories must exist (inventory 0 crashed both clients at 0x1402d1029 through the grid 0x140317a44). A fresh
     // pair also empties what an earlier trade left in them.
-    internal static async Task FreshOffers(Player c)
+    static async Task FreshOffers(Player c, Player other)
     {
+        await SendImmediate(c, KnownPlayer(other), $"0x00a7 known player {CharacterName(other)}");
         foreach (var inv in new[] { PlayerTradeMine, PlayerTradeTheirs })
-            await SendTo(c, InstanceInventories.AddInventory(inv, NpcShops.Offer, NpcShops.Manager), $"0x00c0 trade offer {inv}");
+            await SendImmediate(c, InstanceInventories.AddInventory(inv, NpcShops.Offer, NpcShops.Manager), $"0x00c0 trade offer {inv}");
     }
 
-    internal static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, object?> Rebound = new();
-
-    // C→S 0xba: "Trade" on another player in the same instance. The requester sees the waiting notice (0xb8 without
-    // flags) and the other player the request (0xb8 with TradeRequestFlag and the requester's name), answered by 0xb0.
     internal static async Task RequestTrade(Player player, uint target)
     {
         if (player.Instance.Player(target) is not { Connection.Outbox: not null } other || !PlayerTradeAllowed(player, other)
             || other.Trade is not null || player.Trade is not null
-            || other.Sale is not null || player.Sale is not null
+            || Volatile.Read(ref other.Sale) is not null || Volatile.Read(ref player.Sale) is not null
             || FriendsFeature.IsIgnoring(other.Character.Account, player.Character.Account ?? CharacterName(player)))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00ba trade request to 0x{target:x}: not available");
             return;
-        }
-        string me = CharacterName(player), them = CharacterName(other);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00ba trade request: {me} -> {them} (0x{target:x})");
-        // One pending request at a time: an earlier one of this player's, or another's to the same target, would stay
-        // open on both clients (a second 0xb8 opens a second window and the first is never closed).
-        await ClosePendingRequests(player);
-        await ClosePendingRequests(other);
-        if (player.Closed || player.LeavingArea || other.Closed || other.LeavingArea
-            || player.Trade is not null || other.Trade is not null
-            || player.Sale is not null || other.Sale is not null
-            || !PlayerTradeAllowed(player, other))
-            return;
-        player.TradeRequestTo = other.Id;
-        await Introduce(player, other);
-        await Introduce(other, player);
-        await FreshOffers(player);
-        await FreshOffers(other);
-        await SendTo(player, InstanceNpcs.TradeOpen(other.Id, PlayerTradeMine, PlayerTradeTheirs, PlayerTradeWaitingFlags, them, -1), $"0x00b8 trade request to {them}: waiting");
-        await SendTo(other, InstanceNpcs.TradeOpen(player.Id, PlayerTradeMine, PlayerTradeTheirs, InstanceSocial.TradeRequestFlag, me, -1),
-            $"0x00b8 trade request from {me}");
-    }
 
-    // Every pending request popup that touches a player is closed with 0xb9 on both sides: its own request (its waiting
-    // box and the other player's notification) and the requests others sent it. A popup nobody closes stays open on the
-    // client, and a pending request keeps the player from a vendor sale (VendorsModule refuses while one is pending).
-    internal static async Task ClosePendingRequests(Player player)
-    {
-        if (player.Instance is null) return;
-        async Task Close(Player requester)
+        if (player.PendingTrade is { } outgoing) await CancelTradeRequest(outgoing);
+        if (other.PendingTrade is { } incoming) await CancelTradeRequest(incoming);
+        var trade = new PlayerTrade(player, other);
+        await WithOfferWindows(trade, async () =>
         {
-            if (requester.TradeRequestTo == 0) return;
-            try { await CancelTradeRequest(requester); }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
-        }
-        await Close(player);
-        foreach (var other in player.Instance.PlayersExcept(player.Id))
-            if (other.TradeRequestTo == player.Id) await Close(other);
-    }
-
-    // C→S 0xb1 (u32 the requester, u8) from the notification: the request declined; the requester's box closes.
-    internal static async Task DeclineTradeRequest(Player player, uint requester)
-    {
-        Console.WriteLine($"[gateway] {CharacterName(player)} declined the trade request from 0x{requester:x}");
-        if (player.Instance.Player(requester) is { } other && other.TradeRequestTo == player.Id)
-        {
-            await CancelTradeRequest(other);
-            return;
-        }
-        if (!player.Closed)
-        {
-            try { await SendTo(player, InstanceNpcs.TradeClose(requester, false), "0x00b9 trade request declined"); }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
-        }
-    }
-
-    // C→S 0xb1 on the requester's waiting box (Cancel): the box and the other player's notification close (0xb9).
-    internal static async Task CancelTradeRequest(Player player)
-    {
-        uint to = player.TradeRequestTo;
-        player.TradeRequestTo = 0;
-        Console.WriteLine($"[gateway] trade request from {CharacterName(player)} to 0x{to:x} cancelled");
-        if (!player.Closed)
-        {
-            try { await SendTo(player, InstanceNpcs.TradeClose(to, false), "0x00b9 trade request cancelled"); }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
-        }
-        if (player.Instance.Player(to) is { Closed: false } other)
-        {
-            try { await SendTo(other, InstanceNpcs.TradeClose(player.Id, false), $"0x00b9 trade request from {CharacterName(player)} withdrawn"); }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
-        }
-    }
-
-    // C→S 0xb0: the request accepted (u32 the requester's object id). Both get the open trade window.
-    internal static async Task AcceptTradeRequest(Player player, uint requester)
-    {
-        if (player.Instance.Player(requester) is not { } other || other.TradeRequestTo != player.Id
-            || !PlayerTradeAllowed(player, other) || other.Trade is not null || player.Trade is not null
-            || other.Sale is not null || player.Sale is not null)
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b0 trade accept from 0x{requester:x}: no pending request");
-            return;
-        }
-        other.TradeRequestTo = 0;
-        // The request is accepted: any other popup of either side (a waiting box of their own, another's request) closes.
-        await ClosePendingRequests(player);
-        await ClosePendingRequests(other);
-        if (player.Closed || player.LeavingArea || other.Closed || other.LeavingArea
-            || player.Trade is not null || other.Trade is not null
-            || player.Sale is not null || other.Sale is not null
-            || !PlayerTradeAllowed(player, other))
-            return;
-        var trade = new PlayerTrade(other, player);
-        Volatile.Write(ref other.Trade, trade);
-        Volatile.Write(ref player.Trade, trade);
-        // Full barrier pairs with KingsmarchHubWorld.TryUseRecombinatorCoreAsync (write ModuleWindow -> barrier -> read Trade).
-        Interlocked.MemoryBarrier();
-        GuildFeature.ClearRecombinatorModuleWindow(other);
-        GuildFeature.ClearRecombinatorModuleWindow(player);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b0 trade accepted: {CharacterName(other)} <-> {CharacterName(player)}");
-        foreach (var c in new[] { other, player })
-        {
-            var them = trade.Other(c);
-            // The window is the request's own panel, found again by the other party's id (0x140c38ef0), still bound to the
-            // offer inventories created with the request: new ones here left its grids pointing at the old ones and every
-            // offered item invisible (live 2026-10-28).
+            // A sale can reserve its next window before the old one finishes sending its removals.
+            var first = player.Id < other.Id ? player : other;
+            lock (first.Npcs)
+            lock (trade.Other(first).Npcs)
+            {
+                if (player.Trade is not null || other.Trade is not null
+                    || player.PendingTrade is not null || other.PendingTrade is not null
+                    || player.Sale is not null || other.Sale is not null || !PlayerTradeAllowed(player, other)) return;
+                player.PendingTrade = other.PendingTrade = trade;
+                player.TradeRequestTo = other.Id;
+            }
             try
             {
-                await SendTo(c, InstanceNpcs.TradeOpen(them.Id, PlayerTradeMine, PlayerTradeTheirs, PlayerTradeOpenFlags, CharacterName(them), -1),
-                    $"0x00b8 trade with {CharacterName(them)} open");
+                await FreshOffers(player, other);
+                await FreshOffers(other, player);
+                await SendImmediate(player, InstanceNpcs.TradeOpen(other.Id, PlayerTradeMine, PlayerTradeTheirs,
+                    PlayerTradeWaitingFlags, CharacterName(other), -1), $"0x00b8 trade request to {CharacterName(other)}: waiting");
+                await SendImmediate(other, InstanceNpcs.TradeOpen(player.Id, PlayerTradeMine, PlayerTradeTheirs,
+                    InstanceSocial.TradeRequestFlag, CharacterName(player), -1), $"0x00b8 trade request from {CharacterName(player)}");
             }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            catch
             {
-                await CancelPlayerTrade(c, $"trade open failed: {ex.Message}");
+                await WithdrawRequest(trade);
+                throw;
+            }
+        });
+    }
+
+    internal static Task CancelTradeRequest(PlayerTrade trade) =>
+        WithOfferWindows(trade, () => WithdrawRequest(trade));
+
+    static async Task WithdrawRequest(PlayerTrade trade)
+    {
+        if (trade.A.PendingTrade != trade || trade.B.PendingTrade != trade) return;
+        trade.A.TradeRequestTo = 0;
+        trade.A.PendingTrade = trade.B.PendingTrade = null;
+        foreach (var c in new[] { trade.A, trade.B })
+        {
+            if (c.Closed) continue;
+            try { await SendImmediate(c, InstanceNpcs.TradeClose(trade.Other(c).Id, false), "0x00b9 trade request cancelled"); }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+        }
+    }
+
+    // Acceptance reuses the request's panel and both inventories. Replacing them here leaves its grids
+    // pointing at the old ones, hiding every subsequent item (0x140c38ef0, live 2026-10-28).
+    internal static async Task AcceptTradeRequest(Player player, uint requester)
+    {
+        if (player.PendingTrade is not { } trade || trade.B != player || trade.A.Id != requester) return;
+        var other = trade.A;
+        await WithOfferWindows(trade, async () =>
+        {
+            if (player.PendingTrade != trade || other.PendingTrade != trade || other.TradeRequestTo != player.Id) return;
+            if (!PlayerTradeAllowed(player, other))
+            {
+                await WithdrawRequest(trade);
                 return;
             }
-        }
+            // A service can keep its stock outside the ordinary shop. If it is still
+            // loading, retire its continuation without closing the speaker's option list.
+            static NpcDialogue? OfferedWindow(Player c)
+            {
+                // Stop a Continue from advancing to another page while the peer's output waits.
+                if (c.NpcListReturn is { ListShown: false } pending && pending.Npc == c.TalkingTo)
+                    return new(c, c.TalkingTo, ++c.NpcDialogueRevision);
+                if (c.NpcWindowOpen || c.Shop is not null || c.NpcRewardOffer is not null)
+                    return NpcDialogue.Capture(c, c.TalkingTo);
+                // A station reserves a new revision after closing the speaker. Retire
+                // that request through trade cancellation, preserving a terminal close.
+                if (!c.InNpcTalk && (c.TalkingTo != 0 || c.NpcDialogueRevision != c.NpcClosedRevision))
+                    CancelAnsweredNpcDeparture(c);
+                return null;
+            }
+            var first = player.Id < other.Id ? player : other;
+            NpcDialogue? playerWindow, otherWindow;
+            lock (first.Npcs)
+            lock (trade.Other(first).Npcs)
+            {
+                playerWindow = OfferedWindow(player);
+                otherWindow = OfferedWindow(other);
+                Volatile.Write(ref other.Trade, trade);
+                Volatile.Write(ref player.Trade, trade);
+            }
+            // Full barrier pairs with KingsmarchHubWorld.TryUseRecombinatorCoreAsync.
+            Interlocked.MemoryBarrier();
+            other.TradeRequestTo = 0;
+            other.PendingTrade = player.PendingTrade = null;
+            GuildFeature.ClearRecombinatorModuleWindow(other);
+            GuildFeature.ClearRecombinatorModuleWindow(player);
+            // Each captured dialogue still needs an answer if the peer's close or trade open fails.
+            // Keep the trade published until both sides have retired their pending responses.
+            string? failure = null;
+            foreach (var c in new[] { other, player })
+            {
+                var them = trade.Other(c);
+                try
+                {
+                    if ((c == player ? playerWindow : otherWindow) is { } dialogue)
+                        await CloseNpcForOtherPanel(c, "0x0084 close NPC offer for player trade", null, dialogue);
+                    if (failure is not null) continue;
+                    await SendImmediate(c, InstanceNpcs.TradeOpen(them.Id, PlayerTradeMine, PlayerTradeTheirs,
+                        PlayerTradeOpenFlags, CharacterName(them), -1), $"0x00b8 trade with {CharacterName(them)} open",
+                        still: () => IsLatestState(trade, c, 0));
+                }
+                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+                {
+                    failure ??= $"trade open failed: {ex.Message}";
+                }
+            }
+            if (failure is not null) await CancelActiveTrade(trade, failure);
+        });
+    }
+
+    static bool Current(PlayerTrade trade)
+    {
+        lock (trade.Lock) return !trade.Over && trade.A.Trade == trade && trade.B.Trade == trade;
     }
 
     // C→S 0xb4 (Ctrl + right-click): move every item of the clicked item's base type between inventory and trade offer.
@@ -456,7 +489,7 @@ static class SocialFeature
     {
         if (!PlayerTradeAllowed(player, trade.Other(player)))
         {
-            await CancelPlayerTrade(player, "player or game mode no longer permits trading");
+            await CancelPlayerTrade(player, "player or game mode no longer permits trading", trade);
             return;
         }
         var items = ItemsOf(player);
@@ -502,9 +535,11 @@ static class SocialFeature
     // click into the first free cell), or an offered item taken back.
     internal static async Task PlayerTradeOffer(Player player, PlayerTrade trade, uint inventory, uint itemId, byte? x = null, byte? y = null, bool sendState = true)
     {
+        // Only the paired sentinel requests automatic placement on the wire.
+        if (x.HasValue != y.HasValue || (x == 0xff) != (y == 0xff)) return;
         if (!PlayerTradeAllowed(player, trade.Other(player)))
         {
-            await CancelPlayerTrade(player, "player or game mode no longer permits trading");
+            await CancelPlayerTrade(player, "player or game mode no longer permits trading", trade);
             return;
         }
         var items = ItemsOf(player);
@@ -525,58 +560,87 @@ static class SocialFeature
                     if (!offered.Any(o => o.Item2 is { } s && o.o.X < fx + shape.Width && fx < o.o.X + s.Width && o.o.Y < fy + shape.Height && fy < o.o.Y + s.Height))
                         cell = ((byte)fx, (byte)fy);
         }
-        if (cell is not { } at || items.Offer(row!.Value, itemId, at.X, at.Y, ShapeOf) is not var (waits, waiting))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} trade offer: no room for item {itemId}");
-            return;
-        }
         var other = trade.Other(player);
-        var shown = waiting with { X = at.X, Y = at.Y };
-        uint mine = 0, theirs = 0, view = 0;
-        bool over;
-        lock (trade.Lock)
+        InventoryItem shown;
+        uint mine, theirs, view;
+        // A held item moves permanently to a waiting cell. Order its cursor removal
+        // before cancellation can expose that cell, even inside a queued tick batch.
+        bool held = row == PlayerInventories.Cursor;
+        if (held) await player.SaleWindowGate.WaitAsync();
+        try
         {
-            over = trade.Over;
-            if (!over)
+            lock (trade.Lock)
             {
+                if (!Current(trade) || cell is not { } at
+                    || items.Offer(row!.Value, itemId, at.X, at.Y, ShapeOf) is not var (_, waiting)) return;
+                shown = waiting with { X = at.X, Y = at.Y };
                 view = ItemsOf(other).NewItemId();
                 trade.Views[player][itemId] = view;
-                mine = trade.Revisions[player].Mine + 1;
-                trade.Revisions[player] = (mine, trade.Revisions[player].Theirs);
-                theirs = trade.Revisions[other].Theirs + 1;
-                trade.Revisions[other] = (trade.Revisions[other].Mine, theirs);
-                trade.Accepted[player] = trade.Accepted[other] = null;
+                if (held) trade.Hidden[player].Add(itemId);
+                (mine, theirs) = OfferChanged(trade, player, other);
             }
+            if (held)
+                await SendImmediate(player, InstanceItems.InventoryChange(inventory, items.NextRevision(PlayerInventories.Cursor), [itemId], []),
+                    $"0x00bf cursor: clear traded item {itemId}");
         }
-        if (over) { items.TakeBack(itemId); return; }
-        await SendTo(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(waits), items.NextRevision(waits), [itemId], []),
-            $"0x00bf inventory {PlayerInventories.InventoryId(waits)}: hide traded item {itemId}");
-        await SendTo(player, InstanceItems.InventoryChange(PlayerTradeMine, mine, [], [shown], NpcShops.Manager), $"0x00bf trade offer: item {itemId} at ({at.X}, {at.Y})");
-        await SendTo(other, InstanceItems.InventoryChange(PlayerTradeTheirs, theirs, [], [shown with { Id = view }], NpcShops.Manager),
-            $"0x00bf {CharacterName(player)}'s offer: item {view} at ({at.X}, {at.Y})");
+        finally { if (held) player.SaleWindowGate.Release(); }
+        bool StillOffered()
+        {
+            lock (trade.Lock) return Current(trade) && trade.Views[player].GetValueOrDefault(itemId) == view;
+        }
+        bool Hide()
+        {
+            // Record admission under the same lock as cancellation, including for a queued batch.
+            lock (trade.Lock) return StillOffered() && trade.Hidden[player].Add(itemId);
+        }
+        if (!held)
+            await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row.Value), [itemId], []),
+                $"0x00bf inventory {inventory}: hide traded item {itemId}", still: Hide);
+        await Send(player, InstanceItems.InventoryChange(PlayerTradeMine, mine, [], [shown], NpcShops.Manager),
+            $"0x00bf trade offer: item {itemId} at ({shown.X}, {shown.Y})", still: StillOffered);
+        await Send(other, InstanceItems.InventoryChange(PlayerTradeTheirs, theirs, [], [shown with { Id = view }], NpcShops.Manager),
+            $"0x00bf {CharacterName(player)}'s offer: item {view} at ({shown.X}, {shown.Y})", still: StillOffered);
         if (sendState) await SendTradeState(trade);
+    }
+
+    static (uint Mine, uint Theirs) OfferChanged(PlayerTrade trade, Player player, Player other)
+    {
+        uint mine = trade.Revisions[player].Mine + 1;
+        trade.Revisions[player] = (mine, trade.Revisions[player].Theirs);
+        uint theirs = trade.Revisions[other].Theirs + 1;
+        trade.Revisions[other] = (trade.Revisions[other].Mine, theirs);
+        trade.Accepted[player] = trade.Accepted[other] = null;
+        trade.AcceptLockUntilTicks = Stopwatch.GetTimestamp() + TradeAcceptLockTicks;
+        return (mine, theirs);
     }
 
     internal static async Task PlayerTradeTakeBack(Player player, PlayerTrade trade, uint itemId, bool sendState = true)
     {
         var items = ItemsOf(player);
-        if (items.TakeBack(itemId) is not var (row, back)) return;
         var other = trade.Other(player);
         uint mine, theirs, view;
+        byte row;
+        InventoryItem back;
+        bool hidden;
         lock (trade.Lock)
         {
-            view = trade.Views[player].Remove(itemId, out uint v) ? v : 0;
-            mine = trade.Revisions[player].Mine + 1;
-            trade.Revisions[player] = (mine, trade.Revisions[player].Theirs);
-            theirs = trade.Revisions[other].Theirs + 1;
-            trade.Revisions[other] = (trade.Revisions[other].Mine, theirs);
-            trade.Accepted[player] = trade.Accepted[other] = null;
+            if (!Current(trade) || !trade.Views[player].TryGetValue(itemId, out view)
+                || items.TakeBack(itemId) is not { } returned) return;
+            (row, back) = returned;
+            trade.Views[player].Remove(itemId);
+            hidden = trade.Hidden[player].Remove(itemId);
+            (mine, theirs) = OfferChanged(trade, player, other);
         }
-        await SendTo(player, InstanceItems.InventoryChange(PlayerTradeMine, mine, [itemId], [], NpcShops.Manager), $"0x00bf trade offer: remove item {itemId}");
-        await SendTo(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [back]),
-            $"0x00bf return item {itemId} to inventory {PlayerInventories.InventoryId(row)}");
-        await SendTo(other, InstanceItems.InventoryChange(PlayerTradeTheirs, theirs, [view], [], NpcShops.Manager),
-            $"0x00bf {CharacterName(player)}'s offer: remove item {view}");
+        var promoted = PromoteReturnedOffhand(player, row, back);
+        await Send(player, InstanceItems.InventoryChange(PlayerTradeMine, mine, [itemId], [], NpcShops.Manager),
+            $"0x00bf trade offer: remove item {itemId}", still: () => Current(trade));
+        if (promoted is not null) await SendOffhandPromotion(player, row, promoted, hidden);
+        else if (hidden)
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [back]),
+                $"0x00bf return item {itemId} to inventory {PlayerInventories.InventoryId(row)}",
+                still: () => !items.IsOffered(itemId) && items.Items(row).Contains(back));
+        await Send(other, InstanceItems.InventoryChange(PlayerTradeTheirs, theirs, [view], [], NpcShops.Manager),
+            $"0x00bf {CharacterName(player)}'s offer: remove item {view}", still: () => Current(trade));
         if (sendState) await SendTradeState(trade);
     }
 
@@ -586,16 +650,33 @@ static class SocialFeature
     {
         if (!PlayerTradeAllowed(player, trade.Other(player)))
         {
-            await CancelPlayerTrade(player, "player or game mode no longer permits trading");
+            await CancelPlayerTrade(player, "player or game mode no longer permits trading", trade);
             return;
         }
-        bool complete;
+        bool complete = false, locked = false;
+        int remainingMs = 0;
         lock (trade.Lock)
         {
-            if (trade.Over) return;
-            var other = trade.Other(player);
-            trade.Accepted[player] = revision == trade.Revisions[player].Theirs ? revision : null;
-            complete = trade.Accepted[player] is not null && trade.Accepted[other] == trade.Revisions[other].Theirs;
+            if (!Current(trade)) return;
+            if (IsTradeAcceptLocked(trade, out long remainingTicks))
+            {
+                locked = true;
+                remainingMs = (int)Math.Ceiling(remainingTicks * 1000.0 / Stopwatch.Frequency);
+            }
+            else
+            {
+                var other = trade.Other(player);
+                trade.Accepted[player] = revision == trade.Revisions[player].Theirs ? revision : null;
+                complete = trade.Accepted[player] is not null
+                    && trade.Accepted[other] == trade.Revisions[other].Theirs;
+            }
+        }
+        if (locked)
+        {
+            Console.WriteLine(
+                $"[gateway] {player.Connection.Remote} <= 0x00b6 trade accept ignored (lock active, {remainingMs}ms)");
+            await SendTradeState(trade, only: player);
+            return;
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b6 trade accept (their offer revision {revision}){(complete ? ": both accepted" : "")}");
         if (complete) await CompletePlayerTrade(trade);
@@ -613,22 +694,90 @@ static class SocialFeature
     /// Accept (C→S 0xb7); bit 3 (0x08): the other player accepted, their offer grid is greyed. The trade window copies
     /// the struct (0x140c32980) and sets the grids' +0x33b from +0x378 bits 2 and 3 (0x140c372c0).</summary>
 
+    static bool IsOutputFailure(Exception ex) =>
+        ex is IOException or SocketException or ObjectDisposedException;
+
+    static (int Limit, int FullLimit)[]? ResolveOfferLimits(IReadOnlyList<Item> items) =>
+        items.Count > 0
+            ? [.. items.Select(item => PlayerInventories.ResolveStackLimits(item, ShapeOf))]
+            : null;
+
+    static byte TradeStateFlags(PlayerTrade trade, Player c, Player them, bool hasRoom)
+    {
+        byte baseFlags = hasRoom
+            ? PlayerTradeOpenFlags
+            : (byte)(PlayerTradeOpenFlags & ~InstanceNpcs.TradeHasRoom);
+        return (byte)(baseFlags | (trade.Accepted[c] is not null ? TradeMineAccepted : 0)
+            | (trade.Accepted[them] is not null ? TradeTheirsAccepted : 0));
+    }
+
+    internal static Task OnInventoryChanged(Player player, byte row) =>
+        row == PlayerInventories.MainInventory && Volatile.Read(ref player.Trade) is { } trade && Current(trade)
+            ? SendTradeState(trade, only: player, skipIfEmptyOffer: true)
+            : Task.CompletedTask;
+
+    static bool IsLatestState(PlayerTrade trade, Player c, long seq)
+    {
+        lock (trade.Lock) return Current(trade) && seq == trade.StateSeq[c];
+    }
+
     // The open window again with each side's acceptance: 0xb8 for the same other party updates the existing window
     // (found by that id, 0x140c38ef0) and keeps its grids.
-    internal static async Task SendTradeState(PlayerTrade trade)
+    internal static async Task SendTradeState(PlayerTrade trade, Player? only = null, bool skipIfEmptyOffer = false)
     {
-        foreach (var c in new[] { trade.A, trade.B })
+        foreach (var c in only is null ? new[] { trade.A, trade.B } : [only])
         {
             var them = trade.Other(c);
-            byte flags;
-            lock (trade.Lock)
+            byte flags = 0;
+            long seq = 0;
+            bool skip = false;
+            while (true)
             {
-                if (trade.Over) return;
-                flags = (byte)(PlayerTradeOpenFlags | (trade.Accepted[c] is not null ? TradeMineAccepted : 0)
-                    | (trade.Accepted[them] is not null ? TradeTheirsAccepted : 0));
+                List<Item>? fromThem = null;
+                uint offerRevision = 0;
+                lock (trade.Lock)
+                {
+                    if (!Current(trade)) return;
+                    var offered = ItemsOf(them).Offered();
+                    if (offered.Count == 0)
+                    {
+                        if (skipIfEmptyOffer) { skip = true; break; }
+                        flags = TradeStateFlags(trade, c, them, hasRoom: true);
+                        seq = ++trade.StateSeq[c];
+                        break;
+                    }
+                    if (!GameEvents.ItemStackLimit.Any)
+                    {
+                        bool hasRoom = ItemsOf(c).CanExchange(
+                            [.. offered.Select(i => i.Item)], ShapeOf, limits: null);
+                        flags = TradeStateFlags(trade, c, them, hasRoom);
+                        seq = ++trade.StateSeq[c];
+                        break;
+                    }
+                    offerRevision = trade.Revisions[c].Theirs;
+                    fromThem = [.. offered.Select(i => i.Item)];
+                }
+                var fromThemLimits = ResolveOfferLimits(fromThem);
+                lock (trade.Lock)
+                {
+                    if (!Current(trade)) return;
+                    if (trade.Revisions[c].Theirs != offerRevision) continue;
+                    bool hasRoom = ItemsOf(c).CanExchange(fromThem, ShapeOf, fromThemLimits);
+                    flags = TradeStateFlags(trade, c, them, hasRoom);
+                    seq = ++trade.StateSeq[c];
+                    break;
+                }
             }
-            await SendTo(c, InstanceNpcs.TradeOpen(them.Id, PlayerTradeMine, PlayerTradeTheirs, flags, CharacterName(them), -1),
-                $"0x00b8 trade with {CharacterName(them)}: flags 0x{flags:x2}");
+            if (skip) continue;
+            try
+            {
+                await Send(c,
+                    InstanceNpcs.TradeOpen(
+                        them.Id, PlayerTradeMine, PlayerTradeTheirs, flags, CharacterName(them), -1),
+                    $"0x00b8 trade with {CharacterName(them)}: flags 0x{flags:x2}",
+                    still: () => IsLatestState(trade, c, seq));
+            }
+            catch (Exception ex) when (IsOutputFailure(ex)) { }
         }
     }
 
@@ -636,44 +785,91 @@ static class SocialFeature
     internal static async Task CompletePlayerTrade(PlayerTrade trade)
     {
         PlayerInventories.Stacking? gotA = null, gotB = null;
-        bool prohibited = false, noRoom = false;
+        bool prohibited = false, noRoom = false, noRoomA = false, noRoomB = false;
         int countA = 0, countB = 0;
-        var first = trade.A.Id < trade.B.Id ? trade.A : trade.B;
-        var second = trade.Other(first);
-lock (trade.Lock)
-{
-    if (trade.Over) return;
-    prohibited = !PlayerTradeAllowed(trade.A, trade.B);
-    if (!prohibited)
-    {
-        var a = ItemsOf(trade.A);
-        var b = ItemsOf(trade.B);
-        List<Item> fromA = [.. a.Offered().Select(i => i.Item)], fromB = [.. b.Offered().Select(i => i.Item)];
-        var fromALimits = fromA.Select(item => PlayerInventories.ResolveStackLimits(item, ShapeOf)).ToArray();
-        var fromBLimits = fromB.Select(item => PlayerInventories.ResolveStackLimits(item, ShapeOf)).ToArray();
-        noRoom = !a.CanExchange(fromB, ShapeOf, fromBLimits) || !b.CanExchange(fromA, ShapeOf, fromALimits);
-        if (noRoom) trade.Accepted[trade.A] = trade.Accepted[trade.B] = null;
-        else
+        bool MatchesView(Player c, IReadOnlyList<InventoryItem> offered) =>
+            offered.Count == trade.Views[c].Count && offered.All(i => trade.Views[c].ContainsKey(i.Id));
+        (int Limit, int FullLimit)[]? fromALimits = null, fromBLimits = null;
+        uint resolvedRevA = 0, resolvedRevB = 0;
+        bool hasResolvedLimits = false;
+        while (true)
         {
-            Saves.Atomically(() =>
+            List<Item>? snapA = null, snapB = null;
+            lock (trade.Lock)
             {
-                gotA = a.Exchange(fromB, ShapeOf, fromBLimits) ?? throw new InvalidOperationException("First trade inventory changed during exchange");
-                gotB = b.Exchange(fromA, ShapeOf, fromALimits) ?? throw new InvalidOperationException("Second trade inventory changed during exchange");
-            });
-            trade.Over = true;
-            (countA, countB) = (fromA.Count, fromB.Count);
+                if (!Current(trade) || IsTradeAcceptLocked(trade, out _)
+                    || trade.Accepted[trade.A] != trade.Revisions[trade.A].Theirs
+                    || trade.Accepted[trade.B] != trade.Revisions[trade.B].Theirs) return;
+                prohibited = !PlayerTradeAllowed(trade.A, trade.B);
+                if (prohibited) break;
+                var a = ItemsOf(trade.A);
+                var b = ItemsOf(trade.B);
+                // A reservation alone is not consent to transfer. Both accepted views must
+                // describe exactly the items about to leave the inventories.
+                var offeredA = a.Offered();
+                var offeredB = b.Offered();
+                if (!MatchesView(trade.A, offeredA) || !MatchesView(trade.B, offeredB))
+                {
+                    prohibited = true;
+                    break;
+                }
+                List<Item> fromA = [.. offeredA.Select(i => i.Item)], fromB = [.. offeredB.Select(i => i.Item)];
+                uint curRevA = trade.Revisions[trade.A].Theirs, curRevB = trade.Revisions[trade.B].Theirs;
+                bool limitsStale = !hasResolvedLimits || resolvedRevA != curRevA || resolvedRevB != curRevB;
+                if (GameEvents.ItemStackLimit.Any && (fromA.Count > 0 || fromB.Count > 0) && limitsStale)
+                {
+                    snapA = fromA;
+                    snapB = fromB;
+                    resolvedRevA = curRevA;
+                    resolvedRevB = curRevB;
+                }
+                else
+                {
+                    var limitsA = limitsStale ? null : fromALimits;
+                    var limitsB = limitsStale ? null : fromBLimits;
+                    noRoomA = fromB.Count > 0 && !a.CanExchange(fromB, ShapeOf, limitsB);
+                    noRoomB = fromA.Count > 0 && !b.CanExchange(fromA, ShapeOf, limitsA);
+                    noRoom = noRoomA || noRoomB;
+                    if (noRoom) trade.Accepted[trade.A] = trade.Accepted[trade.B] = null;
+                    else
+                    {
+                        Saves.Atomically(() =>
+                        {
+                            gotA = a.Exchange(fromB, ShapeOf, limitsB)
+                                ?? throw new InvalidOperationException(
+                                    "First trade inventory changed during exchange");
+                            gotB = b.Exchange(fromA, ShapeOf, limitsA)
+                                ?? throw new InvalidOperationException(
+                                    "Second trade inventory changed during exchange");
+                        });
+                        trade.Over = true;
+                        (countA, countB) = (fromA.Count, fromB.Count);
+                    }
+                    break;
+                }
+            }
+            fromALimits = ResolveOfferLimits(snapA!);
+            fromBLimits = ResolveOfferLimits(snapB!);
+            hasResolvedLimits = true;
         }
-    }
-}
         if (prohibited)
         {
-            await CancelPlayerTrade(trade.A, "player or game mode no longer permits trading");
+            await CancelPlayerTrade(trade.A, "trade participants or offered items changed", trade);
             return;
         }
         if (noRoom)
         {
-            foreach (var c in new[] { trade.A, trade.B })
-                await (c.Commands?.Reply("Not enough room in an inventory for the traded items.") ?? Task.CompletedTask);
+            foreach (var (c, lacking) in new[] { (trade.A, noRoomA), (trade.B, noRoomB) })
+            {
+                if (!lacking || c.Closed || c.LeavingArea) continue;
+                try
+                {
+                    await Send(c, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                        InstanceProtocol.BackendErrorId.NotEnoughRoomForItem),
+                        "0x0018 player trade: not enough room for item", still: () => Current(trade));
+                }
+                catch (Exception ex) when (IsOutputFailure(ex)) { }
+            }
             await SendTradeState(trade);
             return;
         }
@@ -682,47 +878,57 @@ lock (trade.Lock)
         try
         {
             if (got is { Any: true })
-                await SendTo(c, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                    ItemsOf(c).NextRevision(PlayerInventories.MainInventory), got.RemovedIds, got.AddedItems),
+                await SendInventoryDelta(c, PlayerInventories.MainInventory, got.RemovedIds, got.AddedItems,
                     $"0x00bf inventory 1: traded items in ({got.Added.Count} new, {got.Changed.Count} stack(s) grown)");
             await EndTradeView(c, trade.Other(c), accepted: true);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { c.Trade = null; c.TradeRequestTo = 0; }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+        finally { Volatile.Write(ref c.Trade, null); }
     }
 
     // C→S 0xb1 (cancel), a disconnect or leaving the area: every offered item is in its cell again on both sides, and
     // a request still waiting is closed on both sides too.
-    internal static async Task CancelPlayerTrade(Player player, string why)
+    internal static Task CancelPlayerTrade(Player player, string why, PlayerTrade? expected = null)
     {
-        if (player.Trade is not { } trade) { await ClosePendingRequests(player); return; }
+        var trade = expected ?? player.PendingTrade ?? Volatile.Read(ref player.Trade);
+        if (trade is null) return Task.CompletedTask;
+        return WithOfferWindows(trade, () => player.PendingTrade == trade
+            ? WithdrawRequest(trade) : CancelActiveTrade(trade, why));
+    }
+
+    static async Task CancelActiveTrade(PlayerTrade trade, string why)
+    {
         lock (trade.Lock)
         {
-            if (trade.Over) return;
+            if (!Current(trade)) return;
             trade.Over = true;
         }
         Console.WriteLine($"[gateway] trade {CharacterName(trade.A)} <-> {CharacterName(trade.B)} cancelled: {why}");
-        // Release both reservations first: a side whose connection is gone cannot stop the other getting its items back.
-        var restored = new[] { trade.A, trade.B }.Select(c => (c, ItemsOf(c).CancelOffers())).ToList();
-        foreach (var (c, back) in restored)
+        // Each side releases its own cells even if its peer's connection stalls or fails.
+        await Task.WhenAll(Restore(trade.A), Restore(trade.B));
+
+        async Task Restore(Player c)
         {
             try
             {
-                foreach (var group in back.GroupBy(i => i.Row))
-                    await SendTo(c, InstanceItems.InventoryChange(PlayerInventories.InventoryId(group.Key), ItemsOf(c).NextRevision(group.Key),
-                        [], [.. group.Select(i => i.Item)]), $"0x00bf trade cancelled: restore {group.Count()} item(s)");
-                await EndTradeView(c, trade.Other(c), accepted: false);
+                try
+                {
+                    if (c.Closed) return;
+                    await RestoreOfferView(c, trade.Hidden[c]);
+                    await EndTradeView(c, trade.Other(c), accepted: false);
+                }
+                finally { await ReleaseOffers(c); }
             }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { c.Trade = null; c.TradeRequestTo = 0; }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+            finally { Volatile.Write(ref c.Trade, null); }
         }
     }
 
     internal static async Task EndTradeView(Player c, Player other, bool accepted)
     {
-        c.Trade = null;
-        c.TradeRequestTo = 0;
-        await SendTo(c, InstanceNpcs.TradeClose(other.Id, accepted), $"0x00b9 trade with {CharacterName(other)} {(accepted ? "completed" : "closed")}");
+        await SendImmediate(c, InstanceNpcs.TradeClose(other.Id, accepted), $"0x00b9 trade with {CharacterName(other)} {(accepted ? "completed" : "closed")}");
         if (!c.Closed && !c.LeavingArea)
-            await SendTo(c, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+            await SendImmediate(c, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
                 accepted ? InstanceProtocol.BackendErrorId.TradeAccepted : InstanceProtocol.BackendErrorId.TradeCancelled),
                 $"0x0018 player trade {(accepted ? "accepted" : "cancelled")}");
     }

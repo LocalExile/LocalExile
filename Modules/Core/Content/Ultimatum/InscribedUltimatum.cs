@@ -154,7 +154,7 @@ public sealed partial class UltimatumModule
     async Task<bool> MoveStake(Player p, byte[] message)
     {
         if (message.Length != InstanceItems.LeagueWindowMoveLength || message[6] > 1 || message[7] > 1
-            || p.Closed || p.LeavingArea || p.PlayerLife == 0 || p.Trade is not null || p.Sale is not null
+            || p.Closed || p.LeavingArea || p.PlayerLife == 0 || p.Trade is not null || Volatile.Read(ref p.Sale) is not null
             || Of(p) is not { Inscription: { } trial, Run.Current: UltimatumRun.Stage.Waiting } live || !Owner(p, live))
             return true;
         var move = InstanceItems.ReadLeagueWindowMove(message);
@@ -232,7 +232,7 @@ public sealed partial class UltimatumModule
     // Never displace a live cursor, interrupt a trade or retract a new trial's sacrifice.
     static async Task RecoverStake(Player p)
     {
-        if (p.Layout.Id == Arena || p.Closed || p.LeavingArea || p.Trade is not null || p.Sale is not null) return;
+        if (p.Layout.Id == Arena || p.Closed || p.LeavingArea || p.Trade is not null || Volatile.Read(ref p.Sale) is not null) return;
         var items = ItemsOf(p);
         if (items.Items(SacrificeSlot) is not [var stake] || items.Items(PlayerInventories.Cursor).Count != 0
             || ItemMoves.MoveToSlot(items, SacrificeSlot, stake.Id, false, ShapeOf) is not { } moved) return;
@@ -248,7 +248,7 @@ public sealed partial class UltimatumModule
     async Task AcceptTrial(Player p, Live live, UltimatumTrialData trial, InstanceUltimatum.Choice choice)
     {
         if (choice is not { Index: 0, Confirmed: true } || !Owner(p, live)
-            || live.Run.Current != UltimatumRun.Stage.Waiting || p.Trade is not null || p.Sale is not null
+            || live.Run.Current != UltimatumRun.Stage.Waiting || p.Trade is not null || Volatile.Read(ref p.Sale) is not null
             || Distance(p.Walk.Position(AreaTime(p)), (live.X, live.Y)) > Radius(p, live)) return;
         var items = ItemsOf(p);
         var paid = Saves.Atomically<(uint Id, CharacterSaves.SavedItem[] Prizes)?>(() =>
@@ -281,7 +281,7 @@ public sealed partial class UltimatumModule
             await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(SacrificeSlot),
                 items.NextRevision(SacrificeSlot), [wager.Id], []));
         }
-        catch (Exception e) when (Disconnected(p, e)) { await EndFight(p, live); return; }
+        catch (Exception e) when (IsOutputFailure(p, e)) { await EndFight(p, live); return; }
         await StartWave(p, live);
         await Publish(p, live);
     }

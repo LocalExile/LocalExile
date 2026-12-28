@@ -178,9 +178,27 @@ public static partial class Game
     public static void OnLockstepRequest(Player player, ushort id, byte[] bytes) => ApplyLockstepRequest(player, id, bytes);
 
     // Returns false when the request was ignored/rejected and will produce no action response, so telemetry does not
-    // leave a stale pending wait.
+    // leave a stale pending wait. Synchronous callers observe a failed terminal close here.
     internal static bool ApplyLockstepRequest(Player player, ushort id, byte[] bytes)
     {
+        bool accepted = ApplyLockstepRequestCore(player, id, bytes, out var terminal);
+        if (terminal.IsCompletedSuccessfully) return accepted;
+        _ = terminal.ContinueWith(t => Console.WriteLine(
+            $"[gateway] {player.Connection.Remote} lockstep 0x{id:x4} terminal NPC close failed: "
+            + $"{t.Exception?.GetBaseException().Message}"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return accepted;
+    }
+
+    // Production dispatch awaits the terminal NPC close before the handler reports completion.
+    internal static bool ApplyLockstepRequest(Player player, ushort id, byte[] bytes, out Task terminal) =>
+        ApplyLockstepRequestCore(player, id, bytes, out terminal);
+
+    static bool ApplyLockstepRequestCore(Player player, ushort id, byte[] bytes, out Task terminal)
+    {
+        terminal = Task.CompletedTask;
         var here = LockstepClientCell(player, player.Connection.LockstepFrame?.Start ?? AreaTime(player));
         if (id == InstanceProtocol.LockstepMoveStartId)
         {
@@ -190,7 +208,7 @@ public static partial class Game
             bool move = SkillsFor(player).ActionName(click.SkillId) == "Move";
             if (move && (click.Flags & InstanceTransfer.InitialPressFlag) == 0 && player.LockstepInteractionTarget is uint used
                 && LockstepInteractionActive(player, used)) return false;
-            WalkOffNpcList(player);
+            terminal = WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             (int X, int Y) aim = (here.X + click.Dx, here.Y + click.Dy);
             player.LockstepUse = null;
@@ -310,7 +328,7 @@ public static partial class Game
                     }
                 }
             }
-            WalkOffNpcList(player);
+            terminal = WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             ClearFreshLockstepMovePress(player);
             player.LockstepHold.Clear();
@@ -395,6 +413,28 @@ public static partial class Game
             ? (player.LockstepActionScheduledAt >= frame.Start && player.LockstepActionScheduledAt <= frame.End
                 ? player.LockstepActionScheduledAt : frame.Start)
             : fallback;
+
+    // A forced default attack cancels Move in the frame carrying its start. A delayed echo
+    // shifts both the hold and the next attack by the same amount as the swing.
+    static ((int X, int Y) From, double Start)? StopLockstepDefaultAttack(Player player, int action, double admittedFrame)
+    {
+        using var gate = ProjectileMutation(player, phase: "send");
+        if (!PlayerActionCurrent(player, action)) return null;
+        double at = LockstepFrameStartOr(player, admittedFrame);
+        StepWalkers(player, at);
+        var from = player.Walk.Position(at);
+        player.Walk.Cancel(at);
+        double start = LockstepScheduledAt(player, at);
+        double slip = start - player.LockstepActionScheduledAt;
+        if (slip > 0 && player.LockstepActionScheduledAt >= admittedFrame)
+        {
+            player.LockstepBusyUntil += slip;
+            player.NextAttackAt += slip;
+            player.LockstepActionScheduledAt = start;
+        }
+        player.LockstepActionStartedAt = start;
+        return (from, start);
+    }
 
     internal static ushort NextLockstepSequence(Player player)
     {
@@ -653,7 +693,7 @@ public static partial class Game
                     moveFromClient = StrikeRunning(player, frameStart);
                     EndShieldChargeIfInterrupted(player);
                     CancelMeleeRepeats(player, at);
-                    action = Interlocked.Increment(ref player.ActionCount);
+                    action = BumpPlayerAction(player);
                     SetChannelSkill(player, 0, at);
                     // Late Move-cancel after a spell's contact sets Actor +0x2a0 to the remaining cast duration
                     // (0x141e947d0 -> 0x141942f00), gating subsequent non-Move actions while allowing Move.
@@ -965,6 +1005,7 @@ public static partial class Game
     // swing, while an estimate that walked up went 11 cells on and its next order put the client's player there.
     public static ((int X, int Y) Here, (int X, int Y) Aim) PlaceLockstepAttack(Player player, LockstepAttack attack, double at)
     {
+        if (player.Connection.LockstepClient) player.LockstepActionStartedAt = at;
         var aim = attack.AimAt(at);
         if (attack.InPlace)
         {
@@ -1076,14 +1117,14 @@ public static partial class Game
             {
                 now = ProjectileWorldTime(player);
                 CancelMeleeRepeats(player, now);
-                action = Interlocked.Increment(ref player.ActionCount);
+                action = BumpPlayerAction(player);
                 SetChannelSkill(player, 0, now);
             }, out approachTicket, reserve: false, requestedAt: now)) return;
         }
         else
         {
             CancelMeleeRepeats(player, now);
-            action = Interlocked.Increment(ref player.ActionCount);
+            action = BumpPlayerAction(player);
             SetChannelSkill(player, 0, now);
         }
         var hand = AttackHandFor(player, skill, sequence);
@@ -1128,7 +1169,7 @@ public static partial class Game
                     return InstanceProtocol.ActionStarted(player.Id, placed.Here.X, placed.Here.Y, aim.X, aim.Y,
                         skill, sequence, flags);
                 }
-            });
+            }, still: () => PlayerActionCurrent(player, action));
             if (!attack.Open) attack.Fails();
             var swung = await attack.Decided;
             if (swung is not { } decided) return;
@@ -1191,7 +1232,7 @@ public static partial class Game
         if (gem.Name is null || GemSkillInstanceDisabled(player, gem.Effect, skill) is not null) return;
         if (up.Charge) AdvanceShieldChargeForUse(player, now, attack: true);
         CancelMeleeRepeats(player, now);
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         SetChannelSkill(player, 0, now);
         LockstepAttack attack;
         player.LockstepAttack?.Fails();
@@ -1262,7 +1303,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || PlayerActionBlocked(player, now, now)) return;
         AdvanceShieldChargeForUse(player, now, attack: true);
         CancelMeleeRepeats(player, now);
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         SetChannelSkill(player, 0, now);
         LockstepAttack attack;
         player.LockstepAttack?.Fails();
@@ -1530,7 +1571,7 @@ public static partial class Game
                 try
                 {
                     return LeapSlamTiming(player, skill, gem.Effect, SupportedAttackSeconds(player, skill, sequence),
-                        MovementSkillDelayed(player, AreaTime(player), sequence)).Land;
+                        MovementSkillDelayed(player, AreaTime(player), sequence, player.ActionCount + 1)).Land;
                 }
                 catch (InvalidOperationException) { }
             }
@@ -1553,7 +1594,7 @@ public static partial class Game
     {
         var skills = SkillsFor(player);
         if (duration <= 0 || SkillCatalog.ActionTypeId(effect) != "FlameDash" || SpellRepeats(player, skill, effect) > 0
-            || MovementSkillDelayed(player, start, sequence)) return null;
+            || MovementSkillDelayed(player, start, sequence, player.ActionCount + 1)) return null;
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
         return Animations.SkippedCastWindow(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile, start, duration);
     }

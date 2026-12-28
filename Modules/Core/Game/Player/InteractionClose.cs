@@ -22,8 +22,8 @@ public static partial class Game
 
     /// <summary>Fast check for whether any NPC, stash, crafting bench, or module window interaction is open.</summary>
     public static bool HasOpenInteraction(Player player) =>
-        player.TalkingTo != 0 || player.Sale is not null || player.Shop is not null
-        || player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || player.BenchOpen
+        player.TalkingTo != 0 || Volatile.Read(ref player.Sale) is not null || Volatile.Read(ref player.Shop) is not null
+        || player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || Volatile.Read(ref player.BenchOpen)
         || player.ModuleWindow is not null;
 
     /// <summary>Closes any open NPC dialogue/shop/sale, stash, crafting bench, or module window state once the player
@@ -39,7 +39,8 @@ public static partial class Game
         try
         {
             var here = player.Walk.Position(at);
-            bool closeNpc = false, hadSale = false;
+            long? benchCloseGen = null;
+            NpcDialogue? closed = null;
             PendingTalk534Reconcile? deferredTalk534 = null;
             lock (player.Npcs)
             {
@@ -51,59 +52,59 @@ public static partial class Game
                     int size = npc is null ? 0 : NpcInteractionSize(npc);
                     if (npc is null || BeyondCloseRange(here, movingTo, (npc.X, npc.Y), size))
                     {
-                        closeNpc = true;
-                        hadSale = player.Sale is not null;
                         deferredTalk534 = TakePendingTalk534ForTeardown(player);
-                        ClearNpcDialogueState(player);
-                        player.Shop = null;
+                        closed = CloseWalkedOffWindow(player);
+                    }
+                }
+
+                // Resolve all panels against the same position before reconciliation or a send
+                // can yield to a different walk and its newly opened panel.
+                if (player.StashOpen && BeyondCloseRange(here, movingTo, player.StashAt, Player.StashBlockerSize))
+                {
+                    player.StashOpen = false;
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} personal stash closed (moved out of range)");
+                }
+                if (player.GuildStashOpen && BeyondCloseRange(here, movingTo, player.GuildStashAt, Player.StashBlockerSize))
+                {
+                    player.GuildStashOpen = false;
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} guild stash closed (moved out of range)");
+                }
+                if (player.TradeStashOpen && BeyondCloseRange(here, movingTo, player.TradeStashAt, Player.StashBlockerSize))
+                {
+                    player.TradeStashOpen = false;
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} async-trade stash closed (moved out of range)");
+                }
+                if (Volatile.Read(ref player.BenchOpen)
+                    && BeyondCloseRange(here, movingTo, player.CraftingBenchAt,
+                        player.StationaryInteractionSize(player.CraftingBenchObject)))
+                {
+                    benchCloseGen = CloseBenchState(player);
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} crafting bench closed (moved out of range)");
+                }
+                if (player.ModuleWindow is { } openModule)
+                {
+                    var anchor = player.ModuleWindowAnchor is { } existing && existing.Owner == openModule
+                        ? (existing.X, existing.Y)
+                        : (player.ModuleWindowAnchor = (openModule, here.X, here.Y)) is { } created
+                            ? (created.X, created.Y)
+                            : here;
+                    if (BeyondCloseRange(here, movingTo, anchor, 0))
+                    {
+                        player.ModuleWindow = null;
+                        player.ModuleWindowAnchor = null;
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} module window '{openModule}' closed (moved out of range)");
                     }
                 }
             }
-            if (closeNpc)
+            if (closed is not null)
             {
                 if (deferredTalk534 is not null)
                     await ReconcilePendingTalk534(player, deferredTalk534);
-                await GameEvents.RunNpcDialogueClosing(player);
-                if (!hadSale)
-                    await Send(player, InstanceNpcs.Talk(0),
-                        "0x0084 object 0: npc interaction closed (moved out of range)");
+                await GameEvents.RunNpcDialogueClosing(player, closed.Current);
+                await closed.SendClose("0x0084 object 0: npc interaction closed (moved out of range)");
             }
-            if (player.StashOpen && BeyondCloseRange(here, movingTo, player.StashAt, Player.StashBlockerSize))
-            {
-                player.StashOpen = false;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} personal stash closed (moved out of range)");
-            }
-            if (player.GuildStashOpen && BeyondCloseRange(here, movingTo, player.GuildStashAt, Player.StashBlockerSize))
-            {
-                player.GuildStashOpen = false;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} guild stash closed (moved out of range)");
-            }
-            if (player.TradeStashOpen && BeyondCloseRange(here, movingTo, player.TradeStashAt, Player.StashBlockerSize))
-            {
-                player.TradeStashOpen = false;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} async-trade stash closed (moved out of range)");
-            }
-            if (player.BenchOpen
-                && BeyondCloseRange(here, movingTo, player.CraftingBenchAt, player.StationaryInteractionSize(player.CraftingBenchObject)))
-            {
-                player.BenchOpen = false;
-                await RefreshBenchBalance(player, clear: true);
-                Console.WriteLine($"[gateway] {player.Connection.Remote} crafting bench closed (moved out of range)");
-            }
-            if (player.ModuleWindow is { } openModule)
-            {
-                var anchor = player.ModuleWindowAnchor is { } existing && existing.Owner == openModule
-                    ? (existing.X, existing.Y)
-                    : (player.ModuleWindowAnchor = (openModule, here.X, here.Y)) is { } created
-                        ? (created.X, created.Y)
-                        : here;
-                if (BeyondCloseRange(here, movingTo, anchor, 0))
-                {
-                    player.ModuleWindow = null;
-                    player.ModuleWindowAnchor = null;
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} module window '{openModule}' closed (moved out of range)");
-                }
-            }
+            if (benchCloseGen is { } closeGen)
+                await RefreshBenchBalance(player, clear: true, still: () => NoBenchOpenSince(player, closeGen));
         }
         finally
         {

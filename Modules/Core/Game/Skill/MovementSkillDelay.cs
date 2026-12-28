@@ -12,22 +12,28 @@ public static partial class Game
         public AreaLayout? Area;
         public double Until;
         public ushort Sequence, Buff;
+        public int ActionToken;
     }
 
     static readonly Store<Player, MovementSkillDelay> MovementSkillDelays = new();
 
     // Whether a Flame Dash or Leap Slam with this sequence, started at `at`, plays its start-up: a delay from another use
-    // still runs.
-    static bool MovementSkillDelayed(Player player, double at, ushort sequence) =>
-        MovementSkillDelays.TryGetValue(player, out var delay) && ReferenceEquals(delay.Area, player.Layout)
-            && at < delay.Until && delay.Sequence != sequence;
+    // still runs. Passing a server-owned actionToken prevents reused client sequences from skipping startup.
+    static bool MovementSkillDelayed(Player player, double at, ushort sequence, int actionToken)
+    {
+        if (!MovementSkillDelays.TryGetValue(player, out var delay)) return false;
+        lock (delay)
+            return ReferenceEquals(delay.Area, player.Layout) && at < delay.Until
+                && (delay.Sequence != sequence || delay.ActionToken != actionToken);
+    }
 
     // The delay a use starts. GGG's server grants the buff, by a policy the client does not show; GGG staff (Jatin_GGG,
     // pathofexile.com forum thread 2537995, 2019): "Most movement skills are now instant when you first use them, but have
     // an attack/cast time when used consecutively. There's a delay before it's instant again, this delay is reduced by
     // increasing your attack/cast speed based on the skill you're using." So it lasts the use's own attack or cast time,
     // from its start. The buff goes out a frame later, after the use's 0x1ab, so that use keeps its own skip.
-    static void StartMovementSkillDelay(Player player, ushort sequence, double at, double seconds)
+    static void StartMovementSkillDelay(Player player, ushort sequence, double at, double seconds,
+        int actionToken)
     {
         if (seconds <= 0) return;
         var delay = MovementSkillDelays.GetValue(player, static _ => new());
@@ -37,13 +43,18 @@ public static partial class Game
             previous = ReferenceEquals(delay.Area, player.Layout) ? delay.Buff : (ushort)0;
             buff = player.NextBuff++;
             if (buff == 0) buff = player.NextBuff++;
-            (delay.Area, delay.Until, delay.Sequence, delay.Buff) = (player.Layout, at + seconds, sequence, buff);
+            (delay.Area, delay.Until, delay.Sequence, delay.Buff, delay.ActionToken) =
+                (player.Layout, at + seconds, sequence, buff, actionToken);
         }
         AfterAsPlayer(player, FrameSeconds, async p =>
         {
-            if (p.PlayerLife <= 0 || !ReferenceEquals(delay.Area, p.Layout)) return;
-            double left = delay.Until - AreaTime(p);
-            if (delay.Buff != buff || left <= 0) return;
+            AreaLayout? area;
+            double until;
+            ushort currentBuff;
+            lock (delay) (area, until, currentBuff) = (delay.Area, delay.Until, delay.Buff);
+            if (p.PlayerLife <= 0 || !ReferenceEquals(area, p.Layout)) return;
+            double left = until - AreaTime(p);
+            if (currentBuff != buff || left <= 0) return;
             byte[] add = InstanceEntities.AddBuff(p.Id, buff, InstantMovementSkillDelayBuff, p.Id,
                 u68: BitConverter.SingleToUInt32Bits((float)left), list: [0]);
             await SendWorldRecords(p, p.Id,
@@ -52,9 +63,14 @@ public static partial class Game
         });
         AfterAsPlayer(player, seconds, async p =>
         {
-            if (delay.Buff != buff) return;
-            delay.Buff = 0;
-            if (p.PlayerLife <= 0 || !ReferenceEquals(delay.Area, p.Layout)) return;
+            AreaLayout? area;
+            lock (delay)
+            {
+                if (delay.Buff != buff) return;
+                delay.Buff = 0;
+                area = delay.Area;
+            }
+            if (p.PlayerLife <= 0 || !ReferenceEquals(area, p.Layout)) return;
             await SendWorldRecords(p, p.Id, () => [InstanceEntities.RemoveBuff(p.Id, buff)]);
         });
     }
@@ -62,9 +78,11 @@ public static partial class Game
     // How long after its start a Flame Dash moves the player: at once when it skips its start-up, else at its clip's
     // contact (live 2026-12-08: a dash 0.28 s after another played from 0.024 of its clip and teleported 430 ms into a
     // 729 ms action, the clip's contact 533 of 900 ms). 0 when it moves at once.
-    static double FlameDashMoveDelay(Player player, ushort skill, int effect, ushort sequence, double at)
+    static double FlameDashMoveDelay(Player player, ushort skill, int effect, ushort sequence, double at,
+        int actionToken)
     {
-        if (!MovementSkillDelayed(player, at, sequence) || SpellRepeats(player, skill, effect) > 0) return 0;
+        if (!MovementSkillDelayed(player, at, sequence, actionToken) || SpellRepeats(player, skill, effect) > 0)
+            return 0;
         var skills = SkillsFor(player);
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
         double delay = Animations.CastContactFraction(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile) is double contact

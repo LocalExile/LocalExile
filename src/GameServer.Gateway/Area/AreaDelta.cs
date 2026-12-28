@@ -830,6 +830,44 @@ public sealed class AreaDelta(GameArea area)
                 System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10))), kind, except, only);
     }
 
+    /// <summary>Withdraws one viewer's exact MoveTo packet if it has not gone out yet.
+    /// Keep slots stable while the frame's records are being inspected.</summary>
+    public bool DiscardMove(byte[] packet)
+    {
+        area.AssertOwner();
+        if (packet.Length < 2
+            || (packet[0] << 8 | packet[1]) != GameServer.Core.Protocol.Instance.InstanceProtocol.MoveToId)
+            return false;
+        return Discard(records, ref cancelled) || Discard(held, ref cancelledHeld) || DiscardReplacement();
+
+        bool Discard(List<Record> queue, ref int count)
+        {
+            for (int i = queue.Count - 1; i >= 0; i--)
+                if (queue[i].Only is not null && ReferenceEquals(queue[i].Bytes, packet))
+                {
+                    queue[i] = default;
+                    count++;
+                    return true;
+                }
+            return false;
+        }
+
+        bool DiscardReplacement()
+        {
+            var waiting = replacements;
+            if (waiting is null) return false;
+            foreach (var (entity, queue) in waiting)
+                for (int i = queue.Count - 1; i >= 0; i--)
+                    if (queue[i].Only is not null && ReferenceEquals(queue[i].Bytes, packet))
+                    {
+                        queue.RemoveAt(i);
+                        if (queue.Count == 0) waiting.Remove(entity);
+                        return true;
+                    }
+            return false;
+        }
+    }
+
     /// <summary>Drops any queued <c>ActionStarted</c> (<c>0x01ab</c>) records for <paramref name="entity"/> that have not
     /// been flushed yet in this frame (for example a monster that queued a charge earlier in the frame and died before
     /// the frame ended).</summary>
@@ -860,6 +898,23 @@ public sealed class AreaDelta(GameArea area)
         area.TookDelta(taken);
         BeginNextFrame(taken);
         return taken;
+    }
+
+    /// <summary>Let rules append records to this frame while create and viewer routing still apply.
+    /// Each recipient sees only its own records via <see cref="Record.For"/>.</summary>
+    internal IReadOnlyList<Record> TakeForFrame(IReadOnlyList<Player> dueMembers, IGameLogic? rules)
+    {
+        if (Count > 0 && rules is not null)
+        {
+            if (cancelled > 0)
+            {
+                Compact();
+                Reindex();
+            }
+            for (int i = 0; i < dueMembers.Count; i++)
+                rules.WritingWorldDelta(dueMembers[i], records);
+        }
+        return Take(dueMembers);
     }
 
     /// <summary>The frame's records for <paramref name="dueMembers"/>; any <see cref="Record.Only"/> record whose target

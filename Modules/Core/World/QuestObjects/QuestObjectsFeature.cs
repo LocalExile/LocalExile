@@ -259,15 +259,17 @@ static class QuestObjectsFeature
     {
         var at = nest.At;
         if (player.Instance.ChestOpened(at.X, at.Y, CharacterName(player))) return;
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         double now = AreaTime(player);
-        var (here, stop, arrive) = player.Walk.WalkUpTo(at.X, at.Y, GlyphQuest.NestSize, now);
+        int nestSize = StationaryCollision.Chest(nest.Type, GlyphQuest.NestSize).Size;
+        var (here, stop, arrive) = player.Walk.WalkUpTo(at.X, at.Y, nestSize, now);
         if (!use.Started)   // a lockstep client got its start from the frame pass
             await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
                 $"0x01ab player opens Rhoa Nest 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (player.ActionCount != action || player.Closed) return;
-        if (GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, (at.X, at.Y), GlyphQuest.NestSize))
+        if (player.ActionCount != action || player.Closed || player.LeavingArea || player.PlayerLife <= 0) return;
+        if (GameServer.Core.World.PlayerWalk.InWalkUpRange(
+            player.Walk.Position(AreaTime(player)), (at.X, at.Y), nestSize))
             await OpenRhoaNestCore(player, use.TargetId, nest);
         await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
     }
@@ -297,7 +299,7 @@ static class QuestObjectsFeature
     internal static async Task UseGlyphWall(Player player, InstanceTransfer.UseSkillOnObject use)
     {
         if (player.Glyphs?.Wall is not { } wall) return;
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         double now = AreaTime(player);
         var (here, stop, arrive) = player.Walk.WalkUpTo(wall.X, wall.Y, GlyphQuest.WallSize, now);
         if (!use.Started)   // a lockstep client got its start from the frame pass
@@ -328,7 +330,7 @@ static class QuestObjectsFeature
         bool armed = WeaponIn(player, ActiveMainHand(player)) is not null
             || WeaponIn(player, ActiveOffHand(player)) is not null;
         var dialogue = TutorialObjects.Dialogue(armed, tutorial.WeaponPromptHeard);
-        player.InNpcTalk = true;
+        lock (player.Npcs) player.InNpcTalk = true;
         await Send(player,InstanceNpcs.Talk(id,dialogue.Option),"0x0084 dying exile: class weapon check");
         if (dialogue.BiteAt is not double biteAt)
         {

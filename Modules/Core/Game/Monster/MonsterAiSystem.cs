@@ -63,6 +63,7 @@ public static partial class Game
     /// actor with no runtime pays nothing.</summary>
     internal static void CancelMonsterAction(GameArea area, SpawnedMonster m, MonsterAiCadence? cadence = null)
     {
+        MonsterSkills.InterruptTravel(m, area.Time);
         if (ClearKosisBeam(m) is { } beam)
         {
             if (!m.StageRunning) m.BusyUntil = area.Time;
@@ -489,19 +490,20 @@ public static partial class Game
     // Retry only the wait, through another live view of that same area. A stun, a dead
     // caster, a new generation or a rules change still cancels the contact.
     internal static async ValueTask<Player?> WaitSharedMonsterAction(Player player, uint id,
-        SpawnedMonster monster, int action, double until)
+        SpawnedMonster monster, int action, double until, SpawnedMonster.AreaBinding? binding = null)
     {
         var frames = player.Frames;
-        if (monster.ActionGeneration != action) return null;
+        bool Bound() => binding is null || ReferenceEquals(binding, monster.Binding);
+        if (monster.ActionGeneration != action || !Bound()) return null;
         monster.SharedActionGeneration = action;
         while (CurrentGameRules)
         {
             try
             {
-                if (await WaitMonsterActionTime(player, id, monster, action, until)) return player;
+                if (await WaitMonsterActionTime(player, id, monster, action, until)) return Bound() ? player : null;
             }
             catch (OperationCanceledException) when (AreaUpdateContext.Value?.Stop.IsCancellationRequested == true) { }
-            if (!CurrentGameRules || monster.Dead || monster.Life == 0 || monster.ActionGeneration != action
+            if (!CurrentGameRules || !Bound() || monster.Dead || monster.Life == 0 || monster.ActionGeneration != action
                 || player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && player.PendingTransfer is null)
                 break;
             var previous = player;
@@ -523,6 +525,27 @@ public static partial class Game
         player = next;
         UseAiView(next, updates);
         return true;
+    }
+
+    // A replacement view keeps the clock running, but join order cannot decide who
+    // the landing hits. Only after a handoff, use the nearest eligible player at contact.
+    // The skill still checks its own reach and applies ground at the original aim.
+    internal static void SelectTravelRecipient(ref Player player, uint originalTarget, SpawnedMonster monster,
+        (int X, int Y) landing)
+    {
+        if (player.Id == originalTarget) return;
+        Player? nearest = null;
+        double best = double.PositiveInfinity;
+        foreach (var peer in player.Frames.Players())
+        {
+            if (!ReferenceEquals(peer.Frames, player.Frames) || !AreaAiPlayerCurrent(peer, out _)
+                || !ReferenceEquals(peer.Area, player.Area) || peer.PlayerLife == 0 || peer.Paused || peer.Immune
+                || !monster.CanFight(peer) || InGracePeriod(peer)) continue;
+            double distance = Dist(landing, peer.Walk.Position(AreaTime(peer)));
+            if (nearest is null || distance < best || distance == best && peer.Id < nearest.Id)
+                (nearest, best) = (peer, distance);
+        }
+        if (nearest is not null) ContinueMonsterAction(ref player, nearest);
     }
 
     // Work of the area's pass that sends, run as the player's: on their frame waits (AreaUpdateContext) and output guard.

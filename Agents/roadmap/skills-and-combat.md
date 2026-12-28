@@ -31,6 +31,23 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Check converted hits and overlapping damage over time in a party with hired allies, minions and totems.
   Compare delayed Mirage Warrior hits from both clients when the summoner leaves the area.
   Extend General's Cry Autoexertion checks to variants, prolonged party combat and the full lifecycle matrix.
+  Trigger General's Cry with The Eternal Apple before moving in both Lockstep and Predictive. Check cost and cooldown.
+  Compare Vaal counters when the killer lacks a gem or has full souls.
+  Check kill credit when an ignite or poison partly bypasses energy shield or a second caster takes over a beam.
+  Check the party counter when a Contagion caster leaves before the kill.
+  Check Shock expiry when a Lightning Conduit totem is stunned or its target is netted or knocked out of range.
+  Check Herald of Ash kill credit when a former party member stays in the area and processes the burn first.
+  Compare damage and loot when proliferated Shock, a Withering pod, Malediction, poison or ignite expires mid-tick.
+  Check mixed fire and physical Exsanguinate kills against immune targets.
+  Compare kill credit for simultaneous poisons and chained ignites with different item rarity bonuses.
+  Check Herald of Thunder and Storm Weaver when Lightning Conduit ends between damage ticks.
+  Check Reap charges and loot when Bane, Fleshrend or a Toxic Rain pod expires before a delayed kill settles.
+  Compare Contagion, Essence Drain and Berek's Respite spreads when a curse changes expiry after lethal damage.
+  Check Yoke and Snowforged when a second player replaces a spreading Chill or pulls a target out of Conduit.
+  Check spread when the strongest effect expires at death and Yoke when the player spreading Chill leaves.
+  Check Withered recovery, bleed, poison and ignite kills across a change of path before a pod's first or last pulse.
+  Compare Pestilent Strike and bleed flask credit when a cleanse follows lethal damage before the next tick.
+  Check Toxic Rain damage during Conversion Trap and blocked steps, plus Berek's Respite on pod kills.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
@@ -84,7 +101,6 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Live-check Vaal Lightning Arrow's mine, and Vaal Power Siphon's totem and mine.
   Vaal Power Siphon's volley still drops added projectiles and can aim at untargetable or sleeping monsters, directly
   and from devices.
-- The player's Vaal Lightning Trap shocked ground does not read Vaal skill duration (`MaybeAttachTrapShockedGround`).
 - Compare shield skill timings and life costs after gear swaps, then verify debuff expiry on a second client
   while the recipient changes effect duration.
 - **Execution-context audit:** keep `scripts/re/execution_context_audit.py` at zero unexplained gaps when new skills,

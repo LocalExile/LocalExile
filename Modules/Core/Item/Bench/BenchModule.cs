@@ -33,9 +33,25 @@ public sealed class BenchModule : IModule
         });
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, at) =>
         {
+            bool switchedBench = false;
+            long switchCloseGen = 0;
             if (player.CraftingBenchObject != 0 && (use.TargetId == player.CraftingBenchObject
-                || global::Game.SelectBenchSkin(player, use.TargetId)))
+                || (switchedBench = global::Game.SelectBenchSkin(player, use.TargetId, out switchCloseGen))))
             {
+                if (switchedBench)
+                {
+                    int action = player.ActionCount;
+                    var area = player.Area;
+                    var instance = player.Instance;
+                    await RefreshBenchBalance(player, clear: true,
+                        still: () => global::Game.NoBenchOpenSince(player, switchCloseGen));
+                    if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+                        || !PlayerActionCurrent(player, action)
+                        || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)
+                        || !global::Game.NoBenchOpenSince(player, switchCloseGen)
+                        || player.CraftingBenchObject != use.TargetId)
+                        return true;
+                }
                 await BenchFeature.OpenCraftingBench(player, use.TargetId, at);
                 return true;
             }
@@ -61,6 +77,9 @@ public sealed class BenchModule : IModule
 
 static class BenchFeature
 {
+    static bool IsDisconnectError(Exception ex) =>
+        ex is IOException or ObjectDisposedException or SocketException or OperationCanceledException;
+
     // A town's bench (TownBench): the room's own line places it, next to the stash. The hideout's comes from its decoration
     // (SpawnHideoutBench) and a hideout has no TownBench entry.
     internal static async Task SpawnTownBench(Player player)
@@ -99,43 +118,94 @@ static class BenchFeature
     internal static async Task OpenCraftingBench(Player player,
         uint use, double requestedAt)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         if (!LeagueFor(player).Rules.CraftingBench) return;
+        if (player.CraftingBenchObject == 0 || player.CraftingBenchObject != use) return;
         if (!TryBeginObjectWalk(player, requestedAt, player.CraftingBenchAt.X, player.CraftingBenchAt.Y, player.StationaryInteractionSize(player.CraftingBenchObject), out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 crafting bench (0x{use:x}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
+        var area = player.Area;
+        var instance = player.Instance;
         if (arrive > now) await AreaDelay(player, arrive - now);
-        bool Current() => !player.Closed && PlayerActionCurrent(player, action) && player.CraftingBenchObject == use
+        bool Current() => !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Connection.Connected
+            && LeagueFor(player).Rules.CraftingBench
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && PlayerActionCurrent(player, action) && player.CraftingBenchObject == use
             && PlayerWalk.InWalkUpRange(stop, player.CraftingBenchAt, player.StationaryInteractionSize(use));
         if (!Current()) return;
-        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening crafting bench");
-        if (!Current()) return;
-        player.StashOpen = false;
-        player.GuildStashOpen = false;
-        player.TradeStashOpen = false;
-        player.BenchOpen = true;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
-        await RefreshBenchBalance(player);
-        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.CraftingBenchUi),
-            "0x007b open the crafting bench window (type 0)", still: Current);
+        if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening crafting bench",
+            action) is not { } closed) return;
+        long myGen;
+        lock (player.Npcs)
+        {
+            if (!closed.Current() || !Current() || HasActiveNpcPanel(player)) return;
+            player.StashOpen = false;
+            player.GuildStashOpen = false;
+            player.TradeStashOpen = false;
+            myGen = global::Game.BeginBenchOpen(player);
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
+        bool StillOpening() => closed.TryOpenPanel(
+            () => Current() && global::Game.IsBenchStateGeneration(player, myGen));
+        bool opened = false;
+        try
+        {
+            if (!await global::Game.TryRefreshBenchBalance(player, clear: false, still: StillOpening))
+            {
+                if (global::Game.TryRollbackBenchOpen(player, myGen, out long skippedGen))
+                    await RefreshBenchBalance(player, clear: true,
+                        still: () => global::Game.NoBenchOpenSince(player, skippedGen));
+                return;
+            }
+            await SendImmediate(player, InstanceWaypoints.OpenUi(InstanceWaypoints.CraftingBenchUi),
+                "0x007b open the crafting bench window (type 0)",
+                still: () =>
+                {
+                    opened = false;
+                    if (!closed.TryOpenPanel(
+                        () => global::Game.TryCommitBenchOpen(player, myGen, Current),
+                        static () => { }))
+                        return false;
+                    opened = true;
+                    return true;
+                });
+        }
+        catch (Exception ex)
+        {
+            if (global::Game.TryRollbackBenchOpen(player, myGen, out long closeGen)
+                && !IsDisconnectError(ex)
+                && !player.Closed && !player.LeavingArea && player.Connection.Connected)
+            {
+                try
+                {
+                    await RefreshBenchBalance(player, clear: true,
+                        still: () => global::Game.NoBenchOpenSince(player, closeGen));
+                }
+                catch (Exception clearEx) when (clearEx is not OutOfMemoryException) { }
+            }
+            throw;
+        }
+        if (!opened && global::Game.TryRollbackBenchOpen(player, myGen, out long rollbackGen))
+            await RefreshBenchBalance(player, clear: true,
+                still: () => global::Game.NoBenchOpenSince(player, rollbackGen));
     }
 
     internal static async Task<bool> CloseBench(Player player, (byte Flags, byte UiKind) request)
     {
         if (request.UiKind != InstanceWaypoints.CraftingBenchUi) return false;
-        if (player.BenchOpen)
-        {
-            player.BenchOpen = false;
-            await RefreshBenchBalance(player, clear: true);
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x02b1 crafting bench closed (flags 0x{request.Flags:x2})");
-        }
+        bool hadOpen = Volatile.Read(ref player.BenchOpen);
+        await global::Game.CloseBenchAndClearBalance(player);
+        if (hadOpen)
+            Console.WriteLine(
+                $"[gateway] {player.Connection.Remote} <= 0x02b1 crafting bench closed (flags 0x{request.Flags:x2})");
         return true;
     }
 
     internal static async Task MoveToBench(Player player, (uint ItemId, bool IntoBench) request, bool fromExpanded = false)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        if (!LeagueFor(player).Rules.CraftingBench || !player.BenchOpen) return;
+        if (!LeagueFor(player).Rules.CraftingBench || !Volatile.Read(ref player.BenchOpen)) return;
         var items = ItemsOf(player);
         if (ItemMoves.MoveToBench(items, request.ItemId, request.IntoBench, ShapeOf,
                 fromExpanded, global::Game.ExpandedInventoryGranted(player)) is not { } move)
@@ -152,7 +222,13 @@ static class BenchFeature
     internal static async Task CraftBench(Player player, (int Recipe, bool Bound) request)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        if (!LeagueFor(player).Rules.CraftingBench || !player.BenchOpen || player.CraftingBenchObject == 0) return;
+        if (!LeagueFor(player).Rules.CraftingBench || !Volatile.Read(ref player.BenchOpen)
+            || player.CraftingBenchObject == 0) return;
+        var area = player.Area;
+        var instance = player.Instance;
+        bool BenchStillOpen() => player.PlayerLife > 0
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && Volatile.Read(ref player.BenchOpen) && player.CraftingBenchObject != 0;
         var recipe = Bench.Find(request.Recipe);
         if (recipe is { Unlocks.Count: > 0 } chosen)
         {
@@ -162,7 +238,7 @@ static class BenchFeature
             if (!unlocked)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x015d bench recipe {request.Recipe} ({chosen.Name}) refused: recipe not unlocked");
-                await RefreshBenchBalance(player);
+                await RefreshBenchBalance(player, clear: false, still: BenchStillOpen);
                 await Send(player, InstanceChat.ChatLine("You have not unlocked this crafting recipe."), "bench craft locked");
                 return;
             }
@@ -185,7 +261,7 @@ static class BenchFeature
             string mods = target is null ? "" : string.Join(", ", target.Mods.Select(m => Items.Mods.ByHash(m.Hash)?.Id ?? $"0x{m.Hash:x4}"));
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x015d bench recipe {request.Recipe} ({Bench.Find(request.Recipe)?.Mod?.Id ?? Bench.Find(request.Recipe)?.Name}) refused on " +
                 (target is null ? "no item" : $"{Items.ByHash(target.TypeHash)?.Id} {target.Rarity} ilvl {target.ItemLevel} [{mods}]"));
-            await RefreshBenchBalance(player);
+            await RefreshBenchBalance(player, clear: false, still: BenchStillOpen);
             await Send(player, InstanceChat.ChatLine("Craft refused: incompatible item or insufficient currency in inventory and stash."), "bench craft refused");
             return;
         }
@@ -198,7 +274,7 @@ static class BenchFeature
         }
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.CraftingBench),
             items.NextRevision(PlayerInventories.CraftingBench), [result.Changed.Id], [result.Changed]), $"bench recipe {request.Recipe}: crafted item {result.Changed.Id}");
-        await RefreshBenchBalance(player);
+        await RefreshBenchBalance(player, clear: false, still: BenchStillOpen);
         if (HideoutCatalog.ByArea(player.Layout.Hash) is not null)
         {
             bool crafted;

@@ -377,6 +377,7 @@ internal static class CampaignBossHelpers
         m.DamageImmune = invulnerable;
         if (invulnerable)
         {
+            NotifyConduitTargetChanged(m, AreaTime(runner));
             m.SetTemporaryStats(InvulnerableStatKey, CannotBeDamagedStats);
             m.RebuildStats();
             if (buffRow is ushort b) runner.Area.Buffs.Set(id, new(b, id));

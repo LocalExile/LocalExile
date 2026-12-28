@@ -539,7 +539,10 @@ public static partial class Game
                 var poison = ScaleSnipePoison(SupportedPoison(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
                 var accuracy = SupportedAccuracy(player, skillId, AttackHand.Main);
                 var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
-                var ailmentStats = WithWeaponAilmentStats(skillStats, local);
+                var ailmentStats = weapon.ItemClass is not null
+                    ? WithWeaponHandDebuffStats(skillStats, playerStats, local,
+                        weaponClass: weapon.ItemClass) ?? skillStats
+                    : WithWeaponAilmentStats(skillStats, local);
                 var resMods = HitResistMods(playerStats, skillStats, local);
                 int critMult = SupportedCriticalMultiplier(player, skillId);
                 var impale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon);
@@ -624,7 +627,8 @@ public static partial class Game
                     if (m.Dead || m.Life == 0 || !MonsterFlight.IsMeleeReachable(m)) continue;
                     int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
                     if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
-                    int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats) ? MonsterBlockedDamagePct(m) : -1;
+                    int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats,
+                        playerStats, playerId: player.Id, weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
                     if (blockedPct == 0) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     var priorAilments = elementalHit ? ElementalHitAilmentsOn(m, now) : ElementalHitAilments.None;
@@ -702,8 +706,14 @@ public static partial class Game
                             hitOrigin: origin, attackerSize: LivingCollision.Size(chieftain.Monster),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
-                            weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                            weaponWitherChance: capturedInputs.Secondary ? 0
+                                : local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                            weaponAllDamageChills: !capturedInputs.Secondary
+                                && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats,
+                                    spell: false, weapon),
                             witherAttacker: chieftain.Id);
+                        if (!m.Invulnerable)
+                            HallowOnMeleeHit(player, m, ailmentStats, now, playerStats, actor: chieftain.Id);
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
                         knockback = TakeNativeKnockbackLocked(m);
@@ -714,7 +724,7 @@ public static partial class Game
                         if (!m.Ailments.Shattered && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
                                 critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
-                                attackHit: true, impaleToken: impaleToken) is { } bld)
+                                attackHit: true, impaleToken: impaleToken, spreadOwner: player) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (direct && meleeExcludedId == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

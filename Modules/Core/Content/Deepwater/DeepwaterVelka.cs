@@ -1556,7 +1556,7 @@ public static partial class DeepwaterVelka
                 if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || !a.BarrierClosed
                     || !PlayerWalk.InWalkUpRange(stop, (a.Teleporter.X, a.Teleporter.Y), tpReach)) return true;
                 var to = player.Layout.Near(a.Centre);
-                Interlocked.Increment(ref player.ActionCount);
+                BumpPlayerAction(player);
                 if (await global::Game.FadeTeleportPlayer(player, to, $"Allflame ArenaTeleporter 0x{a.Teleporter.Id:x}"))
                 {
                     await GameEvents.RunLocalGateUsed(player);

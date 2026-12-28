@@ -10,7 +10,8 @@ public static partial class Game
         if (CompanionScorchContacts.TryGetValue(companion, out var previous))
         {
             int kind = (int)AlternateKind.Scorch;
-            foreach (var monster in previous) monster.RuleAilments.Release(kind, companion.EntityId);
+            foreach (var monster in previous)
+                monster.RuleAilments.Release(kind, companion.EntityId, monster.ActiveArea?.Time ?? double.NaN);
             CompanionScorchContacts.Remove(companion);
         }
         CompanionBootTrails.Remove(companion);
@@ -22,7 +23,8 @@ public static partial class Game
         if (GuardianScorchContacts.TryGetValue(guardian, out var previous))
         {
             int kind = (int)AlternateKind.Scorch;
-            foreach (var monster in previous) monster.RuleAilments.Release(kind, guardian.Id);
+            foreach (var monster in previous)
+                monster.RuleAilments.Release(kind, guardian.Id, monster.ActiveArea?.Time ?? double.NaN);
             GuardianScorchContacts.Remove(guardian);
         }
         GuardianBootTrails.Remove(guardian);
@@ -82,7 +84,7 @@ public static partial class Game
         }
         if (previous is not null)
             foreach (var monster in previous)
-                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, source);
+                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, source, now);
         return nearby;
     }
 
@@ -107,10 +109,10 @@ public static partial class Game
         public readonly HashSet<SpawnedMonster> Contacts = [];
         public ulong AuraSource => (1UL << 32) | Object;
 
-        public void Release(SpawnedMonster monster)
+        public void Release(SpawnedMonster monster, double now)
         {
-            if (Ailment is { } ailment) monster.RuleAilments.Release((int)ailment.Kind, Object);
-            else monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, AuraSource);
+            if (Ailment is { } ailment) monster.RuleAilments.Release((int)ailment.Kind, Object, now);
+            else monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, AuraSource, now);
         }
     }
 
@@ -156,7 +158,7 @@ public static partial class Game
         }
         if (previous is not null)
             foreach (var monster in previous)
-                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, player.Id);
+                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, player.Id, now);
         if (nearby.Count == 0) NearbyScorchContacts.Remove(player);
         else NearbyScorchContacts.AddOrUpdate(player, nearby);
     }
@@ -300,7 +302,7 @@ public static partial class Game
             var ground = grounds[i];
             if (now >= ground.Until)
             {
-                foreach (var monster in ground.Contacts) ground.Release(monster);
+                foreach (var monster in ground.Contacts) ground.Release(monster, now);
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), null,
                     WorldId: ground.Object, RemovesObject: true));
                 grounds.RemoveAt(i);
@@ -327,7 +329,7 @@ public static partial class Game
                 standing.Add(monster);
             }
             foreach (var monster in ground.Contacts)
-                if (!standing.Contains(monster)) ground.Release(monster);
+                if (!standing.Contains(monster)) ground.Release(monster, now);
             ground.Contacts.Clear();
             ground.Contacts.UnionWith(standing);
         }

@@ -33,6 +33,65 @@ public static partial class Game
         }
     }
 
+    // A transfer can invalidate the shooter's outbox after the stun cancelled the attack.
+    // The visit, displacement and recovery still identify that stun even when the transfer
+    // invalidates incoming attacks again. Do not keep a departed session alive for it.
+    internal sealed class TravelFlinch(MonsterSkills.TravelMotion motion, int generation, double until,
+        float seconds, ProjectileSession session)
+    {
+        readonly SpawnedMonster.AreaBinding binding = motion.Binding;
+        readonly WeakReference<ProjectileSession> shooter = new(session);
+        public GameArea Area => binding.Area;
+
+        // A replacement may have started and ended between two sweeps. Once either
+        // consumer rejects this recovery, the other cannot resurrect it.
+        public bool Current(SpawnedMonster? m)
+        {
+            if (!ReferenceEquals(motion.PendingFlinch, this)) return false;
+            if (m is not null && ReferenceEquals(m.Binding, binding) && !m.Dead && m.Life > 0
+                && m.ActorActionGeneration == generation && m.FlinchUntil == until && !motion.NewerAction
+                && m.Walk.DisplacementHistoryOwner == motion.Action) return true;
+            motion.RetireFlinch();
+            return false;
+        }
+
+        public byte[]? Present(Player viewer, SpawnedMonster m)
+        {
+            if (!Current(m)) return null;
+            motion.RetireFlinch();
+            var packet = ProjectileTakeHit(viewer, binding.Id, m, until, seconds);
+            return m.WorldHidden ? null : packet;
+        }
+
+        public bool Finish(Player viewer)
+        {
+            binding.Area.Monsters.TryGetValue(binding.Id, out var m);
+            if (!Current(m) || m is null) return true;
+            if (shooter.TryGetTarget(out var owner) && owner.Active) return false;
+            if (Present(viewer, m) is { } packet) binding.Area.Delta.Add(binding.Id, packet);
+            return true;
+        }
+    }
+
+    static readonly Store<GameArea, List<TravelFlinch>> PendingTravelFlinches = new();
+
+    // The first surviving viewer due for a frame can publish a lost TakeHit to the area.
+    static void FinishTravelFlinches(Player viewer)
+    {
+        if (!PendingTravelFlinches.TryGetValue(viewer.Area, out var pending) || !CurrentGameRules) return;
+        for (int i = pending.Count - 1; i >= 0; i--)
+            if (pending[i].Finish(viewer)) pending.RemoveAt(i);
+    }
+
+    static byte[] ProjectileTakeHit(Player player, uint id, SpawnedMonster target, double until, float stunSeconds)
+    {
+        StopForTakeHit(target, AreaTime(player));
+        if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
+            && target.FlinchUntil == until)
+            target.FlinchUntil = LockstepRecoveryEnds(frame, stunSeconds);
+        return InstanceProtocol.ActorAnimation(id, stunSeconds, PlayerHitRecovery.TakeHitAnimation);
+    }
+
     public static void CommitBossStage(Player player, uint id, SpawnedMonster monster, double at)
     {
         var session = ProjectilesFor(player);
@@ -65,18 +124,16 @@ public static partial class Game
         // Native Actor TakeHit recovery (0x1d1), as the melee path sends: a rig-only clip (0x1b2) leaves the client
         // monster walking while the server's estimate has stopped (11-skills.md "Hit reaction").
         // Built in the send gate, which places a lockstep client's recovery in its frames (TakeHitPacket).
+        var interrupted = MonsterSkills.TravelForFlinch(target)?.CaptureInterruption();
         if (HitReaction.TryFlinch(target, stun, now, random))
         {
             double until = target.FlinchUntil;
             float stunSeconds = MathF.Max(0.05f, (float)(until - now));
-            session.World(id, () =>
-            {
-                double gateNow = AreaTime(player);
-                if (target.Walk.OnFrames(gateNow)) target.Walk.Cancel(gateNow);
-                if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && target.FlinchUntil == until)
-                    target.FlinchUntil = LockstepRecoveryEnds(frame, stunSeconds);
-                return InstanceProtocol.ActorAnimation(id, stunSeconds, PlayerHitRecovery.TakeHitAnimation);
-            }, GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Projectiles
+            var travel = interrupted?.Queue(until, stunSeconds, session);
+            if (travel is not null) PendingTravelFlinches.GetOrCreateValue(travel.Area).Add(travel);
+            session.World(id, () => travel is null
+                ? ProjectileTakeHit(player, id, target, until, stunSeconds) : travel.Present(player, target),
+                GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Projectiles
                 ? $"0x01d1 monster 0x{id:x} TakeHit recovery {stunSeconds:0.000} s (projectile {shot.Label})" : null);
         }
         // The life update follows its hit message in the attacker's turn (HitOrder); one with no hit message stays.

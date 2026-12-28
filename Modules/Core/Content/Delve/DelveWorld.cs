@@ -289,7 +289,7 @@ public sealed partial class DelveModule
     {
         var area = player.Area;
         var instance = player.Instance;
-        int expectedAction = actionToken ?? Interlocked.Increment(ref player.ActionCount);
+        int expectedAction = actionToken ?? BumpPlayerAction(player);
         bool StillValid() => module.Lifetime.IsActive && !player.Closed && !player.LeavingArea && player.PendingTransfer is null
             && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded
             && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
@@ -429,10 +429,8 @@ public sealed partial class DelveModule
                     if (!ReferenceEquals(client, player))
                         lock (client.Npcs) client.Npcs.Remove(old);
                     client.RemoveBlocker(old);
-                    if (client.TalkingTo == old)
+                    if (EndNpcTalk(client, old))
                     {
-                        client.TalkingTo = 0;
-                        client.InNpcTalk = false;
                         if (!client.Closed && !client.LeavingArea)
                             await Send(client, InstanceNpcs.Talk(0),
                                 $"0x0084 close dialogue for despawning DelveMinerMine 0x{old:x}");

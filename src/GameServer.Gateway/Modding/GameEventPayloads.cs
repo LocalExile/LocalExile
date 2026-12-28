@@ -288,6 +288,8 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public IReadOnlyList<int>? ConsumeSlots { get; set; }
     public MapDevice.Opening? Opening { get; set; } = opening;
     public string Reason { get; set; } = reason;
+    /// <summary>Whether a subscriber refused the opening with <see cref="Refuse"/>.</summary>
+    public bool Refused { get; private set; }
     public bool ReturnToSource { get; set; }
     /// <summary>Run only after device activation succeeds and the final map is known.</summary>
     public List<Func<Player, MapDevice.OpenMap, Task>> OnActivated { get; } = [];
@@ -297,6 +299,15 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public List<(string Content, string Message)> ContentWarnings { get; } = [];
     public IEnumerable<string> UnhandledContent => ContentWarnings
         .Where(w => !HandledContent.Contains(w.Content)).Select(w => w.Message);
+
+    /// <summary>Refuses the opening for good: nothing is used, and no later subscriber is asked. Setting
+    /// <see cref="Opening"/> to null instead lets a later one open something else with the same items.</summary>
+    public void Refuse(string why)
+    {
+        Opening = null;
+        Reason = why;
+        Refused = true;
+    }
 }
 
 /// <summary>A module's special reward pool added items for a player. Subscribers may add or change
@@ -410,26 +421,55 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
             GameEventOwners.Guard(nameof(DropRoll), nameof(Award), award);
     }
 
-    Action<List<ItemDrops.Drop>>? _transforms;
+    // Keep the original multicast delegate until a roll mixes callback signatures.
+    Delegate? _transforms;
 
     /// <summary>True when at least one post-roll transform was registered.</summary>
     public bool HasTransforms => _transforms is not null;
 
     /// <summary>Registers a post-roll callback that inspects or mutates the kill's rolled drops before they are
     /// stacked and placed on the ground. Multiple transforms run in registration order.</summary>
-    public void AddTransform(Action<List<ItemDrops.Drop>> transform)
+    public void AddTransform(Action<List<ItemDrops.Drop>> transform) => RegisterTransform(transform);
+
+    /// <summary>Registers a transform with the current roll's random stream, including on loot previews.</summary>
+    public void AddTransform(Action<List<ItemDrops.Drop>, Random> transform) => RegisterTransform(transform);
+
+    void RegisterTransform(Delegate transform)
     {
         ArgumentNullException.ThrowIfNull(transform);
-        _transforms += transform;
+        _transforms = _transforms is null || _transforms.GetType() == transform.GetType()
+            ? Delegate.Combine(_transforms, transform)
+            : WithRandom(_transforms) + WithRandom(transform);
     }
+
+    static Action<List<ItemDrops.Drop>, Random>? WithRandom(Delegate transform)
+    {
+        // Combining delegates needs the same runtime type, even for compatible parameter types.
+        if (transform.GetType() == typeof(Action<List<ItemDrops.Drop>, Random>))
+            return (Action<List<ItemDrops.Drop>, Random>)transform;
+        // Adapt each subscriber separately so a throwing multicast handler cannot skip its siblings.
+        Action<List<ItemDrops.Drop>, Random>? adapted = null;
+        foreach (var callback in Delegate.EnumerateInvocationList(transform))
+            if (callback is Action<List<ItemDrops.Drop>> legacy)
+                adapted += (drops, _) => legacy(drops);
+            else
+                adapted += ((Action<List<ItemDrops.Drop>, Random>)callback).Invoke;
+        return adapted;
+    }
+
+    /// <summary>For callers without a roll stream. RNG-aware transforms use <see cref="Random.Shared"/>.</summary>
+    public void ApplyTransforms(List<ItemDrops.Drop> drops) => ApplyTransforms(drops, Random.Shared);
 
     /// <summary>Runs every registered post-roll transform on <paramref name="drops"/>, in registration order.
     /// A transform that throws is logged and skipped so later transforms and drop placement still run.</summary>
-    public void ApplyTransforms(List<ItemDrops.Drop> drops)
+    public void ApplyTransforms(List<ItemDrops.Drop> drops, Random rng)
     {
-        if (_transforms is null) return;
-        foreach (var transform in Delegate.EnumerateInvocationList(_transforms))
-            GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyTransforms), () => transform(drops));
+        if (_transforms is Action<List<ItemDrops.Drop>> legacy)
+            foreach (var transform in Delegate.EnumerateInvocationList(legacy))
+                GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyTransforms), () => transform(drops));
+        else if (_transforms is Action<List<ItemDrops.Drop>, Random> aware)
+            foreach (var transform in Delegate.EnumerateInvocationList(aware))
+                GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyTransforms), () => transform(drops, rng));
     }
 
     Action<List<ItemDrops.Drop>>? _placing;

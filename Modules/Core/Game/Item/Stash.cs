@@ -164,42 +164,61 @@ public static partial class Game
     // the tab carrying that affinity bit in the tab list, which only the account's last tab does (AccountStash.Records).
     public static async Task OpenStash(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        await RefreshBenchBalance(player, clear: true);
-        player.Shop = null;
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
         if (player.StashObject == 0 || player.StashObject != use.TargetId) return;
         var at = player.StashAt;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, Player.StashBlockerSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 stash ({use}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
+        var area = player.Area;
+        var instance = player.Instance;
         if (arrive > now) await AreaDelay(player, arrive - now);
-        bool Current() => PlayerActionCurrent(player, action) && player.StashObject == use.TargetId
+        bool Current() => !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && PlayerActionCurrent(player, action) && player.StashObject == use.TargetId
             && player.StashAt == at
             && GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
-        if (!Current()) return;
-        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash");
-        if (!Current()) return;
-        player.Shop = null;
-        player.StashOpen = true;
-        player.GuildStashOpen = false;
-        player.TradeStashOpen = false;
-        var stash = StashOf(player);
-        // The panel keeps its tab while this connection lasts; only its first open here is moved to the account's last tab.
-        // A second 0x7b while it is open would close it (0x140dc2640 toggles), so the choice is made now.
+        NpcDialogue request;
+        long closeGen;
+        lock (player.Npcs)
+        {
+            if (!Current()) return;
+            request = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
+            closeGen = CloseBenchState(player);
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
+        if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash",
+            action, request) is not { } closed) return;
+        await RefreshBenchBalance(player, clear: true,
+            still: () => closed.Current() && Current() && NoBenchOpenSince(player, closeGen));
+        lock (player.Npcs)
+        {
+            // Choosing another NPC option during cancellation need not start a new walk.
+            if (!closed.Current() || !Current() || HasActiveNpcPanel(player)) return;
+            player.StashOpen = false;
+            player.GuildStashOpen = false;
+            player.TradeStashOpen = false;
+        }
+        var stash = PersonalStashOf(player);
+        // Only the first admitted open selects the account's last tab. A second 0x7b
+        // while the panel is open would close it (0x140dc2640 toggles).
         if (!player.StashOpened)
         {
-            player.StashOpened = true;
-            player.StashForcedTab = stash.LastTab;
-            player.StashForcedUntil = AreaTime(player) + StashForcedWindow;
+            int tab = stash.LastTab;
             await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, use.TargetId, StashSelectAffinity),
-                $"0x007b open the stash on tab {stash.LastTab} \"{stash.NameOf(stash.LastTab)}\" (affinity {StashSelectAffinity})",
-                still: Current);
+                $"0x007b open the stash on tab {tab} \"{stash.NameOf(tab)}\" (affinity {StashSelectAffinity})",
+                still: () => closed.TryOpenPanel(Current, () =>
+                {
+                    player.StashOpened = true;
+                    player.StashForcedTab = tab;
+                    player.StashForcedUntil = AreaTime(player) + StashForcedWindow;
+                    player.StashOpen = true;
+                }));
             // Clear the temporary selection affinity once the first open has selected the account's last tab.
             var tabs = stash.Records(null, SnapshotTabsSent(player, stash), ItemsFor(player));
             await Send(player, InstanceStash.TabList(tabs, stash.StashKind),
-                "0x0136 stash tab list without the last tab's select bit", still: Current);
+                "0x0136 stash tab list without the last tab's select bit",
+                still: () => closed.Current() && player.StashOpen);
         }
         else
         {
@@ -208,11 +227,13 @@ public static partial class Game
             {
                 var tabs = stash.Records(null, sentSnapshot, ItemsFor(player));
                 if (tabs.Any(t => !t.Loaded && sentSnapshot.Contains(t.Index)))
-                    await Send(player, InstanceStash.TabList(tabs), "0x0136 stash pages before reopen");
+                    await Send(player, InstanceStash.TabList(tabs), "0x0136 stash pages before reopen",
+                        still: () => closed.TryOpenPanel(Current));
             }
             await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, use.TargetId,
                 InstanceStash.NoAffinity),
-                "0x007b open the stash on the panel's own tab", still: Current);
+                "0x007b open the stash on the panel's own tab",
+                still: () => closed.TryOpenPanel(Current, () => player.StashOpen = true));
         }
     }
 
@@ -220,32 +241,52 @@ public static partial class Game
     // sends S→C 0x136 kind 2, S→C 0x02ae earnings balances, and S→C 0x7b kind 0x63. Refused in SSF.
     public static async Task OpenAsyncTradeStash(Player player)
     {
-        if (player.Closed || player.LeavingArea) return;
-        ClearNpcDialogueState(player);
-        await Send(player, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue for async-trade stash");
+        var dialogue = NpcDialogue.ForOption(player);
+        NpcDialogue closed;
+        long closeGen;
+        int action = player.ActionCount;
+        lock (player.Npcs)
+        {
+            if (player.Closed || player.LeavingArea || player.Sale is not null
+                || dialogue.TryClose() is not { } closing) return;
+            closed = closing;
+            player.StashOpen = false;
+            player.GuildStashOpen = false;
+            closeGen = CloseBenchState(player);
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
+        bool Current() => closed.Current() && PlayerActionCurrent(player, action)
+            && !player.StashOpen && !player.GuildStashOpen && !Volatile.Read(ref player.BenchOpen)
+            && player.ModuleWindow is null;
+        await closed.SendClose("0x0084 close NPC dialogue for async-trade stash");
         if (player.Character.Ssf)
         {
             await Send(player, InstanceChat.ChatLine("Merchant shop is unavailable in Solo Self-Found."),
-                "0x0017 async-trade refused (SSF)");
+                "0x0017 async-trade refused (SSF)", still: Current);
             return;
         }
-        await RefreshBenchBalance(player, clear: true);
-        player.Shop = null;
-        player.StashOpen = false;
-        player.GuildStashOpen = false;
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
-        player.TradeStashOpen = true;
-        player.TradeStashAt = player.Walk.Position(AreaTime(player));
+        await RefreshBenchBalance(player, clear: true,
+            still: () => Current() && NoBenchOpenSince(player, closeGen));
+        if (!Current()) return;
+        bool Admit()
+        {
+            lock (player.Npcs)
+            {
+                if (!Current()) return false;
+                player.TradeStashOpen = true;
+                player.TradeStashAt = player.Walk.Position(AreaTime(player));
+                return true;
+            }
+        }
         var trade = TradeStashOf(player);
         var tabs = trade.Records(null, SnapshotTabsSent(player, trade), ItemsFor(player));
         await Send(player, InstanceStash.TabList(tabs, InstanceStash.Trade),
-            $"0x0136 async-trade stash tab list: {tabs.Count} tab(s)");
+            $"0x0136 async-trade stash tab list: {tabs.Count} tab(s)", still: Current);
         await Send(player, InstanceAsyncTrade.EncodeEarnings(trade.TradeEarnings()),
-            "0x02ae async-trade earnings balances");
+            "0x02ae async-trade earnings balances", still: Current);
         await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenAsyncTradeStashUi),
-            "0x007b open async-trade stash window (0x63)");
+            "0x007b open async-trade stash window (0x63)", still: Admit);
     }
 
     // C→S 0x02ac: sends the full async-trade sale history snapshot (S→C 0x02ad, trailing isIncremental = 0).

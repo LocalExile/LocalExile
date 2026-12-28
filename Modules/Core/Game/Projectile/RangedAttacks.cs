@@ -10,7 +10,9 @@ public static partial class Game
         {
             var aim = (use.X, use.Y);
             int epoch = player.ProjectileEpoch;
-            double duration = DefaultAttackSeconds(player, use.Slot, CharacterPlayerStats(player));
+            bool stationary = player.Connection.LockstepClient && (use.Flags & 1) != 0;
+            double duration = stationary ? LockstepAttackSeconds(player, use.SkillId, use.Slot)
+                : DefaultAttackSeconds(player, use.Slot, CharacterPlayerStats(player));
             int? walkAction = null;
             if (!player.Connection.LockstepClient && (use.Flags & 1) == 0)
             {
@@ -26,7 +28,7 @@ public static partial class Game
                         double now = ProjectileWorldTime(player);
                         if (!player.ProjectileActive(epoch) || player.Paused || player.RageRetired || player.PlayerLife == 0
                             || PlayerActionBlocked(player, at, now) || !AttackReadyAt(player, now, player.NextAttackAt, duration)) return;
-                        walkAction = Interlocked.Increment(ref player.ActionCount);
+                        walkAction = BumpPlayerAction(player);
                         SetChannelSkill(player, 0, at);
                         arrive = player.Walk.Approach(use.X, use.Y, range, at, precision: RangedPrecision).At;
                     }
@@ -49,10 +51,37 @@ public static partial class Game
                     duration = DefaultAttackSeconds(player, use.Slot, CharacterPlayerStats(player));
                 }
             }
-            if (!TryBeginRangedAttack(player, at, duration, use.SkillId, use.Slot, out var shot, walkAction)) return;
+            double admittedFrame = LockstepFrameStartOr(player, at);
+            if (!TryBeginRangedAttack(player, at, duration, use.SkillId, use.Slot, out var shot, walkAction, stationary)) return;
             using var celestialAttack = BeginCelestialAttack(player, SkillCatalog.FirstSkillId);
             var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
                 still: () => OrdinaryRangedReleaseCurrent(player, shot.Action, epoch), attack: true);
+            if (stationary)
+            {
+                // The release clock belongs to the emitted swing. A refused echo cannot create a shot.
+                double start = 0;
+                while (OrdinaryRangedReleaseCurrent(player, shot.Action, epoch))
+                {
+                    bool sent = await SendWorldRecordsResult(player, player.Id, () =>
+                    {
+                        if (StopLockstepDefaultAttack(player, shot.Action, admittedFrame) is not { } stop) return null;
+                        start = stop.Start;
+                        return [InstanceProtocol.ActionStarted(player.Id, stop.From.X, stop.From.Y, use.X, use.Y,
+                            use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)];
+                    }, $"0x01ab stationary {projectileId} at ({use.X}, {use.Y})",
+                        still: () => OrdinaryRangedReleaseCurrent(player, shot.Action, epoch) && !player.Paused);
+                    if (sent)
+                    {
+                        if (!OrdinaryRangedReleaseCurrent(player, shot.Action, epoch)) return;
+                        await LaunchOrdinaryRanged(player, aim, duration, shot.Action, epoch, projectileId, use.Slot,
+                            shot.CriticalRoll, start, distiller);
+                        break;
+                    }
+                    if (!player.Paused) break;
+                    await AreaDelay(player, .016);
+                }
+                return;
+            }
             await ConfirmAndLaunchOrdinaryRanged(player,
                 [InstanceProtocol.ActionStarted(player.Id, shot.X, shot.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)],
                 $"0x01ab ranged attack ({projectileId}) at ({use.X}, {use.Y}) from ({shot.X}, {shot.Y}) (t={at:0.000})",

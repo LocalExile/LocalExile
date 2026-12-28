@@ -121,7 +121,7 @@ public static partial class Game
 
     // In the area's frame, with the connection's frames begun: a world record is the area's (Program.SendRecords puts it in
     // the frame every client of the area is written), whatever the client's network mode.
-    static bool InAreaFrame(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
+    internal static bool InAreaFrame(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
     /// <summary>Runs a shared world send across <paramref name="members"/> without duplicating records in framed areas:
     /// when <see cref="Program.ViewOf"/> is null, framed members (<see cref="InAreaFrame"/>) share one <c>Only: null</c>

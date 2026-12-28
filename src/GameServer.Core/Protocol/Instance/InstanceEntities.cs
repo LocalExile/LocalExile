@@ -2626,6 +2626,11 @@ public sealed record PrimordialAltarObject(
     public const uint Choice2UpsideExtra1 = 0x8d2f66e3;
     public const uint Choice2UpsideExtra2 = 0x0bf38232;
 
+    /// <summary>The Memory Altar has its own UI (<c>0x140c9c500</c>), which reads only these two keys: one modifier for
+    /// each half.</summary>
+    public const uint MemoryAltarChoice1 = 0xa65b6ae2;
+    public const uint MemoryAltarChoice2 = 0xde45464e;
+
     public readonly record struct BaseDataEntry(uint KeyHash, uint ModHash32, IReadOnlyList<int> StatValues);
 
     public static byte[] ActivatedUpdate(uint entityId, bool doodads = true) =>

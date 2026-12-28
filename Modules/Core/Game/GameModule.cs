@@ -66,6 +66,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveMonsterAegisOnUnload();
         Rules.RemoveMonsterArcticArmoursOnUnload();
         MonsterSkills.RemoveMonsterSelfBuffsOnUnload();
+        MonsterSkills.RemoveMonsterTravelOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
         Rules.RemoveTentaclePortalsOnUnload();
@@ -80,6 +81,7 @@ public sealed class GameModule : IModule, IDisposable
         global::ErsiVolatileRing.CleanupOnUnload();
         global::StagedAttack.CleanupOnUnload();
         global::TrialmasterTether.CleanupOnUnload();
+        global::ErebixDarkness.CleanupOnUnload();
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
@@ -232,6 +234,7 @@ public sealed class GameModule : IModule, IDisposable
         GameHooks.AreaPackDensity.Add(module.Manifest.Id, CapturedPackDensity.Apply);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.ReportPassiveRecovery);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
+        GameEvents.TransferFailed.Add(module.Manifest.Id, Rules.RefreshReturnedWeapon);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(global::Game.StepIntervalRulesTick));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetIntervalRules(player); return Task.CompletedTask; });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ClearLockstepPreFrames(player); return Task.CompletedTask; });
@@ -279,6 +282,18 @@ public sealed class GameModule : IModule, IDisposable
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickMapRunBoss(player)));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickSporeguardFungalGround(player, Rules.AreaTime(player))));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(global::ErebixDarkness.Tick));
+        GameEvents.MonsterKilled.Add(module.Manifest.Id, global::ErebixDarkness.OnMonsterKilled);
+        GameEvents.Kill.Add(module.Manifest.Id, kill =>
+        {
+            if (kill.PlayerKill || kill.Monster.Variety?.Row != global::ErebixDarkness.VarietyRow) return;
+            var instance = kill.Player.Instance;
+            var payload = new MonsterKill(kill.Player, Rules.ModMonster(kill.Monster, kill.At));
+            kill.Later(() => ReferenceEquals(kill.Player.Instance, instance)
+                ? global::ErebixDarkness.OnMonsterKilled(payload) : Task.CompletedTask);
+        });
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::ErebixDarkness.Leaving(player));
+        GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::ErebixDarkness.PlayerStats);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.MapBossDeath);
         // A dead monster's debuffs come off: each player's step for it.
         GameEvents.MonsterKilled.Add(module.Manifest.Id, kill =>
@@ -718,6 +733,23 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     }
 
     public IModuleLifetime? Lifetime { get; }
+    public void BeforeMonsterPathChange(SpawnedMonster monster, double at)
+    {
+        Rules.RecordDotMovement(monster, at);
+        // Allied actors have a separate damage pass with their own mitigation.
+        if (!monster.Bleeds.Burning && !monster.Ignites.Burning || monster.NonTargetable || monster.Binding is not { } binding) return;
+        if (monster.Bleeds.Burning && monster.Bleeds.AccruedThrough < at && binding.Area.ActiveBleedMonsters.Contains(binding.Id))
+            Rules.SettleBleeding(monster, at);
+        if (monster.Ignites.Burning && monster.Ignites.AccruedThrough < at && binding.Area.ActiveIgniteMonsters.Contains(binding.Id))
+            Rules.SettleMovingIgnite(monster, at);
+    }
+
+    public void BeforeMonsterForgetsSource(SpawnedMonster monster, uint source, double at) =>
+        Rules.ForgetAilmentSource(monster, source, at);
+
+    public void MonsterAilmentChanged(SpawnedMonster monster, MonsterElementalAilments.Kind kind, double at,
+        MonsterElementalAilments.Effect? refreshed) => Rules.UpdateAilmentMarks(monster, kind, at, refreshed);
+
     public int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) =>
         kind == PlayerElementalAilments.Kind.Shock
             ? (int)Math.Clamp((long)limit + get(Stat.ShockMaximumMagnitudePlusPctOnSelf), 0, int.MaxValue)

@@ -946,11 +946,11 @@ public static class BlightTowers
                         {
                             if (chillPct > 0)
                                 t.M.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillDur, now,
-                                    TowerChillStats,
-                                    key => t.M.Effects[key], area: 1, stated: chillPct);
+                                    TowerChillStats, key => t.M.Effects[key], area: 1, stated: chillPct,
+                                    rules: default, attachment: null, ownAilment: false);
                             if (freezeMs > 0)
                                 t.M.Ailments.Freeze(freezeMs / 1000.0, now, ZeroStats, s => t.M.Effects[s],
-                                    area: 1, new() { BypassHitDurationThreshold = true });
+                                    area: 1, new() { BypassHitDurationThreshold = true }, ownAilment: false);
                         });
                 }
                 break;
@@ -1271,7 +1271,7 @@ public static class BlightTowers
                     }
                     foreach (uint id in patch.Targets)
                         if (!covered.Contains(id) && player.Area.Monsters.TryGetValue(id, out var previous))
-                            previous.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, patch.Id);
+                            previous.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, patch.Id, now);
                     if (!active)
                     {
                         expired.Add(patch.Id);
@@ -1475,7 +1475,8 @@ public static class BlightTowers
     }
 
     static void ApplyTowerAilment(SpawnedMonster m, MonsterElementalAilments.Kind kind, double seconds, int magnitude, double now) =>
-        m.Ailments.WithoutDamage(kind, seconds, now, ZeroStats, s => m.Effects[s], area: 1, stated: magnitude);
+        m.Ailments.WithoutDamage(kind, seconds, now, ZeroStats, s => m.Effects[s], area: 1, stated: magnitude,
+            rules: default, attachment: null, ownAilment: false);
 
     static async Task StepMinionTower(Player player, Defence d, Spot spot, BlightTables.Tower tower,
         string minionVarietyId, int baseCount, int empower, IReadOnlyDictionary<uint, int> ringStats, double moreDamageFactor, double now,

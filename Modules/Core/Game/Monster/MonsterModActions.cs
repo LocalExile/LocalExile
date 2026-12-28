@@ -215,7 +215,7 @@ public static partial class Game
             monster.QueuedActionGeneration = monster.ActionGeneration;
             monster.MeleeClock = null;
             monster.LastTarget = null;
-            var here = monster.Walk.Position(sendNow);
+            var here = GroundedMonsterCell(monster, monster.Walk.Position(sendNow));
             bool wasMoving = monster.Walk.Moving(now) || monster.Walk.Moving(sendNow)
                 || monster.Walk.Destination != here || monster.ClientActionWalkStop is not null;
             monster.Walk.Cancel(now);
@@ -270,7 +270,7 @@ public static partial class Game
             monster.MeleeClock = null;
             monster.ClientActionWalkStop = null;
             monster.LastTarget = null;
-            monster.Walk.Cancel(now);
+            if (!monster.Walk.OnFrames(now)) InterruptMonsterWalk(monster, now);
             monster.FlinchUntil = until;
             var packet = TakeHitPacket(viewer, monsterId, monster, monster.FlinchUntil, now);
             if (monster.FlinchUntil > monster.BusyUntil) monster.BusyUntil = monster.FlinchUntil;

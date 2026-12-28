@@ -20,6 +20,7 @@ internal static class DeepwaterLocker
     public const byte LockerUi = 0x6e;
     /// <summary>The locker window's owner (ClientState.ModuleWindow).</summary>
     public const string LockerWindow = "deepwater-locker";
+    public static bool IsOpen(Player player) => player.ModuleWindow == LockerWindow;
     public const string ChartLocker = "Metadata/MiscellaneousObjects/Deepwater/ChartLocker";
     public const string Sulphur = "Metadata/Items/Currency/CurrencyDeepwater";
     public static uint SulphurHash => InstanceEntities.ObjectTypeHash(Sulphur);
@@ -60,6 +61,7 @@ internal static class DeepwaterLocker
         UnchartedRow => DeepwaterCharts.IsChart(ItemsFor(player), item) ? null : "only a Chart goes into the chart device",
         ChartedRow => Charted(ItemsFor(player), item) ? null : "only a charted Chart goes into the charted inventory (G)",
         ActiveRow => "the active chart slot is the server's",
+        LockerRow when !IsOpen(player) => "the locker is not open",
         LockerRow => RegionOf(item.TypeHash) is null ? "the Chart Locker takes only Charts and Dead Man's Sulphur" : null,
         _ => null,
     };
@@ -69,6 +71,7 @@ internal static class DeepwaterLocker
     public static bool RefusedPlace(IModuleContext module, Player player, InstanceItems.PlaceItem place)
     {
         if (place.InventoryId != PlayerInventories.InventoryId(LockerRow)) return false;
+        if (!IsOpen(player)) return true;
         if (ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault() is not { } held || RegionOf(held.Item.TypeHash) is not { } region) return false;
         var shape = ShapeOf(held.Item) ?? new(1, 1, "");
         if (region.Holds((int)place.X, (int)place.Y, shape.Width, shape.Height)) return false;
@@ -86,7 +89,7 @@ internal static class DeepwaterLocker
         byte from = move.Into ? move.FromExpanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory : LockerRow;
         string what = $"0x0111 Ctrl + click item {move.ItemId} {(move.Into ? "into" : "out of")} the Chart Locker";
         var it = items.Items(from).FirstOrDefault(i => i.Id == move.ItemId);
-        string? why = it is null ? $"not in row {from}" : player.ModuleWindow != LockerWindow ? "the locker is not open" : null;
+        string? why = it is null ? $"not in row {from}" : !IsOpen(player) ? "the locker is not open" : null;
         if (why is null && move.Into && RegionOf(it!.Item.TypeHash) is null) why = "the Chart Locker takes only Charts and Dead Man's Sulphur";
         if (why is not null)
         {

@@ -25,6 +25,15 @@ public sealed partial class UniqueCatalog
         /// <summary>The same option can be drawn again, also after an earlier pool drew it, unless an option's
         /// <see cref="RollOption.Excludes"/> forbids it.</summary>
         public bool Repeats { get; init; }
+
+        /// <summary>From this item level the pool draws <see cref="HighLevelCount"/> rows instead of the base count;
+        /// set only when that is more (Watcher's Eye: 3 from item level 86). <see cref="Count"/> is the count at the
+        /// definition's own item level; the export gives <see cref="BaseCount"/> instead.</summary>
+        public int? HighLevel { get; init; }
+
+        /// <summary>The group's own count, below <see cref="HighLevel"/>, whatever the definition's item level; set with it.</summary>
+        public int? BaseCount { get; init; }
+        public int? HighLevelCount { get; init; }
     }
 
     internal enum RollSource { RollGroup, ThatWhichWasTaken, RationalDoctrine, Nebulis, MilitantFaith, CorruptedImplicit, Forbidden, Impossible }
@@ -156,7 +165,12 @@ public sealed partial class UniqueCatalog
                     options.Add(new RollOption(mod, weight) { Excludes = repeats ? PrecursorExclusions.GetValueOrDefault(mod.Id, []) : [] });
             }
             yield return new RollPool(group.Section, count, options)
-                { Source = RollSource.RollGroup, ExcludeExisting = !repeats, Repeats = repeats };
+                {
+                    Source = RollSource.RollGroup, ExcludeExisting = !repeats, Repeats = repeats,
+                    HighLevel = group.HighLevel is >= 1 and <= 100 && group.HighLevelCount > group.Count ? group.HighLevel : null,
+                    HighLevelCount = group.HighLevel is >= 1 and <= 100 && group.HighLevelCount > group.Count ? group.HighLevelCount : null,
+                    BaseCount = group.HighLevel is >= 1 and <= 100 && group.HighLevelCount > group.Count ? group.Count : null,
+                };
         }
     }
 

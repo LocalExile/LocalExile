@@ -144,12 +144,12 @@ public static partial class Game
         public HashSet<SpawnedMonster> Contacts = [];
         public HashSet<SpawnedMonster> Scratch = [];
 
-        public void Clear(SpawnedMonster monster) =>
-            monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, SourceId);
+        public void Clear(SpawnedMonster monster, double now) =>
+            monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, SourceId, now);
 
-        public void ClearContacts()
+        public void ClearContacts(double now)
         {
-            foreach (var monster in Contacts) Clear(monster);
+            foreach (var monster in Contacts) Clear(monster, now);
             Contacts.Clear();
             Scratch.Clear();
         }
@@ -172,7 +172,8 @@ public static partial class Game
     internal static void ClearItemShockedGrounds(Player player)
     {
         if (!ItemShockedGrounds.TryGetValue(player, out var patches)) return;
-        foreach (var patch in patches) patch.ClearContacts();
+        double now = AreaTime(player);
+        foreach (var patch in patches) patch.ClearContacts(now);
         patches.Clear();
         ItemShockedGrounds.Remove(player);
     }
@@ -753,11 +754,20 @@ public static partial class Game
                         }
                         if (bestMonster is null) break;
                         hitSet.Add(bestId);
+                        int blockedPct = 0;
+                        if (MonsterBlocks(bestMonster, rng, spell: false, now, gem.Stats, playerStats,
+                            projectile: true, playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: local))
+                        {
+                            QueueMonsterTempestShieldLocked(player, bestMonster, now);
+                            blockedPct = MonsterBlockedDamagePct(bestMonster);
+                            if (blockedPct == 0) continue;
+                        }
                         // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
                         StunHit stun = default;
                         if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
                             baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
-                            out bool critical, out var resisted, out _, out _, leech, beforeHit: (cull, amount, parts, crit) =>
+                            out bool critical, out var resisted, out _, out _, leech, blockedPct: blockedPct,
+                            beforeHit: (cull, amount, parts, crit) =>
                             {
                                 stun = ItemSkillStun(player, gem, bestMonster, amount, parts, true, crit, playerStats);
                                 return StunCullsLocked(ref stun, cull, bestMonster, playerStats, gem.Stats, now, rng);
@@ -888,7 +898,7 @@ public static partial class Game
             var patch = list[i];
             if (!player.ProjectileActive(patch.Epoch) || now >= patch.EndsAt)
             {
-                patch.ClearContacts();
+                patch.ClearContacts(now);
                 list.RemoveAt(i);
                 continue;
             }
@@ -912,7 +922,7 @@ public static partial class Game
                 standing.Add(monster);
         }
         foreach (var monster in patch.Contacts)
-            if (!standing.Contains(monster)) patch.Clear(monster);
+            if (!standing.Contains(monster)) patch.Clear(monster, now);
         patch.Contacts.Clear();
         (patch.Contacts, patch.Scratch) = (standing, patch.Contacts);
     }

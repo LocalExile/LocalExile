@@ -1211,7 +1211,10 @@ public static partial class Game
                     ? SupportedAccuracy(player, skillId, AttackHand.Off) : null;
                 var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
                 var mainPen = splitDualStrike ? WithLowManaLightningPenetration(player, playerStats, skillStats, pen) : pen;
-                var ailmentStats = WithWeaponAilmentStats(skillStats, local, otherWeapon: off?.LocalSources);
+                var ailmentStats = shieldWeapon is null && weapon.ItemClass is not null
+                    ? WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand: swingHand == AttackHand.Off,
+                        otherWeapon: off?.LocalSources, weaponClass: weapon.ItemClass) ?? skillStats
+                    : WithWeaponAilmentStats(skillStats, local, otherWeapon: off?.LocalSources);
                 var resMods = HitResistMods(playerStats, skillStats, local);
                 int critMult = SupportedCriticalMultiplier(player, skillId);
                 bool meleeStrike = SkillsFor(player).IsMelee(gem.Effect);
@@ -1512,7 +1515,7 @@ public static partial class Game
                     SpawnedMonster.NativeKnockback? knockback = null;
                     if (!m.Invulnerable)
                     {
-                        if (meleeStrike && !splashMore.ContainsKey(id))
+                        if (meleeStrike)
                             HallowOnMeleeHit(player, m, ailmentStats, now, playerStats, actor: w.Id);
                         if (i == 0 && pestilentStrike)
                             MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, now);
@@ -1531,12 +1534,17 @@ public static partial class Game
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                             sourceEffect: gem.Effect, poison: ailmentMore == 1 ? hitPoisonSettings : RepeatAilment(hitPoisonSettings, ailmentMore),
-                            sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
+                            sourceSkill: skillId, blind: WithWeaponHandBlind(
+                                BlindHitInput.Capture(playerStats, skillStats, local).WithWeapon(off?.LocalSources),
+                                playerStats, skillStats, swingHand == AttackHand.Off || off is not null),
                             ownHit: false, playerAilmentOwned: false,
                             weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, weapon)
                                 || offInputs is not null && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, off),
                             hitOrigin: warriorPos, attackerSize: LivingCollision.Size(w.Monster),
-                            weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                            weaponWitherChance: Math.Max(local?.GetValueOrDefault(
+                                Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                                off?.LocalSources?.GetValueOrDefault(
+                                    Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0),
                             decay: new(DecayActor.Player, More: factor), witherAttacker: w.Id);
                     knockback = TakeNativeKnockbackLocked(m);
                         var hitIgnite = splitDualStrike ? hitIgniteSettings
@@ -1547,9 +1555,11 @@ public static partial class Game
                                 critical, now, default, out _, playerIgnite: false, ailmentOwned: false) is { } ign)
                             dotPackets.AddRange(ign);
                         if (!m.Ailments.Shattered && rolled[DamageType.Physical].Max > 0
-                            && BleedOnHitLocked(player, id, m, ailmentMore == 1 ? hitBleedSettings : RepeatAilment(hitBleedSettings, ailmentMore),
+                            && BleedOnHitLocked(player, id, m,
+                                (ailmentMore == 1 ? hitBleedSettings : RepeatAilment(hitBleedSettings, ailmentMore))
+                                    with { KillCreditOnly = true },
                                 critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
-                                attackHit: true, impaleToken: impaleToken) is { } bld)
+                                attackHit: true, impaleToken: impaleToken, spreadOwner: player) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

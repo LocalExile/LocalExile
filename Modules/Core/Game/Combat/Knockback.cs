@@ -159,7 +159,9 @@ static partial class Game
 
     static void CommitKnockback(SpawnedMonster m, (int X, int Y) to, double now, GameArea? area)
     {
+        m.Ailments.SettleExpiryHolds(now, includeActive: true);
         m.Walk.Teleport(to.X, to.Y, now);
+        m.Ailments.SettleEndedHolds(now);
         m.KnockbackPending = (to.X, to.Y);
         m.SlidePending = null;
         m.NativeKnockbackPending = null;
@@ -170,6 +172,7 @@ static partial class Game
         if (area is not null) CancelMonsterAction(area, m);
         else
         {
+            MonsterSkills.InterruptTravel(m, now);
             m.SwingGeneration = null;
             m.QueuedActionGeneration = null;
         }

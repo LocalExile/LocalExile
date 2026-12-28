@@ -440,6 +440,7 @@ public static partial class MemoryTears
         });
         GameEvents.RulesetEvent.Add(owner, OnRulesetEvent);
         GameEvents.NpcOptionPicked.Add(owner, OnNpcOptionPicked);
+        RegisterMemoryMap(owner);
     }
 
     static bool IsTrackedMemoryMonster(string varietyId) => varietyId is
@@ -615,15 +616,18 @@ public static partial class MemoryTears
 
         // 1. Handle C→S 0x0297 Memory Line device activation or MemoryLine items placed in the Map Device.
         bool isMemoryDevice = request.Target == MemoryLineActivateTarget;
+        var memoryMap = request.Slots.FirstOrDefault(s => IsMemoryMap(s.SourceItem));
         var memoryItem = request.Slots.FirstOrDefault(s => s.Class == MapDevice.MemoryLineClass);
         if (memoryItem.Class == MapDevice.MemoryLineClass)
         {
             ResolveMemoryLineItemOpening(request, memoryItem);
+            if (memoryMap.SourceItem is not null) KeepMemoryMap(request);
+            if (isMemoryDevice && request.Opening is null) request.Refuse(request.Reason);
             return;
         }
-        if (isMemoryDevice && request.Opening is null)
+        if (isMemoryDevice)
         {
-            ResolveActiveOriginatorMemoryOpening(request, data);
+            ResolveActiveOriginatorMemoryOpening(request, data, memoryMap);
             return;
         }
 
@@ -704,39 +708,38 @@ public static partial class MemoryTears
         request.Reason = "";
     }
 
-    static void ResolveActiveOriginatorMemoryOpening(MapOpening request, ISavedData data)
+    static void ResolveActiveOriginatorMemoryOpening(MapOpening request, ISavedData data, MapDevice.Slot map)
     {
         var lines = LoadLines(data);
         if (lines.Count == 0)
         {
-            request.Reason = "You have no active Originator Memory Line. Speak to Eagon or find a Memory Tear in T14+ maps.";
+            request.Refuse(
+                "You have no active Originator Memory Line. Speak to Eagon or find a Memory Tear in T14+ maps.");
             return;
         }
         var active = lines[0];
         bool isFinal = active.CurrentStepIndex >= active.TotalSteps - 1;
-        MapDevice.MapArea? area = null;
-        if (isFinal && _areasById.TryGetValue(active.FinalAreaId, out var finalInfo))
+        if (map.SourceItem is { } made && !IsMapOf(made, active))
         {
-            area = new MapDevice.MapArea(finalInfo.Hash16, finalInfo.Id, finalInfo.Name, Math.Clamp(active.Tier, 14, 16))
-            {
-                Level = Math.Max(finalInfo.Level, MapDevice.MapLevel(active.Tier)),
-                UsesAtlas = true,
-            };
+            request.Refuse("This map belongs to another step of your Memory Line. Speak to Eagon again.");
+            return;
         }
-        else if (active.CurrentStepIndex < active.StepNodeIds.Count
-            && AtlasProgress.Find(active.StepNodeIds[active.CurrentStepIndex]) is { } node
-            && node.Areas.FirstOrDefault() is { } stepAreaId
-            && _areasById.TryGetValue(stepAreaId, out var stepInfo))
+        if ((map.SourceItem is { } own ? MemoryMapArea(request.Player, own, active) : StepArea(active)) is not { } area)
         {
-            area = new MapDevice.MapArea(stepInfo.Hash16, stepInfo.Id, stepInfo.Name, Math.Clamp(active.Tier, 14, 16))
-            {
-                Level = MapDevice.MapLevel(Math.Clamp(active.Tier, 14, 16)),
-                UsesAtlas = true,
-            };
+            request.Refuse("Unable to resolve the next area in your Memory Line.");
+            return;
         }
-        if (area is null)
+        if (map.SourceItem is null && request.Slots.Count > 0)
         {
-            request.Reason = "Unable to resolve the next area in your Memory Line.";
+            // Without its map the line would open and the scarabs would be used up for nothing.
+            request.Refuse(
+                "The Memory Line's map is not in Eagon's Map Device. Take an item out and speak to him again.");
+            return;
+        }
+        // The device checked the map, its scarabs and fragments against the step's area. Its refusal and reason stand.
+        if (map.SourceItem is not null && request.Opening is null)
+        {
+            request.Refuse(request.Reason);
             return;
         }
         var extraStats = new Dictionary<uint, int>
@@ -758,10 +761,13 @@ public static partial class MemoryTears
         foreach (var reward in active.AltarRewards ?? [])
             extraStats[reward.Stat] = extraStats.GetValueOrDefault(reward.Stat) + reward.Value;
 
-        var mods = new MapMods(extraStats) { Implicit = extraStats, MapRarity = ItemRarity.Rare };
-        request.Opening = new MapDevice.Opening(area, mods)
+        var opening = request.Opening is { } mapped ? mapped with { Mods = WithLineStats(mapped.Mods, extraStats) }
+            : new(area, new MapMods(extraStats) { Implicit = extraStats, MapRarity = ItemRarity.Rare });
+        request.Opening = opening with
         {
-            ContentData = new Dictionary<string, string>
+            // Twist of Fate rerolls the map, but the line still leads to its own area.
+            Area = opening.Area.Hash16 == area.Hash16 ? opening.Area : area,
+            ContentData = new Dictionary<string, string>(opening.ContentData ?? new Dictionary<string, string>())
             {
                 ["memory.lineId"] = active.LineId.ToString(),
                 ["memory.typeId"] = active.TypeId,
@@ -769,8 +775,12 @@ public static partial class MemoryTears
                 ["memory.final"] = isFinal ? "1" : "0",
             },
         };
-        if (request.Slots.Count == 0)
-            request.ConsumeSlots = [];
+        if (request.Slots.Count == 0) request.ConsumeSlots = [];
+        request.OnActivated.Add((player, _) =>
+        {
+            CloseMemoryMapWindow(player);
+            return Task.CompletedTask;
+        });
         request.Reason = "";
     }
 
@@ -780,7 +790,14 @@ public static partial class MemoryTears
     {
         if (string.Equals(ev, "open_memory_line", StringComparison.OrdinalIgnoreCase))
         {
+            var (talkingTo, window) = (player.TalkingTo, player.ModuleWindow);
+            await PrepareMemoryMap(player);
             await SendMemoryLines(player);
+            // The player can leave, or start something else, while these are sent.
+            if (player.Closed || player.LeavingArea || player.TalkingTo != talkingTo || player.ModuleWindow != window)
+                return true;
+            player.ModuleWindow = MemoryMapWindow;
+            player.ModuleWindowAnchor = null;
             await Send(player, InstanceWaypoints.OpenUi(MemoryLinesMapDeviceUi, npcId),
                 $"0x007b open Eagon Memory Lines Map Device (NPCTalk {talk.Row})");
             return true;
@@ -1807,10 +1824,8 @@ public static partial class MemoryTears
     {
         if (state.Completed) return;
         state.Completed = true;
-        if (state.EagonId != 0 && player.TalkingTo == state.EagonId)
+        if (state.EagonId != 0 && EndNpcTalk(player, state.EagonId))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close EagonFragmentedMemory dialogue");
         }
         if (state.EagonId != 0 && global::Game.Npcs.Find(EagonFragmentedMemoryPath) is { Components: { } eagonComponents } eagon)

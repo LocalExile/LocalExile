@@ -83,25 +83,29 @@ static partial class HideoutEditingFeature
     static async Task ForgetDecoration(Player player, uint id)
     {
         global::Game.ForgetStationaryCollision(player, id);
-        List<Player>? benches = null;
+        List<(Player Viewer, long CloseGen)>? benches = null;
         foreach (var member in AreaPlayers(player))
         {
             member.HideoutEditor.Unregister(id);
             member.RemoveBlocker(id);
             if (id == member.StashObject) member.StashOpen = false;
             if (id == member.GuildStashObject) member.GuildStashOpen = false;
-            if (id == member.CraftingBenchObject && member.BenchOpen)
+            if (id == member.CraftingBenchObject)
             {
-                member.BenchOpen = false;
-                (benches ??= []).Add(member);
+                long closeGen = global::Game.CloseBenchState(member);
+                (benches ??= []).Add((member, closeGen));
             }
             member.SetHideoutDoodad(id, null);
         }
         if (benches is not null)
-            foreach (var viewer in benches)
+            foreach (var (viewer, closeGen) in benches)
             {
                 if (viewer.Closed || viewer.LeavingArea) continue;
-                try { await RefreshBenchBalance(viewer, clear: true); }
+                try
+                {
+                    await RefreshBenchBalance(viewer, clear: true,
+                        still: () => global::Game.NoBenchOpenSince(viewer, closeGen));
+                }
                 catch (Exception ex) when (IsDisconnectError(ex)) { }
             }
     }
