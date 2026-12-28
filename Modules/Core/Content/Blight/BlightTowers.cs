@@ -355,8 +355,8 @@ public static class BlightTowers
             "PetrificationTower" => ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerCooldownRecoveryPlusPct),
             _ => 0,
         };
-        return Math.Max(interval / Math.Max(0.25, 1.0 + recoveryPct / 100.0),
-            cast / Math.Max(0.25, 1.0 + speedPct / 100.0));
+        return Math.Max(0.10, Math.Max(interval / Math.Max(0.25, 1.0 + recoveryPct / 100.0),
+            cast / Math.Max(0.25, 1.0 + speedPct / 100.0)));
     }
 
     static double TowerDamageBonusPct(string towerId, IReadOnlyDictionary<uint, int> ringStats) => towerId switch

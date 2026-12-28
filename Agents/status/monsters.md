@@ -270,7 +270,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Abyss Vendigo's combo hits at its three contacts.
 - Ahuatotli releases its blood meteors, with our own spread and landing size.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
-- Kaom: one skull per 10/13/16 shut spawners; an archer and fire add each wave (checked offline).
+- Kaom: one skull at each of 10/13/16 spawners, the shut ones first; an archer and a fire add each wave (checked offline).
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard
