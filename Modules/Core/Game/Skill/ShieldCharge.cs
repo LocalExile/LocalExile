@@ -372,7 +372,7 @@ public static partial class Game
             if (player.Connection.LockstepClient)
             {
                 double frameStart = player.Connection.LockstepFrame?.Start ?? startAt;
-                string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+                string ao = PlayerAnimatedObject(player);
                 double cutIn = endSeconds * Animations.AttackCutIn(ao, AnimationWeaponProfileFor(player), "bash1");
                 player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, Math.Min(startAt + endSeconds, frameStart + cutIn));
             }
@@ -545,7 +545,7 @@ public static partial class Game
         }
         else
         {
-            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+            string ao = PlayerAnimatedObject(player);
             arrives += endSeconds * Animations.AttackCutIn(ao, AnimationWeaponProfileFor(player), "bash1");
         }
         var endHit = new HashSet<uint>();
@@ -637,7 +637,7 @@ public static partial class Game
         }
         if (!charged)
         {
-            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+            string ao = PlayerAnimatedObject(player);
             double cutIn = run.EndAttackSeconds * Animations.AttackCutIn(ao, AnimationWeaponProfileFor(player), "bash1");
             if (cutIn > 0)
             {

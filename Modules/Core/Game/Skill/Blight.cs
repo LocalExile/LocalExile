@@ -205,10 +205,10 @@ public static partial class Game
     internal static void ScheduleVaalBlight(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, int castMs, double startedAt, VaalUseReservation vaalUse, Func<bool> current)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using var mutation = ProjectileMutation(player, advance: false);
         var source = SupportedSkill(player, gem.Id);
-        double contact = startedAt + castMs / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double contact = startedAt + castMs / 1000d * spellAreaRelease;
         ProjectilesFor(player).ScheduleVaalBlight(gem.Id, source, aim, contact,
             () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration,
             () => CharacterPlayerStats(player), vaalUse.PactDamageMore,

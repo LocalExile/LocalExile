@@ -248,7 +248,7 @@ public static partial class Game
     // attack may start (which would cancel the hit).
     public static double AttackContactDelay(Player player, double attackSeconds, bool approach)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         double contact = Animations.AttackContact(ao, AnimationWeaponProfileFor(player));
         return AttackTiming.ContactDelay(attackSeconds, contact, approach ? HitContactOffsetSeconds() : 0);
     }
@@ -261,7 +261,7 @@ public static partial class Game
     public static double GemAttackContactDelay(Player player, int effect, double attackSeconds,
         out string? clip, out double fraction)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         var weapon = AnimationWeaponProfileFor(player);
         // A transfigured gem (Id + AltX / AltY) swings its base gem's clip: Holy Sweep of Hammerfalls (SweepAltX) shares
         // Sweep's Animation row (173) and its sweep_maul, whose contact is 350 of 1375 ms; without it the hit fell back
@@ -293,7 +293,7 @@ public static partial class Game
     {
         if (contactClip is not null)
         {
-            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+            string ao = PlayerAnimatedObject(player);
             var weapon = AnimationWeaponProfileFor(player);
             if (Animations.SkillAttackContactAt(ao, weapon, contactClip, 0) is { } first
                 && Animations.SkillAttackContactAt(ao, weapon, contactClip, 1) is { } second && second.Contact > first.Contact)
@@ -320,7 +320,7 @@ public static partial class Game
     public static double DefaultAttackContactDelay(Player player, double attackSeconds,
         (int X, int Y) from, (int X, int Y) stop, double departedAt, double arrivedAt, ushort sequence)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         double contact = Animations.DefaultAttackContactSeconds(ao, AnimationWeaponProfileFor(player), sequence, attackSeconds) / attackSeconds;
         bool approach = !player.Connection.LockstepClient && arrivedAt > departedAt && stop != from;
         return AttackTiming.ContactDelay(attackSeconds, contact, approach ? HitContactOffsetSeconds() : 0, early: !player.Connection.LockstepClient);
@@ -2882,7 +2882,7 @@ public static partial class Game
         int? castDuration = CastMs(player, gem.Effect, skillId);
         if (castDuration is null) return;
         double delay = castDuration.Value / 1000.0
-            * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject))
+            * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject))
             + repeatDelay;
         if (swingAt is { } swung) delay -= AreaTime(player) - swung;
         await AreaDelay(player, Math.Max(0.05, delay));
@@ -3488,7 +3488,7 @@ public static partial class Game
         async Task PlayFlameDashRepeats(double castSeconds)
         {
             double start = swingAt ?? AreaTime(player);
-            double contact = castSeconds * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            double contact = castSeconds * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
             int action = actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount;
             int epoch = player.ProjectileEpoch;
             var rules = CombatLifetime;
@@ -3602,7 +3602,7 @@ public static partial class Game
             if (arc && CastMs(player, gem.Effect, skillId) is int arcMs)
             {
                 double windup = sealDelay + arcMs / 1000d
-                    * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+                    * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
                 var session = ProjectilesFor(player);
                 long due = GameServer.Core.Projectiles.ProjectileRuntime.Time(Math.Max(AreaTime(player),
                     session.Runtime.Now / (double)GameServer.Core.Projectiles.ProjectileRuntime.QuantaPerSecond) + windup);
@@ -3616,7 +3616,7 @@ public static partial class Game
             if (timedAreaCast is int timedAreaWindup)
             {
                 double windup = sealDelay + timedAreaWindup / 1000d
-                    * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+                    * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
                 var session = ProjectilesFor(player);
                 session.ScheduleTimedAreaSpell(gem, to, targetId, windup, sequence, CanReleaseTimedSpell, criticalRoll, sacrifice, more, repeat,
                     suspendExtraAreas: release == 0 ? cascadeAreas : null);
@@ -3627,7 +3627,7 @@ public static partial class Game
             if (fallingStorm is { } storm)
             {
                 double windup = sealDelay + storm.Cast / 1000d
-                    * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+                    * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
                 storm.Session.ScheduleFallingStorm(gem, to, windup, CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more,
                     suspendExtraAreas: release == 0 ? cascadeAreas : null);
                 for (int i = 0; i < cascadeAreas.Count; i++)
@@ -3661,7 +3661,7 @@ public static partial class Game
             {
                 bool Current() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
                 double windup = sealDelay + spatialCast / 1000d
-                    * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+                    * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
                 var session = ProjectilesFor(player);
                 for (int i = -1; i < cascadeAreas.Count; i++)
                     session.ScheduleSpatialSpell(gem, from, i < 0 ? to : cascadeAreas[i], windup + WaveDelay(i),

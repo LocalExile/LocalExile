@@ -89,7 +89,7 @@ public static partial class Game
         int variation = StormCallVariation(player, skillId, gem.Effect, gem.Gem, SupportedSkill(player, skillId).Stats);
         bool TokenCurrent() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
         double delay;
-        delay = sealDelay + castMs.Value / 1000.0 * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+        delay = sealDelay + castMs.Value / 1000.0 * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
         await AreaDelay(player, Math.Max(0.05, delay));
         await WhilePaused(player);
         await PlaceStormCallMarker(player, skillId, gem, at, repeat, criticalRoll, sacrifice, damageMore, TokenCurrent,

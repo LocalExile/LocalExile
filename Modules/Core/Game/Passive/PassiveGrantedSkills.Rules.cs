@@ -608,7 +608,7 @@ public static partial class Game
             if (now >= player.Walk.ArrivesAt) run = 0;
             return 0;
         }
-        var rig = SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        var rig = VisualClassFor(player).AnimatedObject;
         int steps = PassiveGrantedSkills.Footsteps(before, run, Animations.RunClip(rig, AnimationWeaponProfileFor(player)));
         if (now >= player.Walk.ArrivesAt) run = 0;
         return steps;

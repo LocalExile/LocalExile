@@ -61,7 +61,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         int recoveryGeneration = player.ActionInterruptionGeneration;
         double contact = (began ?? AreaTime(player)) + castMs / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         session.ScheduleContact(ProjectileRuntime.Time(contact),
             () => recoveryGeneration == player.ActionInterruptionGeneration && current()
                 && GemSourceLifetimeCurrentLocked(player, skill, effect, source), () =>

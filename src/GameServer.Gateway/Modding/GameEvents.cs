@@ -1115,6 +1115,36 @@ public static class GameEvents
         return resolved;
     }
 
+    /// <summary>Overrides the <c>Characters.dat</c> row used for player visual presentation (entity <c>ObjectType</c>,
+    /// <c>PlayerClass</c> byte / <c>ClassIndex</c> for equipment and MTX mesh fitting, wrist FX, and character voice
+    /// lines/sounds, <c>.ao</c> / <c>.act</c> rig and animations, area preloads, animation contact timing, and player
+    /// clones/mirages) without altering gameplay class identity (server stats, passive tree <c>0x0033</c>, ascendancy,
+    /// descendancy, base attributes, and gem/item requirements). Return a valid row index or null to keep the previous
+    /// value.</summary>
+    public static readonly GameEvent<Func<Player, int, int?>> PlayerVisualClassRow = new();
+
+    public static int ResolvePlayerVisualClassRow(Player player)
+    {
+        var subscribers = PlayerVisualClassRow.Snapshot;
+        if (subscribers.IsEmpty || !GameServer.Core.ClientTables.Has("Characters"))
+            return player.Character.ClassRow;
+        var league = Program.LeagueFor(player);
+        int maxRows = GameServer.Core.ClientTables.Table("Characters").Count;
+        int resolved = player.Character.ClassRow;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try
+            {
+                if (subscriber.Run(player, resolved) is int next && next >= 0 && next < maxRows)
+                    resolved = next;
+            }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerVisualClassRow), ex); }
+        }
+        return resolved;
+    }
+
     /// <summary>Stats added to the character's own, by <c>Stats.dat</c> id, whenever the server rebuilds its stats.</summary>
     public static readonly GameEvent<Action<StatSheet>> Stats = new();
 

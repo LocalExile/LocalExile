@@ -403,7 +403,7 @@ public static partial class Game
             uint h = InstanceEntities.ObjectTypeHash(path);
             if (h != 0 && seen.Add(h)) objects.Add(h);
         }
-        AddPath(SkillsFor(player).ClassFor(player.Character.ClassRow).ObjectType);
+        AddPath(VisualClassFor(player).ObjectType);
         foreach (var (_, transition) in player.Layout.AreaTransitions) AddPath(transition.Type);
         foreach (var (_, effect) in player.Layout.Effects) AddPath(effect.Type);
         if (player.Layout.Waypoint is { } waypoint) AddPath(waypoint.Type);

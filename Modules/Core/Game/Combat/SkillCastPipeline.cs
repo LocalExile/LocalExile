@@ -76,7 +76,7 @@ public static partial class Game
                     SpellWindups.AddOrUpdate(Player, new(Action, Player.ActionInterruptionGeneration, Player.ProjectileEpoch,
                         now + duration));
                 double contact = SpellCastMs.Value / 1000d
-                    * Animations.SpellAreaRelease(SkillsFor(Player).ClassFor(Player.Character.ClassRow).AnimatedObject);
+                    * Animations.SpellAreaRelease(VisualClassFor(Player).AnimatedObject);
                 RecordActiveSkillImmunity(Player, Action, supportedStats, now, duration, contact, Gem.Effect);
             }
             else if (SkillsFor(Player).IsAttack(Gem.Effect))
@@ -597,7 +597,7 @@ public static partial class Game
                         until = (context.SwingAt ?? state.CooldownUse?.Attack?.At ?? activeAt)
                             + GemAttackContactDelay(player, gem.Effect, SupportedAttackSeconds(player, skillId, state.Sequence), out _, out _);
                     else if (!context.LocationInstant)
-                        until = activeAt + duration * Animations.SpellAreaRelease(skills.ClassFor(player.Character.ClassRow).AnimatedObject);
+                        until = activeAt + duration * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
                     RetaliationWindups.AddOrUpdate(player, new(state.Action, player.ActionInterruptionGeneration,
                         player.ProjectileEpoch, until));
                 }
@@ -986,21 +986,21 @@ public static partial class Game
         if (state.VaalUse is not null && state.SpellCastMs is int novaCast && SkillsFor(player).EffectId(gem.Effect) == VaalIceNovaEffect)
         {
             double releaseAt = (context.SwingAt ?? AreaTime(player)) + novaCast / 1000d
-                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+                * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
             return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalIceNova(gem, state.Sequence, releaseAt,
                 () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
         }
         if (state.VaalUse is not null && state.SpellCastMs is int stormCallCast && SkillsFor(player).EffectId(gem.Effect) == VaalStormCallEffect)
         {
             double releaseAt = (context.SwingAt ?? AreaTime(player)) + stormCallCast / 1000d
-                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+                * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
             return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalStormCall(gem, state.To, state.Sequence, releaseAt,
                 () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
         }
         if (state.VaalUse is not null && state.SpellCastMs is int firestormCast && SkillsFor(player).EffectId(gem.Effect) == VaalFirestormEffect)
         {
             double releaseAt = (context.SwingAt ?? AreaTime(player)) + firestormCast / 1000d
-                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+                * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
             return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalFirestorm(gem, state.From, state.To, state.Sequence, releaseAt,
                 () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
         }

@@ -201,7 +201,7 @@ public static partial class Game
             (int X, int Y) from, (int X, int Y) aim, Func<uint, SpawnedMonster, Task<long>> replay, int art)
         {
             var grant = source.Grant;
-            string cls = Player.Character.ClassRow switch
+            string cls = VisualClassRow(Player) switch
             {
                 0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar",
             };
