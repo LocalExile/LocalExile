@@ -238,7 +238,7 @@ public static class BossKits
         bool allyBeam = TowerPair.EmpowerSkill(variety, effect);
         bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
         if (effect < 0 || Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
-            || MonsterCandidateCues.IsInternalPayload(variety, effect)
+            || MonsterSkills.WaitsForCorpseConsume(catalog, effect) || MonsterCandidateCues.IsInternalPayload(variety, effect)
             || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect) && !MonsterSkills.TargetsMonsterAlly(effect)) || IsMissingContactAnimationPool(catalog, variety, effect)
             // Suicide explosions self-detonate at melee reach (EssenceDeathEffects / MonsterKits.BuildDeathSkills) and
             // must never be admitted as repeatable ranged spells in a summon or boss kit.
@@ -418,7 +418,7 @@ public static class BossKits
             foreach (int effect in candidates)
                 if (effect >= 0 && !effects.Contains(effect) && !catalog.CastsOnDeath(effect) && !IsLeavePortal(catalog, effect)
                     && !Game.IsAttackHitSpell(catalog, effect) && !Game.IsCycloneSpell(catalog, effect)
-                    && !MonsterCandidateCues.IsInternalPayload(variety, effect)
+                    && !MonsterSkills.WaitsForCorpseConsume(catalog, effect) && !MonsterCandidateCues.IsInternalPayload(variety, effect)
                     && (!IsUnsafeGenericTarget(effect) || MonsterSkills.TargetsMonsterAlly(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
                     && !IsMissingContactAnimationPool(catalog, variety, effect)
                     && !(MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect)))

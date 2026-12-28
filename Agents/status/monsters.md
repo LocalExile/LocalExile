@@ -280,6 +280,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - A monster whose native stats carry stat 1255 (the Animated Sword) scales its hit damage by it; the Sword's splash
   is not dealt ([14](../docs/protocol/14-monster-packs.md)).
 - A `spell_only_castable_on_death` spell casts at death even on a monster giving no rewards (headless check only).
+- Ordinary monsters' corpse skills cast consume-triggered summons ([11](../docs/protocol/11-skills.md) §6).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
