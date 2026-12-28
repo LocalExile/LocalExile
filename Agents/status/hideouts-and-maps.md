@@ -187,8 +187,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Olmec's Sanctum central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
   Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
-- Blight tower cooldowns ignore cast speed: Glacial Cage, Stone Gaze, Freezebolt, Chilling, Seismic,
-  Lightning Storm and Summoning Towers ([Blight](../docs/game/blight.md)).
+- Blight tower cooldowns ignore cast speed: Glacial Cage, Stone Gaze, Freezebolt, Chilling, Seismic
+  and Summoning Towers ([Blight](../docs/game/blight.md)).
 
 ## Partly working
 
@@ -200,8 +200,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   sealing and species-gated recipes. Closing it clears manual beast choices. Full live verification is pending.
 - World/hideout hydration, 0x008f header/shuffle, HideoutRules 17, wake keys, Brequel 0x2eb4 (live check pending).
 - Legion alert, Betrayal board and Ultimatum HUD state sync ([encounters](../docs/game/league-encounters.md)).
-- Blight: that cast speed does not change the pace of Scout and Sentinel Towers
-  is unchecked in the client ([Blight](../docs/game/blight.md)).
+- Blight: Scout/Sentinel pace ignores cast speed; Lightning Storm pace is unchecked in the client
+  ([Blight](../docs/game/blight.md)).
 - Abyssal Depths uses interactive ladders in both directions. A live return to Park showed one entrance on re-entry.
   Dedicated boss arenas filter guaranteed Atlas strongboxes and spirits. Mirage projectile kills now
   reach effects that accept kills by the player's proxies.
