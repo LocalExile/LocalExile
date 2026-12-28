@@ -78,9 +78,9 @@ public static class CampaignDoors
 
     static bool Enabled() => SystemSettings.Default.CampaignDoorsEnabled;
 
-    static IEnumerable<Player> Members(Player player) => player.Instance.PlayersExcept(player.Id)
+    static IEnumerable<Player> Members(Player player, InstanceState instance) => instance.PlayersExcept(player.Id)
         .Prepend(player)
-        .Where(p => !p.Closed && !p.LeavingArea && p.Instance == player.Instance).Distinct();
+        .Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)).Distinct();
 
     static bool PlayerDeparted(Player player, InstanceState instance) =>
         player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance);
@@ -340,14 +340,19 @@ public static class CampaignDoors
         return changed;
     }
 
-    static async Task SendDoorUpdate(Player player, uint doorId, byte[] bytes, string? log)
+    static async Task SendDoorUpdate(Player player, InstanceState instance, uint doorId, byte[] bytes, string? log)
     {
-        foreach (var target in Members(player))
+        bool framedSent = false;
+        bool scoped = Program.ViewOf.Value is not null;
+        foreach (var target in Members(player, instance))
         {
             if (Program.OutputEnded(target) || !target.Connection.Connected) continue;
+            bool framed = !scoped && InAreaFrame(target);
+            if (framed && framedSent) continue;
             try
             {
-                if (await SendWorldRecord(target, doorId, () => bytes, log)) return;
+                if (await SendWorldRecord(target, doorId, () => bytes, log) && framed)
+                    framedSent = true;
             }
             catch (Exception ex) when (IsOutputFailure(target, ex)) { }
         }
@@ -360,29 +365,31 @@ public static class CampaignDoors
             await PromenadeGarden.Locked(player);
             return;
         }
-        if (!player.Instance.Transition(door.Type, door.X, door.Y)) return;
+        if (player.Instance is not { } instance) return;
+        if (!instance.Transition(door.Type, door.X, door.Y)) return;
         if (def.IsSmashable) Interlocked.Decrement(ref area.RemainingSmashables);
         try
         {
             if (def.StateMachine is { } sm)
             {
-                await SendDoorUpdate(player, door.Id,
+                await SendDoorUpdate(player, instance, door.Id,
                     InstanceEntities.StateMachineUpdate(door.Id, (byte)def.StateMachineIndex, sm.Set("open", 1)),
                     $"campaign door 0x{door.Id:x} {door.Type.Split('/')[^1]} opens at ({door.X}, {door.Y})");
             }
             else
             {
-                await SendDoorUpdate(player, door.Id,
+                await SendDoorUpdate(player, instance, door.Id,
                     InstanceEntities.TransitionableUpdate(door.Id, (byte)def.TransitionableIndex, (byte)def.States),
                     $"campaign door 0x{door.Id:x} {door.Type.Split('/')[^1]} opens at ({door.X}, {door.Y})");
                 if (def.HasTriggerableBlockage)
-                    await SendDoorUpdate(player, door.Id, InstanceEntities.BlockageUpdate(door.Id, false), null);
+                    await SendDoorUpdate(player, instance, door.Id,
+                        InstanceEntities.BlockageUpdate(door.Id, false), null);
             }
         }
         finally
         {
             area.Shown[door.Id] = true;
-            foreach (var member in Members(player))
+            foreach (var member in Members(player, instance))
                 ApplyBlocking(member, door, def, opened: true);
         }
     }
