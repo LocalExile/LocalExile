@@ -1962,7 +1962,8 @@ public static partial class KingInMists
 
         async Task AdvanceCentralShrine()
         {
-            // Still re-reads Present(): the ritual awaits before this call (the channel loop), so the player may have left the area meanwhile.
+            // Still re-reads Present(): the ritual awaits before this call (the channel loop),
+            // so the player may have left the area meanwhile.
             if (!Present() || _centralShrine is not { } shrineId || _centralShrineObject is not { } obj) return;
             int value = Math.Min(3, obj.States.SharedStates[0] + 1);
             obj = obj with { States = obj.States.Set("active_pillars", value) };

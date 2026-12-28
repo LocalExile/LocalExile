@@ -14,6 +14,7 @@ public static partial class Game
     static async Task RunBreachExpandingNova(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         int action, ushort sequence, double startedAt, double seconds)
     {
+        if (player.Instance is not { } instance) return;
         var area = player.Area;
         var stats = GolemData.Skill(SkillsFor(player), BreachExpandingNovaEffect, monster.Level).Stats;
         var clip = monster.Variety is { } variety
@@ -39,10 +40,11 @@ public static partial class Game
             double due = startedAt + seconds * contacts[contact];
             if (!ContinueMonsterAction(ref player,
                 await WaitSharedMonsterAction(player, id, monster, action, due))) return;
-            var centre = monster.Walk.Position(AreaTime(player));
+            var centre = monster.Walk.Position(area.Time);
             double radius = ExpandingNovaRadius(stats.GetValueOrDefault, contact) * monster.Effects.AreaScaleFactor;
             var hit = attack with { AreaRadius = radius, Projectile = null, Release = null };
-            await Task.WhenAll(AreaPlayers(player).ToArray().Select(peer => PeerHit(peer, centre, radius, hit)));
+            // the players of the action's own area: the driver may have moved since it began
+            await Task.WhenAll(AreaPlayersIn(instance, area).Select(peer => PeerHit(peer, centre, radius, hit)));
         }
     }
 }
