@@ -994,6 +994,9 @@ public static class MonsterKits
                 ground = new("CausticCloud", causticVar, gStats, Math.Max(12, causticKind.ArtCells), dur);
             }
 
+            // A daemon that only lays ground does not also hit: the tick estimated from its damage a minute is the ground's.
+            if (daemon && ground is not null) attack = attack with { Damage = DamagePacket.Empty };
+
             double radius = shaped?.AreaRadius is > 0 and var sr ? sr
                 : BossKits.AreaRadius(catalog, effect, level) ?? (ground?.Radius ?? 16);
             if (attack.Damage.IsZero && ground is null) continue;
@@ -1013,6 +1016,8 @@ public static class MonsterKits
         variety.GrantedEffects?.Any(effect => effect >= 0 && catalog.EffectStats(effect, 1)
             .Any(stat => stat.Item1 == Stat.SpellOnlyCastableOnDeath && stat.Item2 != 0)) == true;
 
+    public static bool HasDeathDaemon(string? varietyId) => varietyId is not null && DeathDaemons.ContainsKey(varietyId);
+
     /// <summary>Executes all <c>CastsOnDeath</c> skills carried by <paramref name="m"/> (Porcupine Goliath spine nova,
     /// death explosions, chilled/caustic ground, on-death curses) once on death, safely guarded against retired/invalid
     /// states and running on the area clock.</summary>
@@ -1025,7 +1030,8 @@ public static class MonsterKits
             return;
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
         // A spell_only_castable_on_death spell has no other cast: the skip would leave it never cast.
-        if (BossMods.NoRewards(variety) && !CastsOnlyOnDeath(SkillsFor(player), variety)) return;
+        // A type with a death daemon still leaves it: its no-rewards mod says nothing about the daemon.
+        if (BossMods.NoRewards(variety) && !CastsOnlyOnDeath(SkillsFor(player), variety) && !HasDeathDaemon(variety.Id)) return;
 
         var instance = player.Instance;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);

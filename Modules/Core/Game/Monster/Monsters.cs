@@ -392,7 +392,8 @@ public static partial class Game
             int spears = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, (byte)level), Stat.BloodSpearsBaseNumberOfSpears);
             return [.. own, (Stat.VirtualBloodSpearsTotalNumberOfSpears, spears)];
         }
-        if (catalog.EffectId(effect) is { } suicideId && IsSuicideExplosionEffect(suicideId))
+        if (catalog.EffectId(effect) is { } suicideId
+            && (IsSuicideExplosionEffect(suicideId) || suicideId == ConsumePhantasmEffect))
             return EssenceInsectSkillStats(player, attack, own, effects, suicideId);
         // Monster ChargedBlast (0x20af) has empty client visual hooks (+0x4f0/+0x4f8 at 0x14344dab0) and would
         // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
@@ -5767,8 +5768,15 @@ public static partial class Game
     public static async Task LeaveSkillGround(Player player, uint owner, MonsterAttack a, (int X, int Y) at)
     {
         if (a.Ground is not { } ground || GroundKindOf(ground.Type, ground.ArtVariation) is not { } kind) return;
+        var area = player.Area;
         await PlaceHostileGround(player, owner, ground.ClientDrawn ? kind with { Art = "" } : kind, ground.Stats, at,
             ground.Radius, ground.Seconds, lingerSeconds: ground.LingerSeconds);
+        // The lightning vortex kind names shocked ground as its second buff (GroundEffectTypes BuffDefinition2). Its skill
+        // names no magnitude, so it shocks for shocked ground's base 15%.
+        if (ground.Type == "LightningVortex" && GroundKindOf("Lightning") is { } shock)
+            await PlaceHostileGround(player, owner, shock with { Art = "" },
+                new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 }, at, ground.Radius, ground.Seconds,
+                expectedArea: area);
     }
 
     internal const int MercenaryMoltenWell = 6874;
@@ -5914,7 +5922,7 @@ public static partial class Game
         {
             if (!still()) return false;
             await MonsterAreaDebuffs(player, id, a, aim, radius);
-            await LeaveSkillGround(player, id, a, aim);
+            if (still()) await LeaveSkillGround(player, id, a, aim);
             return false;
         }
         MonsterHitOutcome? outcome = null;
@@ -5950,8 +5958,9 @@ public static partial class Game
         bool inside;
         inside = !InGracePeriod(player) && player.PlayerLife > 0 && Dist(player.Walk.Position(AreaTime(player)), aim) <= radius;
         if (!inside) return;
+        var instance = player.Instance;
         foreach (var spec in a.Debuffs)
-            await ApplyMonsterDebuff(player, id, spec);
+            if (ReferenceEquals(player.Instance, instance)) await ApplyMonsterDebuff(player, id, spec);
     }
 
     // At the send gate: every golem and the player within radius of aim take the hit; the player's outcome, or null.

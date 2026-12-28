@@ -27,6 +27,10 @@ public static partial class Game
     const string HarvestSpitterSuicideEffect = "HarvestSpitterSuicideExplosion";
     const string BlightBanditSuicideEffect = "BlightBanditSuicideExplosion";
     const string BlightSpawnSuicideEffect = "BlightSpawnSuicideExplosion";
+    // The Consuming Phantasm's one skill plays its death clip (ConsumePhantasm.act: SpellAreaOfEffect = "@Death"), so
+    // the map variety chases the player and bursts, in the circle of its GeometryAttack row.
+    const string ConsumePhantasmEffect = "GSConsumePhantasmExplode";
+    const string ConsumePhantasmMap = "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasm";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const string ValdoVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreSupporter";
     const int UberVolatileExplosion = 2709;
@@ -63,6 +67,7 @@ public static partial class Game
             or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze" => BanditKamikazeEffect,
         "Metadata/Monsters/InsectMinion/InsectMinion"
             or "Metadata/Monsters/InsectMinion/InsectMinionSpawned" => InsectKamikazeEffect,
+        ConsumePhantasmMap => ConsumePhantasmEffect,
         _ => AddedChaserEffectFor(varietyId),
     };
     // The chasers that fought with their ordinary attack selection before they joined the list. An ally spawn of one
@@ -400,6 +405,15 @@ public static partial class Game
     {
         var (effect, stats) = EssenceInsectStats(player, level, effectId);
         int Get(uint k) => stats.GetValueOrDefault(k);
+        // Its stat set names no plain spell damage (only per-power-charge lightning, and it holds no charges), so the burst
+        // hits as an ordinary monster spell without one does (G): not a secondary hit, so spell block, dodge, suppression
+        // and critical strikes apply.
+        if (effectId == ConsumePhantasmEffect && Monsters.Find(ConsumePhantasmMap) is { } phantasm)
+        {
+            var (min, max) = Monsters.BaseDamage(phantasm, level) ?? (1, 1);
+            return new(skillId, mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d), phantasm.AttackRange,
+                mods.Hit(MonsterSpellBaseDamage(stats, min, max))) { Effect = effect, Spell = true };
+        }
         var damage = SuicideBlastDamage(stats);
         double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d);
         double reach = 6 * Math.Max(0, 1 + Get(Stat.SpellMaximumActionDistancePlusPct) / 100d);
@@ -421,17 +435,23 @@ public static partial class Game
         var stats = new Dictionary<uint, int>(raw);
         int Get(uint k) => stats.GetValueOrDefault(k) + (effects?[k] ?? 0);
         stats[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(Get, spell: true);
-        var (type, minKey, maxKey, _, _) = SuicideDamagePair(raw);
-        stats[minKey] = (int)Math.Floor(attack.Damage[type].Min);
-        stats[maxKey] = (int)Math.Floor(attack.Damage[type].Max);
+        // The insects' burst is their secondary fire damage; the phantasm's is a spell hit with no such stats.
+        if (effectId != ConsumePhantasmEffect)
+        {
+            var (type, minKey, maxKey, _, _) = SuicideDamagePair(raw);
+            stats[minKey] = (int)Math.Floor(attack.Damage[type].Min);
+            stats[maxKey] = (int)Math.Floor(attack.Damage[type].Max);
+        }
         foreach (var (key, value) in own) stats[key] = value;
         return [.. stats.Select(s => (s.Key, s.Value))];
     }
 
     public static int EssenceInsectRadius(Player player, MonsterModEffects? effects = null, string effectId = EssenceInsectEffect)
     {
-        var (_, stats) = EssenceInsectStats(player, 1, effectId);
-        return SkillArea.Radius(EssenceInsectBaseRadius,
+        var (effect, stats) = EssenceInsectStats(player, 1, effectId);
+        int baseRadius = effectId == ConsumePhantasmEffect
+            ? MonsterCombos.GuardSector(SkillsFor(player), effect).Int("__col6") : EssenceInsectBaseRadius;
+        return SkillArea.Radius(baseRadius,
             k => stats.GetValueOrDefault(k) + (effects?[k] ?? 0), spell: true);
     }
 
@@ -578,7 +598,8 @@ public static partial class Game
         insect.Dead = true;
         if (SpreadContagionLocked(player, id, insect, now) is { } contagion && player.Connection.PlayerSent)
             player.KillShares.Enqueue(_ => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
-        insect.DeathSkillsTriggered = true;
+        // The explosion is the death skill, except where the object script also leaves a daemon (the phantasm's ground).
+        insect.DeathSkillsTriggered = !MonsterKits.HasDeathDaemon(varietyId);
         // grant_kill_to_target_when_exploding_self on the suicide skill: the player the monster exploded on gets the
         // kill's rewards as on an ordinary hit kill; without the stat, self-destruction earns none.
         int suicideEffect = SkillsFor(player).EffectRow(EssenceInsectEffectFor(insect));
@@ -628,6 +649,9 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {member.Connection.Remote} suicide blast 0x{id:x} hit failed: "
                         + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
             }
+        // The death skills read the player's instance anew: after a move during the hits they would run in the new area.
+        if (ReferenceEquals(player.Instance, accepted.Instance))
+            await MonsterKits.ExecuteDeathSkills(player, id, insect, accepted.At);
         // grant_kill_to_target_when_exploding_self: the player the monster exploded on (recipient) gets the kill (below).
         bool credited = !insect.NoRewards && IsStillIn(recipient, instance);
         // A peer credited with the kill is paid on its own connection (below); sender is paid here.
