@@ -364,7 +364,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Minion damage per five Dexterity uses final Dexterity before the owner receives the 100% or 150% share.
 - Projectile hits from converted monsters, ally NPCs and Akoya spirits stun with the shooter's stats (not checked live).
-- Monster skill FlaskChargeNova removes a share of the player's current flask charges on hit, queued on the projectile session like the flask-charge loss (not checked live).
+- Monster skill FlaskChargeNova removes a share of the player's current flask
+  charges on hit, so the player sees fewer flask charges (not checked live).
 
 - Recent Mana payments scale damage, costs, Surge and curses. Indigon caps its spell bonus at 2000%.
 
