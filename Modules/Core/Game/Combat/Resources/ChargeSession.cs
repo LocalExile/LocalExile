@@ -107,8 +107,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
 
     /// <summary>
     /// Whether the ticker must give <see cref="State"/> the character's expiry rate before the next <see cref="Step"/>:
-    /// a charge is held (its deadline follows the rate), an event waits (its gain is timed by it), or a periodic stat
-    /// may grant one in the step. Otherwise a step can gain or expire nothing, and the rate costs a full stat build 20
+    /// a held charge follows the rate, or a queued event, pending loss or periodic stat can grant a timed charge.
+    /// Otherwise a step can gain or expire nothing, and the rate costs a full stat build 20
     /// times a second for nothing. A gain rolled outside the ticker (a projectile hit's own <see cref="Step"/>, an
     /// accepted hit's <c>Admit</c>) comes with the character's stats: <see cref="TimeGains"/> takes the rate
     /// from those.
@@ -118,7 +118,11 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         get
         {
             lock (observationGate)
+            {
                 if (Pending || Holds || deferredMinimum is not null) return true;
+                // With none held, any count left by the previous step is a loss still to settle.
+                if (expected[0] > 0 || expected[1] > 0 || expected[2] > 0) return true;
+            }
             var periodics = ChargeGains.PeriodicsFor(Owner);
             for (int i = 0; i < periodics.Count; i++)
                 if (Observed(periodics[i].Stat) != 0) return true;
@@ -648,22 +652,23 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         long generation = ResetGeneration;
         SettleDegeneration(now);
         ResumeMinimums(now, generation);
-        int spent;
+        int spent = 0;
+        bool expired;
         lock (observationGate)
         {
             if (!Current(generation)) return 0;
-            if (State.Held(type) > 0 && now >= State.ExpiresAt(type)) State.Expire(now);
-            if (count <= 0 || !CanSpendLocked(type)) return 0;
-            var (before, left) = State.Lose(type, count, limits[(int)type]);
-            RefreshLimitsLocked(type);
-            spent = before - left;
+            expired = State.Held(type) > 0 && now >= State.ExpiresAt(type);
+            if (expired) State.Expire(now);
+            else if (count > 0 && CanSpendLocked(type))
+            {
+                var (before, left) = State.Lose(type, count, limits[(int)type]);
+                RefreshLimitsLocked(type);
+                spent = before - left;
+            }
         }
-        // The loss triggers run at the next step, which finds the count lower than it left it (Settle).
-        if (spent > 0)
-        {
-            forcePresent[(int)type] = true;
-            Woken?.Invoke();
-        }
+        // Expiry can also remove other types. Settle their losses even when the spend failed.
+        if (spent > 0) forcePresent[(int)type] = true;
+        if (expired || spent > 0) Woken?.Invoke();
         return spent;
     }
 

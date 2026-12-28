@@ -27,6 +27,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Party members can rebuild their charge stats concurrently during a Game module reload.
 - An Endurance Charge gain uses the same stat inputs for its maximum roll and Brine conversion.
 - Skills and flasks consume only charges above the minimum. Expiry triggers count only charges actually lost.
+  If the requested charge has expired, its loss effects still run when the spend fails.
 - Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
   and queue one ordered output item per projectile step; critical-hit Profane Ground rolls enqueue only with
   Rational Doctrine's chance. Kinetic Blast crit storms no longer fill the output queue and disconnect the client.
