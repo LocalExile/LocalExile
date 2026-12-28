@@ -1422,9 +1422,15 @@ public sealed partial class MercenaryModule
         foreach (var member in members)
         {
             if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
-                await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false);
+            {
+                try { await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false); }
+                catch (Exception ex) when (IsOutputFailure(member, ex)) { }
+            }
             if (!member.Character.HasLeagueQuestFlag(mercenariesTutorialCompleteLqf))
-                await SetLeagueQuestFlags(member, [mercenariesTutorialCompleteLqf]);
+            {
+                try { await SetLeagueQuestFlags(member, [mercenariesTutorialCompleteLqf]); }
+                catch (Exception ex) when (IsOutputFailure(member, ex)) { }
+            }
         }
 
         // 1. Refund wager gold (+ any map wager return bonus) to duel initiator and any opted-in party members
@@ -1448,10 +1454,14 @@ public sealed partial class MercenaryModule
                 if (paid == 0) continue;
                 uint refund = Refund(paid);
                 uint total = PersonalStashOf(member).AddGold(refund);
-                await Send(member, InstanceEntities.Gold(total),
-                    $"0x026e refund mercenary wager {refund}g (total {total})",
-                    still: () => !member.Closed && !member.LeavingArea
-                        && ReferenceEquals(member.Instance, expectedInstance));
+                try
+                {
+                    await Send(member, InstanceEntities.Gold(total),
+                        $"0x026e refund mercenary wager {refund}g (total {total})",
+                        still: () => !member.Closed && !member.LeavingArea
+                            && ReferenceEquals(member.Instance, expectedInstance));
+                }
+                catch (Exception ex) when (IsOutputFailure(member, ex)) { }
             }
         }
 

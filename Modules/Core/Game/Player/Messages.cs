@@ -415,7 +415,7 @@ public static partial class Game
                     preserved = true;
                 }
                 for (int ni = 0; ni < newer.Length; ni++)
-                    EnqueueHoldGraceLocked(p, cur, newer[ni].Id, newer[ni].Bytes, newer[ni].WalkedUp);
+                    EnqueueHoldGraceLocked(p, cur, newer[ni]);
             }
             if (preserved && !p.Paused)
                 ResumeHoldGraceChannelEnds(p);
@@ -493,9 +493,8 @@ public static partial class Game
                             PreserveRemainingChannelEnds(batch, k);
                             return;
                         }
-                        var item = batch[k];
-                        await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, item.ReadAt, item.WalkedUp,
-                            MaxHoldGraceDefers, replayed: true, bufferedWhirl: item.Whirl);
+                        await OnClientMessagesCore([(batch[k].Id, batch[k].Bytes)], [], p, batch[k].ReadAt,
+                            batch[k].WalkedUp, MaxHoldGraceDefers, replayed: true, bufferedWhirl: batch[k].Whirl);
                         lock (cur.Sync) genValid = cur.Generation == gen;
                         if (!genValid || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                             || p.Connection.LockstepClient || p.ProjectileEpoch != epoch

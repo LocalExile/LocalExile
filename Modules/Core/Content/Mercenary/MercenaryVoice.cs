@@ -101,10 +101,16 @@ public sealed partial class MercenaryModule
         if (still is not null && !still()) return;
         if (VoicePacket(kind, build, evt, objectId) is not { } packet) return;
         foreach (var member in Members(player))
-            await Send(member, packet, $"0x01c7 mercenary {evt} line ({why})",
-                still: () => !member.Closed && !member.LeavingArea
-                    && ReferenceEquals(member.Instance, player.Instance)
-                    && (still is null || still()));
+        {
+            try
+            {
+                await Send(member, packet, $"0x01c7 mercenary {evt} line ({why})",
+                    still: () => !member.Closed && !member.LeavingArea
+                        && ReferenceEquals(member.Instance, player.Instance)
+                        && (still is null || still()));
+            }
+            catch (Exception ex) when (IsOutputFailure(member, ex)) { }
+        }
     }
 
     /// <summary>Says <paramref name="evt"/> for the roster Mercenary <paramref name="key"/>: through <paramref name="function"/>
