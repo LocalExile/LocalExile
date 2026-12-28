@@ -842,7 +842,8 @@ public static partial class Game
                     && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
                 bool flameDash = landsAtAim && IsFlameDashEffect(moveEffect);
                 bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
-                bool projectileRuntime = cast && gem.Name is not null && (UsesProjectileRuntime(gem.Effect) || leapSkill || chargeBonus != 0);
+                bool projectileRuntime = cast && gem.Name is not null
+                    && (UsesProjectileRuntime(gem.Effect) || leapSkill || chargeBonus != 0);
                 LockstepMelee? meleeAtEcho = null;
                 (int X, int Y)? travelTo = null;
                 LeapSlam.Use? leap = null;
@@ -1071,7 +1072,8 @@ public static partial class Game
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
                             if (meleeAtEcho is { } pending)
                             {
-                                var swing = StopLockstepMeleeSkill(player, pending, (use.X, use.Y), cooldownUse, EchoStill);
+                                var swing = StopLockstepMeleeSkill(player, pending, (use.X, use.Y),
+                                    cooldownUse, EchoStill);
                                 if (swing is not { } placed) return null;
                                 (px, py) = placed.From;
                                 swingAt = placed.Start;

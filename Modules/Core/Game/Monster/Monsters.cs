@@ -6956,7 +6956,8 @@ public static partial class Game
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
         // HitRecovery.Begin retires the current skill's immunity. Check the skill that actually took the hit.
         bool mercenaryLeapSlam = a.Effect == MonsterSkills.MercenaryLeapSlam;
-        bool nativePush = mercenaryLeapSlam || (m.Variety?.Row, a.Effect) is (8681, 534 or 540 or 11666) or (8720, 7224);
+        bool nativePush = mercenaryLeapSlam
+            || (m.Variety?.Row, a.Effect) is (8681, 534 or 540 or 11666) or (8720, 7224);
         bool canKnockBack = !blocked && !player.Immune && player.PlayerLife > 0
             && (nativePush || a.Effect is MonsterSkills.MercenaryCyclone or MercenaryShockwaveTotemEffect)
             && StatOf(Stat.CannotBeKnockedBack) == 0 && !ActiveSkillCannotBeKnockedBack(player, now);

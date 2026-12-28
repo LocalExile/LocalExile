@@ -437,18 +437,20 @@ public static partial class Game
         using var gate = ProjectileMutation(player, phase: "send");
         var pending = melee.Use;
         // An area change can reuse both the action number and the monster id.
-        if (!player.ProjectileActive(pending.Epoch) || !PlayerActionCurrent(player, pending.Action)
-            || player.ActionInterruptionGeneration != pending.Interruption || player.Walk.TeleportCount != pending.Teleports)
-            return null;
+        if (!player.ProjectileActive(pending.Epoch)) return null;
         double at = LockstepFrameStartOr(player, pending.At);
         var target = melee.Target;
         // The skill or its mana may have gone away while the start waited for the wire.
         // A use already paid on admission need not be affordable a second time.
-        if (target is not null && (target.Dead || target.Life == 0 || target.NonTargetable
+        if (!PlayerActionCurrent(player, pending.Action)
+            || player.ActionInterruptionGeneration != pending.Interruption
+            || player.Walk.TeleportCount != pending.Teleports
+            || target is not null && (target.Dead || target.Life == 0 || target.NonTargetable
                 || !ReferenceEquals(target.Binding, melee.Binding))
             || !LockstepSkillCanStart(player, melee.Skill, out var effect, paid: ticket?.Paid is not null)
             || effect != melee.Effect || !acknowledge())
         {
+            // A displacement can cancel the swing without replacing its hold.
             if (player.LockstepBusyUntil == melee.BusyUntil && player.LockstepBusyUntil > at)
                 player.LockstepBusyUntil = at;
             return null;
@@ -457,7 +459,8 @@ public static partial class Game
         if (target is not null) aim = target.Walk.Position(at);
         player.Walk.Face(from, aim);
         if (ServerTrace.Move)
-            Console.WriteLine($"[move-trace] melee skill=0x{melee.Skill:x4} action={pending.Action} admitted={pending.At:0.000} frame={at:0.000}"
+            Console.WriteLine($"[move-trace] melee skill=0x{melee.Skill:x4} action={pending.Action}"
+                + $" admitted={pending.At:0.000} frame={at:0.000}"
                 + $" start={start:0.000} from={from} aim={aim} target={target?.ObjectId ?? 0}");
         return (from, aim, start);
     }
@@ -466,7 +469,8 @@ public static partial class Game
     {
         using var gate = ProjectileMutation(player, phase: "send");
         if (!PlayerActionCurrent(player, action)) return null;
-        return StopLockstepSwingLocked(player, LockstepFrameStartOr(player, admittedFrame), admittedFrame, reserved: true);
+        double at = LockstepFrameStartOr(player, admittedFrame);
+        return StopLockstepSwingLocked(player, at, admittedFrame, reserved: true);
     }
 
     // Stop the walk on the frame carrying the swing. Default attacks have reserved their attack time.
