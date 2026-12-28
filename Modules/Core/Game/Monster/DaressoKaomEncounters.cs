@@ -456,7 +456,8 @@ public static class DaressoKaomEncounters
                 if (vIdx < volcanoObjects.Count && volcanoObjects[vIdx] != 0)
                 {
                     uint vid = volcanoObjects[vIdx];
-                    await SetArenaQuestObject(runner, vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 2, "eruption");
+                    await SetArenaQuestObject(runner, vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano",
+                        2, "eruption");
                     CloseLater(vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", now + 3.0);
                     if (!Drives(runner)) return;
                 }
