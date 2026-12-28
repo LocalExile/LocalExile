@@ -1520,14 +1520,11 @@ public static class EldritchInfluence
             try
             {
                 if (!AtlasFeature.EligibleForBossProgress(peer, player)) continue;
-                if (setLqfs.Count > 0)
-                    await SetLeagueQuestFlags(peer, setLqfs, on: true);
-                if (!AtlasFeature.EligibleForBossProgress(peer, player)) continue;
-                // SetQuestFlags enumerates after acquiring QuestGate. A transfer can start during that wait.
                 if (clearQfs.Any(peer.Character.HasQuestFlag))
-                    await SetQuestFlags(peer, clearQfs.Where(flag =>
-                        AtlasFeature.EligibleForBossProgress(peer, player) && peer.Character.HasQuestFlag(flag)),
-                        on: false);
+                    await CompleteLeagueObjectives(peer, setLqfs, clearQfs,
+                        () => AtlasFeature.EligibleForBossProgress(peer, player));
+                else if (setLqfs.Count > 0)
+                    await SetLeagueQuestFlags(peer, setLqfs, on: true);
                 if (setLqfs.Count > 0 && AtlasFeature.EligibleForBossProgress(peer, player))
                     await AtlasFeature.Refresh(peer);
             }
