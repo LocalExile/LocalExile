@@ -97,7 +97,9 @@ public static partial class Game
                 {
                     await ArenaHazards.Hit(member, id, monster, attack,
                         cell => Dist(cell, at) <= radius,
-                        () => CurrentGameWork && ReferenceEquals(member.Area, area));
+                        () => CurrentGameWork && ReferenceEquals(member.Area, area)
+                            && !monster.Dead && monster.Life > 0
+                            && ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster));
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
