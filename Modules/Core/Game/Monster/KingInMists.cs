@@ -1962,15 +1962,14 @@ public static partial class KingInMists
                 }
             }
             uint shrineId = player.TakeObjectId();
-            // A refused create leaves no shrine to wake or advance.
+            // The wake is admitted with the create, so a runner who leaves during the send cannot leave the shrine
+            // unwoken. A refused create leaves no shrine to wake or advance.
             if (!await Game.SendWorldCreate(player, shrineId,
-                InstanceEntities.CreateObject(shrineId, type, obj.Blob()),
-                $"0x02bb create central HugeRitualShrine 0x{shrineId:x} at ({x}, {y}), state active_pillars = 0"))
+                () => InstanceEntities.CreateObject(shrineId, type, obj.Blob()),
+                $"0x02bb+0x01a9 create central HugeRitualShrine 0x{shrineId:x} at ({x}, {y}), state active_pillars = 0",
+                afterCreation: () => [InstanceProtocol.EnterWakeZone(shrineId)]))
                 return;
             (_centralShrine, _centralShrineObject) = (shrineId, obj);
-            if (!Present()) return;
-            await Game.SendWorldRecord(player, shrineId, InstanceProtocol.EnterWakeZone(shrineId),
-                $"0x01a9 central HugeRitualShrine 0x{shrineId:x} enters wake zone");
             // Registered in the player's area of the moment, so not after they left.
             if (!Present()) return;
             await Game.RegisterStationaryCollision(player, shrineId, CentralShrine, x, y, 0);
@@ -1981,7 +1980,9 @@ public static partial class KingInMists
             // Still re-reads Present(): the ritual awaits before this call (the channel loop),
             // so the player may have left the area meanwhile.
             if (!Present() || _centralShrine is not { } shrineId || _centralShrineObject is not { } obj) return;
-            int value = Math.Min(3, obj.States.SharedStates[0] + 1);
+            // At the cap there is nothing new to send.
+            if (obj.States.SharedStates[0] >= 3) return;
+            int value = obj.States.SharedStates[0] + 1;
             obj = obj with { States = obj.States.Set("active_pillars", value) };
             var area = player.Area;
             var update = InstanceEntities.StateMachineUpdate(shrineId,

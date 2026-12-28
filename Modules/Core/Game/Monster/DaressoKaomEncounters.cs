@@ -265,6 +265,8 @@ public static class DaressoKaomEncounters
         readonly List<EruptionImpact> impacts = [];
         readonly HashSet<uint> adds = [];
         static readonly int[] WaveThresholds = [75, 50, 25];
+        // The data gives 10, 13 or 16; this only bounds a broken row, where no spawner count limits the wave.
+        const int MaxSkullsPerWave = 32;
 
         readonly List<(int X, int Y)> volcanoes;
         readonly List<(int X, int Y)> archerSpawners;
@@ -312,6 +314,22 @@ public static class DaressoKaomEncounters
             else closingScriptObjects[k] = (id, type, at);
         }
 
+        // One member's throw must not cost the rest of a list their turn: logged, and false.
+        static async Task<bool> Isolate(string what, Func<Task> send)
+        {
+            try
+            {
+                await send();
+                return true;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[gateway] Kaom {what} failed: {ex}");
+                return false;
+            }
+        }
+
         public async Task Step(Player runner, double now)
         {
             // A runner who left while waiting for the gate would find no Kaom in their new area and clean up.
@@ -323,8 +341,11 @@ public static class DaressoKaomEncounters
                 var (oid, otype, closeAt) = closingScriptObjects[i];
                 if (now < closeAt || !Drives(runner)) continue;
                 // Kept until the send is accepted, so the next runner still closes it.
-                if (await SetArenaQuestObject(runner, oid, otype, 1, "volcano/skull spawner idle"))
-                    closingScriptObjects.RemoveAt(i);
+                await Isolate($"close of 0x{oid:x}", async () =>
+                {
+                    if (await SetArenaQuestObject(runner, oid, otype, 1, "volcano/skull spawner idle"))
+                        closingScriptObjects.RemoveAt(i);
+                });
             }
             lava.RemoveAll(z => now >= z.Ends);
             if (!Drives(runner)) return;
@@ -393,17 +414,23 @@ public static class DaressoKaomEncounters
                 if (!Drives(runner)) return;
                 impacts.RemoveAt(i);
                 // A taken impact hits whoever stayed, even if its runner leaves during the sends.
-                await SpawnTimedEffect(runner, effects, imp.Spot, VolcanoImpactArt, now + 1.1, scale: 1.1f);
+                // A throw from the art costs nobody the hit.
+                await Isolate("impact art", () =>
+                    SpawnTimedEffect(runner, effects, imp.Spot, VolcanoImpactArt, now + 1.1, scale: 1.1f));
                 // No burn without its pool drawn.
-                if (Drives(runner)
-                    && await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f) != 0)
-                    lava.Add(new(imp.Spot, now + 7.0, 9.5));
+                if (Drives(runner))
+                    await Isolate("lava pool", async () =>
+                    {
+                        if (await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f) != 0)
+                            lava.Add(new(imp.Spot, now + 7.0, 9.5));
+                    });
                 var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.35, imp.Radius);
                 foreach (var p in instance.PlayersSnapshot)
                 {
                     if (!ReferenceEquals(p.Instance, instance) || p.Closed || p.LeavingArea
                         || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
-                    await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, imp.Spot) <= imp.Radius, () => !stopped && Alive(boss));
+                    await Isolate($"impact on {p.Id}", () => ArenaHazards.Hit(p, bossId, boss, atk,
+                        at => Distance(at, imp.Spot) <= imp.Radius, () => !stopped && Alive(boss)));
                 }
                 if (!Drives(runner)) return;
             }
@@ -417,11 +444,11 @@ public static class DaressoKaomEncounters
                     if (!ReferenceEquals(p.Instance, instance) || p.Closed || p.LeavingArea
                         || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
                     var exp = GroundExposures.GetValue(p, _ => new());
-                    await ArenaHazards.Ground(p, exp, now, (at, _) =>
+                    await Isolate($"lava burn on {p.Id}", () => ArenaHazards.Ground(p, exp, now, (at, _) =>
                         lava.Any(z => Distance(at, z.At) <= z.Radius)
                             ? DamagePacket.Of(DamageType.Fire, burnDps, burnDps)
                             : DamagePacket.Empty,
-                        () => !stopped && Alive(boss));
+                        () => !stopped && Alive(boss)));
                 }
             }
             else
@@ -465,8 +492,8 @@ public static class DaressoKaomEncounters
             }
         }
 
-        /// <summary>Sends the next wave; false when its runner left or the fight ended before a monster spawned, so
-        /// it is still to be sent.</summary>
+        /// <summary>Sends the next wave; false when no monster got in because its runner left, the fight ended or a
+        /// spawn threw, so it is still to be sent.</summary>
         async Task<bool> SpawnKaomWave(Player runner, InstanceState instance, uint bossId, SpawnedMonster boss,
             (int X, int Y) center)
         {
@@ -474,8 +501,8 @@ public static class DaressoKaomEncounters
             bool WaveOwned() => !cleaned && Drives(runner) && Alive(boss);
             if (!WaveOwned()) return false;
             // Counted with its first monster: a wave cut short after that is not topped up, so none spawns twice. One
-            // that ran to its end with no monster counts too, or it would be tried again every tick.
-            bool counted = false;
+            // that ran to its end with no monster and no throw counts too, or it would be tried again every tick.
+            bool counted = false, threw = false;
             void Count()
             {
                 if (counted) return;
@@ -486,8 +513,10 @@ public static class DaressoKaomEncounters
             async Task Add(string variety, (int X, int Y) at)
             {
                 // Counted on admission: a send that throws afterwards still leaves the monster in the area.
-                await SpawnAdd(runner, variety, boss.Level, at, bossId, adds, friendly: false, entranceGrace: false,
-                    MonsterRarity.Normal, WaveOwned, unrisen: null, scripted: false, onAdmitted: _ => Count());
+                if (!await Isolate($"wave spawn of {variety}", () => SpawnAdd(runner, variety, boss.Level, at, bossId,
+                    adds, friendly: false, entranceGrace: false, MonsterRarity.Normal, WaveOwned, unrisen: null,
+                    scripted: false, onAdmitted: _ => Count())))
+                    threw = true;
             }
             bool Cut()
             {
@@ -502,8 +531,8 @@ public static class DaressoKaomEncounters
             // hidden on its transition, so each gives one monster. The life thresholds are unchanged.
             var catalog = global::Game.SkillsFor(runner);
             int effect = catalog.EffectRow("TriggerKaomSkullSpawners");
-            int count = effect < 0 ? 0 : global::Game.GolemData.Skill(catalog, effect, boss.Level).Stats
-                .GetValueOrDefault(Stat.KaomNumberOfSpawnersTriggered);
+            int count = effect < 0 ? 0 : Math.Clamp(global::Game.GolemData.Skill(catalog, effect, boss.Level).Stats
+                .GetValueOrDefault(Stat.KaomNumberOfSpawnersTriggered), 0, MaxSkullsPerWave);
             // Spawners still open (an earlier wave's) come last: they are picked again only when no shut one is left.
             bool[] open = [.. skullSpawnerObjects.Select(s => closingScriptObjects.Any(c => c.Id == s.Id))];
             foreach (int i in PickSpawners(open, count, rng))
@@ -512,8 +541,12 @@ public static class DaressoKaomEncounters
                 var (oid, otype, spot) = skullSpawnerObjects[i];
                 // Read before the send: an opened spawner must still close when the runner leaves during it.
                 double closeAt = AreaTime(runner) + 2.0;
-                if (await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull"))
-                    CloseLater(oid, otype, closeAt);
+                // A spawner that cannot be opened still gives its skull.
+                await Isolate($"open of 0x{oid:x}", async () =>
+                {
+                    if (await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull"))
+                        CloseLater(oid, otype, closeAt);
+                });
                 if (Cut()) return counted;
                 await Add(KaomSkull, spot);
             }
@@ -531,7 +564,7 @@ public static class DaressoKaomEncounters
             await Add(KaomArcher, aSpot);
             if (Cut()) return counted;
             await Add(KaomFireAdd, RingSpot(runner, center, rng.NextDouble() * Math.Tau, 20));
-            if (WaveOwned()) Count();
+            if (WaveOwned() && !threw) Count();
             if (TraceEnabled)
                 Console.WriteLine($"[gateway] Kaom wave {wavesTriggered}/3 spawned");
             return counted;
