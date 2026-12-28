@@ -406,12 +406,14 @@ public static partial class Game
                 ContentData = new Dictionary<string, string>
                 {
                     [ElderArenaContentKey] = "1",
-                    // The arena is not an atlas run, so its own stats hold no atlas chance; carry the opening player's
-                    // map's extra Watcher's Eye chance so KillRewards can roll it in the real fight.
-                    [ElderArenaWatchersEyeKey] = (instance.KeptAreaStats?.GetValueOrDefault(
-                        Stat.MapElderBossWatchersEyeDropAdditionalChancePct) ?? 0).ToString(),
                 },
             };
+            // The arena is not an atlas run, so its own stats hold no atlas chance; carry the opening player's
+            // map's extra Watcher's Eye chance so KillRewards can roll it in the real fight. Only when the opener
+            // has composed stats; without them the arena run's own mods value stands (KillRewards).
+            if (instance.KeptAreaStats is { } keptAreaStats)
+                arenaRun.ContentData[ElderArenaWatchersEyeKey] = keptAreaStats.GetValueOrDefault(
+                    Stat.MapElderBossWatchersEyeDropAdditionalChancePct).ToString();
             var portalOptions = new PortalOptions(NewInstance: true, SpawnReturnPortal: true, Owner: arenaRun.Owner);
             RegisterSharedCustomPortal(instance, portal, elderAt.X, elderAt.Y, arena.Hash, portalOptions, arenaRun);
             lock (run)
