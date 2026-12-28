@@ -45,18 +45,6 @@ public static class KingsmarchHubWorld
     const string TypeWorkerController = Prefix + "WorkerController";
     const string TypeTempWorker = Prefix + "TemporaryNPCWorker";
 
-    static readonly HashSet<string> StaticDecoTypes = new(StringComparer.Ordinal)
-    {
-        TypeDecoBase,
-        TypeDecoLarge,
-        TypeDecoAnimated,
-        TypeDecoLargeAnimate,
-        TypeDecoNpc,
-        TypeDecoNpcIdle,
-        TypeDecoAnimalCtrl,
-        TypeSheepUpgradeable,
-    };
-
     static readonly HashSet<string> AllManagedTypes = new(StringComparer.Ordinal)
     {
         TypeDecoBase, TypeDecoLarge, TypeDecoAnimated, TypeDecoLargeAnimate,
@@ -76,14 +64,20 @@ public static class KingsmarchHubWorld
         string Model,
         string Type,
         IReadOnlyDictionary<string, int> IntParams,
-        int AssociatedIndex = -1);
+        int AssociatedIndex = -1)
+    {
+        public float Scale { get; init; } = 1;
+        public bool Flipped { get; init; }
+        internal DecoBarrier? Barrier { get; init; }
+    }
+
+    internal sealed record DecoBarrier(IReadOnlySet<(int X, int Y)> Walk, IReadOnlySet<(int X, int Y)> Sight);
 
     sealed record TypeSpec(
         string Type,
         IReadOnlyList<string> WireComponents,
         byte StateMachineIndex,
-        StateMachineData DefaultStates,
-        bool Blocking);
+        StateMachineData DefaultStates);
 
     sealed record InteractableEntry(uint EntityId, int X, int Y, byte ScreenKind, uint Param1, string Label);
 
@@ -103,6 +97,7 @@ public static class KingsmarchHubWorld
         public TownScope? OwnerScope;
         public readonly HashSet<Player> PresentedPlayers = [];
         public readonly List<SpawnedRecord> AllObjects = [];
+        public readonly List<(uint Id, DecoBarrier Barrier)> Barriers = [];
         public readonly Dictionary<uint, int> RecordIndexById = [];
         public readonly Dictionary<uint, InteractableEntry> Interactables = [];
         public readonly List<LiveTrackedObject> Ships = [];
@@ -184,8 +179,32 @@ public static class KingsmarchHubWorld
     {
         if (AreaVisuals.TryGetValue(player.Area, out var visuals))
         {
-            lock (visuals.Gate) visuals.PresentedPlayers.Remove(player);
+            bool changed;
+            lock (visuals.Gate)
+            {
+                visuals.PresentedPlayers.Remove(player);
+                changed = SetDecoBarriersLocked(player, visuals, entering: false);
+            }
+            if (changed) player.UpdateBarrier();
         }
+    }
+
+    // The area replays the creates to late joiners, but each player owns their walk and sight grids.
+    // Batch the changes for a single rebuild outside the town locks.
+    static bool SetDecoBarriersLocked(Player player, InstanceVisuals visuals, bool entering)
+    {
+        bool changed = false;
+        foreach (var (id, barrier) in visuals.Barriers)
+        {
+            if (!entering)
+                changed |= player.RemoveDoorBarrier(id, barrier.Walk);
+            else if (!ReferenceEquals(player.DoorBarrier(id), barrier.Walk))
+            {
+                player.SetDoorBarrier(id, barrier.Walk, barrier.Sight);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     static async Task EnsureAndPresentAsync(Player player)
@@ -194,8 +213,8 @@ public static class KingsmarchHubWorld
 
         var visuals = AreaVisuals.GetOrCreateValue(player.Area);
         var townState = VillageTownService.GetState(player);
-        var toPresent = new List<(uint Id, string Type, QuestObject Obj, string Log)>(_armObjects.Count);
-        bool builtNow = false;
+        SpawnedRecord[] toPresent = [];
+        bool changed;
 
         lock (townState.Gate)
         {
@@ -203,6 +222,7 @@ public static class KingsmarchHubWorld
 
             lock (visuals.Gate)
             {
+                if (player.Closed || player.LeavingArea) return;
                 if (!visuals.Built)
                 {
                     if (!TryRebuildIntoLocked(visuals, player, townState))
@@ -226,7 +246,7 @@ public static class KingsmarchHubWorld
                         }
                         visuals.OwnerScope = townState.Scope;
                         visuals.Built = true;
-                        builtNow = true;
+                        toPresent = [.. visuals.AllObjects];
                     }
                     else
                     {
@@ -234,39 +254,34 @@ public static class KingsmarchHubWorld
                     }
                 }
 
-                if (!visuals.PresentedPlayers.Add(player) || !builtNow)
-                    return; // Already presented to this connection, or AreaObjectRecords.Join will deliver to later joiners.
-
-                for (int i = 0; i < visuals.AllObjects.Count; i++)
-                {
-                    var rec = visuals.AllObjects[i];
-                    var qObj = new QuestObject(
-                        rec.Arm.X,
-                        rec.Arm.Y,
-                        rec.Spec.WireComponents,
-                        Rotation: rec.Arm.Rotation,
-                        Height: rec.Arm.Z,
-                        Model: string.IsNullOrEmpty(rec.Arm.Model) ? null : rec.Arm.Model,
-                        Blocked: false)
-                    {
-                        StateMachine = rec.CurrentStates,
-                        IntVariables = rec.IntVariables,
-                    };
-                    toPresent.Add((rec.EntityId, rec.Arm.Type, qObj,
-                        $"0x02bb kingsmarch {rec.Arm.Type.Split('/')[^1]} 0x{rec.EntityId:x} at ({rec.Arm.X}, {rec.Arm.Y})"));
-                }
+                visuals.PresentedPlayers.Add(player);
+                changed = SetDecoBarriersLocked(player, visuals, entering: true);
             }
         }
+
+        if (changed) player.UpdateBarrier();
+        if (toPresent.Length == 0) return;
 
         // Send all creates cleanly with ViewOf = null so AreaObjectRecords records every object for later joiners AND hot-reload recovery.
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = null;
         try
         {
-            foreach (var (id, type, qObj, log) in toPresent)
+            foreach (var rec in toPresent)
             {
-                byte[] create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), qObj.Blob());
-                await G.SendWorldCreate(player, id, () => create, log, wake: true, awaitBirth: false);
+                var obj = rec.Arm;
+                bool blocked = obj.Barrier is not null;
+                var qObj = new QuestObject(obj.X, obj.Y, rec.Spec.WireComponents, Rotation: obj.Rotation,
+                    Height: obj.Z, Model: string.IsNullOrEmpty(obj.Model) ? null : obj.Model, Blocked: blocked)
+                {
+                    Scale = blocked ? obj.Scale : 1f,
+                    Flipped = blocked && obj.Flipped,
+                    StateMachine = rec.CurrentStates,
+                    IntVariables = rec.IntVariables,
+                };
+                byte[] create = InstanceEntities.CreateObject(rec.EntityId, InstanceEntities.ObjectTypeHash(obj.Type), qObj.Blob());
+                string log = $"0x02bb kingsmarch {obj.Type.Split('/')[^1]} 0x{rec.EntityId:x} at ({obj.X}, {obj.Y})";
+                await G.SendWorldCreate(player, rec.EntityId, () => create, log, wake: true, awaitBirth: false);
             }
         }
         finally { Program.ViewOf.Value = previousView; }
@@ -990,10 +1005,10 @@ public static class KingsmarchHubWorld
             }
             default:
             {
-                // DecoUpgrade*, NoticeboardInteractable*, RecombinatingBench: visible=1, blocking=0, epk=0.
+                // Keep the decoration's shared blocking state in sync with its TriggerableBlockage.
                 int[] values = [.. defaults.SharedStates];
                 if (values.Length > 0) values[0] = 1; // visible = 1
-                if (values.Length > 1) values[1] = 0; // blocking = 0
+                if (values.Length > 1) values[1] = obj.Barrier is null ? 0 : 1;
                 return new(values, timers, names);
             }
         }
@@ -1012,6 +1027,7 @@ public static class KingsmarchHubWorld
 
     static void TrackSpawnedLocked(InstanceVisuals visuals, uint id, ArmObject obj, TypeSpec spec, StateMachineData sm)
     {
+        if (obj.Barrier is { } barrier) visuals.Barriers.Add((id, barrier));
         switch (obj.Type)
         {
             case TypeNoticeboard:
@@ -1268,8 +1284,7 @@ public static class KingsmarchHubWorld
                 if (smIdx < 0) continue;
                 var sm = ObjectTypes.StateMachine(row, sharedStates);
                 if (sm is null || !QuestObject.CanSerialize(wireComps, haveStateMachine: true)) continue;
-                bool blocking = ObjectTypes.Flag(row, "positioned_blocking") == true;
-                specs[type] = new TypeSpec(type, wireComps, (byte)smIdx, sm, blocking);
+                specs[type] = new TypeSpec(type, wireComps, (byte)smIdx, sm);
             }
         }
         catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException)
@@ -1297,7 +1312,8 @@ public static class KingsmarchHubWorld
             if (TryParseArmLine(line) is { } obj && AllManagedTypes.Contains(obj.Type))
             {
                 string resolved = ResolveAoModel(obj.Model, obj.X, obj.Y, parsed.Count, aoSetCache);
-                parsed.Add(resolved == obj.Model ? obj : obj with { Model = resolved });
+                if (resolved != obj.Model) obj = obj with { Model = resolved };
+                parsed.Add(DecoCollision(obj) is { } barrier ? obj with { Barrier = barrier } : obj);
             }
         }
 
@@ -1337,6 +1353,19 @@ public static class KingsmarchHubWorld
         }
 
         return parsed;
+    }
+
+    // These server-only room props do not contribute to the generated terrain. Stamp the same
+    // transformed .ao hull as the client's TriggerableBlockage, including the player's clearance.
+    static DecoBarrier? DecoCollision(ArmObject obj)
+    {
+        if (obj.Type is not (TypeDecoBase or TypeDecoLarge or TypeDecoAnimated or TypeDecoLargeAnimate)
+            || !_specs.TryGetValue(obj.Type, out var spec) || !spec.WireComponents.Contains("TriggerableBlockage")
+            || string.IsNullOrEmpty(obj.Model)) return null;
+        var walk = ServerLevels.ModelWalkCells(obj.Model, obj.X, obj.Y, obj.Rotation, obj.Scale, obj.Flipped);
+        if (walk.Count == 0) return null;
+        var sight = ServerLevels.ModelSightCells(obj.Model, obj.X, obj.Y, obj.Rotation, obj.Scale, obj.Flipped);
+        return new(walk, sight);
     }
 
     // kingsmarch.arm references AOSet wrapper files (e.g. RandomFarmer.ao, RandomDisenchantingItem.ao) that contain
@@ -1428,7 +1457,8 @@ public static class KingsmarchHubWorld
         if (nums.Length < cursor + 8) return null;
 
         if (!float.TryParse(nums[cursor], NumberStyles.Float, CultureInfo.InvariantCulture, out float angle)) return null;
-        // Skip qx, qy, qz, qw, a, b (6 tokens) -> hasZ at cursor + 7
+        // After the quaternion: local X flip, reserved, hasZ, optional height, uniform scale.
+        bool flipped = int.TryParse(nums[cursor + 5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int flip) && flip != 0;
         int hasZIdx = cursor + 7;
         float? z = null;
         if (hasZIdx < nums.Length && int.TryParse(nums[hasZIdx], NumberStyles.Integer, CultureInfo.InvariantCulture, out int hasZ) && hasZ == 1)
@@ -1456,6 +1486,14 @@ public static class KingsmarchHubWorld
             }
         }
 
-        return new ArmObject(rx + RoomOffsetX, ry + RoomOffsetY, rot, z, model, type, intParams);
+        int scaleIndex = hasZIdx + (z.HasValue ? 2 : 1);
+        float scale = scaleIndex < nums.Length
+            && float.TryParse(nums[scaleIndex], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedScale)
+            && float.IsFinite(parsedScale) && parsedScale > 0 ? parsedScale : 1f;
+        return new ArmObject(rx + RoomOffsetX, ry + RoomOffsetY, rot, z, model, type, intParams)
+        {
+            Scale = scale,
+            Flipped = flipped,
+        };
     }
 }
