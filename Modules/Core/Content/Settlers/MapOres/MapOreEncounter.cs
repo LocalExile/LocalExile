@@ -1497,7 +1497,9 @@ public sealed class MapOreEncounter
             try
             {
                 if (amount > 0 && MapOreTables.OrePickupSound is ushort cue)
-                    await Send(member, InstanceProtocol.PlaySoundEffect(0, cue), "0x01c9 Settlers ore pickup",
+                    await SendWorldBatch(member, [],
+                        _ => new OutputBatch(OutputRecord.Immediate(InstanceProtocol.PlaySoundEffect(0, cue),
+                            "0x01c9 Settlers ore pickup")),
                         still: StillHere);
                 if (!StillHere()) continue;
 
@@ -1508,9 +1510,11 @@ public sealed class MapOreEncounter
                 if (amount > 0 && MapOreTables.WorldPopupIconOf(resource) is byte iconType && iconType > 0)
                 {
                     int popupAmount = (int)Math.Clamp(amount, 0, int.MaxValue);
-                    await Send(member,
-                        InstanceEntities.WorldPopupIcon(node.X, node.Y, 0, iconType, popupAmount),
-                        $"0x0278 Settlers ore popup {resource} +{amount}", still: StillHere);
+                    await SendWorldBatch(member, [],
+                        _ => new OutputBatch(OutputRecord.Immediate(
+                            InstanceEntities.WorldPopupIcon(node.X, node.Y, 0, iconType, popupAmount),
+                            $"0x0278 Settlers ore popup {resource} +{amount}")),
+                        still: StillHere);
                 }
                 if (!StillHere()) continue;
 
