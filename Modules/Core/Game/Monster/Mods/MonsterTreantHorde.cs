@@ -16,7 +16,6 @@ public static partial class Game
     static Dictionary<AreaPopulation.Spawn, MonsterModSet>? TreantHordeMods(Player player, List<AreaPopulation.Spawn> population,
         byte level, Func<AreaPopulation.Spawn, MonsterModSet?> given)
     {
-        // Below the mod's minimum level, leave distant rares unrolled until their first spawn.
         if (MonsterModRolls.Mods.ById("MonsterModTreantHorde") is not { } horde
             || Monsters.Find(TreantSaplingRow) is null) return null;
         Dictionary<AreaPopulation.Spawn, MonsterModSet>? rolled = null;
@@ -26,6 +25,7 @@ public static partial class Game
             if (spawn.Rarity != MonsterRarity.Rare || spawn.PackId == 0 || spawn.AdditionalSource == MapStatMonsters.TricksterSource) continue;
             var mods = given(spawn);
             byte ownLevel = UniqueMapFloors.LevelAt(player, level, spawn.X);
+            // Below the mod's minimum level, leave this rare unrolled until its first spawn.
             if (mods is null && ownLevel >= horde.Level)
             {
                 mods = MonsterModsFor(player, Monsters.Find(spawn.Variety)!,

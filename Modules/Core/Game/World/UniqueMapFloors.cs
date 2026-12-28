@@ -19,7 +19,7 @@ using static Program;
 /// The floors come from the area's forward local transitions in X order: a floor ends halfway between its exit and the
 /// next floor's arrival (both maps lay their floors out left to right). Spiders do not hold Oba's rooms shut (poewiki).
 /// Not modelled: the Doomed debuff's skull, the stairs' and doors' own animations. The area level's +1 a floor is
-/// modelled for both unique maps: the Coward's Trial's floors use FloorLevel, Oba's rooms use LevelAt.
+/// modelled for both unique maps: the Coward's Trial's waves and its boss use FloorLevel, Oba's rooms use LevelAt.
 /// </summary>
 public static class UniqueMapFloors
 {
@@ -203,12 +203,18 @@ public static class UniqueMapFloors
                 {
                     run.Done = true;
                     player.Instance.SetState(DoneFlag);
-                    await Tell(player, ObaCompleted);
-                    await CompleteMap(player, "Oba's fifth room");
-                    foreach (var p in players)
-                        try { await RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow); }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                            { Console.WriteLine($"[gateway] Doomed removal failed: {ex.Message}"); }
+                    try
+                    {
+                        await Tell(player, ObaCompleted);
+                        await CompleteMap(player, "Oba's fifth room");
+                    }
+                    finally
+                    {
+                        foreach (var p in players)
+                            try { await RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow); }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                                { Console.WriteLine($"[gateway] Doomed removal failed: {ex.Message}"); }
+                    }
                 }
                 else await Tell(player, ObaDoorUnlocked);
             }
@@ -434,7 +440,9 @@ public static class UniqueMapFloors
             // Doomed for the seconds really left (AddPlayerDebuff; ApplyPlayerDebuff is private in Game).
             foreach (var p in players)
                 if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !HasPlayerDebuff(p, ObaDoomedBuffRow))
-                    await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(), run.Countdown, true);
+                    try { await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(), run.Countdown, true); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                        { Console.WriteLine($"[gateway] Doomed apply failed: {ex.Message}"); }
             SaveObaTimer(player, run);
             await Tell(player, ObaFinalCountdown, run.Countdown.ToString());
             return;
