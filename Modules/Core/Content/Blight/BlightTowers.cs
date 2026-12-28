@@ -304,9 +304,10 @@ public static class BlightTowers
 
     /// <summary>Base cast/cooldown interval in seconds: the 3.29.3c client's (with _buff1..3 cooldown
     /// reductions on Glacial Cage and Stone Gaze), except Chilling and Seismic, which pace on the server's
-    /// own intervals. The Scout and Sentinel towers pace on their summon cooldown (8 s / 10 s). Cast speed (the
-    /// Empowering aura and the tower's anoints) only shortens a cast, so it never shortens the cooldown of a
-    /// cooldown-gated tower; cooldown recovery does.</summary>
+    /// own intervals, and Flamethrower, whose 0.35 s is the server's own tick (the client gives it a 1970 ms
+    /// CastTime and no cooldown). The Scout and Sentinel towers pace on their summon cooldown (8 s / 10 s).
+    /// Cast speed (the Empowering aura and the tower's anoints) only shortens a cast, so it never shortens the
+    /// cooldown of a cooldown-gated tower; cooldown recovery does.</summary>
     public static double BaseInterval(string towerId, int empower, IReadOnlyDictionary<uint, int> ringStats)
     {
         if (towerId == "LightningStormTower") return 10.0;
