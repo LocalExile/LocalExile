@@ -104,8 +104,7 @@ public sealed class BreachBosses
         }
     }
 
-    internal static async Task RetireWildBossIfLoaded(
-        InstanceState instance, GameArea area, IReadOnlyList<Player> members, uint bossId)
+    internal static async Task RetireWildBossIfLoaded(InstanceState instance, GameArea area, uint bossId)
     {
         if (bossId == 0) return;
         WildBossState? state;
