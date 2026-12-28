@@ -1013,9 +1013,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Lost Unity grants Herald of the Hive, with its own reservation, per-Herald damage bonus, `herald_of_the_breach` stat
   conditions, ailment-driven pulses on the retail Virulence decay curve, and shatter/exposure on hit despite
   `never_any_ailment`.
-  Herald secondary hits share ignite proliferation, penetration, cull, leech, stun, Hextouch, Elemental Overload, HoP
-  on-hit summons, and Virulence grants; HoP physical-more scales physical-origin ailments, HoA overkill burn scales only
-  DoT/burning, HoT picks random targets, Herald buff scaling truncates, and Reservation Mastery excludes enemy auras.
+  Herald secondary hits share ignite spread, penetration, cull, leech, stun, Hextouch, Elemental Overload, HoP on-hit
+  summons, and Virulence; HoP physical-more scales physical-origin ailments, HoA burn scales only DoT/burning, HoT
+  picks random targets, Herald buffs truncate, and Reservation Mastery excludes enemy auras.
   Lone Messenger applies 100% more Herald hit damage to combat and panel (#2434); Tempest Shield requires a shield;
   Herald and secondary-damage crit (panel and combat) apply weapon-conditional global crit chance/multiplier (#2469).
   Purity of Elements blocks Scorch/Brittle/Sap; Temporal Rift scopes CDR locally with 20q, 250 ms cast and life sync.

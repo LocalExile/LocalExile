@@ -18,9 +18,12 @@ public static partial class Game
         var allocated = ordinary.ToHashSet();
         var descendancyAllocated = (save.DescendancyNodes ?? []).ToHashSet();
         var placedJewels = new List<InventoryItem>();
+        var occupiedSlots = new HashSet<int>();
         foreach (var placement in savedJewels)
         {
             var x = placement.X;
+            if (placement.Y != 0 || !occupiedSlots.Add(x))
+                throw new InvalidDataException($"Imported jewel {placement.Id} occupies a duplicate or invalid passive jewel socket ({placement.X}, {placement.Y}).");
             var item = CharacterSaves.FromSaved(placement.Item, Items);
             if (!item.Identified)
                 throw new InvalidDataException($"Imported jewel {placement.Id} is not identified.");

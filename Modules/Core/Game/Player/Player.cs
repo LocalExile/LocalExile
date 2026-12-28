@@ -314,6 +314,7 @@ public static partial class Game
         bool triggersEnded = ClearCooldownTriggersLocked(player);
         ClearInstantBuffSkillsLocked(player);
         player.Auras.Clear();
+        foreach (var aura in ended) EndReservationRuntimeLocked(player, aura);
         ReconcileStanceSelectionLocked(player, persist: false);
         player.PetrifiedBlood.Clear();
         player.LeechDisplay.Clear();

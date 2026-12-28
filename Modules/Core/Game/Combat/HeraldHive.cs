@@ -34,7 +34,7 @@ public static partial class Game
         UpdateHeraldHivePressure(state, now);
         if (state.Pressure >= state.Maximum)
         {
-            state.NextDecay = Math.Max(state.NextDecay, now + DecayInterval(state.Maximum));
+            state.NextDecay = now + DecayInterval(state.Maximum);
             return;
         }
         int pressure = Math.Min(state.Maximum, state.Pressure + amount);

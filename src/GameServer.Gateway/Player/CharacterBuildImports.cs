@@ -32,9 +32,16 @@ public static class CharacterBuildImports
         {
             if (activeAuras.Count > 32)
                 throw new InvalidDataException("The import contains too many active auras.");
+            var seenFamilies = new HashSet<string>(StringComparer.Ordinal);
             foreach (string? id in activeAuras)
-                if (string.IsNullOrEmpty(id) || !(AuraCatalog.Supported(id) || StanceCatalog.IsSource(id)))
+            {
+                if (string.IsNullOrEmpty(id)
+                    || !(StanceCatalog.IsSource(id) || (AuraCatalog.Supported(id) && !AuraCatalog.IsStance(id))))
                     throw new InvalidDataException($"Imported active aura '{id}' is not supported.");
+                string family = StanceCatalog.IsSource(id) ? StanceCatalog.SourceFamily(id) : AuraCatalog.Family(id);
+                if (family != "Spellslinger" && !seenFamilies.Add(family))
+                    throw new InvalidDataException($"Imported build contains duplicate active aura '{id}'.");
+            }
         }
         if (save.Stance is { } stance && stance is not (StanceCatalog.BloodSelection or StanceCatalog.SandSelection))
             throw new InvalidDataException($"Imported stance '{stance}' is invalid; expected 'Blood' or 'Sand'.");

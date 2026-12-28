@@ -166,14 +166,7 @@ public static partial class Game
             var agony = ReservationAura(player, "HeraldOfAgony");
             if (agony is null) state.Virulence = 0;
             else if (state.Virulence > 0 && now >= state.NextVirulence)
-            {
-                double speed = VirulenceDropOffSpeed(player, agony);
-                while (state.Virulence > 0 && now >= state.NextVirulence)
-                {
-                    state.Virulence--;
-                    state.NextVirulence += VirulenceDecayInterval(state.Virulence) / speed;
-                }
-            }
+                StepVirulenceDecayLocked(player, now, VirulenceDropOffSpeed(CharacterPlayerStats(player), agony));
             ReservationStackBuffLocked(player, ref state.VirulenceBuff, ref state.ShownVirulence, state.Virulence, 1178);
             foreach (var fighter in state.Fighters.Values.ToArray())
                 if (fighter.Monster.Dead || fighter.Monster.Life == 0 || now >= state.Until.GetValueOrDefault(fighter.Id)

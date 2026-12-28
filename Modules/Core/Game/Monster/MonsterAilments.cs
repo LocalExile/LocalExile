@@ -506,7 +506,7 @@ public static partial class Game
             : type is AilmentType.Chill or AilmentType.Freeze or AilmentType.Shock or AilmentType.Poison
                 ? appliedAt ?? ProjectileWorldTime(player) : double.NegativeInfinity;
         m.MarkSource(player.Id, InflictedKeys[(int)type], from, until);
-        if (countAsInflicted) GainHeraldHivePressureLocked(player);
+        if (countAsInflicted && ownAilment) GainHeraldHivePressureLocked(player);
         if (type == AilmentType.Poison)
         {
             m.SetSourceValue(player.Id, PoisonedChaosResistance,

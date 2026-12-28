@@ -12,11 +12,24 @@ public static partial class Game
     // Retail PoE Virulence / Otherworldly Pressure decay curve: 533 ms - 12.5 ms * stacks, floored at 33 ms (1 tick).
     static double VirulenceDecayInterval(int stacks) => Math.Max(0.033, 0.533 - 0.0125 * Math.Max(0, stacks));
 
-    static double VirulenceDropOffSpeed(Player player, AuraCatalog.Aura agony)
+    static double VirulenceDropOffSpeed(IReadOnlyDictionary<uint, int> playerStats, AuraCatalog.Aura agony)
     {
-        int dropOffSpeed = GolemStat(CharacterPlayerStats(player), Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct)
-            + GolemStat(SupportedSkill(player, agony.SkillId).Stats, Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct);
+        int skillDropOff = 0;
+        if (agony.SkillStats is { Count: > 0 } skillStats)
+            foreach (var (key, value) in skillStats)
+                if (key == Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct) skillDropOff += value;
+        int dropOffSpeed = GolemStat(playerStats, Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct) + skillDropOff;
         return Math.Max(.01, 1 + dropOffSpeed / 100.0);
+    }
+
+    static void StepVirulenceDecayLocked(Player player, double now, double speed)
+    {
+        var state = player.Reservations;
+        while (state.Virulence > 0 && now >= state.NextVirulence)
+        {
+            state.Virulence--;
+            state.NextVirulence += VirulenceDecayInterval(state.Virulence) / speed;
+        }
     }
 
     internal static void EndReservationRuntimeLocked(Player player, AuraCatalog.Aura aura)
@@ -117,20 +130,21 @@ public static partial class Game
     static void ReservationPoisonLocked(Player player, double now, bool allowSecondary = false)
     {
         if (player.Reservations.Secondary && !allowSecondary || ReservationAura(player, "HeraldOfAgony") is not { } agony) return;
+        var playerStats = CharacterPlayerStats(player);
         int maximum = Math.Max(0, ReservationStat(player, agony, Stat.MaximumVirulenceStacks)
-            + GolemStat(CharacterPlayerStats(player), Stat.MaximumVirulenceStacks));
+            + GolemStat(playerStats, Stat.MaximumVirulenceStacks));
         if (maximum == 0)
         {
             player.Reservations.Virulence = 0;
             return;
         }
-        double speed = VirulenceDropOffSpeed(player, agony);
+        double speed = VirulenceDropOffSpeed(playerStats, agony);
+        StepVirulenceDecayLocked(player, now, speed);
         int before = player.Reservations.Virulence;
         if (before >= maximum)
         {
             player.Reservations.Virulence = maximum;
-            player.Reservations.NextVirulence = Math.Max(player.Reservations.NextVirulence,
-                now + VirulenceDecayInterval(maximum) / speed);
+            player.Reservations.NextVirulence = now + VirulenceDecayInterval(maximum) / speed;
             return;
         }
         int after = Math.Min(maximum, before + 1);
@@ -446,7 +460,7 @@ public static partial class Game
                 bool hasFallback = false;
                 void Offer(uint id, SpawnedMonster? monster, (int X, int Y) origin)
                 {
-                    if (id == lastId)
+                    if (lastId != 0 && id == lastId)
                     {
                         hasFallback = true;
                         fallbackId = id;
@@ -720,7 +734,7 @@ public static partial class Game
                     ? OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false, spell: true,
                         critical, playerStats, skill.Stats)
                     : OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false,
-                        spell: false, critical, playerStats, skill.Stats, localStunReduction: 0, weaponClass: "");
+                        spell: false, critical, playerStats, skill.Stats, localStunReduction: 0, weaponClass: "", secondary: true);
                 if (stun is { } rolledStun)
                 {
                     cull = StunCullsLocked(ref rolledStun, cull, m, playerStats, skill.Stats, now, AreaRng(player));
@@ -745,7 +759,11 @@ public static partial class Game
                                 Stats.Name(Stat.AddPowerChargeOnCriticalStrikePct)));
                     }
                     if (ElementalOverloadCritLocked(player, aura.SkillId, aura.EffectId, playerStats, critical) is { } overload)
+                    {
                         player.Minions.OutputQueue.Add(new(overload, "Elemental Overload from " + aura.Name, WorldId: player.Id));
+                        targetProfile = ReservationSecondaryProfiles(player, aura, skill, playerStats);
+                        if (burst is not null) burst.Secondary = targetProfile;
+                    }
                 }
                 ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(mitigated, arctic),
                     MonsterArcticInt(damage, arctic), critical, now, playerStats,
@@ -795,13 +813,13 @@ public static partial class Game
                     flags: hitFlags, kind: 0x03, code: HitCode(mitigated),
                     angle: HitAngle(to.X - origin.X, to.Y - origin.Y), u34: stunMs),
                     aura.Name + " triggered hit", id, m, WorldId: player.Id));
-                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true, deferKill: heraldKill, stun: default(StunHit));
+                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true, deferKill: heraldKill, stun: default(StunHit), skill: skill.Stats);
                 if (heraldKill)
                 {
                     if (ConsumeDevouredCorpseLocked(player, id, m, now))
                         player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), "corpse devoured by " + aura.Name,
                             WorldId: id, RemovesObject: true));
-                    CommitAcceptedKillLocked(player, id, m, now, playerKill: true);
+                    CommitAcceptedKillLocked(player, id, m, now, playerKill: true, chargeBatch: null, killerId: 0, skill: skill.Stats);
                 }
                 if (selfDamage > 0)
                 {
