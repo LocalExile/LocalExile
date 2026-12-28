@@ -634,7 +634,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
   Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.
-  That cast speed does not change the pace of Scout, Sentinel and Lightning Storm Towers is unchecked in the client.
+  Scout and Sentinel Towers kept their pace beside an Empowering Tower in the client (3.29.3d); Lightning Storm
+  against cast speed and the anoints were not run.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.

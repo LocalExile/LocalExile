@@ -270,8 +270,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Abyss Vendigo's combo hits at its three contacts.
 - Ahuatotli releases its blood meteors, with our own spread and landing size.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
-- Kaom: one skull at each of 10/13/16 spawners, the shut ones first; an archer and a fire add each wave
-  (checked offline).
+- Kaom: one skull at each of 10/13/16 spawners, the shut ones first; an archer and a fire add each wave. The
+  10-skull wave was seen in the client (3.29.3d); the 13 and 16 counts and the later waves were not run.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard
@@ -676,7 +676,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   tests check it; live, the player was never evaded.
   Code: `MonsterMods.cs`.
   Docs: [14](../docs/protocol/14-monster-packs.md) §5.
-- of Arcane Energy: a rare's emptied shield sets off its nova (damage, stun, knockback); not checked live.
+- of Arcane Energy: a rare's emptied shield sets off its nova (damage, stun, knockback). Life loss and knockback
+  were seen in the client (3.29.3d); the stun, the nova's visual and the push from the nova's centre were not.
   Code: `MonsterArcaneNova.cs`.
 - Monster summoning skills: a monster whose skill brings monsters (the stat set's `alternate_minion`, a
   SummonedSpecificMonsters row; the Labyrinth's Immolator) uses it within its aggro range, at the skill's cast time and
@@ -697,7 +698,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `MonsterFlee.cs`, `MonsterAilments.cs`, `Modules/Core/Game/Monster/Monsters.cs`.
   Docs: [11](../docs/protocol/11-skills.md) §6, [Surfcaster](../docs/game/surfcaster.md).
 - Esh's expanding Shock Nova releases one larger nova on each of five cast contacts; its base radius is assumed.
-
 
 - Boss and encounter presentation: the Brine King's and Doedre's/Trinity's player-stat debuffs publish at once; a
   player who joins a Grand Arena (or an Abberath, Garukhan/Kira, Vilenta, Adus/Basilisk or early-act arena) is sent
