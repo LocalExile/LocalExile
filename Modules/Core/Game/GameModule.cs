@@ -81,6 +81,7 @@ public sealed class GameModule : IModule, IDisposable
         global::ErsiVolatileRing.CleanupOnUnload();
         global::StagedAttack.CleanupOnUnload();
         global::TrialmasterTether.CleanupOnUnload();
+        global::ErebixDarkness.CleanupOnUnload();
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
@@ -283,6 +284,14 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickSporeguardFungalGround(player, Rules.AreaTime(player))));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(global::ErebixDarkness.Tick));
         GameEvents.MonsterKilled.Add(module.Manifest.Id, global::ErebixDarkness.OnMonsterKilled);
+        GameEvents.Kill.Add(module.Manifest.Id, kill =>
+        {
+            if (kill.PlayerKill || kill.Monster.Variety?.Row != global::ErebixDarkness.VarietyRow) return;
+            var instance = kill.Player.Instance;
+            var payload = new MonsterKill(kill.Player, Rules.ModMonster(kill.Monster, kill.At));
+            kill.Later(() => ReferenceEquals(kill.Player.Instance, instance)
+                ? global::ErebixDarkness.OnMonsterKilled(payload) : Task.CompletedTask);
+        });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::ErebixDarkness.Leaving(player));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::ErebixDarkness.PlayerStats);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.MapBossDeath);
