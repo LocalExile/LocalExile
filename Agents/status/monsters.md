@@ -280,8 +280,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Abyss Vendigo's combo hits at its three contacts.
 - Ahuatotli releases its blood meteors, with our own spread and landing size.
 - Harbinger Storm Call and Upheaval repeat through their trigger cascades ([11](../docs/protocol/11-skills.md) §6).
-- A monster whose native stats carry stat 1255 (the Animated Sword) scales its hit damage by it; the Sword's splash
-  is not dealt ([14](../docs/protocol/14-monster-packs.md)).
 - A `spell_only_castable_on_death` spell casts at death even on a monster giving no rewards (headless check only).
 - Ordinary monsters' corpse skills cast consume-triggered summons ([11](../docs/protocol/11-skills.md) §6).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
@@ -305,8 +303,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
-- A hostile animated two-hand sword deals its skill's 20% less Melee Splash damage (hit damage verified live).
-  Its splash onto nearby targets is not implemented.
+- A monster whose native stats carry stat 1255 (the hostile animated two-hand sword) deals its skill's 20% less Melee
+  Splash damage (hit damage verified live). The splash onto nearby targets is not dealt.
 - Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions;
   several summon none yet (headless check). Xixic's offering glow on its minions was seen on 3.29.3d.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
