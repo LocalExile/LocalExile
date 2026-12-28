@@ -116,7 +116,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [10](../docs/protocol/10-chat-and-commands.md) §5.
 - Monster hit reaction: a hit that leaves a monster alive and passes the wiki's stun roll
   requests native Actor TakeHit recovery (S→C 0x1d1, animation type 5).
-  Stun immunity, a boss's 4 s immunity, an absent TakeHit profile or an existing recovery prevents it.
+  Stun immunity, a unique's or a row's repeat-stun immunity (which also covers the recovery), an absent TakeHit
+  profile or a running recovery that would end no earlier prevents it.
   A killing blow gets no flinch.
   [Chance and duration](../docs/game/juggernaut.md#stun) follow the wiki and `Character.ot`, not a clip's length.
   The actor's native ACT selects and fits the presented clip; the server does not force a rig index.

@@ -9,6 +9,8 @@ public sealed class PlacedSkills
     {
         public SpiderDamageSource? Spider { get; init; }
         public IReadOnlyDictionary<uint, int>? WeaponLocal { get; init; }
+        public string? WeaponClass { get; init; }
+        public bool OffHand { get; init; }
         // Recomputed placement-time profile with extra raw Chaos damage before conversion and scaling (Dark Bargain's
         // sacrificed life). Kept as a delegate so the Game module owns the hit/ailment calculation.
         public Func<long, DamageProfile>? NormalWithBaseChaos { get; init; }

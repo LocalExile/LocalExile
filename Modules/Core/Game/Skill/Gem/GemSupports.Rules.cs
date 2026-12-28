@@ -1248,15 +1248,18 @@ public static partial class Game
         InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds, actor);
     }
 
+    /// <summary>The flame owner a player's traps and mines share, so their flames count against one cap.</summary>
+    const uint PlacedFlameActor = uint.MaxValue;
+
     /// <summary>The Supreme Truth (local_inflict_hallowing_flame_on_hit) on a non-melee attack hit (the melee path
     /// combines it with Hallow Support and Marshal of Divinity in HallowOnMeleeHit). On-hit can land on a killing hit,
     /// like Hallow Support's.</summary>
     static void HallowOnWeaponHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
-        IReadOnlyDictionary<uint, int> playerStats)
+        IReadOnlyDictionary<uint, int> playerStats, uint? actor = null)
     {
         if (skill is null || skill.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) == 0
             || m is not { Hostile: true, Invulnerable: false }) return;
-        InflictHallowingFlameLocked(player, m, playerStats, skill, now);
+        InflictHallowingFlameLocked(player, m, playerStats, skill, now, actor: actor);
     }
 
     static readonly string[] s_hallowingFlameAddedFirePctInputs = ["magnitude_pct"];
@@ -1774,6 +1777,7 @@ public static partial class Game
         public int BurningWeaponMeleeBonus { get; init; }
         public HitIncreases WeaponTypedIncreases { get; init; }
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
+        public string? WeaponClass { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
         public bool Dead { get; init; }
@@ -2324,6 +2328,7 @@ public static partial class Game
                     && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0,
             WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get, meleeWeaponHit),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
+            WeaponClass = secondary ? null : attackWeapon?.ItemClass,
             BurningWeaponMeleeModifier = burningWeaponModifier,
             BurningWeaponMeleeBonus = BurningWeaponMeleeBonusAt(player, burningWeaponModifier),
             Armed = attackWeapon is not null && !secondary && WeaponAttributeDamage.Armed(attackWeapon),
