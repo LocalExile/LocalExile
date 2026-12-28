@@ -383,11 +383,12 @@ public static partial class Game
         [Stat.BaseItemFoundRarityPlusPct] = mods.Get(Stat.MapBossItemRarityPlusPct),
     };
 
-    static IEnumerable<AreaPopulation.Spawn> WithTwinBosses(IEnumerable<AreaPopulation.Spawn> spawns, MapMods? mods)
+    static IEnumerable<AreaPopulation.Spawn> WithTwinBosses(IEnumerable<AreaPopulation.Spawn> spawns, MapMods? mods,
+        IReadOnlyList<AreaPopulation.Spawn> ownBosses)
     {
         if ((mods?.Get(Stat.MapSpawnTwoBosses) ?? 0) == 0) return spawns;
         var list = spawns.ToList();
-        foreach (var boss in list.Where(s => s.Rarity == MonsterRarity.Unique).ToList())
+        foreach (var boss in ownBosses.Where(b => list.Contains(b)).ToList())
             list.Add(boss with { X = boss.X + 6, Pack = boss.Pack + "-twin" });
         return list;
     }

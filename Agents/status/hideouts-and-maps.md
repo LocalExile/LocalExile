@@ -221,6 +221,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Built, not checked live: Breach's Foulborn uniques, Abyss's pit surprises and eye-jewel Stygian Vise, the Deserter's
   Debilitate and equipment-to-gold drops, and the hourglass chance of a recreated area's ores.
 
+- Twinned maps (`map_spawn_two_bosses`) double the area's own bosses, sub-area and layout ones included; uniques
+  that map mods add and uniques a room or fight script places later (Olmec totems, Vinktar guardians) stay single.
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
