@@ -187,9 +187,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Olmec's Sanctum central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
   Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
-- Cast speed does not change the pace of Blight's Glacial Cage, Stone Gaze, Freezebolt and Summoning Towers
-  (client cooldowns), or of its Chilling and Seismic Towers (the server's own intervals)
-  ([Blight](../docs/game/blight.md)).
 
 ## Partly working
 
@@ -634,8 +631,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
   Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.
-  Scout and Sentinel Towers kept their pace beside an Empowering Tower in the client (3.29.3d); Lightning Storm
-  against cast speed and the anoints were not run.
+  Cast speed is left out of the pace of the Glacial Cage, Stone Gaze, Freezebolt, Lightning Storm and minion Towers
+  (client cooldowns) and of the Chilling and Seismic Towers (the server's own intervals). In the client (3.29.3d)
+  Scout and Sentinel Towers kept their pace beside an Empowering Tower; the other towers and the anoints were not
+  compared there.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
