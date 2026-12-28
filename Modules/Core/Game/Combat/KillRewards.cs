@@ -412,7 +412,7 @@ public static partial class Game
                 // The atlas stat "additional chance of a Watcher's Eye from the Elder boss": one more independent roll
                 // on an Elder kill, not a bigger weight. 0 or less rolls nothing and consumes no draw, so the other
                 // drops keep their random sequence; 100 or more always adds one. The Shaper-escort removal below strips
-                // it when the Shaper did not survive. Uber Elder (ElderUber) is a separate boss and does not count.
+                // it when the Shaper did not survive. Uber Elder (ElderUber) is not matched here.
                 int watchersEyeChance = mapMods?.Get(Stat.MapElderBossWatchersEyeDropAdditionalChancePct) ?? 0;
                 if (boss.Id == AtlasBosses.Elder && watchersEyeChance > 0
                     && (watchersEyeChance >= 100 || rng.NextDouble() * 100 < watchersEyeChance)
