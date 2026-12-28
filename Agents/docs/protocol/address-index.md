@@ -363,6 +363,7 @@ G addresses are the 3.29.3c release's: data moves between builds whose code does
 | `0x1421b03af` / `0x1421c1b60` | Fn | S→C 0x1a3 sections 0x08 (Memory Lines BE → `+0xd0c8`) and 0x10 (Astrolabe Shaped Regions BE → `+0xd0e0`) (21-hideouts.md §4) |
 | `0x1407b9ee0` | Fn | Map device Primordial boss 28-map tracker UI reading instance `+0xc408`/`+0xc409` and LQFs 205..212 / 321..328 |
 | `0x140c78140` / `0x141f96e50` | Fn | Eldritch Altar UI (`0x02bb` `BaseData` 12 `int32[]` mod choices, `0x2a03` frame art at `0x140c78279`) and C→S `0x028e` writer |
+| `0x140c9c500` | Fn | Memory Altar UI (`0x02bb` `BaseData` keys `0xa65b6ae2` top, `0xde45464e` bottom; 21-hideouts.md) |
 | `0x141731a60` | Fn | Ruleset 112 `MavenBossFightRules` (`S→C 0x001e` ring strings, `S→C 0x02c9` sub-ids 0/1/2) |
 | `0x140755a00` | Fn | Kirac shop `KiracLevels` lookup from bonus map completions (`+0xd080`); `0x7b` kind `0x1e` is a no-op in 3.29 |
 | `0x14215ca00` | Fn | 0x1a3 row mask (22 bytes, rows below 170) → an AtlasNode set |

@@ -503,6 +503,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Not yet: specialised Beyond boss spell kits and Ghorr's Debilitate on hit.
 
 - Memory Altars offer 28 weighted choices, including boss rewards and five Rose Petal effects on rare kills.
+  Each half of the altar shows its choice as text (checked live on 0.10.0-beta).
 - Ventor's Strongbox shows its price and reopens. The owner's Divine Orb disables paid opens in this instance.
   Live 3.29.3d checks covered re-entry after payment, a rejected payment, the fifth reward and a repeat click.
   Only the owner can use Lockpick. This free attempt spends all remaining opens, even on failure
