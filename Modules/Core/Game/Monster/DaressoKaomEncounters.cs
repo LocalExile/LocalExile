@@ -352,7 +352,7 @@ public static class DaressoKaomEncounters
                     introTransitioned = true;
             }
 
-            while (wavesTriggered < WaveThresholds.Length
+            while (wavesTriggered < WaveThresholds.Length && Alive(boss)
                 && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * (ulong)WaveThresholds[wavesTriggered])
             {
                 wavesTriggered++;
@@ -441,28 +441,29 @@ public static class DaressoKaomEncounters
             int count = effect < 0 ? 0 : global::Game.GolemData.Skill(catalog, effect, boss.Level).Stats
                 .GetValueOrDefault(Stat.KaomNumberOfSpawnersTriggered);
             // Spawners still open (an earlier wave's) come last: they are picked again only when no shut one is left.
+            bool WaveOwned() => !stopped && !cleaned && ReferenceEquals(runner.Area, area) && Alive(boss);
             bool[] open = [.. skullSpawnerObjects.Select(s => closingScriptObjects.Any(c => c.Id == s.Id))];
             foreach (int i in PickSpawners(open, count, rng))
             {
                 var (oid, otype, spot) = skullSpawnerObjects[i];
                 if (await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull"))
                     closingScriptObjects.Add((oid, otype, AreaTime(runner) + 2.0));
-                await SpawnAdd(runner, KaomSkull, boss.Level, spot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
+                await SpawnAdd(runner, KaomSkull, boss.Level, spot, bossId, adds, ownedCurrent: WaveOwned);
             }
             if (skullSpawnerObjects.Count == 0)
                 for (int i = 0; i < count; i++)
                     await SpawnAdd(runner, KaomSkull, boss.Level,
                         RingSpot(runner, center, rng.NextDouble() * Math.Tau, 24),
-                        bossId, adds, ownedCurrent: () => !stopped && !cleaned);
+                        bossId, adds, ownedCurrent: WaveOwned);
             // Each wave also brings an archer and a fire add.
             var aSpot = archerSpawners.Count > 0
                 ? archerSpawners[rng.Next(archerSpawners.Count)]
                 : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 28);
             await SpawnAdd(runner, KaomArcher, boss.Level, aSpot, bossId, adds,
-                ownedCurrent: () => !stopped && !cleaned);
+                ownedCurrent: WaveOwned);
             var fSpot = RingSpot(runner, center, rng.NextDouble() * Math.Tau, 20);
             await SpawnAdd(runner, KaomFireAdd, boss.Level, fSpot, bossId, adds,
-                ownedCurrent: () => !stopped && !cleaned);
+                ownedCurrent: WaveOwned);
             if (TraceEnabled)
                 Console.WriteLine($"[gateway] Kaom wave {wavesTriggered}/3 spawned");
         }

@@ -27,7 +27,9 @@ public static partial class Game
             try
             {
                 await MonsterPeerAreaHit(peer, area, id, monster, hit, centre, radius, sequence,
-                    current: Current);
+                    current: Current,
+                    minionDamageFactor: Math.Max(0, 1 + stats.GetValueOrDefault(
+                        Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d));
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
