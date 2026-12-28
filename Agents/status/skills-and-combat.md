@@ -1165,6 +1165,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Target selection and committed minion hits check visibility and untargetable encounter phases.
   Active Herald of Agony crawlers (with `herald_of_agony_buff_drop_off_speed_+%`) and Herald of Purity sentinels follow
   the current Congregation-scaled limit.
+  Herald of Agony grants 2 Virulence for a poison while at 0 stacks and 1 for each poison after that.
   Docs: [11](../docs/protocol/11-skills.md) Â§10h.
 - Minion equipment rules: limits, restrictions, Triad Grip, Speaker's Wreath, Alberon's Warpath, and on-hit ailments.
 - Absolution and Dominating sentinels, Phantasms, direct Vaal Skeletons and Vaal Absolution/Domination ascensions
