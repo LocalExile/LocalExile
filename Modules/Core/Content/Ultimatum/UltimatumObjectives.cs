@@ -182,6 +182,7 @@ public sealed partial class UltimatumModule
         {
             live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
         }
+        Keep(p, live, defer: true);
     }
 
     async Task RemoveMarks(Player p, Live live)
@@ -189,9 +190,11 @@ public sealed partial class UltimatumModule
         if (live.Marks.Length == 0) return;
         await RemoveViewed(p, live.Marks, "Ultimatum circle removed");
         lock (live.Checkpoint) live.Marks = [];
+        Keep(p, live, defer: true);
     }
 
-    /// <summary>Takes captured circles away once their fade_out has played. Their ids stay until the next wave.</summary>
+    /// <summary>Takes captured circles away once their fade_out has played. Their ids stay until the next
+    /// wave.</summary>
     async Task RemoveCaptured(Player p, Live live)
     {
         live.CapturedGoneAt = double.PositiveInfinity;
@@ -209,6 +212,7 @@ public sealed partial class UltimatumModule
         // Stage 4 hides the minimap icon only.
         await RemoveViewed(p, live.Runes, "Ultimatum capture rune removed");
         lock (live.Checkpoint) live.Runes = [];
+        Keep(p, live, defer: true);
     }
 
     async Task RemoveRange(Player p, Live live)
@@ -216,9 +220,11 @@ public sealed partial class UltimatumModule
         if (live.Range == 0) return;
         await RemoveViewed(p, [live.Range], "Ultimatum range indicator removed");
         lock (live.Checkpoint) { live.Range = 0; live.RangeRadius = 0; }
+        Keep(p, live, defer: true);
     }
 
-    /// <summary>Removes objects that were created in each viewer's own stream.</summary>
+    /// <summary>Removes objects that were created in each viewer's own stream. A viewer whose connection breaks is
+    /// skipped, also before it is marked closed.</summary>
     async Task RemoveViewed(Player p, uint[] ids, string label)
     {
         var previous = Program.ViewOf.Value;
@@ -237,7 +243,8 @@ public sealed partial class UltimatumModule
                     if (broken || peer.Closed || peer.LeavingArea || (tracked && peer.Connection.WorldOutput.Closed)) continue;
                     if (!peer.Connection.WorldOutput.Has(id) && (tracked || !had)) continue;
                     try { await SendWorldRemoval(peer, id, label); }
-                    catch (Exception e) when (Disconnected(peer, e) || e is ObjectDisposedException) { broken = true; }
+                    catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException
+                        or ObjectDisposedException) { broken = true; }
                 }
             }
         }
@@ -325,8 +332,10 @@ public sealed partial class UltimatumModule
             var body = new MonsterObject(live.X, live.Y, Math.Max(1u, life), altarType.Components,
                 StateMachine: states, Team: 0, Stats: [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)])
                 { ObjectFlags = 2 };
-            await SendWorldCreate(p, live.Altar, () => InstanceEntities.CreateObject(live.Altar,
-                InstanceEntities.ObjectTypeHash(AltarType), body.Blob()), "Ultimatum altar", awaitBirth: false);
+            if (!await CreateInView(p, view, live.Altar, () => SendWorldCreate(p, live.Altar,
+                () => InstanceEntities.CreateObject(live.Altar,
+                    InstanceEntities.ObjectTypeHash(AltarType), body.Blob()),
+                "Ultimatum altar", awaitBirth: false))) return;
         }
         else if (state != view.AltarState) await SendWorldRecord(p, live.Altar, InstanceEntities.StateMachineUpdate(live.Altar,
             (byte)altarType.Components.ToList().IndexOf("StateMachine"), states), null);
@@ -362,7 +371,9 @@ public sealed partial class UltimatumModule
             {
                 var body = new QuestObject(circle.X, circle.Y, runeType.Components)
                     { Awake = true, StateMachine = sm };
-                await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()), "Ultimatum capture rune", awaitBirth: false);
+                if (!await CreateInView(p, view, id, () => SendWorldCreate(p, id,
+                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()),
+                    "Ultimatum capture rune", awaitBirth: false))) return;
             }
             else if (view.Shown.GetValueOrDefault(id) != stage)
                 await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
@@ -373,7 +384,8 @@ public sealed partial class UltimatumModule
     }
 
     /// <summary>The circles as the player sees them: a ring on the ground and pillars on its edge, which light up one
-    /// after another while the circle is captured. A captured circle fades out. The number of pillars is ours.</summary>
+    /// after another while the circle is captured. A captured circle fades out. The number of pillars is
+    /// ours.</summary>
     async Task ShowMarks(Player p, Live live, View view, UltimatumObjective.Snapshot state)
     {
         if (circleArt is not { } ring || pillarArt is not { } pillar) return;
@@ -402,14 +414,16 @@ public sealed partial class UltimatumModule
             {
                 double angle = Math.Tau * order / CirclePillars;
                 var (x, y) = order == 0 ? (0, 0) : (Math.Cos(angle), Math.Sin(angle));
-                await ShowEffect(p, id, new((int)Math.Round(circle.X + x * state.CircleRadius),
+                var effect = new EffectObject((int)Math.Round(circle.X + x * state.CircleRadius),
                     (int)Math.Round(circle.Y + y * state.CircleRadius), order == 0 ? ring : pillar)
                 {
                     // A pillar faces the middle.
                     Rotation = order == 0 ? 0 : (float)Math.Atan2(-x, y),
                     Scale = order == 0 ? (float)(state.CircleRadius * (250.0 / 23) / CircleArtRadius) : 1,
                     AnimatedFlags = 8, AnimationId = order > 0 && !lit ? CircleFadeIn : clip,
-                }, order == 0 ? $"Ultimatum circle, radius {state.CircleRadius:0.#}" : null);
+                };
+                if (!await CreateInView(p, view, id, () => ShowEffect(p, id, effect,
+                    order == 0 ? $"Ultimatum circle, radius {state.CircleRadius:0.#}" : null))) return;
             }
             else if (view.Shown.GetValueOrDefault(id) != clip)
             {
@@ -438,15 +452,30 @@ public sealed partial class UltimatumModule
         }
         if (added) Keep(p, live);
         if (!view.Objects.Add(id) || p.Connection.WorldOutput.Has(id)) return;
-        await ShowEffect(p, id, new(live.X, live.Y, art) { Scale = AreaArtScale(radius, art), AnimatedFlags = 8 },
-            $"Ultimatum range indicator, radius {radius}");
+        await CreateInView(p, view, id, () => ShowEffect(p, id,
+            new(live.X, live.Y, art) { Scale = AreaArtScale(radius, art), AnimatedFlags = 8 },
+            $"Ultimatum range indicator, radius {radius}"));
     }
 
     /// <summary>Creates a lasting effect in one viewer's stream. Animated bit 3 starts its clip (AnimationId, by the
     /// rig's order): a server effect may not play its default animation by itself, and then draws nothing.</summary>
-    static Task ShowEffect(Player p, uint id, EffectObject effect, string? log) => SendWorldCreate(p, id,
+    static Task<bool> ShowEffect(Player p, uint id, EffectObject effect, string? log) => SendWorldCreate(p, id,
         () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()),
         log, wake: true, awaitBirth: false);
+
+    /// <summary>Sends a create for an id just added to the view, and takes the id out again if it was not sent: the
+    /// next update then tries again, and nothing is sent to an object the client does not have.</summary>
+    static async Task<bool> CreateInView(Player p, View view, uint id, Func<Task<bool>> create)
+    {
+        bool sent = false;
+        try { sent = await create(); }
+        catch (Exception e) when (IsOutputFailure(p, e))
+        {
+            Console.WriteLine($"[ultimatum] object 0x{id:x} to {p.Connection.Remote} failed: {e.Message}");
+        }
+        finally { if (!sent) view.Objects.Remove(id); }
+        return sent;
+    }
 
     async Task Progress(Player p, Live live)
     {

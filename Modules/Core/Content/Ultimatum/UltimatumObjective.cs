@@ -15,6 +15,7 @@ public sealed class UltimatumObjective
         Kind.Defense => State.AltarLife > 0 && State.Kills >= State.Target,
         _ => State.Kills >= State.Target,
     };
+    public int Captured => State.Circles.Count(c => c.Seconds >= State.Target);
     public bool Destroyed => State.Kind == Kind.Defense && State.AltarLife == 0;
     public bool Replenishes => State.Kind is Kind.Survival or Kind.Conquer;
     /// <summary>The HUD bar's fraction. Every circle adds the seconds held in it, not only a finished one.</summary>

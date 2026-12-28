@@ -223,11 +223,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
   The Vaal City and Temple of Decay Level 1 each have one Ultimatum at the authored altar, without Atlas modifiers.
   Capture circles disappear for each viewer on a round change, defeat or reward claim.
-  Built, not checked live: the ring and pillars that draw a stone circle, and the 3.29 round rewards by wave.
+  Checked live on 3.29.3d: the ring and pillars of a stone circle, its fade-out when captured, the range ring, waves
+  over the whole radius, and the 3.29 round rewards by wave.
   Monster loot is held during each fighting round and dropped stacked around the altar on successful completion;
   failed rounds forfeit it.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
-  through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
+  through a reload. Probes covered all ten reward categories of 3.29. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
 - Ritual guards bind at spawn and snapshot wisp tribute at death. Blood-filled Vessels restore their
   captured counts and exclude fresh splinters. Valuable offers unlock later and deferral cooldowns

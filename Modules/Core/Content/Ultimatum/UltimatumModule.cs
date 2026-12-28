@@ -773,6 +773,7 @@ public sealed partial class UltimatumModule : IModule
     /// the client loads the models during the fight.</summary>
     static async Task AnnounceGuards(Player p, Live live)
     {
+        if (p.Closed || p.LeavingArea) return;
         var types = new List<(ushort Row, byte Level)>();
         lock (p.Area.MonsterTypes)
             foreach (var guard in UltimatumTables.AllMonstersFor(live.Encounter))
@@ -787,11 +788,25 @@ public sealed partial class UltimatumModule : IModule
         Player[] told = !p.Area.Owned
             ? [p, .. p.Frames.Players().Where(peer => !ReferenceEquals(peer, p) && !peer.Closed && !peer.LeavingArea)]
             : direct ? [p] : [];
+        bool missed = false;
         foreach (var peer in told)
         {
-            foreach (var type in types) peer.Connection.SentMonsterTypes.TryAdd(type, 0);
-            await Send(peer, bytes.ToArray(), log);
+            if (peer.Closed || peer.LeavingArea) continue;
+            var sent = peer.Connection.SentMonsterTypes;
+            var added = types.Where(type => sent.TryAdd(type, 0)).ToArray();
+            // One client's broken connection must not keep the types from the others, or end the player's entry.
+            try { await Send(peer, bytes.ToArray(), log); }
+            catch (Exception e) when (IsOutputFailure(peer, e))
+            {
+                Console.WriteLine($"[ultimatum] guard types to {peer.Connection.Remote} failed: {e.Message}");
+                foreach (var type in added) sent.TryRemove(type, out _);
+                missed |= !peer.Closed && !peer.LeavingArea;
+            }
         }
+        // A type in the area's set is not sent again. With a client left out, its first spawn has to send it.
+        if (missed)
+            lock (p.Area.MonsterTypes)
+                foreach (var (row, level) in types) p.Area.MonsterTypes.Remove((row, level));
     }
 
     static async Task EnsureRuleMode3Entry(Player p, View view)
