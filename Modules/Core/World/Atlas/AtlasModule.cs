@@ -12,6 +12,14 @@ public sealed class AtlasModule : IModule
 {
     /// <summary>Maximum passive points from normal map bonus objectives (100), Nightmare/T17 maps (5), and total retail 3.29 cap.</summary>
     internal const int MapCompletionPoints = 100;
+
+    internal static IReadOnlyList<Player>? BossRecipientsAtDeath(Player player, string variety)
+    {
+        if (!EldritchInfluence.IsPrimordialBoss(variety)) return null;
+        var peers = EldritchAltars.InstanceClients(player);
+        peers.RemoveAll(peer => !AtlasFeature.EligibleForBossProgress(peer, player));
+        return peers;
+    }
     internal const int NightmareMapPoints = 5;
 
     /// <summary>Computes the character's earned Atlas Passive Skill Points from all 3.29 sources:
@@ -338,6 +346,7 @@ public sealed class AtlasModule : IModule
             int n = await AtlasFeature.EnsureUnlocked(player);
             await PlayerOf(player).Tell(n == 0 ? "Atlas: beacons and invitations already unlocked." : $"Atlas: granted {n} beacon/invitation flag(s).");
         });
+        GameEvents.KillRecipients.Add(module.Manifest.Id, BossRecipientsAtDeath);
         GameEvents.MonsterKilled.Add(module.Manifest.Id, async kill =>
         {
             await EldritchAltars.OnMonsterKilled(kill.Player, kill.Monster);
@@ -360,9 +369,7 @@ public sealed class AtlasModule : IModule
             var monster = global::Game.ModMonster(kill.Monster, kill.At);
             if (EldritchInfluence.IsPrimordialBoss(kill.VarietyId))
             {
-                // Freeze the party at death, before deferred work can pick up late arrivals.
-                var peers = EldritchAltars.InstanceClients(kill.Player);
-                peers.RemoveAll(peer => !AtlasFeature.EligibleForBossProgress(peer, kill.Player));
+                var peers = kill.RecipientsAtDeath ?? BossRecipientsAtDeath(kill.Player, kill.VarietyId)!;
                 kill.Later(() => EldritchAltars.ProcessMonsterKill(kill.Player, monster, peers));
             }
             else if (EldritchInfluence.ContextOf(kill.Player) is { } eCtx

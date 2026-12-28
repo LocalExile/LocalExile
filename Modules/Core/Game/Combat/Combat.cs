@@ -6141,6 +6141,7 @@ public static partial class Game
         uint id, SpawnedMonster m, bool playerKill, bool byHit = true, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool meleeKill = false, uint killerId = 0)
     {
+        var recipients = GameEvents.CaptureKillRecipients(player, m);
         BeginPortTransition(player, id, m);
         // Capture before scheduling cleanup or awaiting callbacks: a delayed corpse burst can remove the origin.
         bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
@@ -6207,7 +6208,7 @@ public static partial class Game
         // experience, loot or quest progress of its own.
         if (KingInMists.IsFetish(variety)) return;
         var killer = PlayerOf(player);
-        var monster = ModMonster(m, at);
+        var monster = DescribeMonster(m, at, recipients);
         if (killerId != 0)
             await EmitActorOnKill(player, id, m, player.Id, killerId, KillOrder(player, killerId));
         else if (playerKill)
@@ -6284,9 +6285,14 @@ public static partial class Game
         // (Progression.PartyMultiplier), the killer included. The presence of a private area is the party (an area is
         // entered as the party's instance).
         var partyShares = PartyExperienceShares(player, at);
-        ShareKillCore(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient, sharedWorldMonster);
+        ShareKillCore(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient,
+            sharedWorldMonster, monster);
         if (gravebindRecipient is null)
-            await GameEvents.RunKill(new(player, m, variety.Id, at) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind });
+            await GameEvents.RunKill(new(player, m, variety.Id, at)
+            {
+                PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind,
+                RecipientsAtDeath = recipients,
+            });
         // A summoned monster whose skill says so gives neither experience nor items, and so does a boss's first stage
         // (BossMods: Malachai, Shakari and Piety's escape give no experience; their own rows say so).
         if (!MonsterGivesNoRewards(m) && player.PlayerLife > 0 && Dist(at, playerAt) <= ExperienceRange)

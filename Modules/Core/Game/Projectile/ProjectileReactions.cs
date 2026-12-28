@@ -265,6 +265,7 @@ public static partial class Game
     {
         var player = session.Player;
         using var statScope = new PlayerStatScope(player);
+        var recipients = GameEvents.CaptureKillRecipients(player, monster);
         BeginPortTransition(player, id, monster);
         bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
@@ -346,9 +347,10 @@ public static partial class Game
             session.WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
         // The mods (Program.Mods.cs) as in MonsterKilled: their modifiers here, inside the commit; the kill after it.
         var killer = PlayerOf(player);
-        var modMonster = ModMonster(monster, position);
+        var modMonster = DescribeMonster(monster, position, recipients);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKillCore(player, id, monster, variety, position, partyShares, now, gravebindRecipient, sharedWorldMonster);
+        ShareKillCore(player, id, monster, variety, position, partyShares, now, gravebindRecipient,
+            sharedWorldMonster, modMonster);
         if (personalKill)
         {
             WitchbaneOnKill(player, monster, now);
@@ -393,7 +395,11 @@ public static partial class Game
         bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
             session.EnqueueLater(() => PublishQuestFlags(player, quest));
-        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
+        var kill = new KillContext(player, monster, variety.Id, position)
+        {
+            PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind,
+            RecipientsAtDeath = recipients,
+        };
         if (gravebindRecipient is null)
         {
             foreach (var run in GameEvents.Kill.For(player)) run(kill);

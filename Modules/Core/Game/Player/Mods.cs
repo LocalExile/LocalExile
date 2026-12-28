@@ -5,8 +5,14 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     public static MonsterInfo ModMonster(SpawnedMonster m, (int X, int Y) at) =>
+        DescribeMonster(m, at, null);
+
+    static MonsterInfo DescribeMonster(SpawnedMonster m, (int X, int Y) at, IReadOnlyList<Player>? recipients) =>
         new(m.Variety?.Id ?? "", m.Variety?.Name ?? m.Label, m.Level,
-            m.Rarity, at.X, at.Y) { ObjectId = m.ObjectId, SummonerId = m.SummonerId };
+            m.Rarity, at.X, at.Y)
+        {
+            ObjectId = m.ObjectId, SummonerId = m.SummonerId, RecipientsAtDeath = recipients,
+        };
 
     /// <summary>The killed monster's id, then the ids of the monsters whose summoning skills brought it (up to 16
     /// links). Stops when a parent is no longer in the area or when an id repeats.</summary>
