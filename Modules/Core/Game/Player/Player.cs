@@ -136,6 +136,8 @@ public static partial class Game
                 player.ApplyMovementSpeed();
             }
             restored = [.. restored.Where(aura => player.Auras.ContainsKey(aura.SkillId))];
+            if (restored.FirstOrDefault(a => a.EffectId == HeraldHiveEffect) is { } hive)
+                EnsureHeraldHiveLocked(player, hive, AreaTime(player));
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
             Console.WriteLine($"[gateway] {CharacterName(player)}: restored saved auras: {string.Join(", ", restored.Select(a => a.EffectId))}");

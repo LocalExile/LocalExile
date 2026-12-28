@@ -3051,6 +3051,7 @@ public static partial class Game
             player.Auras[skillId] = aura;
             StartGuardianBlessingLocked(player, aura, supported);
             if (eternal) SuspendManaReservedAurasLocked(player);
+            if (aura.EffectId == HeraldHiveEffect) EnsureHeraldHiveLocked(player, aura, AreaTime(player));
             started = aura;
             ClampReservedResources(player);
         }

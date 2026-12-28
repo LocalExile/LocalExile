@@ -2320,8 +2320,9 @@ public static partial class Game
                  wasNotChilledBefore: notChilledBefore, killingHit: killingHit, targetId: targetId))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
-                && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")
-                ReservationPoisonLocked(player, now, thunderPoison: true);
+                && SkillsFor(player).EffectId(sourceEffect) is { } poisonEffect
+                && (IsHeraldAura(poisonEffect) || poisonEffect == "TempestShield"))
+                ReservationPoisonLocked(player, now, allowSecondary: true);
             // The death was captured before this hit's poison landed (CaptureLethalStateLocked): count it in.
             if (killingHit) m.Poisons.RememberDeath(now);
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);
