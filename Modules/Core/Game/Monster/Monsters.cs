@@ -2328,10 +2328,12 @@ public static partial class Game
         // A lockstep client's create waits for the frame that carries it (WorldOutput.AwaitBirths): one after another, the
         // packs took a frame each (292 monsters in 9.6 s in The Coast), so they go out together and share frames. Each
         // starts in order, so the ids and rolls are taken in order before its first wait.
-        Task<uint> Spawn((AreaPopulation.Spawn Spawn, byte Own) entry) => SpawnPackMonster(entry.Spawn.PackId, player, Monsters.Find(entry.Spawn.Variety)!,
-            entry.Own,
-            entry.Spawn.Rarity, entry.Spawn.X, entry.Spawn.Y, log: entry.Spawn.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: ModsOf(entry.Spawn), extraMods: MapScarabPacks.ExtraPackMods(entry.Spawn), alone: false, bulk: true, dropsAreaCard: entry.Spawn.DropsAreaCard, planned: true);
+        Task<uint> Spawn((AreaPopulation.Spawn Spawn, byte Own) entry) =>
+            SpawnPackMonster(entry.Spawn.PackId, player, Monsters.Find(entry.Spawn.Variety)!,
+                entry.Own, entry.Spawn.Rarity, entry.Spawn.X, entry.Spawn.Y,
+                log: entry.Spawn.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
+                mods: ModsOf(entry.Spawn), extraMods: MapScarabPacks.ExtraPackMods(entry.Spawn),
+                alone: false, bulk: true, dropsAreaCard: entry.Spawn.DropsAreaCard, planned: true);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var entry in now) await Spawn(entry);
         if (ServerTrace.Latency)
