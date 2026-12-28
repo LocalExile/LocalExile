@@ -1443,9 +1443,9 @@ public static class EldritchInfluence
 
     // The map device walks the influence rows in order. Party credit can skip earlier rows, leaving
     // the client on a story step even after the server has unlocked the repeatable track.
-    internal static void AddStoryPrerequisites(Player player, PrimordialBoss boss, List<int> pending)
+    internal static List<int>? AddStoryPrerequisites(Player player, PrimordialBoss boss, List<int>? pending)
     {
-        if (!_steps.TryGetValue(boss, out var steps)) return;
+        if (!_steps.TryGetValue(boss, out var steps)) return pending;
         var flags = player.Character.LeagueQuestFlags;
         lock (flags)
         {
@@ -1456,10 +1456,11 @@ public static class EldritchInfluence
                 int flag = step.RequiredLeagueFlag;
                 // Step zero is the beacon, earned separately from boss credit.
                 if (step.Progress == 0 || flag is <= 0 or UnusedLeagueFlagSentinel) continue;
-                if (flags.Contains(flag) || pending.Contains(flag)) reached = true;
-                else if (reached) pending.Add(flag);
+                if (flags.Contains(flag) || pending?.Contains(flag) == true) reached = true;
+                else if (reached) (pending ??= []).Add(flag);
             }
         }
+        return pending;
     }
 
     internal static bool IsPrimordialBoss(string varietyId) =>

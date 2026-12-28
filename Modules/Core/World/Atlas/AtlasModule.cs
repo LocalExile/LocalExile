@@ -717,11 +717,16 @@ public static class AtlasFeature
     {
         if (!Saves.IsOpen || HardcoreProgressBlocked(player)) return;
         var character = player.Character;
-        List<int> missing = [.. SavedRequirements(completed, character.EarnedQuestFlag)
-            .Where(id => !character.HasLeagueQuestFlag(id))];
-        EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.Tangle, missing);
-        EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.CleansingFire, missing);
-        if (missing.Count == 0) return;
+        List<int>? missing = null;
+        if (completed.Count > 0)
+        {
+            foreach (int id in SavedRequirements(completed, character.EarnedQuestFlag))
+                if (!character.HasLeagueQuestFlag(id)) (missing ??= []).Add(id);
+        }
+        // Party credit can precede a player's first personal map completion.
+        missing = EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.Tangle, missing);
+        missing = EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.CleansingFire, missing);
+        if (missing is null) return;
         PersonalStashOf(player).ChangeLeagueQuestFlags(missing, true);
         await SyncLeagueQuestFlagsFromStash(player, missing);
     }
