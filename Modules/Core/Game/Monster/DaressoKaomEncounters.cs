@@ -299,7 +299,8 @@ public static class DaressoKaomEncounters
             effects.Clear();
         }
 
-        // Whether this runner may still act for the fight: asked again after every await.
+        // Whether this runner may still act for the fight: Step and the waves ask again after an await, before the
+        // runner drives more. Cleanup does not: it latches `cleaned` first and runs once, so it goes to its end.
         bool Drives(Player runner) => !stopped && CurrentGameWork && !runner.Closed && !runner.LeavingArea
             && ReferenceEquals(runner.Area, area);
 
@@ -352,15 +353,16 @@ public static class DaressoKaomEncounters
                 for (int i = 0; i < volcanoPlacements.Count; i++)
                 {
                     uint oid = await SpawnArenaQuestObject(runner, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", volcanoPlacements[i], 1);
+                    if (!Drives(runner)) return;
                     volcanoObjects.Add(oid);
                 }
                 foreach (var sp in skullSpawnerPlacements)
                 {
                     uint oid = await SpawnArenaQuestObject(runner, sp.Type, sp, 1);
+                    if (!Drives(runner)) return;
                     // A spawner whose object was not created (id 0) still gives its skull, at its place.
                     skullSpawnerObjects.Add((oid, sp.Type, (sp.X, sp.Y)));
                 }
-                if (!Drives(runner)) return;
                 initialized = true;
                 // The boss's living adds from before a reload leave with it too.
                 foreach (var (id, monster) in area.Monsters)
@@ -387,14 +389,17 @@ public static class DaressoKaomEncounters
             {
                 var imp = impacts[i];
                 if (now < imp.At) continue;
+                if (!Drives(runner)) return;
                 impacts.RemoveAt(i);
-                await SpawnTimedEffect(runner, effects, imp.Spot, VolcanoImpactArt, now + 1.1, scale: 1.1f);
-                await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f);
                 lava.Add(new(imp.Spot, now + 7.0, 9.5));
+                await SpawnTimedEffect(runner, effects, imp.Spot, VolcanoImpactArt, now + 1.1, scale: 1.1f);
+                if (!Drives(runner)) return;
+                await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f);
+                if (!Drives(runner)) return;
                 var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.35, imp.Radius);
-                foreach (var p in runner.Instance.PlayersSnapshot)
+                foreach (var p in instance.PlayersSnapshot)
                 {
-                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea
+                    if (!ReferenceEquals(p.Instance, instance) || p.Closed || p.LeavingArea
                         || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
                     await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, imp.Spot) <= imp.Radius, () => !stopped && Alive(boss));
                 }
@@ -404,9 +409,9 @@ public static class DaressoKaomEncounters
             {
                 var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
                 double burnDps = (min + max) * 0.45;
-                foreach (var p in runner.Instance.PlayersSnapshot)
+                foreach (var p in instance.PlayersSnapshot)
                 {
-                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea
+                    if (!ReferenceEquals(p.Instance, instance) || p.Closed || p.LeavingArea
                         || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
                     var exp = GroundExposures.GetValue(p, _ => new());
                     await ArenaHazards.Ground(p, exp, now, (at, _) =>
@@ -421,6 +426,7 @@ public static class DaressoKaomEncounters
                 ResetGroundExposures(runner);
             }
 
+            if (!Drives(runner)) return;
             var target = NearestLivingTarget(runner, pos, now, maxRange: 125, awakeId: bossId);
             if (target is null)
             {
@@ -440,8 +446,10 @@ public static class DaressoKaomEncounters
                     uint vid = volcanoObjects[vIdx];
                     await SetArenaQuestObject(runner, vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 2, "eruption");
                     CloseLater(vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", now + 3.0);
+                    if (!Drives(runner)) return;
                 }
                 await SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f);
+                if (!Drives(runner)) return;
                 // The scripted impacts/lava below own the eruption damage and visuals; spawning KaomVolcanoMortar as
                 // well duplicated its granted-effect 5039 mortar/lava.
                 var aim = target.Walk.Position(now);
@@ -473,8 +481,9 @@ public static class DaressoKaomEncounters
             }
             async Task Add(string variety, (int X, int Y) at)
             {
-                if (await SpawnAdd(runner, variety, boss.Level, at, bossId, adds, ownedCurrent: WaveOwned) != 0)
-                    Count();
+                // Counted on admission: a send that throws afterwards still leaves the monster in the area.
+                await SpawnAdd(runner, variety, boss.Level, at, bossId, adds, friendly: false, entranceGrace: false,
+                    MonsterRarity.Normal, WaveOwned, unrisen: null, scripted: false, onAdmitted: _ => Count());
             }
             bool Cut()
             {

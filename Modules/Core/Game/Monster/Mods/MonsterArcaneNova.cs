@@ -56,16 +56,18 @@ public static partial class Game
     // The area retires its effects: whoever set one off may have left before it ends.
     static void RetireEndedArcaneNovas(Player player, ArcaneNovaQueue queue)
     {
-        if (queue.Shown.Count == 0) return;
-        double time = AreaTime(player);
         List<uint>? ended = null;
         lock (queue.Shown)
+        {
+            if (queue.Shown.Count == 0) return;
+            double time = AreaTime(player);
             for (int i = queue.Shown.Count - 1; i >= 0; i--)
             {
                 if (queue.Shown[i].Until > time) continue;
                 (ended ??= []).Add(queue.Shown[i].Id);
                 queue.Shown.RemoveAt(i);
             }
+        }
         if (ended is not null) ArenaHazards.RetireObjects(player.Area, [.. ended]);
     }
 

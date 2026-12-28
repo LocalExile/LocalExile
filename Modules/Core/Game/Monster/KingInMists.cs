@@ -924,7 +924,10 @@ public static partial class KingInMists
                 else
                 {
                     await FindOrSpawnFetishes();
+                    // A player who left meanwhile gets no shrine in their new area.
+                    if (!Present()) return;
                     await SpawnCentralShrine();
+                    if (!Present()) return;
                 }
                 // The arena room objects (platform shield, descension object, RitualBossPortal) need their own component
                 // layouts; the generic EffectObject blob aborted the client on entry (0xe0000001 in KERNELBASE, live
@@ -1959,8 +1962,11 @@ public static partial class KingInMists
                 $"0x02bb create central HugeRitualShrine 0x{shrineId:x} at ({x}, {y}), state active_pillars = 0"))
                 return;
             (_centralShrine, _centralShrineObject) = (shrineId, obj);
+            if (!Present()) return;
             await Game.SendWorldRecord(player, shrineId, InstanceProtocol.EnterWakeZone(shrineId),
                 $"0x01a9 central HugeRitualShrine 0x{shrineId:x} enters wake zone");
+            // Registered in the player's area of the moment, so not after they left.
+            if (!Present()) return;
             await Game.RegisterStationaryCollision(player, shrineId, CentralShrine, x, y, 0);
         }
 
@@ -2012,11 +2018,13 @@ public static partial class KingInMists
             for (int i = 0; i < _fetishes.Length; i++)
             {
                 if (_fetishes[i] is not null) continue;
+                if (!Present()) return;
                 var (x, y) = FetishPoint(i);
                 _fetishes[i] = await SpawnMonster(player, variety, boss.Level,
                     MonsterRarity.Normal, x, y, friendly: false, log: true, alone: true, unrisen: false,
                     rotation: FetishRotations[i]);
             }
+            if (!Present()) return;
             // The fetish is immune until the King's ritual reaches it: the same invisible cannot_be_damaged buff and
             // hidden overhead bar as the humanoid's intro (also for fetishes restored with a saved instance). The
             // controller clears both in MakeFetishVulnerable.
