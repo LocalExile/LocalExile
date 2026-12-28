@@ -5770,7 +5770,7 @@ public static partial class Game
         if (a.Ground is not { } ground || GroundKindOf(ground.Type, ground.ArtVariation) is not { } kind) return;
         var area = player.Area;
         await PlaceHostileGround(player, owner, ground.ClientDrawn ? kind with { Art = "" } : kind, ground.Stats, at,
-            ground.Radius, ground.Seconds, lingerSeconds: ground.LingerSeconds);
+            ground.Radius, ground.Seconds, lingerSeconds: ground.LingerSeconds, expectedArea: area);
         // The lightning vortex kind names shocked ground as its second buff (GroundEffectTypes BuffDefinition2).
         // Its skill names no magnitude, so it shocks for shocked ground's base 15%.
         if (ground.Type == "LightningVortex" && GroundKindOf("Lightning") is { } shock)
@@ -7520,6 +7520,8 @@ public static partial class Game
                 int pick = random.Next(i, order.Length);
                 (order[i], order[pick]) = (order[pick], order[i]);
                 var hex = MonsterHitRandomHexes[order[i]];
+                if (hex.Effect == "Vulnerability" && vulnerabilityLevel > 0
+                    || hex.Effect == "Enfeeble" && enfeebleLevel > 0) continue;
                 // The skill's own hex of this row (the screech's level 15) stays: a later level 1 entry
                 // would replace it.
                 int own = list.FindIndex(x => x.Row == hex.Buff);

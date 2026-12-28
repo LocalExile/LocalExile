@@ -541,6 +541,8 @@ public static class MonsterKits
                 primaries.Add((5, new MonsterKitSkill(effect, triggered, 0) { ContinuationOnly = true }));
                 continue;
             }
+            // No consume path takes it (CastOnConsume above found no corpse skill): never an ordinary move.
+            if (MonsterSkills.WaitsForCorpseConsume(catalog, effect)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
             {
