@@ -389,13 +389,15 @@ public static class DaressoKaomEncounters
             {
                 var imp = impacts[i];
                 if (now < imp.At) continue;
+                // One not yet taken waits for the next runner.
                 if (!Drives(runner)) return;
                 impacts.RemoveAt(i);
-                lava.Add(new(imp.Spot, now + 7.0, 9.5));
+                // A taken impact hits whoever stayed, even if its runner leaves during the sends.
                 await SpawnTimedEffect(runner, effects, imp.Spot, VolcanoImpactArt, now + 1.1, scale: 1.1f);
-                if (!Drives(runner)) return;
-                await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f);
-                if (!Drives(runner)) return;
+                // No burn without its pool drawn.
+                if (Drives(runner)
+                    && await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f) != 0)
+                    lava.Add(new(imp.Spot, now + 7.0, 9.5));
                 var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.35, imp.Radius);
                 foreach (var p in instance.PlayersSnapshot)
                 {
@@ -403,6 +405,7 @@ public static class DaressoKaomEncounters
                         || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
                     await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, imp.Spot) <= imp.Radius, () => !stopped && Alive(boss));
                 }
+                if (!Drives(runner)) return;
             }
 
             if (lava.Count > 0)
@@ -441,6 +444,15 @@ public static class DaressoKaomEncounters
                 var rng = AreaRng(runner);
                 int vIdx = rng.Next(volcanoes.Count);
                 var vSpot = volcanoes[vIdx];
+                // Scheduled before the sends: a runner who leaves during one does not cancel the eruption.
+                // The scripted impacts/lava own the eruption damage and visuals; spawning KaomVolcanoMortar as
+                // well duplicated its granted-effect 5039 mortar/lava.
+                var aim = target.Walk.Position(now);
+                for (int i = 0; i < 3; i++)
+                {
+                    var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + i * 7);
+                    impacts.Add(new(now + 1.5 + i * 0.35, drop, 11));
+                }
                 if (vIdx < volcanoObjects.Count && volcanoObjects[vIdx] != 0)
                 {
                     uint vid = volcanoObjects[vIdx];
@@ -449,15 +461,6 @@ public static class DaressoKaomEncounters
                     if (!Drives(runner)) return;
                 }
                 await SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f);
-                if (!Drives(runner)) return;
-                // The scripted impacts/lava below own the eruption damage and visuals; spawning KaomVolcanoMortar as
-                // well duplicated its granted-effect 5039 mortar/lava.
-                var aim = target.Walk.Position(now);
-                for (int i = 0; i < 3; i++)
-                {
-                    var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + i * 7);
-                    impacts.Add(new(now + 1.5 + i * 0.35, drop, 11));
-                }
             }
         }
 
