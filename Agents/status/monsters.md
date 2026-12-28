@@ -262,7 +262,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Rare monsters can roll of Fleeing (flight behind Frost Walls), but not on essence, Legion, mine or Abyss ones
   ([14](../docs/protocol/14-monster-packs.md)).
 - The Sanguine Siren's screech applies Temporal Chains on hit (its debuff icon seen on 3.29.3d).
-- The map's Consuming Phantasm chases, bursts and leaves shocking lightning ground; its damage is not seen in-game.
+- The map's Consuming Phantasm chases, bursts and leaves shocking lightning ground (in-game: only the ground seen).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
