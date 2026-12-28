@@ -528,12 +528,12 @@ public static partial class Game
             inputs = inputs with { Projectile = false };
         int recentArea = inputs.Area && PlacedKind(gem).Mine
             ? inputs.Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0;
-        if (recentArea == 0) return CapturePlacedProfile(player, skill, gem, inputs, offHand);
+        if (recentArea == 0) return CapturePlacedProfile(player, skill, gem, inputs, weapon, offHand);
         bool recent = player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player));
         var normal = CapturePlacedProfile(player, skill, gem,
-            recent ? AddAreaDamage(inputs, -(long)recentArea) : inputs, offHand);
+            recent ? AddAreaDamage(inputs, -(long)recentArea) : inputs, weapon, offHand);
         var active = CapturePlacedProfile(player, skill, gem, recent ? inputs : AddAreaDamage(inputs, recentArea),
-            offHand);
+            weapon, offHand);
         RecentMineAreaProfiles.Add(normal, active);
         return normal;
     }
@@ -550,7 +550,7 @@ public static partial class Game
     }
 
     static PlacedSkills.DamageSnapshot CapturePlacedProfile(Player player, ushort skill, SupportedGem gem,
-        SupportedHitInputs inputs, bool offHand = false)
+        SupportedHitInputs inputs, SkillCatalog.Unarmed? weapon, bool offHand)
     {
         bool nonAttack = !inputs.Attack;
         bool spell = inputs.Plan.Kind == SkillHitKind.Spell;
@@ -563,9 +563,10 @@ public static partial class Game
             return new(
                 SupportedHitFrom(source, suppress: true, additionalIncreased: increased),
                 SupportedIgnite(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased, capturedInputs: source),
-                SupportedBleed(player, skill, nonAttack, inputs.Caster, melee: inputs.Melee,
+                SupportedBleed(player, skill, nonAttack, inputs.Caster, weapon, melee: inputs.Melee,
                     additionalIncreased: increased, capturedInputs: source),
-                SupportedPoison(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased, capturedInputs: source));
+                SupportedPoison(player, skill, nonAttack, inputs.Caster, weapon,
+                    additionalIncreased: increased, capturedInputs: source));
         }
         var normal = Profile(0);
         return new(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
