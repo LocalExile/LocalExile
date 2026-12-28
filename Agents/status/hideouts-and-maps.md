@@ -413,8 +413,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Coward's Trial fights its floors as waves at the rooms' spawners: 6 a floor and one per extra-wave mod.
   A wave has 5 monsters and one more each wave, and a floor's last wave brings a rare Necromancer (our sizes).
   Oba's Cursed Trove fights its five rooms under Oba's timer, and its fifth room completes the map.
-  Only the room's planned monsters rise one level per room after the first; strongbox guards, spirits and league
-  encounters keep the area level. Doomed is removed after the fifth room completes the map,
+  The room's planned monsters and essence monsters rise one level per room after the first; strongbox guards, spirits and
+  other league encounters keep the area level. Doomed is removed after the fifth room completes the map,
   and the countdown is kept over a reload (`UniqueMapFloors`); not checked live.
   Each floor's way on opens once it is clear (`UniqueMapFloors`).
   Oba's treasure room has its two rare Ornate and three unique strongboxes.

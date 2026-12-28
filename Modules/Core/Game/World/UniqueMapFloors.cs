@@ -210,7 +210,7 @@ public static class UniqueMapFloors
                     }
                     finally
                     {
-                        foreach (var p in players)
+                        foreach (var p in CampaignBossHelpers.ActivePlayers(player))
                             try { await RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow); }
                             catch (Exception ex) when (ex is not OperationCanceledException)
                                 { Console.WriteLine($"[gateway] Doomed removal failed: {ex.Message}"); }
@@ -437,7 +437,8 @@ public static class UniqueMapFloors
         run.NextCountdownAt = now + 1;
         if (--run.Countdown > 0)
         {
-            // Doomed for the seconds really left (AddPlayerDebuff; ApplyPlayerDebuff is private in Game).
+            // Doomed for the countdown's remaining seconds, scaled by the player's effect-time rate (ApplyPlayerDebuff
+            // divides seconds by RecipientEffectTime.Rate); the kill follows the countdown, not the debuff's expiry.
             foreach (var p in players)
                 if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !HasPlayerDebuff(p, ObaDoomedBuffRow))
                     try { await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(),
