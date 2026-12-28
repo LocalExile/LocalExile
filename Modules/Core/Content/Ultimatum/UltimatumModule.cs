@@ -123,6 +123,8 @@ public sealed partial class UltimatumModule : IModule
         public uint[] Runes = saved.Runes ?? [];
         /// <summary>The drawn part of the circles: for each one its ring, then its pillars.</summary>
         public uint[] Marks = saved.Marks ?? [];
+        /// <summary>When the circles captured last have faded out and are removed.</summary>
+        public double CapturedGoneAt = double.PositiveInfinity;
         /// <summary>The ring on the edge of the trial's radius, and the radius it was made for.</summary>
         public uint Range = saved.Range;
         public int RangeRadius = saved.RangeRadius;
@@ -1311,6 +1313,7 @@ public sealed partial class UltimatumModule : IModule
         try
         {
             await ReconcilePendingWithdrawals(p, live);
+            if (AreaTime(p) >= live.CapturedGoneAt) await RemoveCaptured(p, live);
             if (!live.CanContinue)
             { await EndFight(p, live); Keep(p, live); await Publish(p, live); return; }
             // A replacement module restores an existing choice before combat resumes; no new scene entry is needed.

@@ -60,7 +60,9 @@ public sealed partial class UltimatumModule
     /// <summary>koh_zone_altars.pet draws the ring with a mesh of radius 100 scaled by 1.4, in world units.</summary>
     const double CircleArtRadius = 140;
     // The clips of both arts' rig, koh_altar/rig.amd. The art goes on from fade_in to idle_off by itself.
-    const uint CircleFadeIn = 0, CircleIdle = 2, PillarLit = 3;
+    // fade_out runs for a second and ends with the art's own Delete().
+    const uint CircleFadeIn = 0, CircleFadeOut = 1, CircleIdle = 2, PillarLit = 3;
+    const double CircleFadeSeconds = 1;
     sealed record AltarContact(SpawnedMonster Monster, MonsterAttack Attack, int Generation, double At);
 
     static void LoadObjectives()
@@ -187,6 +189,17 @@ public sealed partial class UltimatumModule
         if (live.Marks.Length == 0) return;
         await RemoveViewed(p, live.Marks, "Ultimatum circle removed");
         lock (live.Checkpoint) live.Marks = [];
+    }
+
+    /// <summary>Takes captured circles away once their fade_out has played. Their ids stay until the next wave.</summary>
+    async Task RemoveCaptured(Player p, Live live)
+    {
+        live.CapturedGoneAt = double.PositiveInfinity;
+        const int each = 1 + CirclePillars;
+        if (live.Run.Objective?.State is not { Kind: UltimatumObjective.Kind.Conquer } state
+            || live.Marks.Length != state.Circles.Length * each) return;
+        await RemoveViewed(p, [.. live.Marks.Where((_, i) => state.Circles[i / each].Seconds >= state.Target)],
+            "Ultimatum circle removed");
     }
 
     async Task RemoveRunes(Player p, Live live)
@@ -360,8 +373,7 @@ public sealed partial class UltimatumModule
     }
 
     /// <summary>The circles as the player sees them: a ring on the ground and pillars on its edge, which light up one
-    /// after another while the circle is captured. They stay, all lit, until the next wave. The number of pillars is
-    /// ours.</summary>
+    /// after another while the circle is captured. A captured circle fades out. The number of pillars is ours.</summary>
     async Task ShowMarks(Player p, Live live, View view, UltimatumObjective.Snapshot state)
     {
         if (circleArt is not { } ring || pillarArt is not { } pillar) return;
@@ -382,8 +394,10 @@ public sealed partial class UltimatumModule
         {
             var circle = state.Circles[i / each]; uint id = marks[i];
             int order = i % each; // 0 is the ring
+            bool captured = circle.Seconds >= state.Target;
+            if (captured && !view.Objects.Contains(id) && !p.Connection.WorldOutput.Has(id)) continue;
             bool lit = order > 0 && circle.Seconds >= state.Target * order / CirclePillars;
-            uint clip = lit ? PillarLit : CircleIdle;
+            uint clip = captured ? CircleFadeOut : lit ? PillarLit : CircleIdle;
             if (view.Objects.Add(id) && !p.Connection.WorldOutput.Has(id))
             {
                 double angle = Math.Tau * order / CirclePillars;
@@ -398,7 +412,11 @@ public sealed partial class UltimatumModule
                 }, order == 0 ? $"Ultimatum circle, radius {state.CircleRadius:0.#}" : null);
             }
             else if (view.Shown.GetValueOrDefault(id) != clip)
-                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 1), null);
+            {
+                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 1),
+                    captured && order == 0 ? "Ultimatum circle captured: fades out" : null);
+                if (captured) live.CapturedGoneAt = AreaTime(p) + CircleFadeSeconds;
+            }
             view.Shown[id] = clip;
         }
     }

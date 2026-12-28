@@ -112,7 +112,8 @@ through module reload. The HUD bar adds the seconds held in every circle. The na
 no `Render` component, so the client shows only its minimap icon, whatever clip it is told to play. The circle itself is
 two effects of MiscAnimated: `UltimatumCaptureRuneRing` (`koh_altar_zone01.ao`) on the ground, scaled to the capture
 radius, and `UltimatumCaptureRuneEdgePoint` (`koh_altar01.ao`) pillars on its edge, which light up one after another
-(`light_up`, clip 3 of `koh_altar/rig.amd`) as the capture advances. The eight pillars are our number.
+(`light_up`, clip 3 of `koh_altar/rig.amd`) as the capture advances. A captured circle plays `fade_out` (clip 1) and is
+removed a second later, as both `.ao` files do on `completed`. The eight pillars are our number.
 Altar defence uses native actor life and damaged states. All Vaal Guard varieties choose supported kit attacks, with
 death, interruption, freeze, range, taunt and the altar-damage veto checked. Ranged contacts use the ordinary projectile
 runtime; interception and terrain can end a flight before the altar. Released shots survive their caster's death,
