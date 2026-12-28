@@ -514,7 +514,8 @@ public static partial class MapHarbinger
                 int pulses = 1 + Math.Max(0, profile.RepeatCount);
                 int firstPulse = (totalWant + pulses - 1) / pulses;
                 await SummonWave(player, area, h, profile, level, players, firstPulse);
-                area.ActorBusyUntil[h.Monster] = area.Time + WaveRepeatInterval / cdScale;
+                area.ActorBusyUntil[h.Monster] = Math.Max(area.ActorBusyUntil.GetValueOrDefault(h.Monster),
+                    area.Time + WaveRepeatInterval / cdScale);
                 if (profile.RepeatCount > 0)
                 {
                     h.PendingWaveRepeats = profile.RepeatCount;
