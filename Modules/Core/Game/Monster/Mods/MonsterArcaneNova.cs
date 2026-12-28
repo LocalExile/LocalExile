@@ -143,16 +143,22 @@ public static partial class Game
     // neighbouring CleanupOnUnload entries do.
     internal static void RemoveArcaneNovaEffectsOnUnload()
     {
+        // Unload runs off the area's thread: a driven area reads and clears its own list on its next step.
         foreach (var (area, queue) in ArcaneNovas)
         {
-            uint[] shown;
-            lock (queue.Shown)
+            void Remove(GameArea world)
             {
-                queue.Unloaded = true;
-                shown = [.. queue.Shown.Select(fx => fx.Id)];
-                queue.Shown.Clear();
+                uint[] shown;
+                lock (queue.Shown)
+                {
+                    queue.Unloaded = true;
+                    shown = [.. queue.Shown.Select(fx => fx.Id)];
+                    queue.Shown.Clear();
+                }
+                ArenaHazards.RetireObjects(world, shown);
             }
-            ArenaHazards.RetireObjects(area, shown);
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
         }
     }
 
@@ -168,12 +174,12 @@ public static partial class Game
             null, still: Current, wake: true, awaitBirth: false))
             return;
         lock (queue.Shown)
-            if (!queue.Unloaded)
+            if (CurrentGameWork && !queue.Unloaded)
             {
                 queue.Shown.Add((fxId, until));
                 return;
             }
-        // The module unloaded during the send: nothing else would retire this one.
+        // The work ended during the send, as at a module unload: nothing else would retire this one.
         ArenaHazards.RetireObjects(area, [fxId]);
     }
 }

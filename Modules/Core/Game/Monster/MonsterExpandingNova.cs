@@ -43,7 +43,7 @@ public static partial class Game
             double due = startedAt + seconds * contacts[contact];
             if (!ContinueMonsterAction(ref player,
                 await WaitSharedMonsterAction(player, id, monster, action, due))) return;
-            var centre = monster.Walk.Position(area.Driven ? area.Time : AreaTime(player));
+            var centre = monster.Walk.Position(area.Driven && area.Frame > 0 ? area.Time : AreaTime(player));
             double radius = ExpandingNovaRadius(stats.GetValueOrDefault, contact) * monster.Effects.AreaScaleFactor;
             if (!double.IsFinite(radius) || radius < 0) continue;
             var hit = attack with { AreaRadius = radius, Projectile = null, Release = null };
