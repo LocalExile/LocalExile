@@ -817,7 +817,7 @@ public static partial class Game
         uint target, int recovery, Func<bool> current,
         (int X, int Y)? walkTo,
         bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null,
-        Func<bool>? payForAnimatedSource = null)
+        Func<bool>? payForAnimatedSource = null, (int X, int Y)? walkTo = null)
     {
         bool repeated = false;
         // Area of the original cast: Spell Echo / RepeatSummonCast repeats must not walk into a newer area.
