@@ -484,7 +484,8 @@ public static partial class Game
     }
     public static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
         IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry) =>
-        CompleteResourceRecoveryLocked(player, from, now, stats, earnedMana, manaBefore, manaCap, ref manaCarry, 0, manaRegen: earnedMana);
+        CompleteResourceRecoveryLocked(player, from, now, stats, earnedMana, manaBefore, manaCap, ref manaCarry, 0,
+            manaRegen: earnedMana);
 
     static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
         IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry,
@@ -551,9 +552,11 @@ public static partial class Game
         // Advance from live PlayerMana so Chaos DoT Mana-before-Life drain applied above is preserved.
         uint manaBeforeTick = player.PlayerMana;
         double manaCarryBefore = manaCarry;
-        player.PlayerMana = RecoveryPool.Advance(manaBeforeTick, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
+        player.PlayerMana = RecoveryPool.Advance(manaBeforeTick, manaCap, earnedMana + recoup - manaSpent,
+            ref manaCarry);
         RecoveryReport.Split(player, "mana", manaBeforeTick, player.PlayerMana, manaCap, manaSpent,
-            [("regen", manaRegen), ("leech", manaLeech), ("recoup", recoup), ("flask", manaFlask)], manaCarryBefore, manaCarry);
+            [("regen", manaRegen), ("leech", manaLeech), ("recoup", recoup), ("flask", manaFlask)], manaCarryBefore,
+                manaCarry);
         if (player.PlayerMana >= manaCap && ResourceEffectsCurrent(player, state)) state.Mana.DiscardRecoveryFraction();
         return true;
     }

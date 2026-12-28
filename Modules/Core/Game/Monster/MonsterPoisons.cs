@@ -477,7 +477,8 @@ public static partial class Game
                         dots.ClearAtDeath(now, poisonDeath: !leechReflection);
                         TryProliferateIgniteOnDotKillLocked(player, credited, m, now, damageEnd);
                     }
-                    ReportMonsterDotPartsLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now,
+                    ReportMonsterDotPartsLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore,
+                        shieldBefore, now,
                         "poison", parts ?? NoDotParts);
                     hits.Add((id, m, m.Life, source));
                     if (stageStarts) CommitBossStage(player, id, m, now);

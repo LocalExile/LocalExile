@@ -277,7 +277,8 @@ public sealed class MonsterPoisons
         shares.Take(total, parts);
     }
 
-    /// <summary>The same split, each part keeping the player whose stacks dealt it (null for a stack with no player owner):
+    /// <summary>The same split, each part keeping the player whose stacks dealt it (null for a stack with no player
+    /// owner):
     /// two players' stacks of a skill with the same name stay apart.</summary>
     public void TakeShares(int total, List<(Player? Owner, string? Skill, int Damage)> parts)
     {
@@ -527,7 +528,8 @@ public sealed class MonsterPoisons
                 if (TrackSkills)
                     foreach (var poison in active)
                         if (poison.From <= mid && mid < poison.Until)
-                            (shares ??= new()).Add(poison.Owner, poison.Skill, poison.DamagePerSecond * segFactor * seconds);
+                            (shares ??= new()).Add(poison.Owner, poison.Skill,
+                                poison.DamagePerSecond * segFactor * seconds);
             }
 
             double stepDamage = mitigated * seconds;

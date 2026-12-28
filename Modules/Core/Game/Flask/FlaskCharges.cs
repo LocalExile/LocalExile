@@ -114,7 +114,8 @@ public static partial class Game
         bool retainOutput = false)
     {
         await player.FlaskBarGate.WaitAsync();
-        // Recovery the change makes (a flask use) is reported once the gate is released: a listener may change the flask bar.
+        // Recovery the change makes (a flask use) is reported once the gate is released: a listener may change the
+        // flask bar.
         RecoveryReport.PendingRecoveries recovered = default;
         try
         {

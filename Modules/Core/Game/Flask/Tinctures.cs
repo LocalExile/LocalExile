@@ -75,7 +75,8 @@ public static partial class Game
         string remote = player.Connection.Remote;
         await player.FlaskBarGate.WaitAsync();
         bool changed = false;
-        // The activation's recovery is reported once the gate is released: a listener may change the flask bar. The body
+        // The activation's recovery is reported once the gate is released: a listener may change the flask bar. The
+        // body
         // below runs without an await, so the scope stays on this thread.
         var reports = RecoveryReport.Defer();
         try
@@ -160,7 +161,8 @@ public static partial class Game
                 double manaCarry = 0;
                 player.PlayerMana = RecoveryPool.Advance(manaBefore, (uint)UnreservedMana(player),
                     Math.Floor(player.Pools.Mana * recoverManaPct / 100.0), ref manaCarry);
-                RecoveryReport.Pool(player, "mana", "flask", manaBefore, player.PlayerMana, Math.Floor(player.Pools.Mana * recoverManaPct / 100.0));
+                RecoveryReport.Pool(player, "mana", "flask", manaBefore, player.PlayerMana,
+                    Math.Floor(player.Pools.Mana * recoverManaPct / 100.0));
                 if (player.PlayerMana != manaBefore)
                     state.QueuePacket(new([], $"0x01b1 player mana {player.PlayerMana} (tincture activation recovery)",
                         Pool: FlaskOutputPool.Mana));

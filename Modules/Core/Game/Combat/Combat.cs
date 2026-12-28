@@ -2330,7 +2330,8 @@ public static partial class Game
     // Unobserved (no mod listens to a damage event) it is the default source, without the name lookups.
     static DamageSource SkillDamageSource(Player player, ushort skillId, string kind = "hit") =>
         !DamageSourceScope.Observed ? default
-            : new(kind, SkillsFor(player).ActionName(skillId) ?? GemSkillName(player, skillId) ?? skillId.ToString("x4"));
+            : new(kind, SkillsFor(player).ActionName(skillId) ?? GemSkillName(player,
+                skillId) ?? skillId.ToString("x4"));
 
     static Dictionary<int, string>? gemNamesByEffect;
 
@@ -5096,8 +5097,10 @@ public static partial class Game
             phys, fire, cold, lightning, chaos,
             critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now)
         {
-            // A hit the player didn't deal directly comes from a device or a minion: the ambient scope's kind when it names
-            // one (a trap, mine, totem or minion scope), else unknown (the skill of the scope kept): never guessed as a minion.
+            // A hit the player didn't deal directly comes from a device or a minion: the ambient scope's kind when it
+            // names
+            // one (a trap, mine, totem or minion scope), else unknown (the skill of the scope kept): never guessed as a
+            // minion.
             Source = ResolveDamageSource(source ?? (directPlayerHit || reflected ? null
                     : DamageSourceScope.Current is { Kind: "trap" or "mine" or "totem" or "minion" } device ? device
                     : new DamageSource("unknown", DamageSourceScope.Current?.Skill)),
@@ -5105,7 +5108,8 @@ public static partial class Game
         });
     }
 
-    // The source a report carries: the caller's, else the ambient one (DamageSourceScope), else unknown. Work no scope covers
+    // The source a report carries: the caller's, else the ambient one (DamageSourceScope), else unknown. Work no scope
+    // covers
     // (an aura's tick, a deferred callback) is not guessed from the player's last cast.
     static DamageSource ResolveDamageSource(DamageSource? source, string? kind = null)
     {
@@ -5133,11 +5137,14 @@ public static partial class Game
     }
 
     // One tick dealt by several applications (strongest ignite, every poison stack): one report per damage type and per
-    // owner and skill, so the reports sum to the tick and to its actual life and shield change. A tick that is partly taken
+    // owner and skill, so the reports sum to the tick and to its actual life and shield change. A tick that is partly
+    // taken
     // as chaos (an ignite's "taken as chaos" share, chaosDamage) is reported per type: the chaos that bypasses
     // energy shield (chaosBypassPct of it) is charged to life, the rest of the tick to the shield first, as applied.
-    // Each part goes to its own owner while that player is still in the runner's instance (DotOwner), else to the player
-    // credited with the tick (the lethal owner, else the runner); the killing blow is on exactly one report, the credited
+    // Each part goes to its own owner while that player is still in the runner's instance (DotOwner), else to the
+    // player
+    // credited with the tick (the lethal owner, else the runner); the killing blow is on exactly one report, the
+    // credited
     // player's last when it has one.
     static void ReportMonsterDotPartsLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
         int damage, uint lifeBefore, uint shieldBefore, double now, string kind,
@@ -5186,7 +5193,8 @@ public static partial class Game
             if (parts.Count == 0 || sum <= 0)
             {
                 if (killed) lethal = events.Count;
-                events.Add(new MonsterDamageOverTime(player, targetId, m, groupType, groupDamage, groupLife, groupShield, false, now)
+                events.Add(new MonsterDamageOverTime(player, targetId, m, groupType, groupDamage, groupLife,
+                    groupShield, false, now)
                     { Source = new DamageSource(kind) });
                 continue;
             }

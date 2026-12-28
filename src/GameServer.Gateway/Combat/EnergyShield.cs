@@ -32,7 +32,8 @@ public sealed class EnergyShield
     /// <summary>True while Energy Shield protects Mana instead of Life (Eldritch Battery without Divine Flesh).
     /// Damage bypassing ES straight to Life does not interrupt ES recharge while ES protects Mana.</summary>
     public bool ProtectsMana { get; set; }
-    /// <summary>The player whose shield this is; recovery is reported to mods for it only (monster shields stay silent).</summary>
+    /// <summary>The player whose shield this is; recovery is reported to mods for it only (monster shields stay
+    /// silent).</summary>
     public Player? Owner { get; init; }
     /// <summary>Full or Recharging changed (what stat conditions read).</summary>
     public Action? ConditionsChanged;
@@ -149,14 +150,16 @@ public sealed class EnergyShield
         if (Current >= cap) StopRecharge();
         if (!wasFull && Full) RecoveryReachedFull?.Invoke();
         // Published once the pool is committed: a listener that spends from it changes the new value.
-        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, target, amount, cap);
+        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, target,
+            amount, cap);
     }
     // Leech/gain does not start recharge or reset its interruption timer.
     public void Gain(double amount) => Gain(amount, Maximum);
 
     public void Gain(double amount, uint ceiling) => Gain([(RecoverySourceScope.Current, amount)], ceiling);
 
-    /// <summary>One gain made of several recovery sources (leech, regeneration, a flask's recovery copied to the shield) applied
+    /// <summary>One gain made of several recovery sources (leech, regeneration, a flask's recovery copied to the
+    /// shield) applied
     /// together, each reported to mods as its own source (<see cref="RecoveryReport.Split"/>).</summary>
     public void Gain(ReadOnlySpan<(string Source, double Amount)> parts, uint ceiling)
     {
@@ -338,8 +341,10 @@ public sealed class EnergyShield
         fraction = Current >= ceiling ? 0 : Math.Max(0, change - whole);
         if (Current >= ceiling) StopRecharge();
         if (Full) RecoveryReachedFull?.Invoke();
-        // Regeneration and recharge are told apart: only the part that ran contributes, with the pool's own change shared out.
+        // Regeneration and recharge are told apart: only the part that ran contributes, with the pool's own change
+        // shared out.
         if (Owner is not null)
-            RecoveryReport.Split(Owner, "energyShield", before, Current, ceiling, 0, [("regen", regenPoints), ("esRecharge", rechargePoints)], fractionBefore, fraction);
+            RecoveryReport.Split(Owner, "energyShield", before, Current, ceiling, 0, [("regen", regenPoints),
+                ("esRecharge", rechargePoints)], fractionBefore, fraction);
     }
 }

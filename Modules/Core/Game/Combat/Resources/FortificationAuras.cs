@@ -653,9 +653,11 @@ public static partial class Game
     }
 
     /// <summary>Per-type hit damage (indexed by <see cref="DamageType"/>) after Fortification: the total is reduced as
-    /// <see cref="FortificationDamageTakenLocked"/> reduces a hit, and shared back out by type, largest remainders first, so
+    /// <see cref="FortificationDamageTakenLocked"/> reduces a hit, and shared back out by type, largest remainders
+    /// first, so
     /// the parts sum to it exactly.</summary>
-    internal static DamagePacket FortifiedPerType(Player player, int[] byType, double now, IReadOnlyDictionary<uint, int>? stats)
+    internal static DamagePacket FortifiedPerType(Player player, int[] byType, double now, IReadOnlyDictionary<uint,
+        int>? stats)
     {
         long total = 0;
         foreach (int v in byType) total += Math.Max(0, v);

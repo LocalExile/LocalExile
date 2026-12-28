@@ -1966,17 +1966,25 @@ public static class GameEvents
     /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
-    /// <summary>A monster attack the player avoided or partly prevented, under the combat lock. <paramref name="How"/> is
-    /// "evaded" or "dodged" (the attack or spell never lands; <paramref name="Incoming"/> is empty, as no damage is rolled),
-    /// "suppressed" (spell suppression prevents part of the hit; <paramref name="Incoming"/> is the damage prevented and
-    /// <see cref="MonsterHitTaken"/> still fires for the rest) or "blocked" (<paramref name="Incoming"/> is the hit as it
-    /// would have landed: per type after resistances and damage taken modifiers (and suppression), before the block's reduction;
+    /// <summary>A monster attack the player avoided or partly prevented, under the combat lock. <paramref name="How"/>
+    /// is
+    /// "evaded" or "dodged" (the attack or spell never lands; <paramref name="Incoming"/> is empty, as no damage is
+    /// rolled),
+    /// "suppressed" (spell suppression prevents part of the hit; <paramref name="Incoming"/> is the damage prevented
+    /// and
+    /// <see cref="MonsterHitTaken"/> still fires for the rest) or "blocked" (<paramref name="Incoming"/> is the hit as
+    /// it
+    /// would have landed: per type after resistances and damage taken modifiers (and suppression), before the block's
+    /// reduction;
     /// <see cref="MonsterHitTaken"/> fires too with Blocked).</summary>
     public static readonly GameEvent<Action<PlayerHitAvoided>> PlayerHitAvoided = new();
-    /// <summary>A player's Life, Mana or Energy Shield is recovered (gained or clamped off at the maximum): (pool, source, amount,
-    /// wasted, now). Reports with nothing gained and nothing wasted are skipped. Raised once the recovering work's pool writes
+    /// <summary>A player's Life, Mana or Energy Shield is recovered (gained or clamped off at the maximum): (pool,
+    /// source, amount,
+    /// wasted, now). Reports with nothing gained and nothing wasted are skipped. Raised once the recovering work's pool
+    /// writes
     /// are done: after the gate is released for the resource step and a flask use; an on-kill recovery's may still run
-    /// under its caller's combat lock (the player's projectile gate), so a listener must not wait on work that takes it.
+    /// under its caller's combat lock (the player's projectile gate), so a listener must not wait on work that takes
+    /// it.
     /// </summary>
     public static readonly GameEvent<Action<PlayerRecovered>> PlayerRecovered = new();
     /// <summary>Damage over time a player takes (ailments, degens, grounds), by type, after resistances and damage taken

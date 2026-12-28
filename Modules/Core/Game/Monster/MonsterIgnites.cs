@@ -689,7 +689,8 @@ public static partial class Game
 
     // One tick of a strongest-only set (ignites, bleeds: <paramref name="of"/>), <paramref name="factor"/> the monster's
     // mitigation of it, <paramref name="aggravated"/> the strongest aggravated bleed's extra share (MonsterIgnites.Advance).
-    // <paramref name="kind"/> labels the damage report: "ignite" and "bleed" name the skills whose instances dealt the tick;
+    // <paramref name="kind"/> labels the damage report: "ignite" and "bleed" name the skills whose instances dealt the
+    // tick;
     // any other set is a fixed effect ("dot") named <paramref name="skill"/>.
     static async Task TickStrongestDots(Player player, HashSet<uint> activeSet,
         Func<SpawnedMonster, MonsterIgnites> of, Func<SpawnedMonster, double, double> factor, string died, DamageType type,
@@ -780,7 +781,8 @@ public static partial class Game
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
-                ReportMonsterDotPartsLocked(owner ?? player, id, m, (long)chaosDamage * 2 > damage ? DamageType.Chaos : type,
+                ReportMonsterDotPartsLocked(owner ?? player, id, m,
+                    (long)chaosDamage * 2 > damage ? DamageType.Chaos : type,
                     damage, lifeBefore, shieldBefore, now, kind, parts ?? NoDotParts, chaosDamage, chaosBypassPct);
                 hits.Add((id, m, m.Life, spreadOwner is not null, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);

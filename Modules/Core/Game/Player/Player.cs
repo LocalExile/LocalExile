@@ -1827,7 +1827,8 @@ public static partial class Game
             List<uint>? deactivatedTinctures = null;
             // Whether the client may predict this step's Life (decided under the gate, applied once the listeners ran).
             bool predictLife = false;
-            // The step's death, under the gate, once its Life is 0: tinctures off, the lethal epoch, the step's carries reset.
+            // The step's death, under the gate, once its Life is 0: tinctures off, the lethal epoch, the step's carries
+            // reset.
             void DieInStepLocked()
             {
                 DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
@@ -1838,8 +1839,10 @@ public static partial class Game
                     elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
                 manaAfter = manaBefore;
             }
-            // The step's recovery reports are held while its pool writes go on and raised once the projectile gate is released
-            // (as a flask use raises them after the flask-bar gate): a listener's change to a pool is kept, never overwritten
+            // The step's recovery reports are held while its pool writes go on and raised once the projectile gate is
+            // released
+            // (as a flask use raises them after the flask-bar gate): a listener's change to a pool is kept, never
+            // overwritten
             // by a later write from an earlier snapshot, and a listener may take the gate itself.
             var stepMutation = ProjectileMutation(player);
             var recoveryReports = RecoveryReport.Defer();
@@ -2282,9 +2285,11 @@ public static partial class Game
                     if (convertLifeRegen) player.EnergyShield.Gain([("regen", fortificationLife)], esCeiling);
                     var (wardBreakLifeRaw, stunEnergyShield) = player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
                     if (stunEnergyShield > 0)
-                        player.EnergyShield.Gain([("regen", stunEnergyShield * EnergyShield.RegenerationMultiplier(RecoveryStat))], esCeiling);
+                        player.EnergyShield.Gain([("regen",
+                            stunEnergyShield * EnergyShield.RegenerationMultiplier(RecoveryStat))], esCeiling);
                     if (convertLifeRegen)
-                        player.EnergyShield.Gain([("regen", wardBreakLifeRaw * EnergyShield.RegenerationMultiplier(RecoveryStat))], esCeiling);
+                        player.EnergyShield.Gain([("regen",
+                            wardBreakLifeRaw * EnergyShield.RegenerationMultiplier(RecoveryStat))], esCeiling);
                     double timedRegenLife = player.Unhinged.HitRecovery.Take(now) + player.HitRegenRecovery.Take(now)
                         + (player.CastRegenRecovery?.Take(now) ?? 0) + (player.BlockRegenRecovery?.Take(now) ?? 0)
                         + (player.SavageRegenRecovery?.Take(now) ?? 0);
@@ -2293,7 +2298,8 @@ public static partial class Game
                     if (convertLifeRegen) player.EnergyShield.Gain([("regen", preventedLife)], esCeiling);
                     if (convertLifeRegen) player.EnergyShield.Gain([("regen", timedRegenLife)], esCeiling);
                     if (piousEsActive)
-                        player.EnergyShield.Gain([("regen", (fortificationLife + preventedLife + timedRegenLife) * piousScaledFactor
+                        player.EnergyShield.Gain([("regen",
+                            (fortificationLife + preventedLife + timedRegenLife) * piousScaledFactor
                             + wardBreakLifeRaw * piousWardBreakFactor)], esCeiling);
                     double wardBreakLife = wardBreakLifeRaw * PanelStats.LifeRegenerationMultiplier(RecoveryStat);
                     double recoupLife = player.LifeRecoup.Take(now) * mapRecovery
@@ -2318,7 +2324,8 @@ public static partial class Game
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
                     bool continuousLife = !suppressLifeRegen;
                     if (continuousLife) nonFlaskLife += siphon.Life;
-                    if (flaskRecovered > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain([("flask", flaskRecovered)], esCeiling);
+                    if (flaskRecovered > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat))
+                        player.EnergyShield.Gain([("flask", flaskRecovered)], esCeiling);
                     if (RecoveryStat(Stat.CannotRecoverLife) != 0) { nonFlaskLife = 0; life = 0; }
                     else if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
                     nonFlaskLife += zerphiLife;
@@ -2383,7 +2390,8 @@ public static partial class Game
                     uint afterNonFlask;
                     double lifeCarryBefore = lifeCarry, lifeCarryAfter;
                     // Reported below with its sources apart (Split), not on its own.
-                    afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, 1, recoveryCeilingPct, report: false);
+                    afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, 1,
+                        recoveryCeilingPct, report: false);
                     lifeCarryAfter = lifeCarry;
                     double oneShotLife = fortificationExpiryLife + corpseRecovery + masteryRecovery + wholeHealing + wholeChaosHealing + agnosticLife;
                     // Damage over time that unspent recovery at the life ceiling covers keeps the player on Full Life.
@@ -2400,17 +2408,22 @@ public static partial class Game
                         ? Math.Min(lifeCap, Math.Max(afterBurn, (uint)((long)player.PlayerMaxLife * recoveryCeilingPct / 100)))
                         : lifeCap;
                     player.PlayerLife = lifeAfter = RecoveryPool.Advance(afterBurn, flaskCap, life, ref flaskCarry);
-                    // Reported once Life is committed above (a listener sees the new value), up to the ceiling recovery really had:
-                    // Petrified Blood's Low Life and a "cannot recover above X%" ceiling can hold it below the unreserved maximum.
+                    // Reported once Life is committed above (a listener sees the new value), up to the ceiling recovery
+                    // really had:
+                    // Petrified Blood's Low Life and a "cannot recover above X%" ceiling can hold it below the
+                    // unreserved maximum.
                     if (nonFlaskLife > 0 && GameEvents.PlayerRecovered.Any)
                     {
-                        // Parts that the rules above zeroed are left out, so they cannot be reported as recovered or wasted.
+                        // Parts that the rules above zeroed are left out, so they cannot be reported as recovered or
+                        // wasted.
                         bool cannotRecover = RecoveryStat(Stat.CannotRecoverLife) != 0;
                         double lifeRegen = vaalPact || cannotRecover ? 0 : regeneration;
                         double lifeRecoupPart = vaalPact || cannotRecover ? 0 : recoupLife;
                         double lifeLeech = cannotRecover ? 0 : leeched.Life;
-                        RecoveryReport.Split(player, "life", lifeBefore, afterNonFlask, PetrifiedBlood.RecoveryMaximum(player, lifeBefore, recoveryCeilingPct), 0,
-                            [("regen", lifeRegen), ("leech", lifeLeech), ("recoup", lifeRecoupPart), ("other", nonFlaskLife - lifeRegen - lifeLeech - lifeRecoupPart)],
+                        RecoveryReport.Split(player, "life", lifeBefore, afterNonFlask,
+                            PetrifiedBlood.RecoveryMaximum(player, lifeBefore, recoveryCeilingPct), 0,
+                            [("regen", lifeRegen), ("leech", lifeLeech), ("recoup", lifeRecoupPart), ("other",
+                                nonFlaskLife - lifeRegen - lifeLeech - lifeRecoupPart)],
                             lifeCarryBefore, lifeCarryAfter);
                     }
                     RecoveryReport.Pool(player, "life", "flask", afterBurn, lifeAfter, life, flaskCap);
@@ -2551,9 +2564,12 @@ public static partial class Game
                 stepMutation.Dispose();
                 recovered.Publish();
             }
-            // The recovery listeners ran after the step's writes and may have changed the pools: what is sent follows them. A
-            // change of theirs is one the client cannot predict, and a listener that left no Life kills the player as the
-            // step's own lethal loss does. A listener that also processed the death (PlayerDied) already advanced the epoch
+            // The recovery listeners ran after the step's writes and may have changed the pools: what is sent follows
+            // them. A
+            // change of theirs is one the client cannot predict, and a listener that left no Life kills the player as
+            // the
+            // step's own lethal loss does. A listener that also processed the death (PlayerDied) already advanced the
+            // epoch
             // and notified it: invalidating again would move past that notification and process the same death twice.
             if (!dead)
             {
@@ -2568,7 +2584,8 @@ public static partial class Game
                         player.EnergyShield.Empty();
                         ClearWardBreakOnDeath(player);
                         if (!notified) RecordHardcoreDeath(player);
-                        // Notified: the step's lethal epoch is the processed death's, so its notification below is skipped.
+                        // Notified: the step's lethal epoch is the processed death's, so its notification below is
+                        // skipped.
                         DieInStepLocked();
                     }
                 }

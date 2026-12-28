@@ -10,7 +10,8 @@ using GameServer.Core.World;
 /// </summary>
 public sealed class MonsterIgnites
 {
-    /// <summary>Whether ticks record which skills' ignites dealt them (<see cref="TakeShares"/>); set by a caller with a
+    /// <summary>Whether ticks record which skills' ignites dealt them (<see cref="TakeShares"/>); set by a caller with
+    /// a
     /// damage-over-time subscriber, so an unobserved set pays nothing.</summary>
     public bool TrackSkills
     {
@@ -522,7 +523,8 @@ public sealed class MonsterIgnites
         }
     }
 
-    // Records who dealt an integrated interval: the same strongest ignites, at the same mitigated rates, that DealingSplit
+    // Records who dealt an integrated interval: the same strongest ignites, at the same mitigated rates, that
+    // DealingSplit
     // picks (null live: the only effect, active[0]), each skill's raw damage over the seconds.
     void AddShares(List<Ignite>? live, double extra, double primary, double secondary, double seconds)
     {
@@ -1189,7 +1191,8 @@ public sealed class MonsterIgnites
             active[index] = ChangeExpiry(current, now, now, current.Expiry.Rate);
         }
         StartIfIdle(now);
-        active.Add(new(now, new(end, expiryRate), perSecond, Source: source, Id: ++nextId, Loot: loot, SpreadOwner: owner)
+        active.Add(new(now, new(end, expiryRate), perSecond, Source: source, Id: ++nextId, Loot: loot,
+            SpreadOwner: owner)
             { Skill = DamageSourceScope.Current?.Skill });
     }
 
@@ -1518,7 +1521,8 @@ public sealed class MonsterIgnites
             if (CanSpread(i, now))
                 yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
                 { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos, PreventsWitherExpiry = i.PreventsWitherExpiry,
-                    Holder = this, ExpiryRate = i.Expiry.Rate, KillCreditOnly = i.KillCreditOnly, OwnAilment = i.OwnAilment,
+                    Holder = this, ExpiryRate = i.Expiry.Rate, KillCreditOnly = i.KillCreditOnly,
+                        OwnAilment = i.OwnAilment,
                     Skill = i.Skill };
     }
 
@@ -1560,7 +1564,8 @@ public sealed class MonsterIgnites
         active.Add(new(now, new(s.Until, s.ExpiryRate), s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
-                PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly, OwnAilment = s.OwnAilment,
+                PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly,
+                    OwnAilment = s.OwnAilment,
                 Skill = s.Skill });
         if (radius > 0) carried = active[^1];
         hasTakenAsChaos |= s.TakenAsChaos;

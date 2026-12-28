@@ -103,7 +103,8 @@ public static partial class Game
         // time: the flask raises Life to the ceiling at most, and never lowers Life already above it.
         if (life > lifeBefore && PetrifiedBlood.LifeCeiling(player, PetrifiedBlood.RecoveryCeilingPct(character)) is uint lifeCeiling)
             life = Math.Min(life, Math.Max(lifeBefore, lifeCeiling));
-        // Recovery is measured before the flask's own life removal below: that removal is a separate loss, not wasted recovery.
+        // Recovery is measured before the flask's own life removal below: that removal is a separate loss, not wasted
+        // recovery.
         uint lifeRecovered = life;
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRemovesPctMaximumLife) is > 0 and var removeLife)
         {
