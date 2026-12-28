@@ -370,8 +370,8 @@ public static class DaressoKaomEncounters
                     wavesTriggered = Math.Clamp(waves, 0, WaveThresholds.Length);
                 if (volcanoes.Count == 0)
                     for (int i = 0; i < 3; i++) volcanoes.Add(RingSpot(runner, pos, i * (Math.Tau / 3.0), 26));
-                // Every prop has its entry from the start, at id 0 until made: a spawner without an object still gives its
-                // skull, at its place.
+                // Every prop has its entry from the start, at id 0 until made: a spawner without an object still gives
+                // its skull, at its place.
                 for (int i = 0; i < volcanoPlacements.Count; i++)
                 {
                     volcanoObjects.Add(0);
