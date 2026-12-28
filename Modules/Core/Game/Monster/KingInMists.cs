@@ -1802,6 +1802,7 @@ public static partial class KingInMists
                     await AdvanceCentralShrine();
                     if (!Present()) return;
                     await CastFetish(which);
+                    if (!Present()) return;
                 }
                 // The action's end has the client play the channel's end (ChannelEnd: call_end_01), unless a hit reaction
                 // owns the actor (the flinch ends it).
@@ -1823,6 +1824,8 @@ public static partial class KingInMists
                 while (Present() && AreaTime(player) < boss.FlinchUntil) await Wait(0.05);
                 if (!Present()) return;
                 await ReturnToCentre();
+                // It returns early for a departed player and cannot say so.
+                if (!Present()) return;
             }
             finally
             {
@@ -1852,7 +1855,9 @@ public static partial class KingInMists
             {
                 await Say("The darkness, exultant!");
                 await Wait(0.5);
+                if (!Present()) return;
                 await Say("Nothingness approaches!");
+                if (!Present()) return;
             }
             _nextRitualAt = AreaTime(player) + 2.0;
             player.KingPortentStacks = Math.Min(3, player.KingPortentStacks + 1);
@@ -1893,6 +1898,7 @@ public static partial class KingInMists
             boss.Walk.Teleport(cx, cy, movedAt);
             await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, cx, cy, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 King in the Mists returns to the arena centre at ({cx}, {cy})");
+            if (!Present()) return;
             var (px, py) = player.Walk.Position(AreaTime(player));
             await Game.SendWorldRecord(player, id, InstanceProtocol.Orientation(id, Facing(cx, cy, px, py), locked: false),
                 "0x01b9 King in the Mists unlocks its facing after the ritual");
@@ -2155,6 +2161,8 @@ public static partial class KingInMists
                 };
                 for (int i = 0; i < 3; i++)
                 {
+                    // The ground takes the player's area of the call, so look again before each.
+                    if (!Present()) return;
                     var at = player.Layout.Near((px + (i - 1) * 7, py + (i % 2 == 0 ? 5 : -5)));
                     await PlaceHostileGround(player, fetishId, blood, damage, at, radius, duration);
                 }
@@ -2523,9 +2531,12 @@ public static partial class KingInMists
             if (Monsters.Find(varietyId) is not { Supported: true } variety) return;
             for (int i = 0; i < count; i++)
             {
+                // The callers and the spawn before this one await, and a spawn takes the player's area of the moment.
+                if (!Present()) return;
                 var at = player.Layout.Near((x + 6 + i * 4, y + 6 - i * 3));
-                await SpawnMonster(player, variety, boss.Level, MonsterRarity.Normal,
-                    at.X, at.Y, log: false, alone: true);
+                // An admission callback makes the spawn ask Present() again at its create gate, after the type send.
+                await SpawnPackMonster(0, player, variety, boss.Level, MonsterRarity.Normal,
+                    at.X, at.Y, log: false, alone: true, ownedAdmission: Present, onAdmission: static (_, _) => { });
             }
         }
 
