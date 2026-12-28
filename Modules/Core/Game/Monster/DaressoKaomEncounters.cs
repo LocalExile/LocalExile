@@ -389,10 +389,11 @@ public static class DaressoKaomEncounters
                 if (TraceEnabled)
                     Console.WriteLine($"[gateway] Kaom controller active for 0x{bossId:x} ({volcanoes.Count} volcanoes, {skullSpawnerObjects.Count} skull spawners)");
             }
-            // A prop whose send threw, or whose runner left, is tried again on the next tick; a refused one stays at 0.
+            // Only a prop cut off by its runner leaving is tried again. One refused, or whose send threw, stays at 0:
+            // no retry, so no log every tick and no second copy.
             foreach (var prop in unraised.ToArray())
             {
-                await Isolate($"prop {prop.Type} at ({prop.At.X}, {prop.At.Y})", async () =>
+                bool sent = await Isolate($"prop {prop.Type} at ({prop.At.X}, {prop.At.Y})", async () =>
                 {
                     uint oid = await SpawnArenaQuestObject(runner, prop.Type, prop.At, 1);
                     if (oid == 0 && !Drives(runner)) return;
@@ -400,6 +401,7 @@ public static class DaressoKaomEncounters
                     else skullSpawnerObjects[prop.Index] = (oid, prop.Type, skullSpawnerObjects[prop.Index].At);
                     unraised.Remove(prop);
                 });
+                if (!sent) unraised.Remove(prop);
                 if (!Drives(runner)) return;
             }
             // Prefight dialogue plays on aggro/approach, not at area entry.
