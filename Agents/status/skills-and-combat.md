@@ -1371,6 +1371,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `AreaHitPipeline.cs`, `Combat.cs`, `Resync.cs`, `Lockstep.cs`, `GemSupports.Rules.cs`, `AttackHands.cs`,
   `ProjectileRanged.cs`, `Flameblast.cs`, `OrbOfStorms.cs`, `TimedAreaSpells.cs`, `SharedMonsters.cs`,
   `Totems.Rules.cs`, `Cosmetics.Rules.cs`, `PlacedSkills.cs`, `Skills.cs`, `SkillCatalog.cs`.
+- Lockstep Frostblink defers same-frame Move by 1 frame so `0x01ce` executes from the pre-blink cell.
+  Single-use lockstep item triggers enforce a 1-frame client cooldown margin.
+  Monster summon animations validate `Animation` pools via `ResolveMonsterSummonAnimation`.
+  Shatter kills and encased Essence previews emit `0x01a8` destroy before removal (not checked live).
 
 ## Not working yet
 

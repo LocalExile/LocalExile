@@ -695,6 +695,7 @@ internal static class DeepwaterEncounters
         {
             foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), "opened");
         });
+        bool alreadyShattered = e.Kind == EncounterKind.CoralNest && e.Shattered;
         if (e.Kind != EncounterKind.CoralNest) await SwapOpened(player, area, e, "open");
         else if (!e.Shattered)
         {
@@ -705,7 +706,11 @@ internal static class DeepwaterEncounters
         var drops = Loot(player, e);
         module.Log($"{CharacterName(player)}: Allflame {e.Kind} 0x{was:x} opened (now 0x{e.Id:x}): {string.Join(", ", drops.Select(d => d.Type.Name))}");
         int size = QuestObjectTypes.Find(e.Type)?.Size ?? 1;
-        await DeepwaterLoot.Drop(player, e.X, e.Y, size, $"Allflame {e.Kind} 0x{e.Id:x}", drops);
+        double dropDelay = alreadyShattered
+            ? ChestAnimations.ChestDropDelaySeconds
+            : ChestAnimations.AllflameOpenDropDelaySeconds;
+        await DeepwaterLoot.Drop(player, e.X, e.Y, size, $"Allflame {e.Kind} 0x{e.Id:x}", drops,
+            dropDelay, ChestAnimations.ChestFountainIntervalSeconds);
         await DeepwaterBuffs.Grant(module, player, e.Kind);
     }
 

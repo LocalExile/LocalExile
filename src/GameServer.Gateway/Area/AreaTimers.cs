@@ -293,13 +293,15 @@ public sealed class AreaTimers
     /// <summary>Cancels every timer <paramref name="source"/> made (a module unloading).</summary>
     public void Drop(object source)
     {
-        List<AreaTimer>? dropped = null;
+        List<(AreaTimer Timer, long Due)>? dropped = null;
         lock (gate)
         {
             foreach (var timer in active)
-                if (ReferenceEquals(timer.Source, source)) (dropped ??= []).Add(timer);
+                if (ReferenceEquals(timer.Source, source))
+                    (dropped ??= []).Add((timer, timer.Queued ? timer.Due : timer.NextDue()));
+            dropped?.Sort(static (a, b) => a.Due != b.Due ? a.Due.CompareTo(b.Due) : a.Timer.Order.CompareTo(b.Timer.Order));
         }
         if (dropped is not null)
-            foreach (var timer in dropped) AreaCleanup.Run(timer.TakeCancellation());
+            foreach (var (timer, _) in dropped) AreaCleanup.Run(timer.TakeCancellation());
     }
 }
