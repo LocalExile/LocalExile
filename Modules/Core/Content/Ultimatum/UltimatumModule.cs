@@ -16,6 +16,14 @@ public sealed partial class UltimatumModule : IModule
     // Stage 2 retains the selection and locks the panel until the player decides.
     const uint PreviewStage = 0, CombatStage = 1, DecisionStage = 2, ClosedStage = 4;
     const uint PreviewInventory = 0x554c, BankInventory = 0x554d;
+    // Verified retail capture (proton-20261214-202703.jsonl conn=68) and 3.29 ShatteredVaalStatue/rig.amd
+    // (clip 8 = shatter_02, 2,000 ms): Altar shatters at t+0.50 s, rewards fountain from t+1.49 s at ~100 ms intervals.
+    const uint AltarShatterClip = 8;
+    const double VictoryShatterDelaySeconds = 0.50;
+    const double WithdrawalLootDelaySeconds = 0.25;
+    const double VictoryLootDelaySeconds = 1.49;
+    const double VictoryLootStaggerSeconds = 0.10;
+    const double VictoryLootMaxSpreadSeconds = 3.5;
     static readonly string[] UltimatumExterminateInputs = ["inc_pct"];
     static readonly string[] UltimatumRoundRadiusInputs = ["base_radius", "per_round_pct", "round_index"];
     static string PreviewKey(Player p) => $"Ultimatum/Preview/{p.Id}";
@@ -131,6 +139,10 @@ public sealed partial class UltimatumModule : IModule
         public double LastTick = -1, NextProgress, NextRefill;
         public int Batches;
         public uint Altar = saved.Altar;
+        public int AltarShatterSent = saved.AltarShattered ? 1 : 0;
+        public int AltarShatterInFlight;
+        public long AltarShatterScheduledTick;
+        public bool AltarShatterCaptured;
         public uint[] Runes = saved.Runes ?? [];
         /// <summary>The drawn part of the circles: for each one its ring, then its pillars.</summary>
         public uint[] Marks = saved.Marks ?? [];
@@ -150,7 +162,7 @@ public sealed partial class UltimatumModule : IModule
         Dictionary<ushort, double>? DaemonNext = null, uint[]? Raised = null,
         DaemonCast[]? DaemonCasts = null, BladeGround[]? BladeBlood = null, Dictionary<uint, double>? Births = null,
         TrialmasterState? Boss = null, bool Inscribed = false, Item[]? HeldLoot = null, Item[]? PendingPayout = null,
-        uint Range = 0, int RangeRadius = 0, uint[]? Marks = null);
+        uint Range = 0, int RangeRadius = 0, uint[]? Marks = null, bool AltarShattered = false);
     sealed class Cleanup(Action action) : IDisposable { public void Dispose() => action(); }
 
     public void Load(IModuleContext module)
@@ -872,7 +884,7 @@ public sealed partial class UltimatumModule : IModule
                     new(live.DaemonNext), [.. live.Raised], [.. live.DaemonCasts], [.. live.BladeBlood], new(live.Births),
                     live.Boss, live.Inscription is not null,
                     held.Length == 0 ? null : held, pending.Length == 0 ? null : pending, live.Range, live.RangeRadius,
-                    [.. live.Marks]);
+                    [.. live.Marks], Volatile.Read(ref live.AltarShatterSent) != 0);
             }
         }
     }
@@ -892,7 +904,8 @@ public sealed partial class UltimatumModule : IModule
                 if (retire) { live.Retired = true; retiredNow = true; }
                 if (!live.Dirty) return true;
                 pending = BuildSnapshot(live);
-                live.Snapshot = pending;
+                // Kept contains only primitives/arrays (infallible serialization); mark before releasing lock to close the retire race.
+                if (retire && pending.AltarShattered) live.AltarShatterCaptured = true;
                 version = live.CheckpointVersion;
             }
             string text = JsonSerializer.Serialize(pending);
@@ -900,6 +913,7 @@ public sealed partial class UltimatumModule : IModule
             {
                 if (!retire && live.Retired) return false;
                 if (live.CheckpointVersion != version) continue;
+                live.Snapshot = pending;
                 instance.ContentState[StateKey] = text;
                 live.Dirty = false;
                 return true;
@@ -1371,21 +1385,132 @@ public sealed partial class UltimatumModule : IModule
         return created;
     }
 
-    async Task PayRewards(Player p, Live live)
+    bool ScheduleAltarShatter(Player p, Live live)
+    {
+        uint altarId = live.Altar;
+        if (altarId == 0) return false;
+        Player? target = p.HasClient && p.Frames.Running && !p.Closed && !p.LeavingArea ? p
+            : Clients(p).FirstOrDefault(c => c.HasClient && c.Frames.Running && !c.Closed && !c.LeavingArea);
+        if (target is null) return false;
+        // Mark AltarShatterSent and Dirty atomically under Checkpoint so a retiring module never
+        // leaves AltarShattered = false in the saved snapshot while still scheduling CommitAfter.
+        lock (live.Checkpoint)
+        {
+            if (live.Retired) return false;
+            if (Interlocked.Exchange(ref live.AltarShatterSent, 1) != 0) return false;
+            Volatile.Write(ref live.AltarShatterInFlight, 1);
+            live.CheckpointVersion++;
+            live.Dirty = true;
+        }
+        bool persisted;
+        long scheduledTick = 0;
+        bool succeeded = false;
+        bool retired = false;
+        try
+        {
+            persisted = (live.Home ?? p.Instance) is not { } instance || Flush(instance, live);
+            scheduledTick = System.Diagnostics.Stopwatch.GetTimestamp();
+            lock (live.Checkpoint)
+            {
+                if (!persisted && !live.AltarShatterCaptured && live.Snapshot?.AltarShattered != true)
+                    return false;
+                Volatile.Write(ref live.AltarShatterScheduledTick, scheduledTick);
+                Volatile.Write(ref live.AltarShatterInFlight, 0);
+                retired = live.Retired;
+                succeeded = true;
+            }
+        }
+        finally
+        {
+            if (!succeeded)
+            {
+                lock (live.Checkpoint)
+                {
+                    Volatile.Write(ref live.AltarShatterInFlight, 0);
+                    if (!live.AltarShatterCaptured && live.Snapshot?.AltarShattered != true)
+                        Interlocked.Exchange(ref live.AltarShatterSent, 0);
+                }
+            }
+        }
+        byte[] packet = InstanceProtocol.AnimationUpdate(altarId, 0, AltarShatterClip, 1);
+        string log = $"0x01b2 Ultimatum altar 0x{altarId:x} shatter_02";
+        CommitAfter(target.Area, retired ? 0 : VictoryShatterDelaySeconds, here => here.Delta.Add(altarId, packet, log));
+        return true;
+    }
+
+    async Task PayRewards(Player p, Live live, bool victoryShatter = false)
     {
         bool choosing = live.Run.Current == UltimatumRun.Stage.Choosing;
         if (CommitRewards(p, live) is not { } created) return;
         bool early = choosing && live.Run.Completed > 0;
         if (early) TrialmasterHistory.Withdraw(CharacterName(p), live.Run.Completed);
         if (choosing && live.Run.Completed > 0) await Pause(p, live);
-        foreach (var (id, ground) in created)
+        // Only shatter the altar once the encounter has ended (Complete or Claimed), never under
+        // party members who keep fighting after an early withdrawal.
+        bool altarShattersNow = live.Run.Current is UltimatumRun.Stage.Complete or UltimatumRun.Stage.Claimed;
+        bool shatterStarted = altarShattersNow && ScheduleAltarShatter(p, live);
+        if (created.Count > 0)
         {
-            if (p.Closed || p.LeavingArea) break;
-            try { await SendGroundItem(p, id, ground, "Ultimatum earned reward", justDropped: true); }
-            catch (Exception e)
+            var placed = new List<(uint Id, WorldItemObject Item, string Log)>(created.Count);
+            foreach (var (id, ground) in created)
+                placed.Add((id, ground, "Ultimatum earned reward"));
+            if (!p.HasClient || !p.Frames.Running)
             {
-                Console.WriteLine($"[ultimatum] reward notification to {p.Connection.Remote} failed: {e.Message}");
-                break;
+                foreach (var (id, ground, log) in placed)
+                {
+                    if (p.Closed || p.LeavingArea) break;
+                    try { await SendGroundItem(p, id, ground, log, justDropped: true); }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine($"[ultimatum] reward notification to {p.Connection.Remote} failed: {e.Message}");
+                        break;
+                    }
+                }
+            }
+            else if (!p.Closed && !p.LeavingArea)
+            {
+                bool retired;
+                long scheduledTick;
+                int inFlight;
+                lock (live.Checkpoint)
+                {
+                    retired = live.Retired;
+                    scheduledTick = Volatile.Read(ref live.AltarShatterScheduledTick);
+                    inFlight = Volatile.Read(ref live.AltarShatterInFlight);
+                }
+                double lootDelay;
+                if (victoryShatter || shatterStarted)
+                    lootDelay = VictoryLootDelaySeconds;
+                else if (altarShattersNow && scheduledTick > 0)
+                    lootDelay = Math.Max(0, VictoryLootDelaySeconds - System.Diagnostics.Stopwatch.GetElapsedTime(scheduledTick).TotalSeconds);
+                else if (altarShattersNow && inFlight != 0)
+                    // Post-reload AltarShattered claims use WithdrawalLootDelaySeconds; an active in-flight Flush waits VictoryLootDelaySeconds so peer loot does not drop before the shatter.
+                    lootDelay = VictoryLootDelaySeconds;
+                else
+                    lootDelay = WithdrawalLootDelaySeconds;
+                var (batchSize, stepSeconds) = ChestAnimations.FountainStep(
+                    placed.Count, VictoryLootStaggerSeconds, VictoryLootMaxSpreadSeconds);
+                int batchIndex = 0;
+                for (int i = 0; i < placed.Count; i += batchSize, batchIndex++)
+                {
+                    var batch = placed.GetRange(i, Math.Min(batchSize, placed.Count - i));
+                    double when = retired ? 0 : Math.Max(0, lootDelay) + batchIndex * stepSeconds;
+                    CommitAfter(p.Area, when, here =>
+                    {
+                        if (p.Closed || p.LeavingArea || !ReferenceEquals(p.Area, here) || !p.Connection.CanReceiveArea) return;
+                        foreach (var (id, ground, log) in batch)
+                        {
+                            if (here.Objects.Has(id) || here.Delta.HasCreateFor(id, p)
+                                || !ReferenceEquals(p.Instance?.Ground.Get(id), ground)) continue;
+                            byte[] create = InstanceEntities.CreateObject(
+                                id,
+                                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
+                                GroundBlob(p, id, ground, justDropped: true));
+                            here.Delta.Add(id, create, log, AreaDelta.Kind.Create, only: p);
+                            here.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), only: p);
+                        }
+                    });
+                }
             }
         }
         if (early) await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken");
@@ -2237,7 +2362,12 @@ public sealed partial class UltimatumModule : IModule
             finally { if (cleared is { } c) EndRingTimerHide(c.View, c.Instance, c.Key, c.Token); }
         }
         if (winners is not null)
-            await Task.WhenAll(challengers.Select(peer => PayRewards(peer, live)));
+        {
+            bool shatterStarted = ScheduleAltarShatter(p, live);
+            await Task.WhenAll(
+                Task.WhenAll(challengers.Select(peer => PayRewards(peer, live, victoryShatter: shatterStarted))),
+                Task.WhenAll(winners.Select(name => TrialResult(p, name, won: true))));
+        }
         if (defeatedTrialmaster)
         {
             var eligible = p.Frames.Players()
@@ -2253,8 +2383,6 @@ public sealed partial class UltimatumModule : IModule
         }
         await Pause(p, live);
         await ShowAllObjectives(p, live);
-        if (winners is not null)
-            await Task.WhenAll(winners.Select(name => TrialResult(p, name, won: true)));
     }
 
     async Task RemoveFighters(Player p, Live live)
@@ -2266,7 +2394,7 @@ public sealed partial class UltimatumModule : IModule
         await ClearTrialmaster(p, live.Fight);
         List<BladeGround> bloods;
         lock (live.Checkpoint) bloods = [.. live.BladeBlood];
-        foreach (var blood in bloods) await RemoveShared(blood.Art, "Ultimatum blood ground ended");
+        foreach (var blood in bloods) await RemoveShared(blood.Art, "Ultimatum blood ground ended", destroy: true);
         uint[] members;
         lock (live.Checkpoint)
         {
@@ -2290,8 +2418,10 @@ public sealed partial class UltimatumModule : IModule
             p.Instance.World.MonsterOrigins.TryRemove(id, out _);
             removed.Add(id);
         }
+        HashSet<uint> daemonIds;
         lock (live.Checkpoint)
         {
+            daemonIds = [.. live.Hazards.Select(h => h.Id), .. live.Totems.Select(t => t.Id), .. live.Daemons.Select(d => d.Id)];
             live.Contacts.Clear();
             live.Hazards.Clear();
             live.Totems.Clear(); live.TotemEffects.Clear();
@@ -2299,10 +2429,30 @@ public sealed partial class UltimatumModule : IModule
             live.Raised.Clear(); live.Births.Clear();
         }
         if (removed.Count > 0) p.Area.MonstersVersion++;
-        foreach (uint id in removed) await RemoveShared(id, "Ultimatum ended");
-
-        async Task RemoveShared(uint id, string label)
+        foreach (uint id in removed)
+            await RemoveShared(id, "Ultimatum ended", destroy: daemonIds.Contains(id));
+        if (removed.Count > 0 && LiveAreaPlayer(p, p.Instance) is { } remainingViewer && ReferenceEquals(remainingViewer.Area, p.Area))
         {
+            try { await SendRemainingMonsters(remainingViewer); }
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException or OperationCanceledException) { }
+        }
+
+        async Task RemoveShared(uint id, string label, bool destroy = false)
+        {
+            if (destroy && Program.ViewOf.Value is null && p.Area.Driven)
+            {
+                byte[] destroyBytes = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
+                byte[] removeBytes = InstanceProtocol.RemoveObject(id, InstanceProtocol.WorldOrderEnd, 0);
+                void EmitDestroy(GameArea world)
+                {
+                    if (world.Objects.IsTracked(id))
+                        world.Delta.Add(id, destroyBytes);
+                    world.Delta.RemoveSharedObject(id, removeBytes, label);
+                }
+                if (p.Area.Owned) EmitDestroy(p.Area);
+                else p.Area.Defer(EmitDestroy);
+                return;
+            }
             if (!await TryRemoveSharedZone(p, p.Instance, id, label))
                 RemoveSharedIdsDeferred(p.Area, [id], p);
         }
