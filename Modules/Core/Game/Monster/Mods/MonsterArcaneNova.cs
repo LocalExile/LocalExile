@@ -36,19 +36,32 @@ public static partial class Game
             }
     }
 
-    static async Task TickArcaneNovas(Player player)
+    // Runs every tick in every driven area, so its idle paths allocate nothing: no lambda or async state belongs here.
+    static Task TickArcaneNovas(Player player)
     {
-        var area = player.Area;
-        if (!ArcaneNovas.TryGetValue(area, out var queue)) return;
-        // The area retires its effects: whoever set one off may have left before it ends.
-        if (queue.Shown.Count > 0)
+        if (!ArcaneNovas.TryGetValue(player.Area, out var queue)) return Task.CompletedTask;
+        RetireEndedArcaneNovas(player, queue);
+        return queue.Pending.Count == 0 || player.Instance is not { } instance
+            ? Task.CompletedTask : SetOffArcaneNovas(player, player.Area, instance, queue);
+    }
+
+    // The area retires its effects: whoever set one off may have left before it ends.
+    static void RetireEndedArcaneNovas(Player player, ArcaneNovaQueue queue)
+    {
+        if (queue.Shown.Count == 0) return;
+        double time = AreaTime(player);
+        List<uint>? ended = null;
+        for (int i = queue.Shown.Count - 1; i >= 0; i--)
         {
-            double time = AreaTime(player);
-            uint[] ended = [.. queue.Shown.Where(fx => fx.Until <= time).Select(fx => fx.Id)];
-            queue.Shown.RemoveAll(fx => fx.Until <= time);
-            ArenaHazards.RetireObjects(area, ended);
+            if (queue.Shown[i].Until > time) continue;
+            (ended ??= []).Add(queue.Shown[i].Id);
+            queue.Shown.RemoveAt(i);
         }
-        if (queue.Pending.Count == 0 || player.Instance is not { } instance) return;
+        if (ended is not null) ArenaHazards.RetireObjects(player.Area, [.. ended]);
+    }
+
+    static async Task SetOffArcaneNovas(Player player, GameArea area, InstanceState instance, ArcaneNovaQueue queue)
+    {
         SpawnedMonster[] due = [.. queue.Pending];
         queue.Pending.Clear();
         foreach (var monster in due)
