@@ -171,11 +171,14 @@ public static partial class Game
             else
                 Console.WriteLine($"[gateway] {run.Owner} was not in {run.Area.Id}: the Divine Vessel captured no soul");
         }
-        foreach (var member in present.Where(c => !c.Character.LeagueQuestFlags.Contains(1037)))
-        {
-            try { await SetLeagueQuestFlags(member, [1037]); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-        }
+        // LQF 1037 marks completing the first Endgame Atlas Map Boss (a11q1 / Kirac); campaign map-device
+        // areas such as Act 7 Maligaro's Sanctum (2_7_5_map, IsMapArea=false) must not set it prematurely.
+        if (run.Area.IsMapArea)
+            foreach (var member in present.Where(c => !c.Character.LeagueQuestFlags.Contains(1037)))
+            {
+                try { await SetLeagueQuestFlags(member, [1037]); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            }
         foreach (var visitor in Program.InGame.Keys.Where(c => c.MapPortalRun?.Run == run.Run
             && c.Connection.PlayerSent && !c.Closed && !c.LeavingArea))
         {

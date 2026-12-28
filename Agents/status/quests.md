@@ -49,6 +49,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Adus unlocks the Refinery machine, and the Orrery restores unused Sanctum portals after a return.
+
 - The quest engine and all of Act 1 on it, checked by the Act 1 oracle and not yet played with the client on the
   modules (a1q1, a1q4 and a1q5 under "Works" were played before they moved onto it; the other Act 1 quests below were
   played on the engine before the game moved into modules): flags per character in the save, one declarative table per

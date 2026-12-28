@@ -87,6 +87,29 @@ public sealed class PortalsModule : IModule
         GameEvents.InventoryChanged.Add(module.Manifest.Id, (player, row) =>
             row == PlayerInventories.MapDevice ? EjectScarabsBesideMaplessSet(player) : Task.CompletedTask);
         // The portals a player can take are their own view (each keeps its own portal state): theirs alone to see.
+        // QuestObjects can create the Orrery after PlayerEntered. Wait for its
+        // object id before restoring the remaining Sanctum portals, also on reload.
+        GameEvents.AreaTick.Add(module.Manifest.Id, player =>
+        {
+            if (player.Layout.Id != MapDevice.CampaignDeviceArea) return null;
+            bool checkedDevice = false, inFlight = false;
+            return async (p, _) =>
+            {
+                if (checkedDevice || inFlight || stopping.IsCancellationRequested
+                    || !p.Connection.PlayerSent || p.Closed || p.LeavingArea
+                    || MapDeviceHere(p) is not { Campaign: true }) return;
+                inFlight = true;
+                try
+                {
+                    if (MapDevice.AtEntrance(p.Layout.Hash, p.InstanceNumber) is
+                        { PortalsLeft: > 0, Area.Id: MapDevice.CampaignMapArea } run
+                        && p.MapPortalRun?.Run != run.Run)
+                        await global::Game.Private(p, () => RestoreMapPortals(p, run, stopping));
+                    checkedDevice = !stopping.IsCancellationRequested;
+                }
+                finally { inFlight = false; }
+            };
+        });
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {
             var previousView = Program.ViewOf.Value;
@@ -103,7 +126,7 @@ public sealed class PortalsModule : IModule
                 // Karui Shores defaults to personal portals unless this transfer requested a specific party device.
                 var open = player.Layout.Id == MapDevice.EndgameTownArea ? TownRun(player)
                     : MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber);
-                if (open is { PortalsLeft: > 0 })
+                if (player.Layout.Id != MapDevice.CampaignDeviceArea && open is { PortalsLeft: > 0 })
                     await RestoreMapPortals(player, open, stopping);
             }
             finally { Program.ViewOf.Value = previousView; }

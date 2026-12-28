@@ -12,7 +12,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   ([12](../docs/protocol/12-quests.md) §5–19), the oracle (`QuestSimulator`, with no test running it yet); adding an act is a
   file of tables ([campaign quests](../docs/game/campaign-quests.md) "Adding an act").
   Eligible ordinary NPC introductions, quest continuations and rewards share that engine and its saved flags;
-  native checks cover Nessa, Bestel and Tarkleigh. The Act 2 bandit run should also cover a party vote
+  native checks cover Nessa, Bestel and Tarkleigh.
+  Verify a party kill at the Refinery and the last remaining portal after a Sanctum return.
+  The Act 2 bandit run should also cover a party vote
   while a nearby player is attacking. Check the Act 3 cage dialogue on a fresh account playing a Scion.
   Check the Resonator on a party member joining The Ascent during the lever animation.
   In a party on the Harbour Bridge, check Sin's arrival for a player who joins between the two kills.
