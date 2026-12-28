@@ -1736,6 +1736,8 @@ public static partial class Game
         var moveEffect = moves ? SkillsFor(player).EffectId(gem.Effect) : null;
         bool flameDash = IsFlameDashEffect(moveEffect);
         bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
+        bool spellProjectileRuntime = UsesProjectileRuntime(gem.Effect) || leapSkill || shieldCharge;
+        LockstepMelee? meleeAtEcho = null;
         ((int X, int Y) Aim, (int X, int Y) Landing)? travelTo = null;
         double? travelAt = null;
         // The monster Flicker Strike goes to, which may not be the clicked one (FlickerStrike.Pick): its strike's target.
@@ -1776,7 +1778,9 @@ public static partial class Game
                 ?? ((flicker || whirlingBlades) && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt);
             aim = sampledWhirlingBlades?.Aim ?? m.Walk.Position(actionAt);
             stand = sampledWhirlingBlades?.From ?? player.Walk.Position(walkAt);
-            if (chargeBonus == 0)
+            if (immediateAttack && !walkedUp && !spellProjectileRuntime && !moves)
+                meleeAtEcho = PendingLockstepMelee(player, use.SkillId, gem.Effect, use.Flags, actionAt, m);
+            if (chargeBonus == 0 && meleeAtEcho is null)
             {
                 if (lockstep) player.Walk.Cancel(actionAt);
                 else player.Walk.Order(stand.X, stand.Y, flicker || whirlingBlades ? walkAt : castAt);
@@ -1901,7 +1905,6 @@ public static partial class Game
         }
         Action? startCharge = null;
         bool spellAcknowledged = false;
-        bool spellProjectileRuntime = UsesProjectileRuntime(gem.Effect) || leapSkill || shieldCharge;
         double? immediateSwingAt = leap?.At ?? (immediateAttack || player.Connection.LockstepClient
             ? LockstepScheduledAt(player, castAt) : null);
         bool movedByCast = flickers && landing != stand || moves && chargeBonus == 0 && landing != stand;
@@ -1948,7 +1951,7 @@ public static partial class Game
             shieldCharge: shieldCharge);
         string ackPrefix = predictedMovement
             ? $"0x01ac predicted {gem.Name} acknowledged"
-            : "0x01ab player skill";
+            : meleeAtEcho is not null ? $"0x01ab {gem.Name} admitted" : "0x01ab player skill";
         string acknowledgement = $"{ackPrefix} 0x{use.SkillId:x4} cast on monster 0x{use.TargetId:x} "
             + $"({m.Label}) from ({stand.X}, {stand.Y}) to ({aim.X}, {aim.Y}), "
             + $"flags 0x{use.Flags:x4} (t={castAt:0.000})";
@@ -1963,6 +1966,16 @@ public static partial class Game
                 atGate: () => LeapSlamAcknowledgement(player,
                     predictiveWhirl && player.Instance?.PlayersSnapshot.Length is not > 1
                         ? null : [.. ActionRecords().SelectMany(p => p)]));
+        else if (meleeAtEcho is { } pending)
+        {
+            bool sent = await SendWorldRecordsResult(player, player.Id, () =>
+            {
+                if (StopLockstepMeleeSkill(player, pending, aim, spellUse, Acknowledge) is not { } placed) return null;
+                (stand, aim, immediateSwingAt) = placed;
+                return ActionRecords();
+            }, acknowledgement);
+            if (!sent) spellAcknowledged = false;
+        }
         else
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;

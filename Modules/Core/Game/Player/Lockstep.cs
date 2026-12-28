@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -414,13 +415,65 @@ public static partial class Game
                 ? player.LockstepActionScheduledAt : frame.Start)
             : fallback;
 
-    // A forced default attack cancels Move in the frame carrying its start. A delayed echo
-    // shifts both the hold and the next attack by the same amount as the swing.
+    sealed record LockstepMelee(AttackUseStart Use, ushort Skill, int Effect, double BusyUntil,
+        SpawnedMonster? Target, SpawnedMonster.AreaBinding? Binding);
+
+    // Walk-ups have already sent their start. Travel, channels, Vaal uses and projectiles
+    // own their movement or commit their origin before the ordinary action echo.
+    static LockstepMelee? PendingLockstepMelee(Player player, ushort skill, int effect, ushort flags,
+        double at, SpawnedMonster? target = null)
+    {
+        if (!player.Connection.LockstepClient || (flags & 1) == 0) return null;
+        var skills = SkillsFor(player);
+        if (!skills.IsMelee(effect) || skills.IsChannelled(effect) || !AttackUsesWalkUp(player, effect)
+            || IsTotemSkill(player, skill) || skills.VaalBudget(effect, 1) is not null) return null;
+        return new(new(player.ActionCount, player.ProjectileEpoch, player.ActionInterruptionGeneration,
+            player.Walk.TeleportCount, at), skill, effect, player.LockstepBusyUntil, target, target?.Binding);
+    }
+
+    static ((int X, int Y) From, (int X, int Y) Aim, double Start)? StopLockstepMeleeSkill(
+        Player player, LockstepMelee melee, (int X, int Y) aim, CooldownUseTicket? ticket, Func<bool> acknowledge)
+    {
+        using var gate = ProjectileMutation(player, phase: "send");
+        var pending = melee.Use;
+        // An area change can reuse both the action number and the monster id.
+        if (!player.ProjectileActive(pending.Epoch) || !PlayerActionCurrent(player, pending.Action)
+            || player.ActionInterruptionGeneration != pending.Interruption || player.Walk.TeleportCount != pending.Teleports)
+            return null;
+        double at = LockstepFrameStartOr(player, pending.At);
+        var target = melee.Target;
+        // The skill or its mana may have gone away while the start waited for the wire.
+        // A use already paid on admission need not be affordable a second time.
+        if (target is not null && (target.Dead || target.Life == 0 || target.NonTargetable
+                || !ReferenceEquals(target.Binding, melee.Binding))
+            || !LockstepSkillCanStart(player, melee.Skill, out var effect, paid: ticket?.Paid is not null)
+            || effect != melee.Effect || !acknowledge())
+        {
+            if (player.LockstepBusyUntil == melee.BusyUntil && player.LockstepBusyUntil > at)
+                player.LockstepBusyUntil = at;
+            return null;
+        }
+        var (from, start) = StopLockstepSwingLocked(player, at, pending.At, reserved: false);
+        if (target is not null) aim = target.Walk.Position(at);
+        player.Walk.Face(from, aim);
+        if (ServerTrace.Move)
+            Console.WriteLine($"[move-trace] melee skill=0x{melee.Skill:x4} action={pending.Action} admitted={pending.At:0.000} frame={at:0.000}"
+                + $" start={start:0.000} from={from} aim={aim} target={target?.ObjectId ?? 0}");
+        return (from, aim, start);
+    }
+
     static ((int X, int Y) From, double Start)? StopLockstepDefaultAttack(Player player, int action, double admittedFrame)
     {
         using var gate = ProjectileMutation(player, phase: "send");
         if (!PlayerActionCurrent(player, action)) return null;
-        double at = LockstepFrameStartOr(player, admittedFrame);
+        return StopLockstepSwingLocked(player, LockstepFrameStartOr(player, admittedFrame), admittedFrame, reserved: true);
+    }
+
+    // Stop the walk on the frame carrying the swing. Default attacks have reserved their attack time.
+    // A melee gem reserves it in the cast pipeline after this echo, using the returned start.
+    static ((int X, int Y) From, double Start) StopLockstepSwingLocked(
+        Player player, double at, double admittedFrame, bool reserved)
+    {
         StepWalkers(player, at);
         var from = player.Walk.Position(at);
         player.Walk.Cancel(at);
@@ -429,7 +482,7 @@ public static partial class Game
         if (slip > 0 && player.LockstepActionScheduledAt >= admittedFrame)
         {
             player.LockstepBusyUntil += slip;
-            player.NextAttackAt += slip;
+            if (reserved) player.NextAttackAt += slip;
             player.LockstepActionScheduledAt = start;
         }
         player.LockstepActionStartedAt = start;
@@ -1472,7 +1525,7 @@ public static partial class Game
     // so an unpayable cast (e.g. insufficient mana) does not advance LockstepBusyUntil and block subsequent Moves.
     static bool LockstepSkillCanStart(Player player, ushort skillId) => LockstepSkillCanStart(player, skillId, out _);
 
-    static bool LockstepSkillCanStart(Player player, ushort skillId, out int? effect)
+    static bool LockstepSkillCanStart(Player player, ushort skillId, out int? effect, bool paid = false)
     {
         effect = null;
         if (skillId == 0) return false;
@@ -1486,7 +1539,7 @@ public static partial class Game
             return false;
         }
         if (SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is not null) return true;
-        if (PaysOnUse(player, skillId, gem.Effect) && !CanPaySkillCost(player, skillId))
+        if (!paid && PaysOnUse(player, skillId, gem.Effect) && !CanPaySkillCost(player, skillId))
         {
             if (IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
                 RefuseDash(player, skillId, player.LockstepSkill.Aim, "cost");

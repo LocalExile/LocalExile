@@ -142,6 +142,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check Static Strike beam refresh/chain order with a second observer.
   Profile post-kill frames that still exceed the 33 ms Lockstep budget in PerfBench.
   Check player recovery after a stunning knockback during a swing, spell or totem placement on a live client.
+  Compare Ground Slam's origin on both clients when the attacker stops mid-stride and targets a moving monster.
 - **Cyclone of Tumult in predictive:** the client gets the stage count (stat and buff) but does not slow down per stage.
   Done when: the client slows down like the walker does, and predictive applies the per-stage movement speed again.
 

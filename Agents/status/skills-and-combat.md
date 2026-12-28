@@ -279,6 +279,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   end behind a walking target.
 - After a Move interrupts a swing, the next Lockstep attack waits for the first frame after its remaining time.
   Uninterrupted attacks keep their timing. A stunning knockback now preserves the player's TakeHit record.
+- In Lockstep, attacks in place such as Ground Slam take their origin and facing from the frame that
+  carries the swing. The hit and the next attack use that start time, including when aimed at a moving monster.
 - Vaal Power Siphon and Lightning Arrow totems fire once.
   Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
   [Doc](../docs/game/projectile-skills.md)
