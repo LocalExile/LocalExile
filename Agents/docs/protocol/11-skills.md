@@ -1186,11 +1186,12 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
 
 ### Monster skills cast on a consumed corpse
 
-A skill with `cast_on_corpse_consume` is no move of its own: no monster or spectre kit picks it.
+A skill with `cast_on_corpse_consume` is no move of its own: no monster or spectre kit picks it, except Droolmaw's
+`DroolmawSummonPillar` (3460) -- the boss kits have no consumed-corpse path, so its pillar stays an ordinary boss move.
 An ordinary (non-unique) monster whose variety also has a `corpse_skill_has_triggers` skill keeps it in the kit,
 and casts its summons when that skill takes a corpse.
 Its other effects are not cast (the Bestiary Kiweth minion's geyser).
-Unique boss, summoned and spectre kits do not hold it.
+Unique boss, summoned and spectre kits do not hold it, except Droolmaw's pillar above.
 The pairing of the two stats is inferred; no AI script was read.
 
 ## 7. The death screen

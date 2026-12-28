@@ -351,8 +351,12 @@ public static partial class MonsterSkills
         return false;
     }
 
+    // The boss kits have no consumed-corpse path, so Droolmaw's pillar stays an ordinary boss move.
+    const int DroolmawSummonPillar = 3460;
+
     /// <summary>Whether the effect waits for a consumed corpse (cast_on_corpse_consume): no kit picks it.</summary>
-    public static bool WaitsForCorpseConsume(SkillCatalog skills, int effect) => HasFlag(skills, effect, Stat.CastOnCorpseConsume);
+    public static bool WaitsForCorpseConsume(SkillCatalog skills, int effect) =>
+        effect != DroolmawSummonPillar && HasFlag(skills, effect, Stat.CastOnCorpseConsume);
 
     /// <summary>A skill cast when its user's corpse skill takes a corpse (cast_on_corpse_consume beside a
     /// corpse_skill_has_triggers skill in the same variety: the Stationary Abyss Grub's brood, the Bestiary Kiweth
