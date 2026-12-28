@@ -640,7 +640,8 @@ public static partial class MonsterSkills
         var rest = new Dictionary<uint, int>(stats);
         if (!rest.Remove(Stat.LifeRegenerationRatePerMinutePct, out int perMinute)) return stats;
         if (LanternHeals.TryGetValue(monster, out var old) && old is { } running && running.Until >= now)
-            LanternHeals.AddOrUpdate(monster, new(running.Since, now + seconds, Math.Max(running.PerMinute, perMinute)));
+            LanternHeals.AddOrUpdate(monster,
+                new(running.Since, now + seconds, Math.Max(running.PerMinute, perMinute)));
         else
             LanternHeals.AddOrUpdate(monster, new(now, now + seconds, perMinute));
         return rest;
