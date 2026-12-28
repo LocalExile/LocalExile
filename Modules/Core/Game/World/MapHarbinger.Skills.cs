@@ -661,6 +661,14 @@ public static partial class MapHarbinger
         }
     }
 
+    // Under the target's own view where their update loop can give one: the runner's output guard ends once the runner
+    // has moved on. Its own method, so that the view ends with it.
+    static async Task InTargetView(Player runner, Player target, Func<Task> work)
+    {
+        ContinueMonsterAction(ref runner, target);
+        await work();
+    }
+
     static async Task TickHazards(Player player, Area area, double dt)
     {
         if (area.Hazards.Count == 0) { area.HasHazards = false; return; }
@@ -674,22 +682,27 @@ public static partial class MapHarbinger
             foreach (var p in members)
             {
                 var exposure = GroundExposure.GetValue(p, _ => new());
-                double now = AreaTime(p);
-                // Ground damages the time since its last call: a player who was last burnt long ago starts anew.
-                if (now - exposure.Last > 1) exposure.Last = double.NaN;
-                bool unaffected = UnaffectedByGround(p).Burning;
-                await ArenaHazards.Ground(p, exposure, now, (at, minion) =>
+                await InTargetView(player, p, () =>
                 {
-                    var raw = DamagePacket.Empty;
-                    foreach (var h in burning)
-                        if (Distance(at, h.At) <= h.Radius && !(unaffected && !minion && h.Type == DamageType.Fire))
-                            raw = raw.Add(h.Type, new(h.Dps, h.Dps));
-                    return raw;
-                }, () => ReferenceEquals(p.Instance, instance));
+                    double now = AreaTime(p);
+                    // Ground damages the time since its last call: a player who was last burnt long ago starts anew.
+                    if (now - exposure.Last > 1) exposure.Last = double.NaN;
+                    bool unaffected = UnaffectedByGround(p).Burning;
+                    return ArenaHazards.Ground(p, exposure, now, (at, minion) =>
+                    {
+                        var raw = DamagePacket.Empty;
+                        foreach (var h in burning)
+                            if (Distance(at, h.At) <= h.Radius && !(unaffected && !minion && h.Type == DamageType.Fire))
+                                raw = raw.Add(h.Type, new(h.Dps, h.Dps));
+                        return raw;
+                    }, () => ReferenceEquals(p.Instance, instance));
+                });
             }
 
         for (int i = area.Hazards.Count - 1; i >= 0; i--)
         {
+            // The casts and effects still to come are sent through the runner: the next one to run the area takes them.
+            if (player.Closed) break;
             var hazard = area.Hazards[i];
             try
             {
@@ -742,9 +755,9 @@ public static partial class MapHarbinger
                             {
                                 try
                                 {
-                                    await ArenaHazards.Hit(member, hazard.SourceId, source, hit,
-                                        at => Distance(at, hazard.At) <= hazard.Radius,
-                                        () => ReferenceEquals(member.Instance, instance));
+                                    await InTargetView(player, member, () => ArenaHazards.Hit(member, hazard.SourceId,
+                                        source, hit, at => Distance(at, hazard.At) <= hazard.Radius,
+                                        () => ReferenceEquals(member.Instance, instance)));
                                 }
                                 catch (OperationCanceledException) { throw; }
                                 catch (Exception ex)
