@@ -17,7 +17,8 @@ public sealed class AtlasModule : IModule
     {
         if (!EldritchInfluence.IsPrimordialBoss(variety)) return null;
         var peers = EldritchAltars.InstanceClients(player);
-        peers.RemoveAll(peer => !AtlasFeature.EligibleForBossProgress(peer, player));
+        for (int i = peers.Count - 1; i >= 0; i--)
+            if (!AtlasFeature.EligibleForBossProgress(peers[i], player)) peers.RemoveAt(i);
         return peers;
     }
     internal const int NightmareMapPoints = 5;
