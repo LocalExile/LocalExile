@@ -53,7 +53,8 @@ public static partial class AtlasAnomalies
                 && active.Dialogue.Current() && ReferenceEquals(active.Instance, player.Instance)
                 && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.NpcWindowOpen
                 && player.Shop is null && player.Sale is null && player.ModuleWindow is null
-                && !player.BenchOpen && !player.StashOpen && !player.GuildStashOpen && !player.TradeStashOpen;
+                && !Volatile.Read(ref player.BenchOpen) && !player.StashOpen && !player.GuildStashOpen
+                && !player.TradeStashOpen;
     }
 
     static Task ClearOfferWindow(Player player)
@@ -202,7 +203,7 @@ public static partial class AtlasAnomalies
             player.Shop = null;
             player.InNpcTalk = false;
             player.NpcWindowOpen = true;
-            player.BenchOpen = false;
+            global::Game.CloseBenchState(player);
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }

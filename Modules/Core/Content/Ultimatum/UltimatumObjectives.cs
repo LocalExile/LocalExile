@@ -9,13 +9,17 @@ public sealed partial class UltimatumModule
 {
     static readonly string[] UltimatumConquerRadiusInputs = ["radius_inc_pct"];
 
+    /// <summary>A stone circle's radius in cells before modifiers. The client has no number for it. koh_zone.ao, the
+    /// art the CaptureRune type names, scales a mesh of radius 100 by 2.525: 250 world units.</summary>
+    const double BaseCircleRadius = 23;
+
     static double ComputeUltimatumConquerRadius(int radiusIncPct)
     {
-        double code = Math.Clamp(8d * (1d + radiusIncPct / 100d), 1d, 30d);
+        double code = Math.Clamp(BaseCircleRadius * (1d + radiusIncPct / 100d), 1d, 60d);
         if (!Quantities.HasOverrides) return code;
         var value = Quantities.OfDouble("wave18_ultimatum_conquer_radius", code, UltimatumConquerRadiusInputs,
             [radiusIncPct]);
-        return Math.Clamp(value, 1, 30);
+        return Math.Clamp(value, 1, 60);
     }
 
     static readonly string[] UltimatumAltarLifeInputs = ["base_monster_life", "life_inc_pct"];
@@ -47,6 +51,18 @@ public sealed partial class UltimatumModule
     const string AltarType = "Metadata/Terrain/Leagues/Ultimatum/Objects/UltimatumChallengeInteractable";
     const string RuneType = "Metadata/Terrain/Leagues/Ultimatum/Objects/CaptureRune";
     static (IReadOnlyList<string> Components, StateMachineData? States) AltarData, RuneData;
+    // MiscAnimated "UltimatumChallengeRangeIndicator" (arena_limit.ao): the ring on the edge of the trial's radius.
+    static string? rangeArt;
+    // MiscAnimated "UltimatumCaptureRuneRing" (koh_altar_zone01.ao) and "UltimatumCaptureRuneEdgePoint"
+    // (koh_altar01.ao): the circle on the ground and a pillar on its edge.
+    static string? circleArt, pillarArt;
+    const int CirclePillars = 8;
+    /// <summary>koh_zone_altars.pet draws the ring with a mesh of radius 100 scaled by 1.4, in world units.</summary>
+    const double CircleArtRadius = 140;
+    // The clips of both arts' rig, koh_altar/rig.amd. The art goes on from fade_in to idle_off by itself.
+    // fade_out runs for a second and ends with the art's own Delete().
+    const uint CircleFadeIn = 0, CircleFadeOut = 1, CircleIdle = 2, PillarLit = 3;
+    const double CircleFadeSeconds = 1;
     sealed record AltarContact(SpawnedMonster Monster, MonsterAttack Attack, int Generation, double At);
 
     static void LoadObjectives()
@@ -58,6 +74,11 @@ public sealed partial class UltimatumModule
                 ? (ObjectTypes.Components(row), ObjectTypes.StateMachine(row, shared)) : ([], null);
         AltarData = Read(AltarType);
         RuneData = Read(RuneType);
+        var effects = ClientTables.TableOrNull("MiscAnimated");
+        string? Effect(string name) => effects?.First("Id", name)?.TextOrNull("AOFile");
+        rangeArt = Effect("UltimatumChallengeRangeIndicator");
+        circleArt = Effect("UltimatumCaptureRuneRing");
+        pillarArt = Effect("UltimatumCaptureRuneEdgePoint");
     }
 
     static bool ObjectivesSupported()
@@ -88,47 +109,124 @@ public sealed partial class UltimatumModule
             var markers = level.RoomObjects.Where(o => o.Type == "Metadata/Terrain/Leagues/Ultimatum/Objects/UltimatumArenaCaptureMarker")
                 .Select(o => p.Layout.Near((o.X, o.Y))).Distinct().Take(8).ToArray();
             if (markers.Length > 0)
-                return new(kind, 5, circleRadius: 8, circles: [.. markers.Select(at => new UltimatumObjective.Circle(at.X, at.Y))]);
+                return new(kind, 5, circleRadius: BaseCircleRadius,
+                    circles: [.. markers.Select(at => new UltimatumObjective.Circle(at.X, at.Y))]);
         }
-        int circles = Math.Min(4, 1 + live.Run.Completed / 3);
-        var cells = new List<UltimatumObjective.Circle>();
+        double circleRadius = ComputeUltimatumConquerRadius(S(p, "map_ultimatum_conquer_encounter_radius_+%"));
+        return new(kind, 5, circleRadius: circleRadius,
+            circles: PlaceCircles(p, live, Math.Min(4, 1 + live.Run.Completed / 3), circleRadius));
+    }
+
+    /// <summary>Whole circles inside the trial's radius, on ground the challengers reach without leaving it.</summary>
+    static UltimatumObjective.Circle[] PlaceCircles(Player p, Live live, int count, double circleRadius)
+    {
+        int radius = Radius(p, live);
+        double reach = Math.Max(8, radius - circleRadius);
+        double distance = Math.Min(reach, circleRadius * 1.45);
+        int straight = (int)distance, diagonal = (int)(distance / Math.Sqrt(2)), spread = (int)reach;
         // Alternate cardinal and diagonal sites. Consecutive waves used to reuse every earlier circle.
         (int X, int Y)[] offsets = live.Run.Completed % 2 == 0
-            ? [(18, 0), (-18, 0), (0, 18), (0, -18)]
-            : [(14, 14), (-14, -14), (-14, 14), (14, -14)];
-        foreach (var offset in offsets.Take(circles))
+            ? [(straight, 0), (-straight, 0), (0, straight), (0, -straight)]
+            : [(diagonal, diagonal), (-diagonal, -diagonal), (-diagonal, diagonal), (diagonal, -diagonal)];
+        var reached = ReachedInside(p.Layout, (live.X, live.Y), radius);
+        var random = new Random(live.Run.Seed ^ live.Run.Completed * 3571);
+        var cells = new List<UltimatumObjective.Circle>();
+        foreach (var offset in offsets.Take(count))
         {
-            var at = p.Layout.Near((live.X + offset.X, live.Y + offset.Y));
-            if (Distance(at, (live.X, live.Y)) > Radius(p, live)
-                || cells.Any(c => Distance(at, (c.X, c.Y)) < 20))
+            (int X, int Y) at = (live.X + offset.X, live.Y + offset.Y);
+            (int X, int Y)? overlapping = null;
+            for (int tries = 0; ; tries++)
             {
-                var random = new Random(live.Run.Seed ^ live.Run.Completed * 3571 ^ cells.Count * 2017);
-                for (int tries = 0; tries < 100; tries++)
+                if (Distance(at, (live.X, live.Y)) <= reach && reached(at))
                 {
-                    at = p.Layout.Near((live.X + random.Next(-40, 41), live.Y + random.Next(-40, 41)));
-                    if (Distance(at, (live.X, live.Y)) <= Radius(p, live) - 8
-                        && cells.All(c => Distance(at, (c.X, c.Y)) >= 20)) break;
+                    if (cells.All(c => Distance(at, (c.X, c.Y)) >= circleRadius * 1.5)) break;
+                    overlapping ??= at;
                 }
+                if (tries == 200)
+                {
+                    at = overlapping ?? p.Layout.Near((live.X, live.Y));
+                    break;
+                }
+                at = (live.X + random.Next(-spread, spread + 1), live.Y + random.Next(-spread, spread + 1));
             }
             cells.Add(new(at.X, at.Y));
         }
-        return new(kind, 5, circleRadius: ComputeUltimatumConquerRadius(S(p, "map_ultimatum_conquer_encounter_radius_+%")),
-            circles: [.. cells]);
+        return [.. cells];
+    }
+
+    /// <summary>Whether a cell can be walked to from the centre without leaving the radius around it.</summary>
+    static Func<(int X, int Y), bool> ReachedInside(AreaLayout layout, (int X, int Y) centre, int radius)
+    {
+        int side = 2 * radius + 1;
+        bool Open(int x, int y) => Distance((x, y), (radius, radius)) <= radius
+            && layout.WalkableFor(centre.X + x - radius, centre.Y + y - radius, 1);
+        // The altar's own cell can be blocked. Start from the open cell next to it.
+        (int X, int Y) start = (radius, radius);
+        for (int r = 0; r <= 8 && !Open(start.X, start.Y); r++)
+            for (int i = 0; i < 4 * r * r && !Open(start.X, start.Y); i++)
+                start = (radius - r + i % (2 * r), radius - r + i / (2 * r));
+        var cells = AreaPopulation.Reachable(side, side, Open, start);
+        return at =>
+        {
+            int x = at.X - centre.X + radius, y = at.Y - centre.Y + radius;
+            return cells is null ? layout.WalkableFor(at.X, at.Y, 1)
+                : (uint)x < (uint)side && (uint)y < (uint)side && cells[y * side + x];
+        };
     }
 
     async Task ResetObjectives(Player p, Live live)
     {
         await RemoveRunes(p, live);
+        if (live.RangeRadius != Radius(p, live)) await RemoveRange(p, live);
         lock (live.Checkpoint)
         {
             live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
         }
+        Keep(p, live, defer: true);
+    }
+
+    async Task RemoveMarks(Player p, Live live)
+    {
+        if (live.Marks.Length == 0) return;
+        await RemoveViewed(p, live.Marks, "Ultimatum circle removed");
+        lock (live.Checkpoint) live.Marks = [];
+        Keep(p, live, defer: true);
+    }
+
+    /// <summary>Takes captured circles away once their fade_out has played. Their ids stay until the next
+    /// wave.</summary>
+    async Task RemoveCaptured(Player p, Live live)
+    {
+        live.CapturedGoneAt = double.PositiveInfinity;
+        const int each = 1 + CirclePillars;
+        if (live.Run.Objective?.State is not { Kind: UltimatumObjective.Kind.Conquer } state
+            || live.Marks.Length != state.Circles.Length * each) return;
+        await RemoveViewed(p, [.. live.Marks.Where((_, i) => state.Circles[i / each].Seconds >= state.Target)],
+            "Ultimatum circle removed");
     }
 
     async Task RemoveRunes(Player p, Live live)
     {
+        await RemoveMarks(p, live);
         if (live.Runes.Length == 0) return;
-        // Capture runes are created in each viewer's stream. Stage 4 hides the minimap icon only.
+        // Stage 4 hides the minimap icon only.
+        await RemoveViewed(p, live.Runes, "Ultimatum capture rune removed");
+        lock (live.Checkpoint) live.Runes = [];
+        Keep(p, live, defer: true);
+    }
+
+    async Task RemoveRange(Player p, Live live)
+    {
+        if (live.Range == 0) return;
+        await RemoveViewed(p, [live.Range], "Ultimatum range indicator removed");
+        lock (live.Checkpoint) { live.Range = 0; live.RangeRadius = 0; }
+        Keep(p, live, defer: true);
+    }
+
+    /// <summary>Removes objects that were created in each viewer's own stream. A viewer whose connection breaks is
+    /// skipped, also before it is marked closed.</summary>
+    async Task RemoveViewed(Player p, uint[] ids, string label)
+    {
         var previous = Program.ViewOf.Value;
         try
         {
@@ -138,32 +236,36 @@ public sealed partial class UltimatumModule
                 views.TryGetValue(peer, out var view);
                 bool tracked = peer.Connection.LockstepClient || (peer.Area.Owned && peer.Connection.WorldOutput.Started);
                 bool broken = false;
-                foreach (uint id in live.Runes)
+                foreach (uint id in ids)
                 {
                     bool had = view?.Objects.Remove(id) == true;
-                    view?.Animations.Remove(id);
+                    view?.Shown.Remove(id);
                     if (broken || peer.Closed || peer.LeavingArea || (tracked && peer.Connection.WorldOutput.Closed)) continue;
                     if (!peer.Connection.WorldOutput.Has(id) && (tracked || !had)) continue;
-                    try { await SendWorldRemoval(peer, id, "Ultimatum capture rune removed"); }
-                    catch (Exception e) when (Disconnected(peer, e) || e is ObjectDisposedException) { broken = true; }
+                    try { await SendWorldRemoval(peer, id, label); }
+                    catch (Exception e) when (IsOutputFailure(peer, e)) { broken = true; }
                 }
             }
         }
         finally { Program.ViewOf.Value = previous; }
-        lock (live.Checkpoint) live.Runes = [];
     }
 
     async Task ShowAllObjectives(Player p, Live live)
     {
-        foreach (var peer in Clients(p)) await ShowObjectives(peer, live);
+        foreach (var peer in Clients(p))
+        {
+            try { await ShowObjectives(peer, live); }
+            catch (OutputWriteFailedException) { }
+        }
     }
 
     async Task ShowObjectives(Player p, Live live)
     {
-        if (live.Runes.Length > 0
+        if ((live.Runes.Length > 0 || live.Range != 0)
             && live.Run.Current is UltimatumRun.Stage.Complete or UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed)
         {
             await RemoveRunes(p, live);
+            await RemoveRange(p, live);
             Keep(p, live);
         }
         var previous = Program.ViewOf.Value;
@@ -199,7 +301,8 @@ public sealed partial class UltimatumModule
                 if (view.Npc == 0)
                 {
                     var at = p.Layout.Near((live.X + 16, live.Y));
-                    view.Npc = await SpawnNpc(p, host with { StateMachine = NpcStates(host, live) }, at.X, at.Y, 0);
+                    view.Npc = await SendChecked(p, () => SpawnNpc(
+                        p, host with { StateMachine = NpcStates(host, live) }, at.X, at.Y, 0));
                 }
             }
             return;
@@ -208,7 +311,8 @@ public sealed partial class UltimatumModule
         if (view.Npc != 0 && view.NpcState != npcState && Npcs.Find(UltimatumTables.Trialmaster) is { } npc
             && NpcStates(npc, live) is { } npcStates && npc.Components?.ToList().IndexOf("StateMachine") is >= 0 and var component)
         {
-            await SendWorldRecord(p, view.Npc, InstanceEntities.StateMachineUpdate(view.Npc, (byte)component, npcStates), null);
+            await SendChecked(p, () => SendWorldRecord(
+                p, view.Npc, InstanceEntities.StateMachineUpdate(view.Npc, (byte)component, npcStates), null));
             view.NpcState = npcState;
         }
         var altarType = AltarData;
@@ -233,16 +337,21 @@ public sealed partial class UltimatumModule
             var body = new MonsterObject(live.X, live.Y, Math.Max(1u, life), altarType.Components,
                 StateMachine: states, Team: 0, Stats: [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)])
                 { ObjectFlags = 2 };
-            await SendWorldCreate(p, live.Altar, () => InstanceEntities.CreateObject(live.Altar,
-                InstanceEntities.ObjectTypeHash(AltarType), body.Blob()), "Ultimatum altar", awaitBirth: false);
+            if (!await CreateInView(p, view, live.Altar, () => SendWorldCreate(p, live.Altar,
+                () => InstanceEntities.CreateObject(live.Altar,
+                    InstanceEntities.ObjectTypeHash(AltarType), body.Blob()),
+                "Ultimatum altar", awaitBirth: false))) return;
         }
-        else if (state != view.AltarState) await SendWorldRecord(p, live.Altar, InstanceEntities.StateMachineUpdate(live.Altar,
-            (byte)altarType.Components.ToList().IndexOf("StateMachine"), states), null);
+        else if (state != view.AltarState) await SendChecked(p, () => SendWorldRecord(
+            p, live.Altar, InstanceEntities.StateMachineUpdate(live.Altar,
+                (byte)altarType.Components.ToList().IndexOf("StateMachine"), states), null));
         if (view.AltarMaximum != maximum)
-            await SendWorldRecord(p, live.Altar, InstanceEntities.StatsUpdate(live.Altar,
-                [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)]), null);
-        if (view.AltarLife != life) await SendWorldRecord(p, live.Altar, InstanceProtocol.LifeUpdate(live.Altar, life), null);
+            await SendChecked(p, () => SendWorldRecord(p, live.Altar, InstanceEntities.StatsUpdate(live.Altar,
+                [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)]), null));
+        if (view.AltarLife != life) await SendChecked(p, () => SendWorldRecord(
+            p, live.Altar, InstanceProtocol.LifeUpdate(live.Altar, life), null));
         view.AltarState = state; view.AltarMaximum = maximum; view.AltarLife = life;
+        await ShowRange(p, live, view);
 
         if (terminal || live.Run.Current == UltimatumRun.Stage.Complete || objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
         var runeType = RuneData;
@@ -262,27 +371,118 @@ public sealed partial class UltimatumModule
         {
             var circle = objective.State.Circles[i]; uint id = runes[i];
             bool captured = circle.Seconds >= objective.State.Target;
-            var sm = runeType.States.Set("stage", !fighting ? 4 : captured ? 3 : 1);
-            // Pinned rig.amd: koh_charge 2 (1000 ms), koh_charged 3, koh_end 4.
-            uint animation = !fighting ? 4u : captured ? 3u : 2u;
+            // CaptureRune has no Render: it is the minimap icon, which stages 3 and 4 hide.
+            int stage = !fighting ? 4 : captured ? 3 : 1;
+            var sm = runeType.States.Set("stage", stage);
             if (view.Objects.Add(id) && !p.Connection.WorldOutput.Has(id))
             {
                 var body = new QuestObject(circle.X, circle.Y, runeType.Components)
-                    { Awake = true, StateMachine = sm, Scale = (float)(objective.State.CircleRadius / 8) };
-                await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()), "Ultimatum capture rune", awaitBirth: false);
+                    { Awake = true, StateMachine = sm };
+                if (!await CreateInView(p, view, id, () => SendWorldCreate(p, id,
+                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()),
+                    "Ultimatum capture rune", awaitBirth: false))) return;
             }
-            float progress = objective.State.Target > 0 ? (float)(circle.Seconds / objective.State.Target) : 1f;
-            bool changed = !view.Animations.TryGetValue(id, out var prior) || prior.Animation != animation;
-            if (changed)
-            {
-                await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
-                    (byte)runeType.Components.ToList().IndexOf("StateMachine"), sm), null);
-                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, animation, animation == 2 ? 0 : 1), null);
-            }
-            if (animation == 2 && (changed || progress != prior.Progress))
-                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 2, speed: progress), null);
-            view.Animations[id] = (animation, progress);
+            else if (view.Shown.GetValueOrDefault(id) != stage)
+                await SendChecked(p, () => SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
+                    (byte)runeType.Components.ToList().IndexOf("StateMachine"), sm), null));
+            view.Shown[id] = (uint)stage;
         }
+        await ShowMarks(p, live, view, objective.State);
+    }
+
+    /// <summary>The circles as the player sees them: a ring on the ground and pillars on its edge, which light up one
+    /// after another while the circle is captured. A captured circle fades out. The number of pillars is
+    /// ours.</summary>
+    async Task ShowMarks(Player p, Live live, View view, UltimatumObjective.Snapshot state)
+    {
+        if (circleArt is not { } ring || pillarArt is not { } pillar) return;
+        const int each = 1 + CirclePillars;
+        bool added = false;
+        uint[] marks;
+        lock (live.Checkpoint)
+        {
+            if (live.Marks.Length != state.Circles.Length * each)
+            {
+                live.Marks = [.. Enumerable.Range(0, state.Circles.Length * each).Select(_ => p.TakeObjectId())];
+                added = true;
+            }
+            marks = live.Marks;
+        }
+        if (added) Keep(p, live);
+        for (int i = 0; i < marks.Length; i++)
+        {
+            var circle = state.Circles[i / each]; uint id = marks[i];
+            int order = i % each; // 0 is the ring
+            bool captured = circle.Seconds >= state.Target;
+            if (captured && !view.Objects.Contains(id) && !p.Connection.WorldOutput.Has(id)) continue;
+            bool lit = order > 0 && circle.Seconds >= state.Target * order / CirclePillars;
+            uint clip = captured ? CircleFadeOut : lit ? PillarLit : CircleIdle;
+            if (view.Objects.Add(id) && !p.Connection.WorldOutput.Has(id))
+            {
+                double angle = Math.Tau * order / CirclePillars;
+                var (x, y) = order == 0 ? (0, 0) : (Math.Cos(angle), Math.Sin(angle));
+                var effect = new EffectObject((int)Math.Round(circle.X + x * state.CircleRadius),
+                    (int)Math.Round(circle.Y + y * state.CircleRadius), order == 0 ? ring : pillar)
+                {
+                    // A pillar faces the middle.
+                    Rotation = order == 0 ? 0 : (float)Math.Atan2(-x, y),
+                    Scale = order == 0 ? (float)(state.CircleRadius * (250.0 / 23) / CircleArtRadius) : 1,
+                    AnimatedFlags = 8, AnimationId = order > 0 && !lit ? CircleFadeIn : clip,
+                };
+                if (!await CreateInView(p, view, id, () => ShowEffect(p, id, effect,
+                    order == 0 ? $"Ultimatum circle, radius {state.CircleRadius:0.#}" : null))) return;
+            }
+            else if (view.Shown.GetValueOrDefault(id) != clip)
+            {
+                await SendChecked(p, () => SendWorldRecord(p, id,
+                    InstanceProtocol.AnimationUpdate(id, 0, clip, 1),
+                    captured && order == 0 ? "Ultimatum circle captured: fades out" : null));
+                if (captured) live.CapturedGoneAt = AreaTime(p) + CircleFadeSeconds;
+            }
+            view.Shown[id] = clip;
+        }
+    }
+
+    /// <summary>The ring stays from the first wave to the end, between rounds too. Its art has a radius of 1090 units
+    /// and draws with its rig's first clip, arena_limit. Leaving an Inscribed trial's altar is allowed, so that trial
+    /// has no ring.</summary>
+    async Task ShowRange(Player p, Live live, View view)
+    {
+        if (rangeArt is not { } art || live.Inscription is not null || live.Run.Current is not
+            (UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting or UltimatumRun.Stage.Choosing)) return;
+        bool added = false;
+        uint id;
+        int radius;
+        lock (live.Checkpoint)
+        {
+            if (live.Range == 0) { live.Range = p.TakeObjectId(); live.RangeRadius = Radius(p, live); added = true; }
+            (id, radius) = (live.Range, live.RangeRadius);
+        }
+        if (added) Keep(p, live);
+        if (!view.Objects.Add(id) || p.Connection.WorldOutput.Has(id)) return;
+        await CreateInView(p, view, id, () => ShowEffect(p, id,
+            new(live.X, live.Y, art) { Scale = AreaArtScale(radius, art), AnimatedFlags = 8 },
+            $"Ultimatum range indicator, radius {radius}"));
+    }
+
+    /// <summary>Creates a lasting effect in one viewer's stream. Animated bit 3 starts its clip (AnimationId, by the
+    /// rig's order): a server effect may not play its default animation by itself, and then draws nothing.</summary>
+    static Task<bool> ShowEffect(Player p, uint id, EffectObject effect, string? log) => SendWorldCreate(p, id,
+        () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()),
+        log, wake: true, awaitBirth: false);
+
+    /// <summary>Sends a create for an id just added to the view, and takes the id out again if it was not sent: the
+    /// next update then tries again, and nothing is sent to an object the client does not have.</summary>
+    static async Task<bool> CreateInView(Player p, View view, uint id, Func<Task<bool>> create)
+    {
+        bool sent = false;
+        try { sent = await create(); }
+        catch (Exception e) when (IsOutputFailure(p, e))
+        {
+            Console.WriteLine($"[ultimatum] object 0x{id:x} to {p.Connection.Remote} failed: {e.Message}");
+        }
+        finally { if (!sent) view.Objects.Remove(id); }
+        return sent;
     }
 
     async Task Progress(Player p, Live live)
@@ -294,37 +494,45 @@ public sealed partial class UltimatumModule
             ? live.Run.Objective : null;
         // The 0x0164 dispatcher receives instance +8 (0x142150b72). Kind 3 writes
         // +0xd7cc there (0x142156ce0), the fraction the HUD reads at instance +0xd7d4.
-        await channel.Send(InstanceHeist.HudGauge(BitConverter.SingleToUInt32Bits(objective?.Progress ?? 0), 3));
+        await SendChecked(p, () => channel.Send(
+            InstanceHeist.HudGauge(BitConverter.SingleToUInt32Bits(objective?.Progress ?? 0), 3)));
         if (objective?.State is { Kind: UltimatumObjective.Kind.Conquer } state)
         {
             (uint X, uint Y)[] cells = [.. state.Circles.Where(c => c.Seconds < state.Target).Select(c => ((uint)c.X, (uint)c.Y))];
             if (!view.RuneArrows.SequenceEqual(cells))
             {
+                await SendChecked(p, () => channel.Send(
+                    InstanceUltimatum.RuneArrows(cells), $"0x02c9 UltimatumRules rune arrows ({cells.Length})"));
                 view.RuneArrows = cells;
-                await channel.Send(InstanceUltimatum.RuneArrows(cells), $"0x02c9 UltimatumRules rune arrows ({cells.Length})");
             }
         }
         else if (view.RuneArrows.Length > 0)
         {
+            await SendChecked(p, () => channel.Send(
+                InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared"));
             view.RuneArrows = [];
-            await channel.Send(InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared");
         }
     }
 
     async Task ClearRuneArrows(Player p, View view)
     {
         if (view.RuneArrowsExitCleared) return;
+        await SendChecked(p, () => PlayerOf(p).Send(
+            InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared"));
         view.RuneArrowsExitCleared = true;
         view.RuneArrows = [];
-        await PlayerOf(p).Send(InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared");
     }
 
     async Task PublishProgress(Player p, Live live)
     {
         foreach (var peer in Clients(p))
         {
-            await ShowObjectives(peer, live);
-            await Progress(peer, live);
+            try
+            {
+                await ShowObjectives(peer, live);
+                await Progress(peer, live);
+            }
+            catch (OutputWriteFailedException) { }
         }
     }
 
