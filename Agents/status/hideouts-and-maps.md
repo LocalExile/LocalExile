@@ -439,7 +439,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Elder moves it and every party member to the next platform (late joiners and resurrects follow). Its death plays the
   Elder drain; the 66/33 thresholds are not in the client data. A module reload cleans the scene and retries it.
   Code: `ElderGuardianMaps.cs`, `ElderGuardianArena.cs`, `ElderGuardianShared.cs`.
-  The arena's Watcher's Eye roll uses the arena run's own mods value (KillRewards).
+  The atlas "additional Watcher's Eye" chance adds one roll when The Elder himself dies (`KillRewards`), not in the
+  guardian arenas. Not checked with a real client.
 - The Shaper's Realm Nexus opens each return portal on a boss kill and the way to the Shaper after all four.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
   world.db `valdo_box_outcomes` (poewiki's trade-observed outcomes, weighted by the reward's `unique_weights`), with
