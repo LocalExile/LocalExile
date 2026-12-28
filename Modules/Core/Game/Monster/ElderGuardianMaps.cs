@@ -394,6 +394,13 @@ public static partial class Game
                 UsesAtlas = false,
                 TierStats = true,
             };
+            var arenaContent = new Dictionary<string, string> { [ElderArenaContentKey] = "1" };
+            // The arena is not an atlas run, so its own stats hold no atlas chance; carry the opening player's
+            // map's extra Watcher's Eye chance so KillRewards can roll it in the real fight. Only when the opener
+            // has composed stats; without them the arena run's own mods value stands (KillRewards).
+            if (instance.KeptAreaStats is { } keptAreaStats)
+                arenaContent[ElderArenaWatchersEyeKey] = keptAreaStats.GetValueOrDefault(
+                    Stat.MapElderBossWatchersEyeDropAdditionalChancePct).ToString();
             var arenaRun = new MapDevice.Run(
                 parentRun?.Owner is { Length: > 0 } owner ? owner : CharacterName(player),
                 arenaArea, parentRun?.Mods ?? MapMods.None, parentRun?.ItemRow ?? 0,
@@ -403,17 +410,8 @@ public static partial class Game
                 DirectEntry = true,
                 // The guardian dies in here, so the Maven watches here when Kirac's option asked her to (1).
                 BossOption = parentRun?.BossOption == 1 ? (byte)1 : (byte)0,
-                ContentData = new Dictionary<string, string>
-                {
-                    [ElderArenaContentKey] = "1",
-                },
+                ContentData = arenaContent,
             };
-            // The arena is not an atlas run, so its own stats hold no atlas chance; carry the opening player's
-            // map's extra Watcher's Eye chance so KillRewards can roll it in the real fight. Only when the opener
-            // has composed stats; without them the arena run's own mods value stands (KillRewards).
-            if (instance.KeptAreaStats is { } keptAreaStats)
-                arenaRun.ContentData[ElderArenaWatchersEyeKey] = keptAreaStats.GetValueOrDefault(
-                    Stat.MapElderBossWatchersEyeDropAdditionalChancePct).ToString();
             var portalOptions = new PortalOptions(NewInstance: true, SpawnReturnPortal: true, Owner: arenaRun.Owner);
             RegisterSharedCustomPortal(instance, portal, elderAt.X, elderAt.Y, arena.Hash, portalOptions, arenaRun);
             lock (run)
