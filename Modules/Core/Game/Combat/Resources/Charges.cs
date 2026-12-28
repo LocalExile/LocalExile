@@ -358,10 +358,15 @@ public static partial class Game
     // it); this one call is the rule. A dead player carries nothing (Resurrect in Town changes area while dead).
     public static void CarryCharges(Player player, uint ticket)
     {
+        var session = ChargesOf(player);
+        if (player.PlayerLife == 0) session.Die();
+        double now = AreaTime(player);
         List<Charges.Carried> carried;
-        if (player.PlayerLife == 0) ChargesOf(player).Die();
-        carried = ChargesOf(player).State.Carry(AreaTime(player));
-        if (ChargesOf(player).State.CarryBrine(AreaTime(player)) is { } brine) carried.Add(brine);
+        lock (session.StateGate)
+        {
+            carried = session.State.Carry(now);
+            if (session.State.CarryBrine(now) is { } brine) carried.Add(brine);
+        }
         foreach (var (old, entry) in CarriedCharges)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedCharges.TryRemove(old, out _);
         if (carried.Count > 0) CarriedCharges[ticket] = (DateTime.UtcNow, carried);
@@ -756,7 +761,8 @@ public static partial class Game
                     string.Join(", ", carried.Select(c => $"{c.Held} {c.Label}")));
             else
             {
-                session.State.Restore(carried, updates.Schedule.Now(player));
+                double now = updates.Schedule.Now(player);
+                lock (session.StateGate) session.State.Restore(carried, now);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {c.Label} ({c.Remaining:0.0} s left)")));
             }
@@ -780,8 +786,15 @@ public static partial class Game
     /// <summary>The additional arrows waiting for the player's next bow attack (The Gluttonous Tide,
     /// <see cref="ChargeSession.BowArrows"/>). 0 for another attack and for a spell.</summary>
     static int BowArrowsFor(Player player, int effect) =>
-        PendingBowArrows(player) is var arrows and not 0 && WeaponProfileFor(player, activeSet: true).Bow
-            && SkillsFor(player).IsAttack(effect) ? arrows : 0;
+        BowVolleyFor(player, effect).Arrows;
+
+    static (int Arrows, int Gains) BowVolleyFor(Player player, int effect)
+    {
+        if (!ChargeSessions.TryGetValue(player, out var session)) return default;
+        var volley = session.ReadBowArrows();
+        return volley.Arrows != 0 && WeaponProfileFor(player, activeSet: true).Bow && SkillsFor(player).IsAttack(effect)
+            ? volley : default;
+    }
 
     /// <summary>The additional arrows of the player's next bow attack, whatever its skill: the skill records count them.</summary>
     static int NextBowArrows(Player player, IReadOnlyDictionary<uint, int> stats) =>
@@ -799,8 +812,8 @@ public static partial class Game
     static int TakeBarrageArrows(Player player, int counted, int gains, int minionArrows)
     {
         TakeMinionArrows(player, minionArrows);
-        if (counted == minionArrows || ChargesOf(player).BowArrowsGains != gains) return counted;
-        return ChargesOf(player).TakeBowArrows() + minionArrows;
+        if (counted == minionArrows) return counted;
+        return ChargesOf(player).TakeCurrentArrows(gains, counted - minionArrows) + minionArrows;
     }
 
     static readonly RuleTable<PlayerUpdatesState, object> ChargeTickers = new();
@@ -852,8 +865,8 @@ public static partial class Game
                 if (session.TimesCharges)
                 {
                     var recipient = CharacterPlayerStats(player);
-                    session.State.SetExpiryRate(now, RecipientEffectTime.Rate(3,
-                        name => name is var k ? recipient.GetValueOrDefault(k) : 0));
+                    var rate = RecipientEffectTime.Rate(3, recipient.GetValueOrDefault);
+                    lock (session.StateGate) session.State.SetExpiryRate(now, rate);
                 }
                 step = session.StepWithActiveRules(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
                     inTown: InTown(player), AreaRng(player),
