@@ -5,7 +5,7 @@ public static partial class MonsterSkills
 {
     /// <summary>AtlasSpiderWeb (the Hybrid Widow): a web on the floor. "All spiders in these areas will gain phasing,
     /// attack faster and move faster" (wiki, Hybrid Widow, 2.4.1). The tables give the duration, the movement
-/// speed and
+    /// speed and
     /// the phasing, no attack speed. Assumed, as no table has them: the web lies where she casts, its radius is its
     /// art's, and "spiders" are the varieties the client tags spider.</summary>
     internal const int AtlasSpiderWebEffect = 6233;
@@ -28,18 +28,20 @@ public static partial class MonsterSkills
     internal static bool InSpiderWeb(MonsterCatalog.Variety? variety, (int X, int Y) web, (int X, int Y) at) =>
         variety is not null && MonsterModRolls.HasVarietyTag(variety.Row, "spider") && Dist(web, at) <= SpiderWebRadius;
 
-    static async Task SpiderWeb(Player player, SpawnedMonster caster, uint casterId, MonsterSkillUse use)
+    static async Task SpiderWeb(Player player, SpawnedMonster caster, uint casterId, MonsterSkillUse use,
+        GameArea area, InstanceState instance)
     {
-        var area = player.Area;
-        var instance = player.Instance;
-        // Return early if player changed area or instance during the await
+        // A web with no duration would spawn its art and then do nothing.
+        if (use.Seconds <= 0) return;
+        // The caller captured area and instance before its await SendMonsterAction; a player who left in
+        // that time gets the web in the new area at the caster's old coordinates, so return here instead.
         if (player.Area != area || player.Instance != instance)
             return;
         var centre = caster.Walk.Position(AreaTime(player));
         double until = AreaTime(player) + use.Seconds;
         await SpawnMonsterEffectObject(player, instance, area, centre, SpiderWebArt, use.Seconds);
         // Each spider in this web, with the tag of this web's buff on it: another web's buff stays when it
-// leaves this one.
+        // leaves this one.
         var inside = new Dictionary<uint, (SpawnedMonster Spider, ushort Tag)>();
         await Check();
 

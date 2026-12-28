@@ -1390,12 +1390,14 @@ public static partial class MonsterSkills
                 {
                     // No record of its own: the web is made only while the action still stands.
                     bool stands = false;
+                    var area = player.Area;
+                    var instance = player.Instance;
                     await SendMonsterAction(player, id, m, action, () =>
                     {
                         stands = true;
                         return null;
                     }, null);
-                    if (stands) await SpiderWeb(player, m, id, use);
+                    if (stands) await SpiderWeb(player, m, id, use, area, instance);
                 }
                 else if (a.Effect == MercenarySpiderAspect)
                     await SendMonsterAction(player, id, m, action, () =>
