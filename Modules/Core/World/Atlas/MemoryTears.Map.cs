@@ -35,6 +35,9 @@ public static partial class MemoryTears
         GameEvents.InventoryPlacementRefusal.Add(owner, MemoryMapPlacementRefusal);
         GameEvents.RowHoldsItems.Add(owner, (player, row) => row == PlayerInventories.MemoryLineMaps
             && !OnlyCrafting(player) && ItemsOf(player).Items(row).Any(i => IsMemoryMap(i.Item)));
+        foreach (ushort click in new[] { InstanceMapDevice.MoveIntoDeviceId, InstanceMapDevice.MoveOutOfDeviceId })
+            GameEvents.Packet(click).Add(owner, (player, bytes) =>
+                MoveByClick(player, InstanceMapDevice.ReadItemClick(bytes).ItemId));
         GameEvents.CurrencyRefusal.Add(owner, (player, item, currency) => IsMemoryMap(item)
             && ItemsFor(player).ByHash(currency)?.Id is CurrencyEffects.MirrorOfKalandra
                 or CurrencyEffects.ReflectingMist or CurrencyEffects.OrbOfChance
@@ -54,6 +57,70 @@ public static partial class MemoryTears
         if (player.ModuleWindow != MemoryMapWindow) return;
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
+    }
+
+    /// <summary>Ctrl + click while Eagon's window is open. The client sends the same message as with the hideout's map
+    /// device open, so the open window says which slots are meant. False when it is not this window.</summary>
+    static async Task<bool> MoveByClick(Player player, uint itemId)
+    {
+        if (player.ModuleWindow != MemoryMapWindow) return false;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !OnlyCrafting(player)) return true;
+        const byte device = PlayerInventories.MemoryLineMaps, main = PlayerInventories.MainInventory;
+        var items = ItemsOf(player);
+        string why = "not in the inventory or the device";
+        var move = Saves.Atomically<(byte From, byte To, InventoryItem Placed)?>(() =>
+        {
+            byte from = items.Items(device).Any(i => i.Id == itemId) ? device : main, to = from == main ? device : main;
+            if (items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item
+                || ShapeOf(item.Item) is not { } shape) return null;
+            (byte X, byte Y)? cell;
+            if (to == main)
+            {
+                why = "the Memory Line's map stays in the device";
+                if (IsMemoryMap(item.Item)) return null;
+                cell = items.FreeCell(main, shape.Width, shape.Height, ShapeOf);
+            }
+            else
+            {
+                why = $"{shape.Class} does not go in the memory line map device";
+                if (!PlayerInventories.AcceptsItem(device, item.Item.TypeHash, shape.Class, player)) return null;
+                var held = items.Items(device);
+                why = "the Memory Line has its own map";
+                if (ItemsFor(player).ByHash(item.Item.TypeHash) is { } type && CurrencyEffects.IsMap(type)
+                    && held.Any(i => IsMemoryMap(i.Item))) return null;
+                cell = null;
+                foreach (var (x, y) in MemoryDeviceCells(player))
+                    if (!held.Any(i => i.X == x && i.Y == y)) { cell = (x, y); break; }
+            }
+            why = "no room";
+            if (cell is not { } at || items.Remove(from, itemId) is not { } taken) return null;
+            return (from, to, items.Put(to, taken with { X = at.X, Y = at.Y }));
+        });
+        if (move is not { } moved)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Ctrl + click item {itemId} "
+                + $"on the Memory Line map device: refused ({why})");
+            return true;
+        }
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.From),
+            items.NextRevision(moved.From), [itemId], []),
+            $"0x00bf Memory Line map device, Ctrl + click: item {itemId} leaves row {moved.From}");
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.To),
+            items.NextRevision(moved.To), [], [moved.Placed]),
+            $"0x00bf Memory Line map device, Ctrl + click: item {itemId} into row {moved.To} "
+            + $"at ({moved.Placed.X}, {moved.Placed.Y})");
+        await GameEvents.RunInventoryChanged(player, moved.From);
+        await GameEvents.RunInventoryChanged(player, moved.To);
+        return true;
+    }
+
+    /// <summary>The device's cells in the order a click fills them; the last two are unlocked later.</summary>
+    static IEnumerable<(byte X, byte Y)> MemoryDeviceCells(Player player)
+    {
+        foreach (var cell in MemoryMapCells) yield return cell;
+        bool sixth = player.Character.HasLeagueQuestFlag(Quests.League.Unlocked6thMapDeviceSlot);
+        if (sixth || player.Character.HasLeagueQuestFlag(Quests.League.Unlocked5thMapDeviceSlot)) yield return (2, 0);
+        if (sixth) yield return (2, 1);
     }
 
     static string? MemoryMapPlacementRefusal(InventoryPlacement placement)

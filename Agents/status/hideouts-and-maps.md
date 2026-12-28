@@ -268,7 +268,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Maven invitations stand the witnessed bosses' arena copies in waves (Atlas invitation run checked live); she heals
   and guards witnessed map bosses (party carrier, Elder guardian, multi-form: agent client runs only, not live).
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
-  Eagon's Map Device holds the line's next map, to craft before activation (one step checked live on 0.10.0-beta).
+  Eagon's Map Device holds the line's next map, to craft before activation, with scarabs beside it. A line of two maps
+  and its final encounter ran live on 0.10.0-beta; an unidentified corrupted map is checked offline only.
   A stage-four Memory Tear drops one weighted Memory Line currency once; petal and tear state persist across reloads.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
   Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112; the Brine King checked live,

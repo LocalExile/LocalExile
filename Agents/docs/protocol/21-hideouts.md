@@ -239,6 +239,8 @@ Row 94 holds the active Memory Line's next map: before UI `0x42` opens, the serv
 selected (`GameEvents.MapItemArea`), and uses them up together. Picking the map up, displacing it, offering it in a
 trade or a sale, copying it and making it unique are refused. With all four cells taken the map is not placed, and 0x0297
 refuses the items without using them. [ESTIMATE] It starts as a normal, identified map without an implicit mod.
+Ctrl + click sends 0x00e4 / 0x00e5 for this window as for the hideout device's, so the open window decides whether the
+item moves to or from row 94 or row 13.
 The server checks the slots itself (`MapDevice.Check`): only maps and map fragments, and exactly one map. Otherwise
 nothing is consumed and a chat line (S→C 0x17) gives the reason. Then the slots are emptied (0xbf), the map's area
 opens (Maps.dat `BaseItemTypesKey` → `Regular_WorldAreasKey`), and six portals appear around the device (where they

@@ -257,6 +257,8 @@ public sealed class PortalsModule : IModule
         foreach (ushort clicked in new[] { InstanceMapDevice.MoveIntoDeviceId, InstanceMapDevice.MoveOutOfDeviceId })
             GameEvents.Packet(clicked).Add(module.Manifest.Id, async (player, bytes) =>
             {
+                // Eagon's window has slots of its own and sends the same message: the Atlas module moves those items.
+                if (player.ModuleWindow == "memory-line-map") return false;
                 var click = InstanceMapDevice.ReadItemClick(bytes);
                 // Which way it goes is where the item is, so the message's own direction flag is not needed here
                 // (ItemMoves.MoveToMapDevice says so): a click in the inventory takes it in, one in the slots takes it out.
