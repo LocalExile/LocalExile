@@ -40,7 +40,7 @@ public static partial class Game
             double due = startedAt + seconds * contacts[contact];
             if (!ContinueMonsterAction(ref player,
                 await WaitSharedMonsterAction(player, id, monster, action, due))) return;
-            var centre = monster.Walk.Position(area.Time);
+            var centre = monster.Walk.Position(area.Driven ? area.Time : AreaTime(player));
             double radius = ExpandingNovaRadius(stats.GetValueOrDefault, contact) * monster.Effects.AreaScaleFactor;
             var hit = attack with { AreaRadius = radius, Projectile = null, Release = null };
             // the players of the action's own area: the driver may have moved since it began
