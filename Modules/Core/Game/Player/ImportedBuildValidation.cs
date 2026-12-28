@@ -49,9 +49,9 @@ public static partial class Game
                 throw new InvalidDataException(limitRefusal);
             placedJewels.Add(new InventoryItem(placement.Id, placement.X, placement.Y, item));
         }
+        var clusterAllocated = new HashSet<ushort>();
         if (save.ClusterPassives is { Count: > 0 } clusterPassives)
         {
-            var clusterAllocated = new HashSet<ushort>(clusterPassives.Count);
             foreach (ushort node in clusterPassives)
             {
                 if (node > MaxClusterNodeId)
@@ -60,35 +60,38 @@ public static partial class Game
                 if (!clusterAllocated.Add(node))
                     throw new InvalidDataException($"Imported build contains duplicate cluster passive {node}.");
             }
-            bool ClusterSlotOpenForImport(int cell)
+        }
+        bool ClusterSlotOpenForImport(int cell)
+        {
+            if (Passives.IsAtlasJewelSlot(cell) || Passives.ClusterNodeForSlot(cell) is null) return false;
+            if (!TryClusterHost(Passives, placedJewels, cell, out var holder, out var layout, atlasCatalog: null, Items)) return false;
+            int hostCell = holder.X;
+            if (Passives.IsAtlasJewelSlot(hostCell)) return false;
+            if (Passives.JewelNodeForSlot(hostCell) is ushort treeNode)
             {
-                if (Passives.IsAtlasJewelSlot(cell) || Passives.ClusterNodeForSlot(cell) is null) return false;
-                if (!TryClusterHost(Passives, placedJewels, cell, out var holder, out var layout, atlasCatalog: null, Items)) return false;
-                int hostCell = holder.X;
-                if (Passives.IsAtlasJewelSlot(hostCell)) return false;
-                if (Passives.JewelNodeForSlot(hostCell) is ushort treeNode)
-                {
-                    if (!allocated.Contains(treeNode)) return false;
-                }
-                else if (!ClusterSlotOpenForImport(hostCell))
-                {
-                    return false;
-                }
-                if (ClusterSize(holder.Item) is not int size || size <= 0) return false;
-                if (ClusterSocketCount(holder.Item, Items) <= 0) return false;
-                if (layout is not null)
-                {
-                    if (!layout.ChildSockets.TryGetValue(cell, out int offset)) return false;
-                    return clusterAllocated.Contains((ushort)(layout.Base + offset));
-                }
-                return Passives.ClusterSlots(hostCell).Contains(cell) && size > Passives.ClusterCellSize(cell);
+                if (!allocated.Contains(treeNode)) return false;
             }
-            foreach (var jewel in placedJewels)
+            else if (!ClusterSlotOpenForImport(hostCell))
             {
-                if (Passives.ClusterNodeForSlot(jewel.X) is not null && !ClusterSlotOpenForImport(jewel.X))
-                    throw new InvalidDataException(
-                        $"Imported jewel {jewel.Id} is in closed cluster jewel socket {jewel.X} (parent cluster socket node is not allocated or host cluster jewel has no open socket).");
+                return false;
             }
+            if (ClusterSize(holder.Item) is not int size || size <= 0) return false;
+            if (ClusterSocketCount(holder.Item, Items) <= 0) return false;
+            if (layout is not null)
+            {
+                if (!layout.ChildSockets.TryGetValue(cell, out int offset)) return false;
+                return clusterAllocated.Contains((ushort)(layout.Base + offset));
+            }
+            return Passives.ClusterSlots(hostCell).Contains(cell) && size > Passives.ClusterCellSize(cell);
+        }
+        foreach (var jewel in placedJewels)
+        {
+            if (Passives.ClusterNodeForSlot(jewel.X) is not null && !ClusterSlotOpenForImport(jewel.X))
+                throw new InvalidDataException(
+                    $"Imported jewel {jewel.Id} is in closed cluster jewel socket {jewel.X} (parent cluster socket node is not allocated or host cluster jewel has no open socket).");
+        }
+        if (clusterAllocated.Count > 0)
+        {
             int clusterBudget = 0;
             var openClusterJewels = new List<InventoryItem>();
             foreach (var jewel in placedJewels)
@@ -98,9 +101,9 @@ public static partial class Game
                 openClusterJewels.Add(jewel);
                 clusterBudget += ClusterNodeBudget(jewel.Item, atlasCatalog: null, Items);
             }
-            if (clusterPassives.Count > clusterBudget)
+            if (clusterAllocated.Count > clusterBudget)
                 throw new InvalidDataException(
-                    $"Imported build has {clusterPassives.Count} cluster passive(s), exceeding the {clusterBudget}-node budget of its socketed cluster jewels.");
+                    $"Imported build has {clusterAllocated.Count} cluster passive(s), exceeding the {clusterBudget}-node budget of its socketed cluster jewels.");
             bool ClusterNodeExistsForImport(ushort node)
             {
                 foreach (var jewel in openClusterJewels)
@@ -111,7 +114,7 @@ public static partial class Game
                 }
                 return false;
             }
-            foreach (ushort node in clusterPassives)
+            foreach (ushort node in clusterAllocated)
             {
                 if (!ClusterNodeExistsForImport(node))
                     throw new InvalidDataException($"Imported cluster passive {node} does not exist in any imported socketed cluster jewel.");

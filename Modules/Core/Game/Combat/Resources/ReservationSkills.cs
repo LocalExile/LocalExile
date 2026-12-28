@@ -771,7 +771,7 @@ public static partial class Game
                     AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                     sourceEffect: skill.Effect, poison: profile.Poison, blind: blindInput, context: ailmentCtx,
                     secondaryHit: !spell);
-                if (thunder)
+                if (herald)
                     CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, ailmentSkillStats, playerStats,
                         playerHit: false, ownHit: false, random: AreaRng(player), allowSecondaryHextouch: true);
                 if (!neverAnyAilment)

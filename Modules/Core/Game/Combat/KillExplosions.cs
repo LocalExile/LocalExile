@@ -753,7 +753,7 @@ public static partial class Game
                 if (playerOwned) targetCull = StunCullsLocked(ref stun, targetCull, m, playerStats, entrySkillStats, now, rng);
                 if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at,
                     playerStats: playerOwned ? playerStats : null, cull: targetCull, critical: critical,
-                    onAccepted: leech is null ? null : LeechFromExplosion, breakdown: mitigated) is not { } hit) continue;
+                    onAccepted: playerOwned && leech is not null ? LeechFromExplosion : null, breakdown: mitigated) is not { } hit) continue;
                 if (damage > 0)
                 {
                     if (playerOwned)
