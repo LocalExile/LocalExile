@@ -32,7 +32,8 @@ public sealed partial class UltimatumModule : IModule
         public int RewardRound = -1;
         public int PanelRound = -1;
         public readonly HashSet<uint> Objects = [];
-        public readonly Dictionary<uint, (uint Animation, float Progress)> Animations = [];
+        /// <summary>The stage each circle has in this view, and the clip each of its pillars plays.</summary>
+        public readonly Dictionary<uint, uint> Shown = [];
         public ushort[] Effects = [];
         public int DynamicPhase = -1;
         public readonly HashSet<ushort> Buffs = [];
@@ -120,6 +121,13 @@ public sealed partial class UltimatumModule : IModule
         public int Batches;
         public uint Altar = saved.Altar;
         public uint[] Runes = saved.Runes ?? [];
+        /// <summary>The drawn part of the circles: for each one its ring, then its pillars.</summary>
+        public uint[] Marks = saved.Marks ?? [];
+        /// <summary>When the circles captured last have faded out and are removed.</summary>
+        public double CapturedGoneAt = double.PositiveInfinity;
+        /// <summary>The ring on the edge of the trial's radius, and the radius it was made for.</summary>
+        public uint Range = saved.Range;
+        public int RangeRadius = saved.RangeRadius;
         public readonly Dictionary<uint, AltarContact> Contacts = [];
         public volatile Player? BossTransferPlayer;
     }
@@ -130,13 +138,13 @@ public sealed partial class UltimatumModule : IModule
         Totem[]? Totems = null, TotemEffect[]? TotemEffects = null, Daemon[]? Daemons = null,
         Dictionary<ushort, double>? DaemonNext = null, uint[]? Raised = null,
         DaemonCast[]? DaemonCasts = null, BladeGround[]? BladeBlood = null, Dictionary<uint, double>? Births = null,
-        TrialmasterState? Boss = null, bool Inscribed = false, Item[]? HeldLoot = null, Item[]? PendingPayout = null);
+        TrialmasterState? Boss = null, bool Inscribed = false, Item[]? HeldLoot = null, Item[]? PendingPayout = null,
+        uint Range = 0, int RangeRadius = 0, uint[]? Marks = null);
     sealed class Cleanup(Action action) : IDisposable { public void Dispose() => action(); }
 
     public void Load(IModuleContext module)
     {
         UltimatumTables.LoadData();
-        LoadRewardFragments();
         LoadObjectives();
         module.Lifetime.Own(MonsterKitHooks.AddContactOwner(OwnTendrils));
         string id = module.Manifest.Id;
@@ -486,7 +494,8 @@ public sealed partial class UltimatumModule : IModule
                     new(live.EffectsAt), live.Decision.Remaining, [.. live.Totems], [.. live.TotemEffects], [.. live.Daemons],
                     new(live.DaemonNext), [.. live.Raised], [.. live.DaemonCasts], [.. live.BladeBlood], new(live.Births),
                     live.Boss, live.Inscription is not null,
-                    held.Length == 0 ? null : held, pending.Length == 0 ? null : pending);
+                    held.Length == 0 ? null : held, pending.Length == 0 ? null : pending, live.Range, live.RangeRadius,
+                    [.. live.Marks]);
             }
         }
     }
@@ -688,7 +697,7 @@ public sealed partial class UltimatumModule : IModule
         view.BankItems = [];
         p.Instance.ContentState.TryRemove(PreviewKey(p), out _);
         view.Objects.Clear();
-        view.Animations.Clear(); view.AltarMaximum = 0; view.AltarState = -1;
+        view.Shown.Clear(); view.AltarMaximum = 0; view.AltarState = -1;
         lock (p.Npcs)
             view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
         if (view.Npc == 0 && p.Layout.Id != BossArena)
@@ -704,6 +713,8 @@ public sealed partial class UltimatumModule : IModule
         {
             await ReconcilePendingWithdrawals(p, live);
             await Pause(p, live);
+            if (p.Layout.Id != BossArena && live.Run.Current is not (UltimatumRun.Stage.Complete
+                or UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed)) await AnnounceGuards(p, live);
             await ShowObjectives(p, live);
             if (live.PendingPayout.Count > 0) await ReleaseHeldLoot(p, live);
             bool ended = false;
@@ -755,6 +766,47 @@ public sealed partial class UltimatumModule : IModule
             return true;
         }
         finally { live.Gate.Release(); }
+    }
+
+    /// <summary>S→C 0x20 for every guard the trial can spawn, all of them loaded at once, while the client is still
+    /// entering the area. The first wave otherwise names up to nine types in the frame that creates their monsters, and
+    /// the client loads the models during the fight.</summary>
+    static async Task AnnounceGuards(Player p, Live live)
+    {
+        if (p.Closed || p.LeavingArea) return;
+        var types = new List<(ushort Row, byte Level)>();
+        lock (p.Area.MonsterTypes)
+            foreach (var guard in UltimatumTables.AllMonstersFor(live.Encounter))
+                if (p.Area.MonsterTypes.Add((guard.Row, live.Level))) types.Add(((ushort)guard.Row, live.Level));
+        if (types.Count == 0) return;
+        var bytes = InstanceEntities.MonsterTypes(types, preload: (ushort)types.Count);
+        string log = $"0x0020 Ultimatum guards ({types.Count}, level {live.Level})";
+        // As for a type named at its first spawn: a client outside the area's frames is told directly, from a copy,
+        // because the writer encrypts in place.
+        bool direct = !p.Connection.WorldOutput.Started;
+        if (p.Area.Owned) p.Area.Delta.Add(0, bytes, log, AreaDelta.Kind.Message, except: direct ? p : null);
+        Player[] told = !p.Area.Owned
+            ? [p, .. p.Frames.Players().Where(peer => !ReferenceEquals(peer, p) && !peer.Closed && !peer.LeavingArea)]
+            : direct ? [p] : [];
+        bool missed = false;
+        foreach (var peer in told)
+        {
+            if (peer.Closed || peer.LeavingArea) continue;
+            var sent = peer.Connection.SentMonsterTypes;
+            var added = types.Where(type => sent.TryAdd(type, 0)).ToArray();
+            // One client's broken connection must not keep the types from the others, or end the player's entry.
+            try { await Send(peer, bytes.ToArray(), log); }
+            catch (Exception e) when (IsOutputFailure(peer, e))
+            {
+                Console.WriteLine($"[ultimatum] guard types to {peer.Connection.Remote} failed: {e.Message}");
+                foreach (var type in added) sent.TryRemove(type, out _);
+                missed |= !peer.Closed && !peer.LeavingArea;
+            }
+        }
+        // A type in the area's set is not sent again. With a client left out, its first spawn has to send it.
+        if (missed)
+            lock (p.Area.MonsterTypes)
+                foreach (var (row, level) in types) p.Area.MonsterTypes.Remove((row, level));
     }
 
     static async Task EnsureRuleMode3Entry(Player p, View view)
@@ -1056,9 +1108,10 @@ public sealed partial class UltimatumModule : IModule
         (int X, int Y) proposed, bool boss)
     {
         bool Fits((int X, int Y) cell) => Distance(cell, centre) <= radius && layout.WalkableFor(cell.X, cell.Y, size);
+        // Near starts looking six cells away, so the proposed cell comes first.
+        if (Fits(proposed)) return proposed;
         var near = layout.Near(proposed);
         if (Fits(near)) return near;
-        if (Fits(proposed)) return proposed;
         // Near accepts any walkable cell. A large guard may not fit there. Search around the
         // proposed point without rerolling the guard, and allow the sole boss the whole arena.
         int reach = boss ? radius + Math.Max(Math.Abs(proposed.X - centre.X), Math.Abs(proposed.Y - centre.Y)) : 6;
@@ -1071,6 +1124,20 @@ public sealed partial class UltimatumModule : IModule
                 if (Fits((proposed.X - r, proposed.Y - i))) return (proposed.X - r, proposed.Y - i);
             }
         return null;
+    }
+
+    /// <summary>A cell anywhere in the trial's radius, every part of it equally likely, that can be walked to from the
+    /// altar. Without one, a cell near the altar.</summary>
+    static (int X, int Y) WaveSite(Live live, Func<(int X, int Y), bool> reached, int radius, Random rng)
+    {
+        for (int tries = 0; tries < 40; tries++)
+        {
+            double angle = rng.NextDouble() * Math.Tau, distance = Math.Sqrt(rng.NextDouble()) * radius;
+            (int X, int Y) at = ((int)Math.Round(live.X + Math.Cos(angle) * distance),
+                (int)Math.Round(live.Y + Math.Sin(angle) * distance));
+            if (reached(at)) return at;
+        }
+        return (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31));
     }
 
     async Task BuildWave(Player p, Live live, bool replenish = false)
@@ -1101,6 +1168,10 @@ public sealed partial class UltimatumModule : IModule
                 .Where(pair => pair.Kit.Any(s => AppliesRuin(s.Attack))).ToArray() : [];
         var replacements = !wager && ruin.Length > 0
             ? ruin.ToDictionary(pair => pair.Guard.Id.Replace("Ruin", "", StringComparison.Ordinal)) : null;
+        int radius = Radius(p, live);
+        var reached = live.Run.BossRound ? null : ReachedInside(p.Layout, (live.X, live.Y), radius);
+        // A kit costs several milliseconds and is the same for every guard of a type in this wave.
+        var kits = new Dictionary<int, IReadOnlyList<MonsterKitSkill>>();
         for (int i = 0; i < count && !stopped; i++)
         {
             // Spawning yields between monsters. The driver can leave while its departure handler
@@ -1117,16 +1188,18 @@ public sealed partial class UltimatumModule : IModule
             if (variety is not null && replacements is not null && replacements.TryGetValue(variety.Id, out special))
                 variety = special.Guard;
             if (variety is not { Supported: true }) break;
-            var proposed = (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31));
-            if (WaveCell(p.Layout, (live.X, live.Y), Radius(p, live), Math.Clamp(variety.ObjectSize - 1, 0, 4),
+            var proposed = reached is null ? (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31))
+                : WaveSite(live, reached, radius - 3, rng);
+            if (WaveCell(p.Layout, (live.X, live.Y), radius, Math.Clamp(variety.ObjectSize - 1, 0, 4),
                 proposed, live.Run.BossRound) is not { } at) continue;
             var rarity = live.Run.BossRound ? MonsterRarity.Unique : i % 8 == 0 ? MonsterRarity.Rare : MonsterRarity.Normal;
             var rareMods = rarity == MonsterRarity.Rare
                 && live.Run.Active.Any(h => UltimatumTables.Find(h)?.Id == "MonsterExtraRareModifiers")
                 ? LethalRareModifiers(variety, live.Level, rng.Next(), S(p, "map_rare_monster_num_additional_modifiers")) : null;
-            var controlledKit = live.Run.BossRound ? TrialmasterKit(p, variety, live.Level)
-                : special.Kit ?? (kind == UltimatumObjective.Kind.Defense
-                    ? GuardKit(p, variety, live.Level, mods.Effects) : null);
+            var controlledKit = live.Run.BossRound ? TrialmasterKit(p, variety, live.Level) : special.Kit;
+            if (controlledKit is null && kind == UltimatumObjective.Kind.Defense
+                && !kits.TryGetValue(variety.Row, out controlledKit))
+                kits[variety.Row] = controlledKit = GuardKit(p, variety, live.Level, mods.Effects);
             uint id = await SpawnMonster(p, variety, live.Level, rarity,
                 at.Item1, at.Item2, mods: rareMods, extraMods: mods, instanceOwned: true,
                 scripted: live.Run.BossRound || kind == UltimatumObjective.Kind.Defense, extraKit: controlledKit,
@@ -1255,6 +1328,7 @@ public sealed partial class UltimatumModule : IModule
         try
         {
             await ReconcilePendingWithdrawals(p, live);
+            if (AreaTime(p) >= live.CapturedGoneAt) await RemoveCaptured(p, live);
             if (!live.CanContinue)
             { await EndFight(p, live); Keep(p, live); await Publish(p, live); return; }
             // A replacement module restores an existing choice before combat resumes; no new scene entry is needed.

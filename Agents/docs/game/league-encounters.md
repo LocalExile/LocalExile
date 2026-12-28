@@ -100,9 +100,21 @@ The numeric choices include wave life/damage rows; Lethal Rare Monsters adds two
 The resistance choice projects the legacy `resist_all_%` into the monster combat model's elemental resistance stat.
 Escalating Monster Speed adds five percent per second alive, capped at fifty, using each monster's retained birth time.
 
+Waves and refills spawn anywhere in the trial's radius that can be walked to from the altar, evenly over the area.
+The guards notice players from 105 cells or more (`MinAgroRange`), so one at the edge still joins the fight.
+
+The guard types go out with S→C 0x20 as the first player enters, with a preload count that loads all of them at once.
+Named at their first spawn, up to nine models loaded in the middle of the first wave. A client that enters later gets
+them with the area's other types, which have preload 0: it registers them and loads the models when they appear.
+
 Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
 half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
-through module reload. The native CaptureRune uses the pinned rig's charge/charged/end animations and rune arrows.
+through module reload. The HUD bar adds the seconds held in every circle. The native CaptureRune has
+no `Render` component, so the client shows only its minimap icon, whatever clip it is told to play. The circle itself is
+two effects of MiscAnimated: `UltimatumCaptureRuneRing` (`koh_altar_zone01.ao`) on the ground, scaled to the capture
+radius, and `UltimatumCaptureRuneEdgePoint` (`koh_altar01.ao`) pillars on its edge, which light up one after another
+(`light_up`, clip 3 of `koh_altar/rig.amd`) as the capture advances. A captured circle plays `fade_out` (clip 1) and is
+removed a second later, as both `.ao` files do on `completed`. The eight pillars are our number.
 Altar defence uses native actor life and damaged states. All Vaal Guard varieties choose supported kit attacks, with
 death, interruption, freeze, range, taunt and the altar-damage veto checked. Ranged contacts use the ordinary projectile
 runtime; interception and terrain can end a flight before the altar. Released shots survive their caster's death,
@@ -169,9 +181,16 @@ The ground spear starts pulsing after impact and stops when retrieval begins.
 The spike mortar already launches six projectiles per trigger. Its association with the spike slam, the two melee
 cone timings from the AO damage windows and the spear pulse interval from the nova duration are inferred.
 
-The 18 reward categories use the client chance modifiers. Map rewards use tiered MapKeys and the fragment pool
-draws pieces of working device sets. Within each category, enabled item weights come from the server drop catalog
-where available. Catalysing and Inscription apply to the map owner alone. Guests keep independent offers.
+Rounds give currency with Rogue's Markers, Divination Cards, Offering to the Goddess, catalysts, Inscribed
+Ultimatums and corrupted maps, rares and uniques. The client's chance modifiers multiply each kind; its stats for
+gems, essences, Legion, Blight and other kinds belong to earlier versions. Waves 4 and 8 always give catalysts, the
+only reward scaled by map item quantity. Valuable currency and Inscribed Ultimatums start at wave 8. Rares and
+uniques carry one Vaal implicit, or from wave 5 sometimes two. Uniques with one leave out tier 5 from wave 5 and
+tier 4 from wave 9. Waves past 10 count as 10, and bonus reward tiers bring all of these waves forward. Map tiers 6,
+10, 13 and 16 allow Inscribed Ultimatums with 30%, 70%, 120% and 200% more monster life. These rules follow poewiki.
+The weights between kinds, the stack sizes and the chances of a second implicit (25%) and of valuable currency (15%)
+are our estimates. Item weights come from the server drop catalog where available.
+Catalysing and Inscription apply to the map owner alone. Guests keep independent offers.
 Temptation Step, Gamblesprint and Relic of the Pact are round prizes. The boss pool includes
 Ixchel’s Temptation. Prove Yourself Worthy duplicates the finished primary item with its catalyst
 quality, leaving the independent Tainted Catalysts and Brave the Tower stack alone. The Tower
@@ -188,8 +207,12 @@ commits it to the single round. An unconfirmed stake stays recoverable even if t
 full on disconnect. Players already present can help complete objectives. Only the owner receives a prize,
 and the trial ends if the owner leaves. Currency and card payouts use two legal stacks.
 
+Every trial with an outside check draws the client's own ring on that radius for its whole length: MiscAnimated
+`UltimatumChallengeRangeIndicator` (`arena_limit.ao`, 1090 units at scale 1), made again when Limited Arena or the
+Atlas changes the radius between rounds.
+
 The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
-each, eight-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
+each, 23-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
 and unexported reach, boss rotation/contact geometry and six-second frozen sequences remain local calibration.
 The retail server's complete population, targeting and reward curves are not exported by the client.
 PR evidence distinguishes retained-state fixtures from normal visible play.
