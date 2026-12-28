@@ -155,12 +155,20 @@ public static partial class Game
             hostileSnares.Add(rope);
             Player.TrackProjectileObject(rope.Anchor);
             Player.TrackProjectileObject(rope.Beam);
-            Create(rope.Anchor, () => InstanceEntities.CreateObject(rope.Anchor, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(at.Item1, at.Item2, web ? WebSnareAo : SnareArrowAo).Blob()), wake: true);
-            Create(rope.Beam, () => InstanceEntities.CreateObject(rope.Beam, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
-                new BeamEffectObject(at.Item1, at.Item2, rope.Anchor,
-                    (float)from.X * BeamEffectObject.WorldPerCell,
-                    (float)from.Y * BeamEffectObject.WorldPerCell, Player.Id, beamRow).Blob()), wake: true);
+            Create(rope.Anchor, () =>
+            {
+                if (rope.Ended) return null;
+                return InstanceEntities.CreateObject(rope.Anchor, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(at.Item1, at.Item2, web ? WebSnareAo : SnareArrowAo).Blob());
+            }, wake: true);
+            Create(rope.Beam, () =>
+            {
+                if (rope.Ended) return null;
+                return InstanceEntities.CreateObject(rope.Beam, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
+                    new BeamEffectObject(at.Item1, at.Item2, rope.Anchor,
+                        (float)from.X * BeamEffectObject.WorldPerCell,
+                        (float)from.Y * BeamEffectObject.WorldPerCell, Player.Id, beamRow).Blob());
+            }, wake: true);
             Enqueue(async () =>
             {
                 if (!Active || rope.Ended) return;
@@ -190,7 +198,7 @@ public static partial class Game
                     (Vector(playerAt) - Vector(rope.At)).Length > radius
                     || rope.Timed && !(DebuffsOf.TryGetValue(Player, out var set)
                         && set.Active.Exists(held => ReferenceEquals(held.Holder, rope) &&
-                            held.Until > time)))
+                            held.Until > AreaTime(Player))))
                 {
                     RemoveHostileSnare(rope);
                     return;

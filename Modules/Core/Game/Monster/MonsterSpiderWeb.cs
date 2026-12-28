@@ -70,12 +70,14 @@ public static partial class MonsterSkills
     }
 
     // The client's walker is told what the server's collision reads, so a monster that phases by itself keeps it.
-    static void SyncSpiderWebPhasing(GameArea area, uint id, SpawnedMonster spider)
-    {
-        int value = LivingCollision.Phases(spider) ? 1 : 0;
-        area.Stats.Set(id, Stat.VirtualPhaseThroughObjects, value);
-        area.Stats.Set(id, Stat.PhaseThroughObjects, value);
-    }
+    // The stat graph steps once a frame, so the phasing is published after the step that carries the buff.
+    static void SyncSpiderWebPhasing(GameArea area, uint id, SpawnedMonster spider) =>
+        spider.AfterStatsRebuild((_, _) =>
+        {
+            int value = LivingCollision.Phases(spider) ? 1 : 0;
+            area.Stats.Set(id, Stat.VirtualPhaseThroughObjects, value);
+            area.Stats.Set(id, Stat.PhaseThroughObjects, value);
+        });
 
     static void LeaveSpiderWeb(GameArea area, uint id, SpawnedMonster spider, uint casterId, ushort tag)
     {
