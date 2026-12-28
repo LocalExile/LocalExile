@@ -1010,7 +1010,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   permanent spell buffs, including Mana-Infused Staff's fixed reservation and block wave and Spellslinger's linked
   reservations and wand triggers (several Spellslingers at once, including triggered cast-time cooldowns).
   Stasis Prison frees Temporal Rift and the Malevolence roll of Aul's Uprising frees Malevolence, even with Blood Magic.
-  Lost Unity grants Herald of the Hive, with its own reservation, per-Herald damage bonus and ailment-driven pulses.
+  Lost Unity grants Herald of the Hive, with its own reservation, per-Herald damage bonus, `herald_of_the_breach` stat
+  conditions, ailment-driven pulses on the retail Virulence decay curve, and shatter/exposure on hit despite
+  `never_any_ailment`.
+  Herald secondary hits share ignite spread, penetration, cull, leech, stun, Hextouch, Elemental Overload, HoP on-hit
+  summons, and Virulence; HoP physical-more scales physical-origin ailments, HoA burn scales only DoT/burning, HoT
+  picks random targets, Herald buffs truncate, and Reservation Mastery excludes enemy auras.
   Lone Messenger applies 100% more Herald hit damage to combat and panel (#2434); Tempest Shield requires a shield;
   Herald and secondary-damage crit (panel and combat) apply weapon-conditional global crit chance/multiplier (#2469).
   Purity of Elements blocks Scorch/Brittle/Sap; Temporal Rift scopes CDR locally with 20q, 250 ms cast and life sync.

@@ -28,17 +28,22 @@ public static partial class Game
 
     static void GainHeraldHivePressureLocked(Player player, int amount = 1)
     {
-        if (!AnyHeraldHive || !HeraldHive.TryGetValue(player, out var state) || player.PlayerLife == 0) return;
+        if (amount <= 0 || !AnyHeraldHive || !HeraldHive.TryGetValue(player, out var state) || player.PlayerLife == 0
+            || player.Closed || player.LeavingArea || InTown(player)) return;
         double now = AreaTime(player);
         UpdateHeraldHivePressure(state, now);
-        if (state.Pressure >= state.Maximum) return;
+        if (state.Pressure >= state.Maximum)
+        {
+            state.NextDecay = now + DecayInterval(state.Maximum);
+            return;
+        }
         int pressure = Math.Min(state.Maximum, state.Pressure + amount);
         state.NextDecay = state.Pressure == 0 ? now + DecayInterval(pressure)
             : Math.Min(state.NextDecay, now + DecayInterval(pressure));
         state.Pressure = pressure;
     }
 
-    static double DecayInterval(int pressure) => Math.Max(.05, 1d / Math.Max(1, pressure));
+    static double DecayInterval(int pressure) => VirulenceDecayInterval(pressure);
 
     static void UpdateHeraldHivePressure(HeraldHiveState state, double now)
     {
@@ -53,10 +58,30 @@ public static partial class Game
         {
             Advance(state.NextDecay);
             state.Pressure--;
-            // Use the increasing Virulence decay model until the retail server's exact curve is known.
             state.NextDecay += DecayInterval(state.Pressure);
         }
         Advance(now);
+    }
+
+    static HeraldHiveState? EnsureHeraldHiveLocked(Player player, AuraCatalog.Aura aura, double now)
+    {
+        if (!aura.AffectsSelf || aura.EffectId != HeraldHiveEffect || player.PlayerLife == 0 || InTown(player))
+        {
+            ClearHeraldHiveLocked(player);
+            return null;
+        }
+        if (HeraldHive.TryGetValue(player, out var state) && state.Skill == aura.SkillId && state.Buff == aura.Buff)
+            return state;
+        ClearHeraldHiveLocked(player);
+        player.Area.Buffs.Clear(player.Id, HivePressureBuff, player.Id);
+        int limit = ReservationStat(player, aura, Stat.MaximumOtherwordlyPressureStacks);
+        int frequency = ReservationStat(player, aura, Stat.HeraldOfTheBreachPulseFrequencyPlusPctPerOtherworldlyPressure);
+        int interval = ReservationStat(player, aura, Stat.BaseHeraldOfTheBreachPulseDelayMs);
+        if (limit <= 0 || interval <= 0) return null;
+        state = new(aura.SkillId, aura.Buff, limit, frequency, interval / 1000d, now);
+        HeraldHive.Add(player, state);
+        AnyHeraldHive = true;
+        return state;
     }
 
     static void TickHeraldHiveLocked(Player player, double now)
@@ -67,18 +92,7 @@ public static partial class Game
             ClearHeraldHiveLocked(player);
             return;
         }
-        if (!HeraldHive.TryGetValue(player, out var state) || state.Skill != aura.SkillId || state.Buff != aura.Buff)
-        {
-            ClearHeraldHiveLocked(player);
-            player.Area.Buffs.Clear(player.Id, HivePressureBuff, player.Id);
-            int limit = ReservationStat(player, aura, Stat.MaximumOtherwordlyPressureStacks);
-            int frequency = ReservationStat(player, aura, Stat.HeraldOfTheBreachPulseFrequencyPlusPctPerOtherworldlyPressure);
-            int interval = ReservationStat(player, aura, Stat.BaseHeraldOfTheBreachPulseDelayMs);
-            if (limit <= 0 || interval <= 0) return;
-            state = new(aura.SkillId, aura.Buff, limit, frequency, interval / 1000d, now);
-            HeraldHive.Add(player, state);
-            AnyHeraldHive = true;
-        }
+        if (EnsureHeraldHiveLocked(player, aura, now) is not { } state) return;
         UpdateHeraldHivePressure(state, now);
         ReservationStackBuffLocked(player, ref state.PressureBuff, ref state.ShownPressure, state.Pressure, HivePressureBuff);
         if (state.Progress < state.Interval) return;

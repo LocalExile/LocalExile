@@ -3051,6 +3051,7 @@ public static partial class Game
             player.Auras[skillId] = aura;
             StartGuardianBlessingLocked(player, aura, supported);
             if (eternal) SuspendManaReservedAurasLocked(player);
+            if (aura.EffectId == HeraldHiveEffect) EnsureHeraldHiveLocked(player, aura, AreaTime(player));
             started = aura;
             ClampReservedResources(player);
         }
@@ -6255,7 +6256,11 @@ public static partial class Game
             SporeguardOnKillLocked(player, at, now);
             await ExplodeOnKill(player, id, m, at, explosionEquipment, skillStats);
         }
-        else if (ShatterCorpseLocked(player, id, m)) await SendShatter(player, id, m, at);
+        else
+        {
+            if (ShatterCorpseLocked(player, id, m)) await SendShatter(player, id, m, at);
+            if (IsTotemKill(m)) await ExplodeOnKill(player, id, m, at, totemOnly: true);
+        }
         // Soul Eater eats the souls of anything killed nearby, the player's kill or not.
         SoulEaterSoul(player, id, at);
         if (HasAreaSummons(player))
