@@ -494,12 +494,14 @@ public static class DaressoKaomEncounters
                 if (vIdx < volcanoObjects.Count && volcanoObjects[vIdx] != 0)
                 {
                     uint vid = volcanoObjects[vIdx];
-                    await SetArenaQuestObject(runner, vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano",
-                        2, "eruption");
+                    // Scheduled first: a send that throws may still have opened the volcano.
                     CloseLater(vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", now + 3.0);
+                    await Isolate("eruption", () => SetArenaQuestObject(runner, vid,
+                        "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 2, "eruption"));
                     if (!Drives(runner)) return;
                 }
-                await SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f);
+                await Isolate("charge art", () =>
+                    SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f));
             }
         }
 
@@ -553,11 +555,11 @@ public static class DaressoKaomEncounters
                 // Read before the send: an opened spawner must still close when the runner leaves during it.
                 double closeAt = AreaTime(runner) + 2.0;
                 // A spawner that cannot be opened still gives its skull.
+                bool refused = false;
                 await Isolate($"open of 0x{oid:x}", async () =>
-                {
-                    if (await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull"))
-                        CloseLater(oid, otype, closeAt);
-                });
+                    refused = !await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull"));
+                // Closed later also after a throw: the send may still have opened it.
+                if (!refused) CloseLater(oid, otype, closeAt);
                 if (Cut()) return counted;
                 await Add(KaomSkull, spot);
             }
@@ -592,14 +594,23 @@ public static class DaressoKaomEncounters
             lava.Clear();
             impacts.Clear();
             ResetGroundExposures(runner);
-            await RetireMonsters(runner, adds);
+            // This runs once, so each send is on its own: a throw costs only its own record.
+            foreach (uint id in adds.ToArray())
+                await Isolate($"retire of 0x{id:x}", () => RetireMonsters(runner, [id]));
             adds.Clear();
             foreach (var (oid, otype, _) in skullSpawnerObjects)
-                if (oid != 0) await SetArenaQuestObject(runner, oid, otype, 1, "Kaom defeated");
+                if (oid != 0)
+                    await Isolate($"last close of 0x{oid:x}", () =>
+                        SetArenaQuestObject(runner, oid, otype, 1, "Kaom defeated"));
             foreach (uint oid in volcanoObjects)
-                if (oid != 0) await SetArenaQuestObject(runner, oid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 1, "Kaom defeated");
+                if (oid != 0)
+                    await Isolate($"last close of 0x{oid:x}", () => SetArenaQuestObject(runner, oid,
+                        "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 1, "Kaom defeated"));
             closingScriptObjects.Clear();
-            await ClearAllEffects(runner, effects);
+            var shown = effects.ToArray();
+            effects.Clear();
+            foreach (var fx in shown)
+                await Isolate($"removal of 0x{fx.Id:x}", () => SendWorldRemoval(runner, fx.Id, null));
         }
     }
 
