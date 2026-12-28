@@ -161,7 +161,8 @@ public static partial class Game
     {
         uint fxId = runner.TakeObjectId();
         var blob = new EffectObject(at.X, at.Y, ArcaneNovaAo).Blob();
-        bool Current() => CurrentGameWork && !runner.Closed && !runner.LeavingArea && ReferenceEquals(runner.Area, area);
+        bool Current() => CurrentGameWork && !runner.Closed && !runner.LeavingArea
+            && ReferenceEquals(runner.Area, area);
         if (!await SendWorldCreate(runner, fxId,
             () => InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
             null, still: Current, wake: true, awaitBirth: false))
