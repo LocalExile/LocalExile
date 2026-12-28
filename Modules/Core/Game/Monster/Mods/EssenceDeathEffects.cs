@@ -651,9 +651,17 @@ public static partial class Game
                         + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
             }
         // The death skills read the player's instance anew: after a move during the hits they would run
-        // in the new area.
+        // in the new area. A failure in them does not stop the kill credit and the cleanup either.
         if (ReferenceEquals(player.Instance, accepted.Instance))
-            await MonsterKits.ExecuteDeathSkills(player, id, insect, accepted.At);
+            try
+            {
+                await MonsterKits.ExecuteDeathSkills(player, id, insect, accepted.At);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} suicide death skills 0x{id:x} failed: "
+                    + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
+            }
         // grant_kill_to_target_when_exploding_self: the player the monster exploded on (recipient) gets the kill (below).
         bool credited = !insect.NoRewards && IsStillIn(recipient, instance);
         // A peer credited with the kill is paid on its own connection (below); sender is paid here.
