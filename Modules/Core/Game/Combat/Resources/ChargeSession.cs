@@ -64,9 +64,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     int lastObservedHeld0 = -1, lastObservedHeld1 = -1, lastObservedHeld2 = -1;
     IReadOnlyList<ChargeGains.Periodic>? lastObservedPeriodics;
     double lastStep = double.NaN;
-    // The gained charges as the session last left them (State.Held): a lower count at the next step is a loss someone
-    // else made (a skill's State.Lose), which the loss triggers count too.
-    readonly int[] expected = new int[3];
+    // A spend can precede settlement. A new minimum plus the losses still owed can exceed Int32.
+    readonly long[] expected = new long[3];
     readonly double[] lastLost = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     readonly bool[] forcePresent = new bool[3];
     readonly double[] holdPresentationUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
@@ -252,6 +251,12 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                 if (type == ChargeType.Frenzy && held != frenzy)
                     next = Charges.LimitsOf(type, seen.GetValueOrDefault, held, next.Maximum);
                 uint conversion = Charges.ConversionFlag(type);
+                // Keep a loss incurred before a minimum change, without counting the change itself.
+                if (previous.Minimum != next.Minimum && expected[i] > held)
+                {
+                    long owed = Math.Max(0, expected[i] - Math.Max(held, previous.Minimum));
+                    expected[i] = owed == 0 ? held : Math.Max(held, next.Minimum) + owed;
+                }
                 int dropped = Math.Min(next.Maximum, Math.Max(previous.Minimum, pending?[i] ?? 0));
                 if (pending is not null) pending[i] = 0;
                 if (observedOnce && dropped > next.Minimum && Owner is not { PlayerLife: 0 }
@@ -304,7 +309,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             limit = Charges.LimitsOf(type, stats.GetValueOrDefault, dropped, limit.Maximum);
         if (!State.PreserveDroppedMinimum(type, limit with { Minimum = dropped }, limit, now)) return false;
         // A spend can still be awaiting its loss triggers when the minimum turns into timed charges.
-        expected[(int)type] = State.Held(type) + Math.Max(0, expected[(int)type] - held);
+        int i = (int)type;
+        expected[i] = State.Held(type) + Math.Max(0, expected[i] - Math.Max(held, limit.Minimum));
         return true;
     }
 
@@ -881,13 +887,14 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     {
         int i = (int)type;
         int held = State.Held(type);
-        int count = expected[i] - held;
+        // A minimum is effective even after all timed stacks have expired or been consumed.
+        long count = expected[i] - Math.Max(held, limits[i].Minimum);
         expected[i] = held;
         if (count <= 0) return 0;
         lastLost[i] = now;
         if (ReadLocked(Charges.ConversionFlag(type)) != 0) return 0;
         if (type == ChargeType.Endurance) enduranceChargeLost = true;
-        return count;
+        return (int)Math.Min(count, int.MaxValue);
     }
 
     void RunLossTriggers(ChargeType type, int count, double now, Random rng, ref List<string>? log, long generation)
@@ -976,7 +983,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                     ? ChargeType.Power : gain.Type;
                 int held = State.Held(type);
                 expired = gain.Count != 0 && held > 0 && now >= State.ExpiresAt(type);
-                if (!expired && expected[(int)type] <= held)
+                if (!expired && expected[(int)type] <= Math.Max(held, limits[(int)type].Minimum))
                 {
                     expected[(int)type] = held;
                     gain = gain with { Type = type };
@@ -1059,11 +1066,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             {
                 if (!Current(generation)) return;
                 int remove = gain.Count <= ChargeGains.Gain.All ? int.MaxValue : -gain.Count;
-                // A raised minimum is not a timed gain. Lose only the removable portion so settlement
-                // cannot mistake protected charges for spent or newly held stacks.
-                var limit = limits[(int)gain.Type];
-                int removable = Math.Max(0, State.Effective(gain.Type, limit) - limit.Minimum);
-                (previous, left) = State.Lose(gain.Type, Math.Min(remove, removable), limit);
+                (previous, left) = State.Lose(gain.Type, remove, limits[(int)gain.Type]);
                 maximum = RefreshLimitsLocked(gain.Type).Maximum;
                 count = ClaimLossLocked(gain.Type, now);
             }
