@@ -635,8 +635,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
   chests, Cassia anointing, and Oil Extractor; HUD live check pending). Lane-end portals and pathway beams show the
-  spawn points and trajectories on the minimap; roots pre-create hidden and their portals/pathways appear as delayed
-  lanes spawn; opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
+  spawn points and trajectories on the minimap (seen in the client on 3.29.3d); at least one lane shows at the start,
+  the farthest one in the long chain layouts, and delayed lanes bring their portal, pathway and foundations with them;
+  foundations stand beside the lanes at uneven gaps, two for a lane of its own and fewer per lane where lanes
+  join (design choice). Lanes wind and side lanes are short; a Blighted map's lanes cross, are 200 cells or longer but
+  where walls cut them short, and keep with their 60 foundations around the pump (shapes and distances ESTIMATED from
+  footage). Foundations and towers go after the defence, Templar Ingenuity's tower chests stay.
+  Opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
   Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
   Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.
