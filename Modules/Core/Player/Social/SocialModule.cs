@@ -468,7 +468,7 @@ static class SocialFeature
                     if (failure is not null) continue;
                     await SendImmediate(c, InstanceNpcs.TradeOpen(them.Id, PlayerTradeMine, PlayerTradeTheirs,
                         PlayerTradeOpenFlags, CharacterName(them), -1), $"0x00b8 trade with {CharacterName(them)} open",
-                        still: () => Current(trade));
+                        still: () => IsLatestState(trade, c, 0));
                 }
                 catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
                 {
@@ -675,7 +675,7 @@ static class SocialFeature
         {
             Console.WriteLine(
                 $"[gateway] {player.Connection.Remote} <= 0x00b6 trade accept ignored (lock active, {remainingMs}ms)");
-            await SendTradeState(trade);
+            await SendTradeState(trade, only: player);
             return;
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b6 trade accept (their offer revision {revision}){(complete ? ": both accepted" : "")}");
@@ -713,17 +713,24 @@ static class SocialFeature
 
     internal static Task OnInventoryChanged(Player player, byte row) =>
         row == PlayerInventories.MainInventory && Volatile.Read(ref player.Trade) is { } trade && Current(trade)
-            ? SendTradeState(trade, only: player)
+            ? SendTradeState(trade, only: player, skipIfEmptyOffer: true)
             : Task.CompletedTask;
+
+    static bool IsLatestState(PlayerTrade trade, Player c, long seq)
+    {
+        lock (trade.Lock) return Current(trade) && seq == trade.StateSeq[c];
+    }
 
     // The open window again with each side's acceptance: 0xb8 for the same other party updates the existing window
     // (found by that id, 0x140c38ef0) and keeps its grids.
-    internal static async Task SendTradeState(PlayerTrade trade, Player? only = null)
+    internal static async Task SendTradeState(PlayerTrade trade, Player? only = null, bool skipIfEmptyOffer = false)
     {
         foreach (var c in only is null ? new[] { trade.A, trade.B } : [only])
         {
             var them = trade.Other(c);
             byte flags = 0;
+            long seq = 0;
+            bool skip = false;
             while (true)
             {
                 List<Item>? fromThem = null;
@@ -734,8 +741,9 @@ static class SocialFeature
                     var offered = ItemsOf(them).Offered();
                     if (offered.Count == 0)
                     {
-                        if (only is not null) return;
+                        if (skipIfEmptyOffer) { skip = true; break; }
                         flags = TradeStateFlags(trade, c, them, hasRoom: true);
+                        seq = ++trade.StateSeq[c];
                         break;
                     }
                     if (!GameEvents.ItemStackLimit.Any)
@@ -743,6 +751,7 @@ static class SocialFeature
                         bool hasRoom = ItemsOf(c).CanExchange(
                             [.. offered.Select(i => i.Item)], ShapeOf, limits: null);
                         flags = TradeStateFlags(trade, c, them, hasRoom);
+                        seq = ++trade.StateSeq[c];
                         break;
                     }
                     offerRevision = trade.Revisions[c].Theirs;
@@ -755,15 +764,18 @@ static class SocialFeature
                     if (trade.Revisions[c].Theirs != offerRevision) continue;
                     bool hasRoom = ItemsOf(c).CanExchange(fromThem, ShapeOf, fromThemLimits);
                     flags = TradeStateFlags(trade, c, them, hasRoom);
+                    seq = ++trade.StateSeq[c];
                     break;
                 }
             }
+            if (skip) continue;
             try
             {
                 await Send(c,
                     InstanceNpcs.TradeOpen(
                         them.Id, PlayerTradeMine, PlayerTradeTheirs, flags, CharacterName(them), -1),
-                    $"0x00b8 trade with {CharacterName(them)}: flags 0x{flags:x2}", still: () => Current(trade));
+                    $"0x00b8 trade with {CharacterName(them)}: flags 0x{flags:x2}",
+                    still: () => IsLatestState(trade, c, seq));
             }
             catch (Exception ex) when (IsOutputFailure(ex)) { }
         }

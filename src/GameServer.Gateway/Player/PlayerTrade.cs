@@ -27,5 +27,8 @@ public sealed class PlayerTrade(Player a, Player b)
     /// <summary>Items absent from each owner's inventory view. An offer can be cancelled before its removal is sent.</summary>
     public readonly Dictionary<Player, HashSet<uint>> Hidden = new() { [a] = [], [b] = [] };
 
+    /// <summary>Per client: monotonic sequence number for <c>0x00b8</c> trade-state snapshots.</summary>
+    public readonly Dictionary<Player, long> StateSeq = new() { [a] = 0, [b] = 0 };
+
     public Player Other(Player c) => ReferenceEquals(c, A) ? B : A;
 }
