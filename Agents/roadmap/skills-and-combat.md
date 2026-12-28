@@ -6,6 +6,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Compare weapon-based trap visuals and lingering ground after the owner leaves during a long party encounter.
 - Compare minion spawn positions near obstacles during repeated casts and triggered summons.
 - Check the rise timing of alternate zombie and skeleton models with a second player.
 - Compare Kinetic Rain orb retirement on burst and expiry from a second client.

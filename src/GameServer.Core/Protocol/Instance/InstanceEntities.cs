@@ -2530,10 +2530,10 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     public const byte ActorComponentIndex = 9;
 
     internal static void WriteSkillList(BlobWriter w, IReadOnlyList<GrantedSkill> skills,
-        IReadOnlyList<VaalSoulBudget>? souls = null)
+        IReadOnlyList<VaalSoulBudget>? souls = null, bool includeParent = true)
     {
         w.U8(checked((byte)skills.Count));
-        foreach (var s in skills) WriteSkillRecord(w, s);
+        foreach (var s in skills) WriteSkillRecord(w, s, includeParent);
         WriteSoulBudgets(w, souls);
         w.U32(0);
     }
@@ -2545,15 +2545,16 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     }
 
     /// <summary>One skill record (<c>0x14219d650</c>), as the 0x40 list and the 0x20 update carry it.</summary>
-    internal static void WriteSkillRecord(BlobWriter w, GrantedSkill s)
+    internal static void WriteSkillRecord(BlobWriter w, GrantedSkill s, bool includeParent = true)
     {
         w.U16(s.Id)
          .U8(0).U32(s.EffectsPerLevelRow)      // GEPL reference
          .U8(0).U32(s.StatSetsPerLevelRow);    // its stat set
         foreach (var (row, _) in s.ExtraStatSets) w.U8(0).U32(row);   // one more stat-set reference per additional set
         // 0x14219df60: without bit1 a raw Vaal stored-use count makes the constructor zero its soul inputs.
-        w.U8((byte)((s.VaalResourcesEnabled ? 2 : 0) | (s.Parent is not null ? 1 : 0)));
-        if (s.Parent is { } parent) w.U32(parent.Object).U16(parent.Skill);
+        bool hasParent = includeParent && s.Parent is not null;
+        w.U8((byte)((s.VaalResourcesEnabled ? 2 : 0) | (hasParent ? 1 : 0)));
+        if (hasParent && s.Parent is { } parent) w.U32(parent.Object).U16(parent.Skill);
         w.U8(checked((byte)s.Supports.Count));
         foreach (var support in s.Supports)
         {

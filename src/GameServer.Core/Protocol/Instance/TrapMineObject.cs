@@ -17,7 +17,10 @@ public sealed record TrapMineObject(int X, int Y, bool Mine, IReadOnlyList<Grant
         w.U16(0);
         Pool(w, 1); Pool(w, 0); Pool(w, 0); w.U8(0);
         w.WStr32("").U16(0).U8(0).U32(0).U32(0).U8(0x40).U8(0);
-        PlayerObject.WriteSkillList(w, Skills);
+        // Proxy skills already carry their effective stats. A mine/trap can be replayed before its owner is known,
+        // or outlive that owner; the native reader throws if its optional parent reference cannot be resolved.
+        // Keep server ownership on the records, but serialize this independent Actor without that wire dependency.
+        PlayerObject.WriteSkillList(w, Skills, includeParent: false);
         // No StateMachine: every trap and mine type reads 8 components on create, Positioned through
         // DiesAfterTime (client.db object_types), and StateMachine comes after that read prefix.
         w.U8(0);
