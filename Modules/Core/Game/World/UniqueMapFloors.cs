@@ -440,7 +440,8 @@ public static class UniqueMapFloors
             // Doomed for the seconds really left (AddPlayerDebuff; ApplyPlayerDebuff is private in Game).
             foreach (var p in players)
                 if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !HasPlayerDebuff(p, ObaDoomedBuffRow))
-                    try { await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(), run.Countdown, true); }
+                    try { await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(),
+                        run.Countdown, true); }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                         { Console.WriteLine($"[gateway] Doomed apply failed: {ex.Message}"); }
             SaveObaTimer(player, run);
