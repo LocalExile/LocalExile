@@ -297,7 +297,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Eater/Exarch packs roll data-driven counts and three of eight pack types sampled uniformly, with weighted random
   members, fixed entries and a data-driven pack-boss chance (old Tentacle Mass / Flame Wraith chance modifiers no
   longer affect champions); Altars roll two distinct targets, non-repeating downsides and spawn an Eldritch pack on
-  activation (not checked live).
+  activation. Each cleared influence pack, including those added by altars, rolls a 10% base chance (estimated).
 - Normal Atlas nodes with a socketed Voidstone can reveal anomalies in their quadrant from T16 (including
   Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
   without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
