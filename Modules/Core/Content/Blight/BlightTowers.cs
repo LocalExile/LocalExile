@@ -302,10 +302,11 @@ public static class BlightTowers
         return Math.Max(10.0, tower.Radius * Math.Max(0.25, 1.0 + (genericPct + specificPct) / 100.0) * empowerRadius);
     }
 
-    /// <summary>Exact 3.29.3c base cast/cooldown interval in seconds (with _buff1..3 cooldown
-    /// reductions on Glacial Cage and Stone Gaze). The Scout and Sentinel towers pace on their summon
-    /// cooldown (8 s / 10 s). Cast speed (the Empowering aura and the tower's anoints) only shortens a
-    /// cast, so it never shortens the cooldown of a cooldown-gated tower; cooldown recovery does.</summary>
+    /// <summary>Base cast/cooldown interval in seconds: the 3.29.3c client's (with _buff1..3 cooldown
+    /// reductions on Glacial Cage and Stone Gaze), except Chilling and Seismic, which pace on the server's
+    /// own intervals. The Scout and Sentinel towers pace on their summon cooldown (8 s / 10 s). Cast speed (the
+    /// Empowering aura and the tower's anoints) only shortens a cast, so it never shortens the cooldown of a
+    /// cooldown-gated tower; cooldown recovery does.</summary>
     public static double BaseInterval(string towerId, int empower, IReadOnlyDictionary<uint, int> ringStats)
     {
         if (towerId == "LightningStormTower") return 10.0;

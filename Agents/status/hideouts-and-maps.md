@@ -187,8 +187,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Olmec's Sanctum central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
   Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
-- Blight tower cooldowns ignore cast speed: Glacial Cage, Stone Gaze, Freezebolt, Chilling, Seismic
-  and Summoning Towers ([Blight](../docs/game/blight.md)).
+- Cast speed does not change the pace of Blight's Glacial Cage, Stone Gaze, Freezebolt and Summoning Towers
+  (client cooldowns), or of its Chilling and Seismic Towers (the server's own intervals)
+  ([Blight](../docs/game/blight.md)).
 
 ## Partly working
 
@@ -200,8 +201,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   sealing and species-gated recipes. Closing it clears manual beast choices. Full live verification is pending.
 - World/hideout hydration, 0x008f header/shuffle, HideoutRules 17, wake keys, Brequel 0x2eb4 (live check pending).
 - Legion alert, Betrayal board and Ultimatum HUD state sync ([encounters](../docs/game/league-encounters.md)).
-- Blight: that cast speed does not change the pace of Scout, Sentinel and Lightning Storm Towers
-  is unchecked in the client ([Blight](../docs/game/blight.md)).
 - Abyssal Depths uses interactive ladders in both directions. A live return to Park showed one entrance on re-entry.
   Dedicated boss arenas filter guaranteed Atlas strongboxes and spirits. Mirage projectile kills now
   reach effects that accept kills by the player's proxies.
@@ -635,7 +634,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
   Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.
-  Cast speed does not shorten the cooldowns of Glacial Cage, Stone Gaze, Freezebolt, Lightning Storm or minion towers.
+  That cast speed does not change the pace of Scout, Sentinel and Lightning Storm Towers is unchecked in the client.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
