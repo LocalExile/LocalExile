@@ -261,13 +261,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Species Vulnerability and Enfeeble on hit apply at the mod level; their Flammability on hit does nothing yet.
 - Rare monsters can roll of Fleeing (flight behind Frost Walls), but not on essence, Legion, mine or Abyss ones
   ([14](../docs/protocol/14-monster-packs.md)).
-- The Sanguine Siren's screech applies Temporal Chains on hit (headless checks only).
+- The Sanguine Siren's screech applies Temporal Chains on hit (its debuff icon seen on 3.29.3d).
 - The map's Consuming Phantasm chases, bursts and leaves shocking lightning ground; its damage is not seen in-game.
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
 - The alt gem Gemling Corpsemage's zombies land and hit but show no fall on the client. No fire golem yet.
-- Brute hook hits always inflict a short, heavier bleeding (headless checks only).
+- Brute hook hits always inflict a short, heavier bleeding (an icon after the hook seen on 3.29.3d, tooltip not read).
 - Colossal Leap brings up to 30 Unstable Aberrations (our safety limit; the client names none), with no Caustic
   Ground. They are put on the usual ring of 20 cells around the landing (our choice).
 - Spectral Sawblade bounces off terrain at random.
@@ -307,7 +307,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - A hostile animated two-hand sword deals its skill's 20% less Melee Splash damage (hit damage verified live).
   Its splash onto nearby targets is not implemented.
 - Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions;
-  several summon none yet (headless check).
+  several summon none yet (headless check). Xixic's offering glow on its minions was seen on 3.29.3d.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -728,8 +728,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `GolemDamage.cs`, `Luminary.cs`, `MinionTactics.cs`.
 - Burtok hits put on Bone Roil, Grasping Vines rares put on Thorned Vines; the client shows both icons.
 
-- Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless checks).
-- Benevolent rares give allies within 50 five seconds of damage immunity every six seconds (not seen on the client).
+- Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless checks;
+  no charge icon seen on the client).
+- Benevolent rares give allies within 50 five seconds of damage immunity every six seconds (the pulsing glow seen on
+  3.29.3d; the immunity not tried there).
 - A Marketplace statue, Marceus the Emperor Radiant statue or a Perandus guard under Tempest Shield lashes back
   with lightning on a block (headless only).
 
