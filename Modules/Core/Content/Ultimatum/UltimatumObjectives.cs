@@ -243,8 +243,7 @@ public sealed partial class UltimatumModule
                     if (broken || peer.Closed || peer.LeavingArea || (tracked && peer.Connection.WorldOutput.Closed)) continue;
                     if (!peer.Connection.WorldOutput.Has(id) && (tracked || !had)) continue;
                     try { await SendWorldRemoval(peer, id, label); }
-                    catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException
-                        or ObjectDisposedException) { broken = true; }
+                    catch (Exception e) when (IsOutputFailure(peer, e)) { broken = true; }
                 }
             }
         }
@@ -253,7 +252,11 @@ public sealed partial class UltimatumModule
 
     async Task ShowAllObjectives(Player p, Live live)
     {
-        foreach (var peer in Clients(p)) await ShowObjectives(peer, live);
+        foreach (var peer in Clients(p))
+        {
+            try { await ShowObjectives(peer, live); }
+            catch (OutputWriteFailedException) { }
+        }
     }
 
     async Task ShowObjectives(Player p, Live live)
@@ -298,7 +301,8 @@ public sealed partial class UltimatumModule
                 if (view.Npc == 0)
                 {
                     var at = p.Layout.Near((live.X + 16, live.Y));
-                    view.Npc = await SpawnNpc(p, host with { StateMachine = NpcStates(host, live) }, at.X, at.Y, 0);
+                    view.Npc = await SendChecked(p, () => SpawnNpc(
+                        p, host with { StateMachine = NpcStates(host, live) }, at.X, at.Y, 0));
                 }
             }
             return;
@@ -307,7 +311,8 @@ public sealed partial class UltimatumModule
         if (view.Npc != 0 && view.NpcState != npcState && Npcs.Find(UltimatumTables.Trialmaster) is { } npc
             && NpcStates(npc, live) is { } npcStates && npc.Components?.ToList().IndexOf("StateMachine") is >= 0 and var component)
         {
-            await SendWorldRecord(p, view.Npc, InstanceEntities.StateMachineUpdate(view.Npc, (byte)component, npcStates), null);
+            await SendChecked(p, () => SendWorldRecord(
+                p, view.Npc, InstanceEntities.StateMachineUpdate(view.Npc, (byte)component, npcStates), null));
             view.NpcState = npcState;
         }
         var altarType = AltarData;
@@ -337,12 +342,14 @@ public sealed partial class UltimatumModule
                     InstanceEntities.ObjectTypeHash(AltarType), body.Blob()),
                 "Ultimatum altar", awaitBirth: false))) return;
         }
-        else if (state != view.AltarState) await SendWorldRecord(p, live.Altar, InstanceEntities.StateMachineUpdate(live.Altar,
-            (byte)altarType.Components.ToList().IndexOf("StateMachine"), states), null);
+        else if (state != view.AltarState) await SendChecked(p, () => SendWorldRecord(
+            p, live.Altar, InstanceEntities.StateMachineUpdate(live.Altar,
+                (byte)altarType.Components.ToList().IndexOf("StateMachine"), states), null));
         if (view.AltarMaximum != maximum)
-            await SendWorldRecord(p, live.Altar, InstanceEntities.StatsUpdate(live.Altar,
-                [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)]), null);
-        if (view.AltarLife != life) await SendWorldRecord(p, live.Altar, InstanceProtocol.LifeUpdate(live.Altar, life), null);
+            await SendChecked(p, () => SendWorldRecord(p, live.Altar, InstanceEntities.StatsUpdate(live.Altar,
+                [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)]), null));
+        if (view.AltarLife != life) await SendChecked(p, () => SendWorldRecord(
+            p, live.Altar, InstanceProtocol.LifeUpdate(live.Altar, life), null));
         view.AltarState = state; view.AltarMaximum = maximum; view.AltarLife = life;
         await ShowRange(p, live, view);
 
@@ -376,8 +383,8 @@ public sealed partial class UltimatumModule
                     "Ultimatum capture rune", awaitBirth: false))) return;
             }
             else if (view.Shown.GetValueOrDefault(id) != stage)
-                await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
-                    (byte)runeType.Components.ToList().IndexOf("StateMachine"), sm), null);
+                await SendChecked(p, () => SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
+                    (byte)runeType.Components.ToList().IndexOf("StateMachine"), sm), null));
             view.Shown[id] = (uint)stage;
         }
         await ShowMarks(p, live, view, objective.State);
@@ -427,8 +434,9 @@ public sealed partial class UltimatumModule
             }
             else if (view.Shown.GetValueOrDefault(id) != clip)
             {
-                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 1),
-                    captured && order == 0 ? "Ultimatum circle captured: fades out" : null);
+                await SendChecked(p, () => SendWorldRecord(p, id,
+                    InstanceProtocol.AnimationUpdate(id, 0, clip, 1),
+                    captured && order == 0 ? "Ultimatum circle captured: fades out" : null));
                 if (captured) live.CapturedGoneAt = AreaTime(p) + CircleFadeSeconds;
             }
             view.Shown[id] = clip;
@@ -486,37 +494,45 @@ public sealed partial class UltimatumModule
             ? live.Run.Objective : null;
         // The 0x0164 dispatcher receives instance +8 (0x142150b72). Kind 3 writes
         // +0xd7cc there (0x142156ce0), the fraction the HUD reads at instance +0xd7d4.
-        await channel.Send(InstanceHeist.HudGauge(BitConverter.SingleToUInt32Bits(objective?.Progress ?? 0), 3));
+        await SendChecked(p, () => channel.Send(
+            InstanceHeist.HudGauge(BitConverter.SingleToUInt32Bits(objective?.Progress ?? 0), 3)));
         if (objective?.State is { Kind: UltimatumObjective.Kind.Conquer } state)
         {
             (uint X, uint Y)[] cells = [.. state.Circles.Where(c => c.Seconds < state.Target).Select(c => ((uint)c.X, (uint)c.Y))];
             if (!view.RuneArrows.SequenceEqual(cells))
             {
+                await SendChecked(p, () => channel.Send(
+                    InstanceUltimatum.RuneArrows(cells), $"0x02c9 UltimatumRules rune arrows ({cells.Length})"));
                 view.RuneArrows = cells;
-                await channel.Send(InstanceUltimatum.RuneArrows(cells), $"0x02c9 UltimatumRules rune arrows ({cells.Length})");
             }
         }
         else if (view.RuneArrows.Length > 0)
         {
+            await SendChecked(p, () => channel.Send(
+                InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared"));
             view.RuneArrows = [];
-            await channel.Send(InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared");
         }
     }
 
     async Task ClearRuneArrows(Player p, View view)
     {
         if (view.RuneArrowsExitCleared) return;
+        await SendChecked(p, () => PlayerOf(p).Send(
+            InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared"));
         view.RuneArrowsExitCleared = true;
         view.RuneArrows = [];
-        await PlayerOf(p).Send(InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared");
     }
 
     async Task PublishProgress(Player p, Live live)
     {
         foreach (var peer in Clients(p))
         {
-            await ShowObjectives(peer, live);
-            await Progress(peer, live);
+            try
+            {
+                await ShowObjectives(peer, live);
+                await Progress(peer, live);
+            }
+            catch (OutputWriteFailedException) { }
         }
     }
 
