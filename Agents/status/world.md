@@ -212,8 +212,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Firestorm and Lightning Storm hit the cells the client draws its strikes on (`ClientStorm`,
   [03](../docs/protocol/03-area-and-world.md)); strike cells and times seen live on 3.29.3d.
   The storm traps on a Betrayal safehouse's reward chest run the same cast (not checked live).
-  Putrifying checks corpses through the last wave.
-  Firestorm and Lightning Storm use native art and shared storm falls. Putrifying checks corpses through the last wave.
+  Firestorm and Lightning Storm use native art. Putrifying checks corpses through the last wave.
   The Maelström Cell's Lightning and Final Dario summon his Orb of Storms daemon (checked headless).
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
