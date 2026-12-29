@@ -893,7 +893,8 @@ public static partial class Game
                         {
                             using var planning = player.BeginPlanningBlockers(now);
                             if (CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && current()
-                                && player.Area == castArea
+                                && player.Area == castArea && player.PendingTransfer is null
+                                && !player.Closed && !player.LeavingArea
                                 && player.PlayerLife > 0
                                 && player.Summons.Fighters.TryGetValue(summoned, out var fighter)
                                 && !fighter.Monster.Dead && fighter.Monster.Life > 0)
