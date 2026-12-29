@@ -537,6 +537,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
   Extreme Archaeology's +200% radius and +100% placement range are folded into the composed area stats that the
   placement preview reads; `ExpeditionEncounter.MakePlan` does not add them a second time (preview retest pending).
+  Retail encounter choreography updates cover detonator/warning light state machines, progressive fuse burn-out,
+  immediate explosive destroy, persistent radius-scorched poles, staggered buried monster emergence, leader combat,
+  in-place chests, wake-zone scenery, completed-area replay, and tutorial flag/voice parity.
 - [Incursion](../docs/game/league-encounters.md) architects carry upgrade or replacement minimap icons.
 - [Alva and Chronicles](../docs/game/league-encounters.md) on 3.29.3d. Two clients completed 12 incursions across
   four tier 16 maps, including a guest opening a passage, owner disconnect and retry, and a Timelines Chronicle.
