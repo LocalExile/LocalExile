@@ -377,9 +377,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The mirror's living fog monsters leave the area when the encounter ends (robot-checked).
 - Campaign Delirium Mirrors from act 5, not for level 72+ below area level 65; no cluster jewels or Splinters there.
 - Nightmare maps apply their levelled hexes while the player is in the map.
-- Nightmare-only mods applied: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
-  Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
-  ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
+- Some Nightmare-only mods apply ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
+- Monster hits use the player's Marks ([maps](../docs/game/maps.md#monster-hit-modifiers)).
 - Labyrinth Hazards: pop-up totems with Temporal Chains, +50% damage taken and movement-skill damage auras; they
   revive after 6 s and give no rewards. The three shield variants protect nearby monsters while alive.
 - Nightmare maps support Searing Runes and Shaper-Touched rares. The Maven follower remains open.
@@ -522,9 +521,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (full-stack conversion and full-orb upgrades), all four Harbinger scarabs, and composed Atlas/Idol map stats.
   Under a Massive Shrine the encounter still uses 10,000 points. One wave death left 9,802 points,
   displayed as 15,684 of 16,000 life and restored to 9,802 of 10,000 when the aura ended on 3.29.3d.
-  Not yet: the sky beam, flameblast and upheaval land once instead of as their trigger cascade, the ball lightning
-  hits once instead of zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece
-  assembly.
+  Not yet: the flameblast lands once instead of as its trigger cascade, the ball lightning hits once instead of
+  zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece assembly.
 
 - Map owners can collect and deploy a [buried Sentinel](../docs/game/league-encounters.md#buried-sentinels).
 - Expedition in maps, Acts 6-10 and Logbooks supports explosive placement/undo (`0x02ca` `0x02`), detonation,

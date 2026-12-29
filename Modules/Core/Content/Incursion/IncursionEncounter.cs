@@ -34,6 +34,12 @@ namespace GameServer.Modules.Incursion;
 /// </summary>
 public sealed class IncursionEncounter
 {
+    /// <summary>Delay after <see cref="FadeTeleportPlayer"/> returns (0.18 s fade-out + 0.25 s fade-in = 0.43 s total,
+    /// returning while fade-in is still active) before closing the portal and fountaining incursion rewards.</summary>
+    const double ReturnPostFadeDelaySeconds = 0.30;
+    /// <summary>Length of the closing portal animation (<c>Alva_Cazar_Altar/rig.amd</c>: <c>fadein_present [1000]</c>).</summary>
+    const double PortalFadeInSeconds = 1.0;
+
     /// <summary>The session quest flag Alva's "Enter Incursion" NPCTalk row requires (QuestFlag1), as Delve's
     /// DelveOwner is one: the client lists the option and the Gateway lets it through only with it.</summary>
     public const string OwnerFlag = "IncursionOwner";
@@ -1429,6 +1435,9 @@ public sealed class IncursionEncounter
         }
         bool spotSuccess = killed.Count > 0 || run.Killed > 0;
         if (spotSuccess) live.AnySuccess = true;
+        uint portalId = live.Portal;
+        var portalViewer = portalId != 0 ? Clients(player).Prepend(player).FirstOrDefault(c => Current(c) && c.HasClient && c.Frames.Running) : null;
+        var portalArea = portalViewer?.Area;
         var inside = await Return(player, live);
         IReadOnlyList<uint> leftovers;
         Reward[] rewards;
@@ -1439,16 +1448,42 @@ public sealed class IncursionEncounter
             rewards = [.. live.Rewards];
             live.Rewards.Clear();
         }
-        await PayRewards(player, live.AlvaCell, rewards);
+        byte[] close = portalId != 0 ? InstanceEntities.TransitionableUpdate(portalId, IncursionWire.PortalTransitionable, 3) : [];
+        if (portalId != 0 && portalArea is not null)
+        {
+            // Disable interaction immediately at t = 0 so neither live clients nor late joiners during the 1.30 s
+            // teardown window can click the closing portal; AreaObjectRecords retains InteractionAction 0 immediately.
+            await EndRecord(player, portalId, "IncursionPortal1 interaction 0",
+                InstanceEntities.ComponentUpdate(portalId, IncursionWire.PortalInteraction, [0]));
+            byte[] remove = InstanceProtocol.RemoveObject(portalId, InstanceProtocol.WorldOrderEnd, 0);
+            // CommitAfter runs after fade-in finishes (or immediately on rules reload) so live clients see the full
+            // fadein_present clip before removal. Late joiners between +0.30 s and +1.30 s still receive
+            // Transitionable 3 without its opening animation, but InteractionAction is already 0 until removal.
+            CommitAfter(portalArea, ReturnPostFadeDelaySeconds, here =>
+            {
+                if (here.Objects.Has(portalId))
+                    here.Delta.Add(portalId, close, "IncursionPortal1 transitionable 3");
+            });
+            CommitAfter(portalArea, ReturnPostFadeDelaySeconds + PortalFadeInSeconds, here =>
+            {
+                if (here.Objects.Has(portalId))
+                    here.Delta.RemoveSharedObject(portalId, remove, "spent incursion portal");
+            });
+        }
+        await PayRewards(player, live.AlvaCell, rewards,
+            delaySeconds: ReturnPostFadeDelaySeconds,
+            staggerSeconds: ChestAnimations.ChestFountainIntervalSeconds);
         await RemoveRoom(player, live, leftovers);
         await UpdateTemple(inside, temple);
         if (live.Effect != 0) await RemoveEffect(player, live);
         await EndRecord(player, live.Alva, "Alva lookat 2",
             InstanceEntities.StateMachineUpdate(live.Alva, IncursionWire.AlvaStateMachine, new StateMachineData([2, 1, 0], 0)));
-        await EndRecord(player, live.Portal, "IncursionPortal1 transitionable 3",
-            InstanceEntities.TransitionableUpdate(live.Portal, IncursionWire.PortalTransitionable, 3));
-        // A late join replays the transition without its opening animation, which leaves a clickable Time Portal.
-        await EndRecord(player, live.Portal, "spent incursion portal");
+        if (portalId != 0 && portalArea is null)
+        {
+            await EndRecord(player, portalId, "IncursionPortal1 transitionable 3", close);
+            // A late join replays the transition without its opening animation, which leaves a clickable Time Portal.
+            await EndRecord(player, portalId, "spent incursion portal");
+        }
         uint finishedAlva = live.Alva;
         if (finishedAlva != 0)
         {
@@ -1486,7 +1521,8 @@ public sealed class IncursionEncounter
 
     // Commit all items to the instance before publishing any. Allocation runs exactly once, for the
     // original killer when present. A party member leaving during the burst must not take the rest with them.
-    static async Task PayRewards(Player player, (int X, int Y) at, Reward[] rewards)
+    static async Task PayRewards(Player player, (int X, int Y) at, Reward[] rewards,
+        double delaySeconds = 0, double staggerSeconds = 0)
     {
         if (rewards.Length == 0 || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
         var instance = player.Instance;
@@ -1503,15 +1539,24 @@ public sealed class IncursionEncounter
             var id = instance.Ground.Add(ground, by);
             placed.Add((id, ground, $"Incursion reward 0x{id:x} at ({cell.X}, {cell.Y})"));
         }
-        await PresentRewards(player, placed);
+        await PresentRewards(player, placed, delaySeconds, staggerSeconds);
     }
 
     // A stone or keg can outlive its sender's visit. Stay in the same instance and let
     // PresentDrops skip earlier replay and hand off the whole batch on a failed write.
-    internal static Task PresentRewards(Player player, List<(uint Id, WorldItemObject Item, string Log)> placed, double delaySeconds = 0)
+    internal static Task PresentRewards(Player player, List<(uint Id, WorldItemObject Item, string Log)> placed, double delaySeconds = 0) =>
+        PresentRewards(player, placed, delaySeconds, 0);
+
+    internal static Task PresentRewards(Player player, List<(uint Id, WorldItemObject Item, string Log)> placed,
+        double delaySeconds, double staggerSeconds)
     {
-        var sender = Current(player) ? player : player.Instance.PlayersExcept(player.Id).FirstOrDefault() ?? player;
-        return Delivered(sender, PresentDrops(sender, placed, delaySeconds));
+        var sender = Clients(player).Prepend(player).FirstOrDefault(c => Current(c) && c.HasClient && c.Frames.Running && GameEvents.AllowsLoot(c))
+            ?? Clients(player).Prepend(player).FirstOrDefault(c => Current(c) && c.HasClient && c.Frames.Running)
+            ?? Clients(player).Prepend(player).FirstOrDefault(c => Current(c) && GameEvents.AllowsLoot(c))
+            ?? (Current(player) ? player : player.Instance.PlayersExcept(player.Id).FirstOrDefault() ?? player);
+        return Delivered(sender, staggerSeconds > 0
+            ? PresentDrops(sender, placed, delaySeconds, staggerSeconds)
+            : PresentDrops(sender, placed, delaySeconds));
     }
 
     /// <summary>The run's owner has gone: its monsters and objects are removed, those still inside are put back, nothing is

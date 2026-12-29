@@ -1057,6 +1057,7 @@ public static partial class Game
         int action;
         (int X, int Y) here;
         double getupSeconds = 0;
+        string ao = PlayerAnimatedObject(player);
         using (ProjectileMutation(player))
         {
             double now = ProjectileWorldTime(player);
@@ -1068,7 +1069,6 @@ public static partial class Game
             // The client plays its class's getup clip in place (0x141c6fd70, speed 1) and takes nothing else until it
             // ends (0x141c6fe10): hold provisionally here and anchor to the send frame's countdown in atGate so a Move
             // sent during getup never arrives before the client finishes getting up (which would discard its path).
-            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
             if (Animations.ClipLengthMs(ao, "getup") is int getup)
             {
                 getupSeconds = getup / 1000.0;

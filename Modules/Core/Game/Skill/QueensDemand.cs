@@ -22,6 +22,7 @@ public static partial class Game
     static bool ScheduleQueensDemand(Player player, ushort id, (int X, int Y) aim, int castMs, double start,
         int interruption, Func<bool> actionCurrent)
     {
+        double release = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using var mutation = ProjectileMutation(player, advance: false);
         var parent = SupportedSkill(player, id);
         if (parent.WornGrant is not { EffectId: QueensDemandEffect } grant) return false;
@@ -32,7 +33,6 @@ public static partial class Game
             && SameTriggerSource(parent, SupportedSkill(player, id));
         if (!Current()) return false;
         double seconds = castMs / 1000d;
-        double release = Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
         int repeats = SpellRepeats(player, id, parent.Effect);
         int seals = UnleashSeals(player, id, parent, ProjectileWorldTime(player), spend: true);
         double sealMore = Math.Max(0, 1 + GolemStat(parent.Stats, Stat.SupportSpellRapidFireRepeatUseDamagePlusPctFinal) / 100d);

@@ -280,6 +280,28 @@ public static class HarbingerCatalog
     public static VarietyKit KitFor(string varietyId) =>
         VarietyKits.GetOrAdd((varietyId, SkillCatalog.CooldownHookRevision), static key => LoadVarietyKit(key.Id));
 
+    /// <summary>The trigger cascade row granted immediately after a child skill in the variety's GrantedEffects, or 0
+    /// when the next row is not one. client.db has no column naming a cascade's triggered child -- the child carries
+    /// <c>cast_on_trigger_cascade_event</c> and the actor pairs them at cast time -- but MonsterVarieties lists each
+    /// pair side by side: an Avatar row that grants one of (6707 AttachedAvatarSkyBeam, 8549 TriggerCascadeMinionFive),
+    /// (3356 HarbingerUpheaval, 8551 TriggerCascadeMinionEight2) or (8699 AttachedVaalChargedBlast2,
+    /// 8554 TriggerCascadeMinionVaalFlameblast2) lists the two adjacently; other Avatar rows (Avatar1, Avatar15,
+    /// Avatar18) grant no cascade. Avatar13 and Avatar23 have two such pairs, AvatarBossAtlas,
+    /// AvatarBossAtlasSupporter_ and AvatarSummonedBoss three. Taking only the next row keeps the second pair's
+    /// cascade off the first pair's child.</summary>
+    public static int CascadeRow(string varietyId, int childRow)
+    {
+        var variety = Game.Monsters.Find(varietyId);
+        if (variety?.GrantedEffects is not { Count: > 0 } effects) return 0;
+        for (int i = 0; i + 1 < effects.Count; i++)
+        {
+            if (effects[i] != childRow) continue;
+            return Program.Skills.EffectId(effects[i + 1]) is { } id
+                && id.StartsWith("TriggerCascade", StringComparison.Ordinal) ? effects[i + 1] : 0;
+        }
+        return 0;
+    }
+
     static VarietyKit LoadVarietyKit(string varietyId)
     {
         var variety = Game.Monsters.Find(varietyId);

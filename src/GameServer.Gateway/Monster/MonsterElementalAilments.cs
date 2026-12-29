@@ -1438,7 +1438,8 @@ public sealed class MonsterElementalAilments
     /// never_ignite_chill_freeze_shock, and the per-ailment never_* stats; never_freeze_or_chill covers both cold
     /// ailments.</summary>
     public static bool CannotInflict(string ailment, Func<uint, int> attacker) =>
-        attacker(Stat.CannotInflictStatusAilments) != 0 || attacker(Stat.NeverIgniteChillFreezeShock) != 0
+        attacker(Stat.NeverAnyAilment) != 0 || attacker(Stat.CannotInflictStatusAilments) != 0
+        || attacker(Stat.NeverIgniteChillFreezeShock) != 0
         || attacker(ailment switch
         {
             "ignite" => Stat.NeverIgnite,

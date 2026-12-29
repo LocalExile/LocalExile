@@ -29,7 +29,7 @@ public static partial class Game
             && !player.Paused && player.PendingTransfer is null
             && GemSourceLifetimeCurrentLocked(player, skillId, effect, source);
         double contact = (swingAt ?? AreaTime(player)) + castMs / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(contact)), () =>
         {
             if (!Current()) return;

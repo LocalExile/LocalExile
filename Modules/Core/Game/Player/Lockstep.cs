@@ -489,7 +489,7 @@ public static partial class Game
         InstanceTransfer.UseSkillOnObject? use = null, staleUse = null;
         using (ProjectileMutation(player, phase: "lockstep"))
         {
-            if (player.Closed || player.LeavingArea) { ClearLockstepPreFrames(player); return; }
+            if (player.Closed || player.LeavingArea) { ClearLockstepPreFrames(player); LockstepBlinkFrames.Remove(player); return; }
             // What a dead player asked for dies with it: a skill kept for the revival moved it off its checkpoint.
             if (player.PlayerLife == 0)
             {
@@ -507,6 +507,7 @@ public static partial class Game
                 player.LockstepActionBackswingSnapped = false;
                 player.LockstepUse = null;
                 ClipCombos.Remove(player);
+                LockstepBlinkFrames.Remove(player);
                 return;
             }
             // A predictive client keeps its own walk: the frame pass is a lockstep client's only.
@@ -686,7 +687,13 @@ public static partial class Game
                     HoldLockstepSkill(player, sequence, frameStart, at, player.LockstepSkill.Aim, player.LockstepSkill.Flags, cannotPreQueue);
                     skillBusySet = player.LockstepBusyUntil;
                 }
-                else if (moveFree && !pinned && LockstepMoveDue(player, frameStart) is { } due)
+                else if (moveFree && !pinned
+                    // Both held and fresh Moves defer 1 frame after a blink so 0x01ce executes from the pre-blink
+                    // cell; RefreshBlinkOnMove runs on the deferred Move frame.
+                    && !(LockstepBlinkFrames.TryGetValue(player, out var blinkFrame)
+                        && ReferenceEquals(blinkFrame.Area, player.Area)
+                        && blinkFrame.Frame == player.Connection.ServerFrame)
+                    && LockstepMoveDue(player, frameStart) is { } due)
                 {
                     target = due;
                     bool cancelsMineThrow = MineThrowAllowsMove(player, frameStart);
@@ -781,7 +788,7 @@ public static partial class Game
     // client started it five frames later, and its walk trailed the server's by up to 18 cells.
     static void HoldForChannelEndClip(Player player, double frameStart)
     {
-        string fallbackAo = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string fallbackAo = PlayerAnimatedObject(player);
         string ao = WornMorph(player)?.Model ?? fallbackAo;
         var weapon = AnimationWeaponProfileFor(player);
         var clip = Animations.ActionClip(ao, weapon, "ChannelEnd", 0)
@@ -1595,7 +1602,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         if (duration <= 0 || SkillCatalog.ActionTypeId(effect) != "FlameDash" || SpellRepeats(player, skill, effect) > 0
             || MovementSkillDelayed(player, start, sequence, player.ActionCount + 1)) return null;
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         return Animations.SkippedCastWindow(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile, start, duration);
     }
 
@@ -1616,7 +1623,7 @@ public static partial class Game
         bool cannotCancelBeforeContact = Has(Stat.CannotCancelSkillBeforeContactPoint);
         var kind = !skills.IsProjectile(effect) && (skills.IsArea(effect) || skills.HasType(effect, "AreaSpell"))
             ? CastAnimationKind.Area : CastAnimationKind.Projectile;
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         var weapon = AnimationWeaponProfileFor(player);
         // The spell's own clip where the class ACT gives one (Firestorm's spell_aoe_maul frees at its lock_cancelling,
         // 766 of 1133 ms), else the projectile or area cast clip.
@@ -1650,7 +1657,7 @@ public static partial class Game
     {
         double seconds = LockstepAttackSeconds(player, skill, sequence);
         var skills = SkillsFor(player);
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         var weapon = AnimationWeaponProfileFor(player);
         if (skill == SkillCatalog.FirstSkillId)
             return Animations.DefaultAttackCutInSeconds(ao, weapon, sequence, seconds);

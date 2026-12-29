@@ -10,7 +10,7 @@ public static partial class Game
         (int X, int Y) centre, ushort sequence, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
         SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse, bool cryExerted,
         bool seismicExerted, int? rallyingDamage, IReadOnlyDictionary<uint, int>? areaStats,
-        VaalUseReservation payment, int impactRadius)
+        VaalUseReservation payment, int impactRadius, string ao)
     {
         var session = ProjectilesFor(player);
         var aftershockStats = EarthquakeAftershock(player, admitted, areaStats);
@@ -50,7 +50,7 @@ public static partial class Game
 
         session.StartVaalEarthquake(centre, skillId, now, aftershockStats.Seconds, runSeconds, Own(Stat.VaalEarthquakeMaximumAftershocks),
             VaalCurrent, at => Impact(at, impactRadius, step, VaalCurrent),
-            at => Impact(at, aftershockRadius, source, VaalCurrent), aftershockRadius);
+            at => Impact(at, aftershockRadius, source, VaalCurrent), aftershockRadius, ao);
     }
 
     public sealed partial class ProjectileSession
@@ -83,7 +83,7 @@ public static partial class Game
 
         internal void StartVaalEarthquake((int X, int Y) point, ushort skill, double now, double delay,
             double duration, int maximum, Func<bool> current, Action<(int X, int Y)> step,
-            Action<(int X, int Y)> aftershock, int radius)
+            Action<(int X, int Y)> aftershock, int radius, string ao)
         {
             if (!Active || !current()) return;
             ClearVaalEarthquake();
@@ -91,8 +91,6 @@ public static partial class Game
             if (Runtime.Now < at) Runtime.AdvanceTo(at);
             if (!Active || !current()) return;
             double runNow = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
-            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
-                ?? SkillsFor(Player).ClassFor(Player.Character.ClassRow).AnimatedObject;
             var runClip = Animations.RunClip(ao, AnimationWeaponProfileFor(Player));
             bool walkingActive = duration > 0 && maximum > 0;
             var run = new VaalEarthquakeRun(Player.Area, skill, runNow + duration, delay, Math.Max(0, maximum), current,

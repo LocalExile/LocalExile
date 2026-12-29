@@ -28,6 +28,23 @@ public static class CharacterBuildImports
             throw new InvalidDataException("Invalid character build import result.");
         foreach (var item in save.Inventories.Values.SelectMany(v => v))
             _ = CharacterSaves.FromSaved(item.Item, Program.Items).Payload();
+        if (save.ActiveAuras is { Count: > 0 } activeAuras)
+        {
+            if (activeAuras.Count > 32)
+                throw new InvalidDataException("The import contains too many active auras.");
+            var seenFamilies = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string? id in activeAuras)
+            {
+                if (string.IsNullOrEmpty(id)
+                    || !(StanceCatalog.IsSource(id) || (AuraCatalog.Supported(id) && !AuraCatalog.IsStance(id))))
+                    throw new InvalidDataException($"Imported active aura '{id}' is not supported.");
+                string family = StanceCatalog.IsSource(id) ? StanceCatalog.SourceFamily(id) : AuraCatalog.Family(id);
+                if (family != "Spellslinger" && !seenFamilies.Add(family))
+                    throw new InvalidDataException($"Imported build contains duplicate active aura '{id}'.");
+            }
+        }
+        if (save.Stance is { } stance && stance is not (StanceCatalog.BloodSelection or StanceCatalog.SandSelection))
+            throw new InvalidDataException($"Imported stance '{stance}' is invalid; expected 'Blood' or 'Sand'.");
         Program.GameLogicOrNull?.ValidateImportedBuild(converted, save);
         string summary = root.GetProperty("Summary").GetString() ?? "";
         string[] warnings = root.GetProperty("Warnings").Deserialize<string[]>() ?? [];
@@ -105,7 +122,9 @@ public static class CharacterBuildImports
             ExtraPassivePoints = build.ExtraPassivePoints, ClusterPassives = build.ClusterPassives, MainAscendancy = build.MainAscendancy,
             Descendancy = build.Descendancy, DescendancyNodes = build.DescendancyNodes,
             PantheonMajor = build.PantheonMajor, PantheonMinor = build.PantheonMinor,
-            ActiveAuras = null, PetrifiedBlood = null, Stance = null,
+            ActiveAuras = build.ActiveAuras is { Count: > 0 } ? [.. build.ActiveAuras] : null,
+            PetrifiedBlood = null,
+            Stance = build.Stance is StanceCatalog.BloodSelection or StanceCatalog.SandSelection ? build.Stance : null,
             ModuleData = MergeModuleData(current.ModuleData, build.ModuleData),
             Life = null, Mana = null, VitalsOwner = null, Tutorial = null, StartWeapon = null,
             AttackInPlaceSlots = null, SkillBarMask52 = null,

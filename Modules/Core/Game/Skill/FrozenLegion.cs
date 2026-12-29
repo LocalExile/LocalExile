@@ -19,12 +19,12 @@ public static partial class Game
         (int X, int Y) from, (int X, int Y) aim, ushort sequence, int castMs, int recovery,
         double? startedAt, CooldownUseTicket? ticket, Func<bool> castCurrent)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using var mutation = ProjectileMutation(player);
         if (ticket is not { State: { } state, FrozenLegionUses: > 0 } || !castCurrent()) return false;
         var session = ProjectilesFor(player);
         var parent = SupportedSkill(player, gem.Id);
-        double release = (startedAt ?? AreaTime(player)) + castMs / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double release = (startedAt ?? AreaTime(player)) + castMs / 1000d * spellAreaRelease;
         bool CastCurrent() => castCurrent() && player.ActionInterruptionGeneration == recovery
             && SameTriggerSource(parent, SupportedSkill(player, gem.Id));
         session.ScheduleContact(ProjectileRuntime.Time(release), CastCurrent, Place);

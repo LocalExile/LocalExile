@@ -42,13 +42,19 @@ public static partial class Game
         [Stat.BaseDamageTakenPlusPctFromShock] = 20,
     };
 
+    // Warlord's, Assassin's and Poacher's stats are from GrantedEffects 1182, 1213 and 4049, which the mod's daemon
+    // (DeadeyeDaemon) casts. The daemon has no Sniper's Mark; that row's value is not from those effects.
     static readonly MonsterMarkDefinition[] RandomMarkPool =
     [
-        new(MonsterWarlordsMarkBuffRow, "curse_warlords_mark", new Dictionary<uint, int>()),
+        new(MonsterWarlordsMarkBuffRow, "curse_warlords_mark", new Dictionary<uint, int>
+        {
+            [Stat.EnemyChanceToDoubleStunDurationPctVsSelf] = 40,
+            [Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad] = 200,
+        }),
         new(MonsterAssassinsMarkBuffRow, "curse_assassins_mark", new Dictionary<uint, int>
         {
             [Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] = 150,
-            [Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] = 25,
+            [Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] = 44,
         }),
         new(MonsterSnipersMarkBuffRow, "curse_snipers_mark", new Dictionary<uint, int>
         {
@@ -56,7 +62,8 @@ public static partial class Game
         }),
         new(MonsterPoachersMarkBuffRow, "curse_poachers_mark", new Dictionary<uint, int>
         {
-            [Stat.BaseAdditionalPhysicalDamageReductionPct] = -15,
+            [Stat.BaseAdditionalPhysicalDamageReductionPct] = -20,
+            [Stat.LifeGrantedWhenHitByAttacks] = 9,
         }),
     ];
 
