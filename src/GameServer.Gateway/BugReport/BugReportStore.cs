@@ -24,7 +24,7 @@ public sealed partial class BugReportStore : IBugReportStore
     readonly Lock _gate = new();
     readonly int _retentionLimit;
 
-    [GeneratedRegex(@"^br-\d{8}-\d{6}-[0-9a-f]{4}$")]
+    [GeneratedRegex(@"\Abr-\d{8}-\d{6}-[0-9a-f]{4}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 250)]
     private static partial Regex ReportIdRegex();
 
     public string ReportsDirectory { get; }
@@ -66,6 +66,10 @@ public sealed partial class BugReportStore : IBugReportStore
         string finalPath = PathFor(report.Id);
         string json = JsonSerializer.Serialize(report, BugReportJson.StoreOptions);
         if (!json.EndsWith('\n')) json += "\n";
+        byte[] bytes = Utf8NoBom.GetBytes(json);
+        if (bytes.Length > MaxFileBytes)
+            throw new InvalidOperationException(
+                $"Bug report '{report.Id}' ({bytes.Length} bytes) exceeds maximum file size ({MaxFileBytes} bytes).");
 
         lock (_gate)
         {
@@ -80,7 +84,7 @@ public sealed partial class BugReportStore : IBugReportStore
             string tmpPath = $"{finalPath}.tmp.{Guid.NewGuid():N}";
             try
             {
-                File.WriteAllText(tmpPath, json, Utf8NoBom);
+                File.WriteAllBytes(tmpPath, bytes);
                 File.Move(tmpPath, finalPath, overwrite: true);
             }
             finally
@@ -101,7 +105,7 @@ public sealed partial class BugReportStore : IBugReportStore
         if (!IsValidId(id)) return null;
         if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return null;
         string path = PathFor(id);
-        lock (_gate) return TryReadFile(path);
+        lock (_gate) return TryReadFile(path, id);
     }
 
     public IReadOnlyList<BugReport> ListRecent(int limit = 20)
@@ -137,18 +141,20 @@ public sealed partial class BugReportStore : IBugReportStore
         var files = new DirectoryInfo(ReportsDirectory).GetFiles("br-*.json");
         if (files.Length <= _retentionLimit) return;
 
-        int excess = files.Length - _retentionLimit;
         var candidates = new List<(FileInfo File, bool IsDraft, string SortKey)>(files.Length);
         foreach (var file in files)
         {
             string id = Path.GetFileNameWithoutExtension(file.Name);
             if (!IsValidId(id) || !IsPhysicalPath(file.FullName)) continue;
-            var report = TryReadFile(file.FullName);
+            var report = TryReadFile(file.FullName, id);
             bool isDraft = report is not null
                 && string.Equals(report.Status, BugReportStatus.Draft, StringComparison.OrdinalIgnoreCase);
             string sortKey = report?.CreatedUtc ?? file.LastWriteTimeUtc.ToString("O", CultureInfo.InvariantCulture);
             candidates.Add((file, isDraft, sortKey));
         }
+
+        int excess = candidates.Count - _retentionLimit;
+        if (excess <= 0) return;
 
         // Prune oldest non-Draft first, then oldest Draft.
         candidates.Sort((a, b) =>
@@ -181,7 +187,7 @@ public sealed partial class BugReportStore : IBugReportStore
         {
             string id = Path.GetFileNameWithoutExtension(file);
             if (!IsValidId(id)) continue;
-            if (TryReadFile(file) is { } report)
+            if (TryReadFile(file, id) is { } report)
                 result.Add((Path.GetFileName(file), report));
         }
         return result;
@@ -193,7 +199,7 @@ public sealed partial class BugReportStore : IBugReportStore
         return timeCmp != 0 ? timeCmp : string.CompareOrdinal(b.FileName, a.FileName);
     }
 
-    static BugReport? TryReadFile(string path)
+    static BugReport? TryReadFile(string path, string expectedId)
     {
         if (!File.Exists(path) || !IsPhysicalPath(path)) return null;
         try
@@ -202,7 +208,16 @@ public sealed partial class BugReportStore : IBugReportStore
             if (info.Length <= 0 || info.Length > MaxFileBytes) return null;
             byte[]? bytes = ReadBoundedBytes(path, MaxFileBytes);
             if (bytes is null) return null;
-            return JsonSerializer.Deserialize<BugReport>(bytes, BugReportJson.StoreOptions);
+            var report = JsonSerializer.Deserialize<BugReport>(bytes, BugReportJson.StoreOptions);
+            if (report is null
+                || !string.Equals(report.Id, expectedId, StringComparison.Ordinal)
+                || report.CreatedUtc is null
+                || report.Summary is null
+                || report.Status is null
+                || report.Source is null
+                || report.Category is null)
+                return null;
+            return report;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or JsonException or NotSupportedException)

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -72,7 +73,7 @@ public sealed record BugReport
     public string Category { get; init; } = BugReportCategory.Gameplay;
     public required string Summary { get; init; }
     public string Description { get; init; } = "";
-    public required BugReportEnvironment Environment { get; init; }
+    public BugReportEnvironment? Environment { get; init; }
     public BugReportArea? Area { get; init; }
     public string? PobCode { get; init; }
     public BugReportDiagnosticsData? Diagnostics { get; init; }
@@ -102,7 +103,7 @@ public sealed record BugReportRelayPayload(
         report.Category,
         report.Summary,
         report.Description,
-        report.Environment,
+        report.Environment ?? new BugReportEnvironment("unknown", "unknown", "unknown", "unknown", []),
         report.Area,
         report.PobCode,
         report.Diagnostics);
@@ -123,6 +124,7 @@ public static class BugReportJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         AllowDuplicateProperties = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         WriteIndented = true,
         NewLine = "\n",
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
@@ -133,6 +135,7 @@ public static class BugReportJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         AllowDuplicateProperties = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         WriteIndented = false,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };

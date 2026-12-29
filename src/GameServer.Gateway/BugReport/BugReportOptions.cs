@@ -10,6 +10,8 @@ public sealed record BugReportOptions
 
     public const int DefaultRetentionLimit = 100;
     public const int DefaultMaxBodyBytes = 61_440;
+    public static readonly TimeSpan MinRelayTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan MaxRelayTimeout = TimeSpan.FromSeconds(60);
     public const int DefaultMaxSummaryLength = 200;
     public const int DefaultMaxDescriptionLength = 8_000;
     public const int DefaultMaxPobLength = 24_000;
@@ -51,11 +53,24 @@ public sealed record BugReportOptions
         if (trimmed.Equals("0", StringComparison.OrdinalIgnoreCase)
             || trimmed.Equals("off", StringComparison.OrdinalIgnoreCase)
             || trimmed.Equals("false", StringComparison.OrdinalIgnoreCase)
-            || trimmed.Equals("disabled", StringComparison.OrdinalIgnoreCase))
+            || trimmed.Equals("disabled", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("none", StringComparison.OrdinalIgnoreCase))
             return null;
+        foreach (char c in trimmed)
+            if (char.IsControl(c) || char.IsWhiteSpace(c)) return null;
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return null;
-        if (uri.Scheme is not ("http" or "https")) return null;
-        return uri.ToString();
+        if (!string.IsNullOrEmpty(uri.UserInfo)) return null;
+        if (uri.Scheme == Uri.UriSchemeHttps) return uri.ToString();
+        if (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback) return uri.ToString();
+        return null;
+    }
+
+    /// <summary>Clamps <paramref name="timeout"/> to the safe relay range [5s, 60s].</summary>
+    public static TimeSpan ClampRelayTimeout(TimeSpan timeout)
+    {
+        if (timeout < MinRelayTimeout) return MinRelayTimeout;
+        if (timeout > MaxRelayTimeout) return MaxRelayTimeout;
+        return timeout;
     }
 
     public static string DefaultReportsDirectory()

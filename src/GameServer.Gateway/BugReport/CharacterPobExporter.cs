@@ -59,6 +59,7 @@ public interface ICharacterPobExporter
 public sealed class CharacterPobExporter : ICharacterPobExporter
 {
     public const string DefaultTreeVersion = "3_29";
+    public const int MaxDecodedXmlBytes = 512 * 1024;
 
     static readonly (byte Row, string SlotName)[] EquipmentSlots =
     [
@@ -186,8 +187,21 @@ public sealed class CharacterPobExporter : ICharacterPobExporter
         byte[] compressed = Convert.FromBase64String(b64);
         using var input = new MemoryStream(compressed);
         using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-        using var reader = new StreamReader(zlib, Encoding.UTF8);
-        return reader.ReadToEnd();
+        using var output = new MemoryStream();
+        byte[] chunk = new byte[8192];
+        int total = 0;
+        while (true)
+        {
+            int toRead = Math.Min(chunk.Length, MaxDecodedXmlBytes - total + 1);
+            int read = zlib.Read(chunk, 0, toRead);
+            if (read == 0) break;
+            total += read;
+            if (total > MaxDecodedXmlBytes)
+                throw new InvalidDataException(
+                    $"Decoded PoB XML exceeds maximum size of {MaxDecodedXmlBytes} bytes.");
+            output.Write(chunk, 0, read);
+        }
+        return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
     }
 
     static string BuildXml(
@@ -382,15 +396,17 @@ public sealed class CharacterPobExporter : ICharacterPobExporter
             ExplicitMods: explicits);
     }
 
-    static string DescribeMod(ItemMod mod, ModCatalog? catalog)
+    internal static string DescribeMod(ItemMod mod, ModCatalog? catalog)
     {
         if (catalog?.ByHash(mod.Hash) is { } def)
         {
             if (def.Stats.Count == 0) return def.Id;
             return string.Join(", ", def.Stats.Select((s, i) =>
-                $"{s.Id} {(i < mod.Values.Count ? mod.Values[i] : 0)}"));
+                string.Create(CultureInfo.InvariantCulture,
+                    $"{s.Id} {(i < mod.Values.Count ? mod.Values[i] : 0)}")));
         }
-        return $"mod_0x{mod.Hash:x4}({string.Join(',', mod.Values)})";
+        string vals = string.Join(',', mod.Values.Select(v => v.ToString(CultureInfo.InvariantCulture)));
+        return string.Create(CultureInfo.InvariantCulture, $"mod_0x{mod.Hash:x4}({vals})");
     }
 
     static string FormatSockets(Item item)
@@ -478,7 +494,7 @@ public sealed class CharacterPobExporter : ICharacterPobExporter
         return new PobGem(name, Math.Max(1, level), gem.Quality, Enabled: true);
     }
 
-    static CharacterClass ResolveClass(int classRow)
+    internal static CharacterClass ResolveClass(int classRow)
     {
         if (ClientTables.Has("Characters"))
         {
@@ -494,10 +510,10 @@ public sealed class CharacterPobExporter : ICharacterPobExporter
         {
             0 => CharacterClass.Marauder,
             1 => CharacterClass.Witch,
-            2 => CharacterClass.Ranger,
-            3 => CharacterClass.Duelist,
-            4 => CharacterClass.Shadow,
-            5 => CharacterClass.Scion,
+            2 => CharacterClass.Scion,
+            3 => CharacterClass.Ranger,
+            4 => CharacterClass.Duelist,
+            5 => CharacterClass.Shadow,
             6 => CharacterClass.Templar,
             _ => CharacterClass.Witch,
         };
