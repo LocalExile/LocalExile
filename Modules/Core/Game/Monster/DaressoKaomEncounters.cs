@@ -306,7 +306,7 @@ public static class DaressoKaomEncounters
         // Whether this runner may still act for the fight: Step and the waves ask again after an await, before the
         // runner drives more. Cleanup does not: it latches `cleaned` first and runs once, so it goes to its end.
         bool Drives(Player runner) => !stopped && CurrentGameWork && !runner.Closed && !runner.LeavingArea
-            && ReferenceEquals(runner.Area, area);
+            && !runner.RageRetired && ReferenceEquals(runner.Area, area);
 
         // One closing time per object: opening it again moves that time.
         void CloseLater(uint id, string type, double at)
