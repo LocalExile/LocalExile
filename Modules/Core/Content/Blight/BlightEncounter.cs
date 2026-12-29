@@ -2080,18 +2080,83 @@ public sealed class BlightEncounter
                 || !d.Monsters.Keys.All(d.Resolved.Contains)) return;
         // A Blighted Map has no other monsters than the lanes' and what those summoned. They fall with the last lane,
         // as a tower's kills.
-        uint[] summoned = !d.Blighted ? []
-            : [.. player.Area.Monsters.Where(m => m.Value.Hostile && !m.Value.Dead).Select(m => m.Key)];
-        lock (d) summoned = [.. summoned.Where(id => !d.Monsters.ContainsKey(id))];
-        await Finish(player, d, now, pump, won: true);
-        foreach (uint id in summoned)
-            if (player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead)
-                await HitMonsterFromSource(player, id, m, int.MaxValue / 4, "the end of the Blight",
-                    playerSource: false, log: false);
+        KeyValuePair<uint, SpawnedMonster>[] summoned = !d.Blighted ? []
+            : [.. pump.Area.Monsters.Where(m => m.Value.Hostile && !m.Value.Dead)];
+        lock (d) summoned = [.. summoned.Where(m => !d.Monsters.ContainsKey(m.Key))];
+        try { await Finish(player, d, now, pump, won: true); }
+        finally
+        {
+            // Finish marks the defence won before it sends anything. No later tick will get another chance.
+            if (summoned.Length != 0)
+            {
+                if (pump.Area.Driven && !pump.Area.Owned)
+                    await pump.Instance.World.Frames.Run(() => ClearSummons(player, pump, summoned));
+                else await ClearSummons(player, pump, summoned);
+            }
+        }
     }
 
     /// <summary>The area, instance and layout of a defence's pump, as they were when its tick started.</summary>
     readonly record struct PumpArea(GameArea Area, InstanceState Instance, AreaLayout Layout);
+
+    static async Task ClearSummons(Player player, PumpArea pump, KeyValuePair<uint, SpawnedMonster>[] summoned)
+    {
+        bool Here(Player p) => Current(p) && p.CanPublishToArea && p.Instance == pump.Instance && p.Area == pump.Area;
+        bool CanHit(Player p) => Here(p) && !p.RageRetired && p.PlayerLife > 0 && !p.Paused;
+        bool Alive(uint id, SpawnedMonster m) => !m.Dead && m.Hostile
+            && pump.Area.Monsters.TryGetValue(id, out var current) && current == m;
+        static bool OutputFailure(Player p, Exception e) =>
+            e is IOException or SocketException or ObjectDisposedException or OperationCanceledException
+            || e is InvalidOperationException && (!Current(p) || p.Connection.WorldOutput.Closed);
+
+        var peers = pump.Instance.PlayersExcept(player.Id);
+        Player? Viewer() => Here(player) ? player : Array.Find(peers, Here);
+        bool removed = false;
+        foreach (var (id, m) in summoned)
+        {
+            if (!Alive(id, m)) continue;
+            var actor = CanHit(player) ? player : Array.Find(peers, CanHit);
+            if (actor is not null)
+            {
+                try
+                {
+                    await HitMonsterFromSource(actor, id, m, int.MaxValue / 4, "the end of the Blight",
+                        playerSource: false, log: false);
+                }
+                catch (Exception e) when (OutputFailure(actor, e)) { }
+            }
+            // Even the last player can leave during the victory or a hit. Retire the original body and its
+            // shared presentation on the pump's own frame, without crediting a kill to an absent player.
+            if (!Alive(id, m)) continue;
+            var viewer = Viewer();
+            using (viewer is null ? null : ProjectileMutation(viewer))
+            {
+                if (!Alive(id, m)) continue;
+                m.NoRewards = true;
+                m.Dead = true;
+                m.Aggro = false;
+                m.Life = 0;
+                m.ActionGeneration++;
+                pump.Area.Monsters.Remove(id);
+                pump.Instance.World.MonsterOrigins.TryRemove(id, out _);
+            }
+            const string reason = "Blight summon leaves";
+            if (viewer is null || pump.Area.Driven || Framed(viewer))
+                pump.Area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), reason);
+            else await Shared(viewer, async peer =>
+            {
+                if (!Here(peer)) return;
+                try { await SendWorldRemoval(peer, id, reason, still: () => Here(peer)); }
+                catch (Exception e) when (OutputFailure(peer, e)) { }
+            });
+            removed = true;
+        }
+        if (removed && Viewer() is { } remaining)
+        {
+            try { await SendRemainingMonsters(remaining); }
+            catch (Exception e) when (OutputFailure(remaining, e)) { }
+        }
+    }
 
     async Task Finish(Player player, Defence d, double now, PumpArea pump, bool won)
     {

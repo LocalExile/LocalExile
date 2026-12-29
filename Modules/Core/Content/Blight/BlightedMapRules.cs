@@ -33,6 +33,11 @@ static class BlightedMapRules
 
     /// <summary>The players with a Blighted map in the map device.</summary>
     static readonly ConditionalWeakTable<Player, Refusal> Shown = new();
+    static volatile bool unloading;
+
+    // The area and this runtime type survive a module reload. The new module must wait for the old view to
+    // clear before it shows a refusal of its own, even if the restore worker has not started yet.
+    static Store<Task> Restores(Player player) => player.Area.Store<Task>("blight.device.restore");
 
     /// <summary>GameEvents.InventoryPlacementRefusal: a scarab or fragment does not go in beside a Blighted map. One
     /// that is in already does not keep the map out: then the map cannot be opened.</summary>
@@ -55,48 +60,87 @@ static class BlightedMapRules
     /// until one of them is taken out. The server's own tree does not change.</summary>
     public static async Task ShowRefusal(Player player, byte row, bool opened = false)
     {
-        if (row != PlayerInventories.MapDevice || player.Closed || player.LeavingArea) return;
+        if (row != PlayerInventories.MapDevice || unloading || player.Closed || player.LeavingArea) return;
+        var stay = player.Registration;
+        bool Current() => !unloading && !player.Closed && !player.LeavingArea && player.Registration == stay;
+        if (Restores(player).Get(new(player.Id)) is { } pending)
+        {
+            await pending;
+            if (!Current()) return;
+        }
         var inside = ItemsOf(player).Items(PlayerInventories.MapDevice).ToList();
         if (!inside.Any(i => BlightChests.IsBlighted(i.Item)))
         {
-            await Restore(player);
+            if (Shown.TryGetValue(player, out var was) && Shown.Remove(player))
+                await Restore(player, was, stay);
             return;
         }
-        var shown = Shown.GetOrCreateValue(player);
+        Refusal shown;
+        lock (Shown)
+        {
+            if (unloading) return;
+            shown = Shown.GetOrCreateValue(player);
+        }
         // The client's inventories and tree may be new since the last time: what they show is sent again.
         if (opened && shown.SlotsRed)
         {
+            await ShowSlots(player, false, Current);
+            if (!Current()) return;
             shown.SlotsRed = false;
-            await ShowSlots(player, false);
         }
         string? refused = inside.Select(i => Refused(player, i.Item)).FirstOrDefault(name => name is not null);
         if (refused is not null == shown.ButtonOff && !(opened && shown.ButtonOff)) return;
-        shown.ButtonOff = refused is not null;
-        await ShowTree(player, refused);
-        if (refused is not null && !opened && player.Commands is { } commands)
+        // Keep a pending reset visible to Clear until it is delivered.
+        if (refused is not null) shown.ButtonOff = true;
+        await ShowTree(player, refused, Current);
+        if (!Current()) return;
+        if (refused is null) shown.ButtonOff = false;
+        else if (!opened && player.Commands is { } commands)
             await commands.Reply($"{refused} cannot be used with a Blighted Map. Take it out to open the map.");
     }
 
     /// <summary>Shows the player the real tree and the usual slots again.</summary>
-    static async Task Restore(Player player)
+    static Task Restore(Player player, Refusal was, Player.AreaRegistration stay)
     {
-        if (!Shown.TryGetValue(player, out var was)) return;
-        Shown.Remove(player);
-        if (player.Closed) return;
-        // Both are queued before this first waits: on an unload the new module's come after them.
-        await Task.WhenAll(was.ButtonOff ? ShowTree(player, null) : Task.CompletedTask,
-            was.SlotsRed ? ShowSlots(player, false) : Task.CompletedTask);
+        bool Here() => !player.Closed && !player.LeavingArea && player.Registration == stay;
+        if (!Here()) return Task.CompletedTask;
+        return Task.WhenAll(was.ButtonOff ? ShowTree(player, null, Here) : Task.CompletedTask,
+            was.SlotsRed ? ShowSlots(player, false, Here) : Task.CompletedTask);
     }
 
     /// <summary>The module goes: a reloaded one does not know what the clients show.</summary>
     public static void Clear()
     {
-        foreach (var (player, _) in Shown.ToList()) _ = Try(player);
-
-        static async Task Try(Player player)
+        KeyValuePair<Player, Refusal>[] snapshot;
+        lock (Shown)
         {
-            try { await Restore(player); }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+            unloading = true;
+            snapshot = Shown.ToArray();
+            Shown.Clear();
+        }
+        foreach (var (player, was) in snapshot)
+        {
+            if (player.Closed || player.LeavingArea || !(was.ButtonOff || was.SlotsRed)) continue;
+            var stay = player.Registration;
+            var pending = Restores(player);
+            EntityId id = new(player.Id);
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            pending.Set(id, done.Task);
+            // Unload runs under the host lock. Neither Atlas callbacks nor sends may run on that stack.
+            if (ExecutionContext.IsFlowSuppressed()) _ = Task.Run(Try);
+            else using (ExecutionContext.SuppressFlow()) _ = Task.Run(Try);
+
+            async Task Try()
+            {
+                try { await Restore(player, was, stay); }
+                catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException
+                    or OperationCanceledException or InvalidOperationException) { }
+                finally
+                {
+                    if (pending.Get(id) == done.Task) pending.Remove(id);
+                    done.SetResult();
+                }
+            }
         }
     }
 
@@ -108,22 +152,24 @@ static class BlightedMapRules
         bool red = ItemsOf(player).Items(PlayerInventories.Cursor).Any(i => Refused(player, i.Item) is not null)
             && ItemsOf(player).Items(PlayerInventories.MapDevice).Any(i => BlightChests.IsBlighted(i.Item));
         if (red == shown.SlotsRed) return;
-        shown.SlotsRed = red;
-        await ShowSlots(player, red);
+        if (red) shown.SlotsRed = true;
+        await ShowSlots(player, red, () => !unloading && !player.Closed && !player.LeavingArea);
+        if (!red && !unloading) shown.SlotsRed = false;
     }
 
-    static Task ShowSlots(Player player, bool red) =>
+    static Task ShowSlots(Player player, bool red, Func<bool> still) =>
         Send(player, InstanceInventories.InventoryPermissions(
             PlayerInventories.InventoryId(PlayerInventories.MapDevice), notWritable: red),
-            $"0x00c2 map device slots: {(red ? "red for the held item" : "as usual")}");
+            $"0x00c2 map device slots: {(red ? "red for the held item" : "as usual")}", still);
 
-    static async Task ShowTree(Player player, string? refused)
+    static async Task ShowTree(Player player, string? refused, Func<bool> still)
     {
         int preset = AtlasActivePreset(player);
         if (preset < 0 || preset >= player.Character.AtlasPassives.Length) return;
         if (refused is null)
         {
-            await Send(player, AtlasSlots(player, preset), "0x003d the map device's Activate button is free again");
+            await Send(player, AtlasSlots(player, preset),
+                "0x003d the map device's Activate button is free again", still);
             return;
         }
         if (WithNoFragments(player, player.Character.AtlasPassives[preset]) is not { } nodes) return;
@@ -132,7 +178,7 @@ static class BlightedMapRules
         await Send(player, InstanceEntities.PassiveSlots(AtlasRespecPoints(player), (ushort)Math.Max(0, points),
             (byte)((1 << (2 + preset)) | (HasAtlasFreeReset(player) ? InstanceEntities.PassiveFreeResetFlag : 0)),
             nodes),
-            $"0x003d the map device's Activate button is off: {refused} beside a Blighted map");
+            $"0x003d the map device's Activate button is off: {refused} beside a Blighted map", still);
     }
 
     /// <summary>The allocated nodes with Unwavering Vision, the Atlas passive that lets no fragment go with a map, and

@@ -645,10 +645,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   join (design choice). Lanes wind and side lanes are short; a Blighted map's lanes cross, are 200 cells or longer but
   where walls cut them short, and keep with their 60 foundations around the pump (shapes and distances ESTIMATED from
   footage). Foundations and towers go after the defence, Templar Ingenuity's tower chests stay.
-  spawn points and trajectories on the minimap; roots pre-create hidden and their portals/pathways appear as delayed
-  lanes spawn. A lane's reward chests appear at its portal as soon as it is beaten and stay after a defeat; their type
-  decides what they hold (weights ESTIMATED), and the Blighted map uniques drop from the pump. A Blighted map's lanes
-  send monsters for the whole timer, and scarabs are refused beside it.
+  A lane's reward chests appear at its portal as soon as it is beaten and stay after a defeat. Their type decides
+  what they hold (weights ESTIMATED), and the Blighted map uniques drop from the pump. A Blighted map's lanes send
+  monsters for the whole timer, and scarabs are refused beside it.
   Opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
   Towers deal their skills' damage at the area level, show their attacks, and resolve lane counters, timed control
   and shocked ground. Cassia's Pride distinguishes damage sources.
