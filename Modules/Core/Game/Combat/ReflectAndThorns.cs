@@ -319,7 +319,7 @@ public static partial class Game
         int finalDamage = (int)Math.Round(remaining);
         if (finalDamage <= 0) return;
         ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, finalDamage, finalDamage), now,
-            "death from reflected attack self-damage", reflectedPhysical: true);
+            "death from reflected attack self-damage", reflectedPhysical: true, source: monster);
     }
 
     // One evade roll and one block roll for a map Thorns packet (poewiki Thorns: reflected Thorns damage can be mitigated by

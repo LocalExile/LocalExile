@@ -257,7 +257,11 @@ public static partial class Game
         if (Stat.BaseCannotBeDamaged is var cannotBeDamaged
             && playerStats.GetValueOrDefault(cannotBeDamaged) > 0) return 0;
         var state = ResourceEffectsOf(player);
-        if (!ResourceEffectsCurrent(player, state) || player.LeavingArea) return 0;
+        if (!ResourceEffectsCurrent(player, state) || player.LeavingArea)
+        {
+            report = default; // The hit is dropped, not taken: there is nothing to report.
+            return 0;
+        }
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         int less = IncomingResourceDefences.LessTakenPct(player.Pools, Get);
         physical = IncomingResourceDefences.Taken(physical, Get, less);
