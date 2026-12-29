@@ -6,6 +6,7 @@ public static partial class BugReportRedactor
 {
     public const string RedactedToken = "[REDACTED_TOKEN]";
     public const string RedactedSecret = "[REDACTED_SECRET]";
+    public const string RedactedEmail = "[REDACTED_EMAIL]";
     public const string RedactedIp = "[REDACTED_IP]";
     public const string RedactedPath = "[REDACTED_PATH]";
 
@@ -17,24 +18,37 @@ public static partial class BugReportRedactor
 
     const int RegexTimeoutMs = 250;
 
-    // URL embedded credentials (e.g. https://user:pass@host/path).
+    // URL embedded credentials (scheme followed by user:pass@host).
     [GeneratedRegex(
         @"(?i)([a-z][a-z0-9+.-]*://)([^/\s@:]+:[^/\s@]+@)",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex UrlUserInfoRegex();
 
-    // Bearer / Basic authorization headers.
+    // Email addresses (linear bounded pattern with NonBacktracking engine).
+    static readonly Regex EmailRegex = new(
+        @"\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}\b",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
+        TimeSpan.FromMilliseconds(RegexTimeoutMs));
+
+    // HTTP Authorization headers (redact full value to EOL for any scheme).
+    [GeneratedRegex(
+        @"(?i)(\bauthorization\s*:\s*)[^\r\n]+",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: RegexTimeoutMs)]
+    private static partial Regex AuthorizationHeaderRegex();
+
+    // Bearer / Basic authorization tokens outside full Authorization headers.
     [GeneratedRegex(
         @"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]+=*",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex AuthSchemeRegex();
 
-    // Common provider tokens (GitHub PATs, OpenAI/Anthropic keys, JWTs, Slack/Google keys).
+    // Common provider tokens (GitHub PATs, OpenAI/Anthropic/AWS keys, JWTs, Google keys).
     [GeneratedRegex(
         @"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}" +
-        @"|sk-[A-Za-z0-9\-_]{16,}|AIza[0-9A-Za-z\-_]{20,}" +
+        @"|sk-[A-Za-z0-9\-_]{16,}|AIza[0-9A-Za-z\-_]{20,}|A[KS]IA[0-9A-Z]{16}" +
         @"|eyJ[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_]{10,})\b",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: RegexTimeoutMs)]
@@ -47,11 +61,11 @@ public static partial class BugReportRedactor
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex CookieHeaderRegex();
 
-    // JSON or key=value secret fields (password, secret, token, api_key, cookie, authorization, aws_secret_access_key).
+    // JSON or key=value secret fields (password, secret, token, api_key, private_key, cookie, auth, aws secret).
     [GeneratedRegex(
         @"(?i)([""']?(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?token|refresh[_-]?token" +
-        @"|authorization|cookie|session[_-]?key|client[_-]?secret|aws[_-]?secret[_-]?access[_-]?key)" +
-        @"[""']?\s*[:=]\s*)" +
+        @"|authorization|cookie|session[_-]?key|client[_-]?secret|private[_-]?key" +
+        @"|aws[_-]?secret[_-]?access[_-]?key)[""']?\s*[:=]\s*)" +
         @"(?:""(?:\\.|[^""\\\r\n])*""|'(?:\\.|[^'\\\r\n])*'|\[REDACTED_[A-Z_]+\]|[^\s,;}\]]+)",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: RegexTimeoutMs)]
@@ -67,9 +81,9 @@ public static partial class BugReportRedactor
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex WindowsPathRegex();
 
-    // Unix absolute user/system paths (/home/..., /Users/..., /root/..., /var/..., /tmp/..., /etc/...).
+    // Unix absolute user/system paths (/home/..., /Users/..., /media/..., ~/...).
     [GeneratedRegex(
-        @"(?<![A-Za-z0-9._-])/(?:home|Users|root|var|tmp|etc|opt|mnt)/[^\s""'<>|,;)\]]+",
+        @"(?<![A-Za-z0-9._-])(?:~/[^\s""'<>|,;)\]]+|/(?:home|Users|root|var|tmp|etc|opt|mnt|media)/[^\s""'<>|,;)\]]+)",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex UnixPathRegex();
@@ -94,9 +108,9 @@ public static partial class BugReportRedactor
         @"|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?" +
         @"|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}|::)\](?::\d{1,5})?" +
         @"|(?<![A-Za-z0-9_:])(?:" +
-        @"(?:[0-9a-fA-F]{1,4}:){6}" + Ipv4CorePattern +
+        @"(?:(?:[0-9a-fA-F]{1,4}:){6}" + Ipv4CorePattern +
         @"|(?:[0-9a-fA-F]{1,4}:){1,5}:(?:[0-9a-fA-F]{1,4}:){0,4}" + Ipv4CorePattern +
-        @"|::(?:[0-9a-fA-F]{1,4}:){0,5}" + Ipv4CorePattern +
+        @"|::(?:[0-9a-fA-F]{1,4}:){0,5}" + Ipv4CorePattern + @")(?::\d{1,5})?" +
         @"|(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}" +
         @"|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?" +
         @"|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4})(?![A-Za-z0-9_:.]))",
@@ -128,10 +142,12 @@ public static partial class BugReportRedactor
         if (string.IsNullOrEmpty(input)) return "";
         string text = input.Replace("\r\n", "\n").Replace('\r', '\n');
         text = UrlUserInfoRegex().Replace(text, "$1" + RedactedSecret + "@");
+        text = AuthorizationHeaderRegex().Replace(text, "$1" + RedactedSecret);
         text = AuthSchemeRegex().Replace(text, "$1 " + RedactedToken);
         text = KnownTokenRegex().Replace(text, RedactedToken);
         text = SecretKeyValueRegex().Replace(text, "$1" + RedactedSecret);
         text = CookieHeaderRegex().Replace(text, "$1" + RedactedSecret);
+        text = EmailRegex.Replace(text, RedactedEmail);
         text = WindowsPathRegex().Replace(text, RedactedPath);
         text = UnixPathRegex().Replace(text, RedactedPath);
         // Run IPv6 before IPv4 so IPv4-mapped IPv6 addresses (e.g. ::ffff:192.0.2.1) do not leak prefixes.

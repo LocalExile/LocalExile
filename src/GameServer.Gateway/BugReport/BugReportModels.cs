@@ -78,6 +78,9 @@ public sealed record BugReport
     public string? PobCode { get; init; }
     public BugReportDiagnosticsData? Diagnostics { get; init; }
     public BugReportSubmission? Submission { get; init; } = new();
+    /// <summary>Local-only draft owner key (never copied into <see cref="BugReportRelayPayload"/>).</summary>
+    [JsonPropertyName("ownerKey")]
+    public string? OwnerKey { get; init; }
 
     public static string FormatUtc(DateTimeOffset utc) =>
         utc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);

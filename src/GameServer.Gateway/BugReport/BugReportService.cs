@@ -12,7 +12,6 @@ public sealed class BugReportService
     public const int MaxConcurrentUploads = 4;
     const int CooldownPruneThreshold = 256;
     const int CooldownHardCap = 1024;
-    const int DraftOwnerHardCap = 1024;
 
     static readonly Lazy<BugReportService> DefaultInstance = new(() => new BugReportService(
         BugReportOptions.FromEnvironment()));
@@ -32,7 +31,6 @@ public sealed class BugReportService
     readonly Dictionary<string, long> _lastListTick = new(StringComparer.OrdinalIgnoreCase);
 
     readonly ConcurrentDictionary<string, byte> _inFlightIds = new(StringComparer.Ordinal);
-    readonly ConcurrentDictionary<string, string> _draftOwners = new(StringComparer.Ordinal);
     readonly SemaphoreSlim _uploadSlots = new(MaxConcurrentUploads, MaxConcurrentUploads);
 
     public BugReportOptions Options => _options;
@@ -87,11 +85,10 @@ public sealed class BugReportService
     }
 
     /// <summary>Captures a redacted local Draft report for <paramref name="player"/> and saves atomically.</summary>
-    public BugReport CaptureDraft(Player player, string message, string category = BugReportCategory.Gameplay)
+    internal BugReport CaptureDraft(Player player, string message, string category = BugReportCategory.Gameplay)
     {
         var redacted = BuildRedactedDraft(player, message, category);
         _store.Save(redacted);
-        RecordDraftOwner(redacted.Id, PlayerKey(player));
         return redacted;
     }
 
@@ -157,7 +154,7 @@ public sealed class BugReportService
     }
 
     /// <summary>Formats a short summary list of recent local bug reports.</summary>
-    public string FormatRecentList(int limit = 10) =>
+    internal string FormatRecentList(int limit = 10) =>
         FormatReportLines(_store.ListRecent(limit));
 
     /// <summary>Returns true when <paramref name="player"/> can still receive an async chat reply.</summary>
@@ -201,6 +198,7 @@ public sealed class BugReportService
             PobCode = pobCode,
             Diagnostics = BugReportDiagnostics.CaptureDiagnostics(player, _options),
             Submission = new BugReportSubmission(),
+            OwnerKey = PlayerKey(player),
         };
 
         return BugReportRedactor.RedactReport(report, _options);
@@ -216,11 +214,14 @@ public sealed class BugReportService
         }
 
         string ownerKey = PlayerKey(player);
-        var recent = await RunOffFrame(() => _store.ListRecent(10)).ConfigureAwait(false);
-        var visible = new List<BugReport>(recent.Count);
+        var recent = await RunOffFrame(() => _store.ListRecent(_options.RetentionLimit)).ConfigureAwait(false);
+        var visible = new List<BugReport>(Math.Min(10, recent.Count));
         foreach (var r in recent)
-            if (CanAccessReport(r, ownerKey))
-                visible.Add(r);
+        {
+            if (!CanAccessReport(r, ownerKey)) continue;
+            visible.Add(r);
+            if (visible.Count >= 10) break;
+        }
 
         await reply(FormatReportLines(visible));
     }
@@ -245,7 +246,6 @@ public sealed class BugReportService
         {
             draft = BuildRedactedDraft(player, message);
             await RunOffFrame(() => _store.Save(draft)).ConfigureAwait(false);
-            RecordDraftOwner(draft.Id, PlayerKey(player));
         }
         catch (Exception ex)
         {
@@ -294,7 +294,8 @@ public sealed class BugReportService
     {
         if (requestedId.Length > 0 && !BugReportStore.IsValidId(requestedId))
         {
-            await reply($"Invalid bug report id '{requestedId}'.");
+            string safeId = BugReportRedactor.SanitizeSingleLine(requestedId, 64);
+            await reply($"Invalid bug report id '{safeId}'.");
             return;
         }
 
@@ -308,13 +309,6 @@ public sealed class BugReportService
         if (requestedId.Length > 0 && _inFlightIds.ContainsKey(requestedId))
         {
             await reply($"Report {requestedId} is already being submitted.");
-            return;
-        }
-
-        if (!TryConsumeCooldown(_lastSubmitTick, player, out double waitSeconds))
-        {
-            await reply(string.Create(CultureInfo.InvariantCulture,
-                $"Please wait {waitSeconds:0.#}s before submitting another bug report."));
             return;
         }
 
@@ -345,6 +339,19 @@ public sealed class BugReportService
                 ? target.Submission!.IssueUrl!
                 : "(no URL)";
             await reply($"Report {target.Id} was already reported: {url}");
+            return;
+        }
+
+        if (_inFlightIds.ContainsKey(target.Id))
+        {
+            await reply($"Report {target.Id} is already being submitted.");
+            return;
+        }
+
+        if (!TryConsumeCooldown(_lastSubmitTick, player, out double waitSeconds))
+        {
+            await reply(string.Create(CultureInfo.InvariantCulture,
+                $"Please wait {waitSeconds:0.#}s before submitting another bug report."));
             return;
         }
 
@@ -400,8 +407,8 @@ public sealed class BugReportService
 
     void ReleaseUploadSlot(string reportId)
     {
-        _uploadSlots.Release();
         _inFlightIds.TryRemove(reportId, out _);
+        _uploadSlots.Release();
     }
 
     void QueueSubmitOffFrame(Player player, BugReport report, Func<string, Task> reply)
@@ -509,26 +516,20 @@ public sealed class BugReportService
         }
     }
 
-    void RecordDraftOwner(string reportId, string ownerKey)
-    {
-        if (_draftOwners.Count >= DraftOwnerHardCap)
-            _draftOwners.Clear();
-        _draftOwners[reportId] = ownerKey;
-    }
+    internal static bool CanAccessReport(BugReport report, string ownerKey) =>
+        !string.IsNullOrEmpty(report.OwnerKey)
+        && string.Equals(report.OwnerKey, ownerKey, StringComparison.Ordinal);
 
-    bool CanAccessReport(BugReport report, string ownerKey)
+    internal static string PlayerKey(Player player)
     {
-        if (!_draftOwners.TryGetValue(report.Id, out string? recordedOwner))
-            return true;
-        return string.Equals(recordedOwner, ownerKey, StringComparison.OrdinalIgnoreCase);
-    }
-
-    static string PlayerKey(Player player)
-    {
+        if (!string.IsNullOrWhiteSpace(player.Character.Account))
+            return "acct:" + player.Character.Account.Trim().ToLowerInvariant();
+        if (player.Character.Id is { } charId && charId != Guid.Empty)
+            return "char:" + charId.ToString("N");
         if (!string.IsNullOrWhiteSpace(player.Character.Name))
-            return player.Character.Name;
+            return "name:" + player.Character.Name.Trim().ToLowerInvariant();
         if (!string.IsNullOrWhiteSpace(player.Connection.Remote))
-            return StripPort(player.Connection.Remote);
+            return "ip:" + StripPort(player.Connection.Remote).ToLowerInvariant();
         return "anonymous";
     }
 
