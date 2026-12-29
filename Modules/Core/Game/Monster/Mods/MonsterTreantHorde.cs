@@ -25,7 +25,8 @@ public static partial class Game
             if (spawn.Rarity != MonsterRarity.Rare || spawn.PackId == 0 || spawn.AdditionalSource == MapStatMonsters.TricksterSource) continue;
             var mods = given(spawn);
             byte ownLevel = UniqueMapFloors.LevelAt(player, level, spawn.X);
-            // Below the mod's minimum level, leave this rare unrolled until its first spawn.
+            // Below the mod's minimum level, leave this rare unrolled until its first spawn. Given mods were rolled at
+            // the same room level, so they hold this mod only where it can roll.
             if (mods is null && ownLevel >= horde.Level)
             {
                 mods = MonsterModsFor(player, Monsters.Find(spawn.Variety)!,

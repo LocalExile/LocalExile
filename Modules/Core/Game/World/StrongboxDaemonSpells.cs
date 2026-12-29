@@ -309,9 +309,10 @@ public static partial class MapStrongboxes
         // by a replacement id.
         bool SourceLive() => shown != 0 && body is { Dead: false }
             && ReferenceEquals((world ?? originalArea).Monsters.GetValueOrDefault(shown), body);
-        // Whether one of those who still hold the action is in the area.
-        bool Watched(ActionHolders held) =>
-            held.Holding().Any(p => InOriginalInstance(p) && ReferenceEquals(p.Area, originalArea));
+        // Whether one of those who still hold the action is in the area. The delegate is made once: this is asked at
+        // every strike and leg step.
+        Func<Player, bool> stillIn = InOriginalInstance;
+        bool Watched(ActionHolders held) => held.Any(stillIn);
         // Every wait runs on the area clock: a pause holds the whole cast, the marker and the stages alike.
         Task Delay(Player current, double seconds) => AreaDelay(current, seconds, stopping);
         try
@@ -431,7 +432,8 @@ public static partial class MapStrongboxes
                         double remaining = start + after - AreaTime(waiting);
                         if (remaining > 0) await Delay(waiting, remaining);
                         if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
-                        // The client draws no strike whose line from the box is blocked.
+                        // The client draws no strike whose line from the box is blocked. The terrain test throws only
+                        // when this Game work retires, which ends the cast for every member.
                         if (EncounterProjectiles(member).TraceTerrain(
                                 ProjectileSession.Vector(at), ProjectileSession.Vector(spot)) is not null) continue;
                         await HitPlayers(member, spot, storm.ImpactRadius, type, hit, only: saw.Holds);
@@ -971,7 +973,8 @@ public static partial class MapStrongboxes
         void Set(string name, int value) { if (Stats.Key(name) is uint key) stats[key] = value; }
         Set("active_skill_area_of_effect_radius", radius);
         Set("total_skill_area_of_effect_radius_+%_including_final", SkillArea.RadiusPercent(GetKey, true));
-        // A storm's drop area reads skill_area_of_effect_+% and not the base stat (measured in the client). Added after
+        // A storm's drop area reads skill_area_of_effect_+% and not the base stat (measured in the client). Both box
+        // storms, Firestorm and Lightning Storm, are FireStorm actions. Added after
         // the two radius values above, which sum both stats and would count the map's area twice.
         if (mapArea != 0 && SkillCatalog.ActionTypeId(effect) == "FireStorm")
             stats[Stat.SkillAreaOfEffectPlusPct] = stats.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + mapArea;
@@ -1057,6 +1060,14 @@ public static partial class MapStrongboxes
         {
             foreach (var (to, epoch) in sent)
                 if (ReferenceEquals(to, player) && to.ProjectileEpoch == epoch) return true;
+            return false;
+        }
+
+        /// <summary>Whether one of those who still hold the action passes <paramref name="test"/>.</summary>
+        public bool Any(Func<Player, bool> test)
+        {
+            foreach (var (to, epoch) in sent)
+                if (to.ProjectileEpoch == epoch && test(to)) return true;
             return false;
         }
 
@@ -1148,8 +1159,8 @@ public static partial class MapStrongboxes
         bool Visible((int X, int Y) from, (int X, int Y) target) =>
             sight is null || !ClientPathfinder.LineBelow(from, target, sight, 1);
         // A molten projectile's blast takes the same rule. One that met a wall sits at its face, which can round into
-        // the wall: the test starts at the first open cell back along its flight (none within 3 cells: it reaches
-        // nobody).
+        // the wall: the test starts at the first open cell back along its flight. With none within 3 cells it reaches
+        // nobody: LineBelow tests the cell it starts from, so a blocked start sees nothing.
         bool BlastSees(ProjectileDamage blast, ProjectileVector target)
         {
             if (sight is null) return true;

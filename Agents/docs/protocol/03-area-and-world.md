@@ -372,7 +372,8 @@ cast time is up, while the weapons are still flying or the legs still running. F
 strikes are picked by the client alone (3.29.3c): one generator per cast,
 seeded with the action's sequence, 2 and the daemon's object id; each strike draws its distance (square root of a
 uniform draw up to radius²) and angle; the radius is 25 by the skill's behaviour variation, scaled by the area
-percents (`skill_area_of_effect_+%`, not `base_skill_area_of_effect_+%`); one strike per delay up to the duration
+percents (`firestorm_base_area_of_effect_+%`, `skill_area_of_effect_+%` and not `base_skill_area_of_effect_+%`,
+`skill_area_of_effect_+%_final`, `active_skill_area_of_effect_radius_+%_final`); one strike per delay up to the duration
 inclusive, none behind a blocked line (`ClientStorm`; the server cuts the radius at 1000 cells). The strikes hit only
 those sent the daemon's action who have not started an area move since (one that then failed drops them too, as it drops
 their projectiles); the ground they leave hits everyone. Not solved (issue "Strongbox daemon spells"):

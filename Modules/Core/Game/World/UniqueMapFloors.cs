@@ -83,6 +83,8 @@ public static class UniqueMapFloors
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public Floor[] Floors = [];
+        // The floors' bounds for LevelAt, which is asked before the first tick lays Floors out.
+        public Floor[]? Bounds;
         public bool Done;
         // Oba's timer.
         public double TimerStart = -1, TimerLength;
@@ -212,7 +214,7 @@ public static class UniqueMapFloors
                     }
                     finally
                     {
-                        foreach (var p in doomed)
+                        foreach (var p in doomed.Union(CampaignBossHelpers.ActivePlayers(player)))
                             await Isolated("Doomed removal", () => RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow));
                     }
                 }
@@ -312,7 +314,9 @@ public static class UniqueMapFloors
     public static byte LevelAt(Player player, byte level, double x)
     {
         if (player.Layout.Id != ObasTrove) return level;
-        var floor = FloorsOf(player).FirstOrDefault(f => f.Contains(x));
+        // Asked for every spawn: the bounds are worked out once an instance.
+        var run = Runs.GetValue(player.Instance, _ => new Run());
+        var floor = (run.Bounds ??= FloorsOf(player)).FirstOrDefault(f => f.Contains(x));
         return floor is null ? level : (byte)Math.Clamp(level + Math.Max(0, floor.Index - 1), 1, 100);
     }
 
@@ -437,13 +441,15 @@ public static class UniqueMapFloors
         run.NextCountdownAt = now + 1;
         if (--run.Countdown > 0)
         {
-            // Doomed for the countdown's remaining seconds, scaled by the player's effect-time rate (ApplyPlayerDebuff
-            // divides seconds by RecipientEffectTime.Rate); the kill follows the countdown, not the debuff's expiry.
+            // Doomed until the countdown ends: the seconds are multiplied by the player's effect-time rate, which
+            // ApplyPlayerDebuff divides them by, so the skull does not run out before the kill. An immune player is
+            // not killed (below) and gets none.
             foreach (var p in players)
-                if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !p.Paused
+                if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !p.Paused && !p.Immune
                     && !HasPlayerDebuff(p, ObaDoomedBuffRow))
                     await Isolated("Doomed apply", () => AddPlayerDebuff(p, ObaDoomedBuffRow, 0,
-                        new Dictionary<uint, int>(), run.Countdown, true));
+                        new Dictionary<uint, int>(),
+                        run.Countdown * RecipientEffectTime.Rate(2, PlayerStatValues(p).GetValueOrDefault), true));
             SaveObaTimer(player, run);
             await Tell(player, ObaFinalCountdown, run.Countdown.ToString());
             return;
@@ -474,11 +480,13 @@ public static class UniqueMapFloors
             await Isolated("Floor message", () => TellOne(p, id, arg));
     }
 
-    // One player's failed send must not cost the other players theirs.
+    // One player's failed send must not cost the other players theirs. Only the module's unload stops the loop: any
+    // other cancellation is that player's failure.
     static async Task Isolated(string what, Func<Task> act)
     {
         try { await act(); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException
+            || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
             { Console.WriteLine($"[gateway] {what} failed: {ex.Message}"); }
     }
 
