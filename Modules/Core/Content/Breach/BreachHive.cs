@@ -643,11 +643,10 @@ public sealed class BreachHive
                     if (wildId != 0)
                     {
                         await CallNpcFunction(player, wildId, "BecomeInteractable");
-                        bool sendFirstComment = hive.FirstCompletionPlayerIds.Contains(player.Id);
-                        if (sendFirstComment)
-                            await CallNpcFunction(player, wildId, "AfterFirstHiveDefeatedComment",
+                        bool deliveredComment = hive.FirstCompletionPlayerIds.Contains(player.Id)
+                            && await CallNpcFunction(player, wildId, "AfterFirstHiveDefeatedComment",
                                 FunctionArg.Objects(player.Id));
-                        if (sendFirstComment && hive.FirstCompletionPlayerIds.Remove(player.Id))
+                        if (deliveredComment && hive.FirstCompletionPlayerIds.Remove(player.Id))
                             Save(instance, hive);
                     }
                 }
@@ -930,22 +929,22 @@ public sealed class BreachHive
                 }
                 if (hive.SuccessStage == 2 && sinceSuccess >= HiveSuccessStageDelaySeconds)
                 {
+                    var stage3Members = Members(runner);
                     hive.SuccessStage = 3;
                     try
                     {
-                        await SendHiveRulesetUpdate(Members(runner), hive);
+                        await SendHiveRulesetUpdate(stage3Members, hive);
                         if (_unloaded) return;
-                        if (!Current(runner)) { hive.SuccessStage = 2; return; }
-                        await RemoveAilithNpc(Members(runner), hive, clearRemaining: false);
-                        if (_unloaded) return;
-                        if (!Current(runner)) { hive.SuccessStage = 2; return; }
-                        Save(instance, hive);
+                        await RemoveAilithNpc(stage3Members, hive, clearRemaining: false);
                     }
                     catch
                     {
                         hive.SuccessStage = 2;
                         throw;
                     }
+                    if (_unloaded) return;
+                    Save(instance, hive);
+                    if (!Current(runner)) return;
                 }
                 if (hive.SuccessStage == 3
                     && sinceSuccess >= HiveSuccessStageDelaySeconds + HiveEndEnvClearSeconds)
@@ -953,8 +952,10 @@ public sealed class BreachHive
                     if (hive.EnvironmentOn)
                     {
                         await ClearHiveEnvironmentAsync(runner);
-                        if (_unloaded || !Current(runner)) return;
+                        if (_unloaded) return;
                         hive.EnvironmentOn = false;
+                        Save(instance, hive);
+                        if (!Current(runner)) return;
                     }
                     var reconcileMembers = Members(runner);
                     if (!reconcileMembers.Contains(runner)) reconcileMembers.Insert(0, runner);
@@ -963,36 +964,39 @@ public sealed class BreachHive
                     try
                     {
                         await SendHiveRulesetUpdate(reconcileMembers, hive);
-                        if (_unloaded || !Current(runner)) { hive.SuccessStage = 3; return; }
+                        if (_unloaded) return;
                         delivered = await SwapToWildAilithAsync(reconcileMembers, hive,
                             TutorialDoneMap(reconcileMembers, hive), emitSuccessVoice: true);
-                        if (_unloaded || !Current(runner)) { hive.SuccessStage = 3; return; }
                     }
                     catch
                     {
                         hive.SuccessStage = 3;
                         throw;
                     }
+                    if (_unloaded) return;
                     ConsumeFirstCompletionIds(hive, delivered);
                     PruneStaleAilithNpcs(instance, hive);
                     hive.Stage2Incomplete = false;
                     Save(instance, hive);
+                    if (!Current(runner)) return;
                 }
                 if (hive.SuccessStage >= 4 && (hive.EnvironmentOn || hive.Stage2Incomplete))
                 {
                     if (hive.EnvironmentOn)
                     {
                         await ClearHiveEnvironmentAsync(runner);
-                        if (_unloaded || !Current(runner)) return;
+                        if (_unloaded) return;
                         hive.EnvironmentOn = false;
+                        Save(instance, hive);
+                        if (!Current(runner)) return;
                     }
                     var reconcileMembers = Members(runner);
                     if (!reconcileMembers.Contains(runner)) reconcileMembers.Insert(0, runner);
                     await SendHiveRulesetUpdate(reconcileMembers, hive);
-                    if (_unloaded || !Current(runner)) return;
+                    if (_unloaded) return;
                     var delivered = await SwapToWildAilithAsync(reconcileMembers, hive,
                         TutorialDoneMap(reconcileMembers, hive), emitSuccessVoice: false);
-                    if (_unloaded || !Current(runner)) return;
+                    if (_unloaded) return;
                     ConsumeFirstCompletionIds(hive, delivered);
                     PruneStaleAilithNpcs(instance, hive);
                     hive.Stage2Incomplete = false;
@@ -2406,12 +2410,13 @@ public sealed class BreachHive
         foreach (var (m, wildId) in spawned)
         {
             if (!tutorialDoneByPlayer.TryGetValue(m.Id, out bool wasDone) || wasDone) continue;
+            bool sent;
             try
             {
-                await CallNpcFunction(m, wildId, "AfterFirstHiveDefeatedComment", FunctionArg.Objects(m.Id));
+                sent = await CallNpcFunction(m, wildId, "AfterFirstHiveDefeatedComment", FunctionArg.Objects(m.Id));
             }
             catch (Exception ex) when (IsOutputFailure(m, ex)) { continue; }
-            delivered.Add(m);
+            if (sent) delivered.Add(m);
         }
         return delivered;
     }

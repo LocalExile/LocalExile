@@ -776,14 +776,16 @@ public static class BreachTables
         await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, bytes.ToArray(), log));
     }
 
-    public static async Task CallNpcFunction(Player player, uint npcId, string function, params FunctionArg[] args)
+    public static async Task<bool> CallNpcFunction(Player player, uint npcId, string function,
+        params FunctionArg[] args)
     {
-        if (npcId == 0 || player.Closed || player.LeavingArea) return;
+        if (npcId == 0 || player.Closed || player.LeavingArea) return false;
         var previous = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
         try
         {
-            await SendWorldRecord(player, npcId, InstanceEntities.CallFunction(npcId, function, args),
+            return await SendWorldRecord(player, npcId,
+                () => InstanceEntities.CallFunction(npcId, function, args),
                 $"0x0285 npc 0x{npcId:x} {function}");
         }
         finally { Program.ViewOf.Value = previous; }
