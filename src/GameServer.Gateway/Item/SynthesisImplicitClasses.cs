@@ -24,7 +24,8 @@ using System.Collections.Frozen;
 /// The four "Suppress" rows (3 / 6-7.5 / 1.5 / 3) sit between the AoE and Aura gem rows: AttackDodge1 (Helmets,
 /// Gloves), AttackDodge2 (Boots, Shields), AttackDodgeMinor1 and AttackDodgeMinor2 (Boots, Helmets). PoEDB has no
 /// SpellDodge rows, so SpellDodge1 and SpellDodge2 get no class; in the client data AttackDodge1/SpellDodge1 and
-/// AttackDodge2/SpellDodge2 are identical in every column, so nothing depends on which id is used.</para>
+/// AttackDodge2/SpellDodge2 are identical in every gameplay column (_row, Id, HASH16 and HASH32 differ), so nothing
+/// depends on which id is used.</para>
 /// <para>Reduced Mana Cost and Total Mana Cost rows follow PoEDB as they are; whether 3.29 still rolls them on
 /// synthesis uniques is not verified.</para></summary>
 public static class SynthesisImplicitClasses
