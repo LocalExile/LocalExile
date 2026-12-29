@@ -608,9 +608,9 @@ public static class DepravedTrinity
             if (IsStopped || !CurrentGameWork) return;
             foreach (var fx in effects.Where(f => f.Until <= now).ToArray())
             {
-                effects.Remove(fx);
                 await AllRemove(fx.Id);
                 if (IsStopped || !CurrentGameWork) return;
+                effects.Remove(fx);
             }
             pools.RemoveAll(p => p.Until <= now);
             foreach (var p in Present)
