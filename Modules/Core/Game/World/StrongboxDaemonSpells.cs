@@ -364,7 +364,7 @@ public static partial class MapStrongboxes
             // storms' strikes, the Vaal Firestorm's meteors, the Volcanic Fissure's legs), and only until they start an
             // area move. Nobody when the send was refused.
             var saw = ActionHolders.None;
-            // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
+            // When the daemon's ActionStarted went out: the client times its storms from the cast's start.
             double sent = 0;
             shown = await Show(player, daemon, row, at, shared, Runner, thrown ? thrownAim : fissureAim,
                 (reached, when) => (saw, sent) = (reached, when),
@@ -386,12 +386,31 @@ public static partial class MapStrongboxes
             // Without its action no client draws these, and their hits would come from nothing.
             if (skill is "ChestFirestorm" or "ChestLightningStorm" or "ChestVaalThrownWeapon" or "ChestVaalFirestorm"
                 or "ChestVaalVolcanicFissure" && !Watched(saw)) return;
-            await Delay(caster, fissure || thrown ? cast / 2 : cast);
+            // A box storm's first strikes land before its cast ends, so it waits for its own times below.
+            bool boxStorm = skill is "ChestFirestorm" or "ChestLightningStorm";
+            if (!boxStorm) await Delay(caster, fissure || thrown ? cast / 2 : cast);
             if (Runner() is not { } runner) return;
-            if (!fissure && !thrown) await EndAction(runner, shown);
+            if (!fissure && !thrown && !boxStorm) await EndAction(runner, shown);
             // Every step below asks again after an await: the opener can die or leave during it.
             if (Runner() is not { } ready) return;
             runner = ready;
+            // Ends the action at its own time, beside the hits that have begun by then: a send that fails or waits
+            // here holds none of them back.
+            async Task EndAt(double ends, Func<bool> live)
+            {
+                try
+                {
+                    if (Runner() is not { } closing) return;
+                    double left = ends - AreaTime(closing);
+                    if (left > 0) await Delay(closing, left);
+                    if (live() && Runner() is { } closer) await EndAction(closer, shown);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                {
+                    Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: " +
+                        $"{ex.GetType().Name}: {ex.Message}");
+                }
+            }
             switch (skill)
             {
                 case "ChestIceNova":
@@ -408,40 +427,52 @@ public static partial class MapStrongboxes
                     break;
                 case "ChestFirestorm" or "ChestLightningStorm":
                 {
-                    bool fire = skill == "ChestFirestorm";
-                    var type = fire ? DamageType.Fire : DamageType.Lightning;
-                    if (MonsterStormOf(catalog, row, AreaLevel(runner)) is not { } storm) break;
-                    // The drop area and the strikes are the client's own (ClientStorm): it draws them from the cast,
-                    // with the map's area as skill_area_of_effect_+% (Show). Each impact takes the area as a monster's.
-                    double scale = mapMods?.AreaScaleFactor ?? 1;
-                    storm = storm with { ImpactRadius = storm.ImpactRadius * scale };
-                    int drop = ClientStorm.DropRadius(catalog.BehaviourVariation(row),
-                        Get("additional_base_firestorm_drop_radius_+"), Get("firestorm_base_area_of_effect_+%"),
-                        Get("skill_area_of_effect_+%") + (mapMods?[Stat.BaseSkillAreaOfEffectPlusPct] ?? 0),
-                        Get("skill_area_of_effect_+%_final"), Get("active_skill_area_of_effect_radius_+%_final"));
-                    double ground = Get(fire ? "firestorm_drop_burning_ground_duration_ms" : "firestorm_drop_ground_shock_duration_ms") / 1000.0;
-                    double burning = OverTime(Get("base_fire_damage_to_deal_per_minute") / 60.0, DamageType.Fire);
-                    int impact = (int)Math.Round(storm.ImpactRadius);
-                    var hit = Hit("spell");
-                    Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {skill}: strikes within {drop} cells");
-                    double start = AreaTime(runner);
-                    var strikes = ClientStorm.Strikes(storm.DelayMs, storm.DurationMs, drop, at, shown, 0xffff);
-                    foreach (var (after, spot) in strikes)
+                    var ending = EndAt(AreaTime(runner) + cast, SourceLive);
+                    // However the strikes stop, the action is still ended.
+                    try
                     {
-                        if (Runner() is not { } waiting) break;
-                        double remaining = start + after - AreaTime(waiting);
-                        if (remaining > 0) await Delay(waiting, remaining);
-                        if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
-                        // The client draws no strike whose line from the box is blocked. The test only reads the grid
-                        // and the member's walls, as for every shot; it throws when this Game work retires, which
-                        // ends the cast for every member.
-                        if (EncounterProjectiles(member).TraceTerrain(
-                                ProjectileSession.Vector(at), ProjectileSession.Vector(spot)) is not null) continue;
-                        await HitPlayers(member, spot, storm.ImpactRadius, type, hit, only: saw.Holds);
-                        if (ground > 0 && Runner() is { } groundRunner)
-                            AddZone(groundRunner, area, new(spot, impact, AreaTime(groundRunner) + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
-                                fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao" : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
+                        bool fire = skill == "ChestFirestorm";
+                        var type = fire ? DamageType.Fire : DamageType.Lightning;
+                        if (MonsterStormOf(catalog, row, AreaLevel(runner)) is not { } storm) break;
+                        // The drop area and the strikes are the client's own (ClientStorm): it draws them from the
+                        // cast, with the map's area as skill_area_of_effect_+% (Show). Each impact takes the area as a
+                        // monster's.
+                        double scale = mapMods?.AreaScaleFactor ?? 1;
+                        storm = storm with { ImpactRadius = storm.ImpactRadius * scale };
+                        int drop = ClientStorm.DropRadius(catalog.BehaviourVariation(row),
+                            Get("additional_base_firestorm_drop_radius_+"), Get("firestorm_base_area_of_effect_+%"),
+                            Get("skill_area_of_effect_+%") + (mapMods?[Stat.BaseSkillAreaOfEffectPlusPct] ?? 0),
+                            Get("skill_area_of_effect_+%_final"), Get("active_skill_area_of_effect_radius_+%_final"));
+                        double ground = Get(fire ? "firestorm_drop_burning_ground_duration_ms"
+                            : "firestorm_drop_ground_shock_duration_ms") / 1000.0;
+                        double burning = OverTime(Get("base_fire_damage_to_deal_per_minute") / 60.0, DamageType.Fire);
+                        int impact = (int)Math.Round(storm.ImpactRadius);
+                        var hit = Hit("spell");
+                        Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {skill}: strikes within {drop} cells");
+                        // From the action's send, as the client times them, not from the end of the cast.
+                        double first = sent + BoxStormStartSeconds
+                            + (fire ? FirestormFallSeconds : LightningStormFallSeconds);
+                        var strikes = ClientStorm.Strikes(storm.DelayMs, storm.DurationMs, drop, at, shown, 0xffff);
+                        foreach (var (after, spot) in strikes)
+                        {
+                            if (Runner() is not { } waiting) break;
+                            double remaining = first + after - AreaTime(waiting);
+                            if (remaining > 0) await Delay(waiting, remaining);
+                            if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
+                            // The client draws no strike whose line from the box is blocked. The test only reads the
+                            // grid and the member's walls, as for every shot; it throws when this Game work retires,
+                            // which ends the cast for every member.
+                            if (EncounterProjectiles(member).TraceTerrain(
+                                    ProjectileSession.Vector(at), ProjectileSession.Vector(spot)) is not null) continue;
+                            await HitPlayers(member, spot, storm.ImpactRadius, type, hit, only: saw.Holds);
+                            if (ground > 0 && Runner() is { } groundRunner)
+                                AddZone(groundRunner, area, new(spot, impact, AreaTime(groundRunner) + ground, type,
+                                        fire ? burning : 0, fire ? null : "shock", 0),
+                                    fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao"
+                                        : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
+                        }
                     }
+                    finally { await ending; }
                     break;
                 }
                 case "ChestVaalFirestorm":
@@ -563,25 +594,9 @@ public static partial class MapStrongboxes
                     var toward = new ProjectileVector(thrownAim.X - box.X, thrownAim.Y - box.Y);
                     toward = toward.Length > 0 ? toward.Unit : new(1, 0);
                     double start = AreaTime(runner);
-                    // The delay above was the half of the cast that leads to the contact.
-                    double castEnds = start + cast / 2;
-                    // The action ends at its own time, beside the releases: a send that fails or waits there does not
-                    // hold back the weapons the client is drawing.
-                    async Task End()
-                    {
-                        try
-                        {
-                            if (Runner() is not { } closer) return;
-                            double left = castEnds - AreaTime(closer);
-                            if (left > 0) await Delay(closer, left);
-                            if (SourceLive() && Runner() is { } current) await EndAction(current, shown);
-                        }
-                        // A stop ends it quietly.
-                        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
-                        catch (Exception ex)
-                        { Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: {ex.GetType().Name}: {ex.Message}"); }
-                    }
-                    var ending = End();
+                    // The delay above was the half of the cast that leads to the contact; the action ends beside the
+                    // releases, not holding back the weapons the client is drawing.
+                    var ending = EndAt(start + cast / 2, SourceLive);
                     int released = 0;
                     // However the releases stop, the action is still ended.
                     try
@@ -839,26 +854,9 @@ public static partial class MapStrongboxes
                     if (body is null || catalog.ActionHash(row) is not ushort fissureHash ||
                         Monsters.Find(daemon) is not { } fissureDaemon) break;
                     bool Live() => SourceLive() && Watched(saw);
-                    // The action ends at its own time, beside the legs: the first leg is quicker than the rest of the
-                    // cast, and waiting for the end between two legs would lengthen the gap.
-                    double castEnd = AreaTime(runner) + cast / 2;
-                    async Task End()
-                    {
-                        try
-                        {
-                            if (Runner() is not { } closing) return;
-                            double left = castEnd - AreaTime(closing);
-                            if (left > 0) await Delay(closing, left);
-                            if (Live() && Runner() is { } closer) await EndAction(closer, shown);
-                        }
-                        catch (Exception ex)
-                            when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
-                        {
-                            Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: " +
-                                $"{ex.GetType().Name}: {ex.Message}");
-                        }
-                    }
-                    var ending = End();
+                    // The action ends beside the legs: the first leg is quicker than the rest of the cast, and waiting
+                    // for the end between two legs would lengthen the gap.
+                    var ending = EndAt(AreaTime(runner) + cast / 2, Live);
                     // However the legs stop, the action is still ended.
                     try
                     {
@@ -890,6 +888,14 @@ public static partial class MapStrongboxes
                     box.Index < 0 ? "reward chest daemon ends" : "strongbox daemon ends");
         }
     }
+
+    /// <summary>The client starts a box's Firestorm or Lightning Storm this long after the daemon's ActionStarted is
+    /// sent (measured 0.42 to 0.45 s on 3.29.3d, at the 900 ms cast both have).</summary>
+    const double BoxStormStartSeconds = 0.43;
+
+    /// <summary>A box storm's strike lands this long after its time in the client's storm: the client's own fall times
+    /// (its table at 0x141d362a0, 3.29.3d).</summary>
+    const double FirestormFallSeconds = 0.34, LightningStormFallSeconds = 0.27;
 
     /// <summary>The client starts its Vaal Firestorm this long after the daemon's ActionStarted is sent, before the cast's
     /// ActionEnded (measured 0.21 to 0.31 s in seven casts).</summary>

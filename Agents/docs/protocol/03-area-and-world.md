@@ -366,7 +366,10 @@ level's `active_skill_area_of_effect_radius` and `total_skill_area_of_effect_rad
 `skill_behaviour_variation` (`GrantedEffects.SkillID`, e.g. ChestExplode's 30), or the client draws the wrong effect or
 none. The daemon's action is held open for the skill's own cast time (GrantedEffects `CastTime`: Ice Nova 800 ms,
 storms 900 ms, Explode 1000 ms) and ended together with the effect: ending it at once made every spell appear the
-moment the box opened (live 2026-11-23). The Vaalsmithed Thrown Weapon and Volcanic Fissure are the exceptions: the
+moment the box opened (live 2026-11-23). Firestorm and Lightning Storm strike while the cast still runs: the client
+starts the storm 0.43 s after the action is sent (measured on 3.29.3d) and a strike falls for 0.34 s (Firestorm) or
+0.27 s (Lightning Storm) by its table, so the server's first hit is 0.77 s or 0.70 s after the send, and the action ends
+at its cast time beside the strikes. The Vaalsmithed Thrown Weapon and Volcanic Fissure are the exceptions: the
 weapons and the first leg leave from the action's contact, half way through the cast, and the action ends when the
 cast time is up, while the weapons are still flying or the legs still running. Firestorm's and Lightning Storm's
 strikes are picked by the client alone (3.29.3c): one generator per cast,
