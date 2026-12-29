@@ -531,7 +531,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
   Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
   Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on first completion only.
-  Hive end stages: walls explode, silent end with loot fountain at +1.0 s, and portal at +3.3 s (not checked live).
+  Hive defence starts 3.6 s after the stabiliser click; the wave counter starts at 0/Total (not checked live).
+  Hive end (not checked live): state 2 at the final kill, wall/spawner burst at +1.7 s, state 3 + barrier shrink
+  100->0 at +2.5 s, env clear at +3.5 s then state 4, and MonasteryPortal 3.3 s after state 3.
   Hive walls burn cleanly without `BurnWaveArt` spam around players (kept on spawner covers); Ailith emits `0x01c7`
   voice lines and Breach uses localized `0x0018` `ClientStrings` notices instead of chat `.Tell` lines.
 

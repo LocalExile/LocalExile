@@ -255,8 +255,9 @@ start an arm; kills of monsters created 62 to 85 cells from a piece did, one cre
 
 3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, every kill, poewiki), so no other
 reward pool rolls them. No Abyss spawns inside a Breach Hive (3.29.2): the Breach module answers
-`GameEvents.LeagueContentBlockedAt` for the Hive's area (its purple area once placed, else the outer wall ring's reach
-round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its Abyss. A map's
+`GameEvents.LeagueContentBlockedAt` for the Hive's area (its wall/spawner footprint once placed, else the outer wall
+ring's reach round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its
+Abyss. A map's
 manual Hive whose centre is not known before placement keeps the whole map clear of Abyss (defensive fallback).
 Without a scarab, the final pit of an area of level 78 or more can open the Abyssal Depths ("rarely" on the wiki; 10%
 ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and following its monster family (Lich). Like
