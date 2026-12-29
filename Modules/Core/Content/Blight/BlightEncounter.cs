@@ -560,8 +560,9 @@ public sealed class BlightEncounter
         if (player.Instance is not { } instance) return false;
         var peers = instance.PlayersSnapshot;
         bool scoped = Program.ViewOf.Value is not null;
-        bool accepted = false;
-        // Publish the shared copy first so RecordDirect can associate each joining viewer with it.
+        bool accepted = false, framedAccepted = false;
+        HashSet<Player>? rejected = null;
+        // AreaDelta.Add installs the shared create before the frame flushes. RecordDirect can then reuse it.
         for (int pass = 0; pass < 2; pass++)
         for (int i = -1; i < peers.Length; i++)
         {
@@ -569,16 +570,30 @@ public sealed class BlightEncounter
             if (i >= 0 && member == player || member.Instance != instance || !Current(member)
                 || !member.CanPublishToArea || member.Connection.WorldOutput.Closed) continue;
             bool framed = !scoped && Framed(member);
-            if (framed != (pass == 0)) continue;
+            if (pass == 0 && !framed) continue;
+            if (framed && (framedAccepted || rejected?.Contains(member) == true)) continue;
+            // A viewer can join frames during a direct write, before that write is available for replay.
+            // Once a direct send succeeds, catch up each such viewer on the existing object sequence.
+            // A new broadcast create would replace it and forget the viewers who already got their copy.
+            bool catchUp = framed && accepted;
+            bool delivered;
             try
             {
-                if (!await send(member)) continue;
-                accepted = true;
-                if (framed) break;
+                if (catchUp) Program.ViewOf.Value = member;
+                delivered = await send(member);
             }
             catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException
                 or OperationCanceledException || e is InvalidOperationException
-                && (!Current(member) || member.Connection.WorldOutput.Closed)) { }
+                && (!Current(member) || member.Connection.WorldOutput.Closed)) { delivered = false; }
+            finally { if (catchUp) Program.ViewOf.Value = null; }
+            if (!delivered)
+            {
+                if (pass == 0) (rejected ??= []).Add(member);
+                continue;
+            }
+            accepted = true;
+            if (framed && !catchUp) framedAccepted = true;
+            if (pass == 0) break;
         }
         return accepted;
     }

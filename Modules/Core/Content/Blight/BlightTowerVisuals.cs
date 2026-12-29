@@ -142,7 +142,7 @@ static class BlightTowerVisuals
         // outstanding work for the next tick. An upgrade can change a spot's id while the send awaits.
         foreach (var (tower, id) in gone)
         {
-            if (!await BlightEncounter.TryShared(live, member => TrySendWorldRemoval(member, id))) return;
+            if (!await Retire(live, id)) return;
             lock (d) d.TowerRings.Remove(tower);
         }
         foreach (var (tower, at, art, start, radius) in drawn)
@@ -151,8 +151,7 @@ static class BlightTowerVisuals
             uint id = instance.World.TakeObjectId();
             byte[] ring = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                 new EffectObject(at.X, at.Y, TowerArt + art) { Scale = (float)(radius / RingArtRadius) }.Blob());
-            if (!await BlightEncounter.TryShared(live, member =>
-                SendWorldCreate(member, id, () => ring, wake: true, awaitBirth: false))) return;
+            if (!await Publish(live, id, () => ring, wake: true)) return;
             lock (d) d.TowerRings[tower] = new(id, radius);
             if (start is not null)
                 await Draw(live, d, tower, TowerArt + start, at, 0, now, 2.5, 1, TowerItself);
@@ -176,7 +175,7 @@ static class BlightTowerVisuals
         }
         foreach (var visual in ended)
         {
-            if (!await BlightEncounter.TryShared(player, member => TrySendWorldRemoval(member, visual.Id))) continue;
+            if (!await Retire(player, visual.Id)) continue;
             lock (d) d.TowerVisuals.Remove(visual);
             if (visual.Bursts is { } at && double.IsFinite(now))
                 await Effect(player, d, visual.Tower, FireballBurst, at, 0, now, .9);
@@ -425,9 +424,31 @@ static class BlightTowerVisuals
             if (!seen) return 0;
             id = instance.World.TakeObjectId();
         }
-        if (!await BlightEncounter.TryShared(player, member =>
-            SendWorldCreate(member, id, () => make(id), null, wake: wake, awaitBirth: false))) return 0;
+        if (!await Publish(player, id, () => make(id), wake)) return 0;
         lock (d) d.TowerVisuals.Add(new(id, tower, target, now + seconds, bursts));
         return id;
+    }
+
+    static Task<bool> Publish(Player player, uint id, Func<byte[]> make, bool wake)
+    {
+        // RecordDirect matches the shared create by content. SendWorldCreate copies the bytes for each writer.
+        byte[]? payload = null;
+        return BlightEncounter.TryShared(player, member =>
+        {
+            // A viewer who joined after a direct write committed may already have the replay.
+            if (Program.ViewOf.Value == member && (member.Connection.IsAreaObjectPublished(id)
+                || member.Area.Owned && member.Area.Delta.HasCreateFor(id, member))) return Task.FromResult(true);
+            return SendWorldCreate(member, id, () => payload ??= make(), wake: wake, awaitBirth: false);
+        });
+    }
+
+    static Task<bool> Retire(Player player, uint id)
+    {
+        // Retiring a shared object on a direct write also queues its removal for the framed viewers.
+        var objects = player.Area.Objects;
+        bool shared = Program.ViewOf.Value is null && objects.IsTracked(id);
+        return BlightEncounter.TryShared(player, member =>
+            shared && Program.ViewOf.Value == member && !objects.IsTracked(id)
+                ? Task.FromResult(true) : TrySendWorldRemoval(member, id));
     }
 }
