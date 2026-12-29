@@ -280,7 +280,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - A Raging Spirit summoned by a direct cast walks one move of at most 12 cells toward the cast's aim point
   (the targeted enemy, else the cursor), and does not walk when the player
-  changed area between the cast and the spawn (not checked with a real client).
+  changed area, started a transfer or disconnected between the cast and the spawn (not checked with a real client).
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
