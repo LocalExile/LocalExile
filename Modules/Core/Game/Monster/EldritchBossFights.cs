@@ -1287,11 +1287,15 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             bool uber = MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4185 };
             int row = AtlasBosses.ExarchFireWallEffect + (boss.LifePhases?.Completed ?? 0) + (uber ? 2 : 0);
             var stats = GolemData.Skill(Game.SkillsFor(player), row, boss.Level).Stats;
-            wallLines = stats.GetValueOrDefault(Stat.BaseSpellRepeatCount);
-            wallProjectiles = stats.GetValueOrDefault(Stat.NumberOfProjectilesOverride);
-            wallDestroyed = stats.GetValueOrDefault(Stat.CleansingFireMavenProjectilesToDestroy);
-            lineDelay = stats.GetValueOrDefault(Stat.CleansingFireDelayBetweenSpawnsMs) / 1000.0;
-            moveDelay = stats.GetValueOrDefault(Stat.CleansingFireProjectileMoveDelayMs) / 1000.0;
+            // Bounded past the rows' own values (8-18 lines of 20, 6-10 destroyed, 0.8-2.5 s apart, 2 s to move):
+            // a line needs two places for its spacing and one meteor left.
+            wallLines = Math.Clamp(stats.GetValueOrDefault(Stat.BaseSpellRepeatCount), 0, 40);
+            wallProjectiles = Math.Clamp(stats.GetValueOrDefault(Stat.NumberOfProjectilesOverride), 2, 64);
+            wallDestroyed = Math.Clamp(stats.GetValueOrDefault(Stat.CleansingFireMavenProjectilesToDestroy), 0,
+                wallProjectiles - 1);
+            lineDelay = Math.Clamp(stats.GetValueOrDefault(Stat.CleansingFireDelayBetweenSpawnsMs), 0, 10_000) / 1000.0;
+            moveDelay = Math.Clamp(stats.GetValueOrDefault(Stat.CleansingFireProjectileMoveDelayMs), 0, 10_000)
+                / 1000.0;
             await Shield(player, true);
             await Teleport(player, Stage(player), now);
             await Announce("CLEANSING FIRE! Dodge through the safe lanes between the Rolling Meteors!");
