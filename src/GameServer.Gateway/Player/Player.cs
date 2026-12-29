@@ -269,8 +269,6 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
-    /// <summary>The skill is aimed without line of sight (blast_rain_no_los_required).</summary>
-    public bool NoSightRequired { get; init; }
     public ushort ArcMinionVarietyHash { get; init; }
     public int ArcMinionChainRange { get; init; }
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
