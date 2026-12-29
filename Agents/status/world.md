@@ -201,14 +201,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   Firestorm, Lightning Storm, a curse, corpse detonation, the torment and sandstorm streams): the summons arrive in
   waves and guard the box, Revive raises the dead near it.
   The map's monster damage and area mods apply to non-Vaal daemon skills; penetration and crit do not
-  (not checked live).
+  (the storm radius seen live; damage amounts not checked live).
   An opening plays as the game's (live 2026-11-22): the
   model's own `open` clip with its lid sounds, the rarity's `ChestEffects` glow while closed and its open effect, the
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
   frames after the click, and the items drop only once all the guards are dead.
   Firestorm and Lightning Storm hit the cells the client draws its strikes on (`ClientStorm`,
-  [03](../docs/protocol/03-area-and-world.md)); their strike times are not checked live.
-  The same goes for the storm traps on a Betrayal safehouse's reward chest (not checked live).
+  [03](../docs/protocol/03-area-and-world.md)); strike cells and times seen live on 3.29.3d.
+  The storm traps on a Betrayal safehouse's reward chest run the same cast (not checked live).
   Putrifying checks corpses through the last wave.
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
@@ -217,7 +217,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush.
   The Vaalsmithed and Of the Vaal daemons act (`StrongboxDaemonSpells.cs`;
-  Volcanic Fissure not checked live on 3.29.3d).
+  on 3.29.3d Volcanic Fissure's eruptions seen live, a continuous crack along its legs not clearly).
   Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
