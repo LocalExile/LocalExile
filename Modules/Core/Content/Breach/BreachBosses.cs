@@ -262,7 +262,14 @@ public sealed class BreachBosses
         }
         if (id == 0) return 0;
         // map_breach_faridun_empowered_monsters (3.30 Mirage): Vruun is Astral-touched.
-        if (atlas.FaridunEmpoweredMonsters && ReferenceEquals(runner.Area, area)) MakeAstralTouched(runner, id);
+        if (atlas.FaridunEmpoweredMonsters && ReferenceEquals(runner.Area, area))
+        {
+            try { MakeAstralTouched(runner, id); }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[breach] Vruun 0x{id:x}: Astral-touched setup failed: {e.Message}");
+            }
+        }
 
         // Once he is up his id is returned whatever a send below does, so the Breach waits for him.
         bool retiringEarly = state.Retired
@@ -508,13 +515,22 @@ public sealed class BreachBosses
 
     internal static async Task DismissWildBoss(InstanceState instance, GameArea area, uint bossId)
     {
-        if (bossId == 0 || WildOf(instance) is not { } state) return;
+        if (bossId == 0 || WildOf(instance) is not { } state || state.Retired) return;
+        if (!state.BossStates.TryUpdate(bossId, 2, 0))
+        {
+            if (!state.BossStates.TryGetValue(bossId, out var existing) || existing != 2) return;
+        }
         await state.Gate.WaitAsync();
         try
         {
             if (state.Retired) return;
             var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
-            if (rec is null) return;
+            if (rec is null)
+            {
+                if (!state.InFlightSpawns.ContainsKey(bossId))
+                    state.BossStates.TryRemove(new KeyValuePair<uint, int>(bossId, 2));
+                return;
+            }
             rec.Dead = true;
             state.BossStates.TryRemove(rec.BossId, out _);
             var members = instance.PlayersExcept(0)
@@ -1139,8 +1155,10 @@ public sealed class BreachBosses
 
     internal void MarkWildBossKilled(InstanceState instance, uint objectId)
     {
-        if (WildOf(instance) is { } wild)
-            wild.BossStates.TryUpdate(objectId, 1, 0);
+        WildBossState? wild;
+        lock (WildStatesLock)
+            if (!WildStates.TryGetValue(instance, out wild) || wild.Retired || wild.BossStates.IsEmpty) return;
+        wild.BossStates.TryUpdate(objectId, 1, 0);
     }
 
     public async Task OnMonsterKilled(MonsterKill kill)

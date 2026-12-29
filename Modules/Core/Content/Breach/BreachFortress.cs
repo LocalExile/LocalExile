@@ -1165,6 +1165,9 @@ public sealed class BreachFortress
     {
         var area = runner.Area;
         var instance = runner.Instance;
+        List<Player> LiveAreaMembers() => instance.PlayersExcept(0)
+            .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
+                && ReferenceEquals(p.Area, area)).ToList();
         state.PendingKills.Clear();
         state.PayoutPending = !state.WholeArea;
         await Broadcast(members, InstanceProtocol.PlaySoundEffect(0, BombFailSound), "0x01c9 BreachBombFail");
@@ -1199,7 +1202,13 @@ public sealed class BreachFortress
                 Console.WriteLine($"[breach] Hive Fortress failed to dismiss Vruun 0x{bossId:x}: {e.Message}");
             }
             if (!dismissed)
-                await BreachBosses.RetireWildBossIfLoaded(instance, area, bossId);
+            {
+                try { await BreachBosses.RetireWildBossIfLoaded(instance, area, bossId); }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"[breach] Hive Fortress failed to retire Vruun 0x{bossId:x}: {e.Message}");
+                }
+            }
             bool removed = area.Monsters.Remove(bossId, out var boss)
                 || area.DormantRoster.Remove(bossId, out boss);
             if (removed && boss is not null)
@@ -1213,10 +1222,11 @@ public sealed class BreachFortress
             {
                 instance.World.MonsterOrigins.TryRemove(bossId, out _);
                 area.Buffs.Removed(bossId);
-                await BreachBosses.SendRemovalToMembers(instance, area, members, bossId, bossId);
+                await BreachBosses.SendRemovalToMembers(instance, area, LiveAreaMembers(), bossId, bossId);
             }
         }
-        await SetObjectStates(instance, area, members, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));
+        await SetObjectStates(
+            instance, area, LiveAreaMembers(), state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));
         if (state.AilithId != 0) await SetMonsterStates(instance, area, state.AilithId, ("bomb_defence", 3));
         foreach (var m in members)
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: true);
@@ -1224,7 +1234,7 @@ public sealed class BreachFortress
         foreach (var pad in state.Skills)
         {
             pad.Ready = false;
-            await SetObjectStates(instance, area, members, pad.Id, SkillObjectType, ("ready", 0));
+            await SetObjectStates(instance, area, LiveAreaMembers(), pad.Id, SkillObjectType, ("ready", 0));
         }
         if (state.EnvironmentOn)
         {
