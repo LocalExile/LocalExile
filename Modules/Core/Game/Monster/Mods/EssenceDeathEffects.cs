@@ -651,11 +651,16 @@ public static partial class Game
                         + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
             }
         // The death skills run in the player's current area, so through a player still in the blast's one. A failure in
-        // them does not stop the kill credit and the cleanup either.
+        // them does not stop the kill credit and the cleanup either; a cancellation is passed on after them.
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? cancelled = null;
         if (StayInArea(ref player, accepted.Instance))
             try
             {
                 await MonsterKits.ExecuteDeathSkills(player, id, insect, accepted.At);
+            }
+            catch (OperationCanceledException ex)
+            {
+                cancelled = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
             }
             catch (Exception ex)
             {
@@ -706,5 +711,6 @@ public static partial class Game
                 await SendRemainingMonstersIn(recipient, instance);
             });
         await SendRemainingMonstersIn(player, accepted.Instance!);
+        cancelled?.Throw();
     }
 }

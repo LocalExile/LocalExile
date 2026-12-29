@@ -411,6 +411,11 @@ its name (live 2026-11-18). Its stats still come only from the server (0x1b3).
 | `reflect_non_damaging_ailments_%_chance` (Mirrored) | the chill, freeze and shock a player hit inflicts on it act on the player too |
 | `monster_chance_to_not_flee_%` (the rarity's MonsterMagic7 50, MonsterRare7 and MonsterUnique7 100) | its chance to ignore a player hit's flee ([11](11-skills.md) §6) |
 
+**Ground left on death.** `monster_ground_fire_on_death_%_max_damage_to_deal_per_minute` leaves Burning Ground (fire)
+and `monster_caustic_cloud_on_death_%_max_damage_to_deal_per_minute` Caustic Ground (chaos) where the monster dies.
+Its damage per minute is that share of the monster's maximum attack damage; the mod gives the radius and the duration.
+No-reward types leave neither. A destroyed or consumed corpse still leaves the cloud, not the fire (`MonsterKits.cs`).
+
 **Unsupported mods do not roll.** 97 of the 111 count as supported. The other 14 have no stat the server applies and
 are not listed as implemented: of the Taskmaster, of the Undead, Ice Prison, Caustic Orb on Death (two rows), Cursing,
 of Clones, of Bombardment, of Detonation, Volatile, Storm Herald, Heralding, of Effigies and Spectral. Such a mod's name

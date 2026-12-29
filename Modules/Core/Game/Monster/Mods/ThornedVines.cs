@@ -85,12 +85,17 @@ public static partial class Game
                 if (ReferenceEquals(state.Area, area) && time < state.NextAllowed) continue;
                 cast.Next = now + catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, monster.Level)) / 1000d;
                 (state.Area, state.NextAllowed) = (area, time + ThornedVinesGlobalCooldown);
-                uint source = id;
                 // Not under the runner's output guard: the vines stay on this player when the runner leaves.
-                StagedAttack.After(peer, 0, () => BindThornedVines(peer, area, source, vines, slow, chaos));
+                StartThornedVines(peer, area, id, vines, slow, chaos);
             }
         }
     }
+
+    // Its own method: a lambda in the tick would allocate its closure on every tick, with no caster too.
+    static void StartThornedVines(Player player, GameArea area, uint source, int vines, int slowPerVine,
+        int chaosPerMinute) =>
+        StagedAttack.After(player, 0, () =>
+            BindThornedVines(player, area, source, vines, slowPerVine, chaosPerMinute));
 
     /// <summary>Thorned Vines on the player: a new use brings the count back up to <paramref name="vines"/>.</summary>
     static async Task BindThornedVines(Player player, GameArea area, uint source,
