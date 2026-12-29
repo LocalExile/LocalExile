@@ -228,8 +228,8 @@ public static class UniqueMapFloors
     const string ObaTreasureKey = "UniqueMapFloors.ObaTreasure";
 
     // Oba's treasure room (poewiki): two rare Ornate Strongboxes on the room's own spots and his three unique boxes on
-    // the room's ObaChest1-3 points (falling back to between the Ornate boxes if absent), at the room's area level (+5).
-    // Once per instance, kept in its content state.
+    // the room's ObaChest1-3 points (falling back to between the Ornate boxes if absent). The Ornate boxes roll their
+    // mods at area level +5; contents and guards are area level. Once per instance, kept in its content state.
     static async Task PlaceObaTreasure(Player player, Run run)
     {
         if (player.Instance.ContentState.ContainsKey(ObaTreasureKey) || run.Floors.Length == 0) return;

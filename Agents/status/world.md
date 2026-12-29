@@ -207,6 +207,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   frames after the click, and the items drop only once all the guards are dead.
   Firestorm and Lightning Storm hit the cells the client draws its strikes on (`ClientStorm`), with the map's area
   modifiers in both; the impacts are timed from the cast's send with the client's fall time (not checked live since).
+  The same goes for the storm traps on a Betrayal safehouse's reward chest (not checked live).
   Putrifying checks corpses through the last wave.
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).

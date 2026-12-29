@@ -414,7 +414,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   A wave has 5 monsters and one more each wave, and a floor's last wave brings a rare Necromancer (our sizes).
   Oba's Cursed Trove fights its five rooms under Oba's timer, and its fifth room completes the map.
   The room's planned monsters and essence monsters rise one level per room after the first; strongbox guards and
-  Tormented Spirits keep area level. The treasure room's strongboxes are area level +5, their guards area level.
+  Tormented Spirits keep area level. The treasure room's two Ornate boxes roll their mods at area level +5; the
+  strongboxes' contents and guards are area level.
   Doomed is removed after the fifth room completes the map, and the countdown is kept over a reload (`UniqueMapFloors`);
   not checked live.
   Each floor's way on opens once it is clear (`UniqueMapFloors`).
