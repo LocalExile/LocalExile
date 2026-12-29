@@ -17,6 +17,13 @@ public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameS
 public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMonster Attacker, GameServer.Core.World.DamagePacket Incoming,
     GameServer.Core.World.DamagePacket Taken, int Damage, bool Blocked, double Now);
 
+/// <summary>A hit a player took outside a monster's own hit (<see cref="GameEvents.SelfHitTaken"/>): reflected and
+/// thorns damage, a released impale, or the player's own self-damage. <paramref name="Source"/> is the monster that
+/// dealt it back, or null for the player's own. <paramref name="Incoming"/>, <paramref name="Taken"/> and
+/// <paramref name="Damage"/> are as in <see cref="MonsterHitTaken"/>.</summary>
+public sealed record SelfHitTaken(Player Player, SpawnedMonster? Source, GameServer.Core.World.DamagePacket Incoming,
+    GameServer.Core.World.DamagePacket Taken, int Damage, bool Reflected, double Now);
+
 /// <summary>A hit applied to a monster (<see cref="GameEvents.MonsterHitDealt"/>), after mitigation, avoidance, and
 /// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale bonus,
 /// before clamping to remaining life/energy shield); <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are
