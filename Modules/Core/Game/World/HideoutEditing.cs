@@ -21,11 +21,26 @@ public static partial class Game
             ? shared.Placements.GetValueOrDefault(player.Layout.Id)
             : CharacterSaves.Load(player.InstanceOwner ?? CharacterName(player))?.HideoutPlacements?.GetValueOrDefault(player.Layout.Id);
 
+    public static WaypointObject ApplyHideoutWaypointAppearance(Player player, WaypointObject waypoint)
+    {
+        if (SavedHideoutAppearances(player)?.GetValueOrDefault("waypoint") is not { } app) return waypoint;
+        uint hash = waypoint.Hideout?.Hash ?? HideoutCatalog.FixedBaseHash("Waypoint") ?? 0u;
+        byte variation = HideoutCatalog.ClampVariation(hash, app.Variation);
+        string? model = HideoutCatalog.ModelForVariation(hash, variation) ?? waypoint.Model;
+        var hd = waypoint.Hideout is { } existing
+            ? existing with { Variation = variation }
+            : new HideoutDoodad(hash, variation);
+        return waypoint with { Model = model, Hideout = hd, Mirrored = app.Mirrored };
+    }
+
     public static void PrepareHideoutWaypoint(Player player)
     {
         if (HideoutCatalog.ByArea(player.Layout.Hash) is null || player.Layout.Waypoint is not { } waypoint) return;
         if (SavedHideoutPlacements(player)?.GetValueOrDefault("waypoint") is { } p)
             player.MoveWaypoint(waypoint = waypoint with { GridX = p.X, GridY = p.Y, Rotation = p.Rotation });
+        var styled = ApplyHideoutWaypointAppearance(player, waypoint);
+        if (!ReferenceEquals(styled, waypoint))
+            player.MoveWaypoint(waypoint = styled);
         // Portal returns arrive at their recorded cell beside the map device (ArriveAt); logins and waypoint/command warps start at the waypoint.
         if (player.ArriveAt is null)
             player.Use(player.Layout with { SpawnX = waypoint.GridX, SpawnY = waypoint.GridY });
@@ -54,14 +69,19 @@ public static partial class Game
     {
         var doodads = new List<InstanceHideoutEditing.LayoutDoodad>();
         var savedPositions = SavedHideoutPlacements(player);
-        void AddFunctional(string key, HideoutCatalog.Doodad? template, int x, int y, float rotation)
+        var savedAppearances = SavedHideoutAppearances(player);
+        void AddFunctional(string key, HideoutCatalog.Doodad? template, int x, int y, float rotation,
+            byte? variationOverride = null, bool? mirroredOverride = null)
         {
             if (template is null || template.Hash == 0) return;
             if (savedPositions?.TryGetValue(key, out var p) == true) (x, y, rotation) = (p.X, p.Y, p.Rotation);
+            var app = savedAppearances?.GetValueOrDefault(key);
+            byte variation = variationOverride ?? app?.Variation ?? (byte)Math.Clamp(template.Variation, 0, 0x7f);
+            bool mirrored = mirroredOverride ?? app?.Mirrored ?? false;
             doodads.Add(new(template.Hash, (ushort)Math.Clamp(x, 0, ushort.MaxValue),
                 (ushort)Math.Clamp(y, 0, ushort.MaxValue),
                 InstanceHideoutEditing.EncodeRotation(rotation),
-                InstanceHideoutEditing.PackFv((byte)Math.Clamp(template.Variation, 0, 0x7f), false)));
+                InstanceHideoutEditing.PackFv((byte)Math.Clamp((int)variation, 0, 0x7f), mirrored)));
         }
         if (hideout.First(WaypointObject.MetadataPath) is { } wp)
             AddFunctional("waypoint", wp, player.Layout.Waypoint?.GridX ?? wp.X,
@@ -72,7 +92,9 @@ public static partial class Game
             AddFunctional("stash", scene.Stash, scene.Stash.X, scene.Stash.Y, scene.Stash.Rotation);
             AddFunctional("guild-stash", guildTemplate, scene.Guild.X, scene.Guild.Y, guildTemplate?.Rotation ?? 0f);
             AddFunctional("bench", scene.Bench, scene.Bench.X, scene.Bench.Y, scene.Bench.Rotation);
-            AddFunctional("map-device", scene.Device, scene.Device.X, scene.Device.Y, scene.Device.Rotation);
+            AddFunctional("map-device", scene.Device, scene.Device.X, scene.Device.Y, scene.Device.Rotation,
+                variationOverride: (byte)Math.Clamp(scene.Device.Variation, 0, 0x7f),
+                mirroredOverride: scene.Device.Mirrored);
         }
         foreach (var deco in AccountHideoutDecorations(player))
         {

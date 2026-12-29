@@ -1503,16 +1503,61 @@ public static partial class Game
     static HideoutScene BuildHideoutFurniture(Player player, HideoutCatalog.Hideout hideout, HideoutCatalog.Hideout fallback)
     {
         var saved = SavedHideoutPlacements(player);
+        var appearances = SavedHideoutAppearances(player);
         var variant = AccountMapDevice(player);
         var template = HideoutScene.Build(hideout, fallback, player.Layout.Walkable,
             variant is null && saved?.ContainsKey(MapDeviceKey) != true ? DeviceOffsets : null);
         var scene = HideoutEditing.Apply(template, saved);
+        if (appearances?.GetValueOrDefault("bench") is { } benchApp)
+        {
+            byte v = HideoutCatalog.ClampVariation(scene.Bench.Hash, benchApp.Variation);
+            string? bm = HideoutCatalog.ModelForVariation(scene.Bench.Hash, v) ?? scene.Bench.Model;
+            scene = scene with
+            {
+                Bench = scene.Bench with
+                {
+                    Variation = v,
+                    Model = bm,
+                    CollisionRadius = HideoutCatalog.CollisionRadius(bm),
+                    Mirrored = benchApp.Mirrored,
+                }
+            };
+        }
         // An older save with an unsupported variant keeps the template's device at the saved position.
-        if (variant is not { } d || HideoutCatalog.DoodadByHash(d.Hash) is not ({ } type, var models)
-            || !ServableMapDevice(type)) return scene;
-        string? model = models is { Length: > 0 } ? models[Math.Clamp((int)d.Variation, 0, models.Length - 1)] : null;
-        return scene with { Device = scene.Device with { Name = "Map Device", Hash = d.Hash, Type = type, Model = model,
-            Variation = d.Variation, CollisionRadius = HideoutCatalog.CollisionRadius(model) } };
+        if (variant is { } d && HideoutCatalog.DoodadByHash(d.Hash) is ({ } type, _) && ServableMapDevice(type))
+        {
+            byte v = HideoutCatalog.ClampVariation(d.Hash, d.Variation);
+            string? model = HideoutCatalog.ModelForVariation(d.Hash, v);
+            return scene with
+            {
+                Device = scene.Device with
+                {
+                    Name = "Map Device",
+                    Hash = d.Hash,
+                    Type = type,
+                    Model = model,
+                    Variation = v,
+                    CollisionRadius = HideoutCatalog.CollisionRadius(model),
+                    Mirrored = d.Mirrored,
+                }
+            };
+        }
+        if (appearances?.GetValueOrDefault(MapDeviceKey) is { } devApp)
+        {
+            byte v = HideoutCatalog.ClampVariation(scene.Device.Hash, devApp.Variation);
+            string? dm = HideoutCatalog.ModelForVariation(scene.Device.Hash, v) ?? scene.Device.Model;
+            return scene with
+            {
+                Device = scene.Device with
+                {
+                    Variation = v,
+                    Model = dm,
+                    CollisionRadius = HideoutCatalog.CollisionRadius(dm),
+                    Mirrored = devApp.Mirrored,
+                }
+            };
+        }
+        return scene;
     }
 
     public static async Task SelectHideout(Player player, (int Row, bool Guild) selected)

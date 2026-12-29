@@ -1142,9 +1142,17 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
     HideoutDoodads row. Capped at 750 custom decorations per hideout. A pet (no HideoutDoodads row) is its Pet.dat object
     with PetAi owner 0, at its saved facing. A type the server cannot write gets a chat line instead.
   - `C→S 0x5c` (6 bytes, the generic u32 class `0x1431767e8`): the editor's Delete key (`0x140204210`, VK_DELETE) on
-    the selected object, u32 BE its object id. It and `C→S 0x5d` (6 bytes, u32 BE object id) reclaim a custom
-    decoration (core stations, NPCs, and occupied Item Display Cases are protected); on a map device variant or its
-    button they bring back the template's device.
+    the selected object, u32 BE its world object id. `C→S 0x5d` (6 bytes, `0x140916590` / `0x140915fe0`) carries the
+    owned MTX **record id** (u32 BE) instead of an object id. Both reclaim a custom decoration (core stations, NPCs,
+    and occupied Item Display Cases are protected); on a map device variant (or its button via `0x5c`) they bring back
+    the template's device.
+  - Variation updates, mirroring, and singleton stations (3.29.3c): `S→C 0x02bc` updates `HideoutDoodad` in place
+    (6 bytes: `u32 LE hash`, `u8 variation`, `u8 applyModel = 1`, slot 20 `0x1415dbbe0` → `0x1415dd7a0` →
+    `0x141e1fbb0`), which also applies the exported `"variation"` state without overwriting other live shared states;
+    `HideoutDoodads.__col10` (`+0x5c`) overrides the variation count when positive. `Positioned` mirroring uses
+    `flags0 & 1` on create (`0x141e323f0`) and in-place `S→C 0x01bf` (13 bytes, `0x141fe6e00` / `0x141e33fd0` case 7),
+    sent only for objects with `HideoutDoodad`. `FixedHideoutDoodadTypes` and `HideoutNPCs` singletons placed from the
+    Decorations menu reposition or replace the existing station/skin (respecting unlock flags) rather than duplicating.
   - `C→S 0x5e` (3 bytes, writer `0x140e27920`, sender `0x140213f10`): u8 mode (0 reclaims all custom decorations, 1 also
     resets saved station placements; refused while any Item Display Case holds a stored item).
   - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0` or `0xffff` = default);
