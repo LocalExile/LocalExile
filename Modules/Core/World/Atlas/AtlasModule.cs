@@ -548,7 +548,12 @@ public static class AtlasFeature
     // Only passive bonuses are present here. Invitation modifiers and scripted rewards are applied separately.
     internal static void FilterArenaEncounters(string areaId, Dictionary<uint, int> atlas)
     {
-        if (!IsBossDestination(areaId)) return;
+        // Reliquaries have a relic chest and no monster packs to guard an additional strongbox.
+        if (!IsBossDestination(areaId))
+        {
+            if (ReliquaryVaults.IsVault(areaId)) atlas.Remove(Stat.MapNumExtraStrongboxes);
+            return;
+        }
         atlas.Remove(Stat.MapNumExtraStrongboxes);
         atlas.Remove(Stat.MapSpawnExtraTormentSpirits);
     }
