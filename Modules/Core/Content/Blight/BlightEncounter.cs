@@ -2134,15 +2134,15 @@ public sealed class BlightEncounter
             catch (Exception e) when (OutputFailure(remaining, e)) { }
         });
 
-        Task Retire(uint id, SpawnedMonster m)
+        async Task Retire(uint id, SpawnedMonster m)
         {
-            if (!Alive(id, m)) return Task.CompletedTask;
+            if (!Alive(id, m)) return;
             var framed = Pick(p => Here(p) && Framed(p));
             var direct = Pick(p => Here(p) && !Framed(p));
             var viewer = framed ?? direct;
             using (viewer is null ? null : ProjectileMutation(viewer))
             {
-                if (!Alive(id, m)) return Task.CompletedTask;
+                if (!Alive(id, m)) return;
                 m.NoRewards = true;
                 m.Dead = true;
                 m.Aggro = false;
@@ -2163,8 +2163,15 @@ public sealed class BlightEncounter
                 removedInFrame = true;
             }
             if (viewer is null || framed is not null) RemoveShared();
-            if (direct is null) return Task.CompletedTask;
-            return Shared(direct, peer => OnPump(async () =>
+            if (direct is null) return;
+
+            // The first direct viewer may now be framed or gone. Check every viewer on the pump's own roster.
+            var peers = pump.Instance.PlayersSnapshot;
+            await SendTo(direct);
+            foreach (var peer in peers)
+                if (peer != direct) await SendTo(peer);
+
+            Task SendTo(Player peer) => OnPump(async () =>
             {
                 if (!Here(peer) || pump.Area.Monsters.ContainsKey(id)) return;
                 if (Framed(peer))
@@ -2175,7 +2182,7 @@ public sealed class BlightEncounter
                 var stay = peer.Registration;
                 try { await SendWorldRemoval(peer, id, reason, still: () => Here(peer) && peer.Registration == stay); }
                 catch (Exception e) when (OutputFailure(peer, e)) { }
-            }));
+            });
         }
     }
 
