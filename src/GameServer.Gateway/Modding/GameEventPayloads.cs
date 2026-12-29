@@ -615,9 +615,37 @@ public sealed record VendorQuoteResult(
     IReadOnlyList<string> Recipes,
     string? Error = null);
 
+/// <summary>What ended a player's life other than a hit or damage over time that the damage events report. Kills
+/// outright and life losses that are not damage raise none of those events.</summary>
+public enum DeathCause : byte
+{
+    /// <summary>Not known here: usually the last hit or damage over time the events reported.</summary>
+    Unspecified,
+    /// <summary>An Offering that kills whoever it affects ran out (Death Offering).</summary>
+    ExpiredOffering,
+    /// <summary>The target of a Link skill died.</summary>
+    LinkedTargetDied,
+    LifeLostOnKill,
+    LifeLostOnCriticalStrike,
+    /// <summary>The life a transfigured Essence Drain costs its caster.</summary>
+    EssenceDrain,
+    PetrifiedBlood,
+    /// <summary>Damage to the player's Dark Effigy, taken by the player instead.</summary>
+    DarkEffigy,
+    DelveDarkness,
+    /// <summary>Drowned in the Fathomless Depths.</summary>
+    Drowned,
+    /// <summary>A Valdo map's lethal timer ran out.</summary>
+    ValdoTimer,
+    /// <summary>Oba's Cursed Trove, not cleared in time.</summary>
+    ObaCorruption,
+}
+
 /// <summary>The player died in an area (<see cref="GameEvents.PlayerDeath"/>), after death state and death screen presentation.</summary>
 public sealed record PlayerDiedContext(Player Player, byte DeathKind, int DeathCount, bool Hardcore, uint ExperienceLost = 0)
 {
+    /// <summary>What took the last of the life, where no damage event tells.</summary>
+    public DeathCause Cause { get; init; }
     public IPlayer ModPlayer => Program.PlayerOf(Player);
 }
 

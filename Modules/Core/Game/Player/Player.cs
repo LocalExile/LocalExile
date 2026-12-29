@@ -331,11 +331,19 @@ public static partial class Game
         }
     }
 
+    // Compiled mods call the two forms without a cause: their signatures stay.
     public static Task PlayerDied(Player player, string label, byte deathKind = InstanceProtocol.DeathKindNormal) =>
         PlayerDiedAtEpoch(player, label, deathKind: deathKind);
 
+    public static Task PlayerDied(Player player, string label, DeathCause cause) =>
+        PlayerDiedAtEpoch(player, label, null, cause);
+
+    public static Task PlayerDiedAtEpoch(Player player,
+        string label, int? expectedEpoch = null, byte deathKind = InstanceProtocol.DeathKindNormal) =>
+        PlayerDiedAtEpoch(player, label, expectedEpoch, DeathCause.Unspecified, deathKind);
+
     public static async Task PlayerDiedAtEpoch(Player player,
-        string label, int? expectedEpoch = null, byte deathKind = InstanceProtocol.DeathKindNormal)
+        string label, int? expectedEpoch, DeathCause cause, byte deathKind = InstanceProtocol.DeathKindNormal)
     {
         int deathEpoch;
         if (ProjectileOutputGuard.Value is { } guard && !guard()) return;
@@ -466,7 +474,9 @@ public static partial class Game
         if (bladeEnded) await PublishEnergyBlade(player);
         ReleaseDeathTriggers(player);
         await GameEvents.RunPlayerDied(player, xpBefore - xpAfter);
-        await GameEvents.RunPlayerDeath(new PlayerDiedContext(player, deathKind, deaths, player.Character.Hardcore, xpBefore - xpAfter));
+        await GameEvents.RunPlayerDeath(
+            new PlayerDiedContext(player, deathKind, deaths, player.Character.Hardcore, xpBefore - xpAfter)
+                { Cause = cause });
     }
 
     public static Task SendPlayerDeathPresentation(Player player, string label, int deathEpoch, int deaths, byte deathKind = InstanceProtocol.DeathKindNormal) => SendWorldBatch(player, [], admission =>
@@ -2538,7 +2548,8 @@ public static partial class Game
                 await PlayerDiedAtEpoch(player,
                     trapDeath ? "0x0055 lethal trap degeneration"
                         : pbDeath ? "0x0055 Petrified Blood life loss" : "0x0055 lethal resource loss", lethalEpoch,
-                    deathKind: InstanceProtocol.DeathKindDegen);
+                    deathKind: InstanceProtocol.DeathKindDegen,
+                    cause: pbDeath && !trapDeath ? DeathCause.PetrifiedBlood : DeathCause.Unspecified);
             if (!PlayerUpdatesCurrent(player, updates)) return;
             await SendPlayerEnergyShield(player);
             if (!PlayerUpdatesCurrent(player, updates)) return;

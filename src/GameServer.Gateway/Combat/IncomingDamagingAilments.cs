@@ -64,6 +64,26 @@ public sealed class IncomingDamagingAilments
         return sum;
     }
 
+    /// <summary>Whether the bleeding that deals the damage now is one the player's own hit reflected to them.</summary>
+    public bool BleedingReflected(double now)
+    {
+        double best = -1;
+        bool reflected = false;
+        for (int i = 0; i < bleeds.Count; i++)
+            if (Active(bleeds[i].From, bleeds[i].Until, now) && bleeds[i].DamagePerSecond > best)
+                (best, reflected) = (bleeds[i].DamagePerSecond, bleeds[i].Reflected);
+        return reflected;
+    }
+
+    /// <summary>How many of <see cref="PoisonStacks"/> the player's own hits reflected to them.</summary>
+    public int ReflectedPoisonStacks(double now)
+    {
+        int count = 0;
+        for (int i = 0; i < poisons.Count; i++)
+            if (poisons[i].Reflected && Active(poisons[i].From, poisons[i].Until, now)) count++;
+        return count;
+    }
+
     public double StrongestPoisonPerSecond(double now)
     {
         double best = 0;

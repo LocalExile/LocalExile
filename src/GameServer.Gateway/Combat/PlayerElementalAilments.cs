@@ -73,6 +73,7 @@ public sealed class PlayerElementalAilments
         public bool ChillColdTaken { get; init; }
         public bool ChillLessDealt { get; init; }
         public int ShockSpread { get; init; }
+        public bool Reflected { get; init; }
     }
     readonly List<Effect> effects = [];
     readonly double[] protectedUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
@@ -268,6 +269,21 @@ public sealed class PlayerElementalAilments
                     && (highest is null || effect.Magnitude.CompareTo(highest.Value) > 0))
                     highest = effect.Magnitude;
             return highest ?? 0;
+        }
+    }
+
+    /// <summary>Whether the strongest active instance of <paramref name="kind"/> is one the player's own hit
+    /// reflected to them.</summary>
+    public bool Reflected(Kind kind, double now)
+    {
+        lock (effects)
+        {
+            double best = -1;
+            bool reflected = false;
+            foreach (var effect in effects)
+                if (effect.Kind == kind && effect.From <= now && now < effect.Until && effect.Magnitude > best)
+                    (best, reflected) = (effect.Magnitude, effect.Reflected);
+            return reflected;
         }
     }
 
@@ -712,7 +728,10 @@ public sealed class PlayerElementalAilments
         if (kind == Kind.Freeze && freezeMinimumMs > 0) seconds = Math.Max(seconds, freezeMinimumMs / 1000d);
         if (redirect?.Invoke(magnitude, sourceSeconds) == true) return false;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source)
-            { ChillColdTaken = chillColdTaken, ChillLessDealt = chillLessDealt, ShockSpread = shockSpread });
+        {
+            ChillColdTaken = chillColdTaken, ChillLessDealt = chillLessDealt, ShockSpread = shockSpread,
+            Reflected = reflected,
+        });
         addedCounts[(int)kind]++;
         // Prevention blocks new applications. The hit that starts the window still chills or shocks.
         uint prevention = kind switch
