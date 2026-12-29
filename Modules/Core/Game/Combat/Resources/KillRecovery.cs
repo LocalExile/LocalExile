@@ -187,9 +187,30 @@ public static partial class Game
         session.InstantLifeChanged |= life != player.PlayerLife;
         session.InstantManaChanged |= mana != player.PlayerMana;
         if (deathEpoch is not null || player.PlayerLife != 0) return deathEpoch;
-        // A listener left no Life. One that also processed the death (PlayerDied) already notified it at the current
-        // epoch: a new epoch would let the caller process the same death again.
-        return player.DeathNotificationEpoch == player.IncomingHitEpoch ? null : KillRecoveryDeath(player);
+        return RecoveryListenerDeath(player);
+    }
+
+    // A recovery listener (PlayerRecovered) left no Life once the work's own pool writes were done: the player dies as
+    // that work's own lethal loss would kill them, once. The epoch to notify (PlayerDiedAtEpoch), or null when the
+    // listener also processed the death (PlayerDied already notified it at the current epoch: a new epoch would let the
+    // same death be processed again).
+    static int? RecoveryListenerDeath(Player player) =>
+        player.DeathNotificationEpoch == player.IncomingHitEpoch ? null : KillRecoveryDeath(player);
+
+    // Raises the recovery a flask use or tincture activation held (RecoveryReport.Defer) once its flask-bar gate is
+    // released. A listener that left no Life of a living player kills them, as a lethal use does.
+    static async Task PublishFlaskRecovery(Player player, RecoveryReport.PendingRecoveries recovered)
+    {
+        uint life = player.PlayerLife;
+        recovered.Publish();
+        if (life == 0 || player.PlayerLife != 0) return;
+        await RunOnAreaFrame(player, () =>
+        {
+            int? epoch;
+            using (ProjectileMutation(player, advance: false))
+                epoch = player.PlayerLife == 0 ? RecoveryListenerDeath(player) : null;
+            return epoch is int e ? PlayerDiedAtEpoch(player, "death from a recovery listener", e) : Task.CompletedTask;
+        });
     }
 
     static int KillRecoveryDeath(Player player)

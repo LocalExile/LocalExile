@@ -322,7 +322,12 @@ public sealed class MonsterPoisons
         for (int i = active.Count - 1; i >= 0; i--)
             if (active[i].From >= now) active.RemoveAt(i);
             else if (active[i].Until > now) active[i] = active[i] with { Until = now };
-        if (active.Count == 0 || now <= last) carry = 0;
+        if (active.Count == 0 || now <= last)
+        {
+            // The carried fraction is dropped, and so are the weights that described it.
+            shares?.Truncate(0, carry);
+            carry = 0;
+        }
         else (cleanses ??= []).Add(now);
         if (active.Count == 0) shares?.DiscardFraction();
         if (lifeRegenerationBlocks is { } blocks)
@@ -543,8 +548,13 @@ public sealed class MonsterPoisons
             damage += stepDamage;
             // A new set after a cleanse cannot inherit the old set's fractional point.
             // Whole damage and any lethal snapshot still belong to this payment.
+            // The weights of the dropped fraction go with it.
             if (round && cleanses?.Contains(cuts[k]) == true)
-                damage = Math.Floor(RecoveryPool.SnapWholePoint(damage));
+            {
+                double kept = Math.Floor(RecoveryPool.SnapWholePoint(damage));
+                shares?.Truncate(kept, damage);
+                damage = kept;
+            }
         }
         if (cleanses is not null)
         {

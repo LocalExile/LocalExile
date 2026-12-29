@@ -402,6 +402,8 @@ public static partial class Game
             SetBleedingExpiryRate(target, now);
             return;
         }
+        // As the tick does: what is accrued here is reported later, with the skills of the bleeds that dealt it.
+        target.Bleeds.TrackSkills = GameEvents.MonsterDamageOverTime.Any;
         bool movementRate = target.Effects[Stat.BleedingOnSelfExpireSpeedPlusPctWhileMoving] != 0;
         if (movementRate) SetBleedingExpiryRate(target, target.Bleeds.AccruedThrough);
         if (MonsterDotTakenBoundaries(target, target.Bleeds.AccruedThrough, now) is { } cuts)

@@ -789,8 +789,8 @@ public static partial class Game
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
-                ReportMonsterDotPartsLocked(owner ?? player, id, m,
-                    (long)chaosDamage * 2 > damage ? DamageType.Chaos : type,
+                // The set's own type: the report splits off the chaos share itself (all chaos reads as chaos).
+                ReportMonsterDotPartsLocked(owner ?? player, id, m, type,
                     damage, lifeBefore, shieldBefore, now, kind, parts ?? NoDotParts, chaosDamage, chaosBypassPct);
                 hits.Add((id, m, m.Life, spreadOwner is not null, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);

@@ -99,6 +99,23 @@ public sealed class DamageShares
         Prune();
     }
 
+    /// <summary>The set kept only <paramref name="kept"/> of the <paramref name="raw"/> damage recorded since the last
+    /// take (a cleanse dropped the rest): the weights shrink in proportion, counting whole damage still to be taken as
+    /// kept, so an application that was cleansed before it reached a point takes none of a later one.</summary>
+    public void Truncate(double kept, double raw)
+    {
+        if (!(raw > kept) || !(raw > 0)) return;
+        double total = owed + raw;
+        double keep = Math.Clamp((owed + Math.Max(0, kept)) / total, 0, 1);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            e.Weight *= keep;
+            entries[i] = e;
+        }
+        Prune();
+    }
+
     public void Clear()
     {
         entries.Clear();

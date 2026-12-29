@@ -201,7 +201,7 @@ public static partial class Game
         {
             var recovered = reports.Detach();
             player.FlaskBarGate.Release();
-            recovered.Publish();
+            await PublishFlaskRecovery(player, recovered);
             if (changed) await PublishFlaskChanges(player);
         }
     }

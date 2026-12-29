@@ -180,7 +180,7 @@ public static partial class Game
         finally
         {
             player.FlaskBarGate.Release();
-            recovered.Publish();
+            await PublishFlaskRecovery(player, recovered);
         }
     }
 
