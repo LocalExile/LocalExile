@@ -638,9 +638,10 @@ public static partial class Game
             var groundStats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = chill };
             var iceArea = player.Area;
             var instance = player.Instance;
-            profile = LeaveGroundDuringFlight(profile, chilled.ArtCells, at =>
+            double patch = SkillArea.Radius((int)Math.Round(chilled.ArtCells), SkillStat, spell: true);
+            profile = LeaveGroundDuringFlight(profile, patch, at =>
                 StagedAttack.Viewer(player, instance, iceArea) is { } viewer && MonsterPresent(viewer, id, m)
-                    ? PlaceHostileGround(viewer, id, chilled, groundStats, at, chilled.ArtCells, iceMs / 1000d)
+                    ? PlaceHostileGround(viewer, id, chilled, groundStats, at, patch, iceMs / 1000d)
                     : Task.CompletedTask);
         }
         bool hellionSpark = m.Variety?.Row == 8552 && nativeEffect == 955;
