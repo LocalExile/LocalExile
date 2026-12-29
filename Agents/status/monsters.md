@@ -296,7 +296,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the player); Alira's cascade needs no sight (headless only).
 - The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill. The client draws the patches.
 - Greust's archers rain 10 pairs of arrows through their cascade (10 spikes and one additional arrow in the client
-  tables); Alira's cascade needs no sight (headless only; what the client draws is not checked).
+  tables); Alira's cascade needs no sight (not checked with the client).
 - The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill (not checked with the client).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
@@ -326,7 +326,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   several summon none yet (headless check). Xixic's offering glow on its minions was seen on 3.29.3d.
 - Chayula's mass Flicker Strike strikes five times (the client tables' count), blinking beside a player for each; a
   strike with no player to strike or a blocked landing is left out (not checked on screen).
-- Wb characters place a Rejuvenation Totem that heals monsters near it, no longer the caster from spawn (headless).
+- Wb characters place a Rejuvenation Totem that heals monsters near it, no longer the caster from
+  spawn (not checked with the client).
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -758,7 +759,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29.3d; the immunity not tried there).
 - A Marceus statue (The Marketplace's or a map's), the Emperor Radiant statue or a Perandus guard under Tempest Shield
   lashes back with lightning on a block (headless only).
-- A shared monster shot hits a Dark Effigy or observed ally as in solo play. Docs: [11](../docs/protocol/11-skills.md).
+- A shared monster shot hits a Dark Effigy or observed ally as in solo play.
 
 ## Not working yet
 
