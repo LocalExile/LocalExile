@@ -1164,9 +1164,18 @@ public sealed class BreachBosses
         }
     }
 
+    internal bool TryMarkWildBossKilled(InstanceState instance, uint objectId)
+    {
+        if (!WildStates.TryGetValue(instance, out var wild) || wild.Retired) return false;
+        if (!wild.BossStates.IsEmpty)
+            wild.BossStates.TryUpdate(objectId, 1, 0);
+        return true;
+    }
+
     internal void MarkWildBossKilled(InstanceState instance, uint objectId)
     {
-        if (!WildStates.TryGetValue(instance, out var wild) || wild.Retired || wild.BossStates.IsEmpty) return;
+        if (TryMarkWildBossKilled(instance, objectId)) return;
+        if (WildOf(instance) is not { } wild || wild.Retired || wild.BossStates.IsEmpty) return;
         wild.BossStates.TryUpdate(objectId, 1, 0);
     }
 

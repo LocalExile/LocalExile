@@ -126,8 +126,12 @@ public sealed class BreachWorldHost
     {
         if (Current != this || kill.Player.Instance is not { } instance) return;
         uint id = kill.Monster.ObjectId;
-        if (kill.VarietyId == WildBossId)
-            Bosses.MarkWildBossKilled(instance, id);
+        if (kill.VarietyId == WildBossId && !Bosses.TryMarkWildBossKilled(instance, id))
+            kill.Later(() =>
+            {
+                if (Current == this) Bosses.MarkWildBossKilled(instance, id);
+                return Task.CompletedTask;
+            });
         if (kill.PlayerKill) return;
         if (Unstable.Of(instance) is { } encounter && encounter.AllMonsterIds.ContainsKey(id))
         {
