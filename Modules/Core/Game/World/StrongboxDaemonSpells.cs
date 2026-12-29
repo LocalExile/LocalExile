@@ -130,7 +130,9 @@ public static partial class MapStrongboxes
         or "ChestVaalSpark" or "ChestVaalVolcanicFissure";
 
     /// <summary>The opener's character back on a new connection. It does not take over the casts it left, so a player alone
-    /// who disconnects gets nothing more from them; the other members do, and it is a target like any of them.</summary>
+    /// who disconnects gets nothing more from them; the other members do. This connection was not sent the daemon's
+    /// action, so the strikes the client draws from it (a storm strike, a meteor) do not hit it; the ground they leave
+    /// does.</summary>
     static bool Returned(Player opener, Player member) => member != opener && !string.IsNullOrEmpty(opener.Character.Name)
         && string.Equals(opener.Character.Name, member.Character.Name, StringComparison.OrdinalIgnoreCase);
 
