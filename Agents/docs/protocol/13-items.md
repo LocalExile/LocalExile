@@ -1304,6 +1304,8 @@ Mods flag bit 3 `disable_mirrored_visuals` (retail: kept half flags `0x000a`, cu
 flips the art only for mirrored and not bit 3, `0x141572510`), saved in the item's content data
 (`MirroredVisualsDisabled`). The Base component's u8 +0xc0 also differs on retail (0x35 on the original and kept
 half, 0x01 on the copy); ours sends 0 on every item, meaning unknown.
+The item crafter's `reflect` option builds the kept half through the same code (`ItemRolls.ReflectHalf`), with the
+multiplier and each mod's sign chosen instead of rolled ([item-crafter](../dev/item-crafter.md)).
 
 ### Hinekora's Lock (2026-10-31, server rules verified live)
 
