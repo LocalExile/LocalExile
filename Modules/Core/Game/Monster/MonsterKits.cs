@@ -1049,6 +1049,13 @@ public static class MonsterKits
         // A killing blow that destroys or consumes the corpse does not take the caustic cloud with it.
         await LeaveDeathGround(Stat.MonsterCausticCloudOnDeathPctMaxDamageToDealPerMinute,
             Stat.MonsterCausticCloudOnDeathBaseAreaOfEffectRadius, "CausticCloud", Stat.BaseChaosDamageTakenPerMinute);
+        // Nor the Tarred Ground of the tar on death mod, which only slows.
+        if (altarGrounds && Still() && m.Effects[Stat.MonsterGroundTarOnDeathBaseAreaOfEffectRadius] is > 0 and var tarRadius
+            && m.Effects[Stat.MonsterGroundTarOnDeathMonvementSpeedPluspercent] is not 0 and var tarSlow
+            && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var tarMs
+            && GroundKindOf("Tar") is { } tar)
+            await PlaceHostileGround(player, id, tar,
+                new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = tarSlow }, at, tarRadius, tarMs / 1000d);
         if (corpseGone || !Still()) return;
 
         if (altarGrounds && m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance
