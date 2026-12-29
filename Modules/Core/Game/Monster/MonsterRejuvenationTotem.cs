@@ -27,10 +27,24 @@ public static partial class Game
     static bool MonsterRejuvenationTotemStands(SpawnedMonster totem, double now) =>
         !totem.Dead && totem.Life > 0 && totem.ExpiresAt > now;
 
-    static void StepMonsterRejuvenationTotemsLocked(GameArea area,
+    // A module reload empties the table while the totems keep standing. A totem's body is known by the attack
+    // BossKits.BodyAttack gave it; the caster's own kit attack is no proxy.
+    static void RestoreMonsterRejuvenationTotemsLocked(GameArea area, Player[] players,
+        IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now)
+    {
+        var registered = MonsterRejuvenationTotems.TryGetValue(area, out var totems) ? totems : null;
+        foreach (var (id, monster) in living)
+            if (monster.Attack is { Effect: MonsterRejuvenationTotemEffect, Proxy: true, Summon: null }
+                && MonsterRejuvenationTotemStands(monster, now) && registered?.ContainsKey(id) != true
+                && Array.Find(players, p => ReferenceEquals(p.Area, area)) is { } player)
+                RegisterMonsterRejuvenationTotemLocked(player, id, monster);
+    }
+
+    static void StepMonsterRejuvenationTotemsLocked(GameArea area, Player[] players,
         IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
         double now)
     {
+        RestoreMonsterRejuvenationTotemsLocked(area, players, living, now);
         if (!MonsterRejuvenationTotems.TryGetValue(area, out var totems)) return;
         foreach (var (id, source) in totems)
         {
