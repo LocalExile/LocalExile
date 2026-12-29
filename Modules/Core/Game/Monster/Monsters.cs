@@ -5491,6 +5491,13 @@ public static partial class Game
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct, life) };
         }
         bool decoy = summon.Effect == MercenaryDecoyTotemEffect;
+        bool rejuvenation = summon.Effect == MonsterRejuvenationTotemEffect;
+        if (rejuvenation)
+        {
+            modifiers ??= MonsterModSet.None;
+            modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct,
+                GolemData.Skill(SkillsFor(player), summon.Effect, m.Level).Stats.GetValueOrDefault(Stat.TotemLifePlusPct)) };
+        }
         if (decoy) summon = summon with { DiesWithParent = true, DiesWhenParentDeleted = true };
         bool skitterbots = summon.Variety == MercenaryChillingSkitterbot && summon.Groups is not null;
         if (skitterbots)
@@ -5569,7 +5576,7 @@ public static partial class Game
                 extraStats: stormDaemon ? [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)] : null,
                 ownedSkills: skills, ownedLooks: doubleLooks, ownedKit: doubleKit,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing
+                scripted: decoy || rejuvenation || ringBallista || holyRelic is not null || falling is not null || healing
                     || hurricane || stormDaemon || member.Row == EmpireBannerVariety,
                 unrisen: falling is not null || summon.ActorScalePct != 0 || stormDaemon ? false : null,
                 nonBlocking: holyRelic is not null || falling is not null || hurricane || stormDaemon,
@@ -5601,6 +5608,7 @@ public static partial class Game
                     if (ringBallista || falling is not null || hurricane || healing || stormDaemon)
                         summonBody = summoned;
                     if (decoy && acts is not null) RegisterMercenaryDecoyLocked(player.Area, spawnedId, summoned, acts);
+                    if (rejuvenation) RegisterMonsterRejuvenationTotemLocked(player, spawnedId, summoned);
                     if (holyRelic is not null)
                         RegisterMercenaryRelicLocked(player, m, spawnedId, summoned, holyRelic);
                 });
