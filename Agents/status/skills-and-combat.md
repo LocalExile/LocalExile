@@ -1027,6 +1027,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Summons: quality, source recovery, spell repeats, and enemy-seeking undamageable Skitterbots; mines and traps
   Revenants consume nearby allies, Smiting Guardians use Smite, and Slamming Zombies attack between slams.
   (including Fire Trap proxy stats, detonation aim, burning-enemy bonus, throw clamping, and lockstep timing).
+  Defensive bots (e.g. Meat Shield) of the Skitterbot gem seek enemies, traps and mines within 30 of the player.
+  Mercenary and Triggerbot bots are not covered.
+  The defensive reach is not checked with a real client.
   Locus Mine keeps close mines armed and aims detonated volleys at the player.
   Smoke Mine detonates once per sequence, teleports to the selected mine on a clear sight line, and releases two
   blinding clouds and a timed movement-speed buff. A blocked sight line still allows the clouds and buff.

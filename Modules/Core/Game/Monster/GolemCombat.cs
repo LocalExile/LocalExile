@@ -764,7 +764,7 @@ public static partial class Game
         }
         if (InTown(player)) { GolemFollowLocked(player, g, owner, now); return; }
         if (g.Definition.Kind.StartsWith("Skitter", StringComparison.Ordinal))
-        { SkitterStepLocked(player, g, here, owner, now); return; }
+        { SkitterStepLocked(player, g, here, owner, now, defensive); return; }
         if (g.Definition.Kind == "HolyRelic")
         { GolemFollowLocked(player, g, owner, now); return; }
         if (g.Definition.Kind == "Spectre" && TryReserveSpectreIceShield(player, g, here, now)) return;
@@ -1375,13 +1375,26 @@ public static partial class Game
         return m.Effects.MovementVelocityCap is > 0 and var cap ? Math.Min(speed, cap) : speed;
     }
 
+    static int SkitterReach(bool defensive) => defensive ? DefensiveMinionMaximumRange : 100;
+
+    // A Skitterbot's own reach for seeking a placed object: the defensive stance caps it at
+    // DefensiveMinionMaximumRange of the player, otherwise 100. Shared by the reservation-bot scan
+    // (ReservationMinions.PendingSkitterPlaced) and the placed-skill trigger (PlacedSkills).
+    static int SkitterBotReach(GolemState.Golem g, double now) =>
+        SkitterReach(!HearsWhispers(g, now)
+            && MinionStance(g.Own, g.Player, g.Definition.IsGolem,
+                MinionBlockRecent(g.BlockedAt, now)).Defensive);
+
     // Skitterbots actively seek nearby enemies so their Chilling and Shocking auras reach monsters instead of orbiting
     // the player. Armed traps/mines take priority before enemy-seeking can set NextMove. Prefer enemies not yet
     // affected by this bot's ailment, falling back to the nearest enemy in leash range, and approach an adjacent clear
-    // cell rather than the enemy's own solid body.
-    static void SkitterStepLocked(Player player, GolemState.Golem g, (int X, int Y) here, (int X, int Y) owner, double now)
+    // cell rather than the enemy's own solid body. With the defensive stance (Meat Shield, unless also aggressive)
+    // enemies, traps and mines are sought only within DefensiveMinionMaximumRange of the player; otherwise 100.
+    static void SkitterStepLocked(Player player, GolemState.Golem g, (int X, int Y) here, (int X, int Y) owner,
+        double now, bool defensive)
     {
-        if (PendingSkitterPlaced(player, g, owner, now) is { } pending)
+        int reach = SkitterReach(defensive);
+        if (PendingSkitterPlaced(player, g, owner, now, reach) is { } pending)
         {
             if (now >= g.NextMove && Dist(here, pending.At) > 8 && SkitterApproachCell(player, g, pending.At) is { } goal)
                 GolemMoveLocked(player, g, goal, now);
@@ -1392,11 +1405,11 @@ public static partial class Game
         double bestDist = double.MaxValue;
         (int X, int Y) bestAt = default;
         SpawnedMonster? best = null;
-        foreach (var (id, monster) in player.Area.MonstersNear(owner, 100, now))
+        foreach (var (id, monster) in player.Area.MonstersNear(owner, reach, now))
         {
             if (!MinionMayTarget(monster)) continue;
             var at = monster.Walk.Position(now);
-            if (Dist(at, owner) > 100) continue;
+            if (Dist(at, owner) > reach) continue;
             bool uncovered = !SkitterAuraCovers(g, monster, now);
             double dist = Dist(at, here);
             if (best is null || (uncovered && !bestUncovered) || (uncovered == bestUncovered && dist < bestDist))
