@@ -1060,8 +1060,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
                 // The whole stretch flown since the last step: a step can be longer than the meteor is wide.
                 var (miss, x, y) = MeteorPass(at, lastX, lastY, ball.X, ball.Y);
                 // One who cannot be hit neither takes the meteor nor counts as struck: it flies on to those behind.
-                if (miss > MeteorReach || peer.Paused || peer.Immune || InGracePeriod(peer)
-                    || !ball.Struck.Add(peer)) continue;
+                // An earlier meteor of this step can have killed one of the watchers, or a send outlasted them.
+                if (miss > MeteorReach || peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || peer.Paused
+                    || peer.Immune || InGracePeriod(peer) || !ball.Struck.Add(peer)) continue;
                 balls.Remove(ball);
                 await RemoveEffect(ball.Id);
                 var cell = ((int)Math.Round(x), (int)Math.Round(y));
