@@ -98,16 +98,18 @@ static class BlightTowerVisuals
     public static async Task Gather(Player player, Defence d, Spot spot, string tower, double now)
     {
         if (Gathering(tower) is not { } art) return;
-        double left;
+        double next;
         lock (d)
         {
             if (!Gathers(spot, tower, now)) return;
-            left = spot.NextFire - now;
-            spot.Gathered = spot.NextFire;
+            next = spot.NextFire;
         }
+        double left = next - now;
         uint id = await Draw(player, d, spot.Id, TowerArt + art.Art, (spot.X, spot.Y), 0, now, left + .9, 1,
             TowerItself);
-        if (id != 0 && art.Release / left is > 1.02 and var speed)
+        if (id == 0) return;
+        lock (d) spot.Gathered = next;
+        if (art.Release / left is > 1.02 and var speed)
             await BlightEncounter.Shared(player, member =>
                 SendWorldRecord(member, id, InstanceProtocol.AnimationUpdate(id, 0, 0, (float)speed), null));
     }
@@ -140,7 +142,7 @@ static class BlightTowerVisuals
         // outstanding work for the next tick. An upgrade can change a spot's id while the send awaits.
         foreach (var (tower, id) in gone)
         {
-            if (!await SendRing(live, member => TrySendWorldRemoval(member, id))) return;
+            if (!await BlightEncounter.TryShared(live, member => TrySendWorldRemoval(member, id))) return;
             lock (d) d.TowerRings.Remove(tower);
         }
         foreach (var (tower, at, art, start, radius) in drawn)
@@ -149,7 +151,7 @@ static class BlightTowerVisuals
             uint id = instance.World.TakeObjectId();
             byte[] ring = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                 new EffectObject(at.X, at.Y, TowerArt + art) { Scale = (float)(radius / RingArtRadius) }.Blob());
-            if (!await SendRing(live, member =>
+            if (!await BlightEncounter.TryShared(live, member =>
                 SendWorldCreate(member, id, () => ring, wake: true, awaitBirth: false))) return;
             lock (d) d.TowerRings[tower] = new(id, radius);
             if (start is not null)
@@ -157,16 +159,6 @@ static class BlightTowerVisuals
         }
         lock (d)
             if (towers is not null && d.Towers == towers) towers.RingsShown = true;
-    }
-
-    static async Task<bool> SendRing(Player player, Func<Player, Task<bool>> send)
-    {
-        bool admitted = false;
-        await BlightEncounter.Shared(player, async member =>
-        {
-            if (await send(member)) admitted = true;
-        });
-        return admitted;
     }
 
     /// <summary>Removes what has ended (all of it when the defence is over), and lets a fireball burst where it
@@ -181,12 +173,13 @@ static class BlightTowerVisuals
             foreach (var visual in d.TowerVisuals)
                 if (now >= visual.Until) (ended ??= []).Add(visual);
             if (ended is null) return;
-            d.TowerVisuals.RemoveAll(visual => now >= visual.Until);
         }
         foreach (var visual in ended)
         {
-            await BlightEncounter.Shared(player, member => SendWorldRemoval(member, visual.Id, null));
-            if (visual.Bursts is { } at) await Effect(player, d, visual.Tower, FireballBurst, at, 0, now, .9);
+            if (!await BlightEncounter.TryShared(player, member => TrySendWorldRemoval(member, visual.Id))) continue;
+            lock (d) d.TowerVisuals.Remove(visual);
+            if (visual.Bursts is { } at && double.IsFinite(now))
+                await Effect(player, d, visual.Tower, FireballBurst, at, 0, now, .9);
         }
     }
 
@@ -206,18 +199,21 @@ static class BlightTowerVisuals
             foreach (var (id, buff) in d.StoneBuffs)
                 if (d.TimedControls.GetValueOrDefault((id, BlightTowers.PetrifiedStatsKey)) <= now)
                     (removed ??= []).Add((id, buff));
-            foreach (var (id, buff) in added ?? []) d.StoneBuffs[id] = buff;
-            foreach (var (id, _) in removed ?? []) d.StoneBuffs.Remove(id);
         }
-        bool Alive(uint id) => player.Area.Monsters.TryGetValue(id, out var monster) && !monster.Dead;
+        var area = player.Area;
+        bool Alive(uint id) => area.Monsters.TryGetValue(id, out var monster) && !monster.Dead;
         foreach (var (id, buff) in added ?? [])
-            if (Alive(id))
-                await BlightEncounter.Shared(player, member =>
-                    SendWorldRecord(member, id, InstanceEntities.AddBuff(id, buff, row), null));
+        {
+            if (!Alive(id) || !await BlightEncounter.TryShared(player, member =>
+                SendWorldRecord(member, id, () => InstanceEntities.AddBuff(id, buff, row)))) continue;
+            lock (d) d.StoneBuffs[id] = buff;
+        }
         foreach (var (id, buff) in removed ?? [])
-            if (Alive(id))
-                await BlightEncounter.Shared(player, member =>
-                    SendWorldRecord(member, id, InstanceEntities.RemoveBuff(id, buff), null));
+        {
+            if (Alive(id) && !await BlightEncounter.TryShared(player, member =>
+                SendWorldRecord(member, id, () => InstanceEntities.RemoveBuff(id, buff)))) continue;
+            lock (d) d.StoneBuffs.Remove(id);
+        }
     }
 
     /// <summary>The client draws the skill itself, with no clip of the tower.</summary>
@@ -428,10 +424,10 @@ static class BlightTowerVisuals
             foreach (var member in d.Viewers) seen |= Dist(at, member.Walk.Position(now)) <= SeenWithin;
             if (!seen) return 0;
             id = instance.World.TakeObjectId();
-            d.TowerVisuals.Add(new(id, tower, target, now + seconds, bursts));
         }
-        await BlightEncounter.Shared(player, member =>
-            SendWorldCreate(member, id, () => make(id), null, wake: wake, awaitBirth: false));
+        if (!await BlightEncounter.TryShared(player, member =>
+            SendWorldCreate(member, id, () => make(id), null, wake: wake, awaitBirth: false))) return 0;
+        lock (d) d.TowerVisuals.Add(new(id, tower, target, now + seconds, bursts));
         return id;
     }
 }

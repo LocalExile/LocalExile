@@ -544,21 +544,43 @@ public sealed class BlightEncounter
 
     static bool Framed(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
-    internal static async Task Shared(Player player, Func<Player, Task> send)
+    internal static Task Shared(Player player, Func<Player, Task> send) => TryShared(player, async member =>
     {
-        if (Framed(player))
+        var delivery = send(member);
+        // The chest and encounter callbacks also pass creates through the Task-only delegate.
+        if (delivery is Task<bool> admitted) return await admitted;
+        await delivery;
+        return true;
+    });
+
+    /// <summary>Publish once through a live framed viewer, then to each viewer still on direct output.
+    /// A rejected frame write leaves the next framed viewer free to try.</summary>
+    internal static async Task<bool> TryShared(Player player, Func<Player, Task<bool>> send)
+    {
+        if (player.Instance is not { } instance) return false;
+        var peers = instance.PlayersSnapshot;
+        bool scoped = Program.ViewOf.Value is not null;
+        bool accepted = false;
+        // Publish the shared copy first so RecordDirect can associate each joining viewer with it.
+        for (int pass = 0; pass < 2; pass++)
+        for (int i = -1; i < peers.Length; i++)
         {
-            // One send reaches the whole area, but none from a player who is on the way out.
-            if (player.Instance is not { } instance || LiveAreaPlayer(player, instance) is not { } live) return;
-            try { await send(live); }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
-            return;
+            var member = i < 0 ? player : peers[i];
+            if (i >= 0 && member == player || member.Instance != instance || !Current(member)
+                || !member.CanPublishToArea || member.Connection.WorldOutput.Closed) continue;
+            bool framed = !scoped && Framed(member);
+            if (framed != (pass == 0)) continue;
+            try
+            {
+                if (!await send(member)) continue;
+                accepted = true;
+                if (framed) break;
+            }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException
+                or OperationCanceledException || e is InvalidOperationException
+                && (!Current(member) || member.Connection.WorldOutput.Closed)) { }
         }
-        foreach (var member in Members(player))
-        {
-            try { await send(member); }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
-        }
+        return accepted;
     }
 
     static Task Update(Player player, uint id, Func<byte[]> make, string log) => Shared(player, member => SendWorldRecord(member, id, make(), log));
@@ -1671,7 +1693,9 @@ public sealed class BlightEncounter
                 await Timeline(player, d, now);
                 if (phase is Phase.Won or Phase.Lost)
                 {
-                    // Cleanup may have lost its last viewer before it could remove every aura ring.
+                    // Cleanup may have lost its last viewer before it could remove every effect.
+                    if (d.TowerVisuals.Count > 0 || d.StoneBuffs.Count > 0)
+                        await BlightTowerVisuals.Step(player, d, double.PositiveInfinity);
                     if (d.TowerRings.Count > 0) await BlightTowerVisuals.Rings(player, d, null, now);
                     await RemoveFoundations(player, d, now);
                     continue;
