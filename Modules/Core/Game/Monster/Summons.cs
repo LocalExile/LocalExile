@@ -803,7 +803,7 @@ public static partial class Game
         return Math.Max(1, GolemStat(gem.Stats, Stat.NumberOfMonstersToSummon));
     }
 
-    // Old signature without walkTo, kept so compiled mods still find it; forwards with no walk.
+    // Old signature without walkTo, kept so compiled modules still find it; forwards with no walk.
     internal static Task<bool> CastSummon(Player player,
         ushort source, SummonCatalog.Definition definition, (int X, int Y) aim,
         uint target, int recovery, Func<bool> current,
@@ -898,8 +898,15 @@ public static partial class Game
                                 && player.PlayerLife > 0
                                 && player.Summons.Fighters.TryGetValue(summoned, out var fighter)
                                 && ReferenceEquals(castArea.Monsters.GetValueOrDefault(summoned), fighter.Monster)
-                                && !fighter.Monster.Dead && fighter.Monster.Life > 0)
+                                && !fighter.Monster.Dead && fighter.Monster.Life > 0
+                                // An attack the spirit already reserved during an await must not be cancelled.
+                                && fighter.Pending is null && now >= fighter.Monster.BusyUntil
+                                && now >= fighter.Monster.FlinchUntil)
+                            {
                                 GolemMoveLocked(player, fighter, dest, now);
+                                // The walk does not hold off the next AI step: an enemy in range takes over at once.
+                                fighter.NextMove = 0;
+                            }
                         }
                     }
                     if (definition.Family == "AnimatedWeapon" && current()
