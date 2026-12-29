@@ -296,16 +296,26 @@ public static class BreachHub
     static uint? HideoutLockerOf(Player player)
     {
         if (HideoutLockers.TryGetValue(player.Area, out var state) && state.LockerId != 0)
-            return state.LockerId;
+        {
+            if (player.Area.Objects.Has(state.LockerId)) return state.LockerId;
+            state.LockerId = 0;
+        }
         foreach (var (id, entry) in player.HideoutEditor.All())
         {
-            if (entry.Key == "breach-locker")
+            if (entry.Key == "breach-locker" && player.Area.Objects.Has(id))
             {
                 HideoutLockers.GetOrCreateValue(player.Area).LockerId = id;
                 return id;
             }
         }
         return null;
+    }
+
+    static bool IsHideoutLockerDoodad(Player player, uint targetId)
+    {
+        lock (player.HideoutDoodads)
+            return player.HideoutDoodads.TryGetValue(targetId, out var doodad)
+                && doodad.Type == BreachLocker.HideoutLockerType;
     }
 
     static readonly string[] HubAreaFlag = [QfInChayulaLeagueArea];
@@ -566,12 +576,18 @@ public static class BreachHub
         }
 
         // 1. Hideout Wombgift Locker.
-        if (HideoutLockerOf(player) is uint hideoutLocker && use.TargetId == hideoutLocker)
+        uint? hideoutLocker = HideoutLockerOf(player) is uint l && use.TargetId == l ? l : null;
+        if (hideoutLocker is null && IsHideoutLockerDoodad(player, use.TargetId))
+            hideoutLocker = use.TargetId;
+        if (hideoutLocker is uint lockerId)
         {
-            if (!await world.WalkUpToStation(hideoutLocker, at)) return true;
+            if (!await world.WalkUpToStation(lockerId, at)) return true;
+            if (!player.Area.Objects.Has(lockerId)
+                || (HideoutLockerOf(player) != lockerId && !IsHideoutLockerDoodad(player, lockerId)))
+                return true;
             var hs = States.GetOrCreateValue(player);
-            hs.LockerId = hideoutLocker;
-            hs.LockerAt = world.StationAt(hideoutLocker) ?? player.Walk.Position(AreaTime(player));
+            hs.LockerId = lockerId;
+            hs.LockerAt = world.StationAt(lockerId) ?? player.Walk.Position(AreaTime(player));
             hs.LockerReach = 10;
             hs.LockerOpen = true;
             hs.IsHideoutLocker = true;
@@ -581,8 +597,8 @@ public static class BreachHub
             player.TradeStashOpen = false;
             player.ModuleWindow = BreachLocker.LockerWindow;
             player.ModuleWindowAnchor = (BreachLocker.LockerWindow, hs.LockerAt.X, hs.LockerAt.Y);
-            await SetStateAsync(player, hideoutLocker, BreachLocker.HideoutLockerType, HideoutLockerStates, "open", 1);
-            await OpenLockerUiAsync(module, player, hideoutLocker);
+            await SetStateAsync(player, lockerId, BreachLocker.HideoutLockerType, HideoutLockerStates, "open", 1);
+            await OpenLockerUiAsync(module, player, lockerId);
             return true;
         }
 

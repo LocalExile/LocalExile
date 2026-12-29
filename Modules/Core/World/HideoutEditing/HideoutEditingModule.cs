@@ -44,7 +44,7 @@ public sealed class HideoutEditingModule : IModule
         });
         GameEvents.Packet(InstanceHideoutEditing.ReclaimId).Add(module.Manifest.Id, async (player, bytes) =>
         {
-            await ReclaimDecoration(player, InstanceHideoutEditing.ReadReclaim(bytes));
+            await ReclaimDecorationByRecord(player, InstanceHideoutEditing.ReadReclaim(bytes));
             return true;
         });
         GameEvents.Packet(InstanceHideoutEditing.ResetId).Add(module.Manifest.Id, async (player, bytes) =>

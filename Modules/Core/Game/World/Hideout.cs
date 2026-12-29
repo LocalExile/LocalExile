@@ -317,6 +317,7 @@ public static partial class Game
         if (type.StartsWith("Metadata/MiscellaneousObjects/StashSkins/", StringComparison.Ordinal))
             return type.Contains("Guild", StringComparison.Ordinal) ? "guild-stash" : "stash";
         if (type.StartsWith("Metadata/MiscellaneousObjects/Waypoints/", StringComparison.Ordinal)) return "waypoint";
+        if (type == "Metadata/MiscellaneousObjects/Harvest/Mtx/TreeHorticraftingStation") return "harvest";
         const string bench = HideoutCatalog.CraftingBenchType;
         const string mektul = "Metadata/Terrain/HideoutDecorations/Microtransactions/MektulSalvageBench/";
         return type.Length > bench.Length && type.StartsWith(bench, StringComparison.Ordinal)
@@ -341,14 +342,14 @@ public static partial class Game
             || !HideoutObject.CanSerialize(definition.Components)) return;
         uint id = player.TakeObjectId();
         var obj = new HideoutObject(bench.X, bench.Y, bench.Rotation, definition.Components,
-            new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. definition.SharedStates.Select(_ => 0)])
-            { SharedTimers = HideoutCatalog.SharedTimers(bench.Type!) };
+            new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. definition.SharedStates.Select(_ => 0)], bench.Model)
+            { SharedTimers = HideoutCatalog.SharedTimers(bench.Type!), Mirrored = bench.Mirrored };
         if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(bench.Type!), obj.Blob()),
             $"0x02bb create crafting bench 0x{id:x} at ({bench.X}, {bench.Y})", wake: true, awaitBirth: false)) return;
         (player.CraftingBenchObject, player.CraftingBenchAt) = (id, (bench.X, bench.Y));
         SetAreaBench(player, id, (bench.X, bench.Y));
         await RegisterStationaryCollision(player, id, bench.Type!, bench.X, bench.Y, bench.Rotation,
-            "bench", bench.Model);
+            "bench", bench.Model, mirrored: bench.Mirrored);
     }
 }
