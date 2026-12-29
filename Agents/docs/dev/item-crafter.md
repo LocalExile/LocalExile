@@ -39,6 +39,41 @@ tables that name mod rows), tagged with the source(s) that reference it. Zero-we
 references are emitted with `legacy: true` and source `legacy`; tools hide them unless asked. Everything is still
 applied through the same `mods` list of `/item_give`.
 
+The `synthesis` pool is by item class: Mods.dat gives the SynthesisImplicit rows no spawn weights and
+`ItemSynthesisMods` is not in the client tables, so `SynthesisImplicitClasses` holds poedb's list
+(https://poedb.tw/us/Synthesis_league, "Synthesis Implicit" tab, matched to the mods by text and values; a row poedb
+lists for no class is on none).
+Timeless and cluster jewels get the Jewel list; whether the game lets them be synthesised is not verified. The server
+uses the same rule (`UniqueCatalog.SynthesisImplicitsFor`) when it rolls Rational Doctrine and Nebulis and for the
+Blood Altar's Synthesis implicit reroll, so a Synthesised unique of any class in the table rerolls to the implicits the
+catalog lists for it; an ordinary jewel no longer gets the abyss-jewel rows, and a class the table lacks gets none. The
+reroll replaces one random implicit of the item with a row of its class that shares no stat with the implicits left
+(a fixed unique implicit too; Jewels and Sceptres already did that before the table, a ring, helmet or belt used to be
+refused), and still refuses an item that is not an identified, uncorrupted, unmirrored Synthesised unique.
+
+Known conflicts and gaps in that data:
+
+- The old Sceptre rule came from the poewiki synthesis_mods page ("verified in 3.29 Mods.dat"). The table follows poedb
+  instead and so drops 11 of those rows (`Explosion1_`, `WeaponAccuracyHigh1`, the global `LifeLeech1-3` and
+  `ManaLeech1-3`, `LifeOnHit1-3`) and adds 36 (`LocalLifeLeech*`, `LocalManaLeech*`, `SupportGemLevel1` and others).
+  poedb was followed because it has a class for every row of every class and it fits the client's stats (weapons get
+  the local leech stats, accessories the global ones); the two sources were not reconciled. Nebulis with the same seed
+  now draws from a different pool.
+- poedb gives no mod level or id. Pairs with the same text and values are settled by the id's own word (`...Jewel`,
+  `PercentLifeTrinket`, `ShieldSpellBlock`) or by poedb's row order, which follows the mod ids: the helmet-only
+  "+1 to Level of Socketed Gems" row sits between the Lightning and Melee gem rows (`LocalIncreaseSocketedGemLevel1_`),
+  the weapon row between Fire and Intelligence (`GemLevel1_`); the four "Suppress" rows sit between the AoE and Aura gem
+  rows (`AttackDodge1`, `AttackDodge2`, `AttackDodgeMinor1`, `AttackDodgeMinor2`). poedb has no SpellDodge rows, so
+  `SpellDodge1` and `SpellDodge2` get none; in the client data they equal `AttackDodge1`/`AttackDodge2` in every
+  column, so nothing depends on which id is used.
+- The Reduced Mana Cost and Total Mana Cost rows follow poedb; whether 3.29 still rolls them on synthesis uniques is not
+  verified.
+- Divination card rewards roll their own Synthesised implicits (`DivinationEquipmentRewards`, from the card's mod list
+  in `divination_reward_implicit_mods`, distinct by mod family). The only card using it, Winter's Embrace (a ring), has
+  241 rows there, the same rows as the table's Ring list, an independent match with poedb. The lists differ only in
+  draw order and in how draws are kept apart (by mod family on the card, by stats in the table). The card keeps its own
+  draw because changing it would change which rows follow a given seed: a known separate rule.
+
 ### Enchanting methods
 
 `enchanting` lists what can enchant a base, such as a flask's Instilling Orb, oils, a Tempering Orb or Harvest: `name`,
@@ -113,7 +148,9 @@ launcher sends it through the [client control](client-control.md) bridge). It go
   crusader, redeemer, hunter, warlord.
 - `fractured`: how many of the first explicit mods are fractured.
 - `name`: a rare's two Words.dat keys (here "Dire Abyss"); without it a rare gets a random name.
-- `sockets`: as `/sockets` takes them; `""` for none; without it, the sockets `/item` gives.
+- `sockets`: as `/sockets` takes them; `""` for none; without it, the sockets `/item` gives. A normal item's "Has # Abyssal Sockets" mod adds its abyssal sockets after
+  these (the last ordinary ones go if they would not fit, all of them with "Cannot have non-abyssal sockets"),
+  unlinked.
 - `mods`: every mod of the item, implicits included, in order. `section` (implicit, explicit, enchant, scourge, hidden)
   defaults to the mod's own list; missing `values` are rolled. Any mod goes on any base, values outside the roll range
   too, as with `/item_mod`. A cluster jewel whose mods do not name its passives mod keeps the enchantments of a new
