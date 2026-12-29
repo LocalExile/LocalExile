@@ -280,14 +280,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ordered pool transitions, flat+percent reservations, delayed hits, proxy finishers, and typed `0x01cf`/`0x01d0`
   events ([11](../docs/protocol/11-skills.md)).
 
+## Partly working
+
 - An off-hand ordinary strike or Molten Strike takes the off hand's local stun reduction. An off-hand mirage warrior
   hit resolved by the mirage's own per-target loop takes the off hand's local stun reduction and weapon class (the
   main hand's without an off-hand weapon); a both-hands one takes the main hand's. Skills that strike through the
-  shared area path still take the main hand's reduction (Boneshatter, Earthshatter, VolcanicFissureAltX,
+  shared area path take the swinging weapon's reduction (Boneshatter, Earthshatter, VolcanicFissureAltX,
   TrarthusChainHook, ShieldCharge, HolyHammers, TectonicFissures, GroundSlamWave, SunderWave, IceCrashUse,
-  Perforate, Smite), and a mirage Shield Crush hit takes neither hand's. Not checked with a real client.
-
-## Partly working
+  Perforate, Smite) -- for a dual-strike hit that lands only with the off hand, the off hand's; shield attacks take
+  neither hand's. Not checked with a real client.
 
 - Direct-cast Raging Spirits walk toward the aim point; combat and defensive follow take over (takeover not run live).
 - A newly summoned Raging Spirit walks toward the cursor (not checked with a real client).

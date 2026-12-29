@@ -494,6 +494,10 @@ public static partial class Game
             // An off-hand-only splash stuns with the off hand's weapon, not the main hand's.
             SweepStun = CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
                 onlyOff ? bothOff?.ItemClass ?? "" : sweepWeaponClass, skillGet, onlyOff ? bothOff?.LocalSources : local),
+            OffSweepStun = offInputs is not null
+                ? CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
+                    sweepWeaponClass, skillGet, offHandLocal ?? new Dictionary<uint, int>())
+                : null,
             HitCoreFast = CaptureSweepHitCoreFast(player, playerStats),
             WeaponAttack = weaponAttack,
             ClawAttack = clawAttack,
@@ -697,6 +701,10 @@ public static partial class Game
                 chance = AttackHitChanceAt(player, id, m, hitAt, effective, playerStats, state.OwnerContact);
                 return effective.CannotBeEvaded || m.AttackEvasion.Hits(chance, hitAt, player.AttackAccuracyRandom);
             }
+
+            // A victim whose hit is only the off hand's (main missed, or OffHandSplash) takes the off hand's
+            // local stun reduction; everywhere else the swinging-weapon hit (main) does.
+            var victimSweepStun = !mainHit && snap.OffSweepStun is not null ? snap.OffSweepStun : snap.SweepStun!;
 
             var mainContact = DamagePacket.Empty;
             var offContact = DamagePacket.Empty;
@@ -1087,7 +1095,7 @@ public static partial class Game
                 if (!overlay.RemoveStunAndKnockback && damage > 0)
                 {
                     var blockedStun = OwnerStunSweep(player, m, damage, mitigated, critical, playerStats, skillStats,
-                        snap.SweepStun!, overlay.OffHandWeapon ? 0 : null, takenRulesDefault ? taken : null)
+                        victimSweepStun, overlay.OffHandWeapon ? 0 : null, takenRulesDefault ? taken : null)
                         with { Blocked = true };
                     long thresholdReduction = overlay.ExtraStunThresholdReduction;
                     if (state.Retaliation)
@@ -1208,7 +1216,7 @@ public static partial class Game
             else
             {
                 stun = OwnerStunSweep(player, m, MonsterArcticInt(damage, arctic), mitigated, critical, playerStats, skillStats,
-                    snap.SweepStun!, overlay.OffHandWeapon ? 0 : null, takenRulesDefault ? taken : null);
+                    victimSweepStun, overlay.OffHandWeapon ? 0 : null, takenRulesDefault ? taken : null);
                 if (state.RuthlessMelee && state.Ruthless.BaseStunSeconds > 0)
                     stun = stun with { BaseSeconds = state.Ruthless.BaseStunSeconds };
                 long thresholdReduction = overlay.ExtraStunThresholdReduction;

@@ -227,6 +227,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     a melee weapon (the default attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off
     hand; Varunastra's hand eligibility; a live check that the server's hand matches the client's swing.
     both-hand hits' stun threshold reduction (they use the main hand's); a wand beside a melee weapon (the default
+    weapon-family modifiers for the off hand; a wand beside a melee weapon (the default
     attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
     eligibility; a live check that the server's hand matches the client's swing.
   - Verify remaining passive and item pool formulas with overrides on and off, plus Atlas map rolls in co-op.

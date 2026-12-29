@@ -184,6 +184,7 @@ public static partial class Game
         public SweepCritical CritParams { get; init; }
         public bool CritRequiresShock { get; init; }
         public SweepStun? SweepStun { get; init; }
+        public SweepStun? OffSweepStun { get; init; }
         public SweepHitCoreFast HitCoreFast { get; init; } = null!;
         public bool WeaponAttack { get; init; }
         public bool ClawAttack { get; init; }
