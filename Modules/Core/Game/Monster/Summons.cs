@@ -897,6 +897,7 @@ public static partial class Game
                                 && !player.Closed && !player.LeavingArea
                                 && player.PlayerLife > 0
                                 && player.Summons.Fighters.TryGetValue(summoned, out var fighter)
+                                && ReferenceEquals(castArea.Monsters.GetValueOrDefault(summoned), fighter.Monster)
                                 && !fighter.Monster.Dead && fighter.Monster.Life > 0)
                                 GolemMoveLocked(player, fighter, dest, now);
                         }
