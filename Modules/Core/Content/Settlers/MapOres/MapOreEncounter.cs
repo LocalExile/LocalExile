@@ -31,7 +31,11 @@ public sealed class MapOreEncounter
     const string BismuthEnvironmentKey = "settlers_bismuth";
     const float BismuthEnvironmentBlendSeconds = 1.5f;
     const double AmberAttackTickInterval = 1.0;
-    const uint AmberHealthVarHash = 0xaa4293e3u;
+    // Retail Z09 0x02cb/0x02d1 wire bytes:
+    // max = ad e9 1d 52 (LE 0x521de9ad), current = aa 42 93 e3 (LE 0xe39342aa), flags = 1.
+    const uint AmberMaxHealthVarHash = 0x521de9adu;
+    const uint AmberHealthVarHash = 0xe39342aau;
+    const byte AmberHealthVarFlags = 1;
     const byte PetrifiedWoodInteractionIndex = 4;
     const int PreSpawnedFungalSpawners = 3;
 
@@ -479,6 +483,7 @@ public sealed class MapOreEncounter
             }
             case MapOreSlotKind.PetrifiedAmber:
             {
+                EnsureAmberTreeLife(state, node);
                 var sm = node.Stage switch
                 {
                     NodeStage.Active => MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
@@ -495,6 +500,7 @@ public sealed class MapOreEncounter
                 {
                     StateMachine = sm,
                     InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                    Variables = AmberHealthVariables(node),
                 };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.PetrifiedWoodObject, q.Blob(), $"Settlers Petrified Amber #{node.Index + 1}");
                 if (node.DecoObjects.Count == 0)
@@ -862,13 +868,34 @@ public sealed class MapOreEncounter
 
     // ---- 3. Petrified Amber ----
 
-    static Task SendAmberHealth(Player player, OreNodeState node)
+    static void EnsureAmberTreeLife(InstanceOres state, OreNodeState node)
     {
-        int pct = node.TreeMaxLife > 0
-            ? Math.Clamp((int)Math.Round(100.0 * node.TreeLife / node.TreeMaxLife), 0, 100) : 0;
+        if (node.TreeMaxLife > 0) return;
+        node.TreeMaxLife = Math.Max(100, MapOreTables.BaseOreAmount(state.AreaLevel));
+        node.TreeLife = node.Stage == NodeStage.Failed ? 0 : node.TreeMaxLife;
+    }
+
+    static EntityVariable[] AmberHealthVariables(OreNodeState node)
+    {
+        int maxLife = Math.Max(1, node.TreeMaxLife);
+        int life = Math.Clamp(node.TreeLife, 0, maxLife);
+        return
+        [
+            EntityVariable.Int(AmberMaxHealthVarHash, AmberHealthVarFlags, maxLife),
+            EntityVariable.Int(AmberHealthVarHash, AmberHealthVarFlags, life),
+        ];
+    }
+
+    static Task SendAmberHealth(Player player, OreNodeState node, bool includeMax = false)
+    {
+        int maxLife = Math.Max(1, node.TreeMaxLife);
+        int life = Math.Clamp(node.TreeLife, 0, maxLife);
+        EntityVariable[] vars = includeMax
+            ? AmberHealthVariables(node)
+            : [EntityVariable.Int(AmberHealthVarHash, AmberHealthVarFlags, life)];
         return Shared(player, member => SendWorldRecord(member, node.PrimaryId,
-            InstanceEntities.BaseDataUpdate(node.PrimaryId, [EntityVariable.Int(AmberHealthVarHash, pct)]),
-            $"0x02c1 PetrifiedWood 0x{AmberHealthVarHash:x8}={pct}"));
+            InstanceEntities.BaseDataUpdate(node.PrimaryId, vars),
+            $"0x02c1 PetrifiedWood 0x{AmberHealthVarHash:x8}={life}/{maxLife}"));
     }
 
     static Task ClearAmberInteraction(Player player, uint id) =>
@@ -889,10 +916,11 @@ public sealed class MapOreEncounter
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
         await ClearAmberInteraction(player, node.PrimaryId);
 
-        // Tree defense health scaled to area level, synced directly via 0x02c1 dynamic property 0xaa4293e3.
-        node.TreeMaxLife = Math.Max(500, state.AreaLevel * 85);
+        // Tree defense health scaled to area ore curve, synced via 0x02c1
+        // properties 0x521de9ad (max) and 0xe39342aa (current).
+        node.TreeMaxLife = Math.Max(100, MapOreTables.BaseOreAmount(state.AreaLevel));
         node.TreeLife = node.TreeMaxLife;
-        await SendAmberHealth(player, node);
+        await SendAmberHealth(player, node, includeMax: true);
 
         // Reuse FungalSpawner1..3 pre-spawned on AOI entry (or create them if missing) and spawn wave 1.
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x303));
@@ -1345,7 +1373,8 @@ public sealed class MapOreEncounter
                         if (attackersNear > 0)
                         {
                             double dmgScale = Math.Max(0.1, (100.0 + state.Stats.AmberTreeDamageTakenPlusPct) / 100.0);
-                            int dmg = Math.Max(1, (int)Math.Round(attackersNear * Math.Max(8, state.AreaLevel * 0.65) * dmgScale));
+                            double perAttacker = Math.Max(4.0, node.TreeMaxLife * 0.007);
+                            int dmg = Math.Max(1, (int)Math.Round(attackersNear * perAttacker * dmgScale));
                             node.TreeLife = Math.Max(0, node.TreeLife - dmg);
                             await SendAmberHealth(player, node);
                             await SendWorldRecord(player, node.PrimaryId, InstanceEntities.CallFunction(node.PrimaryId, "im_hit"), "0x0285 PetrifiedWood im_hit");
@@ -1410,6 +1439,7 @@ public sealed class MapOreEncounter
         {
             StateMachine = sm,
             InteractionFlags = 0,
+            Variables = AmberHealthVariables(node),
         };
         player.Area.Objects.ReplaceCreate(node.PrimaryId, InstanceEntities.CreateObject(node.PrimaryId,
             InstanceEntities.ObjectTypeHash(MapOreTables.PetrifiedWoodObject), failedObj.Blob()));
@@ -1484,6 +1514,7 @@ public sealed class MapOreEncounter
                 {
                     StateMachine = claimedAmberSm,
                     InteractionFlags = 0,
+                    Variables = AmberHealthVariables(node),
                 };
                 player.Area.Objects.ReplaceCreate(node.PrimaryId, InstanceEntities.CreateObject(node.PrimaryId,
                     InstanceEntities.ObjectTypeHash(MapOreTables.PetrifiedWoodObject), claimedAmberObj.Blob()));

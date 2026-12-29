@@ -32,6 +32,18 @@ public static class MapInfluence
     const string ShaperTimeStopDone = "Shaper.BossTimeStopDone";
     const string ShaperApparitionId = "Metadata/Monsters/Undying/CityStalkerFemaleShaperQuest2";
     const string ShaperAnomalyDaemonId = "Metadata/Monsters/Daemon/ShaperQuestDaemonSummonAnomaly_";
+    const string ShaperNpcId = "Metadata/NPC/Shaper";
+    const ushort DefaultShaperNpcRow = 181;
+    const uint ShaperTimeStopVoiceDelayMs = 1000;
+    static readonly string[] ShaperTimeStopVoiceIds =
+    [
+        "ShaperIntroGenericRandom",
+        "ShaperIntroGeneric2",
+        "ShaperIntroGeneric3",
+        "ShaperIntroGeneric4",
+        "ShaperIntroGeneric5",
+        "ShaperIntroGeneric6",
+    ];
     const ushort DefaultTimeStopEnvRow = 0x0496;
     const double ShaperTimeStopDuration = 5.083;
     const float ShaperTimeStopFade = 0.05f;
@@ -52,6 +64,8 @@ public static class MapInfluence
     static readonly RuleTable<InstanceState, ShaperBossState> BossStates = new();
     static readonly List<ShaperBossState> ActiveFreezes = [];
     static ushort TimeStopEnvRow = DefaultTimeStopEnvRow;
+    static ushort ShaperNpcRow = DefaultShaperNpcRow;
+    static ushort[] ShaperTimeStopVoiceRows = [];
     static volatile bool unloading;
     static IReadOnlyDictionary<int, string[]> FragmentFlags = FrozenDictionary<int, string[]>.Empty;
     static IReadOnlyDictionary<uint, IReadOnlyList<PackCatalog.Pack>> Pools = FrozenDictionary<uint, IReadOnlyList<PackCatalog.Pack>>.Empty;
@@ -106,6 +120,18 @@ public static class MapInfluence
         Companions = [.. Game.Monsters.All.Where(v => v.Supported && v.Id.EndsWith("StandaloneScarab", StringComparison.Ordinal)).OrderBy(v => v.Id, StringComparer.Ordinal)];
         TimeStopEnvRow = (ushort)(ClientTables.TableOrNull("Environments")
             ?.First("Id", "TimeStop")?.Index ?? DefaultTimeStopEnvRow);
+        ShaperNpcRow = ClientTables.TableOrNull("NPCs")?.First("Id", ShaperNpcId)?.Index is int npcRow
+            and >= 0 and <= ushort.MaxValue ? (ushort)npcRow : DefaultShaperNpcRow;
+        if (ClientTables.TableOrNull("NPCTextAudio") is { } audioTable)
+        {
+            var voiceRows = new List<ushort>(ShaperTimeStopVoiceIds.Length);
+            foreach (string id in ShaperTimeStopVoiceIds)
+                if (audioTable.First("Id", id)?.Index is int row and >= 0 and <= ushort.MaxValue)
+                    voiceRows.Add((ushort)row);
+            ShaperTimeStopVoiceRows = [.. voiceRows];
+        }
+        else
+            ShaperTimeStopVoiceRows = [];
         unloading = false;
     }
 
@@ -212,6 +238,22 @@ public static class MapInfluence
             lock (ActiveFreezes) ActiveFreezes.Add(state);
             await AreaEnvironments.Set(player, ShaperTimeStopEnvKey, TimeStopEnvRow, ShaperTimeStopFade,
                 "0x00df Shaper TimeStop start");
+            if (ShaperTimeStopVoiceRows.Length > 0)
+            {
+                ushort voiceRow = ShaperTimeStopVoiceRows[Random.Shared.Next(ShaperTimeStopVoiceRows.Length)];
+                foreach (var peer in CampaignBossHelpers.ActivePlayers(player))
+                {
+                    if (unloading || peer.Closed || peer.LeavingArea) continue;
+                    try
+                    {
+                        var vo = InstanceNpcs.TextAudio(0, ShaperNpcRow, voiceRow, ShaperTimeStopVoiceDelayMs);
+                        await Program.Send(peer, vo,
+                            $"0x01c7 Shaper TimeStop VO (NPCs {ShaperNpcRow}, NPCTextAudio {voiceRow})");
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                        or System.Net.Sockets.SocketException) { }
+                }
+            }
             return;
         }
 
