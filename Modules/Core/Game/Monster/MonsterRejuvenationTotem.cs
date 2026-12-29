@@ -22,6 +22,8 @@ public static partial class Game
         player.Area.Buffs.Set(id, global::BuffRows.Spec(row, id, null) with { AuraSource = true });
     }
 
+    static void ClearMonsterRejuvenationTotemAura(GameArea area, uint id) =>
+        area.Buffs.Clear(id, TotemAuras["RejuvenationTotem"].Buff, id, auraSource: true);
     static bool MonsterRejuvenationTotemStands(SpawnedMonster totem, double now) =>
         !totem.Dead && totem.Life > 0 && totem.ExpiresAt > now;
 
@@ -36,6 +38,7 @@ public static partial class Game
                 || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), source.Totem))
             {
                 totems.Remove(id);
+                ClearMonsterRejuvenationTotemAura(area, id);
                 continue;
             }
             var at = source.Totem.Walk.Position(now);
