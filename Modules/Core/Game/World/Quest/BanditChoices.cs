@@ -816,8 +816,8 @@ public static partial class BanditChoices
             if (!AreaSender(sender)) return false;
             try
             {
-                await SendWorldRecord(sender, leaderId, bytes, log);
-                return !sender.Closed && !sender.LeavingArea && !sender.Connection.WorldOutput.Closed;
+                bool sent = await SendWorldRecord(sender, leaderId, () => bytes, log);
+                return sent && !sender.Closed && !sender.LeavingArea && !sender.Connection.WorldOutput.Closed;
             }
             catch (Exception ex) when (ConnectionEnded(ex)) { return false; }
         }

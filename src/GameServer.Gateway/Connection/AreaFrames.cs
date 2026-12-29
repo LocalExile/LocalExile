@@ -99,6 +99,9 @@ public sealed class AreaFrames
         public override void Send(SendOrPostCallback callback, object? state)
         {
             if (Current == this) { callback(state); return; }
+            if (owner.IsCurrentOffFrame())
+                throw new InvalidOperationException(
+                    "Cannot synchronously Send to AreaFrames from its own off-frame fallback callback.");
             using var done = new ManualResetEventSlim();
             Post(_ => { try { callback(state); } finally { done.Set(); } }, null);
             done.Wait();
@@ -157,8 +160,21 @@ public sealed class AreaFrames
     volatile bool running;
     bool stopping;
     bool restartPending;
+    sealed class OffFrameScope(AreaFrames owner, OffFrameScope? previous)
+    {
+        public readonly AreaFrames Owner = owner;
+        public readonly OffFrameScope? Previous = previous;
+    }
     int offFrameRunning;
     long driverGeneration;
+    [ThreadStatic] static OffFrameScope? offFrameScope;
+
+    bool IsCurrentOffFrame()
+    {
+        for (var s = offFrameScope; s is not null; s = s.Previous)
+            if (ReferenceEquals(s.Owner, this)) return true;
+        return false;
+    }
 
     /// <summary>Frames stepped so far.</summary>
     public long Frame { get; private set; }
@@ -420,12 +436,15 @@ public sealed class AreaFrames
             }
             offFrameRunning++;
         }
+        var previous = offFrameScope;
+        offFrameScope = new(this, previous);
         try
         {
             callback(state);
         }
         finally
         {
+            offFrameScope = previous;
             lock (gate)
             {
                 offFrameRunning--;
@@ -501,7 +520,12 @@ public sealed class AreaFrames
     public Task<T> Run<T>(Func<Task<T>> work)
     {
         lock (gate)
+        {
+            if (restartPending && IsCurrentOffFrame())
+                throw new InvalidOperationException(
+                    "Cannot re-enter AreaFrames.Run from an off-frame fallback callback while restart is pending.");
             if (running || stopping || restartPending) return Start(context, work);
+        }
         return Task.Run(work);
     }
     public Task Run(Action work) => Run(() => { work(); return Task.CompletedTask; });

@@ -63,14 +63,18 @@ public sealed partial class BetrayalEncounter
         bool StillInArea() => !player.Closed && !player.LeavingArea && player.PlayerLife > 0
             && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
         long closeGen = await CloseBenchStateOnSendGate(player);
-        if (!StillInArea()) return false;
+        if (!StillInArea() || !NoBenchOpenSince(player, closeGen)) return false;
         string window = CraftWindow + run.Cache;
-        player.ModuleWindow = window;
         var here = player.Walk.Position(AreaTime(player));
-        player.ModuleWindowAnchor = (window, here.X, here.Y);
+        lock (player.Npcs)
+        {
+            if (!StillInArea() || !NoBenchOpenSince(player, closeGen)) return false;
+            player.ModuleWindow = window;
+            player.ModuleWindowAnchor = (window, here.X, here.Y);
+        }
         await RefreshBenchBalance(player, clear: true,
             still: () => StillInArea() && NoBenchOpenSince(player, closeGen));
-        bool StillCurrent() => StillInArea()
+        bool StillCurrent() => StillInArea() && NoBenchOpenSince(player, closeGen)
             && string.Equals(player.ModuleWindow, window, StringComparison.Ordinal);
         if (!StillCurrent()) return false;
         if (timed != null)

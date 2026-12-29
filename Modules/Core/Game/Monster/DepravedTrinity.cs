@@ -101,16 +101,17 @@ public static class DepravedTrinity
     }
     public static Task OnMonsterKilled(MonsterKill kill)
     {
-        RecordKill(kill.Player, null, kill.Monster.VarietyId);
+        RecordKill(kill.Player, null, kill.Monster.ObjectId, kill.Monster.VarietyId);
         return Task.CompletedTask;
     }
-    public static void OnKill(KillContext kill) => RecordKill(kill.Player, kill.Monster, kill.VarietyId);
-    static void RecordKill(Player c, SpawnedMonster? monster, string varietyId)
+    public static void OnKill(KillContext kill) =>
+        RecordKill(kill.Player, kill.Monster, kill.Monster.ObjectId, kill.VarietyId);
+    static void RecordKill(Player c, SpawnedMonster? monster, uint objectId, string varietyId)
     {
         if (c.Layout.Id != Area || !DeathStates.TryGetValue(varietyId, out var flag)) return;
         c.Instance.SetState(flag);
         var state = Seen.GetValue(c.Instance, static _ => new());
-        uint id = state.Entries.GetValueOrDefault(varietyId).Id;
+        uint id = objectId != 0 ? objectId : state.Entries.GetValueOrDefault(varietyId).Id;
         if (id == 0 && monster is not null)
             foreach (var (k, v) in c.Area.Monsters)
                 if (ReferenceEquals(v, monster)) { id = k; break; }
@@ -198,7 +199,12 @@ public static class DepravedTrinity
                 c.ReplaceAreaTransition(id, gate with { DestinationHash16 = c.Layout.Hash, TeleportTo = backToCore, Label = null, Kind = 1 });
     }
     static readonly int[] Effects = [406, 209, 3101, 4995, 6446, 8479, 1490, 8480, 8546, 5573, 5574, 5606, 5607, 8878];
-    static readonly Store<InstanceState, Fight> Fights = new();
+    sealed class FightSlot
+    {
+        public readonly Lock Gate = new();
+        public Fight? Current;
+    }
+    static readonly Store<InstanceState, FightSlot> Fights = new();
     static readonly Store<InstanceState, SeedScene> Seeds = new();
     sealed class CleanupClock { public double Next; }
     static readonly Store<InstanceState, CleanupClock> CleanupClocks = new();
@@ -470,13 +476,23 @@ public static class DepravedTrinity
         }
         // Take the fight while its own boss is still in the area, or has died (the evacuation runs without the body);
         // otherwise search for the boss as before, and step nothing when the area has none.
-        if (!Fights.TryGetValue(c.Instance, out var f) || !f.BossIn(c.Area) && !f.BossDead)
+        var slot = Fights.GetValue(c.Instance, static _ => new());
+        Fight f;
+        lock (slot.Gate)
         {
-            var p = c.Area.Monsters.FirstOrDefault(m => IsBoss(m.Value.Variety));
-            if (p.Value is null) return;
-            f?.Stop();
-            f = new(p.Key, p.Value, c);
-            Fights.AddOrUpdate(c.Instance, f);
+            if (slot.Current is { } existing && !Volatile.Read(ref existing.Stopped)
+                && (existing.BossIn(c.Area) || existing.BossDead))
+            {
+                f = existing;
+            }
+            else
+            {
+                var p = c.Area.Monsters.FirstOrDefault(m => IsBoss(m.Value.Variety));
+                if (p.Value is null) return;
+                slot.Current?.Stop();
+                f = new(p.Key, p.Value, c);
+                slot.Current = f;
+            }
         }
         await f.Gate.WaitAsync();
         try { await f.Bind(c); if (IsMonsterRunner(c)) await f.Step(c, AreaTime(c)); }
@@ -489,7 +505,12 @@ public static class DepravedTrinity
         {
             // A death since the last tick goes on the instance before the stores are emptied.
             foreach (var s in Seen) Record(s.Key, s.Value);
-            foreach (var f in Fights) f.Value.Stop();
+            foreach (var f in Fights)
+            {
+                Fight? current;
+                lock (f.Value.Gate) { current = f.Value.Current; f.Value.Current = null; }
+                current?.Stop();
+            }
             foreach (var e in Exposures) _ = Leaving(e.Key);
             foreach (var s in Seeds)
                 if (s.Value.Id != 0 && s.Value.LastRunner is { Closed: false, LeavingArea: false } runner)
@@ -506,6 +527,7 @@ public static class DepravedTrinity
         public bool BossIn(GameArea a) => a.Monsters.TryGetValue(id, out var m) && ReferenceEquals(m, boss);
         public bool BossDead => Dead(boss);
         public bool Stopped;
+        bool IsStopped => Volatile.Read(ref Stopped);
         readonly uint id; readonly SpawnedMonster boss;
         readonly GameArea area;
         readonly InstanceWorld world;
@@ -559,10 +581,13 @@ public static class DepravedTrinity
         }
         public async Task Bind(Player c)
         {
+            if (IsStopped || !CurrentGameWork) return;
             players.RemoveAll(p => p.Closed || p.LeavingArea);
             if (!players.Contains(c)) players.Add(c);
             if (boss.Dead || !Awake(c) || !actors.Add(c)) return;
-            await SendWorldRecord(c, id, InstanceEntities.PlayerSkillsChange(id, SkillsFor(c, boss.Variety!, boss.Level)!, []), "[Rotting Core] Trinity native skills");
+            var skills = InstanceEntities.PlayerSkillsChange(id, SkillsFor(c, boss.Variety!, boss.Level)!, []);
+            await SendWorldRecord(c, id, skills, "[Rotting Core] Trinity native skills",
+                still: () => !IsStopped && CurrentGameWork && !c.Closed && !c.LeavingArea);
         }
         async Task Visibility(bool visible)
         {
@@ -811,7 +836,7 @@ public static class DepravedTrinity
         }
         public void Stop()
         {
-            Stopped = true;
+            Volatile.Write(ref Stopped, true);
             bool preserveAdds = submerged;
             void Retire(GameArea current)
             {
