@@ -620,6 +620,11 @@ public static class BreachTables
 
     public static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
+    public static bool IsOutputFailure(Player player, Exception error) =>
+        error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || (player.Closed || player.LeavingArea || player.Connection.Ended.Task.IsCompleted)
+            && error is OperationCanceledException or InvalidOperationException;
+
     public static List<Player> Members(Player player) => [.. player.Instance.PlayersExcept(player.Id).Prepend(player)
         .Where(c => Current(c) && ReferenceEquals(c.Instance, player.Instance)).Distinct()];
 
