@@ -1657,6 +1657,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (life == value) return;
             if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
             // EndPass may already have dropped the corpse. Restoration and clearing Dead can occur in either order.
+            if (life == 0) PendingKillRecipients = null;
             if (life == 0 && binding is { } current)
             {
                 current.Area.Grid.Relocate(new(current.Id), Walk.Position(current.Area.Time), StopRange);
@@ -1755,6 +1756,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Set by the hit, read by the kill.
     public bool DevourCorpse;
     public int DevourSoulChancePerPower, DevourLife, DevourMana;
+    // Transferred into the kill notification even when the lethal hit must send its own records first.
+    internal IReadOnlyList<Player>? PendingKillRecipients;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
     public double NextLifeThresholdSoulAt = double.NegativeInfinity;
