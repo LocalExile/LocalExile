@@ -80,20 +80,30 @@ public static class SourcePools
         static string Plain(string id, string word) =>
             id.Replace("TwoHanded", "", StringComparison.Ordinal)
                 .Replace(word, "", StringComparison.Ordinal).Trim('_');
+        var variantPlains = variants.Select(v => tagged
+            .Where(o => o.Id.Contains(v.Word, StringComparison.Ordinal))
+            .Select(o => Plain(o.Id, v.Word))
+            .ToHashSet(StringComparer.Ordinal)).ToArray();
         foreach (var mod in tagged)
         {
             if (dropped.Contains(mod.Id)) { yield return mod; continue; }
             if (mod.Domain != type.ModDomain || mod.Id.Contains("Inverted", StringComparison.Ordinal)) continue;
             if (!mod.Families.Any(f => byFamily[f].Any(p => p.Stats.Any(s => mod.Stats.Any(m => m.Id == s.Id)))))
                 continue;
-            bool Allowed((string Word, string Tag) v)
+            bool allowed = true;
+            for (int i = 0; i < variants.Length; i++)
             {
-                bool named = mod.Id.Contains(v.Word, StringComparison.Ordinal);
-                bool plainWithSibling = !named && tagged.Any(o => o.Id != mod.Id
-                    && o.Id.Contains(v.Word, StringComparison.Ordinal) && Plain(o.Id, v.Word) == Plain(mod.Id, v.Word));
-                return named ? tags.Contains(v.Tag) : !plainWithSibling || !tags.Contains(v.Tag);
+                var (word, tag) = variants[i];
+                bool named = mod.Id.Contains(word, StringComparison.Ordinal);
+                // When !named, mod.Id lacks word, so any entry in variantPlains[i] came from a distinct mod id.
+                bool plainWithSibling = !named && variantPlains[i].Contains(Plain(mod.Id, word));
+                if (!(named ? tags.Contains(tag) : !plainWithSibling || !tags.Contains(tag)))
+                {
+                    allowed = false;
+                    break;
+                }
             }
-            if (variants.All(Allowed)) yield return mod;
+            if (allowed) yield return mod;
         }
     }
 

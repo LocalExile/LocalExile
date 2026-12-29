@@ -146,19 +146,20 @@ public static partial class Game
                     RefreshAreaHideoutProjections(player);
                     await SendPlayerQuestFlags(player, "0x02bc player CanSeeFaustusInHideout refresh");
                 }
-                if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+                bool npcsUpdated = false;
+                if (cleared is not null && !player.Closed && !player.LeavingArea)
+                    npcsUpdated = await PublishQuestFlagsCore(player, cleared, on: false);
+                if (!npcsUpdated && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
                     await UpdateQuestNpcs(player,
                         $"league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
             }
-            if (wanted.Contains(Quests.League.VillageFaustusMet))
-                await RefreshHideoutGuestsForFaustus(player);
         }
         finally
         {
             await PushLeagueFlagsToSiblings(player, stash, wanted, tx.NewlySet, anyHideoutFlag);
+            if (wanted.Contains(Quests.League.VillageFaustusMet))
+                await RefreshHideoutGuestsForFaustus(player);
         }
-        if (cleared is not null && !player.Closed && !player.LeavingArea)
-            await PublishQuestFlags(player, cleared, on: false);
     }
 
     /// <summary>Synchronizes <paramref name="player"/> and online siblings from the committed <see cref="AccountStash"/>
@@ -246,11 +247,13 @@ public static partial class Game
             if (string.Equals(peer.Character.Account, ownerAccount, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(peer.Character.League, ownerLeague, StringComparison.OrdinalIgnoreCase)) continue;
             if (HideoutCatalog.ByArea(peer.Layout.Hash) is null) continue;
-            if (HideoutOwnerIdentity(peer) is not { Account: var peerOwnerAcc, League: var peerOwnerLeague }) continue;
-            if (!string.Equals(peerOwnerAcc, ownerAccount, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(peerOwnerLeague, ownerLeague, StringComparison.OrdinalIgnoreCase)) continue;
             try
             {
+                if (HideoutOwnerIdentity(peer) is not { Account: var peerOwnerAcc, League: var peerOwnerLeague })
+                    continue;
+                if (!string.Equals(peerOwnerAcc, ownerAccount, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(peerOwnerLeague, ownerLeague, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 RefreshAreaHideoutProjections(peer);
                 await SendPlayerQuestFlags(peer, "0x02bc guest CanSeeFaustusInHideout refresh");
             }
@@ -497,16 +500,19 @@ public static partial class Game
         return committed;
     }
 
-    public static async Task PublishQuestFlags(Player player, QuestFlagCommit change, bool on = true)
+    public static Task PublishQuestFlags(Player player, QuestFlagCommit change, bool on = true) =>
+        PublishQuestFlagsCore(player, change, on);
+
+    static async Task<bool> PublishQuestFlagsCore(Player player, QuestFlagCommit change, bool on = true)
     {
         foreach (string flag in change.Changed) Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: quest flag {flag} {(on ? "set" : "cleared")}");
-        if (player.Closed || !player.Connection.PlayerSent) return;
+        if (player.Closed || !player.Connection.PlayerSent) return false;
         if (QuestKillCommitOutput is { } output)
             output.Add(new([], "current quest flags", Kind: PlayerMinions.OutputKind.QuestFlags));
         else
             await SendWorldRecord(player, player.Id, [], "0x02bc player quest flags (current)",
                 atGate: () => QuestFlagPresentation(player));
-        await PublishQuestFlagsAfterRecord(player, change.Changed, change.Effective, on, change.Removed,
+        return await PublishQuestFlagsAfterRecordCore(player, change.Changed, change.Effective, on, change.Removed,
             change.RemovedFlags);
     }
 
@@ -514,9 +520,15 @@ public static partial class Game
     // effective flags' world changes, voice lines, achievements, awards and hideout unlocks. PublishQuestFlags runs it,
     // and so does a minion's or a projectile's kill (QueueKillQuestFlagsLocked, then PublishMinionOutcomesFor under
     // QuestGate), whose own outputs carry the record and remove the room objects.
-    internal static async Task PublishQuestFlagsAfterRecord(Player player, List<string> changed, List<string> effective,
-        bool on = true, IReadOnlyList<uint>? removed = null, IReadOnlyDictionary<uint, string>? removedFlags = null)
+    internal static Task PublishQuestFlagsAfterRecord(Player player, List<string> changed, List<string> effective,
+        bool on = true, IReadOnlyList<uint>? removed = null, IReadOnlyDictionary<uint, string>? removedFlags = null) =>
+        PublishQuestFlagsAfterRecordCore(player, changed, effective, on, removed, removedFlags);
+
+    static async Task<bool> PublishQuestFlagsAfterRecordCore(Player player, List<string> changed,
+        List<string> effective, bool on = true, IReadOnlyList<uint>? removed = null,
+        IReadOnlyDictionary<uint, string>? removedFlags = null)
     {
+        bool npcsUpdated = false;
         if (ChangesResistancePenalty(changed) || ChangesQuestStats(changed))
             await SendCharacterStats(player, PlayerStatChange.Build);
         // A flag's QuestStaticRewards message (Kitava's "permanently weakened"): the client does not show it from the flag.
@@ -545,6 +557,7 @@ public static partial class Game
                     QueueDoorRefresh(other, instanceFlags);
             }
             await UpdateQuestNpcs(player, $"quest flags {string.Join(", ", immediateEffective)}");
+            npcsUpdated = true;
             if (immediateEffective.Contains(GlyphQuest.PlacedGlyphs))
                 await ChangeSubmergedPassage(player, ClientHasQuestFlag(player, GlyphQuest.PlacedGlyphs));
             // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
@@ -562,6 +575,7 @@ public static partial class Game
         // Refresh Player +0x1e8 whenever a HideoutNPCs.QuestFlag (e.g. Helena QF 242) is set or cleared.
         if (changedRows.Any(HideoutUnlockCatalog.AffectsHideoutUnlockByQuestFlag))
             await SendHideoutUnlocks(player, "0x02bc hideout unlocks after quest flag");
+        return npcsUpdated;
     }
 
     // SpawnQuestRoomObjects creates private BlockerObjects. Transitionable dissolves the wall, but the
@@ -989,10 +1003,19 @@ public static partial class Game
     /// <summary>Sends the player's client the current <see cref="TransitionDisabled"/> state of each exit it has and
     /// <paramref name="match"/> selects (a live AreaTransition update; a later create carries it in its
     /// flags).</summary>
-    public static async Task UpdateDisabledTransitions(
+    public static Task UpdateDisabledTransitions(
+        Player player, Func<AreaTransitionObject, bool> match, string why) =>
+        TryUpdateDisabledTransitions(player, match, why);
+
+    /// <summary>Sends the player's client the current <see cref="TransitionDisabled"/> state of each created exit
+    /// <paramref name="match"/> selects; returns true only when at least one matching exit was created and every send
+    /// was admitted.</summary>
+    internal static async Task<bool> TryUpdateDisabledTransitions(
         Player player, Func<AreaTransitionObject, bool> match, string why)
     {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return false;
+        bool any = false;
+        bool allSent = true;
         foreach (var (id, transition) in player.Layout.AreaTransitions.Select(t => (t.Id, t.Transition))
             .Where(t => match(t.Transition)).ToList())
         {
@@ -1000,11 +1023,16 @@ public static partial class Game
             lock (player.Connection.ShownTransitions) created = player.Connection.ShownTransitions.Contains(id);
             int index = QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("AreaTransition") ?? -1;
             if (!created || index < 0) continue;
+            any = true;
             bool disabled = TransitionDisabled(player, transition);
-            await Private(player, () => SendWorldRecord(player, id,
-                InstanceEntities.AreaTransitionDisabled(id, (byte)index, disabled),
-                $"0x02bc area transition 0x{id:x} {(disabled ? "disabled" : "enabled")} ({why})"));
+            bool sent = false;
+            await Private(player, async () =>
+                sent = await SendWorldRecord(player, id,
+                    () => InstanceEntities.AreaTransitionDisabled(id, (byte)index, disabled),
+                    $"0x02bc area transition 0x{id:x} {(disabled ? "disabled" : "enabled")} ({why})"));
+            allSent &= sent;
         }
+        return any && allSent;
     }
 
     // The area transitions whose shown state changed (a quest flag, an NPC script): created on the client or removed.

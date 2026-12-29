@@ -17,6 +17,8 @@ public static partial class Game
         // and the caller's id stays 0.
         string? editorKey = HideoutCatalog.ByArea(player.Layout.Hash) is not null ? "npc:" + npc.Id : null;
         await RegisterPlayerCollision(player, id, npc.Id, x, y, rotation, editorKey, npc.Model);
+        var area = player.Area;
+        bool created = false;
         try
         {
             // An NPC is the player's quest view: their quest state chose it, so it is theirs alone to see (AreaDelta's
@@ -33,7 +35,8 @@ public static partial class Game
                 Program.ViewOf.Value = player;
                 try
                 {
-                    await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, type, obj.Blob()), log);
+                    created = await SendWorldCreate(player, id,
+                        () => InstanceEntities.CreateObject(id, type, obj.Blob()), log);
                     await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id),
                         $"0x01a9 npc 0x{id:x} enters wake zone");
                 }
@@ -44,6 +47,20 @@ public static partial class Game
         {
             player.RemoveBlocker(id);
             if (editorKey is not null) player.HideoutEditor.Unregister(id);
+            if (created && !player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
+                && ReferenceEquals(player.Area, area))
+            {
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = player;
+                try
+                {
+                    await TrySendWorldRemoval(player, id, $"0x02bd remove orphaned npc 0x{id:x}",
+                        still: () => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area));
+                }
+                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+                    or OperationCanceledException or InvalidOperationException) { }
+                finally { Program.ViewOf.Value = previousView; }
+            }
             throw;
         }
         lock (player.Npcs) player.Npcs[id] = new SpawnedNpc(npc, x, y);

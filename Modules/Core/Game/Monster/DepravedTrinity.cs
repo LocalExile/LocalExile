@@ -579,9 +579,13 @@ public static class DepravedTrinity
         }
         async Task AllRemove(uint targetId)
         {
-            if (Present.FirstOrDefault() is { } p)
-                await SendWorldRemoval(p, targetId, null,
-                    still: () => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
+            if (Present.FirstOrDefault() is { } p
+                && await TrySendWorldRemoval(p, targetId, null,
+                    still: () => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea))
+                return;
+            if (!IsStopped && CurrentGameWork)
+                world.Frames.RunOrDefer(area, current =>
+                    current.Delta.RemoveSharedObject(targetId, InstanceProtocol.RemoveObject(targetId)));
         }
         public async Task Bind(Player c)
         {
@@ -880,14 +884,21 @@ public static class DepravedTrinity
         {
             if (IsStopped || !CurrentGameWork) return;
             uint fx = c.TakeObjectId();
-            var visual = new Visual(fx, at, model, until, animation); effects.Add(visual);
-            await CreateFx(c, visual);
+            var visual = new Visual(fx, at, model, until, animation);
+            if (!await CreateFx(c, visual)) return;
+            if (IsStopped || !CurrentGameWork)
+            {
+                world.Frames.RunOrDefer(area, current =>
+                    current.Delta.RemoveSharedObject(fx, InstanceProtocol.RemoveObject(fx)));
+                return;
+            }
+            effects.Add(visual);
         }
-        async Task CreateFx(Player p, Visual fx)
+        async Task<bool> CreateFx(Player p, Visual fx)
         {
             var blob = new EffectObject(fx.At.X, fx.At.Y, fx.Model).Blob();
             uint hash = InstanceEntities.ObjectTypeHash(EffectObject.TypePath);
-            await SendWorldCreate(p, fx.Id, () => InstanceEntities.CreateObject(fx.Id, hash, blob),
+            return await SendWorldCreate(p, fx.Id, () => InstanceEntities.CreateObject(fx.Id, hash, blob),
                 null, still: () => !IsStopped && !p.Closed && !p.LeavingArea && CurrentGameWork,
                 wake: true, awaitBirth: false,
                 afterCreation: () => [InstanceProtocol.AnimationUpdate(fx.Id, 0, fx.Animation, 1)]);
@@ -929,8 +940,7 @@ public static class DepravedTrinity
                 foreach (uint fxId in retiredEffects)
                     current.Delta.RemoveSharedObject(fxId, InstanceProtocol.RemoveObject(fxId));
             }
-            if (area.Driven && !area.Owned) area.Defer(Retire);
-            else Retire(area);
+            world.Frames.RunOrDefer(area, Retire);
         }
         async Task BloodReturn(Player p, double now)
         {
