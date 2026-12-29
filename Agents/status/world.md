@@ -13,8 +13,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   from the tile placements; during the three waves the gates close and the portals show outside them, and clicking
   one walks to the portal and fade-teleports inside (co-op join past closed gates); clearing or wiping hides them
   and unlocks the gates (verified live with two clients; `artifacts/daresso-pit-coop-live-2026-12-18.log`).
-- Daresso's Dream final pit: the shut gates open as a living player approaches them (checked on a client with one
-  player at the west gate; a second player only in a server scene; [act4.md](../docs/game/campaign/act4.md)).
+- Daresso's Dream final pit: the shut gates open as an active player approaches them (single-player approach verified
+  live at the west gate; multi-player approach verified in a server scene only;
+  [act4.md](../docs/game/campaign/act4.md)).
 - Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake

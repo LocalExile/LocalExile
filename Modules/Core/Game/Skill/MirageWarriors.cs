@@ -1487,7 +1487,9 @@ public static partial class Game
                     {
                         ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: warriorPos,
                             cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).PreventsKill(m, now),
-                            byMinion: true, skillStats: skillStats);
+                            byMinion: true, skillStats: skillStats,
+                            onAccepted: flame is null ? null
+                                : () => ConsumeHallowingFlameLocked(player, m, flame, now));
                         continue;
                     }
                     int directDamage = damage;

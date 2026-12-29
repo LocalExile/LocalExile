@@ -999,8 +999,11 @@ public static partial class Game
                     if (MonsterBlockedDamagePct(m) is > 0 and var blockedPct)
                         ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
                             MonsterHitChaosDamage(m, mitigated, false, at, damage, takenRules), at,
-                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false).WithWeapon(weapon.LocalSources).PreventsKill(m, at),
-                            meleeKill: weapon.Melee, partyScaled: true);
+                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false)
+                                .WithWeapon(weapon.LocalSources).PreventsKill(m, at),
+                            meleeKill: weapon.Melee, partyScaled: true,
+                            onAccepted: hallowingFlame is null ? null
+                                : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, contactAt));
                 }
                 else
                 {

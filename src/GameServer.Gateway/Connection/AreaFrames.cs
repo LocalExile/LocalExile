@@ -70,15 +70,22 @@ public sealed class AreaFrames
         {
             lock (owner.gate)
             {
-                if (owner.running)
+                if (owner.running || owner.stopping || owner.restartPending)
                 {
-                    posted.Enqueue((callback, state));
-                    Interlocked.Exchange(ref waiting, null)?.TrySetResult();
+                    EnqueueLocked(callback, state);
                     return;
                 }
             }
-            // No driver runs this area anymore: run off-frame so posted continuations never strand or wake on a later session.
-            ThreadPool.QueueUserWorkItem(static work => work.Callback(work.State), (Callback: callback, State: state), preferLocal: false);
+            // No driver runs this area anymore: run off-frame so posted continuations never strand,
+            // while gating against a newly started driver.
+            ThreadPool.QueueUserWorkItem(static work => work.Owner.RunOffFrameFallback(work.Callback, work.State),
+                (Owner: owner, Callback: callback, State: state), preferLocal: false);
+        }
+
+        internal void EnqueueLocked(SendOrPostCallback callback, object? state)
+        {
+            posted.Enqueue((callback, state));
+            Interlocked.Exchange(ref waiting, null)?.TrySetResult();
         }
 
         /// <summary>Completes when something is posted (at once if something waits already).</summary>
@@ -92,6 +99,9 @@ public sealed class AreaFrames
         public override void Send(SendOrPostCallback callback, object? state)
         {
             if (Current == this) { callback(state); return; }
+            if (owner.IsCurrentOffFrame())
+                throw new InvalidOperationException(
+                    "Cannot synchronously Send to AreaFrames from its own off-frame fallback callback.");
             using var done = new ManualResetEventSlim();
             Post(_ => { try { callback(state); } finally { done.Set(); } }, null);
             done.Wait();
@@ -148,7 +158,23 @@ public sealed class AreaFrames
     string unsettledRoles = "";
     Task driver = Task.CompletedTask;
     volatile bool running;
+    bool stopping;
+    bool restartPending;
+    sealed class OffFrameScope(AreaFrames owner, OffFrameScope? previous)
+    {
+        public readonly AreaFrames Owner = owner;
+        public readonly OffFrameScope? Previous = previous;
+    }
+    int offFrameRunning;
     long driverGeneration;
+    [ThreadStatic] static OffFrameScope? offFrameScope;
+
+    bool IsCurrentOffFrame()
+    {
+        for (var s = offFrameScope; s is not null; s = s.Previous)
+            if (ReferenceEquals(s.Owner, this)) return true;
+        return false;
+    }
 
     /// <summary>Frames stepped so far.</summary>
     public long Frame { get; private set; }
@@ -380,11 +406,52 @@ public sealed class AreaFrames
     {
         SchedulePendingRules();
         if (running) return;
+        if (stopping || offFrameRunning > 0)
+        {
+            restartPending = true;
+            return;
+        }
+        LaunchDriverLocked();
+    }
+
+    // Under gate.
+    void LaunchDriverLocked()
+    {
+        restartPending = false;
         running = true;
         long generation = ++driverGeneration;
         if (Area is { } area) area.Driven = true;
         if (ExecutionContext.IsFlowSuppressed()) driver = Task.Run(() => Drive(generation));
         else using (ExecutionContext.SuppressFlow()) driver = Task.Run(() => Drive(generation));
+    }
+
+    void RunOffFrameFallback(SendOrPostCallback callback, object? state)
+    {
+        lock (gate)
+        {
+            if (running || stopping || restartPending)
+            {
+                context.EnqueueLocked(callback, state);
+                return;
+            }
+            offFrameRunning++;
+        }
+        var previous = offFrameScope;
+        offFrameScope = new(this, previous);
+        try
+        {
+            callback(state);
+        }
+        finally
+        {
+            offFrameScope = previous;
+            lock (gate)
+            {
+                offFrameRunning--;
+                if (offFrameRunning == 0 && restartPending && !running && !stopping)
+                    LaunchDriverLocked();
+            }
+        }
     }
 
     /// <summary>The connection's frames start (S→C 0x21 already sent FrameMs; no redundant 0x2b8 on join): from the next
@@ -453,7 +520,12 @@ public sealed class AreaFrames
     public Task<T> Run<T>(Func<Task<T>> work)
     {
         lock (gate)
-            if (running) return Start(context, work);
+        {
+            if (restartPending && IsCurrentOffFrame())
+                throw new InvalidOperationException(
+                    "Cannot re-enter AreaFrames.Run from an off-frame fallback callback while restart is pending.");
+            if (running || stopping || restartPending) return Start(context, work);
+        }
         return Task.Run(work);
     }
     public Task Run(Action work) => Run(() => { work(); return Task.CompletedTask; });
@@ -1040,8 +1112,6 @@ public sealed class AreaFrames
                 if (members.Count == 0)
                 {
                     Area?.Delta.DiscardPending();
-                    running = false;
-                    if (Area is { } area) area.Driven = false;
                     emptyYields = DrainFrameYieldsLocked();
                 }
                 if (emptyYields is not null)
@@ -1067,11 +1137,9 @@ public sealed class AreaFrames
         {
             if (members.Count == 0)
             {
-                // Nobody remains to receive pending frame deltas; discard them before releasing the driver so a returning
-                // player (e.g. hideout re-entry) starts from Join's authoritative snapshot instead of stale departure records.
+                // Nobody remains to receive pending frame deltas; discard them before Stop drains and releases
+                // the driver so a returning player starts from Join's authoritative snapshot.
                 Area?.Delta.DiscardPending();
-                running = false;
-                if (Area is { } area) area.Driven = false;
                 prunedYields = DrainFrameYieldsLocked();
             }
             else if (gone.Any(m => m.Framed) && members.All(m => !m.Framed))
@@ -1162,33 +1230,79 @@ public sealed class AreaFrames
         }
     }
 
-    /// <summary>The driver ends: every waiting loop resumes now, any posted work drains off-frame, and next waits are plain
-    /// delays until a member joins again.</summary>
+    /// <summary>The driver ends: every waiting loop resumes now, any posted work drains on-frame before Driven clears,
+    /// and next waits are plain delays until a member joins again.</summary>
     void Stop(long generation)
     {
         Waiter[] all;
         List<FrameYield>? yields;
-        List<(SendOrPostCallback Callback, object? State)>? drained = null;
         lock (gate)
         {
             if (driverGeneration != generation) return;
+            stopping = true;
             running = false;
-            if (Area is { } area) area.Driven = false;
             all = [.. waiting];
             waiting.Clear();
             yields = DrainFrameYieldsLocked();
             Array.Clear(active);
             activeTotal = 0;
-            while (context.TryTake(out var work)) (drained ??= []).Add(work);
         }
-        foreach (var w in all) { w.Cancel.Dispose(); w.TrySetResult(); }
-        ResolveFrameYields(yields, false);
-        if (drained is not null)
-            foreach (var work in drained)
+        try
+        {
+            foreach (var w in all) { w.Cancel.Dispose(); w.TrySetResult(); }
+            ResolveFrameYields(yields, false);
+            while (true)
             {
-                try { work.Callback(work.State); }
-                catch (Exception ex) { Console.WriteLine($"[frames] frame work failed: {ServerLog.Describe(ex)}"); }
+                OnFrame(() =>
+                {
+                    while (context.TryTake(out var work))
+                    {
+                        try { work.Callback(work.State); }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"[frames] frame work failed: {ServerLog.Describe(ex)}");
+                        }
+                    }
+                });
+                lock (gate)
+                {
+                    if (!context.IsEmpty) continue;
+                    if (driverGeneration == generation)
+                    {
+                        stopping = false;
+                        if (restartPending || members.Count > 0)
+                        {
+                            if (offFrameRunning == 0) LaunchDriverLocked();
+                            else restartPending = true;
+                        }
+                        else if (Area is { } area)
+                        {
+                            area.Driven = false;
+                        }
+                    }
+                    return;
+                }
             }
+        }
+        finally
+        {
+            lock (gate)
+            {
+                if (stopping && driverGeneration == generation)
+                {
+                    stopping = false;
+                    if (restartPending || members.Count > 0)
+                    {
+                        if (offFrameRunning == 0) LaunchDriverLocked();
+                        else restartPending = true;
+                    }
+                    else if (Area is { } area)
+                    {
+                        area.Driven = false;
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>Begins the frame at <paramref name="time"/> (its number and Now) and takes the waits due in it, in role

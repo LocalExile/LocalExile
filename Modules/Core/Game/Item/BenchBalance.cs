@@ -11,6 +11,8 @@ public static class BenchBalance
         return DisplayStacks(catalog, hashes.Select(hash => (hash, stash.CountOf(hash))));
     }
 
+    public const int MaxDisplayStacks = 255 * 255;
+
     public static IReadOnlyList<InventoryItem> DisplayStacks(ItemCatalog catalog, IEnumerable<(uint Hash, int Count)> balances)
     {
         var items = new List<InventoryItem>();
@@ -20,9 +22,9 @@ public static class BenchBalance
             int count = amount;
             while (count > 0)
             {
-                int stack = Math.Min(count, ushort.MaxValue);
                 int index = items.Count;
-                if (index >= 255 * 255) throw new InvalidOperationException("Crafting balance exceeds display capacity");
+                if (index >= MaxDisplayStacks) return items;
+                int stack = Math.Min(count, ushort.MaxValue);
                 items.Add(new(0xef000000u + (uint)index, (byte)(index % 255), (byte)(index / 255),
                     ItemCatalog.Create(type) with { StackSize = (ushort)stack }));
                 count -= stack;

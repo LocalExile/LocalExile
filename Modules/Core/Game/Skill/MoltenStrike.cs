@@ -541,7 +541,9 @@ public static partial class Game
                 {
                     ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now,
                         cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).PreventsKill(m, now),
-                        skillStats: skillStats, meleeKill: true);
+                        skillStats: skillStats, meleeKill: true,
+                        onAccepted: hallowingFlame is null ? null
+                            : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
                     continue;
                 }
                 double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));

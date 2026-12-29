@@ -58,8 +58,11 @@ funded second (`0x1424c2e20`, `0x1424c5250`). Per-item durations remain estimate
 
 ## 4. Hub Objects, Persistence & Waypoint Settings
 
-Orichalcum uses the 3.29 `SoundEffects` entry `SettlersLeague_OrePickup` (674) on claim before `MiningIntro`.
-`SettlersLeague_OreEncounter_Interact` (603) is the separate interaction cue.
+`WorldPopupIconTypes` rows `4..13` (all 5 raw ores and 5 refined bars) carry `SoundEffect = 674`
+(`SettlersLeague_OrePickup`), which the client's `0x0278` handler (`0x140d7a560` → `0x140cb1860`) auto-plays on
+world-position popups (`entityId == 0`). Row `19` (`VillageMagicDust`) has `SoundEffect = None`, so dust completions
+emit `0x01c9` (`674`) → `0x02c9[0x04]` → `0x0278`, whereas ore/bar completions emit `0x02c9[0x04]` → `0x0278` without
+a duplicate `0x01c9`. `SettlersLeague_OreEncounter_Interact` (603) is the separate interaction cue.
 
 - `kingsmarch.arm` (offset `(138, 138)`, code `0`) spawns all 349 3.29 buildings, ships, farms, map devices, noticeboards, recombinator, disenchanting stations, and workers natively via `0x02bb` with `StateMachine` updates (`0x02bc`).
 - Karui Shores (`2_11_endgame_town`, `camp.arm` L1147-1148) spawns `VillageMayorTown` `(686, 759)` and `VillageFaustusTown` `(686, 746, Model: Faustus.ao)`; `NpcScripts.cs` implements `GoToKingsmarch()`.
