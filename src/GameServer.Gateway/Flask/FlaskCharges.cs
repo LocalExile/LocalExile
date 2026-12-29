@@ -65,7 +65,8 @@ public static class FlaskCharges
         {
             if (mods.Row(rows[i]) is not { } mod) continue;
             for (int s = 0; s < mod.Stats.Count; s++)
-                if (mod.Stats[s].Id == Stat.MonsterSlainFlaskChargesGrantedPlusPct) pct += Math.Max(0, mod.Stats[s].Min);
+                if (mod.Stats[s].Id == Stat.MonsterSlainFlaskChargesGrantedPlusPct)
+                    pct += Math.Max(0, mod.Stats[s].Min);
         }
         return pct;
     }

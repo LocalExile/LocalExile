@@ -889,7 +889,8 @@ public static class BossKits
             }
             if (BreachMassFlicker.Handles(variety, effect))
             {
-                kit.Add(new(effect, ScaleNewNativeAction(BreachMassFlicker.Build(player, variety, level, id)), cooldown));
+                kit.Add(new(effect, ScaleNewNativeAction(BreachMassFlicker.Build(player, variety, level, id)),
+                    cooldown));
                 continue;
             }
             if (AukunaFlickerThrust.Handles(variety, effect))

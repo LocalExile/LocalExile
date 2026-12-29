@@ -1235,7 +1235,8 @@ public static partial class DominusEncounter
                     () => !stopped && MonsterActionCurrent(player, bossId, boss, gen) && !InGracePeriod(player),
                     () =>
                     {
-                        var use = MonsterProjectileUse(session, bossId, boss, party.For(attack, player), attack.Projectile!, gen,
+                        var use = MonsterProjectileUse(session, bossId, boss, party.For(attack, player),
+                            attack.Projectile!, gen,
                             orderedAim: aim, sequence: seq, releasedFrom: origin, hideVisual: player != shown);
                         return use with { Profile = use.Profile with { Range = range } };
                     });

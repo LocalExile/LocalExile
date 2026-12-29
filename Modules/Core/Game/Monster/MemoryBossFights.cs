@@ -1857,7 +1857,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                     var party = new PartyShot();
                     ushort sequence = boss.NextSequence();
                     foreach (var peer in Watchers())
-                        LaunchMonsterProjectileSweep(peer, id, boss, nova with { Range = EyebeamLength }, shot, action, facing, sequence, ring, party);
+                        LaunchMonsterProjectileSweep(peer, id, boss, nova with { Range = EyebeamLength }, shot,
+                            action, facing, sequence, ring, party);
                 });
             }
             return;

@@ -149,7 +149,8 @@ sealed class OmnitectWalls
                 session.Schedule(session.Runtime.Now, () => peer.Area == area && MonsterPresent(peer, bossId, boss)
                     && !boss.Dead && area.Objects.Has(id), () =>
                 {
-                    var use = MonsterProjectileUse(session, id, source, party.For(attack, peer), projectile, source.ActionGeneration,
+                    var use = MonsterProjectileUse(session, id, source, party.For(attack, peer), projectile,
+                        source.ActionGeneration,
                         orderedAim: wall.Aim, sequence: sequence, releasedFrom: muzzle, hideVisual: hideVisual);
                     return use with { Profile = use.Profile with { Range = Math.Max(Math.Abs(dx), Math.Abs(dy)) - 4 } };
                 });

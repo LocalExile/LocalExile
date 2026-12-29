@@ -2,8 +2,8 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    /// <summary>GrantedEffects WbRejuvenationTotem (Invari and the other Wb characters): an aura with no damage, so it is
-    /// let into the kit by name, plays on its totem only and never stands on the caster.</summary>
+    /// <summary>GrantedEffects WbRejuvenationTotem (Invari and the other Wb characters): an aura with no damage, so it
+    /// is let into the kit by name, plays on its totem only and never stands on the caster.</summary>
     internal const int MonsterRejuvenationTotemEffect = 2095;
 
     sealed record MonsterRejuvenationSource(SpawnedMonster Totem, int PerMinute, double Radius);
@@ -25,7 +25,8 @@ public static partial class Game
     static bool MonsterRejuvenationTotemStands(SpawnedMonster totem, double now) =>
         !totem.Dead && totem.Life > 0 && totem.ExpiresAt > now;
 
-    static void StepMonsterRejuvenationTotemsLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
+    static void StepMonsterRejuvenationTotemsLocked(GameArea area,
+        IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
         double now)
     {
         if (!MonsterRejuvenationTotems.TryGetValue(area, out var totems)) return;

@@ -110,10 +110,10 @@ public static partial class Game
         return cells;
     }
 
-    // Ralakesh's Greust, Oak and Alira archers: the cascade rains arrows once per spike, ms_between_spikes apart, the first one
-    // such interval after the contact of its clip, as the client places its spikes. In a kit that builds the cascade
-    // the rain is its child and never a cast of its own; a summoned or raised archer (BossKits.SummonKit) still casts
-    // the rain directly, without the cascade. The client's rain action lands its arrows 0.8 / (1 +
+    // Ralakesh's Greust, Oak and Alira archers: the cascade rains arrows once per spike, ms_between_spikes apart, the
+    // first one such interval after the contact of its clip, as the client places its spikes. In a kit that builds the
+    // cascade the rain is its child and never a cast of its own; a summoned or raised archer (BossKits.SummonKit) still
+    // casts the rain directly, without the cascade. The client's rain action lands its arrows 0.8 / (1 +
     // arrow_rain_fall_speed_+% / 100) seconds after the trigger (0x1419ff850). These rains are sent no fall speed, so
     // the server hits 0.8 s after each trigger.
     const double ArcherRainFallSeconds = .8;
@@ -156,7 +156,8 @@ public static partial class Game
                 : !ContinueAsLivingViewer(ref player, instance, area)) return;
             // The arrows are in the air from here: a delayed strike, so a later action does not take it back.
             var arrows = scatter > 0
-                ? BlastRainCells(player, cells[i], 1 + extra, scatter, seq, id).Select(a => a.Cell).ToList() : [cells[i]];
+                ? BlastRainCells(player, cells[i], 1 + extra, scatter, seq, id).Select(a => a.Cell).ToList()
+                : [cells[i]];
             foreach (var cell in arrows)
                 await PlaceMonsterMarker(player, id, monster, scaled,
                     new(ArcherRainFallSeconds, null, null, 0, false), cell, sequence: seq);

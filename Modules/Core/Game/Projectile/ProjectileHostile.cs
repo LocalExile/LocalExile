@@ -98,7 +98,8 @@ public static partial class Game
     {
         var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence,
             releasedFrom, turn, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits, logRelease);
-        if (session.Player.Instance?.PlayersSnapshot.Length > 1 && use.Payload is HostileProjectileOffense { Attack.SharedShot: null } alone)
+        if (session.Player.Instance?.PlayersSnapshot.Length > 1
+            && use.Payload is HostileProjectileOffense { Attack.SharedShot: null } alone)
             use = use with { Payload = alone with { Attack = new PartyShot().For(alone.Attack, session.Player) } };
         if ((a.Effect ?? a.ReleaseEffect) is not (MercenaryStationaryShield or MercenaryLancingSteel)) return use;
         int effect = (a.Effect ?? a.ReleaseEffect)!.Value;
@@ -630,13 +631,15 @@ public static partial class Game
             && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var iceMs
             && GroundKindOf("Ice", SkillStat(Stat.GroundIceArtVariation)) is { ArtCells: > 0 } chilled)
         {
-            int chill = SkillStat(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var chillOverride ? chillOverride : 10;
+            int chill = SkillStat(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var chillOverride
+                ? chillOverride : 10;
             var groundStats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = chill };
             var iceArea = player.Area;
             var instance = player.Instance;
             profile = LeaveGroundDuringFlight(profile, chilled.ArtCells, at =>
                 StagedAttack.Viewer(player, instance, iceArea) is { } viewer && MonsterPresent(viewer, id, m)
-                    ? PlaceHostileGround(viewer, id, chilled, groundStats, at, chilled.ArtCells, iceMs / 1000d) : Task.CompletedTask);
+                    ? PlaceHostileGround(viewer, id, chilled, groundStats, at, chilled.ArtCells, iceMs / 1000d)
+                    : Task.CompletedTask);
         }
         bool hellionSpark = m.Variety?.Row == 8552 && nativeEffect == 955;
         if (hellionSpark
@@ -921,7 +924,8 @@ public static partial class Game
         if (forks > 0)
             profile = MortarForks(profile, forks, from, projectile.MinimumRange, mortarForkSpread, mortarDistance, sequence, id);
         var chaoticBurst = nativeEffect == MercenaryChaoticShot && m.Variety is { } archer
-            ? ChaoticBurst(player, projectileArea, id, m, archer, a.SkillId, sequence, a.PoisonChance, a.SharedShot) : null;
+            ? ChaoticBurst(player, projectileArea, id, m, archer, a.SkillId, sequence, a.PoisonChance, a.SharedShot)
+            : null;
         var use = new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow || venomGyre ? owner : null,
                 ReturnPoint = spectralTrap ? origin : null,
@@ -1256,7 +1260,8 @@ public static partial class Game
         session.Advance();
         int action = m.ActionGeneration;
         session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(delay), () => still() && player.PlayerLife > 0 && !InGracePeriod(player),
-            () => MonsterProjectileUse(session, id, m, party?.For(a, player) ?? a, projectile, action, orderedAim: orderedAim,
+            () => MonsterProjectileUse(session, id, m, party?.For(a, player) ?? a, projectile, action,
+                orderedAim: orderedAim,
                 sequence: sequence, releasedFrom: origin));
     }
 
@@ -1282,13 +1287,15 @@ public static partial class Game
             steelHits = new(DamageFactor(NativeMonsterStat(stats, Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
         }
         var party = new PartyShot();
-        LaunchPartyMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence, sharedRoll: roll, party: party,
+        LaunchPartyMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence,
+            sharedRoll: roll, party: party,
             lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
         foreach (var peer in target.Instance.PlayersExcept(target.Id))
         {
             if (!ReferenceEquals(peer.Instance, target.Instance) || peer.PlayerLife == 0 ||
                 !InWakeZone(from, peer.Walk.Position(AreaTime(peer)))) continue;
-            LaunchPartyMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence, hideVisual: true, sharedRoll: roll, party: party,
+            LaunchPartyMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence,
+                hideVisual: true, sharedRoll: roll, party: party,
                 lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
         }
     }
@@ -1347,7 +1354,10 @@ public static partial class Game
                 if (forbiddenRite)
                 {
                     var cast = CaptureMercenaryForbiddenRite(player, m);
-                    shot = shot with { Damage = shot.Damage.Add(DamageType.Chaos, new(cast.AddedChaos, cast.AddedChaos)) };
+                    shot = shot with
+                    {
+                        Damage = shot.Damage.Add(DamageType.Chaos, new(cast.AddedChaos, cast.AddedChaos))
+                    };
                     backlash = cast.Backlash;
                 }
                 var use = MonsterProjectileUse(session, id, m, shot, projectile, action, orderedAim: orderedAim, sequence: sequence,
@@ -1387,7 +1397,8 @@ public static partial class Game
                 {
                     if (captured is null)
                     {
-                        var use = MonsterProjectileUse(session, id, monster, party?.For(attack, player) ?? attack, projectile, action, orderedAim: aim,
+                        var use = MonsterProjectileUse(session, id, monster, party?.For(attack, player) ?? attack,
+                            projectile, action, orderedAim: aim,
                             sequence: sequence, releasedFrom: monster.Walk.Position(AreaTime(player)));
                         captured = use with { ProjectileTargets = null,
                             Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
@@ -1638,14 +1649,15 @@ public static partial class Game
     }
 
     // A party flies one copy of a monster's shot per player, and each copy tests its own player. A friendly actor (Dark
-    // Effigy, an observed ally) stands in every session, so it takes only as many contacts as the one copy that reached it
-    // most often. A copy that misses or blasts elsewhere leaves the contact to the others.
+    // Effigy, an observed ally) stands in every session, so it takes only as many contacts as the one copy that
+    // reached it most often. A copy that misses or blasts elsewhere leaves the contact to the others.
     public sealed class PartyShot
     {
         readonly Dictionary<(SpawnedMonster Actor, uint Player), int> reached = [];
         readonly Dictionary<SpawnedMonster, int> taken = [];
 
-        public MonsterAttack For(MonsterAttack attack, Player player) => attack with { SharedShot = new ShotCopy(this, player.Id) };
+        public MonsterAttack For(MonsterAttack attack, Player player) =>
+            attack with { SharedShot = new ShotCopy(this, player.Id) };
 
         internal bool Admits(SpawnedMonster actor, uint player)
         {
@@ -1752,7 +1764,9 @@ public static partial class Game
             at, direction, shot.Sequence, use => use with
             {
                 Profile = use.Profile with { Count = 1, Chain = projectile.ChainsRemaining - 1 },
-                Payload = ((HostileProjectileOffense)use.Payload!) with { CobraParticipants = visited, PriorDistance = shot.PriorDistance + projectile.Distance,
+                Payload = ((HostileProjectileOffense)use.Payload!) with
+                {
+                    CobraParticipants = visited, PriorDistance = shot.PriorDistance + projectile.Distance,
                     Attack = shot.Attack }, // still the same copy of the same shot
             });
     }

@@ -616,7 +616,8 @@ public static partial class MapTorment
                 || after[Stat.MaximumEnergyShieldPlusPct] != before[Stat.MaximumEnergyShieldPlusPct])
             {
                 long baseLife = monster.Variety is { } variety ? Monsters.BaseLife(variety, monster.Level) ?? (long)monster.MaxLife : monster.MaxLife;
-                uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, after,
+                uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife,
+                    monster.MaxLife, after,
                     monster.LifeConvertedToShield);
                 SyncMonsterMaxEnergyShieldLocked(world, id, monster, maximum);
             }

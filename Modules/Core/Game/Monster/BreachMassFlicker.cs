@@ -2,10 +2,10 @@ using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using static Game;
 
-/// <summary>Chayula's mass Flicker Strike (BreachMassFlickerStrike): mass_flicker_strike_number_of_teleports strikes in a
-/// row, each after a teleport beside a player, at flicker_strike_more_attack_speed_+%_final. The order of the targets
-/// (the players in the area in turn that it may strike: out of their Grace Period and within ArenaReach) is our choice.
-/// A strike whose landing is blocked is left out.</summary>
+/// <summary>Chayula's mass Flicker Strike (BreachMassFlickerStrike): mass_flicker_strike_number_of_teleports strikes
+/// in a row, each after a teleport beside a player, at flicker_strike_more_attack_speed_+%_final. The order of the
+/// targets (the players in the area in turn that it may strike: out of their Grace Period and within ArenaReach) is
+/// our choice. A strike whose landing is blocked is left out.</summary>
 static class BreachMassFlicker
 {
     const int Effect = 6377;

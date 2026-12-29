@@ -100,7 +100,8 @@ public static partial class Game
                     int speciesFlaskPct = SpeciesFlaskChargesPct(other, m);
                     if (MonsterGrantsKillFlaskCharges(m, speciesFlaskPct))
                         await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
-                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m), speciesFlaskPct);
+                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m),
+                            speciesFlaskPct);
                     if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0
                         && QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1
                         && level <= CharacterStats.LevelStarts.Count)

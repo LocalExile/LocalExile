@@ -2149,7 +2149,8 @@ public static partial class Game
         uint newLife = oldMaxLife > 0 && oldLife < oldMaxLife
             ? Math.Max(1u, (uint)Math.Min(newMaxLife, Math.Round((double)oldLife * newMaxLife / oldMaxLife)))
             : newMaxLife;
-        uint maxEs = ComputeMonsterMaxEnergyShield(variety, body.Level, baseLife, newMaxLife, mods.Effects, shieldConversion);
+        uint maxEs = ComputeMonsterMaxEnergyShield(variety, body.Level, baseLife, newMaxLife, mods.Effects,
+            shieldConversion);
         uint initialEs = maxEs > 0 ? InitialMonsterEnergyShield(mods.Effects, maxEs) : 0;
         double walkSpeed = mods.Effects.MovementSpeed(variety.MovementSpeed)
             * MonsterSpeedRoll.Factor(body.SpeedRoll) * body.Movement.SpeedFactor;
@@ -5511,7 +5512,8 @@ public static partial class Game
         {
             modifiers ??= MonsterModSet.None;
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct,
-                GolemData.Skill(SkillsFor(player), summon.Effect, m.Level).Stats.GetValueOrDefault(Stat.TotemLifePlusPct)) };
+                GolemData.Skill(SkillsFor(player), summon.Effect, m.Level)
+                    .Stats.GetValueOrDefault(Stat.TotemLifePlusPct)) };
         }
         if (decoy) summon = summon with { DiesWithParent = true, DiesWhenParentDeleted = true };
         bool skitterbots = summon.Variety == MercenaryChillingSkitterbot && summon.Groups is not null;
@@ -5591,7 +5593,8 @@ public static partial class Game
                 extraStats: stormDaemon ? [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)] : null,
                 ownedSkills: skills, ownedLooks: doubleLooks, ownedKit: doubleKit,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: decoy || rejuvenation || ringBallista || holyRelic is not null || falling is not null || healing
+                scripted: decoy || rejuvenation || ringBallista || holyRelic is not null || falling is not null
+                    || healing
                     || hurricane || stormDaemon || member.Row == EmpireBannerVariety,
                 unrisen: falling is not null || summon.ActorScalePct != 0 || stormDaemon ? false : null,
                 nonBlocking: holyRelic is not null || falling is not null || hurricane || stormDaemon,

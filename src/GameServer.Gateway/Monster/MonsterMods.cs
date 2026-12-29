@@ -751,7 +751,8 @@ public sealed class MonsterModEffects : IHasComponents
     }
 
     /// <summary>Maximum life left after <c>maximum_life_%_to_convert_to_maximum_energy_shield</c> (the rogue exile
-    /// Baracus Phraxisanct), at least 1. <see cref="MaxEnergyShield"/> takes the converted part from the life before.</summary>
+    /// Baracus Phraxisanct), at least 1. <see cref="MaxEnergyShield"/> takes the converted part from the life before.
+    /// </summary>
     public uint LifeAfterConversion(uint life)
     {
         int convertPct = Math.Min(100, this[Stat.MaximumLifePctToConvertToMaximumEnergyShield]);

@@ -128,7 +128,8 @@ internal static class ArchitectProjectiles
             session.Schedule(session.Runtime.Now, () => Current(peer), () =>
             {
                 if (visible?.Active != true) visible = session;
-                var use = MonsterProjectileUse(session, id, monster, party.For(attack, peer), shot, action, orderedAim: aim,
+                var use = MonsterProjectileUse(session, id, monster, party.For(attack, peer), shot, action,
+                    orderedAim: aim,
                     sequence: sequence, releasedFrom: origin, hideVisual: visible != session);
                 if (shape is not null) use = shape(use);
                 if (peers.Length == 1 || use.Profile is not { Pierce: 0, Split: 0, Chain: 0, Fork: 0 }

@@ -129,7 +129,8 @@ public static partial class Game
                         && MonsterPresent(peer, guardian.Key, boss) && !boss.Asleep,
                     () =>
                     {
-                        var use = MonsterProjectileUse(session, id, source, party.For(attack, peer), projectile, source.ActionGeneration,
+                        var use = MonsterProjectileUse(session, id, source, party.For(attack, peer), projectile,
+                            source.ActionGeneration,
                             orderedAim: turret.Aim, sequence: sequence, releasedFrom: turret.From, hideVisual: hideVisual);
                         return use with { Profile = use.Profile with { Range = HydraLaneLength - 4 } };
                     });

@@ -444,7 +444,8 @@ public static partial class Game
             int flaskChargesPct = ActorScale.Saturate((long)(tinctureKill?.FlaskChargesPct ?? 0)
                 + BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true));
             double? killGain = null;
-            CommitProjectileFlaskGain(session, (_, _) => killGain ??= ScaledKillFlaskCharges(player, monster.Rarity, flaskChargesPct,
+            CommitProjectileFlaskGain(session,
+                (_, _) => killGain ??= ScaledKillFlaskCharges(player, monster.Rarity, flaskChargesPct,
                 null, speciesFlaskPct),
                 MarkedKillFlaskGain(player, monster));
         }

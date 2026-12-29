@@ -135,7 +135,9 @@ internal sealed class YugulHazards(uint bossId, SpawnedMonster boss, Player owne
                     var party = parties[i];
                     session.Schedule(ProjectileRuntime.Time(release), () => Current && !m.Dead, () =>
                     {
-                        var use = MonsterProjectileUse(session, id, m, party.For(attack, p) with { Projectile = projectile }, projectile, m.ActionGeneration, orderedAim: aim);
+                        var use = MonsterProjectileUse(session, id, m,
+                            party.For(attack, p) with { Projectile = projectile }, projectile, m.ActionGeneration,
+                            orderedAim: aim);
                         return use with { Payload = ((HostileProjectileOffense)use.Payload!) with { MinionDamageFactor = Math.Max(0,
                             1 + Stat(p, 6582, boss.Level, global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d) },
                             Profile = use.Profile with { Pierce = int.MaxValue, Range = 150,

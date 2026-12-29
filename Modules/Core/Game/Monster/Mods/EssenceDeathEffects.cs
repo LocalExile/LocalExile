@@ -633,7 +633,8 @@ public static partial class Game
     {
         if (contacts.Fuses.Count == 0) return;
         double now = AreaTime(player);
-        contacts.Fuses.RemoveAll(f => f.Monster.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(f.Id), f.Monster));
+        contacts.Fuses.RemoveAll(f =>
+            f.Monster.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(f.Id), f.Monster));
         foreach (var (id, monster, at) in contacts.Fuses)
             if (now >= at && monster.Attack is { } attack && !double.IsPositiveInfinity(monster.BusyUntil))
                 QueueEssenceInsectContactLocked(player, id, monster, attack, monster.ActionGeneration);
@@ -774,13 +775,15 @@ public static partial class Game
     static async Task LeaveToxicCausticGround(Player player, uint id, SpawnedMonster volatileCore, (int X, int Y) at)
     {
         var catalog = SkillsFor(player);
-        if (NativeMonsterSkillStats(catalog, catalog.EffectRow(ToxicVolatileGround), volatileCore.Level) is not { } own) return;
+        if (NativeMonsterSkillStats(catalog, catalog.EffectRow(ToxicVolatileGround), volatileCore.Level)
+            is not { } own) return;
         int Get(uint key) => own.GetValueOrDefault(key);
         if (GroundKindOf("CausticCloud", Get(Stat.GroundCausticArtVariation)) is not { } ground) return;
         // The row has no radius stat: the art's size under the skill's own area modifier, as other monster grounds.
         double radius = SkillArea.Radius((int)Math.Round(ground.ArtCells), Get, spell: true);
         double seconds = Get(Stat.BaseSkillEffectDuration) / 1000d;
-        int damage = (int)Math.Round(volatileCore.Mods.Effects.OverTime(Get(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos));
+        int damage = (int)Math.Round(
+            volatileCore.Mods.Effects.OverTime(Get(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos));
         if (damage <= 0) return;
         await PlaceHostileGround(player, id, ground,
             new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = damage }, at, radius, seconds);

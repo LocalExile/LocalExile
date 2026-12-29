@@ -196,7 +196,8 @@ public sealed partial class BetrayalEncounter
         {
             var recipient = new Recipient(session.Player, body, action);
             session.Schedule(at, () => recipient.Valid(id, body),
-                () => MonsterProjectileUse(session, id, body, party.For(hit, session.Player), hit.Projectile!, recipient.Action(body),
+                () => MonsterProjectileUse(session, id, body, party.For(hit, session.Player), hit.Projectile!,
+                    recipient.Action(body),
                     orderedAim: cell, sequence: sequence, releasedFrom: from, hideVisual: Interlocked.Exchange(ref shown, 1) != 0));
         }
     }

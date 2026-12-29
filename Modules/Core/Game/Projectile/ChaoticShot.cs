@@ -44,7 +44,8 @@ public static partial class Game
         var attack = BossKits.TriggeredHit(player, monster, variety, MercenaryChaoticBurst, skill);
         attack = attack with
         {
-            Effect = MercenaryChaoticBurst, AreaRadius = radius, Ranged = true, Projectile = null, SharedShot = sharedShot,
+            Effect = MercenaryChaoticBurst, AreaRadius = radius, Ranged = true, Projectile = null,
+            SharedShot = sharedShot,
             Damage = ChaoticShotDamage(attack.Damage, stats.GetValueOrDefault),
             PoisonChance = Math.Max(attack.PoisonChance, poisonChance),
         };
