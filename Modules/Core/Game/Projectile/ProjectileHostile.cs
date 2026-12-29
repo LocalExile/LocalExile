@@ -98,6 +98,8 @@ public static partial class Game
     {
         var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence,
             releasedFrom, turn, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits, logRelease);
+        // No token means this launch was built once (launches built per player share a PartyShot of their own): any
+        // copy another player gets is mirrored from this one (ShareStagedProjectile, CopyFor) and keeps its token.
         if (session.Player.Instance?.PlayersSnapshot.Length > 1
             && use.Payload is HostileProjectileOffense { Attack.SharedShot: null } alone)
             use = use with { Payload = alone with { Attack = new PartyShot().For(alone.Attack, session.Player) } };
