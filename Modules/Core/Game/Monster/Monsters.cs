@@ -662,6 +662,7 @@ public static partial class Game
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
                 unrisen: saved.Unrisen, rotation: saved.Rotation, placement: MonsterPlacement.Established, bulk: bulk,
+                savedConversion: saved.LifeConvertedToShield,
                 scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
                 nonBlocking: mapAgony || IsValdoRuinGhost(saved.Variety),
                 owned: mapAgony || IsValdoRuinGhost(saved.Variety) || marks is not null ? (_, m) =>
@@ -1163,7 +1164,9 @@ public static partial class Game
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
         bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
         Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false, Func<Action, bool>? admit = null,
-        HiddenMonsterBatch? hidden = null)
+        HiddenMonsterBatch? hidden = null,
+        // A saved monster's SavedMonster.LifeConvertedToShield; null on a new spawn, which reads monster_es_enabled.
+        bool? savedConversion = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -1249,6 +1252,13 @@ public static partial class Game
             };
         }
         uint life = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
+        bool shieldConversion = !friendly && (savedConversion ?? MonsterEsEnabled)
+            && mods.Effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] > 0;
+        if (shieldConversion)
+        {
+            life = mods.Effects.LifeAfterConversion(life);
+            if (lifeWithoutParty is uint solo) lifeWithoutParty = mods.Effects.LifeAfterConversion(solo);
+        }
         if (ownedMaximumLife is uint ownLife) life = ownLife;
         // A part of its full life (Izaro's later Aspirant's Trials start with what the earlier ones left).
         if (lifePercent is int percent and < 100) damagedLife = Math.Max(1u, (uint)((ulong)life * (uint)Math.Max(0, percent) / 100));
@@ -1580,7 +1590,8 @@ public static partial class Game
         // and variety mods (Kosis: ES 50% type + 15% life as ES; Omniphobia rows 8442/8444: ES 500% type).
         bool nativeShield = owned is null || (!friendly && ownedMaximumEnergyShield == 0);
         uint maximumEnergyShieldValue = nativeShield
-            ? friendly ? 0 : ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects)
+            ? friendly ? 0 : ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects,
+                shieldConversion && ownedMaximumLife is null)
             : NativeEnergyShield(ownedMaximumEnergyShield);
         uint energyShieldValue = maximumEnergyShieldValue == 0 ? 0
             : nativeShield ? InitialMonsterEnergyShield(mods.Effects, maximumEnergyShieldValue)
@@ -1746,6 +1757,7 @@ public static partial class Game
                 PackId = packId,
                 DropsAreaCard = dropsAreaCard,
                 MaxLifeWithoutParty = lifeWithoutParty,
+                LifeConvertedToShield = shieldConversion && ownedMaximumLife is null,
                 SpawnAnchor = (x, y),
                 PresentationChanged = MonsterPresentationNotifier(player.Frames, id),
                 Asleep = asleep,
@@ -2132,10 +2144,12 @@ public static partial class Game
         uint oldMaxLife = body.MaxLife;
         uint oldLife = body.Life;
         uint newMaxLife = UnionOfSoulsMaximum(mods.Effects, baseLife, body.Level, 0);
+        bool shieldConversion = MonsterEsEnabled && mods.Effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] > 0;
+        if (shieldConversion) newMaxLife = mods.Effects.LifeAfterConversion(newMaxLife);
         uint newLife = oldMaxLife > 0 && oldLife < oldMaxLife
             ? Math.Max(1u, (uint)Math.Min(newMaxLife, Math.Round((double)oldLife * newMaxLife / oldMaxLife)))
             : newMaxLife;
-        uint maxEs = ComputeMonsterMaxEnergyShield(variety, body.Level, baseLife, newMaxLife, mods.Effects);
+        uint maxEs = ComputeMonsterMaxEnergyShield(variety, body.Level, baseLife, newMaxLife, mods.Effects, shieldConversion);
         uint initialEs = maxEs > 0 ? InitialMonsterEnergyShield(mods.Effects, maxEs) : 0;
         double walkSpeed = mods.Effects.MovementSpeed(variety.MovementSpeed)
             * MonsterSpeedRoll.Factor(body.SpeedRoll) * body.Movement.SpeedFactor;
@@ -2147,6 +2161,7 @@ public static partial class Game
             body.Mods = mods;
             body.RebuildStats();
             body.MaxLife = newMaxLife;
+            body.LifeConvertedToShield = shieldConversion;
             body.Life = newLife;
             body.Walk.SetSpeed(walkSpeed, now);
             IReadOnlyList<int>? ownedEffects = kit is { Count: > 0 } ? [.. kit.Select(k => k.Effect)] : null;
@@ -3236,7 +3251,7 @@ public static partial class Game
     {
         while (true)
         {
-            double threshold = (m.MaxLifeWithoutParty ?? m.MaxLife) * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
+            double threshold = HitReaction.Threshold(m);
             if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || HitReaction.Chance(stun, threshold) <= 0) return;
             if (m.Life == 0 || m.Dead || m.HitAnimations is not { Count: > 0 })
             {

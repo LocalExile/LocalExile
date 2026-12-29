@@ -1652,6 +1652,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; set; }
+    /// <summary>Set when its life was converted to Energy Shield as it became hostile; kept over module reloads and with
+    /// the instance (<see cref="SavedMonster.LifeConvertedToShield"/>).</summary>
+    public bool LifeConvertedToShield { get; set; }
     public uint CachedAilmentThreshold, CachedAilmentThresholdBase;
     public double CachedAilmentThresholdScale;
     public int CachedAilmentThresholdLevel;
