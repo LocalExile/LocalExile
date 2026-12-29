@@ -729,6 +729,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool AlliedFighter;
     /// <summary>Optional target boundary for an allied fighter stationed at an encounter object.</summary>
     public ((int X, int Y) At, double Radius)? AlliedCombatAnchor;
+    /// <summary>The object of the encounter in whose fight this monster is, 0 for none. An allied fighter with
+    /// one attacks only the monsters that have the same.</summary>
+    public uint EncounterObject;
     /// <summary>An allied companion bound to a player (distinct from summoned minions and shrine allies).</summary>
     public bool IsAlliedCompanion;
     /// <summary>Content walks this ally while it has no target (its own follow): the AI's surround of the player leaves
