@@ -384,15 +384,13 @@ public static partial class Game
 
     // Some blasts (the insects' and the bandits' among them) carry their explosion damage under the secondary fire pair,
     // others under spell_minimum/maximum_base_{fire,cold,lightning} (client.db Stats rows 1476-1481). Pick the pair the
-    // effect actually has, at its own type, so the blast hurts.
-    static (DamageType Type, int Min, int Max) SuicideDamage(Dictionary<uint, int> stats)
-    {
-        var (type, _, _, min, max) = SuicideDamagePair(stats);
-        return (type, min, max);
-    }
+    // effect actually has, at its own type, so the blast hurts. The Toxic Volatile's has none of them, only spell chaos
+    // (SuicideBlastDamage).
+    static (DamageType Type, int Min, int Max) SuicideDamage(Dictionary<uint, int> stats) =>
+        SuicideDamagePair(stats) is { } pair ? (pair.Type, pair.Min, pair.Max) : (DamageType.Fire, 0, 0);
 
-    // The pair itself, so the client's stats of the blast carry the damage under the keys the effect has.
-    static (DamageType Type, uint MinKey, uint MaxKey, int Min, int Max) SuicideDamagePair(Dictionary<uint, int> stats)
+    // The pair itself (null without one), so the client's stats of the blast carry the damage under the effect's keys.
+    static (DamageType Type, uint MinKey, uint MaxKey, int Min, int Max)? SuicideDamagePair(Dictionary<uint, int> stats)
     {
         (DamageType Type, uint Min, uint Max)[] pairs =
         [
@@ -407,7 +405,7 @@ public static partial class Game
             int min = stats.GetValueOrDefault(minKey), max = stats.GetValueOrDefault(maxKey);
             if (max > 0) return (type, minKey, maxKey, min, max);
         }
-        return (DamageType.Fire, Stat.SecondaryMinimumBaseFireDamage, Stat.SecondaryMaximumBaseFireDamage, 0, 0);
+        return null;
     }
 
     // Every blast effect a chaser or a low-life suicide monster uses: the action's client stats are built from it
@@ -424,7 +422,7 @@ public static partial class Game
     {
         var (type, min, max) = SuicideDamage(stats);
         var damage = DamagePacket.Of(type, min, max);
-        // The Toxic Volatile's burst adds spell chaos damage to its fire pair.
+        // The Toxic Volatile's burst is spell chaos damage alone (GrantedEffects 2706).
         damage = damage.Add(DamageType.Chaos, new(stats.GetValueOrDefault(Stat.SpellMinimumBaseChaosDamage),
             stats.GetValueOrDefault(Stat.SpellMaximumBaseChaosDamage)));
         int more = stats.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal);
@@ -451,8 +449,9 @@ public static partial class Game
         // The skill's own ailments ride on the blast, as on a kit attack (BossKits): Stenly's ignites.
         // A blast that carries its damage under spell_* keys is an ordinary spell hit (spell block, suppression and dodge
         // apply, as they did on main for the wheel and the spitter); only the secondary-damage pair makes it Secondary.
-        uint pairKey = SuicideDamagePair(stats).MinKey;
-        bool secondaryPair = pairKey == Stat.SecondaryMinimumBaseFireDamage || pairKey == Stat.SecondaryMinimumBasePhysicalDamage;
+        // The Toxic Volatile's chaos-only blast has no pair, so it is an ordinary spell hit too.
+        bool secondaryPair = SuicideDamagePair(stats)?.MinKey is uint pairKey
+            && (pairKey == Stat.SecondaryMinimumBaseFireDamage || pairKey == Stat.SecondaryMinimumBasePhysicalDamage);
         return new(skillId, seconds, reach, mods.Hit(damage))
         {
             Effect = effect, Spell = true, Secondary = secondaryPair, Ailments = IncomingAilmentSettings(Get),
@@ -469,9 +468,11 @@ public static partial class Game
         // The insects' burst is their secondary fire damage; the phantasm's is a spell hit with no such stats.
         if (effectId != ConsumePhantasmEffect)
         {
-            var (type, minKey, maxKey, _, _) = SuicideDamagePair(raw);
-            stats[minKey] = (int)Math.Floor(attack.Damage[type].Min);
-            stats[maxKey] = (int)Math.Floor(attack.Damage[type].Max);
+            if (SuicideDamagePair(raw) is { } pair)
+            {
+                stats[pair.MinKey] = (int)Math.Floor(attack.Damage[pair.Type].Min);
+                stats[pair.MaxKey] = (int)Math.Floor(attack.Damage[pair.Type].Max);
+            }
             if (attack.Damage[DamageType.Chaos] is { IsZero: false } chaos)
             {
                 stats[Stat.SpellMinimumBaseChaosDamage] = (int)Math.Floor(chaos.Min);
@@ -513,6 +514,8 @@ public static partial class Game
     sealed class EssenceInsectContacts
     {
         public readonly List<EssenceInsectContact> Pending = [];
+        // A module reload or a saved-area restore needs no new fuse: the unload ends the volatiles
+        // (MonsterSummonCleanup, they carry a SummonerId) and summons are not saved.
         public readonly List<(uint Id, SpawnedMonster Monster, double At)> Fuses = [];
     }
     static readonly RuleTable<InstanceState, EssenceInsectContacts> InsectContacts = new();
@@ -634,8 +637,13 @@ public static partial class Game
     {
         if (contacts.Fuses.Count == 0) return;
         double now = AreaTime(player);
-        contacts.Fuses.RemoveAll(f =>
-            f.Monster.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(f.Id), f.Monster));
+        // No lambda: one over player would allocate its closure on every tick, with or without a fuse.
+        for (int i = contacts.Fuses.Count - 1; i >= 0; i--)
+        {
+            var (id, monster, _) = contacts.Fuses[i];
+            if (monster.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), monster))
+                contacts.Fuses.RemoveAt(i);
+        }
         foreach (var (id, monster, at) in contacts.Fuses)
             if (now >= at && monster.Attack is { } attack && !double.IsPositiveInfinity(monster.BusyUntil)
                 && !monster.HasUnshownSwing)
