@@ -112,7 +112,7 @@ static partial class Game
         int? castMs = CastMs(player, effect, skillId);
         if (castMs is null) return;
         double delay = castMs.Value / 1000.0
-            * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+            * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
         int radius = (int)Math.Round(cast.Radius * radiusMore);
         var centre = SpellCentre(player, effect, from, to);
         await AreaDelay(player, Math.Max(0.05, delay));

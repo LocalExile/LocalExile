@@ -130,7 +130,7 @@ public static partial class MapEssences
                 if (!conn.Area.Monsters.Remove(id, out var monster)) continue;
                 monster.Dead = true; monster.Life = 0; monster.ActionGeneration++;
                 // The supported world send, not the minion output queue: this runs on a spell/release continuation.
-                _ = SendWorldRemoval(conn, id, "essence encased ends");
+                _ = SendWorldDestroy(conn, id, "essence encased ends");
             }
     }
 }

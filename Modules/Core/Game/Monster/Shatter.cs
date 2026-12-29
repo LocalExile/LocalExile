@@ -56,7 +56,7 @@ public static partial class Game
                 $"0x02bb create {shatter.TypePath} 0x{effect:x} at ({at.X}, {at.Y}) (0x{id:x} {m.Label} shattered)",
                 wake: true, awaitBirth: false);
             if (CurrentGameWork && LiveViewer() is { } removalViewer)
-                await SendWorldRemoval(removalViewer, id, $"0x02bd monster 0x{id:x} ({m.Label}) shattered");
+                await SendWorldDestroy(removalViewer, id, $"0x01a8+0x02bd monster 0x{id:x} ({m.Label}) shattered");
             else
                 area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
         }

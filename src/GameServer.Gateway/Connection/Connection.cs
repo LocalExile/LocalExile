@@ -56,7 +56,7 @@ public sealed partial class Connection(Player player)
     public bool PlayerSent;
     // A connection belongs to one area. Pruning it ends recipient registration even if a write is in flight.
     internal volatile bool AreaDetached;
-    internal bool CanReceiveArea => !AreaDetached && !player.Closed;
+    public bool CanReceiveArea => !AreaDetached && !player.Closed;
     // Server frames ended so far (0x2b7).
     public long ServerFrame;
     public bool PlayerObjectCreated;

@@ -165,18 +165,8 @@ public static partial class Game
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
             var agony = ReservationAura(player, "HeraldOfAgony");
             if (agony is null) state.Virulence = 0;
-            else
-            {
-                // The exact retail decay curve is server-only. This increasing rate is deliberately isolated.
-                while (state.Virulence > 0 && now >= state.NextVirulence)
-                {
-                    state.Virulence--;
-                    int dropOffSpeed = GolemStat(CharacterPlayerStats(player), Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct)
-                        + GolemStat(SupportedSkill(player, agony.SkillId).Stats, Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct);
-                    double speed = Math.Max(.01, 1 + dropOffSpeed / 100.0);
-                    state.NextVirulence += Math.Max(.05, 1.0 / Math.Max(1, state.Virulence)) / speed;
-                }
-            }
+            else if (state.Virulence > 0 && now >= state.NextVirulence)
+                StepVirulenceDecayLocked(player, now, VirulenceDropOffSpeed(CharacterPlayerStats(player), agony));
             ReservationStackBuffLocked(player, ref state.VirulenceBuff, ref state.ShownVirulence, state.Virulence, 1178);
             foreach (var fighter in state.Fighters.Values.ToArray())
                 if (fighter.Monster.Dead || fighter.Monster.Life == 0 || now >= state.Until.GetValueOrDefault(fighter.Id)

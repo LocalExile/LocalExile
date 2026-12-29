@@ -501,7 +501,9 @@ public static partial class MapHarbinger
                         await SummonWave(player, area, h, profile, level, players, pulseCount);
                         changed = true;
                     }
-                    area.ActorBusyUntil[h.Monster] = area.Time + WaveRepeatInterval / cdScale;
+                    // A pulse never shortens the busy window a cast set (a cascade with repeats still to come).
+                    area.ActorBusyUntil[h.Monster] = Math.Max(area.ActorBusyUntil.GetValueOrDefault(h.Monster),
+                        area.Time + WaveRepeatInterval / cdScale);
                     if (h.PendingWaveRepeats > 0) h.WaveRepeatDelay = WaveRepeatInterval / cdScale;
                     else h.WaveCooldown = profile.CooldownSeconds / cdScale;
                 }
@@ -512,7 +514,8 @@ public static partial class MapHarbinger
                 int pulses = 1 + Math.Max(0, profile.RepeatCount);
                 int firstPulse = (totalWant + pulses - 1) / pulses;
                 await SummonWave(player, area, h, profile, level, players, firstPulse);
-                area.ActorBusyUntil[h.Monster] = area.Time + WaveRepeatInterval / cdScale;
+                area.ActorBusyUntil[h.Monster] = Math.Max(area.ActorBusyUntil.GetValueOrDefault(h.Monster),
+                    area.Time + WaveRepeatInterval / cdScale);
                 if (profile.RepeatCount > 0)
                 {
                     h.PendingWaveRepeats = profile.RepeatCount;

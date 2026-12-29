@@ -463,15 +463,22 @@ public static partial class Game
     // inflicted still makes it an ignited kill (MonsterIgnites.DiedBurning: KillRecovery, KillExplosions).
     static void CreditShatteredIgniteLocked(Player player, SpawnedMonster target, MonsterIgnites.Settings settings,
         bool critical, double now, bool playerIgnite, IReadOnlyDictionary<uint, int>? playerStats,
-        IReadOnlyDictionary<uint, int>? skillStats, bool? cursedBeforeHit)
+        IReadOnlyDictionary<uint, int>? skillStats, bool? cursedBeforeHit, bool ailmentOwned)
     {
         if (target.Ignites.DiedBurning) return;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
         var e = target.Effects;
         bool igniteCrit = critical && !settings.NeverFromCrit;
         if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
-            target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite],
-                now + settings.Seconds / target.Ignites.ExpiryRate);
+        {
+            double until = now + settings.Seconds / target.Ignites.ExpiryRate;
+            if (!settings.KillCreditOnly)
+                InflictedLocked(player, target, AilmentType.Ignite, until, countAsInflicted: true,
+                    playerStats: playerStats, wasNotChilledBefore: PreHitNotChilledLocked(target, now),
+                    ownAilment: ailmentOwned, appliedAt: now);
+            else
+                target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite], until);
+        }
     }
 
     static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
@@ -484,7 +491,8 @@ public static partial class Game
         if (target.Invulnerable || target.NonTargetable) return null;
         if (target.Ailments.Shattered)
         {
-            CreditShatteredIgniteLocked(player, target, settings, critical, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+            CreditShatteredIgniteLocked(player, target, settings, critical, now, playerIgnite, playerStats, skillStats,
+                cursedBeforeHit, ailmentOwned);
             return null;
         }
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);

@@ -238,8 +238,10 @@ public static partial class Game
 
         (uint Life, bool StageStarts) Complete((uint Life, bool StageStarts) result, bool culled = false)
         {
-            if (result.Life > 0 && result.Life < beforeHit && m.Effects.GainFrenzyChargePerQuarterLifeValue > 0)
-                GainFrenzyFromQuarterLifeLostLocked(player.Area, m, beforeHit, result.Life, ProjectileWorldTime(player));
+            if (result.Life > 0 && result.Life < beforeHit && (m.Effects.GainFrenzyChargePerQuarterLifeValue > 0
+                    || m.Effects.GainPowerChargePerQuarterLifeValue > 0))
+                GainChargesFromQuarterLifeLostLocked(player.Area, m, beforeHit, result.Life,
+                    ProjectileWorldTime(player));
             if (result.Life < m.Life && m.ObjectId != 0)
                 player.Frames.Area?.Life.LosingLife(m, culled ? InstanceProtocol.LifeReasonCull : InstanceProtocol.LifeReasonHit,
                     lifeOrder);

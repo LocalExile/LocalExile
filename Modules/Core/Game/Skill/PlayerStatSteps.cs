@@ -492,7 +492,8 @@ public static partial class Game
             {
                 var skills = SkillsFor(player);
                 int count = auras.Where(a => a.AffectsSelf && a.ExternalEffectPct is null
-                    && (a.IsHerald || skills.IsAura(a.Effect))).Select(a => a.EffectId).Distinct(StringComparer.Ordinal).Count();
+                    && (a.IsHerald || skills.IsAura(a.Effect) && !skills.HasType(a.Effect, "AuraAffectsEnemies")))
+                    .Select(a => a.EffectId).Distinct(StringComparer.Ordinal).Count();
                 AddTo(stats, Stat.DamagePlusPct, (long)damagePerAura * count);
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);

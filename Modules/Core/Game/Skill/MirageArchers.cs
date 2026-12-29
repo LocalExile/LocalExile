@@ -134,7 +134,7 @@ public static partial class Game
         bool SpawnPlayerMirage(ushort skillId, SupportedGem source, bool attached, Func<(int X, int Y)> at,
             Func<bool> current, Action<uint> spawned, Action? shown = null, double attackSpeedFactor = 1)
         {
-            string name = Player.Character.ClassRow switch
+            string name = VisualClassRow(Player) switch
             { 0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar" };
             if (Monsters.Find($"Metadata/Monsters/Mirage/{name}Mirage") is not { Supported: true } variety) return false;
             // The actor's skill is the owner's, carried as a ballista's proxy carries it: with the owner's bow, its type

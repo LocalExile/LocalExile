@@ -73,12 +73,12 @@ public static partial class Game
     {
         var source = SupportedSkill(player, skill);
         if (source.SourceGem is null) return false;
+        double spellRelease = Animations.SpellRelease(VisualClassFor(player).AnimatedObject);
         using (ProjectileMutation(player))
         {
             var session = ProjectilesFor(player);
             session.Advance();
-            double contact = (startedAt ?? ProjectileWorldTime(player)) + castMs / 1000d
-                * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            double contact = (startedAt ?? ProjectileWorldTime(player)) + castMs / 1000d * spellRelease;
             session.ScheduleContact(ProjectileRuntime.Time(contact),
                 () => current() && PlayerStateAllowsAction(player) && player.ActionInterruptionGeneration == recovery
                     && SameTriggerSource(source, SupportedSkill(player, skill)),

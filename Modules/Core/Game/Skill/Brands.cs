@@ -650,7 +650,7 @@ public static partial class Game
     {
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return false;
-        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         int repeats = SpellRepeats(player, skillId, gem.Effect);
         var source = SupportedSkill(player, skillId);
         bool spawned = false;
@@ -857,7 +857,7 @@ public static partial class Game
     {
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return false;
-        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         var source = SupportedSkill(player, skillId);
         int repeats = SpellRepeats(player, skillId, gem.Effect);
         bool Current() => current() && player.ActionInterruptionGeneration == recoveryGeneration

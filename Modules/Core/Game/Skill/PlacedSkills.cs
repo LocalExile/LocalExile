@@ -393,8 +393,7 @@ public static partial class Game
 
     static double PlacedThrowContactFraction(Player player)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
-            ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         if (Animations?.SkillAttackContact(ao, AnimationWeaponProfileFor(player), "throwfast") is { } clip)
             return clip.Contact;
         return ao.Contains("/Int/", StringComparison.OrdinalIgnoreCase) ? .2 : .266;

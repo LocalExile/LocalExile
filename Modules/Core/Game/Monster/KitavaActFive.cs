@@ -29,8 +29,7 @@ static class KitavaActFive
     const ushort SinPickupFlags = 0x8001;
     static (double FadeAt, double LockDuration) PickupTiming(Player p)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
-            ?? Game.SkillsFor(p).ClassFor(p.Character.ClassRow).AnimatedObject;
+        string ao = Game.PlayerAnimatedObject(p);
         double knockdown = (Animations.ClipLengthMs(ao, "knock_down_01")
             ?? Animations.ClipLengthMs(ao, "knocked_down_01")) is int ms and > 0
             ? ms / 1000d

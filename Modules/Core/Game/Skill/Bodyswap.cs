@@ -77,7 +77,7 @@ public static partial class Game
             && GemSourceLifetimeCurrentLocked(player, gem.Id, gem.Effect, sourceLifetime)
             && SameTriggerSource(source, SupportedSkill(player, gem.Id));
         double contact = (startedAt ?? AreaTime(player)) + castMs / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem);
         session.ScheduleContact(ProjectileRuntime.Time(contact), Current,
             () => ReleaseCorpseBodyswap(player, session, gem, source, target, sequence, sacrifice, critical));
