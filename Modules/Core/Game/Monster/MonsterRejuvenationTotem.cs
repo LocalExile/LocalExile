@@ -35,9 +35,13 @@ public static partial class Game
         var registered = MonsterRejuvenationTotems.TryGetValue(area, out var totems) ? totems : null;
         foreach (var (id, monster) in living)
             if (monster.Attack is { Effect: MonsterRejuvenationTotemEffect, Proxy: true, Summon: null }
-                && MonsterRejuvenationTotemStands(monster, now) && registered?.ContainsKey(id) != true
-                && Array.Find(players, p => ReferenceEquals(p.Area, area)) is { } player)
-                RegisterMonsterRejuvenationTotemLocked(player, id, monster);
+                && MonsterRejuvenationTotemStands(monster, now) && registered?.ContainsKey(id) != true)
+                foreach (var player in players)
+                    if (ReferenceEquals(player.Area, area))
+                    {
+                        RegisterMonsterRejuvenationTotemLocked(player, id, monster);
+                        break;
+                    }
     }
 
     static void StepMonsterRejuvenationTotemsLocked(GameArea area, Player[] players,
