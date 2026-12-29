@@ -1181,13 +1181,14 @@ public static partial class Game
                     : SupportedHitInputsFor(player, skillId, weapon: off, capturedGem: admittedGem);
                 string? effectId = SkillsFor(player).EffectId(gem.Effect);
                 bool splitDualStrike = offInputs is not null && IsDualStrike(effectId);
+                double coveredMore = CoveredInSpidersMore(playerStats.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal));
                 DamagePacket WeaponHit(SupportedHitInputs main, SupportedHitInputs? second, DamageRange addedPhysical)
                 {
                     DamagePacket Contact(SupportedHitInputs source) =>
                         SupportedHitFrom(source, suppress: false, addedPhysical: addedPhysical, additionalIncreased: exertedIncreased);
                     return (second is not null
                         ? SupportedSwingHit(player, skillId, swingHand, hand => Contact(hand is not null ? second : main))
-                        : Contact(main)).Scale(factor);
+                        : Contact(main)).Scale(factor * coveredMore);
                 }
                 var hitPacket = WeaponHit(capturedInputs, offInputs, default);
                 string hand = swingHand == AttackHand.Off ? "off_hand" : "main_hand";
@@ -1438,7 +1439,7 @@ public static partial class Game
                     DamagePacket beforeCritical;
                     if (splitDualStrike)
                     {
-                        double scale = factor * damageMore * dualMore * proximityMore;
+                        double scale = factor * damageMore * dualMore * proximityMore * coveredMore;
                         var mainPacket = mainHit
                             ? SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical, additionalIncreased: exertedIncreased).Scale(scale * mainMore)
                             : DamagePacket.Empty;

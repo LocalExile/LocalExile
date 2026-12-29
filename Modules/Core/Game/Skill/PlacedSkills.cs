@@ -509,7 +509,7 @@ public static partial class Game
         SkillCatalog.Unarmed? weapon = null, bool offHand = false)
     {
         if (SupportedHitInputsFor(player, skill, weapon: weapon, capturedGem: gem) is not { } inputs) return null;
-        inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
+        inputs = inputs with { Caster = PlacedCasterStats(inputs.Caster) };
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         if (effect == "FireTrap" && !PlacedKind(gem).Mine)
         {
@@ -1662,7 +1662,7 @@ public static partial class Game
         {
             var session = ProjectilesFor(player);
             var placedGem = gem with { Stats = placed.Own };
-            var placedCaster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
+            var placedCaster = placed.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(player));
             bool Current()
             {
                 // PlacedSkillsTick removes dead/closing owners' devices (see the PlayerLife == 0 retire branch), so
@@ -1749,7 +1749,7 @@ public static partial class Game
             else if (flameWall)
                 session.ScheduleContact(ProjectileRuntime.Time(now), Current,
                     () => session.ReleaseFlameWall(placed.Id, placed.Effect, placed.Own,
-                        TotemCasterStats(CharacterPlayerStats(player)), placed.At, aim, releaseMore));
+                        PlacedCasterStats(CharacterPlayerStats(player)), placed.At, aim, releaseMore));
             else if (frostWall)
                 session.ScheduleContact(ProjectileRuntime.Time(now), Current,
                     () => session.ReleaseFrostWall(player.Id, placed.Effect, placed.Own, CharacterPlayerStats(player), placed.At, aim,
@@ -2075,9 +2075,10 @@ public static partial class Game
                 if (supported.Effect != placed.Effect) return;
                 try
                 {
-                    ReleaseArrowRain(session, placed.Skill, payload, rain, critical, (ushort)placed.Id,
+                    ReleaseArrowRain(session, placed.Skill, payload, rain, critical, (ushort)placed.Id, mirage: false,
                         transform: releaseMore == 1 ? null : s => s.ScaleDamage(releaseMore),
-                        podDamageFactor: releaseMore, from: at, capturedSkill: AreaGem(supported), killerId: placed.Id);
+                        podDamageFactor: releaseMore, totem: null, from: at, capturedSkill: AreaGem(supported),
+                        killerId: placed.Id, placedMine: placed.Mine);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -2161,10 +2162,10 @@ public static partial class Game
         var areaCentre = SkillsFor(player).IsNova(placed.Effect) ? SpellCentre(player, placed.Effect, placed.At, aim) : placed.At;
         if (IsVortex(effect))
             ProjectilesFor(player).PlaceVortexGround(areaCentre, placed.Effect, placed.Own, releaseMore, placed,
-                placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player)));
+                placed.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(player)));
         else if (IsColdSnap(effect))
             ProjectilesFor(player).PlaceColdSnapPlacedGround(placed, payload.Gem,
-                placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player)), releaseMore);
+                placed.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(player)), releaseMore);
         PlacedAreaDamageLocked(player, placed, areaCentre, radius, now, releaseMore, currentSkill, spellDamage,
             bear ? target.Key : null);
     }
@@ -2535,7 +2536,7 @@ public static partial class Game
         if (HasPlacedBurn(placed.Own))
         {
             int Get(uint n) => GolemStat(placed.Own, n) + GolemStat(playerStats, n);
-            var damage = PlacedBurnDamage(player, placed.Own, playerStats, placed.Offense?.Caster ?? TotemCasterStats(playerStats),
+            var damage = PlacedBurnDamage(player, placed.Own, playerStats, placed.Offense?.Caster ?? PlacedCasterStats(playerStats),
                 placed.Mine, fireTrap, skitterMore, damageMore, now);
             int baseDuration = Get(Stat.BaseSkillEffectDuration);
             double seconds = SkillDurationModifiers.Seconds(baseDuration > 0 ? baseDuration : 1750,

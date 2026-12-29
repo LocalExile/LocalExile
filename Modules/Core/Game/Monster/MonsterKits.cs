@@ -579,7 +579,8 @@ public static class MonsterKits
                 var built = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
                 if (use.Shape == MonsterSkillShape.Corpse && !Game.IsNonPlayerOffering(effect)
                     && (built.Summon is not null
-                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level))))
+                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level)
+                        && effect != MonsterSkills.RevenantReviveUndead)))
                     continue;
 
                 // Ensure signature travel attacks (Shield Charge, Leap Slam, Flicker Strike, Whirling Blades) have

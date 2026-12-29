@@ -533,19 +533,20 @@ public static partial class MonsterSkills
         bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
         bool spectre = a.Effect == MercenaryRaiseSpectre;
         bool offering = IsNonPlayerOffering(a.Effect);
+        bool revives = a.Effect == RevenantReviveUndead;
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         uint bestId = uint.MaxValue;
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (spectre ? !MercenarySpectreCorpse(corpse, use) : raises || eats ? !UsableHostileCorpse(corpse) : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
+            if (spectre ? !MercenarySpectreCorpse(corpse, use) : raises || eats ? !UsableHostileCorpse(corpse) || raises && Game.MapRevives(player.Area, id) : revives ? !RevivableCorpse(player.Area, corpse) : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
-                : eats ? fromMonster <= use.Reach : fromMonster <= a.Range && (raises || offering || spectre || fromPlayer <= use.Reach);
-            double priority = eats || offering || spectre ? fromMonster : fromPlayer;
+                : eats ? fromMonster <= use.Reach : fromMonster <= a.Range && (raises || offering || spectre || revives || fromPlayer <= use.Reach);
+            double priority = eats || offering || spectre || revives ? fromMonster : fromPlayer;
             if (!fits || priority > bestDistance || (priority == bestDistance && id >= bestId)) continue;
             (best, bestDistance, bestId) = ((id, corpse, at), priority, id);
         }
@@ -593,6 +594,8 @@ public static partial class MonsterSkills
         && (!IsNonPlayerOffering(a.Effect) || MercenaryOfferingHasSummons(player.Area, id, cachedAreaLists))
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CanSwapToLivingTarget(a.Effect)
             || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
+        // An ally's chosen skill is its strike, which raises nothing and here deals nothing: it keeps attacking.
+        && (a.Effect != RevenantReviveUndead || !m.FightsForPlayers)
         && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
         && (a.Effect is not int raise || !IsFleshrendRaise(raise)
             || a.Use is { } corpseUse && FleshrendCanRaise(player, id, corpseUse, cachedAreaLists))
@@ -657,7 +660,8 @@ public static partial class MonsterSkills
 
         double now = AreaTime(player);
         var centre = first.Walk.Position(now);
-        var bodies = player.Area.Monsters.Where(entry => UsableHostileCorpse(entry.Value))
+        var bodies = player.Area.Monsters.Where(entry => UsableHostileCorpse(entry.Value)
+            && !Game.MapRevives(player.Area, entry.Key))
             .Select(entry => (entry.Key, Corpse: entry.Value, At: entry.Value.Walk.Position(now)))
             .Where(body => body.Key == corpseId || Dist(body.At, centre) <= use.Radius)
             .OrderBy(body => body.Key == corpseId ? 0 : 1)
@@ -677,10 +681,12 @@ public static partial class MonsterSkills
                 unrisen: false, extraStats: size, extraMods: modifiers, ownedCurrent: Current,
                 extraKit: BossKits.SummonKit(player, zombie, caster.Level),
                 ownedAdmission: () => Current() && FleshrendCanRaise(player, id, use)
-                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse) && UsableHostileCorpse(corpse),
-                owned: (_, raised) =>
+                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse) && UsableHostileCorpse(corpse)
+                    && !Game.MapRevives(player.Area, bodyId),
+                owned: (raisedId, raised) =>
                 {
                     RegisterMonsterSummonLocked(raised, id, caster, FleshrendZombie);
+                    Game.MarkRaised(player.Area, bodyId, raisedId);
                     corpse.CorpseConsumed = true;
                     player.Area.Monsters.Remove(bodyId);
                 });
@@ -1722,6 +1728,11 @@ public static partial class MonsterSkills
         if (a.Effect is int effect && IsFleshrendRaise(effect))
         {
             await FleshrendRaise(player, id, m, action, corpseId, use);
+            return true;
+        }
+        if (a.Effect == RevenantReviveUndead)
+        {
+            await RevenantRevive(player, id, m, action, corpseId, a);
             return true;
         }
         if (a.Effect == MercenaryRaiseSpectre)

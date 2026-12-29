@@ -282,6 +282,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Harbinger Storm Call and Upheaval repeat through their trigger cascades ([11](../docs/protocol/11-skills.md) §6).
 - A `spell_only_castable_on_death` spell casts at death even on a monster giving no rewards (headless check only).
 - Ordinary monsters' corpse skills cast consume-triggered summons ([11](../docs/protocol/11-skills.md) §6).
+- Revenants revive undead corpses, and a revived monster's body bursts shortly after it dies.
+  Docs: [11](../docs/protocol/11-skills.md) §6.
+  A pending burst is lost on a module reload or saved-area restore.
+- Hybrid Widows cast Covered in Spiders on arena players (headless): [14](../docs/protocol/14-monster-packs.md) §5.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
@@ -301,6 +305,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   need live verification.
 
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
+- A wall shields players from lobbed monster bursts, not Firestorm's fall; only `DominusBloodBall` checked (headless).
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
 - A monster whose native stats carry stat 1255 (the hostile animated two-hand sword) deals its skill's 20% less Melee

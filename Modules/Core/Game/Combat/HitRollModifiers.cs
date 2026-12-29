@@ -56,6 +56,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             IgnoreLightningResistance = Read(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
             DoubleDamageVsBleedingChance = Read(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
             EnfeebleDamageMorePct = Read(Stat.EnfeebleDamagePlusPctFinal),
+            CoveredInSpidersDamageMorePct = Read(Stat.CoveredInSpidersDamagePlusPctFinal),
             DoubleStrikeDoubleDamageVsBleedingChance = Read(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
             MoreAreaDamageChance = Read(Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal),
             ExtraChaos25Chance = Read(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage),
@@ -150,17 +151,20 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public bool UsesNinetyResistance(Random random) => RandomRolls.Chance(EnemyHitsNinetyResistanceChance, 100, random);
 
     public int EnfeebleDamageMorePct { get; init; }
+    public int CoveredInSpidersDamageMorePct { get; init; }
 
     public double DamageFactor => Math.Max(0, (100.0 + DamageMorePct) / 100.0)
         * Math.Max(0, 1 + EnfeebleDamageMorePct / 100d)
         * Math.Max(0, 1 + DebilitateDamagePct / 100d)
         * Math.Max(0, 1 + SappedDamagePct / 100d)
+        * Math.Max(0, 1 + CoveredInSpidersDamageMorePct / 100d)
         * Math.Max(0, (100.0 + NecromancerAuraMorePct) / 100.0);
 
     internal HitRollModifiers WithoutDamageScaling() => this with
     {
         DamageMorePct = 0,
         EnfeebleDamageMorePct = 0, DebilitateDamagePct = 0, SappedDamagePct = 0, NecromancerAuraMorePct = 0,
+        CoveredInSpidersDamageMorePct = 0,
     };
 
     internal HitRollModifiers Against(SpawnedMonster target, double now)
