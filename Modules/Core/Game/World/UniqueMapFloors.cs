@@ -443,8 +443,9 @@ public static class UniqueMapFloors
         if (--run.Countdown > 0)
         {
             // Doomed until the countdown ends: the seconds are multiplied by the player's effect-time rate, which
-            // ApplyPlayerDebuff divides them by, so the skull does not run out before the kill. An immune player is
-            // not killed (below) and gets none; ApplyPlayerDebuff refuses one in the Grace Period.
+            // ApplyPlayerDebuff divides them by, so that rate does not shorten it. Each count waits for a tick a second
+            // after the last, so the skull can still go out a fraction of a second before the kill. An immune player
+            // is not killed (below) and gets none; ApplyPlayerDebuff refuses one in the Grace Period.
             foreach (var p in players)
                 if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !p.Paused && !p.Immune
                     && !HasPlayerDebuff(p, ObaDoomedBuffRow))
