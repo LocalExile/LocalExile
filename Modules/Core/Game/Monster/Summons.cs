@@ -803,12 +803,26 @@ public static partial class Game
         return Math.Max(1, GolemStat(gem.Stats, Stat.NumberOfMonstersToSummon));
     }
 
+    // Old signature without walkTo, kept so compiled mods still find it; forwards with no walk.
     internal static Task<bool> CastSummon(Player player,
-        ushort source, SummonCatalog.Definition definition, (int X, int Y) aim, uint target, int recovery, Func<bool> current,
+        ushort source, SummonCatalog.Definition definition, (int X, int Y) aim,
+        uint target, int recovery, Func<bool> current,
+        bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null,
+        Func<bool>? payForAnimatedSource = null) =>
+        CastSummon(player, source, definition, aim, target, recovery, current, null, triggered, playerConsumesCorpse,
+            plannedCorpse, payForAnimatedSource);
+
+    internal static Task<bool> CastSummon(Player player,
+        ushort source, SummonCatalog.Definition definition, (int X, int Y) aim,
+        uint target, int recovery, Func<bool> current,
+        (int X, int Y)? walkTo,
         bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null,
         Func<bool>? payForAnimatedSource = null)
     {
         bool repeated = false;
+        // Area of the original cast: Spell Echo / RepeatSummonCast repeats must not walk into a newer area.
+        var castArea = player.Area;
+        var lifetime = CombatLifetime;
         return RepeatSummonCast(player, source, recovery, current, triggered, async () =>
         {
             var gem = SupportedSkill(player, source);
@@ -872,6 +886,20 @@ public static partial class Game
                         payForAnimatedSource: payForAnimatedSource);
                     if (summoned == 0) continue;
                     released = true;
+                    if (!triggered && walkTo is { } dest && definition.Family == "RagingSpirit")
+                    {
+                        double now = AreaTime(player);
+                        using (ProjectileMutation(player, advance: false))
+                        {
+                            using var planning = player.BeginPlanningBlockers(now);
+                            if (CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && current()
+                                && player.Area == castArea
+                                && player.PlayerLife > 0
+                                && player.Summons.Fighters.TryGetValue(summoned, out var fighter)
+                                && !fighter.Monster.Dead && fighter.Monster.Life > 0)
+                                GolemMoveLocked(player, fighter, dest, now);
+                        }
+                    }
                     if (definition.Family == "AnimatedWeapon" && current()
                         && player.Summons.Fighters.TryGetValue(summoned, out var original) && original.Equipment.Count > 0)
                     {
