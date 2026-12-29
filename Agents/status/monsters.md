@@ -671,6 +671,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [04](../docs/protocol/04-player-entity.md#44-life-0x141e72890-55-bytes).
 - Wild Hellions leave five seconds of burning ground on death.
   Neither the living monster nor its spectre casts the ground skill as an attack.
+- A rare with Caustic Orb on Death leaves three Toxic Volatiles that chase at a constant speed, burst and leave
+  caustic ground; the Sanctum version does not roll.
 - The Breach Hellion's Empowering Howl (effects 6261, and its spectre version 6262) carries
   `empowering_cry_physical_damage_added_as_fire_damage_%` per gem level on the use's own stats.
   `MonsterSkills.UseOf` adds it to the use's `PhysicalDamagePctToAddAsFire`, so the howler's hits
@@ -760,6 +762,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;
   14 monster mods are not supported and do not roll ([14](../docs/protocol/14-monster-packs.md) §5);
+  73 monster mods need systems the server lacks (auras on allies, monster skills, ailments on the player …) and do
+  not roll;
   Drowned ignore their ground types; how near the player must come before an emerge monster rises is our choice;
   a layout that gives an area no boss room point stands its unique boss at the walk map's deepest cell from the
   entrance, so a new (area, seed) has its boss; the room points themselves are still what `-Walkmaps` captures
