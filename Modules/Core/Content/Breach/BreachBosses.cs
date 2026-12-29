@@ -49,7 +49,6 @@ public sealed class BreachBosses
     {
         public List<WildBossRecord> Bosses { get; set; } = [];
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
-        [JsonIgnore] internal SemaphoreSlim VoiceGate { get; } = new(1, 1);
         // 0 = active, 1 = killed, 2 = retiring.
         [JsonIgnore] internal ConcurrentDictionary<uint, int> BossStates { get; } = new();
         // Tracks presetIds currently in SpawnWildBoss between allocation and Gate commit/cleanup.
@@ -153,10 +152,6 @@ public sealed class BreachBosses
         try { SaveWild(instance, state); }
         catch (Exception e) { Console.WriteLine($"[breach] Vruun state save failed ({context}): {e.Message}"); }
     }
-
-    static bool IsAliveInArea(GameArea area, uint bossId) =>
-        (area.Monsters.TryGetValue(bossId, out var m) || area.DormantRoster.TryGetValue(bossId, out m))
-        && !m.Dead && m.Life > 0;
 
     internal static async Task SendRemovalToMembers(
         InstanceState instance, GameArea area, IReadOnlyList<Player> members, uint bossId, uint entityId)
@@ -284,7 +279,6 @@ public sealed class BreachBosses
                 Console.WriteLine($"[breach] Vruun 0x{id:x}: his states failed to send: {e.Message}");
             }
         }
-        bool dead = false;
         bool retired = false;
         await state.Gate.WaitAsync();
         try
@@ -307,8 +301,6 @@ public sealed class BreachBosses
                 });
                 state.InFlightSpawns.TryRemove(presetId, out _);
                 TrySaveWild(instance, state, "spawn");
-                dead = (state.BossStates.TryGetValue(id, out var bossState) && bossState == 1)
-                    || !IsAliveInArea(area, id);
             }
         }
         finally { state.Gate.Release(); }
@@ -321,28 +313,6 @@ public sealed class BreachBosses
             await SendRemovalToMembers(instance, area, liveMembers, id, id);
             return 0;
         }
-        if (!dead && !state.Retired)
-        {
-            await state.VoiceGate.WaitAsync();
-            try
-            {
-                bool stillAlive = !state.Retired
-                    && state.BossStates.TryGetValue(id, out var cur) && cur == 0
-                    && IsAliveInArea(area, id);
-                if (stillAlive)
-                {
-                    var emergeMembers = instance.PlayersExcept(0)
-                        .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
-                            && ReferenceEquals(p.Area, area)).ToList();
-                    try { await EmitVruunVoiceAsync(emergeMembers, instance, emerge: true); }
-                    catch (Exception e)
-                    {
-                        Console.WriteLine($"[breach] Vruun 0x{id:x}: emerge voice failed: {e.Message}");
-                    }
-                }
-            }
-            finally { state.VoiceGate.Release(); }
-        }
         Console.WriteLine($"[breach] Spawned Vruun 0x{id:x} at ({at.X}, {at.Y}), level {level}");
         return id;
     }
@@ -353,7 +323,6 @@ public sealed class BreachBosses
             || !IsMonsterRunner(runner)) return;
         var area = runner.Area;
         if (state.Retired || state.BossStates.IsEmpty) return;
-        List<(uint BossId, List<Player> Members)>? deathVoices = null;
         if (!await state.Gate.WaitAsync(0)) return;
         bool dirty = false;
         try
@@ -401,9 +370,6 @@ public sealed class BreachBosses
                         if (state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
                         continue;
                     }
-                    bool killed = (removedState && bossState == 1)
-                        || (boss is not null && (boss.Dead || boss.Life == 0));
-                    if (killed) (deathVoices ??= []).Add((rec.BossId, members));
                     dirty = true;
                     try
                     {
@@ -472,24 +438,6 @@ public sealed class BreachBosses
                 if (dirty) TrySaveWild(instance, state, "step");
             }
             finally { state.Gate.Release(); }
-        }
-        if (deathVoices is not null && !state.Retired)
-        {
-            await state.VoiceGate.WaitAsync();
-            try
-            {
-                if (state.Retired) return;
-                foreach (var (bossId, members) in deathVoices)
-                {
-                    if (state.Retired) break;
-                    try { await EmitVruunVoiceAsync(members, instance, emerge: false); }
-                    catch (Exception e)
-                    {
-                        Console.WriteLine($"[breach] Vruun 0x{bossId:x}: death voice failed: {e.Message}");
-                    }
-                }
-            }
-            finally { state.VoiceGate.Release(); }
         }
     }
 

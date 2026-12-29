@@ -96,11 +96,7 @@ public sealed class BreachWorldHost
         Hives.Clear();
         Fortresses.Clear();
         Bosses.Clear();
-        if (ReferenceEquals(Current, this))
-        {
-            BreachBosses.ClearWildStates();
-            BreachTables.ClearVruunVoices();
-        }
+        if (ReferenceEquals(Current, this)) BreachBosses.ClearWildStates();
     }
 
     void Flush(InstanceState? instance)

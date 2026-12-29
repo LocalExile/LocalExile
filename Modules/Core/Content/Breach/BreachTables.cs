@@ -524,7 +524,6 @@ public static class BreachTables
             : null;
 
         LoadAilithVoices();
-        LoadVruunVoices();
     }
 
     // ---- Ailith wild encounter NPCTextAudio (resolved dynamically by Id from 3.29 client.db) -------------------------
@@ -598,61 +597,6 @@ public static class BreachTables
                     $"0x01c7 Ailith {label} (NPCs idx {AilithWildNpcRow}, NPCTextAudio idx {row})");
             }
             catch (Exception e) { Console.WriteLine($"[breach] Ailith voice to {m.Character} failed: {e.Message}"); }
-        }
-    }
-
-    // ---- Vruun wild boss NPCTextAudio (resolved dynamically by Id from 3.29 client.db) ------------------------------
-
-    public sealed record VruunVoiceBank(ushort NpcRow, IReadOnlyList<ushort> Emerge, IReadOnlyList<ushort> Death);
-    static VruunVoiceBank _vruunVoices = new(0, [], []);
-
-    /// <summary>Atomic snapshot of Vruun's <c>NPCs</c> row (783) and emerge/death <c>NPCTextAudio</c> rows.</summary>
-    public static VruunVoiceBank VruunVoices => Volatile.Read(ref _vruunVoices);
-
-    internal static void ClearVruunVoices() => Volatile.Write(ref _vruunVoices, new(0, [], []));
-
-    static void LoadVruunVoices()
-    {
-        ushort npcRow = 0;
-        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
-        {
-            if (r.Index is < 0 or > ushort.MaxValue) continue;
-            if (r.TextOrNull("Id") == WildBossId)
-            {
-                npcRow = (ushort)r.Index;
-                break;
-            }
-        }
-        var emerge = new List<ushort>();
-        var death = new List<ushort>();
-        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
-        {
-            if (r.Index is < 0 or > ushort.MaxValue || r.TextOrNull("Id") is not { Length: > 0 } aid) continue;
-            if (aid.StartsWith("VruunBoss_Emerge_", StringComparison.Ordinal)) emerge.Add((ushort)r.Index);
-            else if (aid.StartsWith("VruunBoss_Death_", StringComparison.Ordinal)) death.Add((ushort)r.Index);
-        }
-        Volatile.Write(ref _vruunVoices,
-            new VruunVoiceBank(npcRow, Array.AsReadOnly(emerge.ToArray()), Array.AsReadOnly(death.ToArray())));
-    }
-
-    /// <summary>Emits a random Vruun <c>S→C 0x01c7</c> <c>NPCTextAudio</c> line to each ready member.</summary>
-    public static async Task EmitVruunVoiceAsync(IReadOnlyList<Player> members, InstanceState instance, bool emerge)
-    {
-        var voices = Volatile.Read(ref _vruunVoices);
-        var rows = emerge ? voices.Emerge : voices.Death;
-        if (voices.NpcRow == 0 || rows.Count == 0 || members is not { Count: > 0 }) return;
-        ushort row = rows[Random.Shared.Next(rows.Count)];
-        string label = emerge ? "emerge" : "death";
-        foreach (var m in members)
-        {
-            if (m.Closed || m.LeavingArea || !m.Connection.PlayerSent || !ReferenceEquals(m.Instance, instance))
-                continue;
-            try
-            {
-                await Send(m, InstanceNpcs.TextAudio(0, voices.NpcRow, row),
-                    $"0x01c7 Vruun {label} (NPCs idx {voices.NpcRow}, NPCTextAudio idx {row})");
-            }
-            catch (Exception e) { Console.WriteLine($"[breach] Vruun voice to {m.Character} failed: {e.Message}"); }
         }
     }
 
