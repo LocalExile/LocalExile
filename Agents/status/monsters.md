@@ -289,12 +289,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   A pending burst is lost on a module reload or saved-area restore.
 - Hybrid Widows cast Covered in Spiders (3.29.3d: icon, tooltip, recast and movement speed seen; less damage and less
   attack and cast speed headless only; arena targeting not checked): [14](../docs/protocol/14-monster-packs.md) §5.
-- Greust's archers rain 10 pairs of arrows through their cascade, without needing sight (headless checks only).
-- Greust's archers rain 10 pairs of arrows through their cascade; Alira's cascade needs no sight (headless only).
-- The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill (headless checks only).
-- Greust's archers rain 10 pairs of arrows through their cascade (the client draws only the launch and one splash on
-  the player); Alira's cascade needs no sight (headless only).
-- The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill. The client draws the patches.
 - Greust's archers rain 10 pairs of arrows through their cascade (10 spikes and one additional arrow in the client
   tables, and each spike also gets the monster's own additional projectiles); Alira's cascade needs no sight (not
   checked with the client).
