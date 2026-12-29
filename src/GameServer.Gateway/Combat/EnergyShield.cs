@@ -159,8 +159,8 @@ public sealed class EnergyShield
     public void Gain(double amount, uint ceiling) => Gain([(RecoverySourceScope.Current, amount)], ceiling);
 
     /// <summary>One gain made of several recovery sources (leech, regeneration, a flask's recovery copied to the
-    /// shield) applied
-    /// together, each reported to mods as its own source (<see cref="RecoveryReport.Split"/>).</summary>
+    /// shield) applied together, each reported to mods as its own source
+    /// (<see cref="RecoveryReport.Split"/>).</summary>
     public void Gain(ReadOnlySpan<(string Source, double Amount)> parts, uint ceiling)
     {
         double amount = 0;

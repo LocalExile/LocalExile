@@ -1843,10 +1843,8 @@ public static partial class Game
                 manaAfter = manaBefore;
             }
             // The step's recovery reports are held while its pool writes go on and raised once the projectile gate is
-            // released
-            // (as a flask use raises them after the flask-bar gate): a listener's change to a pool is kept, never
-            // overwritten
-            // by a later write from an earlier snapshot, and a listener may take the gate itself.
+            // released (as a flask use raises them after the flask-bar gate): a listener's change to a pool is kept,
+            // never overwritten by a later write from an earlier snapshot, and a listener may take the gate itself.
             var stepMutation = ProjectileMutation(player);
             var recoveryReports = RecoveryReport.Defer();
             try
@@ -2568,12 +2566,10 @@ public static partial class Game
                 recovered.Publish();
             }
             // The recovery listeners ran after the step's writes and may have changed the pools: what is sent follows
-            // them. A
-            // change of theirs is one the client cannot predict, and a listener that left no Life kills the player as
-            // the
-            // step's own lethal loss does. A listener that also processed the death (PlayerDied) already advanced the
-            // epoch
-            // and notified it: invalidating again would move past that notification and process the same death twice.
+            // them. A change of theirs is one the client cannot predict, and a listener that left no Life kills the
+            // player as the step's own lethal loss does. A listener that also processed the death (PlayerDied) already
+            // advanced the epoch and notified it: invalidating again would move past that notification and process the
+            // same death twice.
             if (!dead)
             {
                 if (player.PlayerLife == 0)

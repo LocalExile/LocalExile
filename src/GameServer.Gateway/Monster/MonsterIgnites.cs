@@ -11,8 +11,7 @@ using GameServer.Core.World;
 public sealed class MonsterIgnites
 {
     /// <summary>Whether ticks record which skills' ignites dealt them (<see cref="TakeShares"/>); set by a caller with
-    /// a
-    /// damage-over-time subscriber, so an unobserved set pays nothing.</summary>
+    /// a damage-over-time subscriber, so an unobserved set pays nothing.</summary>
     public bool TrackSkills
     {
         get => trackSkills;
@@ -524,8 +523,7 @@ public sealed class MonsterIgnites
     }
 
     // Records who dealt an integrated interval: the same strongest ignites, at the same mitigated rates, that
-    // DealingSplit
-    // picks (null live: the only effect, active[0]), each skill's raw damage over the seconds.
+    // DealingSplit picks (null live: the only effect, active[0]), each skill's raw damage over the seconds.
     void AddShares(List<Ignite>? live, double extra, double primary, double secondary, double seconds)
     {
         var record = shares ??= new();

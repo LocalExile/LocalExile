@@ -76,8 +76,7 @@ public static partial class Game
         await player.FlaskBarGate.WaitAsync();
         bool changed = false;
         // The activation's recovery is reported once the gate is released: a listener may change the flask bar. The
-        // body
-        // below runs without an await, so the scope stays on this thread.
+        // body below runs without an await, so the scope stays on this thread.
         var reports = RecoveryReport.Defer();
         try
         {

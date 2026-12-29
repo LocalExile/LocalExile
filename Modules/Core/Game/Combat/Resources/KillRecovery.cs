@@ -177,8 +177,7 @@ public static partial class Game
         if (player.PlayerLife == 0) return null;
         uint life = player.PlayerLife, mana = player.PlayerMana;
         // Raised once every pool is written, so a listener's spend (of any pool) is kept; what is sent and whether the
-        // player
-        // died follow what the listeners left.
+        // player died follow what the listeners left.
         var reports = RecoveryReport.Defer();
         int? deathEpoch;
         try { deathEpoch = ApplyKillRecovery(player, m, tincture, session); }
@@ -211,6 +210,31 @@ public static partial class Game
                 epoch = player.PlayerLife == 0 ? RecoveryListenerDeath(player) : null;
             return epoch is int e ? PlayerDiedAtEpoch(player, "death from a recovery listener", e) : Task.CompletedTask;
         });
+    }
+
+    // Every other recovery report (RecoveryReport.ListenerLeftNoLife): a listener left no Life of a living player. The
+    // check runs in the area's frame once the work that raised the report is done (and its combat lock released), so a
+    // later write of that work, or its own death check, comes first; the player then dies once, as above.
+    static readonly Action<Player> ListenerLeftNoLife = player => _ = player.Frames.Run(() =>
+    {
+        int? epoch;
+        using (ProjectileMutation(player, advance: false))
+            epoch = player.PlayerLife == 0 && !player.Closed ? RecoveryListenerDeath(player) : null;
+        return epoch is int e ? PlayerDiedAtEpoch(player, "death from a recovery listener", e) : Task.CompletedTask;
+    });
+
+    /// <summary>Lets a recovery listener that leaves no Life kill the player on every recovery path (installed with the
+    /// module's joining hooks).</summary>
+    public static IDisposable InstallRecoveryListenerDeath()
+    {
+        Volatile.Write(ref RecoveryReport.ListenerLeftNoLife, ListenerLeftNoLife);
+        return new RecoveryListenerDeathRelease();
+    }
+
+    sealed class RecoveryListenerDeathRelease : IDisposable
+    {
+        public void Dispose() => Interlocked.CompareExchange(ref RecoveryReport.ListenerLeftNoLife, null,
+            ListenerLeftNoLife);
     }
 
     static int KillRecoveryDeath(Player player)

@@ -5104,9 +5104,8 @@ public static partial class Game
             critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now)
         {
             // A hit the player didn't deal directly comes from a device or a minion: the ambient scope's kind when it
-            // names
-            // one (a trap, mine, totem or minion scope), else unknown (the skill of the scope kept): never guessed as a
-            // minion.
+            // names one (a trap, mine, totem or minion scope), else unknown (the skill of the scope kept): never
+            // guessed as a minion.
             Source = ResolveDamageSource(source ?? (directPlayerHit || reflected ? null
                     : DamageSourceScope.Current is { Kind: "trap" or "mine" or "totem" or "minion" } device ? device
                     : new DamageSource("unknown", DamageSourceScope.Current?.Skill)),
@@ -5115,8 +5114,7 @@ public static partial class Game
     }
 
     // The source a report carries: the caller's, else the ambient one (DamageSourceScope), else unknown. Work no scope
-    // covers
-    // (an aura's tick, a deferred callback) is not guessed from the player's last cast.
+    // covers (an aura's tick, a deferred callback) is not guessed from the player's last cast.
     static DamageSource ResolveDamageSource(DamageSource? source, string? kind = null)
     {
         if (source is { } given) return given;
@@ -5144,14 +5142,11 @@ public static partial class Game
 
     // One tick dealt by several applications (strongest ignite, every poison stack): one report per damage type and per
     // owner and skill, so the reports sum to the tick and to its actual life and shield change. A tick that is partly
-    // taken
-    // as chaos (an ignite's "taken as chaos" share, chaosDamage) is reported per type: the chaos that bypasses
+    // taken as chaos (an ignite's "taken as chaos" share, chaosDamage) is reported per type: the chaos that bypasses
     // energy shield (chaosBypassPct of it) is charged to life, the rest of the tick to the shield first, as applied.
     // Each part goes to its own owner while that player is still in the runner's instance (DotOwner), else to the
-    // player
-    // credited with the tick (the lethal owner, else the runner); the killing blow is on exactly one report, the
-    // credited
-    // player's last when it has one.
+    // player credited with the tick (the lethal owner, else the runner); the killing blow is on exactly one report, the
+    // credited player's last when it has one.
     static void ReportMonsterDotPartsLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
         int damage, uint lifeBefore, uint shieldBefore, double now, string kind,
         List<(Player? Owner, string? Skill, int Damage)> parts, int chaosDamage = 0, int chaosBypassPct = 100)

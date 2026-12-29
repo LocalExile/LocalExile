@@ -1,22 +1,18 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 
-/// <summary>The ambient source of the recovery work running now, for <see cref="GameEvents.PlayerRecovered"/>. <see
-/// cref="Enter"/>
-/// sets it until the returned scope is disposed (restoring the previous one); <see cref="AsyncLocal{T}"/> carries it
-/// into awaits
-/// and tasks started inside, and a scope held across an await never shows on the thread the work left. Outside any
-/// scope it
-/// reads "other". While no mod listens nothing is recorded (no allocation); see <see
-/// cref="DamageSourceScope"/>.</summary>
+/// <summary>The ambient source of the recovery work running now, for <see cref="GameEvents.PlayerRecovered"/>.
+/// <see cref="Enter"/> sets it until the returned scope is disposed (restoring the previous one);
+/// <see cref="AsyncLocal{T}"/> carries it into awaits and tasks started inside, and a scope held across an await never
+/// shows on the thread the work left. Outside any scope it reads "other". While no mod listens nothing is recorded (no
+/// allocation); see <see cref="DamageSourceScope"/>.</summary>
 public static class RecoverySourceScope
 {
     static readonly AsyncLocal<string?> current = new();
 
     /// <summary>The recovery source in effect: "regen", "leech", "recoup", "onHit" (life, mana or energy shield gained
-    /// on hit: not leech),
-    /// "onKill", "onBlock", "flask", "esRecharge" (energy shield recharge, apart from its regeneration), "skill", or
-    /// "other" outside any scope.</summary>
+    /// on hit: not leech), "onKill", "onBlock", "flask", "esRecharge" (energy shield recharge, apart from its
+    /// regeneration), "skill", or "other" outside any scope.</summary>
     public static string Current => current.Value ?? "other";
 
     /// <summary>Source of a pool change whose recovery its caller reports with <see cref="RecoveryReport.Split"/>;
@@ -24,8 +20,7 @@ public static class RecoverySourceScope
     public const string Suppressed = "\0suppressed";
 
     /// <summary>Makes <paramref name="source"/> the ambient one until the scope is disposed. Allocation-free while no
-    /// mod listens
-    /// to <see cref="GameEvents.PlayerRecovered"/> and no observed scope is open.</summary>
+    /// mod listens to <see cref="GameEvents.PlayerRecovered"/> and no observed scope is open.</summary>
     public static IDisposable Enter(string source)
     {
         var previous = current.Value;
@@ -50,25 +45,20 @@ public static class RecoverySourceScope
 }
 
 /// <summary>Reports a pool's recovery to mods. Callers pass the pool's value before and after the change and the amount
-/// the
-/// recovery attempted to add; the report is skipped entirely when no mod subscribes to <see
-/// cref="GameEvents.PlayerRecovered"/>.
-/// Callers publish after the pool change is committed, so a listener sees (and may change) the new value. Work that
-/// goes on
-/// writing pools after a recovery (a player's resource step, an on-kill recovery, a flask use under the flask-bar gate)
-/// holds a
-/// <see cref="Defer"/> scope: its reports are raised once its pool writes are done, so a listener's change is never
-/// overwritten by a later write from an earlier snapshot. The resource step and a flask use also release their gate
-/// first,
+/// the recovery attempted to add; the report is skipped entirely when no mod subscribes to
+/// <see cref="GameEvents.PlayerRecovered"/>. Callers publish after the pool change is committed, so a listener sees
+/// (and may change) the new value. Work that goes on writing pools after a recovery (a player's resource step, an
+/// on-kill, on-block or on-hit recovery, leech, a flask use under the flask-bar gate) holds a <see cref="Defer"/>
+/// scope: its reports are raised once its pool writes are done, so a listener's change is never overwritten by a
+/// later write from an earlier snapshot. A listener that leaves a living player no Life is handed to
+/// <see cref="ListenerLeftNoLife"/>, on every path. The resource step and a flask use also release their gate first,
 /// so their listeners may take it; an on-kill recovery publishes inside its caller, which may still hold the combat
-/// lock
-/// (the player's projectile gate, for a projectile's, minion's or party member's kill).</summary>
+/// lock (the player's projectile gate, for a projectile's, minion's or party member's kill).</summary>
 public static class RecoveryReport
 {
     /// <summary>Whole points are reported, so the fraction a report cannot carry stays here, per player and pool, and
-    /// joins the
-    /// next report: the amounts reported over time add up to the pool's actual change. Each source also keeps its own
-    /// balance of what it was credited against its exact share, so a source never loses its share to
+    /// joins the next report: the amounts reported over time add up to the pool's actual change. Each source also keeps
+    /// its own balance of what it was credited against its exact share, so a source never loses its share to
     /// rounding.</summary>
     sealed class Carries
     {
@@ -82,15 +72,13 @@ public static class RecoveryReport
         double Now);
 
     // Reports held by the Defer scopes open on this thread. The scopes cover synchronous work only (they are entered
-    // after
-    // any await and left before the next), so the queue never crosses threads.
+    // after any await and left before the next), so the queue never crosses threads.
     [ThreadStatic] static List<Pending>? deferred;
     [ThreadStatic] static int deferDepth;
 
     /// <summary>Holds this thread's recovery reports until the returned scope is disposed (then raises them), or until
     /// <see cref="Deferral.Detach"/> hands them over to be raised later (after a gate is released). Nothing is
-    /// allocated while
-    /// no mod listens. Enter and leave it on one thread, with no await in between.</summary>
+    /// allocated while no mod listens. Enter and leave it on one thread, with no await in between.</summary>
     public static Deferral Defer()
     {
         deferDepth++;
@@ -134,10 +122,17 @@ public static class RecoveryReport
         }
     }
 
+    /// <summary>Called when a <see cref="GameEvents.PlayerRecovered"/> listener left a living player with no Life. The
+    /// game sets it: it checks the player once the work that raised the report is done, and kills them if their Life is
+    /// still 0 and their death was not processed yet. Without it nothing happens.</summary>
+    public static Action<Player>? ListenerLeftNoLife;
+
     static void Raise(Player player, string pool, string source, int amount, int wasted, double now)
     {
         if (deferDepth > 0) { (deferred ??= []).Add(new(player, pool, source, amount, wasted, now)); return; }
+        uint life = player.PlayerLife;
         GameEvents.RunPlayerRecovered(player, pool, source, amount, wasted, now);
+        if (life != 0 && player.PlayerLife == 0) Volatile.Read(ref ListenerLeftNoLife)?.Invoke(player);
     }
 
     static readonly ConditionalWeakTable<Player, Carries> carries = new();
@@ -161,10 +156,8 @@ public static class RecoveryReport
         if (cap > 0 && index >= 0 && double.IsFinite(attempted) && attempted > 0)
         {
             // The pool's ceiling is known: a pool that ended there wasted the rest of the attempt, fractions included,
-            // which
-            // are carried to the next report like Split's; a pool below it keeps its own fraction, so nothing is
-            // wasted.
-            // Each source keeps its own fraction, so a flask's waste never joins a regeneration's.
+            // which are carried to the next report like Split's; a pool below it keeps its own fraction, so nothing is
+            // wasted. Each source keeps its own fraction, so a flask's waste never joins a regeneration's.
             var own = carries.GetValue(player, _ => new Carries());
             lock (own)
             {
@@ -183,20 +176,15 @@ public static class RecoveryReport
     }
 
     /// <summary>Reports one pool change made of several recovery sources (regeneration, leech, recoup, ...) that a tick
-    /// applies
-    /// together. The gain is the pool's rise plus <paramref name="spent"/> (what the same tick subtracted for costs and
-    /// drains, so
-    /// spending does not hide recovery), never more than a point past the total asked (the pool's own carried
-    /// fraction). The pool
-    /// changes by whole points, so the sub-point remainder of the gain is carried to the next report instead of being
-    /// rounded away.
+    /// applies together. The gain is the pool's rise plus <paramref name="spent"/> (what the same tick subtracted for
+    /// costs and drains, so spending does not hide recovery), never more than a point past the total asked (the pool's
+    /// own carried fraction). The pool changes by whole points, so the sub-point remainder of the gain is carried to
+    /// the next report instead of being rounded away.
     /// <paramref name="cap"/> is the highest value the pool could reach this tick (its maximum, or a lower recovery
-    /// ceiling): when the
-    /// pool ends there, the rest of the asked is wasted. Gain and waste are shared out by each part's amount (largest
-    /// part takes the
-    /// remainder), and one <see cref="GameEvents.PlayerRecovered"/> is raised per part with anything gained or wasted.
-    /// Parts with
-    /// no finite positive amount are ignored, and a total that is not finite is rejected.</summary>
+    /// ceiling): when the pool ends there, the rest of the asked is wasted. Gain and waste are shared out by each
+    /// part's amount (largest part takes the remainder), and one <see cref="GameEvents.PlayerRecovered"/> is raised per
+    /// part with anything gained or wasted. Parts with no finite positive amount are ignored, and a total that is not
+    /// finite is rejected.</summary>
     public static void Split(Player player, string pool, uint before, uint after, uint cap, double spent,
         ReadOnlySpan<(string Source, double Amount)> parts, double carryBefore = double.NaN, double carryAfter = 0)
     {
@@ -213,10 +201,9 @@ public static class RecoveryReport
         if (largest < 0 || !double.IsFinite(asked) || asked > int.MaxValue) return;
         if (!double.IsFinite(spent)) spent = 0;
         // With the pool's own carried fraction before and after (RecoveryPool.Advance's carry), the change is exact:
-        // the pool
-        // plus its fraction, plus what the tick spent, never more than asked. Without it, spending next to a ceiling is
-        // ambiguous (the pool can absorb a spend in its carry), so the change is the whole points moved, at most a
-        // point past the ask.
+        // the pool plus its fraction, plus what the tick spent, never more than asked. Without it, spending next to a
+        // ceiling is ambiguous (the pool can absorb a spend in its carry), so the change is the whole points moved, at
+        // most a point past the ask.
         double change = double.IsNaN(carryBefore)
             ? Math.Clamp(after - (double)before + spent, 0, asked + 1)
             : Math.Clamp(after + carryAfter - (before + carryBefore) + spent, 0, asked);
@@ -245,9 +232,8 @@ public static class RecoveryReport
                     gain = Take(ref own.Gained[index], change);
                     waste = Take(ref own.Wasted[index], lost);
                     // Each source is credited its exact share of this change and keeps the fraction it was not given,
-                    // so
-                    // over many ticks every source gets its part (half a point of regeneration and half of leech a tick
-                    // report half the points each, not all to one).
+                    // so over many ticks every source gets its part (half a point of regeneration and half of leech a
+                    // tick report half the points each, not all to one).
                     if (parts.Length <= StackParts)
                     {
                         ShareByBalance(parts, asked, change, gain, own.GainBalance[index], gained);
@@ -276,10 +262,8 @@ public static class RecoveryReport
     /// <summary>Shares <paramref name="total"/> whole points among the parts: each part's balance gains its exact share
     /// of
     /// <paramref name="exact"/> (by its amount), takes its whole points, and the points left go to the largest balances
-    /// (a
-    /// point too many is taken back from the smallest), so the shares add up to the total and every balance stays
-    /// within
-    /// about a point of what its source is owed.</summary>
+    /// (a point too many is taken back from the smallest), so the shares add up to the total and every balance stays
+    /// within about a point of what its source is owed.</summary>
     static void ShareByBalance(ReadOnlySpan<(string Source, double Amount)> parts, double asked, double exact,
         int total,
         Dictionary<string, double> balances, Span<int> shares)
@@ -338,10 +322,8 @@ public static class RecoveryReport
     }
 
     /// <summary>Shares <paramref name="total"/> by each part's amount in whole points. Each part gets its share rounded
-    /// down and
-    /// the points left over go to the parts with the largest fractions (the largest part takes them all in a list too
-    /// long to
-    /// rank), so the shares always add up to the total.</summary>
+    /// down and the points left over go to the parts with the largest fractions (the largest part takes them all in a
+    /// list too long to rank), so the shares always add up to the total.</summary>
     static void Share(ReadOnlySpan<(string Source, double Amount)> parts, double asked, int total, int largest,
         Span<int> shares)
     {

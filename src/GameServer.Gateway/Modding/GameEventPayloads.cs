@@ -18,16 +18,14 @@ public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMons
     GameServer.Core.World.DamagePacket Taken, int Damage, bool Blocked, double Now);
 
 /// <summary>A monster attack the player avoided or partly prevented (<see cref="GameEvents.PlayerHitAvoided"/>).
-/// <paramref name="How"/>
-/// is "evaded", "dodged", "suppressed" or "blocked"; <paramref name="Incoming"/> is per type as described
-/// there.</summary>
+/// <paramref name="How"/> is "evaded", "dodged", "suppressed" or "blocked"; <paramref name="Incoming"/> is per type as
+/// described there.</summary>
 public sealed record PlayerHitAvoided(Player Player, uint AttackerId, SpawnedMonster Attacker, string How,
     GameServer.Core.World.DamagePacket Incoming, double Now);
 
-/// <summary>A player's recovery of Life, Mana or Energy Shield (<see cref="GameEvents.PlayerRecovered"/>). <paramref
-/// name="Pool"/> is
-/// "life", "mana" or "energyShield"; <paramref name="Source"/> is the <see cref="RecoverySourceScope"/> in effect
-/// ("other" when none);
+/// <summary>A player's recovery of Life, Mana or Energy Shield (<see cref="GameEvents.PlayerRecovered"/>).
+/// <paramref name="Pool"/> is "life", "mana" or "energyShield"; <paramref name="Source"/> is the
+/// <see cref="RecoverySourceScope"/> in effect ("other" when none);
 /// <paramref name="Amount"/> is what the pool gained and <paramref name="Wasted"/> the part of the attempted recovery
 /// clamped off at the maximum.</summary>
 public sealed record PlayerRecovered(Player Player, string Pool, string Source, int Amount, int Wasted, double Now);
@@ -40,11 +38,12 @@ public sealed record SelfHitTaken(Player Player, SpawnedMonster? Source, GameSer
     GameServer.Core.World.DamagePacket Taken, int Damage, bool Reflected, double Now);
 
 /// <summary>A hit applied to a monster (<see cref="GameEvents.MonsterHitDealt"/>), after mitigation, avoidance, and
-/// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale bonus,
-/// before clamping to remaining life/energy shield); <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are
-/// the actual resources removed. <paramref name="Source"/> is where the hit came from (see <see cref="DamageSource"/>).
-/// Per-type totals apportion <paramref name="Damage"/> when the hit supplies a typed
-/// breakdown (otherwise only known shares such as <paramref name="Chaos"/> or physical impale bonus are populated).</summary>
+/// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale
+/// bonus, before clamping to remaining life/energy shield); <paramref name="LifeLost"/> and
+/// <paramref name="ShieldLost"/> are the actual resources removed. <paramref name="Source"/> is where the hit came from
+/// (see <see cref="DamageSource"/>). Per-type totals apportion <paramref name="Damage"/> when the hit supplies a typed
+/// breakdown (otherwise only known shares such as <paramref name="Chaos"/> or physical impale bonus are
+/// populated).</summary>
 public readonly record struct MonsterHitDealt(
     Player Player,
     uint TargetId,

@@ -1,19 +1,13 @@
 /// <summary>What each application contributed to a damage-over-time set's ticks, so one tick's reported total can be
-/// split
-/// among the owners and skills whose applications actually dealt it (the strongest ignite, every live poison stack).
-/// Weights
-/// are raw damage (rate times seconds); they only matter relative to each other. Allocated by a set only once it tracks
-/// them.
+/// split among the owners and skills whose applications actually dealt it (the strongest ignite, every live poison
+/// stack). Weights are raw damage (rate times seconds); they only matter relative to each other. Allocated by a set
+/// only once it tracks them.
 /// <para>The set rounds its damage to whole points and carries the fraction, so the weights recorded for damage still
-/// in the
-/// set's fraction stay until the tick that deals it (<see cref="Take"/> with nothing to take keeps them). Each owner
-/// and skill
-/// keeps its own rounding balance, so over many ticks every one is credited its share (two equal stacks dealing one
-/// point
-/// a tick get half the points each, not all of them to one). When the set drops its fraction (its last application
-/// expired
-/// without reaching a whole point) the weights go with it (<see cref="DiscardFraction"/>), unless whole damage the set
-/// already returned is still waiting to be taken.</para></summary>
+/// in the set's fraction stay until the tick that deals it (<see cref="Take"/> with nothing to take keeps them). Each
+/// owner and skill keeps its own rounding balance, so over many ticks every one is credited its share (two equal stacks
+/// dealing one point a tick get half the points each, not all of them to one). When the set drops its fraction (its
+/// last application expired without reaching a whole point) the weights go with it (<see cref="DiscardFraction"/>),
+/// unless whole damage the set already returned is still waiting to be taken.</para></summary>
 public sealed class DamageShares
 {
     struct Entry
@@ -39,11 +33,9 @@ public sealed class DamageShares
 
     public void Add(string? skill, double weight) => Add(null, skill, weight);
 
-    /// <summary>Records <paramref name="weight"/> raw damage dealt by <paramref name="owner"/>'s <paramref
-    /// name="skill"/>.
-    /// A weight that is not finite and positive is ignored; a sum too large for a double scales every weight down (only
-    /// their
-    /// ratios matter).</summary>
+    /// <summary>Records <paramref name="weight"/> raw damage dealt by <paramref name="owner"/>'s
+    /// <paramref name="skill"/>. A weight that is not finite and positive is ignored; a sum too large for a double
+    /// scales every weight down (only their ratios matter).</summary>
     public void Add(Player? owner, string? skill, double weight)
     {
         if (!double.IsFinite(weight) || weight <= 0) return;
@@ -85,8 +77,7 @@ public sealed class DamageShares
     }
 
     /// <summary>The set dropped its fractional damage: the weights recorded for it go too, unless whole damage it
-    /// returned is
-    /// still to be taken (those weights describe that damage).</summary>
+    /// returned is still to be taken (those weights describe that damage).</summary>
     public void DiscardFraction()
     {
         if (owed > 0) return;
@@ -124,10 +115,8 @@ public sealed class DamageShares
     }
 
     /// <summary>Moves every weight, rounding balance and owed point into <paramref name="target"/> and clears this set.
-    /// Both
-    /// sets are brought to the larger of their scales, so a weight only ever shrinks (it never overflows back to
-    /// infinity),
-    /// and an entry with only a balance left keeps it.</summary>
+    /// Both sets are brought to the larger of their scales, so a weight only ever shrinks (it never overflows back to
+    /// infinity), and an entry with only a balance left keeps it.</summary>
     public void MoveTo(DamageShares target)
     {
         if (ReferenceEquals(target, this)) return;
@@ -166,12 +155,9 @@ public sealed class DamageShares
     }
 
     /// <summary>Splits <paramref name="total"/> whole points among the recorded owners and skills in proportion to
-    /// their
-    /// weights, the parts summing to it exactly; each keeps the fraction it was not given (or was given ahead) for the
-    /// next
-    /// take. A total with no record is one part of no owner and unknown skill (null). A total of zero or less splits
-    /// nothing
-    /// and keeps the weights: their damage is still in the set's fraction.</summary>
+    /// their weights, the parts summing to it exactly; each keeps the fraction it was not given (or was given ahead)
+    /// for the next take. A total with no record is one part of no owner and unknown skill (null). A total of zero or
+    /// less splits nothing and keeps the weights: their damage is still in the set's fraction.</summary>
     public void Take(int total, List<(Player? Owner, string? Skill, int Damage)> parts)
     {
         parts.Clear();

@@ -49,6 +49,8 @@ public static partial class Game
     {
         using var recoverySource = RecoverySourceScope.Enter("onBlock");
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        // Reported once every pool is written (a listener's change is kept, RecoveryReport.ListenerLeftNoLife).
+        using var reports = RecoveryReport.Defer();
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (Get(Stat.RegeneratePctArmourAsLifeOver1SecondOnBlock) is int armourPct and > 0)
             BeginOneSecondRegeneration(player.BlockRegenRecovery ??= new(), now,

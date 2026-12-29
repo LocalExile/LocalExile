@@ -279,47 +279,51 @@ public static partial class Game
         // Instant portions and the gain per enemy hit resolve in this hit transaction, so a later enemy hit sees the
         // recovered resource. Keep sub-point recovery between hits, and discard overflow at a full pool. Petrified
         // Blood caps the actual recovery like regeneration/Recoup; the leech instance itself remains until full Life.
-        // Vaal Pact blocks the life gain on hit (it is not leech); the leeched instant life still recovers.
-        // Instant leech and the flat gain per hit are told apart ("leech", "onHit"): each recovers in turn through the
-        // same carry,
-        // so the pool, its ceiling and the waste come out as one recovery would have, and a hit without instant leech
-        // reports none.
-        double lifeGain = session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life + percentageLife : 0;
-        if (instant.Life > 0)
-            player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, instant.Life,
-                ref session.LifeInstantCarry, minimum: 1);
-        if (lifeGain > 0 || instant.Life <= 0)
+        // Vaal Pact blocks the life gain on hit (it is not leech); the leeched instant life still recovers. Instant
+        // leech and the flat gain per hit are told apart ("leech", "onHit"): each recovers in turn through the same
+        // carry, so the pool, its ceiling and the waste come out as one recovery would have, and a hit without instant
+        // leech reports none. Reported once every pool is written, so a listener's change is kept and seen below
+        // (RecoveryReport.ListenerLeftNoLife kills a player it left with no Life).
+        using (RecoveryReport.Defer())
         {
-            using var onHit = RecoverySourceScope.Enter("onHit");
-            player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, lifeGain,
-                ref session.LifeInstantCarry, minimum: 1);
-        }
-        if (!ManaRecoveryBlocked(player, now))
-        {
-            if (instant.Mana > 0 || gain.Mana <= 0)
-            {
-                uint before = player.PlayerMana;
-                player.PlayerMana = RecoveryPool.Advance(before, (uint)UnreservedMana(player), instant.Mana,
-                    ref session.ManaInstantCarry);
-                RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana,
-                    instant.Mana, (uint)UnreservedMana(player));
-            }
-            if (gain.Mana > 0)
+            double lifeGain = session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life + percentageLife : 0;
+            if (instant.Life > 0)
+                player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, instant.Life,
+                    ref session.LifeInstantCarry, minimum: 1);
+            if (lifeGain > 0 || instant.Life <= 0)
             {
                 using var onHit = RecoverySourceScope.Enter("onHit");
-                uint before = player.PlayerMana;
-                player.PlayerMana = RecoveryPool.Advance(before, (uint)UnreservedMana(player), gain.Mana,
-                    ref session.ManaInstantCarry);
-                RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana, gain.Mana,
-                    (uint)UnreservedMana(player));
+                player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, lifeGain,
+                    ref session.LifeInstantCarry, minimum: 1);
             }
-        }
-        double shieldLeech = instant.EnergyShield, shieldGain = session.RecoversEnergyShield ? gain.EnergyShield : 0;
-        if (shieldLeech > 0) player.EnergyShield.Gain(shieldLeech, EnergyShieldGainCeiling(player));
-        if (shieldGain > 0)
-        {
-            using var onHit = RecoverySourceScope.Enter("onHit");
-            player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
+            if (!ManaRecoveryBlocked(player, now))
+            {
+                if (instant.Mana > 0 || gain.Mana <= 0)
+                {
+                    uint before = player.PlayerMana;
+                    player.PlayerMana = RecoveryPool.Advance(before, (uint)UnreservedMana(player), instant.Mana,
+                        ref session.ManaInstantCarry);
+                    RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana,
+                        instant.Mana, (uint)UnreservedMana(player));
+                }
+                if (gain.Mana > 0)
+                {
+                    using var onHit = RecoverySourceScope.Enter("onHit");
+                    uint before = player.PlayerMana;
+                    player.PlayerMana = RecoveryPool.Advance(before, (uint)UnreservedMana(player), gain.Mana,
+                        ref session.ManaInstantCarry);
+                    RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana,
+                        gain.Mana, (uint)UnreservedMana(player));
+                }
+            }
+            double shieldLeech = instant.EnergyShield;
+            double shieldGain = session.RecoversEnergyShield ? gain.EnergyShield : 0;
+            if (shieldLeech > 0) player.EnergyShield.Gain(shieldLeech, EnergyShieldGainCeiling(player));
+            if (shieldGain > 0)
+            {
+                using var onHit = RecoverySourceScope.Enter("onHit");
+                player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
+            }
         }
         session.InstantLifeChanged |= life != player.PlayerLife;
         session.InstantManaChanged |= mana != player.PlayerMana;
@@ -412,6 +416,7 @@ public static partial class Game
         double shield = 0, int increasedPerSecond = 0)
     {
         using var recoverySource = RecoverySourceScope.Enter("leech");
+        using var reports = RecoveryReport.Defer();   // raised once every pool is written
         uint manaCap = (uint)UnreservedMana(player);
         session.SetLifeRecoveryRedirected(now, HasVampiricRecipient(player, now));
         var instant = session.OwnedLeech(now, (life, mana, shield),

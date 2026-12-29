@@ -778,15 +778,11 @@ public static partial class Game
         }
 
         // One tick can sum several grounds (a plain ground, flame walls, siphoning, desecrated ground), each placed by
-        // its own
-        // skill: it is reported once per (type, placing skill), the parts summing to the tick, the tick's life and
-        // shield loss
-        // shared out by damage and the killing blow on the last part. Every ground tick is kind "dot" (a burning
-        // ground's fire
-        // is not an ignite). Where one type's damage was accrued from several grounds at once (several cold grounds of
-        // different kinds), AddShared splits it by each ground's rate, so each placing skill keeps its own share
-        // instead of
-        // the strongest ground taking it all.
+        // its own skill: it is reported once per (type, placing skill), the parts summing to the tick, the tick's life
+        // and shield loss shared out by damage and the killing blow on the last part. Every ground tick is kind "dot"
+        // (a burning ground's fire is not an ignite). Where one type's damage was accrued from several grounds at once
+        // (several cold grounds of different kinds), AddShared splits it by each ground's rate, so each placing skill
+        // keeps its own share instead of the strongest ground taking it all.
         static void ReportGroundDotsLocked(Player player, uint id, SpawnedMonster monster, GroundExposure exposure,
             int physical, int fire, int cold, int chaos, int desecrated, int wallPrimary, int wallSecondary,
                 int siphoning,
