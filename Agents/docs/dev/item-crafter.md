@@ -19,7 +19,7 @@ loading the game module that answers the uniques' `volatile` flag).
 | `pool` | `id`, `mods` (Mods.dat Ids) |
 | `mod` | `id`, `name` (the affix name: "Virile"), `generation` (Mods.dat GenerationType: 1 prefix, 2 suffix, 3 implicit, 5 corruption, 28/29 Eldritch …), `domain`, `level` (the item level it needs), `families`, `tags`, `unscalable` (Mods.dat IsUnscalable: Volatile Vaal Orb does not scale it), `sources` (the crafting systems that reference it: normal, bench, essence, beastcraft, incursion, veiled, delve, synthesis, elevated, recombinator, enchantment, map, special, legacy …), `legacy` (zero-weight prefix/suffix unreferenced by a 3.29 system), `stats` (`id`, `min`, `max`: the roll range; `scalable`: Stats.dat IsScalable) |
 | `source` | `id`, `name`: an extra crafting-source category whose mods are in the `mod` lines' `sources` lists. The existing base pools keep their own categories. |
-| `base` | `id` (BaseItemTypes Id), `name`, `class`, `width`, `height`, `dropLevel`, `requirements` (str, dex, int), `sockets` (the most it can have, 0 for none), `quality` (has the Quality component), `qualityTypes` (on jewellery and maps: the `quality` ids it can have), `implicits` (mod Ids), `enchanting` (what can enchant it, below), on a cluster jewel `enchants` and `cluster` (below), and pool ids: `pool` (prefixes and suffixes), `influence` (`shaper` … `warlord`: what each influence adds), `crafted` (the bench's mods for its class), `corrupted`, `eldritch` |
+| `base` | `id` (BaseItemTypes Id), `name`, `class`, `width`, `height`, `dropLevel`, `requirements` (str, dex, int), `sockets` (the most it can have, 0 for none), `quality` (has the Quality component), `qualityTypes` (on jewellery and maps: the `quality` ids it can have), `implicits` (mod Ids), `enchanting` (what can enchant it, below), on a cluster jewel `enchants` and `cluster` (below), and pool ids: `pool` (prefixes and suffixes), `influence` (`shaper` … `warlord`: what each influence adds), `crafted` (the bench's mods for its class), `corrupted`, `eldritch`, `synthesis` (the synthesis implicits its class can have, from the table in `SynthesisImplicitClasses`; a Gateway without it lists them all, under the `synthesis` source) |
 | `unique` | one line per definition: `name` (what `UniqueCatalog.Find` accepts, including `Name (Variant)` and Forbidden jewel class/Uber variants), `base` (that definition's BaseItemTypes Id), `class`, `itemLevel`, `states` (inherent `corrupted`, `mirrored`, `split`, `synthesised` and influence names), `fractured`, `volatile` (whether a Volatile Vaal Orb accepts the item), `maxQuality` (only when it is not 20), `mods`: `id`, `section`, `values` (a representative roll), `ranges` (`[min, max]` per stat, the unique's own override or the mod's range; a value outside its range prints as that single value), and on an explicit mod with Foulborn counterparts `foulborn`: Foulborn replacement options `id`, `values` (the maximum), `ranges`; a mod drawn at random carries `roll` (index into `rolls`). `rolls` (only when the unique draws modifiers at random): the pools in draw order, each with `section`, `count` (how many options are drawn, without replacement unless `repeats`), `options` (`id`, `values` (the maximum), `ranges`, `weight` when not 1, `label` only for a passive/keystone choice), `distinct` (`family` or `stats`) when drawn entries also avoid sharing one, and `exclude_existing` when options already on the item (fixed mods and earlier pool draws) cannot be drawn again. A pool with `repeats` can draw one option several times, also one an earlier pool drew; an option's `excludes` then lists the mods it cannot be on the item with (its own id: at most once). A pool's options are chosen in proportion to `weight` (a real number: a Forbidden jewel without a class gives each class equal total weight, divided among its notables). A unique with several bases gets a line per base; no two lines share a `name` and `base`. A unique with variants has no unnamed line, only its `Name (Variant)` lines. A roll pool also carries `highLevel` and `highLevelCount` when it draws more rows from a higher item level: from item level `highLevel` it draws `highLevelCount` rows, below it `baseCount` (`count` stays what the line's own item level draws, so readers that only know `count` keep working); only a rise is exported, and a unique with variants lists it per `Name (Variant)` line from that variant's pools. Watcher's Eye: `baseCount` 2, `highLevel` 86, `highLevelCount` 3, the Uber Elder's three aura modifiers (`count` is 3 on a line of item level 86 or more); the crafter's item level decides, there is one entry. |
 | `quality` | a quality type of a catalyst or a map chisel: `id` (AlternateQualityTypes Id), `name` (as the item shows it), `item` (the currency); for a jewellery type also what it raises by its percentage: `raises` (implicit, prefix, suffix, enchant; `explicit` for a modifier that is neither prefix nor suffix) of the modifiers with any of `tags` (empty for all) |
 | `passive` | a passive an anointment can allocate: `value` (its PassiveSkillGraphId), `name`, `oils` (the three that give it), `stats` (`id`, `value`) |
@@ -38,6 +38,41 @@ Temple, Veiled, Delve, Synthesis, elevated influence, Recombinator, enchantments
 tables that name mod rows), tagged with the source(s) that reference it. Zero-weight prefix/suffix rows no system
 references are emitted with `legacy: true` and source `legacy`; tools hide them unless asked. Everything is still
 applied through the same `mods` list of `/item_give`.
+
+The `synthesis` pool is by item class: Mods.dat gives the SynthesisImplicit rows no spawn weights and
+`ItemSynthesisMods` is not in the client tables, so `SynthesisImplicitClasses` holds poedb's list
+(https://poedb.tw/us/Synthesis_league, "Synthesis Implicit" tab, matched to the mods by text and values; a row poedb
+lists for no class is on none).
+Timeless and cluster jewels get the Jewel list; whether the game lets them be synthesised is not verified. The server
+uses the same rule (`UniqueCatalog.SynthesisImplicitsFor`) when it rolls Rational Doctrine and Nebulis and for the
+Blood Altar's Synthesis implicit reroll, so a Synthesised unique of any class in the table rerolls to the implicits the
+catalog lists for it; an ordinary jewel no longer gets the abyss-jewel rows, and a class the table lacks gets none. The
+reroll replaces one random implicit of the item with a row of its class that shares no stat with the implicits left
+(a fixed unique implicit too; Jewels and Sceptres already did that before the table, a ring, helmet or belt used to be
+refused), and still refuses an item that is not an identified, uncorrupted, unmirrored Synthesised unique.
+
+Known conflicts and gaps in that data:
+
+- The old Sceptre rule came from the poewiki synthesis_mods page ("verified in 3.29 Mods.dat"). The table follows poedb
+  instead and so drops 11 of those rows (`Explosion1_`, `WeaponAccuracyHigh1`, the global `LifeLeech1-3` and
+  `ManaLeech1-3`, `LifeOnHit1-3`) and adds 36 (`LocalLifeLeech*`, `LocalManaLeech*`, `SupportGemLevel1` and others).
+  poedb was followed because it has a class for every row of every class and it fits the client's stats (weapons get
+  the local leech stats, accessories the global ones); the two sources were not reconciled. Nebulis with the same seed
+  now draws from a different pool.
+- poedb gives no mod level or id. Pairs with the same text and values are settled by the id's own word (`...Jewel`,
+  `PercentLifeTrinket`, `ShieldSpellBlock`) or by poedb's row order, which follows the mod ids: the helmet-only
+  "+1 to Level of Socketed Gems" row sits between the Lightning and Melee gem rows (`LocalIncreaseSocketedGemLevel1_`),
+  the weapon row between Fire and Intelligence (`GemLevel1_`); the four "Suppress" rows sit between the AoE and Aura gem
+  rows (`AttackDodge1`, `AttackDodge2`, `AttackDodgeMinor1`, `AttackDodgeMinor2`). poedb has no SpellDodge rows, so
+  `SpellDodge1` and `SpellDodge2` get none; in the client data they equal `AttackDodge1`/`AttackDodge2` in every
+  column, so nothing depends on which id is used.
+- The Reduced Mana Cost and Total Mana Cost rows follow poedb; whether 3.29 still rolls them on synthesis uniques is not
+  verified.
+- Divination card rewards roll their own Synthesised implicits (`DivinationEquipmentRewards`, from the card's mod list
+  in `divination_reward_implicit_mods`, distinct by mod family). The only card using it, Winter's Embrace (a ring), has
+  241 rows there, the same rows as the table's Ring list, an independent match with poedb. The lists differ only in
+  draw order and in how draws are kept apart (by mod family on the card, by stats in the table). The card keeps its own
+  draw because changing it would change which rows follow a given seed: a known separate rule.
 
 ### Enchanting methods
 

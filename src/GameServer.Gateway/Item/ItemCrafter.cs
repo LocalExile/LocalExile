@@ -118,6 +118,7 @@ public static class ItemCrafter
                     ["crafted"] = Pool(crafted.Where(r => r.Classes.Contains(t.ClassRow)).Select(r => r.Mod!)),
                     ["corrupted"] = Pool(implicitMods.Where(m => m.GenerationType == CorruptedImplicit && m.Domain == t.ModDomain && m.WeightFor(t.Tags) > 0)),
                     ["eldritch"] = Pool(implicitMods.Where(m => m.GenerationType != CorruptedImplicit && m.Domain == t.ModDomain && m.WeightFor(t.Tags) > 0)),
+                    ["synthesis"] = Pool(UniqueCatalog.SynthesisImplicitsFor(items.Mods, t.Class, int.MaxValue)),
                 };
                 byShape[shape] = shared;
             }
