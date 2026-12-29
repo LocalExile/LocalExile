@@ -81,27 +81,35 @@ public sealed partial class BetrayalEncounter
                 player.ModuleWindowAnchor = null;
             }
         }
-        await RefreshBenchBalance(player, clear: true,
-            still: () => StillInArea() && NoBenchOpenSince(player, closeGen));
-        bool StillCurrent() => StillInArea() && NoBenchOpenSince(player, closeGen)
-            && string.Equals(player.ModuleWindow, window, StringComparison.Ordinal);
-        if (!StillCurrent()) { ClearWindow(); return true; }
-        if (timed != null)
+        bool opened = false;
+        try
         {
-            if (!ruthless && timed.Spree != null && CraftInput(run.Plan.Member) is { } input)
-                await PlayerOf(player).Tell($"Place {input} in the crafting window.");
-            if (!StillCurrent()) { ClearWindow(); return true; }
-            await Send(player, timed.Window(run.Cache), $"0x007b timed {run.Plan.Member.Id} reward 0x{run.Cache:x}",
+            await RefreshBenchBalance(player, clear: true,
+                still: () => StillInArea() && NoBenchOpenSince(player, closeGen));
+            bool StillCurrent() => StillInArea() && NoBenchOpenSince(player, closeGen)
+                && ReferenceEquals(player.ModuleWindow, window);
+            if (!StillCurrent()) return true;
+            if (timed != null)
+            {
+                if (!ruthless && timed.Spree != null && CraftInput(run.Plan.Member) is { } input)
+                    await PlayerOf(player).Tell($"Place {input} in the crafting window.");
+                if (!StillCurrent()) return true;
+                await Send(player, timed.Window(run.Cache), $"0x007b timed {run.Plan.Member.Id} reward 0x{run.Cache:x}",
+                    still: StillCurrent);
+                opened = StillCurrent();
+                return true;
+            }
+            await Send(player,
+                InstanceWaypoints.OpenUi(0x23, run.Cache, PlayerInventories.InventoryId(CraftSlot), (uint)craft!.Row),
+                $"0x007b BetrayalSafehouseBYOCraftingWindow {craft.Row} object 0x{run.Cache:x}",
                 still: StillCurrent);
-            if (!StillCurrent()) ClearWindow();
+            opened = StillCurrent();
             return true;
         }
-        await Send(player,
-            InstanceWaypoints.OpenUi(0x23, run.Cache, PlayerInventories.InventoryId(CraftSlot), (uint)craft!.Row),
-            $"0x007b BetrayalSafehouseBYOCraftingWindow {craft.Row} object 0x{run.Cache:x}",
-            still: StillCurrent);
-        if (!StillCurrent()) ClearWindow();
-        return true;
+        finally
+        {
+            if (!opened) ClearWindow();
+        }
     }
 
     internal static Item? Craft(ItemCatalog items, ItemDrops drops, Item item, Recipe craft, int level, Random rng)

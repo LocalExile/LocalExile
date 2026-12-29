@@ -454,6 +454,41 @@ public sealed class AreaFrames
         }
     }
 
+    /// <summary>Runs <paramref name="work"/> immediately if the current thread owns <paramref name="area"/>'s frame
+    /// or no driver is running, or defers it onto the next frame via <see cref="GameArea.Defer"/> otherwise. Idle
+    /// off-frame execution holds <see cref="offFrameRunning"/> without holding any lock so a racing driver launch
+    /// waits until <paramref name="work"/> finishes.</summary>
+    public void RunOrDefer(GameArea area, Action<GameArea> work)
+    {
+        if (area.Owned) { work(area); return; }
+        lock (gate)
+        {
+            if (running || stopping || restartPending || area.Driven
+                || offFrameRunning > 0 && !IsCurrentOffFrame())
+            {
+                area.Defer(work);
+                return;
+            }
+            offFrameRunning++;
+        }
+        var previous = offFrameScope;
+        offFrameScope = new(this, previous);
+        try
+        {
+            work(area);
+        }
+        finally
+        {
+            offFrameScope = previous;
+            lock (gate)
+            {
+                offFrameRunning--;
+                if (offFrameRunning == 0 && restartPending && !running && !stopping)
+                    LaunchDriverLocked();
+            }
+        }
+    }
+
     /// <summary>The connection's frames start (S→C 0x21 already sent FrameMs; no redundant 0x2b8 on join): from the next
     /// frame end on, the driver ends its frames.</summary>
     public async Task Join(string remote, System.Net.Sockets.NetworkStream stream,
