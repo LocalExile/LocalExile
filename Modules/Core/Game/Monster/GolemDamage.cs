@@ -234,8 +234,16 @@ public static partial class Game
         var area = player.Area;
         SetUnshownSwing(hit.Monster, () => !hit.Started
             && UnshownSwingStands(player, area, hit.Enemy, hit.Monster, hit.Generation)
-            && player.Golems.IncomingHits.Exists(h => ReferenceEquals(h, hit))
+            && HoldsIncomingSwing(player.Golems.IncomingHits, hit)
             && GolemCurrent(player, hit.Target) && !hit.Target.Monster.Dead);
+    }
+
+    // By reference (Incoming is a record) and without a lambda: the predicate is asked wherever the monster's Busy is.
+    static bool HoldsIncomingSwing(List<GolemState.Incoming> hits, GolemState.Incoming hit)
+    {
+        for (int i = 0; i < hits.Count; i++)
+            if (ReferenceEquals(hits[i], hit)) return true;
+        return false;
     }
 
     // The orderer may have moved on: the old area's tick then asks, and must not read the new area's monsters. The
