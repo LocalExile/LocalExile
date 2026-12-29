@@ -149,10 +149,10 @@ public static partial class MapStrongboxes
         return waves;
     }
 
-    /// <summary>The mods a guard spawns with: <paramref name="area"/>'s, plus the more (or less) life of the summon skill
-    /// that brings it (<see cref="AreaPopulation.Spawn.Pack"/>): its <c>active_skill_minion_life_+%_final</c>, applied as
-    /// a monster's own summons apply it (MonsterSkills.FleshrendRaise). A pack that is no skill, or a skill without the
-    /// stat, gets the area's alone.</summary>
+    /// <summary>The mods a guard spawns with: <paramref name="area"/>'s, plus the more (or less) life of the summon
+    /// skill that brings it (<see cref="AreaPopulation.Spawn.Pack"/>): its <c>active_skill_minion_life_+%_final</c>,
+    /// applied as a monster's own summons apply it (MonsterSkills.FleshrendRaise). A pack that is no skill, or a skill
+    /// without the stat, gets the area's alone.</summary>
     static MonsterModSet? GuardMods(Player player, string pack, MonsterModSet? area)
     {
         var skills = SkillsFor(player);

@@ -6,19 +6,21 @@ using GameServer.Modding;
 namespace GameServer.Modules.Deepwater;
 
 /// <summary>The Offerings to the Brine King: five animal altars (MiscObjects 1735-1739), each with its own Blessing of
-/// the Deep (the client's titles, "Offer Tsoatha's Fodder"...), and the Altar of the Deep (1781) that gives a random one
-/// ("Receive a random Blessing of the Deep"). A click gives the Blessing to every player in the area (3.29.1 patch
+/// the Deep (the client's titles, "Offer Tsoatha's Fodder"...), and the Altar of the Deep (1781) that gives a random
+/// one ("Receive a random Blessing of the Deep"). A click gives the Blessing to every player in the area (3.29.1 patch
 /// notes); the same one a second time empowers it, and a right-click on its icon ends it. The values are the Mods
-/// <c>DeepwaterAltar*</c> rows', and what an empowered one adds is the wiki's ("Curse of the Allflame"). Guesses (G): the click costs nothing, where the altars
-/// stand and how often (world.db <c>deepwater_weight_altar_*</c>), the uniform pick of the Altar of the Deep, and that
-/// leaving the area ends the Blessings (a same-instance reload keeps them). Their BuffDefinitions rows have
-/// CancelOnDeath 0: death and a checkpoint resurrection keep them, and a dead player in the area gets them too. The wiki's
-/// "certain combinations" that also empower one are unknown and not done.</summary>
+/// <c>DeepwaterAltar*</c> rows', and what an empowered one adds is the wiki's ("Curse of the Allflame"). Guesses (G):
+/// the click costs nothing, where the altars stand and how often (world.db <c>deepwater_weight_altar_*</c>), the
+/// uniform pick of the Altar of the Deep, and that leaving the area ends the Blessings (a same-instance reload keeps
+/// them). Their BuffDefinitions rows have CancelOnDeath 0: death and a checkpoint resurrection keep them, and a dead
+/// player in the area gets them too. The wiki's "certain combinations" that also empower one are unknown and not
+/// done.</summary>
 internal static class DeepwaterAltars
 {
     const string Objects = "Metadata/Terrain/Leagues/Deepwater/Objects/";
     public const string AltarOfTheDeep = Objects + "DeepwaterSacrificeAltarUpgrade";
-    /// <summary>The five offerings by their Mods row (the object is Objects + the same name), and BuffDefinitions Id.</summary>
+    /// <summary>The five offerings by their Mods row (the object is Objects + the same name), and BuffDefinitions
+    /// Id.</summary>
     static readonly (string Name, string Buff)[] Offerings =
     [
         ("DeepwaterAltarFish", "deepwater_altar_fish"), ("DeepwaterAltarOctopus", "deepwater_altar_octopus"),
@@ -29,17 +31,20 @@ internal static class DeepwaterAltars
     /// <summary>The altar types, the five offerings in <see cref="Offerings"/>' order.</summary>
     public static IEnumerable<string> OfferingTypes => Offerings.Select(o => Objects + o.Name);
 
-    /// <summary>What an empowered Blessing has that its Mods row lacks (wiki; the client has no Mods row for it).</summary>
+    /// <summary>What an empowered Blessing has that its Mods row lacks (wiki; the client has no Mods row for
+    /// it).</summary>
     static readonly Dictionary<uint, int> Empowered = new()
     {
         [Stat.BaseMovementVelocityPlusPct] = 15, [Stat.BaseMaximumColdDamageResistancePct] = 5,
         [Stat.GainElusiveOnKillChancePct] = 100, [Stat.ElusiveEffectPlusPct] = 30,
         [Stat.EnemiesPoisonedByYouCannotRegenLife] = 1, [Stat.AdditionalPoisonChancePctWhenInflictingPoison] = 30,
         [Stat.AdditionalMaximumAllElementalResistancesPct] = 3, [Stat.BaseAdditionalPhysicalDamageReductionPct] = 10,
-        [Stat.ChanceToDealDoubleDamagePctIfHaveStunnedAnEnemyRecently] = 30, [Stat.BaseStunThresholdReductionPlusPct] = 30,
+        [Stat.ChanceToDealDoubleDamagePctIfHaveStunnedAnEnemyRecently] = 30,
+        [Stat.BaseStunThresholdReductionPlusPct] = 30,
     };
 
-    /// <summary>An empowered Blessing's conversion chance (wiki, 3.29.2: 20% from 8%; plain is the Mods row's 10).</summary>
+    /// <summary>An empowered Blessing's conversion chance (wiki, 3.29.2: 20% from 8%; plain is the Mods row's
+    /// 10).</summary>
     const int EmpoweredConversion = 20;
 
     /// <summary>One Blessing at one strength: its BuffDefinitions row, its stats in that row's order (0x01c1 sends
@@ -60,7 +65,8 @@ internal static class DeepwaterAltars
     public static void LoadGameData()
     {
         var mods = ClientTables.TableOrEmpty("Mods");
-        var modRows = mods.Where(r => r.TextOrNull("Id")?.StartsWith("DeepwaterAltar", StringComparison.Ordinal) == true)
+        var modRows = mods
+            .Where(r => r.TextOrNull("Id")?.StartsWith("DeepwaterAltar", StringComparison.Ordinal) == true)
             .ToDictionary(r => r.Text("Id")!);
         var buffRows = ClientTables.TableOrEmpty("BuffDefinitions")
             .Where(r => r.TextOrNull("Id")?.StartsWith("deepwater_altar_", StringComparison.Ordinal) == true)
@@ -88,7 +94,9 @@ internal static class DeepwaterAltars
                 if (Of(buff) is not { } plain || Of(buff + "_buffed") is not { } buffed) continue;
                 buffed = buffed with { Kept = [.. plain.Stats.Where(p => buffed.Stats.All(b => b.Stat != p.Stat))] };
                 // Explicit: the hover lists no effect lines for a mod sent as implicit (3.29.3c client).
-                loaded[hard][i] = new(new ItemMod(ModSection.Explicit, (ushort)mod.Int("HASH16"), [.. stats.Select(s => s.Value)]),
+                var altar = new ItemMod(ModSection.Explicit, (ushort)mod.Int("HASH16"),
+                    [.. stats.Select(s => s.Value)]);
+                loaded[hard][i] = new(altar,
                     [.. stats], plain, buffed);
             }
         Rows = loaded;
@@ -100,8 +108,8 @@ internal static class DeepwaterAltars
 
     internal static Offering? Find(int offering, bool hardMode) => Rows[hardMode ? 1 : 0][offering];
 
-    /// <summary>An offering altar as it shows its effects ("Bestows the following effects", show_stats); the Altar of the
-    /// Deep has none.</summary>
+    /// <summary>An offering altar as it shows its effects ("Bestows the following effects", show_stats); the Altar of
+    /// the Deep has none.</summary>
     public static QuestObject Describe(QuestObject altar, string type, bool hardMode) =>
         IndexOf(type) is var i and >= 0 && Find(i, hardMode) is { } offering
             ? altar with { Mods = [offering.Mod], Stats = offering.AltarStats } : altar;
@@ -118,9 +126,9 @@ internal static class DeepwaterAltars
         public bool Any => Level.Any(level => level != 0);
     }
 
-    /// <summary>The icons one connection shows. <see cref="Sends"/> orders every icon send to it (wear, cancel, unload):
-    /// <see cref="Icon"/> is written only while holding it, so no call acts on an icon another one is still sending.
-    /// Nothing else is taken or awaited under it but the send itself.</summary>
+    /// <summary>The icons one connection shows. <see cref="Sends"/> orders every icon send to it (wear, cancel,
+    /// unload): <see cref="Icon"/> is written only while holding it, so no call acts on an icon another one is still
+    /// sending. Nothing else is taken or awaited under it but the send itself.</summary>
     sealed class Worn(Player wearer)
     {
         readonly WeakReference<Player> _wearer = new(wearer);
@@ -173,7 +181,8 @@ internal static class DeepwaterAltars
     static async Task EndUnloaded(IModuleContext module, Player player, Worn worn)
     {
         try { await End(module, player, worn, "module unload"); }
-        catch (Exception e) { module.Log($"{CharacterName(player)}: Blessings of the Deep not ended on unload: {e.Message}"); }
+        catch (Exception e)
+        { module.Log($"{CharacterName(player)}: Blessings of the Deep not ended on unload: {e.Message}"); }
     }
 
     static async Task End(IModuleContext module, Player player, Worn worn, string why)
@@ -189,32 +198,37 @@ internal static class DeepwaterAltars
                 if (worn.Icon[i] == 0) continue;
                 try
                 {
-                    await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, worn.Icon[i]), $"0x01c2 Blessing of the Deep ends ({why})");
+                    await global::Game.SendWorldRecord(player, player.Id,
+                        InstanceEntities.RemoveBuff(player.Id, worn.Icon[i]),
+                        $"0x01c2 Blessing of the Deep ends ({why})");
                     worn.Icon[i] = 0;
                 }
-                catch (Exception e) { module.Log($"{CharacterName(player)}: Blessing of the Deep icon not removed: {e.Message}"); }
+                catch (Exception e)
+                { module.Log($"{CharacterName(player)}: Blessing of the Deep icon not removed: {e.Message}"); }
             }
         }
         finally { worn.Sends.Release(); }
         try { await DeepwaterBuffs.SendStats(player, why); }
-        catch (Exception e) { module.Log($"{CharacterName(player)}: Blessing of the Deep stats not sent: {e.Message}"); }
+        catch (Exception e)
+        { module.Log($"{CharacterName(player)}: Blessing of the Deep stats not sent: {e.Message}"); }
     }
 
-    /// <summary>The strength a Blessing goes to from <paramref name="level"/> (0 none, 1 plain, 2 empowered), or the same
-    /// one when it is already empowered.</summary>
+    /// <summary>The strength a Blessing goes to from <paramref name="level"/> (0 none, 1 plain, 2 empowered), or the
+    /// same one when it is already empowered.</summary>
     internal static byte Next(byte level) => (byte)Math.Min(level + 1, 2);
 
-    /// <summary>The Altar of the Deep's kind: a uniform pick (G) among those the clicker does not hold empowered, or among
-    /// all of them when it holds every one so.</summary>
+    /// <summary>The Altar of the Deep's kind: a uniform pick (G) among those the clicker does not hold empowered, or
+    /// among all of them when it holds every one so.</summary>
     static int DeepPick(Player player)
     {
         var held = Of(player);
-        int[] rising = [.. Enumerable.Range(0, Offerings.Length).Where(i => held is null || Next(held.Level[i]) != held.Level[i])];
+        int[] rising = [.. Enumerable.Range(0, Offerings.Length)
+            .Where(i => held is null || Next(held.Level[i]) != held.Level[i])];
         return rising.Length > 0 ? rising[AreaRng(player).Next(rising.Length)] : AreaRng(player).Next(Offerings.Length);
     }
 
-    /// <summary>A clicked altar: its Blessing (the Altar of the Deep's by <see cref="DeepPick"/>) for every character in
-    /// the area, also one between the two connections of its reload.</summary>
+    /// <summary>A clicked altar: its Blessing (the Altar of the Deep's by <see cref="DeepPick"/>) for every character
+    /// in the area, also one between the two connections of its reload.</summary>
     public static async Task Offer(IModuleContext module, Player player, string type)
     {
         if (Ended) return;
@@ -243,7 +257,8 @@ internal static class DeepwaterAltars
             }
             catch (Exception e) { module.Log($"{CharacterName(member)}: {Offerings[i].Buff} not sent: {e.Message}"); }
             try { await DeepwaterBuffs.SendStats(member, "Blessing of the Deep"); }
-            catch (Exception e) { module.Log($"{CharacterName(member)}: Blessing of the Deep stats not sent: {e.Message}"); }
+            catch (Exception e)
+            { module.Log($"{CharacterName(member)}: Blessing of the Deep stats not sent: {e.Message}"); }
         }
     }
 
@@ -271,8 +286,11 @@ internal static class DeepwaterAltars
             if (!Wanted()) return;
             if (worn.Icon[i] != 0)
             {
-                // The record keeps the old icon until it is gone: a right-click still ends it, and a failed send keeps it.
-                await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, worn.Icon[i]), "0x01c2 Blessing of the Deep replaced");
+                // The record keeps the old icon until it is gone: a right-click still ends it, and a failed send keeps
+                // it.
+                await global::Game.SendWorldRecord(player, player.Id,
+                    InstanceEntities.RemoveBuff(player.Id, worn.Icon[i]),
+                    "0x01c2 Blessing of the Deep replaced");
                 worn.Icon[i] = 0;
                 if (!Wanted()) return;
             }
@@ -283,7 +301,8 @@ internal static class DeepwaterAltars
             try
             {
                 await global::Game.SendWorldRecord(player, player.Id,
-                    InstanceEntities.AddBuff(player.Id, icon, blessing.Row, values: BuffRows.WireValues(BuffRows.Of(blessing.Row),
+                    InstanceEntities.AddBuff(player.Id, icon, blessing.Row,
+                        values: BuffRows.WireValues(BuffRows.Of(blessing.Row),
                         [.. blessing.Stats.Select(s => unchecked((uint)s.Value))])),
                     $"0x01c1 Blessing of the Deep {Offerings[i].Buff}");
             }
@@ -306,7 +325,8 @@ internal static class DeepwaterAltars
             try { await Wear(player, held, i); }
             catch (Exception e) { module.Log($"{CharacterName(player)}: {Offerings[i].Buff} not sent: {e.Message}"); }
         try { await DeepwaterBuffs.SendStats(player, "Blessing of the Deep"); }
-        catch (Exception e) { module.Log($"{CharacterName(player)}: Blessing of the Deep stats not sent: {e.Message}"); }
+        catch (Exception e)
+        { module.Log($"{CharacterName(player)}: Blessing of the Deep stats not sent: {e.Message}"); }
     }
 
     /// <summary>The player's Blessings changed: its cached stat sum (<see cref="Modifiers"/>) is out of date.</summary>
@@ -325,7 +345,8 @@ internal static class DeepwaterAltars
     /// <summary>GameEvents.BuffCancel: a right-click on a Blessing's icon ends that one.</summary>
     public static async Task<bool> Cancel(IModuleContext module, Player player, ushort buff)
     {
-        if (buff == 0 || player.Closed || player.LeavingArea || player.PlayerLife == 0 || Of(player) is not { } held) return false;
+        if (buff == 0 || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || Of(player) is not { } held) return false;
         Worn? worn;
         lock (held) worn = held.Worn;
         if (worn?.Wearer != player) return false;
@@ -342,7 +363,8 @@ internal static class DeepwaterAltars
                 // A replacement under way may have removed it. As in Wear, a failed send keeps the record.
                 if (worn.Icon[i] == buff)
                 {
-                    await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff), "0x01c2 Blessing of the Deep ends (cancelled)");
+                    await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff),
+                        "0x01c2 Blessing of the Deep ends (cancelled)");
                     worn.Icon[i] = 0;
                 }
             }

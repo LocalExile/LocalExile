@@ -383,8 +383,8 @@ public static partial class MapStrongboxes
                     && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, req.Unique)
                     && boxes.Any(b => b.X == req.X && b.Y == req.Y && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, b.Unique)))
                     continue;
-                // A Deepwater run is planned again after a module reload: a room's Vaal Vessel the instance keeps, opened
-                // or not, is not made a second time.
+                // A Deepwater run is planned again after a module reload: a room's Vaal Vessel the instance keeps,
+                // opened or not, is not made a second time.
                 if (req.TypeId == VaalVessel && boxes.Any(b => b.Type == VaalVessel && b.X == req.X && b.Y == req.Y))
                     continue;
                 int level = Math.Clamp(req.Level, 1, 100);
@@ -405,7 +405,9 @@ public static partial class MapStrongboxes
                     // A named type the server cannot create is not replaced by another box.
                     if (StrongboxCatalog.All.FirstOrDefault(t => t.Id == typeId) is not { } fixedKind)
                     {
-                        Console.WriteLine($"[map-content] strongboxes area={player.Layout.Id}: {typeId} is not a strongbox the server can create");
+                        Console.WriteLine(
+                            $"[map-content] strongboxes area={player.Layout.Id}: " +
+                                $"{typeId} is not a strongbox the server can create");
                         continue;
                     }
                     byte rarity = req.Rarity ?? (fixedKind.Rollable ? StrongboxMods.RollRarity(mods, random) : (byte)0);

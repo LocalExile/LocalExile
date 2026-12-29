@@ -12,7 +12,11 @@ namespace GameServer.Modules.Deepwater;
 /// counts, size mix, weights and amounts are guesses (marked G) where the client data gives none.</summary>
 internal static class DeepwaterLoot
 {
-    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop, WealthyBarrel, Altar }
+    public enum Kind
+    {
+        Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker,
+        DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop, WealthyBarrel, Altar,
+    }
 
     /// <summary>A node, chest or interactable of the run: its type and place, its object id now (an opened chest is created
     /// again under a new id, as Chest has no update reader), a node's Sulphur, and whether it was collected or used.</summary>
@@ -304,8 +308,8 @@ internal static class DeepwaterLoot
 
         foreach (var o in layout.Level?.RoomObjects ?? [])
         {
-            // Lost Ruins' rooms (CoralForest_VaalRuins_01 / _02) place seven Vaal Vessels each (the wiki: "Contains many
-            // Vaal Vessel strongboxes"), corrupted as a map's (their type's dropped_items_are_corrupted).
+            // Lost Ruins' rooms (CoralForest_VaalRuins_01 / _02) place seven Vaal Vessels each (the wiki: "Contains
+            // many Vaal Vessel strongboxes"), corrupted as a map's (their type's dropped_items_are_corrupted).
             if (o.Type == MapStrongboxes.VaalVessel)
             {
                 if (run.Board.CellAt((o.X, o.Y)) is not { } ruins) continue;
@@ -449,10 +453,10 @@ internal static class DeepwaterLoot
             run.Things.AddRange(things);
             run.SulphurCap = things.Where(t => t.Kind == Kind.Node).Sum(t => t.Sulphur);
         }
-        // After the chart's boxes, so those still roll their rarity and mods first. The vessels' places are taken from the
-        // start and `random` is one stream for every cell: once a spot they block is drawn again, everything drawn after it,
-        // later cells' too, can differ from a plan without them (node and object counts, kinds and places, chart box places,
-        // the Sulphur total).
+        // After the chart's boxes, so those still roll their rarity and mods first. The vessels' places are taken from
+        // the start and `random` is one stream for every cell: once a spot they block is drawn again, everything drawn
+        // after it, later cells' too, can differ from a plan without them (node and object counts, kinds and places,
+        // chart box places, the Sulphur total).
         strongboxes.AddRange(vessels);
         log($"Allflame loot: {things.Count(t => t.Kind == Kind.Node)} Sulphur nodes ({run.SulphurCap} Sulphur at level {run.Level}, balance {BalanceAt(run.Level)}), "
             + string.Join(", ", things.Where(t => t.Kind != Kind.Node).GroupBy(t => t.Kind).Select(g => $"{g.Count()} {g.Key}"))

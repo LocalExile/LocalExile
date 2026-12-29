@@ -3100,7 +3100,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             // Prepared here so the log names what drops; the ground add does not prepare it again.
             var item = GameEvents.PrepareGroundItem(player,
                 ItemCatalog.Create(bt) with { StackSize = (ushort)Math.Clamp(qty, 1, ushort.MaxValue) });
-            string name = item.TypeHash == bt.Hash ? offer.DisplayName : ItemsFor(player).ByHash(item.TypeHash)?.Name ?? offer.DisplayName;
+            string name = item.TypeHash == bt.Hash
+                ? offer.DisplayName : ItemsFor(player).ByHash(item.TypeHash)?.Name ?? offer.DisplayName;
             await DropGroundItem(player, at, item, $"Sanctum {label} Reward ({item.StackSize}x {name})");
             dropped++;
         }

@@ -856,9 +856,9 @@ public sealed class ItemDrops
             : null;
     }
 
-    /// <summary>The Ids of the unscoped card pool (no boss, boss-only or source-limited cards) and of the cards this area
-    /// lists, never a boss-only one. Cards tied to other maps stay in the unscoped pool, unlike a map kill's.
-    /// Drop levels are the caller's.</summary>
+    /// <summary>The Ids of the unscoped card pool (no boss, boss-only or source-limited cards) and of the cards this
+    /// area lists, never a boss-only one. Cards tied to other maps stay in the unscoped pool, unlike a map kill's. Drop
+    /// levels are the caller's.</summary>
     public HashSet<string> CardIdsAllowedIn(string areaId, int mapTier, string? secondaryArea = null)
     {
         var state = CurrentState();
@@ -867,7 +867,8 @@ public sealed class ItemDrops
             : index.CampaignByAreaId.GetValueOrDefault(areaId);
         HashSet<string> ids = [.. state.GenericCards.Select(t => t.Id)];
         if (areaAllowed is not null)
-            ids.UnionWith(state.Cards.Where(t => InSet(areaAllowed, t) && !InSet(index.BossExclusiveCards, t)).Select(t => t.Id));
+            ids.UnionWith(state.Cards
+                .Where(t => InSet(areaAllowed, t) && !InSet(index.BossExclusiveCards, t)).Select(t => t.Id));
         return ids;
     }
 

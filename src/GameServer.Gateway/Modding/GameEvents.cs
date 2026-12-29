@@ -909,8 +909,8 @@ public static class GameEvents
     // What preparation answered: a caller that prepares before InstanceGround.Add must not roll the same drop again.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, object> PreparedDrops = new();
 
-    /// <summary>Runs <see cref="GroundItemPreparing"/> once per drop: an item it has already answered with is returned as
-    /// it is (a converted currency is never converted again).</summary>
+    /// <summary>Runs <see cref="GroundItemPreparing"/> once per drop: an item it has already answered with is returned
+    /// as it is (a converted currency is never converted again).</summary>
     public static Item PrepareGroundItem(Player player, Item item)
     {
         var subs = GroundItemPreparing.SubscribersArray(player);
@@ -1702,12 +1702,14 @@ public static class GameEvents
     /// what it runs (the Pantheon's "pantheon").</summary>
     public static readonly GameEvent<Action<Player, System.Text.Json.Nodes.JsonObject>> StateBuilding = new();
     public static readonly GameEvent<Func<Player, Dictionary<uint, int>, Dictionary<uint, int>>> PlayerStatSources = new();
-    /// <summary>Modifiers a player holds that count like an allocated passive's: a subscriber adds them while the equipment
-    /// and passive stats are summed, so conditional ids are resolved and the conditions read from stats (Elusive) see them,
-    /// which <see cref="PlayerStatSources"/> is too late for. The sum is cached: when a subscriber's answer changes, it
-    /// bumps <see cref="SourceRevisionClock"/> and invalidates the player's stat sources.</summary>
+    /// <summary>Modifiers a player holds that count like an allocated passive's: a subscriber adds them while the
+    /// equipment and passive stats are summed, so conditional ids are resolved and the conditions read from stats
+    /// (Elusive) see them, which <see cref="PlayerStatSources"/> is too late for. The sum is cached: when a
+    /// subscriber's answer changes, it bumps <see cref="SourceRevisionClock"/> and invalidates the player's stat
+    /// sources.</summary>
     public static readonly GameEvent<Action<Player, Dictionary<uint, int>>> PlayerModifiers = new();
-    /// <summary>Runs <see cref="PlayerModifiers"/> on the sum being built; a subscriber that throws is skipped.</summary>
+    /// <summary>Runs <see cref="PlayerModifiers"/> on the sum being built; a subscriber that throws is
+    /// skipped.</summary>
     public static void AddPlayerModifiers(Player player, Dictionary<uint, int> modifiers)
     {
         var subscribers = PlayerModifiers.SubscribersArray(player);

@@ -1107,7 +1107,9 @@ public sealed class MapOreEncounter
             var pos = ScatterPos(player.Layout, (node.X, node.Y), rng);
             var ground = new WorldItemObject(pos.X, pos.Y, prepared);
             uint gid = player.Instance.Ground.Add(ground, player);
-            await Shared(player, member => SendGroundItem(member, gid, ground, $"Lost Shipment drop: {ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name}", justDropped: true));
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            await Shared(player, member => SendGroundItem(member, gid, ground, $"Lost Shipment drop: {name}",
+                justDropped: true));
         }
         foreach (var member in InstanceMembers(player))
             await PlayerOf(member).Tell("Opened a Lost Shipment!");
