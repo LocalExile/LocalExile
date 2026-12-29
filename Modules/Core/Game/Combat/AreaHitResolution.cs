@@ -488,7 +488,8 @@ public static partial class Game
                 sweepWeaponClass, skillGet, local ?? new Dictionary<uint, int>()),
             OffSweepStun = offInputs is not null
                 ? CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
-                    sweepWeaponClass, skillGet, offHandLocal ?? new Dictionary<uint, int>())
+                    !state.Spell ? (secondSweepWeaponClass ?? "") : null, skillGet,
+                    offHandLocal ?? new Dictionary<uint, int>())
                 : null,
             HitCoreFast = CaptureSweepHitCoreFast(player, playerStats),
             WeaponAttack = weaponAttack,
