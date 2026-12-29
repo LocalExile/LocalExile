@@ -284,6 +284,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Direct-cast Raging Spirits walk toward the aim point; combat and defensive follow take over (takeover not run live).
 - A newly summoned Raging Spirit walks toward the cursor (not checked with a real client).
+- A Raging Spirit summoned by a direct cast walks toward the cursor (not checked with a real client).
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
