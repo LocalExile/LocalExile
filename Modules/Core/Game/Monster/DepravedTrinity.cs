@@ -848,11 +848,13 @@ public static class DepravedTrinity
             else if (effect == 8878)
             {
                 var projectile = Game.SkillsFor(c).MonsterProjectile(effect) ?? new("Metadata/Projectiles/UnholyTrioBallLightning", 400, false, 2);
+                var party = new PartyShot();
                 foreach (var p in Present.Where(Awake))
                 { var s = ProjectilesFor(p); s.Advance();
                     s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + 1.5),
                         () => !IsStopped && MonsterActionCurrent(p, id, boss, generation),
-                        () => MonsterProjectileUse(s, id, boss, attack with { Projectile = projectile }, projectile, generation, orderedAim: aim)); }
+                        () => MonsterProjectileUse(s, id, boss, party.For(attack, p) with { Projectile = projectile },
+                            projectile, generation, orderedAim: aim)); }
             }
             else hits.Add(new(now + attack.Seconds * .6, effect, from, effect == 406 ? 12 : effect == 209 ? 25 : 30,
                 effect is 406 or 209 ? "" : Art + "Boss/slam_impact/slam_impact.ao", Generation: generation, Facing: effect == 209 ? aim : null));

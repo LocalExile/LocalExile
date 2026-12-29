@@ -752,6 +752,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29.3d; the immunity not tried there).
 - A Marceus statue (The Marketplace's or a map's), the Emperor Radiant statue or a Perandus guard under Tempest Shield
   lashes back with lightning on a block (headless only).
+- A shared monster shot hits a Dark Effigy or observed ally as in solo play. Docs: [11](../docs/protocol/11-skills.md).
 
 ## Not working yet
 

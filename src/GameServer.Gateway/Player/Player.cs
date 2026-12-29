@@ -250,6 +250,8 @@ public sealed class MonsterFirstBlow(int more)
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
     public Action? AreaHitConfirmed { get; init; }
+    /// <summary>Set by the module when several releases stand for one attack; its receivers read it.</summary>
+    public object? SharedShot { get; init; }
     public double DamagingAilmentFactor { get; init; } = 1;
     public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }

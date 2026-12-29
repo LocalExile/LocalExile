@@ -789,6 +789,7 @@ static partial class Sirus
                     Y: mouth.Y + (int)Math.Round(Math.Sin(angle) * 6 + sideY * flank * lane));
                 var to = (X: mouth.X + (int)Math.Round(Math.Cos(angle) * length + sideX * flank * lane),
                     Y: mouth.Y + (int)Math.Round(Math.Sin(angle) * length + sideY * flank * lane));
+                var party = new PartyShot();
                 foreach (var p in Present.Where(p => p.PlayerLife > 0).ToArray())
                 {
                     var session = ProjectilesFor(p);
@@ -799,7 +800,7 @@ static partial class Sirus
                         {
                             double flight = Math.Max(SystemSettings.Default.ProjectileMaximumRangeCells,
                                 Distance(from, to) + 8);
-                            var use = MonsterProjectileUse(session, id, body!, orbAttack with
+                            var use = MonsterProjectileUse(session, id, body!, party.For(orbAttack, p) with
                                 { Projectile = shot, Damage = orbAttack.Damage.Scale(.5) }, shot with { Count = 1 },
                                 generation, orderedAim: to, releasedFrom: from);
                             return use with { Profile = use.Profile with

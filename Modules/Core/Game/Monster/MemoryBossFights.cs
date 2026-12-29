@@ -1854,8 +1854,10 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                     var ring = new List<(double, double)>();
                     for (int k = 0; k < count; k++) if (!skipped.Contains(k)) ring.Add((0, k * Math.Tau / count));
                     int action = boss.ActionGeneration;
+                    var party = new PartyShot();
+                    ushort sequence = boss.NextSequence();
                     foreach (var peer in Watchers())
-                        LaunchMonsterProjectileSweep(peer, id, boss, nova with { Range = EyebeamLength }, shot, action, facing, boss.NextSequence(), ring);
+                        LaunchMonsterProjectileSweep(peer, id, boss, nova with { Range = EyebeamLength }, shot, action, facing, sequence, ring, party);
                 });
             }
             return;
@@ -2600,9 +2602,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                     At(now + i * ChaosShotGap, (player, _) =>
                     {
                         if (generation != portalGeneration || boss.Dead) return Task.CompletedTask;
+                        var party = new PartyShot();
+                        ushort sequence = boss.NextSequence();
                         foreach (var peer in Watchers())
-                            LaunchMonsterProjectile(peer, id, boss, shot, projectile, boss.ActionGeneration,
-                                orderedAim: aim, sequence: boss.NextSequence(), releasedFrom: portal);
+                            LaunchPartyMonsterProjectile(peer, id, boss, shot, projectile, boss.ActionGeneration,
+                                orderedAim: aim, sequence: sequence, releasedFrom: portal, party: party);
                         return Task.CompletedTask;
                     });
         }
