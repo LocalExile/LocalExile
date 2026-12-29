@@ -206,8 +206,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   model's own `open` clip with its lid sounds, the rarity's `ChestEffects` glow while closed and its open effect, the
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
   frames after the click, and the items drop only once all the guards are dead.
-  Firestorm and Lightning Storm hit the cells the client draws its strikes on (`ClientStorm`), with the map's area
-  modifiers in both; the impacts are timed from the cast's send with the client's fall time (not checked live since).
+  Firestorm and Lightning Storm hit the cells the client draws its strikes on (`ClientStorm`,
+  [03](../docs/protocol/03-area-and-world.md)); their strike times are not checked live.
   The same goes for the storm traps on a Betrayal safehouse's reward chest (not checked live).
   Putrifying checks corpses through the last wave.
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
@@ -216,7 +216,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush.
-  The Vaalsmithed and Of the Vaal daemons act (`StrongboxDaemonSpells.cs`; Volcanic Fissure not checked live).
+  The Vaalsmithed and Of the Vaal daemons act (`StrongboxDaemonSpells.cs`; Volcanic Fissure not checked live on 3.29.3d).
   Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
