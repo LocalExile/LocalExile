@@ -67,7 +67,7 @@ public static class CommandsFeature
             await SendResync(player, "/oosme");
             await player.Commands!.Reply("Resynced.");
         })
-        .Add("bug", "/bug <message> | confirm [id] | list (capture or submit a bug report)", async args =>
+        .Add("bug", "/bug <message> | confirm [code] | list (capture or submit a bug report)", async args =>
             await BugReportService.Default.HandleCommandAsync(player, string.Join(' ', args), player.Commands!.Reply));
     }
 

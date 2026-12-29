@@ -487,6 +487,11 @@ by then; a player who enters meanwhile sees it too. The `.ao` can be a game file
 effect's first clip, which also fires the clip's sounds (`playClip: false` leaves it still), and returns the object's
 id. A Core module reload drops the pending removal: the effect then lasts until the area ends.
 
+Bug reporting: `Game.BugReports.CaptureAsync(player, new BugReportRequest(summary, description, category, submitNow))`
+captures a redacted local draft (and optionally submits it off-frame) under the same per-player cooldown, ownership,
+and relay rules as `/bug`; `Game.BugReports.SubmitAsync(player, reportIdOrShortId)` submits an owned draft by full ID
+or case-insensitive 4-character short code. See [bug-reporting.md](bug-reporting.md).
+
 The PR tests check compiled official mods against the proposed server. From the repository root, run
 `dotnet build GameServer.slnx -c Release`, then `dotnet run --project scripts/dev/mod-compat -c Release`.
 The check verifies each release ZIP's SHA-256 and reports the mod and signature for each missing server reference.

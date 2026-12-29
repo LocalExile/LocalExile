@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -28,7 +27,10 @@ public sealed partial class BugReportStore : IBugReportStore
     readonly Lock _gate = new();
     readonly int _retentionLimit;
 
-    [GeneratedRegex(@"\Abr-\d{8}-\d{6}-[0-9a-f]{4}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 250)]
+    [GeneratedRegex(
+        @"\Abr-\d{8}-\d{6}-(?:[23456789abcdefghjkmnpqrstvwxyz]{4}|[0-9a-f]{4})\z",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 250)]
     private static partial Regex ReportIdRegex();
 
     public string ReportsDirectory { get; }
@@ -44,14 +46,12 @@ public sealed partial class BugReportStore : IBugReportStore
         _retentionLimit = Math.Max(1, retentionLimit);
     }
 
-    /// <summary>Generates a schema-compliant report ID: <c>br-YYYYMMDD-HHMMSS-&lt;4hex&gt;</c>.</summary>
+    /// <summary>Generates a schema-compliant report ID: <c>br-YYYYMMDD-HHMMSS-&lt;4char&gt;</c>.</summary>
     public static string GenerateId(DateTimeOffset? utcNow = null)
     {
         var ts = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
-        Span<byte> random = stackalloc byte[2];
-        RandomNumberGenerator.Fill(random);
-        string hex = Convert.ToHexString(random).ToLowerInvariant();
-        return string.Create(CultureInfo.InvariantCulture, $"br-{ts:yyyyMMdd}-{ts:HHmmss}-{hex}");
+        string code = BugReportIds.GenerateShortCode();
+        return string.Create(CultureInfo.InvariantCulture, $"br-{ts:yyyyMMdd}-{ts:HHmmss}-{code}");
     }
 
     public static bool IsValidId(string? id) => !string.IsNullOrEmpty(id) && ReportIdRegex().IsMatch(id);

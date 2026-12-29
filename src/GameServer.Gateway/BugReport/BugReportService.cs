@@ -63,7 +63,7 @@ public sealed class BugReportService
         string trimmed = rawArgument?.Trim() ?? "";
         if (trimmed.Length == 0 || trimmed.Equals("help", StringComparison.OrdinalIgnoreCase))
         {
-            await reply("Usage: /bug <message> | /bug confirm [id] | /bug list");
+            await reply("Usage: /bug <message> | /bug confirm [code] | /bug list");
             return;
         }
 
@@ -90,6 +90,144 @@ public sealed class BugReportService
         var redacted = BuildRedactedDraft(player, message, category);
         _store.Save(redacted);
         return redacted;
+    }
+
+    /// <summary>
+    /// Mod-facing capture API: validates input, enforces capture cooldown, saves a redacted local draft,
+    /// and optionally submits it off-frame when <see cref="BugReportRequest.SubmitNow"/> is true.
+    /// </summary>
+    public async Task<BugReportOutcome> CaptureAsync(
+        Player player,
+        BugReportRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        ArgumentNullException.ThrowIfNull(request);
+
+        string summary = request.Summary?.Trim() ?? "";
+        if (summary.Length == 0)
+            return new BugReportOutcome(false, Error: "Bug report summary must not be empty.");
+
+        if (!TryConsumeCooldown(_lastCaptureTick, player, out double waitSeconds))
+        {
+            return new BugReportOutcome(false, Error: string.Create(CultureInfo.InvariantCulture,
+                $"Please wait {waitSeconds:0.#}s before capturing another bug report."));
+        }
+
+        string category = BugReportCategory.Normalize(request.Category);
+        BugReport draft;
+        try
+        {
+            draft = BuildRedactedDraft(player, summary, category, request.Description);
+            await RunOffFrame(() => _store.Save(draft), cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[bug-report] mod capture failed: {ServerLog.Describe(ex)}");
+            return new BugReportOutcome(false, Error: "Failed to save bug report locally; see server log.");
+        }
+
+        string shortId = BugReportIds.ShortCode(draft.Id);
+        if (!request.SubmitNow)
+            return new BugReportOutcome(true, ReportId: draft.Id, ShortId: shortId);
+
+        if (!_relay.IsConfigured)
+        {
+            return new BugReportOutcome(
+                true,
+                ReportId: draft.Id,
+                ShortId: shortId,
+                Error: "Saved locally (auto-upload disabled).");
+        }
+
+        if (!TryConsumeCooldown(_lastSubmitTick, player, out double submitWait))
+        {
+            return new BugReportOutcome(
+                false,
+                ReportId: draft.Id,
+                ShortId: shortId,
+                Error: string.Create(CultureInfo.InvariantCulture,
+                    $"Please wait {submitWait:0.#}s before submitting another bug report."));
+        }
+
+        return await SubmitLockedOffFrameAsync(draft, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Mod-facing submit API: resolves an owned report by full ID or case-insensitive 4-char short code
+    /// (or latest draft when blank), enforces cooldown and concurrency limits, and submits off-frame.
+    /// </summary>
+    public async Task<BugReportOutcome> SubmitAsync(
+        Player player,
+        string reportIdOrShortId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+
+        string requested = reportIdOrShortId?.Trim() ?? "";
+        if (requested.Length > 0
+            && !BugReportStore.IsValidId(requested)
+            && !BugReportIds.IsValidShortCode(requested))
+        {
+            string safeId = BugReportRedactor.SanitizeSingleLine(requested, 64);
+            return new BugReportOutcome(false, Error: $"Invalid bug report id '{safeId}'.");
+        }
+
+        if (!_relay.IsConfigured)
+            return new BugReportOutcome(false, Error: "Bug relay is disabled.");
+
+        string ownerKey = PlayerKey(player);
+        BugReport? target = requested.Length == 0
+            ? await RunOffFrame(() => FindLatestAccessibleDraft(ownerKey), cancellationToken).ConfigureAwait(false)
+            : await RunOffFrame(() => ResolveAccessibleReport(requested, ownerKey), cancellationToken)
+                .ConfigureAwait(false);
+
+        if (target is null)
+        {
+            string err = requested.Length == 0
+                ? "No draft bug report found."
+                : $"Bug report '{requested}' not found.";
+            return new BugReportOutcome(false, Error: err);
+        }
+
+        string shortId = BugReportIds.ShortCode(target.Id);
+        if (string.Equals(target.Status, BugReportStatus.Reported, StringComparison.OrdinalIgnoreCase))
+        {
+            string? existingUrl = BugReportRelayClient.IsValidGitHubIssueUrl(target.Submission?.IssueUrl)
+                ? target.Submission!.IssueUrl
+                : null;
+            return new BugReportOutcome(
+                false,
+                ReportId: target.Id,
+                ShortId: shortId,
+                IssueUrl: existingUrl,
+                Error: $"Report {shortId} was already reported.");
+        }
+
+        if (_inFlightIds.ContainsKey(target.Id))
+        {
+            return new BugReportOutcome(
+                false,
+                ReportId: target.Id,
+                ShortId: shortId,
+                Error: $"Report {shortId} is already being submitted.");
+        }
+
+        if (!TryConsumeCooldown(_lastSubmitTick, player, out double waitSeconds))
+        {
+            return new BugReportOutcome(
+                false,
+                ReportId: target.Id,
+                ShortId: shortId,
+                Error: string.Create(CultureInfo.InvariantCulture,
+                    $"Please wait {waitSeconds:0.#}s before submitting another bug report."));
+        }
+
+        return await SubmitLockedOffFrameAsync(target, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -161,7 +299,11 @@ public sealed class BugReportService
     public static bool IsPlayerStillHere(Player player) =>
         !player.Closed && !player.LeavingArea && player.HasClient && !Program.OutputEnded(player);
 
-    BugReport BuildRedactedDraft(Player player, string message, string category = BugReportCategory.Gameplay)
+    BugReport BuildRedactedDraft(
+        Player player,
+        string message,
+        string category = BugReportCategory.Gameplay,
+        string? explicitDescription = null)
     {
         ArgumentNullException.ThrowIfNull(player);
         DateTimeOffset now = _time.GetUtcNow();
@@ -171,7 +313,9 @@ public sealed class BugReportService
         string summary = trimmed.Length <= _options.MaxSummaryLength
             ? trimmed
             : BugReportRedactor.SliceHeadSafe(trimmed, _options.MaxSummaryLength);
-        string description = trimmed.Length > _options.MaxSummaryLength ? trimmed : "";
+        string description = !string.IsNullOrWhiteSpace(explicitDescription)
+            ? explicitDescription.Trim()
+            : (trimmed.Length > _options.MaxSummaryLength ? trimmed : "");
 
         string? pobCode = null;
         try
@@ -254,20 +398,23 @@ public sealed class BugReportService
             return;
         }
 
+        string shortId = BugReportIds.ShortCode(draft.Id);
         string areaLabel = draft.Area is { } area ? $"{area.WorldAreaId} ({area.X},{area.Y})" : "unknown area";
         int pobChars = draft.PobCode?.Length ?? 0;
         int pktChars = draft.Diagnostics?.PacketHistory.Length ?? 0;
-        string captureLine = $"Captured {draft.Id} ({areaLabel}, PoB {pobChars} chars, packets {pktChars} chars).";
+        string captureLine = $"Captured {shortId} ({areaLabel}, PoB {pobChars} chars, packets {pktChars} chars).";
 
         if (_options.RequireConfirm)
         {
-            await reply($"{captureLine} Type /bug confirm {draft.Id} to submit (or review in Waypoint).");
+            await reply(
+                $"{captureLine} Type /bug confirm (latest) or /bug confirm {shortId} " +
+                "to submit (or review in Waypoint).");
             return;
         }
 
         if (!_relay.IsConfigured)
         {
-            await reply($"{captureLine} Relay disabled; saved locally as {draft.Id}.");
+            await reply($"{captureLine} Relay disabled; saved locally as {shortId} ({draft.Id}).");
             return;
         }
 
@@ -292,7 +439,9 @@ public sealed class BugReportService
 
     async Task HandleConfirmAsync(Player player, string requestedId, Func<string, Task> reply)
     {
-        if (requestedId.Length > 0 && !BugReportStore.IsValidId(requestedId))
+        if (requestedId.Length > 0
+            && !BugReportStore.IsValidId(requestedId)
+            && !BugReportIds.IsValidShortCode(requestedId))
         {
             string safeId = BugReportRedactor.SanitizeSingleLine(requestedId, 64);
             await reply($"Invalid bug report id '{safeId}'.");
@@ -306,9 +455,9 @@ public sealed class BugReportService
             return;
         }
 
-        if (requestedId.Length > 0 && _inFlightIds.ContainsKey(requestedId))
+        if (BugReportStore.IsValidId(requestedId) && _inFlightIds.ContainsKey(requestedId))
         {
-            await reply($"Report {requestedId} is already being submitted.");
+            await reply($"Report {BugReportIds.ShortCode(requestedId)} is already being submitted.");
             return;
         }
 
@@ -325,26 +474,27 @@ public sealed class BugReportService
         }
         else
         {
-            target = await RunOffFrame(() => _store.Load(requestedId)).ConfigureAwait(false);
-            if (target is null || !CanAccessReport(target, ownerKey))
+            target = await RunOffFrame(() => ResolveAccessibleReport(requestedId, ownerKey)).ConfigureAwait(false);
+            if (target is null)
             {
                 await reply($"Bug report '{requestedId}' not found.");
                 return;
             }
         }
 
+        string shortId = BugReportIds.ShortCode(target.Id);
         if (string.Equals(target.Status, BugReportStatus.Reported, StringComparison.OrdinalIgnoreCase))
         {
             string url = BugReportRelayClient.IsValidGitHubIssueUrl(target.Submission?.IssueUrl)
                 ? target.Submission!.IssueUrl!
                 : "(no URL)";
-            await reply($"Report {target.Id} was already reported: {url}");
+            await reply($"Report {shortId} was already reported: {url}");
             return;
         }
 
         if (_inFlightIds.ContainsKey(target.Id))
         {
-            await reply($"Report {target.Id} is already being submitted.");
+            await reply($"Report {shortId} is already being submitted.");
             return;
         }
 
@@ -364,13 +514,61 @@ public sealed class BugReportService
         bool handedOff = false;
         try
         {
-            await reply($"Submitting bug report {target.Id}...");
+            await reply($"Submitting bug report {shortId}...");
             QueueSubmitOffFrame(player, target, reply);
             handedOff = true;
         }
         finally
         {
             if (!handedOff) ReleaseUploadSlot(target.Id);
+        }
+    }
+
+    BugReport? ResolveAccessibleReport(string idOrShortCode, string ownerKey)
+    {
+        if (BugReportStore.IsValidId(idOrShortCode))
+        {
+            var exact = _store.Load(idOrShortCode);
+            return exact is not null && CanAccessReport(exact, ownerKey) ? exact : null;
+        }
+
+        if (!BugReportIds.IsValidShortCode(idOrShortCode))
+            return null;
+
+        var recent = _store.ListRecent(_options.RetentionLimit);
+        BugReport? reportedFallback = null;
+        foreach (var report in recent)
+        {
+            if (!CanAccessReport(report, ownerKey)) continue;
+            if (!string.Equals(BugReportIds.ShortCode(report.Id), idOrShortCode, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!string.Equals(report.Status, BugReportStatus.Reported, StringComparison.OrdinalIgnoreCase))
+                return report;
+            reportedFallback ??= report;
+        }
+        return reportedFallback;
+    }
+
+    async Task<BugReportOutcome> SubmitLockedOffFrameAsync(BugReport target, CancellationToken cancellationToken)
+    {
+        string shortId = BugReportIds.ShortCode(target.Id);
+        if (!TryAcquireUploadSlot(target.Id, out string? rejectMessage))
+            return new BugReportOutcome(false, ReportId: target.Id, ShortId: shortId, Error: rejectMessage);
+
+        try
+        {
+            var (updated, result) = await RunOffFrameAsync(
+                () => SubmitReportAsync(target, cancellationToken), cancellationToken).ConfigureAwait(false);
+            if (result.Sent && BugReportRelayClient.IsValidGitHubIssueUrl(result.IssueUrl))
+                return new BugReportOutcome(true, ReportId: updated.Id, ShortId: shortId, IssueUrl: result.IssueUrl);
+
+            string safeError = BugReportRedactor.SanitizeSingleLine(result.Error, 200);
+            if (safeError.Length == 0) safeError = "Relay submission failed.";
+            return new BugReportOutcome(false, ReportId: updated.Id, ShortId: shortId, Error: safeError);
+        }
+        finally
+        {
+            ReleaseUploadSlot(target.Id);
         }
     }
 
@@ -390,7 +588,7 @@ public sealed class BugReportService
     {
         if (!_inFlightIds.TryAdd(reportId, 0))
         {
-            rejectMessage = $"Report {reportId} is already being submitted.";
+            rejectMessage = $"Report {BugReportIds.ShortCode(reportId)} is already being submitted.";
             return false;
         }
 
@@ -429,7 +627,7 @@ public sealed class BugReportService
                     if (safeError.Length == 0) safeError = "relay error";
                     string message = result.Sent && BugReportRelayClient.IsValidGitHubIssueUrl(result.IssueUrl)
                         ? $"Reported: {result.IssueUrl}"
-                        : $"Failed: {safeError} (saved locally as {updated.Id})";
+                        : $"Failed: {safeError} (saved locally as {BugReportIds.ShortCode(updated.Id)})";
 
                     await reply(message).ConfigureAwait(false);
                 }
@@ -455,13 +653,27 @@ public sealed class BugReportService
         }
     }
 
-    static Task<T> RunOffFrame<T>(Func<T> work)
+    static Task<T> RunOffFrame<T>(Func<T> work, CancellationToken cancellationToken = default)
     {
         bool suppress = !ExecutionContext.IsFlowSuppressed();
         AsyncFlowControl flow = suppress ? ExecutionContext.SuppressFlow() : default;
         try
         {
-            return Task.Run(work);
+            return Task.Run(work, cancellationToken);
+        }
+        finally
+        {
+            if (suppress) flow.Undo();
+        }
+    }
+
+    static Task<T> RunOffFrameAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken = default)
+    {
+        bool suppress = !ExecutionContext.IsFlowSuppressed();
+        AsyncFlowControl flow = suppress ? ExecutionContext.SuppressFlow() : default;
+        try
+        {
+            return Task.Run(work, cancellationToken);
         }
         finally
         {
@@ -549,7 +761,7 @@ public sealed class BugReportService
     {
         if (reports.Count == 0) return "No local bug reports saved.";
         return string.Join('\n', reports.Select(r =>
-            $"{r.Id} [{r.Status}] {TruncateLine(r.Summary, 80)}"));
+            $"{BugReportIds.ShortCode(r.Id)} [{r.Status}] {TruncateLine(r.Summary, 80)}"));
     }
 
     static string TruncateLine(string text, int maxLength) =>

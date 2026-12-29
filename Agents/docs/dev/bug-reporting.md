@@ -7,16 +7,21 @@ How the Gateway captures local bug reports, scrubs private data, enforces co-op 
 `Modules/Core/Player/Commands/` routes both `C->S 0x16` row 14 (`/bug`) and chat `/bug` to `BugReportService.Default`:
 
 - `/bug <message>` — captures area, environment, character PoB export, recent packet history, and server trace into a
-  local `Draft` JSON file. When `RequireConfirm` is true (default), the report stays local until confirmed.
-- `/bug confirm [id]` — submits the player's latest owned `Draft` (or the specified owned report id) to the configured
-  relay off-frame and updates the local JSON status to `Reported` or `Failed`.
-- `/bug list` — lists up to 10 recent local reports owned by the calling player.
+  local `Draft` JSON file and displays its 4-character short code (e.g. `k4m9`). When `RequireConfirm` is true
+  (default), the report stays local until confirmed via `/bug confirm` (latest) or `/bug confirm <code|id>`.
+- `/bug confirm [code]` — submits the player's latest owned `Draft` (or the specified owned report by exact full ID
+  or case-insensitive 4-character short code) to the configured relay off-frame and updates the local JSON status to
+  `Reported` or `Failed`.
+- `/bug list` — lists up to 10 recent local reports owned by the calling player with their 4-character short codes.
 
 ## Local storage and co-op ownership
 
-`BugReportStore` writes `bug-report-schema-v1` JSON files (`br-YYYYMMDD-HHMMSS-<4hex>.json`) to `ReportsDirectory`
+`BugReportStore` writes `bug-report-schema-v1` JSON files (`br-YYYYMMDD-HHMMSS-<4char>.json`) to `ReportsDirectory`
 using atomic sibling temp-file writes (UTF-8 without BOM, LF newlines), rejecting symlinks/reparse points and files
-over 256 KiB. Retention pruning removes oldest non-`Draft` files first before pruning oldest `Draft` files.
+over 256 KiB. Newly generated trailing 4-character codes use an unambiguous lowercase Crockford-style alphabet
+(`23456789abcdefghjkmnpqrstvwxyz`, excluding `0/o/1/i/l/u`), while legacy 4-hex drafts on disk remain readable and
+confirmable. `BugReportIds.ShortCode(fullId)` extracts the trailing 4-character code. Retention pruning removes oldest
+non-`Draft` files first before pruning oldest `Draft` files.
 
 Each in-game draft persists a local-only `ownerKey` derived from `Character.Account` (falling back to `Character.Id`,
 `Character.Name`, or remote IP). `CanAccessReport` fails closed: `/bug list` and `/bug confirm` only access reports
@@ -47,3 +52,18 @@ and per-player cooldowns.
 | `LOCALEXILE_BUG_RELAY_URL` | Relay endpoint (`off`/`0`/`false`/`disabled`/`none` keeps reporting local-only) |
 | `LOCALEXILE_BUG_REQUIRE_CONFIRM` | Set `0`/`false`/`off` to submit immediately on `/bug <message>` |
 | `LOCALEXILE_SERVER_COMMIT` | Override commit SHA recorded in `environment.serverCommit` |
+
+## Mod-facing API (`Game.BugReports`)
+
+Mods can capture and submit reports for a player through `Game.BugReports` (`Modules/Core/Game/BugReports.cs`), backed
+by `BugReportService.Default` and wired on `GameModule.Load`:
+
+- `Game.BugReports.CaptureAsync(player, new BugReportRequest(summary, description, category, submitNow), ct)` —
+  validates `player` and non-empty `Summary`, normalizes `Category` against `BugReportCategory` (defaulting to
+  `gameplay`), enforces the per-player capture cooldown, redacts all fields (including `Description`), and saves
+  atomically. When `SubmitNow` is true, submits via the same cooldown, concurrency slot, and off-frame relay pipeline
+  (if the relay is disabled, keeps the saved draft and returns `Ok: true` with `ReportId`, `ShortId`, and a local-save
+  note in `Error`).
+- `Game.BugReports.SubmitAsync(player, reportIdOrShortId, ct)` — resolves an owned report by exact full ID,
+  case-insensitive 4-character short code, or latest owned draft when empty, enforces cooldown and concurrency limits,
+  and submits off-frame, returning `BugReportOutcome`.
