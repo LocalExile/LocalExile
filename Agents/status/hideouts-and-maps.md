@@ -187,11 +187,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Olmec's Sanctum central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
   Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
+- Hideout editor supports in-place variations (`0x02bc`), mirroring (`0x01bf`), `0x5d` reclaim by record ID, and
+  singleton station/NPC placement and skin replacement (verified live in 3.29.3d, including cold re-entry).
 
 ## Partly working
 
-- Hideout editor supports in-place variations (`0x02bc`), mirroring (`0x01bf`), `0x5d` reclaim by record ID, and
-  singleton station/NPC placement and skin replacement (live check pending).
 - Olmec's four wing doors and late-entry return passed live on production `48530ee95e` with the route fix.
   The newer main integration is checked offline ([maps](../docs/game/maps.md#in-this-server-today)).
 - Hideout NPCs use HideoutNPCs.dat (Eagon 1493), unified scenes, plaque 0x0018/icon, 0x015f trackers (live pending).
