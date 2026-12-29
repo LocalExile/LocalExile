@@ -324,6 +324,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Splash damage (hit damage verified live). The splash onto nearby targets is not dealt.
 - Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions;
   several summon none yet (headless check). Xixic's offering glow on its minions was seen on 3.29.3d.
+- Chayula's mass Flicker Strike blinks beside a player for each of its five hits (not checked on screen).
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.

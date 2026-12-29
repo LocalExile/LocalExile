@@ -886,6 +886,11 @@ public static class BossKits
                 kit.Add(new(effect, ScaleNewNativeAction(retract), cooldown));
                 continue;
             }
+            if (BreachMassFlicker.Handles(variety, effect))
+            {
+                kit.Add(new(effect, ScaleNewNativeAction(BreachMassFlicker.Build(player, variety, level, id)), cooldown));
+                continue;
+            }
             if (AukunaFlickerThrust.Handles(variety, effect))
             {
                 var thrust = AukunaFlickerThrust.Build(player, variety, level, id);

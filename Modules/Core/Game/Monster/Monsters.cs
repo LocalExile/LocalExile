@@ -4129,6 +4129,11 @@ public static partial class Game
             await LioneyeRetractArrows.Play(player, id, m, a, action, startedAt, seconds, seq);
             return false;
         }
+        if (BreachMassFlicker.Handles(m.Variety, a.Effect))
+        {
+            await BreachMassFlicker.Play(player, id, m, a, action, startedAt, seconds, seq);
+            return false;
+        }
         if (AukunaFlickerThrust.Handles(m.Variety, a.Effect))
         {
             await AukunaFlickerThrust.Play(player, id, m, a, action, startedAt, seconds, seq);
