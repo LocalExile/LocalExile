@@ -31,7 +31,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     sealed record PendingRevival(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
-        (int X, int Y) Where, MonsterModSet Mods, bool Rewards, SpawnedMonster? Corpse);
+        (int X, int Y) Where, MonsterModSet Mods, bool Rewards, SpawnedMonster? Corpse, uint From);
 
     sealed class MapExtrasState
     {
@@ -42,17 +42,8 @@ public static partial class Game
         public MaddeningTentacles? Tentacles;
         public readonly List<PendingRevival> Rising = [];
         public readonly HashSet<uint> Risen = [];
-
-        public void MarkRisen(uint id, SpawnedMonster monster)
-        {
-            lock (Risen) Risen.Add(id);
-        }
-
-        public void MarkRestlessDead(uint id, SpawnedMonster monster)
-        {
-            monster.NoRewards = true;
-            MarkRisen(id, monster);
-        }
+        // Fallen bodies a revival was queued for, under Risen's lock.
+        public readonly HashSet<uint> Queued = [];
 
         public readonly List<(Player Player, uint Caster)> Curses = [];
         public readonly List<(MonsterCatalog.Variety Variety, byte Level, (int X, int Y) Where, MonsterModSet Mods)> Allies = [];
@@ -158,7 +149,7 @@ public static partial class Game
                 foreach (var r in due)
                 {
                     uint revived = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
-                        r.Rewards ? state.MarkRisen : state.MarkRestlessDead, r.Corpse);
+                        r.Rewards ? null : (_, risen) => risen.NoRewards = true, r.Corpse, from: r.From);
                     if (revived != 0 && r.Corpse is { } corpse)
                         await CampaignBossHelpers.RetireMonsters(player, [corpse.ObjectId]);
                 }
@@ -169,13 +160,11 @@ public static partial class Game
                 lock (state.Allies) { allies = [.. state.Allies]; state.Allies.Clear(); }
                 foreach (var ally in allies)
                 {
-                    uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where, ally.Mods, MonsterModSet.None);
-                    if (id != 0)
-                    {
-                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantRoster.TryGetValue(id, out revived))
-                            revived.NoRewards = true;
-                        await MakeMonsterAlly(player, id, SynthesisAllySeconds);
-                    }
+                    // Already risen: MakeMonsterAlly does not reach one that waits buried.
+                    uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where,
+                        ally.Mods, MonsterModSet.None,
+                        onRevived: (_, risen) => risen.NoRewards = true, unrisen: false);
+                    if (id != 0) await MakeMonsterAlly(player, id, SynthesisAllySeconds);
                 }
             }
         }
@@ -282,8 +271,44 @@ public static partial class Game
         int seconds = valdo ? 10 : mods.Get(Stat.MapUndeadMonstersGetUpAfterXSeconds);
         if (seconds <= 0 || !valdo && !MonsterModRolls.HasVarietyTag(variety.Row, "undead")) return;
         var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
-        lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
-        lock (state.Rising) state.Rising.Add(new(AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false, valdo ? m : null));
+        if (MapRevives(player.Area, m.ObjectId)) return;
+        lock (state.Risen) state.Queued.Add(m.ObjectId);
+        lock (state.Rising)
+            state.Rising.Add(new(AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false,
+                valdo ? m : null, m.ObjectId));
+    }
+
+    /// <summary>Whether a revival has this body already (queued or taken), or raised this monster: no other one takes
+    /// it.</summary>
+    internal static bool MapRevives(GameArea area, uint id)
+    {
+        if (!MapExtras.TryGetValue(area, out var state)) return false;
+        lock (state.Risen) return state.Queued.Contains(id) || state.Risen.Contains(id);
+    }
+
+    /// <summary><see cref="MapRevives"/> as the Synthesised ally and <see cref="ReviveOnce"/> ask it in the kill's own
+    /// handlers: a queued revival that gives nothing back (Restless Dead's, or a Valdo reviving pack's) does not keep
+    /// the body from them, and the one that takes the body drops it. <see cref="MapRestlessDead"/>, which queues both,
+    /// runs before theirs (GameModule registers it before the ally, and the Atlas module's petals come after the whole
+    /// Game module), so registration order must not decide.</summary>
+    static bool RevivalKeeps(GameArea area, uint id)
+    {
+        if (!MapExtras.TryGetValue(area, out var state)) return false;
+        lock (state.Rising)
+            if (state.Rising.Exists(r => r.From == id && !r.Rewards)) return false;
+        return MapRevives(area, id);
+    }
+
+    /// <summary>The body a revival took (0 when none is kept) and the monster it raised: no other revival takes
+    /// either. <see cref="ReviveMonster"/> marks its own.</summary>
+    internal static void MarkRaised(GameArea area, uint bodyId, uint raisedId)
+    {
+        var state = MapExtras.GetValue(area, _ => new MapExtrasState());
+        lock (state.Risen)
+        {
+            if (bodyId != 0) state.Risen.Add(bodyId);
+            state.Risen.Add(raisedId);
+        }
     }
 
     /// <summary>How long a monster that an effect revives lies before it stands up (ESTIMATED).</summary>
@@ -296,10 +321,15 @@ public static partial class Game
         var m = kill.Monster;
         if (m.Variety is not { } variety) return;
         var state = MapExtras.GetValue(kill.Player.Area, _ => new MapExtrasState());
-        lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
+        if (RevivalKeeps(kill.Player.Area, m.ObjectId)) return;
         if (!pays()) return;
+        lock (state.Risen) state.Queued.Add(m.ObjectId);
         lock (state.Rising)
-            state.Rising.Add(new(AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, true, null));
+        {
+            state.Rising.RemoveAll(r => r.From == m.ObjectId);
+            state.Rising.Add(new(AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At,
+                m.Mods, true, null, m.ObjectId));
+        }
     }
 
     // "Monsters' Melee Attacks apply random Hexes on Hit" (Maelstrom of Chaos): the curses the maps' own player hexes use,
@@ -396,9 +426,14 @@ public static partial class Game
         if (KilledByPlayerOrOwned(kill) && player.PlayerLife > 0
             && RandomRolls.Chance(SynthesisedStat(mods, m, GivesModsToKiller), 100, Random.Shared) && m.Mods.Affixes.Any())
             player.StolenMods.Steal(m.Mods, ItemsFor(player).Mods, AreaTime(player), 20);
-        if (RandomRolls.Chance(SynthesisedStat(mods, m, ResurrectAsAlly), 100, Random.Shared) && m.Variety is { } variety)
+        if (!RevivalKeeps(player.Area, m.ObjectId)
+            && RandomRolls.Chance(SynthesisedStat(mods, m, ResurrectAsAlly), 100, Random.Shared)
+            && m.Variety is { } variety)
         {
             var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
+            // The ally takes this body (MapRevives): nothing else stands it up a second time.
+            lock (state.Risen) state.Queued.Add(m.ObjectId);
+            lock (state.Rising) state.Rising.RemoveAll(r => r.From == m.ObjectId);
             lock (state.Allies) state.Allies.Add((variety, (byte)m.Level, kill.At, m.Mods));
         }
     }

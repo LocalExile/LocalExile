@@ -264,6 +264,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([14](../docs/protocol/14-monster-packs.md)).
 - The Sanguine Siren's screech applies Temporal Chains on hit (its debuff icon seen on 3.29.3d).
 - The map's Consuming Phantasm chases, bursts and leaves shocking lightning ground (in-game: only the ground seen).
+- Monsters with `monster_ground_tar_on_death_base_area_of_effect_radius` (and its slow and duration stats) leave
+  Tarred Ground on death, even when the killing blow destroys the corpse; no-reward types do not.
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
@@ -282,6 +284,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Harbinger Storm Call and Upheaval repeat through their trigger cascades ([11](../docs/protocol/11-skills.md) §6).
 - A `spell_only_castable_on_death` spell casts at death even on a monster giving no rewards (headless check only).
 - Ordinary monsters' corpse skills cast consume-triggered summons ([11](../docs/protocol/11-skills.md) §6).
+- Revenants revive undead corpses, and a revived monster's body bursts shortly after it dies.
+  Docs: [11](../docs/protocol/11-skills.md) §6.
+  A pending burst is lost on a module reload or saved-area restore.
+- Hybrid Widows cast Covered in Spiders (3.29.3d: icon, tooltip, recast and movement speed seen; less damage and less
+  attack and cast speed headless only; arena targeting not checked): [14](../docs/protocol/14-monster-packs.md) §5.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Kaom: one skull at each of 10/13/16 spawners, the shut ones first; an archer and a fire add each wave. The
   10-skull wave was seen in the client (3.29.3d); the 13 and 16 counts and the later waves were not run.
@@ -303,6 +310,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   need live verification.
 
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
+- A wall shields players from lobbed monster bursts, not Firestorm's fall; only `DominusBloodBall` checked (headless).
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
 - A monster whose native stats carry stat 1255 (the hostile animated two-hand sword) deals its skill's 20% less Melee

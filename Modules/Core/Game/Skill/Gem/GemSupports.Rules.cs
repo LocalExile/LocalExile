@@ -1570,6 +1570,8 @@ public static partial class Game
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
             * Math.Max(.01, 1 + Get(Stat.EchoingShrineAttackSpeedPlusPctFinal) / 100d)
+            // Covered in Spiders is on the player: an attack totem (the proxy) keeps its speed.
+            * (proxy ? 1.0 : Math.Max(.01, 1 + Get(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) / 100d))
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)
             * Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100.0)
             // Pulverise: "15% less Attack Speed".
@@ -1895,6 +1897,14 @@ public static partial class Game
             caster = copy;
         }
         IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        // Covered in Spiders is on the player: a totem skill's hit and ailments take none of its less damage.
+        if (casterReads.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal) != 0
+            && (totem || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0))
+        {
+            caster = new(caster);
+            caster.Remove(Stat.CoveredInSpidersDamagePlusPctFinal);
+            casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        }
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);

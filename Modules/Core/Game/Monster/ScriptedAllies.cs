@@ -321,7 +321,8 @@ public static partial class Game
             if (MonsterBlockedDamagePct(target) is > 0 and var pct)
                 ApplyMonsterBlockedDamageLocked(player, target, pct, damage,
                     MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, taken),
-                    now, allyAt: source.Walk.Position(now), byMinion: true);
+                    now, allyAt: source.Walk.Position(now), byMinion: true,
+                    onAccepted: flame is null ? null : () => ConsumeHallowingFlameLocked(player, target, flame, now));
             return false;
         }
         var cull = player.Companion?.EntityId == sourceId

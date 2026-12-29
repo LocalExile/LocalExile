@@ -947,6 +947,17 @@ public sealed class ItemRolls
         return type.CanBeMirrored ? null : 0x04C9;
     }
 
+    /// <summary>Whether Reflecting Mist can take an item of this base at all (what <see cref="ReflectRefusal"/>
+    /// decides by the base): a modifiable ring or amulet that can be mirrored and has no sockets (the Unset Ring
+    /// does). The crafter's catalogue says so for each base.</summary>
+    public static bool CanReflect(ItemCatalog.BaseType type) =>
+        type.Class is "Ring" or "Amulet" && type.Components.Contains("Mods") && !type.Components.Contains("Sockets")
+        && type.Supported && !type.Unmodifiable && type.CanBeMirrored;
+
+    /// <summary>The Mods.dat Id of a mod's "Inverted" row, what Reflecting Mist makes of it on the negative copy; null
+    /// when it has none (its values are negated instead).</summary>
+    public string? InvertedModId(string id) => InvertedOf(id)?.Id;
+
     // How often a reflection splits the scaled mods evenly between the copies, then one step less evenly, …: poewiki's
     // figures for six mods (3/3 ~92.5%, 4/2 ~4.5%, 5/1 ~2.5%, 6/0 <0.5%). shortcut: a player sample, not GGG's algorithm.
     static readonly int[] ReflectSplitWeights = [925, 45, 25, 5];
@@ -960,11 +971,7 @@ public sealed class ItemRolls
     public (Item Kept, Item Copy) Reflect(Item item, Random random)
     {
         int percent = random.Next(130, 161);
-        var scaled = new List<int>();
-        for (int i = 0; i < item.Mods.Count; i++)
-            if (item.Mods[i].Section == ModSection.Explicit && catalog.Mods.ByHash(item.Mods[i].Hash) is { } mod
-                && mod.Stats.Take(item.Mods[i].Values.Count).Any(s => s.Scalable))
-                scaled.Add(i);
+        var scaled = ReflectScaled(item);
         int n = scaled.Count, total = 0;
         var weights = new int[n + 1];
         for (int k = 0; k <= n; k++)
@@ -978,15 +985,41 @@ public sealed class ItemRolls
         var order = scaled.ToArray();
         random.Shuffle(order);
         var positive = order.Take(positives).ToHashSet();
-        var kept = item.Mods.ToArray();
-        var copy = item.Mods.ToArray();
-        foreach (int i in scaled)
+        var negative = scaled.Where(i => !positive.Contains(i)).ToHashSet();
+        return (ReflectHalf(item, percent, positive, keptHalf: true),
+            ReflectHalf(item, percent, negative, keptHalf: false));
+    }
+
+    /// <summary>The indexes (in <see cref="Item.Mods"/>) of the explicit mods Reflecting Mist scales: those with a
+    /// scalable stat among the values they hold.</summary>
+    public IReadOnlyList<int> ReflectScaled(Item item)
+    {
+        var scaled = new List<int>();
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Explicit && catalog.Mods.ByHash(item.Mods[i].Hash) is { } mod
+                && mod.Stats.Take(item.Mods[i].Values.Count).Any(s => s.Scalable))
+                scaled.Add(i);
+        return scaled;
+    }
+
+    /// <summary>One half of a reflection, whichever way it was chosen: the item mirrored, each scaled mod (see
+    /// <see cref="ReflectScaled"/>) at <paramref name="percent"/> percent (the Mist's 130-160), positive when its index
+    /// is in <paramref name="positive"/> and negative otherwise. A negative mod is its Mods.dat "Inverted" row where
+    /// there is one (LifeRegeneration1 → LifeRegeneration1Inverted, same values), else its scalable values negated.
+    /// The kept half (<paramref name="keptHalf"/>) carries disable_mirrored_visuals, so only the other one is drawn
+    /// flipped (retail capture). Call <see cref="ReflectRefusal"/> first.</summary>
+    public Item ReflectHalf(Item item, int percent, IReadOnlySet<int> positive, bool keptHalf)
+    {
+        var mods = item.Mods.ToArray();
+        foreach (int i in ReflectScaled(item))
         {
             var mod = catalog.Mods.ByHash(item.Mods[i].Hash)!;
             var values = item.Mods[i].Values.Select((v, s) => s < mod.Stats.Count && mod.Stats[s].Scalable
-                ? Math.Sign(v) * (int)((long)Math.Abs(v) * percent / 100) : v).ToArray();
+                ? (int)Math.Clamp(Math.Sign(v) * (Math.Abs((long)v) * percent / 100), -int.MaxValue, int.MaxValue)
+                : v).ToArray();
             var up = item.Mods[i] with { Values = values };
-            var down = InvertedOf(mod.Id) is { } inverted
+            if (positive.Contains(i)) { mods[i] = up; continue; }
+            mods[i] = InvertedOf(mod.Id) is { } inverted
                 ? up with
                 {
                     Hash = inverted.Hash,
@@ -995,15 +1028,14 @@ public sealed class ItemRolls
                         && inverted.Stats[s].Max < 0 ? -v : v).ToArray(),
                 }
                 : up with { Values = values.Select((v, s) => s < mod.Stats.Count && mod.Stats[s].Scalable ? -v : v).ToArray() };
-            (kept[i], copy[i]) = positive.Contains(i) ? (up, down) : (down, up);
         }
-        var reflected = ClearForesee(item) with { Mirrored = true };
-        // Only the copy is drawn flipped: the kept half carries disable_mirrored_visuals (retail capture).
-        Dictionary<string, string> keptData = reflected.ContentData is null
+        var reflected = ClearForesee(item) with { Mirrored = true, Mods = mods };
+        if (!keptHalf) return reflected;
+        Dictionary<string, string> data = reflected.ContentData is null
             ? new(StringComparer.Ordinal)
             : new(reflected.ContentData, StringComparer.Ordinal);
-        keptData[Item.MirroredVisualsDisabledKey] = "1";
-        return (reflected with { Mods = kept, ContentData = keptData }, reflected with { Mods = copy });
+        data[Item.MirroredVisualsDisabledKey] = "1";
+        return reflected with { ContentData = data };
     }
 
     // A mod's "Inverted" row: its id without trailing underscores, then (one row,

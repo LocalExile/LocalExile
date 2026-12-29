@@ -187,6 +187,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Olmec's Sanctum central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
   Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
+- Hideout editor supports in-place variations (`0x02bc`), mirroring (`0x01bf`), `0x5d` reclaim by record ID, and
+  singleton station/NPC placement and skin replacement (verified live in 3.29.3d, including cold re-entry).
 
 ## Partly working
 
@@ -227,6 +229,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   over the whole radius, and the 3.29 round rewards by wave.
   Monster loot is held during each fighting round and dropped stacked around the altar on successful completion;
   failed rounds forfeit it.
+  Checked live: trial corpses sink fully, then are removed; the standalone Trialmaster arena is not swept.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all ten reward categories of 3.29. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
@@ -537,6 +540,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
   Extreme Archaeology's +200% radius and +100% placement range are folded into the composed area stats that the
   placement preview reads; `ExpeditionEncounter.MakePlan` does not add them a second time (preview retest pending).
+  Retail encounter choreography updates cover detonator/warning light state machines, progressive fuse burn-out,
+  immediate explosive destroy, persistent radius-scorched poles, staggered buried monster emergence, leader combat,
+  in-place chests, wake-zone scenery, completed-area replay, and tutorial flag/voice parity.
 - [Incursion](../docs/game/league-encounters.md) architects carry upgrade or replacement minimap icons.
 - [Alva and Chronicles](../docs/game/league-encounters.md) on 3.29.3d. Two clients completed 12 incursions across
   four tier 16 maps, including a guest opening a passage, owner disconnect and retry, and a Timelines Chronicle.
@@ -640,8 +646,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   where walls cut them short, and keep with their 60 foundations around the pump (shapes and distances ESTIMATED from
   footage). Foundations and towers go after the defence, Templar Ingenuity's tower chests stay.
   Opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
-  Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
-  Cassia's Pride distinguishes damage sources.
+  Towers deal their skills' damage at the area level, show their attacks, and resolve lane counters, timed control
+  and shocked ground. Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.
   Cast speed only shortens a cast: on the Glacial Cage, Stone Gaze, Freezebolt and minion Towers (client cooldowns)
   it touches only the cast-time floor; it shortens Lightning Storm's cast, not its cooldown, and leaves alone the

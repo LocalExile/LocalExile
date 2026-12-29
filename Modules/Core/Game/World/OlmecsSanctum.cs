@@ -194,6 +194,14 @@ internal static class OlmecsSanctum
         }
     }
 
+    internal static bool IsWingEntrance(AreaLayout layout, AreaTransitionObject transition) =>
+        layout.Id == Area && !transition.LayoutDisabled && transition.TeleportTo is not null
+        && transition.TeleportNumber is >= 5 and <= 8;
+
+    internal static bool IsWingReturn(AreaLayout layout, AreaTransitionObject transition) =>
+        layout.Id == Area && transition.LayoutDisabled && transition.TeleportTo is not null
+        && transition.TeleportNumber is >= 1 and <= 4;
+
     internal static bool? GateShown(Player player, AreaTransitionObject transition)
     {
         if (player.Layout.Id != Area || !transition.LayoutDisabled || transition.TeleportTo is null

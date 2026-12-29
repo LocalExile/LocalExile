@@ -32,6 +32,8 @@ public static partial class Game
         ushort SkillId = 0, int Effect = -1, int BaseCriticalChance = 0, bool PlayerOwned = true)
     {
         public Action<VoltaxicBurstDeath, double>? CompanionBlast { get; init; }
+        // Kept from the hit: the gem's socket setup may differ by the time the enemy dies.
+        public bool FromTotem { get; init; }
     }
 
     public sealed record VoltaxicBurstDeath(VoltaxicBurstMark Mark, uint Entity, SpawnedMonster Corpse,
@@ -197,7 +199,14 @@ public static partial class Game
 
     public static void MarkVoltaxicBurstHit(Player player, uint monsterId, ushort skillId, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyList<GemSupports.Applied> supports, double now, int radius, double damageMore = 1, bool playerOwned = true,
-        Action<VoltaxicBurstDeath, double>? companionBlast = null)
+        Action<VoltaxicBurstDeath, double>? companionBlast = null) =>
+        AddVoltaxicBurstMark(player, monsterId, skillId, effect, own, supports, now, radius, damageMore, playerOwned,
+            companionBlast, fromTotem: false);
+
+    static void AddVoltaxicBurstMark(Player player, uint monsterId, ushort skillId, int effect,
+        IReadOnlyDictionary<uint, int> own,
+        IReadOnlyList<GemSupports.Applied> supports, double now, int radius, double damageMore, bool playerOwned,
+        Action<VoltaxicBurstDeath, double>? companionBlast, bool fromTotem)
     {
         int percent = own.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePctLightning);
         if (percent <= 0 || !player.Area.Monsters.TryGetValue(monsterId, out var monster)) return;
@@ -209,6 +218,7 @@ public static partial class Game
             damageMore, skillId, effect, baseCrit, playerOwned)
         {
             CompanionBlast = companionBlast,
+            FromTotem = fromTotem,
         });
         if (companionBlast is not null && monster.Dead) QueueVoltaxicBurstDeath(monsterId, monster, now, session);
     }
@@ -335,9 +345,10 @@ public static partial class Game
                     * (double)TotemAllowance(Player, gem.Effect, spell.Stats, caster) / 100);
                 TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
                     ailmentDamageMore: stackMore,
-                    onHit: id => MarkVoltaxicBurstHit(Player, id, totem.SkillId, gem.Effect, spell.Stats, spell.Supports, now, radius,
+                    onHit: id => AddVoltaxicBurstMark(Player, id, totem.SkillId, gem.Effect, spell.Stats,
+                        spell.Supports, now, radius,
                         damageMore: corpseMore * Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d),
-                        playerOwned: false));
+                        playerOwned: false, companionBlast: null, fromTotem: true));
             });
         }
 
@@ -393,7 +404,9 @@ public static partial class Game
                 blast(death, now);
                 return;
             }
-            var stats = mark.PlayerOwned ? CharacterPlayerStats(Player) : TotemCasterStats(CharacterPlayerStats(Player));
+            var stats = mark.PlayerOwned ? CharacterPlayerStats(Player)
+                : mark.FromTotem ? TotemCasterStats(CharacterPlayerStats(Player))
+                : PlacedCasterStats(CharacterPlayerStats(Player));
             int StatValue(uint key) => ActorScale.Add(key, stats.GetValueOrDefault(key), mark.Stats.GetValueOrDefault(key));
             double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * (double)mark.LifePercent / 100;
             var conversionStats = new Dictionary<uint, int>(stats);

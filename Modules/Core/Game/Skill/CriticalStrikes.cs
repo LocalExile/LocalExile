@@ -48,7 +48,8 @@ public static partial class Game
         RecordHardcoreDeath(player);
         int epoch = player.IncomingHitEpoch;
         ProjectilesFor(player).Enqueue(() => RunOnAreaFrame(player,
-            () => PlayerDiedAtEpoch(player, "life lost on critical strike", epoch)));
+            () => PlayerDiedAtEpoch(player, "life lost on critical strike", epoch,
+                cause: DeathCause.LifeLostOnCriticalStrike)));
     }
 
     // "Your Critical Strikes do not deal extra Damage": the stat, and the two keystones whose text says the same

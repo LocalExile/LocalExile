@@ -111,17 +111,26 @@ public static class ExpeditionWire
         return payload;
     }
 
-    /// <summary>Type 07: a blast, 01 then u16 x, u16 y and the radius.</summary>
-    public static byte[] Blast((int X, int Y) cell, byte radius)
+    /// <summary>Type 07: one or more blasts, a count byte followed by 5 bytes per entry (u16 x, u16 y, u8 radius)
+    /// [3.29 FUN_14168a080 case 7; retail conn=24].</summary>
+    public static byte[] Blasts(IReadOnlyList<((int X, int Y) Cell, byte Radius)> blasts)
     {
-        var payload = new byte[1 + 1 + 4 + 1];
+        int count = Math.Min(blasts.Count, byte.MaxValue);
+        var payload = new byte[2 + count * 5];
         payload[0] = 7;
-        payload[1] = 1;
-        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(2), U16(cell.X));
-        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(4), U16(cell.Y));
-        payload[6] = radius;
+        payload[1] = (byte)count;
+        for (int i = 0; i < count; i++)
+        {
+            int offset = 2 + i * 5;
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(offset), U16(blasts[i].Cell.X));
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(offset + 2), U16(blasts[i].Cell.Y));
+            payload[offset + 4] = blasts[i].Radius;
+        }
         return payload;
     }
+
+    /// <summary>Type 07: a blast, 01 then u16 x, u16 y and the radius.</summary>
+    public static byte[] Blast((int X, int Y) cell, byte radius) => Blasts([(cell, radius)]);
 
     /// <summary>Placement (0x14169b190) and undo (0x14169b0f0) both echo capacity minus the current chain length.</summary>
     public static ((int X, int Y) Cell, byte Remaining)? ReadPlacement(ReadOnlySpan<byte> payload) =>
@@ -144,7 +153,8 @@ public static class ExpeditionWire
 
     /// <summary>
     /// An Expedition object's create blob (detonator, marker, remnant, explosive, pole, fuse, chest, the blast's effect):
-    /// the first byte 0x02 makes the create wake the object itself (InstanceEntities.CreateInWakeZone), then one entry per
+    /// the first byte 0x02 makes the create wake the object itself when <paramref name="wakeOnCreate"/> is true (0x00
+    /// otherwise; InstanceEntities.CreateInWakeZone), then one entry per
     /// component the client deserializes for this type, in the type's own order (<see cref="ExpeditionTables.ObjectType"/>),
     /// then tasks 0. The client's create reader walks every component of the type, so the whole list has to be there: a
     /// blob that ends early is read past its end and closes the client.
@@ -155,15 +165,22 @@ public static class ExpeditionWire
     /// </summary>
     public static byte[]? Object(string type, (int X, int Y) cell, double rotation, byte level = 0,
         string? ao = null, byte animated = 0x00, byte interaction = 0x00, float scale = 0,
-        IReadOnlyList<ItemMod>? mods = null, IReadOnlyList<int>? stateValues = null, Beam? beam = null, byte[]? baseData = null,
-        bool hideMinimapIcon = false, bool opened = false)
+        IReadOnlyList<ItemMod>? mods = null, IReadOnlyList<int>? stateValues = null, Beam? beam = null,
+        byte[]? baseData = null, bool hideMinimapIcon = false, bool opened = false) =>
+        Object(type, cell, rotation, level, ao, animated, interaction, scale, mods, stateValues, beam,
+            baseData, hideMinimapIcon, opened, wakeOnCreate: true);
+
+    public static byte[]? Object(string type, (int X, int Y) cell, double rotation, byte level,
+        string? ao, byte animated, byte interaction, float scale,
+        IReadOnlyList<ItemMod>? mods, IReadOnlyList<int>? stateValues, Beam? beam,
+        byte[]? baseData, bool hideMinimapIcon, bool opened, bool wakeOnCreate)
     {
         var (components, states) = ExpeditionTables.ObjectType(type);
         if (components.Count == 0 || !components.All(Writable.Contains)) return null;
         if (components.Contains("Beam") && beam is null) return null;
         if (stateValues is not null && states is not null) states = states with { SharedStates = stateValues };
         // The flags byte, then the base-data entries (a count and the entries as the official writes them).
-        var w = new BlobWriter().U8(0x02).U8((byte)(baseData is null ? 0 : 1));
+        var w = new BlobWriter().U8((byte)(wakeOnCreate ? 0x02 : 0x00)).U8((byte)(baseData is null ? 0 : 1));
         if (baseData is not null) w.Bytes(baseData);
         foreach (string component in components)
             switch (component)
@@ -225,6 +242,17 @@ public static class ExpeditionWire
         return index < 0 ? null : InstanceEntities.ComponentUpdate(id, (byte)index, data);
     }
 
+    /// <summary>An ObjectMagicProperties update of an object of this type (matches retail <c>0x02bc</c>
+    /// <c>05 08 00 00 00</c> sent when opening an Expedition chest). Null when the type has no
+    /// ObjectMagicProperties component.</summary>
+    public static byte[]? ObjectMagicPropertiesUpdate(uint id, string type, IReadOnlyList<ItemMod>? mods = null)
+    {
+        var w = new BlobWriter();
+        MagicProperties.Write(w, rarity: 0, identified: true, mods ?? []);
+        w.U8(0x00);
+        return ComponentUpdate(id, type, "ObjectMagicProperties", w.ToArray());
+    }
+
     /// <summary>The components <see cref="Object"/> has a body for. A type that reads any other one gets no create.</summary>
     static readonly HashSet<string> Writable =
         ["Positioned", "BaseEvents", "Animated", "InteractionAction", "MinimapIcon", "Stats", "ObjectMagicProperties",
@@ -238,7 +266,7 @@ public static class ExpeditionWire
     /// <see cref="From"/>'s in all 38 creates).</summary>
     public sealed record Beam(BeamEnd From, uint FromKind, BeamEnd To, uint ToKind);
 
-    /// <summary>The kinds a Beam names its ends by [capture: a pole 9 (56 ends), an explosive 6 (9 ends); the detonator
-    /// is 5 in one capture and 6 in the other, one end each, and 5 is sent].</summary>
-    public const uint BeamDetonator = 5, BeamExplosive = 6, BeamPole = 9;
+    /// <summary>The kinds a Beam names its ends by [capture: a pole 9 (56 ends), an explosive 6 (9 ends), and the
+    /// detonator 6 in both retail captures (conn=22 and conn=16)].</summary>
+    public const uint BeamDetonator = 6, BeamExplosive = 6, BeamPole = 9;
 }

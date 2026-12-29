@@ -81,12 +81,35 @@ public static partial class Game
     public static Task SetLeagueQuestFlags(Player player, IEnumerable<int> flags, bool on = true) =>
         SetLeagueQuestFlagsCore(player, flags, on, forceRaw9: false, priorRaw9Override: null);
 
-    static async Task SetLeagueQuestFlagsCore(Player player, IEnumerable<int> flags, bool on, bool forceRaw9, byte[]? priorRaw9Override)
+    /// <summary>Commit league progress and retire its character objectives before either notification.
+    /// Recheck the recipient once after any wait for the character's quest gate.</summary>
+    public static async Task CompleteLeagueObjectives(Player player, IReadOnlyList<int> flags,
+        IReadOnlyList<string> retire, Func<bool> eligible)
+    {
+        bool takeGate = QuestKillCommitOutput is null;
+        if (takeGate) await player.Character.QuestGate.WaitAsync();
+        try
+        {
+            if (!eligible()) return;
+            if (flags.Count == 0)
+                await SetQuestFlagsHeld(player, retire, on: false);
+            else
+                await SetLeagueQuestFlagsCore(player, flags, true, false, null, retire);
+        }
+        finally
+        {
+            if (takeGate) player.Character.QuestGate.Release();
+        }
+    }
+
+    static async Task SetLeagueQuestFlagsCore(Player player, IEnumerable<int> flags, bool on, bool forceRaw9,
+        byte[]? priorRaw9Override, IReadOnlyList<string>? retire = null)
     {
         List<int> wanted = [.. flags.Distinct()];
         if (wanted.Count == 0 || HardcoreProgressBlocked(player)) return;
         var stash = PersonalStashOf(player);
         var tx = stash.ApplyLeagueQuestFlags(wanted, on);
+        var cleared = retire is null ? null : CommitQuestFlags(player, retire, on: false);
         // Re-read authoritative committed stash state right before reconciling each character so concurrent toggles
         // converge to the latest committed AccountStash truth instead of overwriting with an older snapshot.
         var currentStash = stash.LeagueQuestFlags.ToHashSet();
@@ -134,6 +157,8 @@ public static partial class Game
         {
             await PushLeagueFlagsToSiblings(player, stash, wanted, tx.NewlySet, anyHideoutFlag);
         }
+        if (cleared is not null && !player.Closed && !player.LeavingArea)
+            await PublishQuestFlags(player, cleared, on: false);
     }
 
     /// <summary>Synchronizes <paramref name="player"/> and online siblings from the committed <see cref="AccountStash"/>
@@ -407,6 +432,11 @@ public static partial class Game
         if (on && changed.Count > 0)
         {
             var retiredFlags = QuestsOf(player).ClearedWhenSet(changed);
+            // An entered instance flag with an Until is the character's mark of the instance where they first set the
+            // Until (Quests.MarkedWhenSet, OwnInstanceFlag): set here, in this area's instance, rather than on entry.
+            if (player.Instance is { } markInstance)
+                foreach (string mark in QuestsOf(player).MarkedWhenSet(player.Layout.Id, changed))
+                    markInstance.SetState(OwnInstanceFlag(player, mark));
             lock (player.Character.QuestFlagsLock)
             {
                 foreach (string retired in retiredFlags)
@@ -474,20 +504,32 @@ public static partial class Game
         if (QuestKillCommitOutput is { } output)
             output.Add(new([], "current quest flags", Kind: PlayerMinions.OutputKind.QuestFlags));
         else
-            await SendWorldRecord(player, player.Id, [], "0x02bc player quest flags (current)", atGate: () => QuestFlagPresentation(player));
-        if (ChangesResistancePenalty(change.Changed) || ChangesQuestStats(change.Changed))
+            await SendWorldRecord(player, player.Id, [], "0x02bc player quest flags (current)",
+                atGate: () => QuestFlagPresentation(player));
+        await PublishQuestFlagsAfterRecord(player, change.Changed, change.Effective, on, change.Removed,
+            change.RemovedFlags);
+    }
+
+    // What a quest flag change publishes after the player's flag record: stats, messages, passives, the newly
+    // effective flags' world changes, voice lines, achievements, awards and hideout unlocks. PublishQuestFlags runs it,
+    // and so does a minion's or a projectile's kill (QueueKillQuestFlagsLocked, then PublishMinionOutcomesFor under
+    // QuestGate), whose own outputs carry the record and remove the room objects.
+    internal static async Task PublishQuestFlagsAfterRecord(Player player, List<string> changed, List<string> effective,
+        bool on = true, IReadOnlyList<uint>? removed = null, IReadOnlyDictionary<uint, string>? removedFlags = null)
+    {
+        if (ChangesResistancePenalty(changed) || ChangesQuestStats(changed))
             await SendCharacterStats(player, PlayerStatChange.Build);
         // A flag's QuestStaticRewards message (Kitava's "permanently weakened"): the client does not show it from the flag.
         if (on)
-            foreach (string flag in change.Changed)
+            foreach (string flag in changed)
                 if (QuestStaticRewards.Default.Find(flag)?.Message is ushort text)
                     await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, (ushort)(text + 1)),
                         $"0x0018 {flag} message (ClientStrings {text})");
         // Quest passive and refund points (QuestStaticRewards) are in the tree's numbers.
-        if (ChangesStaticRewards(change.Changed))
+        if (ChangesStaticRewards(changed))
             await SendPassives(player);
-        List<string> immediateEffective = change.Effective;
-        if (TryDeferTalk534Flags(player, change.Effective, out var remainingEffective, out var staleDeferredFlags))
+        List<string> immediateEffective = effective;
+        if (TryDeferTalk534Flags(player, effective, out var remainingEffective, out var staleDeferredFlags))
             immediateEffective = remainingEffective;
         else if (staleDeferredFlags is { Length: > 0 })
             immediateEffective = [.. immediateEffective, .. staleDeferredFlags.Where(f => !immediateEffective.Contains(f))];
@@ -495,6 +537,7 @@ public static partial class Game
         {
             await SyncCampaignTransitionsForFlags(player, immediateEffective);
             await UpdateShownTransitions(player, $"quest flags {string.Join(", ", immediateEffective)}");
+            // An instance flag changes every peer's view too (the peer's own commit of it changes nothing).
             if (immediateEffective.Any(Quests.IsInstanceFlag))
             {
                 var instanceFlags = immediateEffective.Where(Quests.IsInstanceFlag).ToArray();
@@ -507,13 +550,13 @@ public static partial class Game
             // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
             await UpdateQuestObjectStates(player, immediateEffective);
         }
-        foreach (uint id in change.Removed)
-            await ReleaseQuestRoomObject(player, id, change.RemovedFlags?.GetValueOrDefault(id));
-        var changedRows = Quests.Rows(change.Changed);
+        foreach (uint id in removed ?? [])
+            await ReleaseQuestRoomObject(player, id, removedFlags?.GetValueOrDefault(id));
+        var changedRows = Quests.Rows(changed);
         if (on)
         {
-            await CharacterVoiceLines.OnQuestFlagsPublishedHeld(player, change.Effective);
-            await CheckQuestFlagAchievements(player, change.Changed);
+            await CharacterVoiceLines.OnQuestFlagsPublishedHeld(player, effective);
+            await CheckQuestFlagAchievements(player, changed);
             await EmitQuestAwards(player, changedRows);
         }
         // Refresh Player +0x1e8 whenever a HideoutNPCs.QuestFlag (e.g. Helena QF 242) is set or cleared.
@@ -938,6 +981,32 @@ public static partial class Game
         return player.Connection.ScriptShownTransitions.Contains(id) || TransitionFlag(player, transition) is not { } flag || ClientHasQuestFlag(player, flag);
     }
 
+    /// <summary>Whether the client shows this exit disabled: it keeps its model but has no label and no map icon and
+    /// cannot be clicked (AreaTransition flags bit 4). The server still refuses a disabled exit in Travel.</summary>
+    public static bool TransitionDisabled(Player player, AreaTransitionObject transition) =>
+        BrineKing.ArenaGateLocked(player, transition);
+
+    /// <summary>Sends the player's client the current <see cref="TransitionDisabled"/> state of each exit it has and
+    /// <paramref name="match"/> selects (a live AreaTransition update; a later create carries it in its
+    /// flags).</summary>
+    public static async Task UpdateDisabledTransitions(
+        Player player, Func<AreaTransitionObject, bool> match, string why)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        foreach (var (id, transition) in player.Layout.AreaTransitions.Select(t => (t.Id, t.Transition))
+            .Where(t => match(t.Transition)).ToList())
+        {
+            bool created;
+            lock (player.Connection.ShownTransitions) created = player.Connection.ShownTransitions.Contains(id);
+            int index = QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("AreaTransition") ?? -1;
+            if (!created || index < 0) continue;
+            bool disabled = TransitionDisabled(player, transition);
+            await Private(player, () => SendWorldRecord(player, id,
+                InstanceEntities.AreaTransitionDisabled(id, (byte)index, disabled),
+                $"0x02bc area transition 0x{id:x} {(disabled ? "disabled" : "enabled")} ({why})"));
+        }
+    }
+
     // The area transitions whose shown state changed (a quest flag, an NPC script): created on the client or removed.
     public static async Task UpdateShownTransitions(Player player, string why)
     {
@@ -1008,13 +1077,22 @@ public static partial class Game
         }
     }
 
+    // An instance flag of an area's Quests.EnteredRule with an Until belongs to one character in that instance, keyed
+    // like DelveRoutes' DestinationFlag. It marks the instance where the character first set the Until while in the
+    // rule's area (CommitQuestFlags), not their entry: the Reef's BrineKingFirstKill stands only where the character's
+    // first kill fell, so an instance entered earlier and left gives no Sin, and neither does a peer's kill to a repeat
+    // killer.
+    public static string OwnInstanceFlag(Player player, string flag) => $"{flag}.{CharacterName(player)}";
+
     // A quest flag as the client has it: the character's own, or one the World panel's access flags carry (an activated
     // waypoint's area, 16-waypoints.md §4: the Submerged Passage's waypoint brings a1q4-PlacedGlyphs). The client opens
     // its ways by these, so the server's checks follow them.
     public static bool ClientHasQuestFlag(Player player, string flag)
     {
         if (Quests.IsInstanceFlag(flag))
-            return flag == LabyrinthDay.PlazaDoorOpen ? player.LabyrinthEntry is not null : player.Instance.HasState(flag);
+            return flag == LabyrinthDay.PlazaDoorOpen ? player.LabyrinthEntry is not null
+                : player.Instance.HasState(flag)
+                    || QuestsOf(player).IsMark(flag) && player.Instance.HasState(OwnInstanceFlag(player, flag));
         if (player.Character.HasQuestFlag(flag)) return true;
         if (GameEvents.HasAreaQuestFlag(player, flag)) return true;
         if (Quests.Rows([flag]) is not [int row]) return false;

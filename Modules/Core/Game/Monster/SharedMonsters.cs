@@ -404,6 +404,10 @@ public static partial class Game
             if (h != 0 && seen.Add(h)) objects.Add(h);
         }
         AddPath(SkillsFor(player).ClassFor(GameEvents.RefreshPlayerVisualClassRow(player)).ObjectType);
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                if (!peer.Closed && !peer.LeavingArea)
+                    AddPath(VisualClassFor(peer).ObjectType);
         foreach (var (_, transition) in player.Layout.AreaTransitions) AddPath(transition.Type);
         foreach (var (_, effect) in player.Layout.Effects) AddPath(effect.Type);
         if (player.Layout.Waypoint is { } waypoint) AddPath(waypoint.Type);

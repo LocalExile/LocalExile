@@ -34,10 +34,11 @@ public static class GuildFeature
         }
     }
 
-    sealed record SavedMember(string Account, ulong JoinedAt, byte Rank);
+    sealed record SavedMember(string Account, ulong JoinedAt, byte Rank, Guid? AccountId = null);
     sealed record SavedGuild(ulong Id, string Name, string Tag, string Status, ulong CreatedAt, string? HideoutArea, List<SavedMember> Members);
     sealed record SavedRegistry(ulong NextGuildId, List<SavedGuild> Guilds);
-    sealed record PendingInvite(ushort Index, ulong GuildId, string TargetAccount, string InviterAccount);
+    sealed record PendingInvite(
+        ushort Index, ulong GuildId, string TargetKey, string TargetAccount, string InviterAccount);
 
     sealed class GuildState
     {
@@ -50,42 +51,131 @@ public static class GuildFeature
         public Dictionary<string, SavedMember> Members { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
+    sealed record PlayerIdentity(string Key, Guid? AccountId, string Account);
+
     sealed class GuildDbCache
     {
         public readonly object Gate = new();
-        public bool Loaded;
+        public volatile bool Loaded;
         public ulong NextGuildId = 1;
         public ushort NextInviteIndex = 1;
         public Dictionary<ulong, GuildState> Guilds { get; } = [];
         public Dictionary<string, ulong> AccountGuild { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<ushort, PendingInvite> Invites { get; } = [];
+        public ConditionalWeakTable<Player, PlayerIdentity> Identities { get; } = new();
     }
 
     static readonly ConditionalWeakTable<SaveDatabase, GuildDbCache> DbCaches = new();
     static readonly ConcurrentDictionary<string, Player> Online = new(StringComparer.OrdinalIgnoreCase);
 
     static GuildDbCache Cache => DbCaches.GetOrCreateValue(Saves.Db);
+    static SqliteAccountStore Accounts => new(Saves.Db);
 
     static string AccountOf(Player player) => player.Character.Account ?? CharacterName(player);
+    static string AccountKey(Guid id) => $"id:{id:N}";
+    static string NameKey(string account) => $"name:{account}";
+    static string OrphanKey(ulong guildId, ulong joinedAt, string account) => $"orphan:{guildId}:{joinedAt}:{account}";
+    static bool IsOrphanKey(string key) => key.StartsWith("orphan:", StringComparison.Ordinal);
+
+    static GameServer.Core.Accounts.Account? FindAccountByName(SqliteAccountStore accounts, string name) =>
+        accounts.FindAccount(name)
+        ?? accounts.Accounts().FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    static Guid? ResolveAccountId(Player player)
+    {
+        if (!Saves.IsOpen) return null;
+        var accounts = Accounts;
+        if (player.Character.Id is { } charId && accounts.GetCharacter(charId) is { } ch)
+            return ch.AccountId;
+        if (player.Character.Account is { Length: > 0 } name && FindAccountByName(accounts, name) is { } acc)
+            return acc.Id;
+        return null;
+    }
+
+    static PlayerIdentity IdentityOf(Player player)
+    {
+        if (Saves.IsOpen)
+        {
+            var identities = Cache.Identities;
+            if (identities.TryGetValue(player, out var cached)) return cached;
+            string acc = AccountOf(player);
+            PlayerIdentity resolved = ResolveAccountId(player) is { } id
+                ? new(AccountKey(id), id, Accounts.GetAccount(id)?.Name ?? acc)
+                : new(NameKey(acc), null, acc);
+            identities.AddOrUpdate(player, resolved);
+            return resolved;
+        }
+        string account = AccountOf(player);
+        return new(NameKey(account), null, account);
+    }
+
+    static string CachedKeyOf(GuildDbCache cache, Player player) =>
+        cache.Identities.TryGetValue(player, out var id) ? id.Key : NameKey(AccountOf(player));
 
     static void Register(Player player)
     {
         if (!player.Closed && !player.LeavingArea && player.Listed)
-            Online[AccountOf(player)] = player;
+            Online[IdentityOf(player).Key] = player;
     }
 
-    static Player? FindOnlineByAccount(string account)
+    static Player? FindOnlineByKey(GuildDbCache cache, string key)
     {
-        if (Online.TryGetValue(account, out var p) && !p.Closed && !p.LeavingArea && p.Listed) return p;
-        return InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-            && string.Equals(AccountOf(c), account, StringComparison.OrdinalIgnoreCase));
+        if (Online.TryGetValue(key, out var p) && !p.Closed && !p.LeavingArea && p.Listed) return p;
+        foreach (var c in InGame.Keys)
+        {
+            if (c.Listed && !c.Closed && !c.LeavingArea
+                && string.Equals(CachedKeyOf(cache, c), key, StringComparison.OrdinalIgnoreCase))
+                return c;
+        }
+        return null;
     }
 
     static Player? FindOnlineByNameOrAccount(string name) =>
         InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
             && (string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(AccountOf(c), name, StringComparison.OrdinalIgnoreCase)))
-        ?? (Online.TryGetValue(name, out var p) && !p.Closed && !p.LeavingArea && p.Listed ? p : null);
+        ?? (Online.TryGetValue(NameKey(name), out var p) && !p.Closed && !p.LeavingArea && p.Listed ? p : null);
+
+    static bool TryFindMemberLocked(GuildState guild, string target, out string key, out SavedMember member)
+    {
+        if (guild.Members.TryGetValue(target, out var exact))
+        {
+            key = target;
+            member = exact;
+            return true;
+        }
+        string? orphanKey = null;
+        SavedMember? orphanMember = null;
+        foreach (var (k, m) in guild.Members)
+        {
+            if (!string.Equals(m.Account, target, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsOrphanKey(k))
+            {
+                key = k;
+                member = m;
+                return true;
+            }
+            orphanKey ??= k;
+            orphanMember ??= m;
+        }
+        if (orphanKey is not null)
+        {
+            key = orphanKey;
+            member = orphanMember!;
+            return true;
+        }
+        key = "";
+        member = null!;
+        return false;
+    }
+
+    static void RefreshMemberNameLocked(GuildState guild, string key, string currentAccount)
+    {
+        if (guild.Members.TryGetValue(key, out var m)
+            && m.AccountId is not null
+            && !string.Equals(m.Account, currentAccount, StringComparison.Ordinal))
+            guild.Members[key] = m with { Account = currentAccount };
+    }
 
     static bool CanAct(Player player) =>
         Saves.IsOpen && !player.Closed && !player.LeavingArea && player.Listed;
@@ -97,19 +187,27 @@ public static class GuildFeature
         DbCaches.Clear();
     }
 
+    /// <summary>Warms online guild lookups and cached identities for connected players on module load.</summary>
+    public static void WarmOnline()
+    {
+        if (!Saves.IsOpen) return;
+        foreach (var player in InGame.Keys)
+            Register(player);
+    }
+
     /// <summary>Whether <paramref name="player"/> may manage shared guild stash tabs (Officer/Leader, or solo when not in a guild).</summary>
     public static bool CanManageStash(Player player)
     {
         if (player.Character.Ssf || !player.Listed) return false;
         if (!Saves.IsOpen) return true;
-        string account = AccountOf(player);
+        var (key, _, _) = IdentityOf(player);
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(account, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
+            if (!cache.AccountGuild.TryGetValue(key, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
                 return true; // Not in a guild: solo per-account guild stash fallback.
-            return guild.Members.TryGetValue(account, out var member)
+            return guild.Members.TryGetValue(key, out var member)
                 && member.Rank is InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer;
         }
     }
@@ -120,8 +218,10 @@ public static class GuildFeature
         cache.Guilds.Clear();
         cache.AccountGuild.Clear();
         cache.NextGuildId = 1;
+        bool migrated = false;
         if (Saves.IsOpen && AccountStash.For(StoreAccountKey, Items).ModuleData(StoreDataKey) is { Length: > 0 } json)
         {
+            var accounts = Accounts;
             try
             {
                 if (JsonSerializer.Deserialize<SavedRegistry>(json) is { } saved)
@@ -142,8 +242,40 @@ public static class GuildFeature
                         foreach (var m in sg.Members)
                         {
                             if (string.IsNullOrWhiteSpace(m.Account)) continue;
-                            g.Members[m.Account] = m;
-                            cache.AccountGuild[m.Account] = g.Id;
+                            if (m.AccountId is { } savedId)
+                            {
+                                string key = AccountKey(savedId);
+                                var resolved = m;
+                                if (accounts.GetAccount(savedId) is { } live
+                                    && !string.Equals(live.Name, m.Account, StringComparison.Ordinal))
+                                {
+                                    resolved = m with { Account = live.Name };
+                                    migrated = true;
+                                }
+                                g.Members[key] = resolved;
+                                cache.AccountGuild[key] = g.Id;
+                            }
+                            else if (FindAccountByName(accounts, m.Account) is { } live)
+                            {
+                                // Refuse to bind a legacy login-name entry to a newer account created after JoinedAt.
+                                if (m.JoinedAt > 0 && live.CreatedUtc.ToUnixTimeSeconds() > (long)m.JoinedAt)
+                                {
+                                    g.Members[OrphanKey(g.Id, m.JoinedAt, m.Account)] = m;
+                                }
+                                else
+                                {
+                                    string key = AccountKey(live.Id);
+                                    g.Members[key] = m with { AccountId = live.Id, Account = live.Name };
+                                    cache.AccountGuild[key] = g.Id;
+                                    migrated = true;
+                                }
+                            }
+                            else
+                            {
+                                string key = NameKey(m.Account);
+                                g.Members[key] = m;
+                                cache.AccountGuild[key] = g.Id;
+                            }
                         }
                         if (g.Members.Count > 0)
                         {
@@ -156,6 +288,7 @@ public static class GuildFeature
             catch (JsonException) { }
         }
         cache.Loaded = true;
+        if (migrated && Saves.IsOpen) PersistLocked(cache);
     }
 
     static void PersistLocked(GuildDbCache cache)
@@ -172,30 +305,32 @@ public static class GuildFeature
         });
     }
 
-    static List<InstanceGuilds.Member> SnapshotMembersLocked(GuildState guild, GuildDbCache cache)
+    static List<(string Key, InstanceGuilds.Member Wire)> SnapshotMembersLocked(GuildState guild, GuildDbCache cache)
     {
-        var list = new List<InstanceGuilds.Member>(guild.Members.Count);
-        foreach (var m in guild.Members.Values.OrderBy(m => m.JoinedAt).ThenBy(m => m.Account, StringComparer.OrdinalIgnoreCase))
-            list.Add(new InstanceGuilds.Member(m.Account, m.JoinedAt, m.Rank));
+        var list = new List<(string Key, InstanceGuilds.Member Wire)>(guild.Members.Count);
+        foreach (var (key, m) in guild.Members
+            .OrderBy(kv => kv.Value.JoinedAt)
+            .ThenBy(kv => kv.Value.Account, StringComparer.OrdinalIgnoreCase))
+            list.Add((key, new InstanceGuilds.Member(m.Account, m.JoinedAt, m.Rank)));
         foreach (var inv in cache.Invites.Values.Where(i => i.GuildId == guild.Id))
-            if (!guild.Members.ContainsKey(inv.TargetAccount))
-                list.Add(new InstanceGuilds.Member(inv.TargetAccount, 0, InstanceGuilds.RankInvited));
+            if (!guild.Members.ContainsKey(inv.TargetKey))
+                list.Add((inv.TargetKey, new InstanceGuilds.Member(inv.TargetAccount, 0, InstanceGuilds.RankInvited)));
         return list;
     }
 
-    static List<Player> OnlineMembersLocked(GuildState guild, Player? exclude = null)
+    static List<Player> OnlineMembersLocked(GuildDbCache cache, GuildState guild, Player? exclude = null)
     {
         var result = new List<Player>();
-        foreach (string account in guild.Members.Keys)
-            if (FindOnlineByAccount(account) is { } peer && !ReferenceEquals(peer, exclude))
+        foreach (string key in guild.Members.Keys)
+            if (FindOnlineByKey(cache, key) is { } peer && !ReferenceEquals(peer, exclude))
                 result.Add(peer);
         return result;
     }
 
-    static byte[] MemberKnownPacket(string account)
+    static byte[] MemberKnownPacket(string key, string account)
     {
         string status = FriendsFeature.StatusOf(account);
-        return FindOnlineByAccount(account) is { } online
+        return (Saves.IsOpen ? FindOnlineByKey(Cache, key) : null) is { } online
             ? InstanceSocial.KnownPlayer(account, CharacterName(online), online.Layout.Hash, PackedClass(online),
                 online.Character.PortraitFrame, WornPortrait(online), status)
             : InstanceSocial.OfflinePlayer(account, status);
@@ -218,21 +353,26 @@ public static class GuildFeature
     {
         Register(player);
         if (!Saves.IsOpen || !player.Listed) yield break;
-        string account = AccountOf(player);
-        (string Name, string Tag, string Status, ulong CreatedAt, List<InstanceGuilds.Member> Members)? guildInfo = null;
+        var (key, _, account) = IdentityOf(player);
+        (string Name, string Tag, string Status, ulong CreatedAt,
+            List<(string Key, InstanceGuilds.Member Wire)> Members)? guildInfo = null;
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (cache.AccountGuild.TryGetValue(account, out ulong gid) && cache.Guilds.TryGetValue(gid, out var guild))
+            if (cache.AccountGuild.TryGetValue(key, out ulong gid) && cache.Guilds.TryGetValue(gid, out var guild))
+            {
+                RefreshMemberNameLocked(guild, key, account);
                 guildInfo = (guild.Name, guild.Tag, guild.Status, guild.CreatedAt, SnapshotMembersLocked(guild, cache));
+            }
         }
         if (guildInfo is { } info)
         {
-            foreach (var m in info.Members)
-                yield return ($"0x00a7 guild member {m.Account}", MemberKnownPacket(m.Account));
+            foreach (var (mKey, m) in info.Members)
+                yield return ($"0x00a7 guild member {m.Account}", MemberKnownPacket(mKey, m.Account));
             yield return ($"0x0148 guild info \"{info.Name}\" ({info.Members.Count} member(s))",
-                InstanceGuilds.GuildInfo(info.Name, info.Tag, info.Status, info.CreatedAt, info.Members));
+                InstanceGuilds.GuildInfo(info.Name, info.Tag, info.Status, info.CreatedAt,
+                    [.. info.Members.Select(x => x.Wire)]));
         }
     }
 
@@ -240,13 +380,14 @@ public static class GuildFeature
     {
         Register(player);
         if (!Saves.IsOpen || !player.Listed) yield break;
-        string account = AccountOf(player);
+        var (key, _, _) = IdentityOf(player);
         List<(ushort Index, string Name, string Tag, string Status, ulong CreatedAt, string Inviter)> pendingInvites = [];
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            foreach (var inv in cache.Invites.Values.Where(i => string.Equals(i.TargetAccount, account, StringComparison.OrdinalIgnoreCase)))
+            foreach (var inv in cache.Invites.Values
+                .Where(i => string.Equals(i.TargetKey, key, StringComparison.OrdinalIgnoreCase)))
                 if (cache.Guilds.TryGetValue(inv.GuildId, out var g))
                     pendingInvites.Add((inv.Index, g.Name, g.Tag, g.Status, g.CreatedAt, inv.InviterAccount));
         }
@@ -259,31 +400,34 @@ public static class GuildFeature
     {
         if (!CanAct(player) || !Saves.IsOpen) return;
         Register(player);
-        string account = AccountOf(player);
+        var (key, _, account) = IdentityOf(player);
         List<Player> peers;
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(account, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)) return;
-            peers = OnlineMembersLocked(guild, exclude: player);
+            if (!cache.AccountGuild.TryGetValue(key, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
+                return;
+            RefreshMemberNameLocked(guild, key, account);
+            peers = OnlineMembersLocked(cache, guild, exclude: player);
         }
         foreach (var peer in peers)
-            await SendSafely(peer, MemberKnownPacket(account), $"0x00a7 guild member online {account}");
+            await SendSafely(peer, MemberKnownPacket(key, account), $"0x00a7 guild member online {account}");
     }
 
     public static async Task Leaving(Player player)
     {
-        string account = AccountOf(player);
-        Online.TryRemove(new KeyValuePair<string, Player>(account, player));
+        var (key, _, account) = IdentityOf(player);
+        Online.TryRemove(new KeyValuePair<string, Player>(key, player));
         if (player.LeavingArea || player.TransferAccepted || !Saves.IsOpen) return;
         List<Player> peers;
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(account, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)) return;
-            peers = OnlineMembersLocked(guild, exclude: player);
+            if (!cache.AccountGuild.TryGetValue(key, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
+                return;
+            peers = OnlineMembersLocked(cache, guild, exclude: player);
         }
         string status = FriendsFeature.StatusOf(account);
         foreach (var peer in peers)
@@ -298,16 +442,17 @@ public static class GuildFeature
 
     public static async Task CharacterAtRest(Player player)
     {
-        string account = AccountOf(player);
-        Online.TryRemove(new KeyValuePair<string, Player>(account, player));
-        if (!player.LeavingArea || !Saves.IsOpen || FindOnlineByAccount(account) is not null) return;
+        var (key, _, account) = IdentityOf(player);
+        Online.TryRemove(new KeyValuePair<string, Player>(key, player));
+        if (!player.LeavingArea || !Saves.IsOpen || FindOnlineByKey(Cache, key) is not null) return;
         List<Player> peers;
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(account, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)) return;
-            peers = OnlineMembersLocked(guild, exclude: player);
+            if (!cache.AccountGuild.TryGetValue(key, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
+                return;
+            peers = OnlineMembersLocked(cache, guild, exclude: player);
         }
         string status = FriendsFeature.StatusOf(account);
         foreach (var peer in peers)
@@ -319,19 +464,19 @@ public static class GuildFeature
     {
         if (!CanAct(player)) return;
         Register(player);
-        string account = AccountOf(player);
+        var (key, accountId, account) = IdentityOf(player);
         string name = ChatWire.Clean(rawName).Trim();
         if (name.Length == 0) { await Reply(player, "Guild name cannot be empty."); return; }
         if (name.Length > MaxNameLength) { await Reply(player, "The guild name is too long."); return; }
 
         GuildState? created = null;
-        List<InstanceGuilds.Member> members = [];
+        List<(string Key, InstanceGuilds.Member Wire)> members = [];
         string? error = null;
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (cache.AccountGuild.ContainsKey(account))
+            if (cache.AccountGuild.ContainsKey(key))
                 error = "This account is already in a guild.";
             else if (cache.Guilds.Values.Any(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)))
                 error = "A guild with that name already exists.";
@@ -347,9 +492,9 @@ public static class GuildFeature
                     CreatedAt = now,
                     HideoutArea = null,
                 };
-                created.Members[account] = new SavedMember(account, now, InstanceGuilds.RankLeader);
+                created.Members[key] = new SavedMember(account, now, InstanceGuilds.RankLeader, accountId);
                 cache.Guilds[created.Id] = created;
-                cache.AccountGuild[account] = created.Id;
+                cache.AccountGuild[key] = created.Id;
                 PersistLocked(cache);
                 members = SnapshotMembersLocked(created, cache);
             }
@@ -357,8 +502,10 @@ public static class GuildFeature
         if (error is not null || created is null) { await Reply(player, error ?? "Failed to create guild."); return; }
 
         Console.WriteLine($"[gateway] <= 0x0140 guild create: {account} created \"{created.Name}\" (id {created.Id})");
-        await SendSafely(player, MemberKnownPacket(account), $"0x00a7 guild creator {account}");
-        await SendSafely(player, InstanceGuilds.GuildInfo(created.Name, created.Tag, created.Status, created.CreatedAt, members),
+        await SendSafely(player, MemberKnownPacket(key, account), $"0x00a7 guild creator {account}");
+        await SendSafely(player,
+            InstanceGuilds.GuildInfo(created.Name, created.Tag, created.Status, created.CreatedAt,
+                [.. members.Select(x => x.Wire)]),
             $"0x0148 guild info \"{created.Name}\"");
         await PushGuildLeagueFlags(player);
     }
@@ -368,12 +515,12 @@ public static class GuildFeature
     {
         if (!CanAct(player)) return;
         Register(player);
-        string inviter = AccountOf(player);
+        var (inviterKey, _, inviter) = IdentityOf(player);
         string targetName = rawTarget.Trim();
         var target = FindOnlineByNameOrAccount(targetName);
         if (target is null) { await Reply(player, "Player not found."); return; }
-        string targetAccount = AccountOf(target);
-        if (string.Equals(inviter, targetAccount, StringComparison.OrdinalIgnoreCase))
+        var (targetKey, _, targetAccount) = IdentityOf(target);
+        if (string.Equals(inviterKey, targetKey, StringComparison.OrdinalIgnoreCase))
         {
             await Reply(player, "You cannot invite yourself to a guild.");
             return;
@@ -389,18 +536,21 @@ public static class GuildFeature
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(inviter, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)
-                || !guild.Members.TryGetValue(inviter, out var senderMember))
+            if (!cache.AccountGuild.TryGetValue(inviterKey, out ulong gid)
+                || !cache.Guilds.TryGetValue(gid, out var guild)
+                || !guild.Members.TryGetValue(inviterKey, out var senderMember))
                 error = "Account is not a member of this guild.";
             else if (senderMember.Rank is not (InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer))
                 error = "You must be a guild officer or leader to perform this action.";
-            else if (cache.AccountGuild.ContainsKey(targetAccount))
+            else if (cache.AccountGuild.ContainsKey(targetKey))
                 error = "This account is already in a guild.";
             else if (guild.Members.Count >= MaxMembers)
                 error = "The guild is full and can not have any more members added.";
-            else if (cache.Invites.Values.Any(i => i.GuildId == gid && string.Equals(i.TargetAccount, targetAccount, StringComparison.OrdinalIgnoreCase)))
+            else if (cache.Invites.Values.Any(i => i.GuildId == gid
+                && string.Equals(i.TargetKey, targetKey, StringComparison.OrdinalIgnoreCase)))
                 error = "That player has already been invited to your guild.";
-            else if (cache.Invites.Values.Count(i => string.Equals(i.TargetAccount, targetAccount, StringComparison.OrdinalIgnoreCase)) >= MaxInvitesPerTarget)
+            else if (cache.Invites.Values.Count(i =>
+                string.Equals(i.TargetKey, targetKey, StringComparison.OrdinalIgnoreCase)) >= MaxInvitesPerTarget)
                 error = "This character is already invited to too many guilds.";
             else if (cache.Invites.Values.Count(i => i.GuildId == gid) >= MaxInvitesPerGuild)
                 error = "The guild has too many pending invitations.";
@@ -410,7 +560,7 @@ public static class GuildFeature
             }
             else
             {
-                var targetGuild = cache.Guilds[cache.AccountGuild[inviter]];
+                var targetGuild = cache.Guilds[cache.AccountGuild[inviterKey]];
                 inviteIndex = cache.NextInviteIndex++;
                 if (cache.NextInviteIndex == 0) cache.NextInviteIndex = 1;
                 while (cache.Invites.ContainsKey(inviteIndex))
@@ -418,9 +568,11 @@ public static class GuildFeature
                     inviteIndex++;
                     if (inviteIndex == 0) inviteIndex = 1;
                 }
-                cache.Invites[inviteIndex] = new PendingInvite(inviteIndex, targetGuild.Id, targetAccount, inviter);
-                gName = targetGuild.Name; gTag = targetGuild.Tag; gStatus = targetGuild.Status; gCreatedAt = targetGuild.CreatedAt;
-                guildPeers = OnlineMembersLocked(targetGuild);
+                cache.Invites[inviteIndex] = new PendingInvite(inviteIndex, targetGuild.Id, targetKey, targetAccount,
+                    inviter);
+                gName = targetGuild.Name; gTag = targetGuild.Tag; gStatus = targetGuild.Status;
+                gCreatedAt = targetGuild.CreatedAt;
+                guildPeers = OnlineMembersLocked(cache, targetGuild);
             }
         }
         if (error is not null) { await Reply(player, error); return; }
@@ -430,7 +582,8 @@ public static class GuildFeature
             $"0x0146 guild invite #{inviteIndex} from \"{gName}\"");
         foreach (var peer in guildPeers)
         {
-            await SendSafely(peer, MemberKnownPacket(targetAccount), $"0x00a7 invited guild member {targetAccount}");
+            await SendSafely(peer, MemberKnownPacket(targetKey, targetAccount),
+                $"0x00a7 invited guild member {targetAccount}");
             await SendSafely(peer, InstanceGuilds.MemberUpsert(targetAccount, 0, InstanceGuilds.RankInvited),
                 $"0x014a guild invitee {targetAccount}");
         }
@@ -441,10 +594,10 @@ public static class GuildFeature
     {
         if (!CanAct(player)) return;
         Register(player);
-        string account = AccountOf(player);
+        var (key, accountId, account) = IdentityOf(player);
         string gName = "", gTag = "", gStatus = "";
         ulong gCreatedAt = 0, joinedAt = 0;
-        List<InstanceGuilds.Member> members = [];
+        List<(string Key, InstanceGuilds.Member Wire)> members = [];
         List<Player> existingPeers = [];
         List<ushort> expiredOwnInvites = [];
         string? error = null;
@@ -454,9 +607,9 @@ public static class GuildFeature
         {
             EnsureLoadedLocked(cache);
             if (!cache.Invites.TryGetValue(inviteIndex, out var invite)
-                || !string.Equals(invite.TargetAccount, account, StringComparison.OrdinalIgnoreCase))
+                || !string.Equals(invite.TargetKey, key, StringComparison.OrdinalIgnoreCase))
                 error = "The guild invitation is no longer valid.";
-            else if (cache.AccountGuild.ContainsKey(account))
+            else if (cache.AccountGuild.ContainsKey(key))
                 error = "This account is already in a guild.";
             else if (!cache.Guilds.TryGetValue(invite.GuildId, out var guild))
             {
@@ -468,18 +621,19 @@ public static class GuildFeature
             else
             {
                 cache.Invites.Remove(inviteIndex);
-                foreach (var otherInv in cache.Invites.Values.Where(i => string.Equals(i.TargetAccount, account, StringComparison.OrdinalIgnoreCase)).ToList())
+                foreach (var otherInv in cache.Invites.Values
+                    .Where(i => string.Equals(i.TargetKey, key, StringComparison.OrdinalIgnoreCase)).ToList())
                 {
                     cache.Invites.Remove(otherInv.Index);
                     expiredOwnInvites.Add(otherInv.Index);
                 }
                 joinedAt = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                guild.Members[account] = new SavedMember(account, joinedAt, InstanceGuilds.RankMember);
-                cache.AccountGuild[account] = guild.Id;
+                guild.Members[key] = new SavedMember(account, joinedAt, InstanceGuilds.RankMember, accountId);
+                cache.AccountGuild[key] = guild.Id;
                 PersistLocked(cache);
                 gName = guild.Name; gTag = guild.Tag; gStatus = guild.Status; gCreatedAt = guild.CreatedAt;
                 members = SnapshotMembersLocked(guild, cache);
-                existingPeers = OnlineMembersLocked(guild, exclude: player);
+                existingPeers = OnlineMembersLocked(cache, guild, exclude: player);
             }
         }
         if (error is not null) { await Reply(player, error); return; }
@@ -487,14 +641,15 @@ public static class GuildFeature
         Console.WriteLine($"[gateway] <= 0x0142 guild accept #{inviteIndex}: {account} joined \"{gName}\"");
         foreach (ushort expired in expiredOwnInvites)
             await SendSafely(player, InstanceGuilds.InviteExpired(expired), $"0x0147 expire guild invite #{expired}");
-        foreach (var m in members)
-            await SendSafely(player, MemberKnownPacket(m.Account), $"0x00a7 guild member {m.Account}");
-        await SendSafely(player, InstanceGuilds.GuildInfo(gName, gTag, gStatus, gCreatedAt, members),
+        foreach (var (mKey, m) in members)
+            await SendSafely(player, MemberKnownPacket(mKey, m.Account), $"0x00a7 guild member {m.Account}");
+        await SendSafely(player,
+            InstanceGuilds.GuildInfo(gName, gTag, gStatus, gCreatedAt, [.. members.Select(x => x.Wire)]),
             $"0x0148 guild info \"{gName}\"");
         await PushGuildLeagueFlags(player);
         foreach (var peer in existingPeers)
         {
-            await SendSafely(peer, MemberKnownPacket(account), $"0x00a7 new guild member {account}");
+            await SendSafely(peer, MemberKnownPacket(key, account), $"0x00a7 new guild member {account}");
             await SendSafely(peer, InstanceGuilds.MemberUpsert(account, joinedAt, InstanceGuilds.RankMember),
                 $"0x014a guild member joined {account}");
         }
@@ -505,7 +660,7 @@ public static class GuildFeature
     {
         if (!CanAct(player)) return;
         Register(player);
-        string account = AccountOf(player);
+        var (key, _, account) = IdentityOf(player);
         List<Player> guildPeers = [];
         bool removed = false;
         var cache = Cache;
@@ -513,12 +668,12 @@ public static class GuildFeature
         {
             EnsureLoadedLocked(cache);
             if (cache.Invites.TryGetValue(inviteIndex, out var invite)
-                && string.Equals(invite.TargetAccount, account, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(invite.TargetKey, key, StringComparison.OrdinalIgnoreCase))
             {
                 cache.Invites.Remove(inviteIndex);
                 removed = true;
                 if (cache.Guilds.TryGetValue(invite.GuildId, out var guild))
-                    guildPeers = OnlineMembersLocked(guild);
+                    guildPeers = OnlineMembersLocked(cache, guild);
             }
         }
         if (!removed) return;
@@ -533,52 +688,58 @@ public static class GuildFeature
     {
         if (!CanAct(player)) return;
         Register(player);
-        string actor = AccountOf(player);
-        string targetAccount = rawTarget.Trim();
+        var (actorKey, _, actor) = IdentityOf(player);
+        string targetName = rawTarget.Trim();
         if (newRank is not (InstanceGuilds.RankMember or InstanceGuilds.RankOfficer or InstanceGuilds.RankLeader or InstanceGuilds.RankInitiate))
             return;
 
         List<(string Account, ulong JoinedAt, byte Rank)> updates = [];
         List<Player> guildPeers = [];
         ulong guildId = 0;
+        string targetKey = "";
+        string targetAccount = targetName;
         string? error = null;
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(actor, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)
-                || !guild.Members.TryGetValue(actor, out var actorMember))
+            if (!cache.AccountGuild.TryGetValue(actorKey, out ulong gid)
+                || !cache.Guilds.TryGetValue(gid, out var guild)
+                || !guild.Members.TryGetValue(actorKey, out var actorMember))
                 error = "Account is not a member of this guild.";
-            else if (!guild.Members.TryGetValue(targetAccount, out var targetMember))
+            else if (!TryFindMemberLocked(guild, targetName, out targetKey, out var targetMember))
                 error = "Account is not a member of this guild.";
-            else if (string.Equals(actor, targetMember.Account, StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(actorKey, targetKey, StringComparison.OrdinalIgnoreCase))
                 error = "You cannot change your own guild rank.";
             else
             {
                 guildId = gid;
+                targetAccount = targetMember.Account;
                 if (newRank == InstanceGuilds.RankLeader)
                 {
                     if (actorMember.Rank != InstanceGuilds.RankLeader)
                         error = "You must be the guild leader to perform this action.";
+                    else if (IsOrphanKey(targetKey))
+                        error = "Account is not a member of this guild.";
                     else
                     {
                         var promoted = targetMember with { Rank = InstanceGuilds.RankLeader };
                         var demoted = actorMember with { Rank = InstanceGuilds.RankOfficer };
-                        guild.Members[promoted.Account] = promoted;
-                        guild.Members[demoted.Account] = demoted;
+                        guild.Members[targetKey] = promoted;
+                        guild.Members[actorKey] = demoted;
                         PersistLocked(cache);
                         updates.Add((promoted.Account, promoted.JoinedAt, promoted.Rank));
                         updates.Add((demoted.Account, demoted.JoinedAt, demoted.Rank));
-                        guildPeers = OnlineMembersLocked(guild);
+                        guildPeers = OnlineMembersLocked(cache, guild);
                     }
                 }
                 else if (actorMember.Rank == InstanceGuilds.RankLeader)
                 {
                     var updated = targetMember with { Rank = newRank };
-                    guild.Members[updated.Account] = updated;
+                    guild.Members[targetKey] = updated;
                     PersistLocked(cache);
                     updates.Add((updated.Account, updated.JoinedAt, updated.Rank));
-                    guildPeers = OnlineMembersLocked(guild);
+                    guildPeers = OnlineMembersLocked(cache, guild);
                 }
                 else if (actorMember.Rank == InstanceGuilds.RankOfficer)
                 {
@@ -589,10 +750,10 @@ public static class GuildFeature
                     else
                     {
                         var updated = targetMember with { Rank = newRank };
-                        guild.Members[updated.Account] = updated;
+                        guild.Members[targetKey] = updated;
                         PersistLocked(cache);
                         updates.Add((updated.Account, updated.JoinedAt, updated.Rank));
-                        guildPeers = OnlineMembersLocked(guild);
+                        guildPeers = OnlineMembersLocked(cache, guild);
                     }
                 }
                 else
@@ -604,7 +765,7 @@ public static class GuildFeature
                 Interlocked.MemoryBarrier();
                 foreach (var peer in guildPeers)
                 {
-                    if (string.Equals(AccountOf(peer), targetAccount, StringComparison.OrdinalIgnoreCase)
+                    if (string.Equals(CachedKeyOf(cache, peer), targetKey, StringComparison.OrdinalIgnoreCase)
                         && string.Equals(peer.InstanceOwner, owner, StringComparison.OrdinalIgnoreCase))
                         ClearRecombinatorModuleWindow(peer);
                 }
@@ -627,7 +788,7 @@ public static class GuildFeature
     {
         if (!CanAct(player)) return;
         Register(player);
-        string actor = AccountOf(player);
+        var (actorKey, _, actor) = IdentityOf(player);
         string targetName = rawTarget.Trim();
         bool isSelf = targetName.Length == 0
             || string.Equals(targetName, actor, StringComparison.OrdinalIgnoreCase)
@@ -646,8 +807,9 @@ public static class GuildFeature
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(actor, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)
-                || !guild.Members.TryGetValue(actor, out var actorMember))
+            if (!cache.AccountGuild.TryGetValue(actorKey, out ulong gid)
+                || !cache.Guilds.TryGetValue(gid, out var guild)
+                || !guild.Members.TryGetValue(actorKey, out var actorMember))
             {
                 error = "Account is not a member of this guild.";
             }
@@ -656,15 +818,16 @@ public static class GuildFeature
                 guildId = gid;
                 wasMember = true;
                 removedAccount = actorMember.Account;
-                guild.Members.Remove(removedAccount);
-                cache.AccountGuild.Remove(removedAccount);
-                if (guild.Members.Count == 0)
+                guild.Members.Remove(actorKey);
+                cache.AccountGuild.Remove(actorKey);
+                if (guild.Members.Count == 0 || guild.Members.Keys.All(IsOrphanKey))
                 {
+                    guild.Members.Clear();
                     cache.Guilds.Remove(gid);
                     foreach (var inv in cache.Invites.Values.Where(i => i.GuildId == gid).ToList())
                     {
                         cache.Invites.Remove(inv.Index);
-                        if (FindOnlineByAccount(inv.TargetAccount) is { } invPeer)
+                        if (FindOnlineByKey(cache, inv.TargetKey) is { } invPeer)
                             expiredInvites.Add((invPeer, inv.Index));
                     }
                 }
@@ -672,14 +835,19 @@ public static class GuildFeature
                 {
                     if (actorMember.Rank == InstanceGuilds.RankLeader)
                     {
-                        var successor = guild.Members.Values
-                            .OrderBy(m => m.Rank == InstanceGuilds.RankOfficer ? 0 : m.Rank == InstanceGuilds.RankMember ? 1 : 2)
-                            .ThenBy(m => m.JoinedAt)
-                            .First();
-                        promotedLeader = successor with { Rank = InstanceGuilds.RankLeader };
-                        guild.Members[promotedLeader.Account] = promotedLeader;
+                        var successor = guild.Members
+                            .Where(kv => !IsOrphanKey(kv.Key))
+                            .OrderBy(kv => kv.Value.Rank == InstanceGuilds.RankOfficer ? 0
+                                : kv.Value.Rank == InstanceGuilds.RankMember ? 1 : 2)
+                            .ThenBy(kv => kv.Value.JoinedAt)
+                            .FirstOrDefault();
+                        if (successor.Value is not null)
+                        {
+                            promotedLeader = successor.Value with { Rank = InstanceGuilds.RankLeader };
+                            guild.Members[successor.Key] = promotedLeader;
+                        }
                     }
-                    remainingPeers = OnlineMembersLocked(guild);
+                    remainingPeers = OnlineMembersLocked(cache, guild);
                 }
                 PersistLocked(cache);
                 kickedOnline = player;
@@ -690,7 +858,7 @@ public static class GuildFeature
                 {
                     error = "You must be a guild officer or leader to perform this action.";
                 }
-                else if (guild.Members.TryGetValue(targetName, out var targetMember))
+                else if (TryFindMemberLocked(guild, targetName, out string targetKey, out var targetMember))
                 {
                     bool officerForbidden = actorMember.Rank == InstanceGuilds.RankOfficer
                         && targetMember.Rank is InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer;
@@ -701,21 +869,23 @@ public static class GuildFeature
                         guildId = gid;
                         wasMember = true;
                         removedAccount = targetMember.Account;
-                        guild.Members.Remove(removedAccount);
-                        cache.AccountGuild.Remove(removedAccount);
+                        guild.Members.Remove(targetKey);
+                        cache.AccountGuild.Remove(targetKey);
                         PersistLocked(cache);
-                        kickedOnline = FindOnlineByAccount(removedAccount);
-                        remainingPeers = OnlineMembersLocked(guild);
+                        kickedOnline = FindOnlineByKey(cache, targetKey);
+                        remainingPeers = OnlineMembersLocked(cache, guild);
                     }
                 }
                 else if (cache.Invites.Values.FirstOrDefault(i => i.GuildId == gid
-                    && string.Equals(i.TargetAccount, targetName, StringComparison.OrdinalIgnoreCase)) is { } pending)
+                    && (string.Equals(i.TargetKey, targetName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(i.TargetAccount, targetName,
+                            StringComparison.OrdinalIgnoreCase))) is { } pending)
                 {
                     cache.Invites.Remove(pending.Index);
                     removedAccount = pending.TargetAccount;
-                    if (FindOnlineByAccount(pending.TargetAccount) is { } invPeer)
+                    if (FindOnlineByKey(cache, pending.TargetKey) is { } invPeer)
                         expiredInvites.Add((invPeer, pending.Index));
-                    remainingPeers = OnlineMembersLocked(guild);
+                    remainingPeers = OnlineMembersLocked(cache, guild);
                 }
                 else
                 {
@@ -767,7 +937,7 @@ public static class GuildFeature
     {
         if (!CanAct(player)) return;
         Register(player);
-        string actor = AccountOf(player);
+        var (actorKey, _, actor) = IdentityOf(player);
         string value = ChatWire.Clean(rawValue).Trim();
         if (field == "name" && value.Length is 0 or > MaxNameLength)
         {
@@ -793,8 +963,9 @@ public static class GuildFeature
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(actor, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)
-                || !guild.Members.TryGetValue(actor, out var actorMember))
+            if (!cache.AccountGuild.TryGetValue(actorKey, out ulong gid)
+                || !cache.Guilds.TryGetValue(gid, out var guild)
+                || !guild.Members.TryGetValue(actorKey, out var actorMember))
                 error = "Account is not a member of this guild.";
             else if (requireLeader && actorMember.Rank != InstanceGuilds.RankLeader)
                 error = "You must be the guild leader to perform this action.";
@@ -811,7 +982,7 @@ public static class GuildFeature
                 else guild.Status = value;
                 PersistLocked(cache);
                 gName = guild.Name; gTag = guild.Tag; gStatus = guild.Status; gCreatedAt = guild.CreatedAt;
-                guildPeers = OnlineMembersLocked(guild);
+                guildPeers = OnlineMembersLocked(cache, guild);
             }
         }
         if (error is not null) { await Reply(player, error); return; }
@@ -827,17 +998,17 @@ public static class GuildFeature
     {
         if (!Saves.IsOpen) return false;
         Register(player);
-        string account = AccountOf(player);
+        var (key, _, account) = IdentityOf(player);
         string tag;
         List<Player> peers;
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(account, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
+            if (!cache.AccountGuild.TryGetValue(key, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
                 return false;
             tag = guild.Tag;
-            peers = OnlineMembersLocked(guild);
+            peers = OnlineMembersLocked(cache, guild);
         }
         string name = CharacterName(player);
         string sender = InstanceChat.Sender(TypedChannel.Guild, name);
@@ -861,24 +1032,24 @@ public static class GuildFeature
     public static string? StorageKeyOf(Player player)
     {
         if (!Saves.IsOpen || player.Character.Ssf) return null;
-        string account = AccountOf(player);
+        var (key, _, _) = IdentityOf(player);
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            return cache.AccountGuild.TryGetValue(account, out ulong gid) ? $"g:{gid}" : null;
+            return cache.AccountGuild.TryGetValue(key, out ulong gid) ? $"g:{gid}" : null;
         }
     }
 
     public static string? TagOf(Player player)
     {
         if (!Saves.IsOpen) return null;
-        string account = AccountOf(player);
+        var (key, _, _) = IdentityOf(player);
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            return cache.AccountGuild.TryGetValue(account, out ulong gid) && cache.Guilds.TryGetValue(gid, out var guild)
+            return cache.AccountGuild.TryGetValue(key, out ulong gid) && cache.Guilds.TryGetValue(gid, out var guild)
                 ? guild.Tag : null;
         }
     }
@@ -886,39 +1057,41 @@ public static class GuildFeature
     public static IReadOnlyList<Player> PeersOf(Player player)
     {
         if (!Saves.IsOpen) return [];
-        string account = AccountOf(player);
+        var (key, _, _) = IdentityOf(player);
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(account, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
+            if (!cache.AccountGuild.TryGetValue(key, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
                 return [];
-            return OnlineMembersLocked(guild, exclude: player);
+            return OnlineMembersLocked(cache, guild, exclude: player);
         }
     }
 
     public static bool SameGuild(Player a, Player b)
     {
         if (!Saves.IsOpen) return false;
+        string keyA = IdentityOf(a).Key;
+        string keyB = IdentityOf(b).Key;
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            return cache.AccountGuild.TryGetValue(AccountOf(a), out ulong ga)
-                && cache.AccountGuild.TryGetValue(AccountOf(b), out ulong gb) && ga == gb;
+            return cache.AccountGuild.TryGetValue(keyA, out ulong ga)
+                && cache.AccountGuild.TryGetValue(keyB, out ulong gb) && ga == gb;
         }
     }
 
     public static ushort? HideoutHashOf(Player player)
     {
         if (!Saves.IsOpen) return null;
-        string account = AccountOf(player);
+        var (key, _, _) = IdentityOf(player);
         string? areaId;
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(account, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
+            if (!cache.AccountGuild.TryGetValue(key, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild))
                 return null;
             areaId = guild.HideoutArea;
         }
@@ -932,14 +1105,14 @@ public static class GuildFeature
         bool inGuild = false, hasGuildHideout = false, isLeaderOrOfficer = false;
         if (Saves.IsOpen)
         {
-            string account = AccountOf(player);
+            var (key, _, _) = IdentityOf(player);
             var cache = Cache;
             lock (cache.Gate)
             {
                 EnsureLoadedLocked(cache);
-                if (cache.AccountGuild.TryGetValue(account, out ulong gid)
+                if (cache.AccountGuild.TryGetValue(key, out ulong gid)
                     && cache.Guilds.TryGetValue(gid, out var guild)
-                    && guild.Members.TryGetValue(account, out var member))
+                    && guild.Members.TryGetValue(key, out var member))
                 {
                     inGuild = true;
                     hasGuildHideout = HideoutCatalog.ByAreaId(guild.HideoutArea) is not null;
@@ -989,7 +1162,7 @@ public static class GuildFeature
             await Reply(player, "Guild Hideouts are unavailable in Solo Self-Found.");
             return;
         }
-        string account = AccountOf(player);
+        var (key, _, _) = IdentityOf(player);
         string? areaId = null;
         ulong guildId = 0;
         bool inGuild = false, isLeaderOrOfficer = false;
@@ -997,9 +1170,9 @@ public static class GuildFeature
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (cache.AccountGuild.TryGetValue(account, out ulong gid)
+            if (cache.AccountGuild.TryGetValue(key, out ulong gid)
                 && cache.Guilds.TryGetValue(gid, out var guild)
-                && guild.Members.TryGetValue(account, out var member))
+                && guild.Members.TryGetValue(key, out var member))
             {
                 inGuild = true;
                 guildId = guild.Id;
@@ -1055,7 +1228,7 @@ public static class GuildFeature
             return true;
         }
 
-        string account = AccountOf(player);
+        var (key, _, _) = IdentityOf(player);
         string? error = null;
         ulong guildId = 0;
         List<Player> onlinePeers = [];
@@ -1063,8 +1236,8 @@ public static class GuildFeature
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
-            if (!cache.AccountGuild.TryGetValue(account, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)
-                || !guild.Members.TryGetValue(account, out var member))
+            if (!cache.AccountGuild.TryGetValue(key, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)
+                || !guild.Members.TryGetValue(key, out var member))
                 error = "Account is not a member of this guild.";
             else if (member.Rank is not (InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer))
                 error = "You do not have permission to modify the Guild Hideout.";
@@ -1073,7 +1246,7 @@ public static class GuildFeature
                 guildId = guild.Id;
                 guild.HideoutArea = hideout.AreaId;
                 PersistLocked(cache);
-                onlinePeers = OnlineMembersLocked(guild, exclude: player);
+                onlinePeers = OnlineMembersLocked(cache, guild, exclude: player);
             }
         }
         if (error is not null) { await Reply(player, error); return true; }

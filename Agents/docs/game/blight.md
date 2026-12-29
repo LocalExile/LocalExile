@@ -23,6 +23,18 @@ Server implementation of Path of Exile 3.29.3c Blight (`Modules/Core/Content/Bli
 - **Tower skill pipeline (`BlightEncounter.cs`, `BlightTowers.cs`):**
   - Towers register `GrantedEffects` at `0x4100+` (disjoint from the `0x4000..0x401f` monster kits) indexed by Empowering tier `0..3` (`base` / `_buff1..3`).
   - `EmptyAction*` combo towers (`Fireball Mk I..III` `8080`, `Freezebolt` `8081`) start their parent clip via `S→C 0x01cd` and dispatch their tier-matched child projectile via `S→C 0x01ce` (`InstantAction(..., triggered: true)`). `LightningStormTower` fires its primary tiered skills (`1505..1508`) directly with no dangling `EmptyActionSkillId`.
+  - Attack visuals (`BlightTowerVisuals.cs`, live 2026-12-28): the client draws nothing for a tower's `ActionStarted`.
+    It draws Shock Nova for a triggered `InstantAction` (`0x01ce`) of the same skill. The other attacks are server
+    objects with the towers' own art: `BlightLightningArc` and `BlightIceSiphonBeam` beams (`MiscBeams`),
+    `BlightFireball` and `BlightFreezeProjectile` projectiles, `BlightPhysCascadeTrapGround`/`Explosion`,
+    `BlightFireFlamethrower`, `BlightFireballExplosion`, `BlightFireStorm` and `BlightLightningStorm`
+    (`MiscAnimated`), effect objects for the rings of aura towers (as wide as the aura reaches), a tower gathering
+    power and what the minions fire, and the `petrified` buff on Stone Gaze's targets. The fireball's art has no
+    default animation: it needs an animation update (index 1) to fly from the tower. Glacial Cage's ring of Frost Wall
+    pieces is a stand-in. At most 200 of them exist at once, near players.
+  - Seismic cascades: `GrantedEffectStatSets` 10740–10751 give 3 cascades an interval and one more per Empowering tier.
+    The ring anoint's additional cascade (`BlightSeismicTowerAdditionalCascadesPlus`) comes within the same interval.
+    It covers more ground: an interval strikes an enemy once, however many of its cascades reach it.
   - Damage towers hit with their damage skill's `GrantedEffectStatSetsPerLevel` damage at the area level (`BlightTowers.DamageSkills`, scaled by `GolemData.TrySkill`): Fireball Tower Mk III explodes for 44,477–66,716 at level 68. Fireball Towers cast every 3 s (`EmptyActionBlightFireballTower` cast time).
   - Cast speed (the Empowering aura and anoints) only shortens a cast, never a cooldown (`BlightTowers.BaseInterval`).
     On Glacial Cage, Stone Gaze, Freezebolt and the minion towers (Summoning 3 s, Scout 8 s, Sentinel 10 s), which
@@ -99,4 +111,7 @@ Pending `Client/Game.exe` RE and live capture (`scripts/dev/live.ps1` + `logs\`)
 3. Done on 3.29.3d (2026-12-28, isolated live client): the mycelium pieces, the open portals and their minimap dots
    and icons show at `pending` 2, at the start, for delayed lanes and after Fast-Forward. Open: a retail capture to
    measure the lane shapes, the side lanes' length and a foundation's distance from its lane.
-4. Remaining tower-family cast/buff visuals (live-verified on 3.29.3d: Hideout/wild Cassia, `0x007b kind 0x28` + `0x026b` Amulet/Map anointing, `0x0071` Oil Extractor, `AtlasNode 144` `0xf0bc` Blighted Beach/Cells `.dgr` & Blight-ravaged Beach launches, `Fireball`/`Shock Nova` towers, and regular map + `Blight Scarab` full victory + `Blight Cyst` oil drops).
+4. Glacial Cage's own art and the towers' cast clips (live-verified on 3.29.3d: Hideout/wild Cassia, `0x007b kind
+   0x28` + `0x026b` Amulet/Map anointing, `0x0071` Oil Extractor, `AtlasNode 144` `0xf0bc` Blighted Beach/Cells `.dgr`
+   & Blight-ravaged Beach launches, all attack towers' visuals, and regular map + `Blight Scarab` full victory +
+   `Blight Cyst` oil drops).

@@ -383,7 +383,7 @@ static partial class Game
                     (deathEpoch, esSpent) = ApplyEssenceDrainLossLocked(owner, amount);
             if (deathEpoch is int lethalEpoch)
                 await PlayerDiedAtEpoch(owner, "0x0055 Essence Drain life loss", lethalEpoch,
-                    deathKind: InstanceProtocol.DeathKindDegen);
+                    deathKind: InstanceProtocol.DeathKindDegen, cause: DeathCause.EssenceDrain);
             if (esSpent || deathEpoch is not null)
                 await SendPlayerEnergyShield(owner);
         });
@@ -518,7 +518,7 @@ static partial class Game
         }
         if (runnerDeathEpoch is int runnerLethalEpoch)
             await PlayerDiedAtEpoch(player, "0x0055 Essence Drain life loss", runnerLethalEpoch,
-                deathKind: InstanceProtocol.DeathKindDegen);
+                deathKind: InstanceProtocol.DeathKindDegen, cause: DeathCause.EssenceDrain);
         if (runnerEsSpent || runnerDeathEpoch is not null)
             await SendPlayerEnergyShield(player);
         foreach (var (id, m, life, damage, owner) in hits)
