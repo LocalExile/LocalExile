@@ -826,10 +826,11 @@ public static partial class Game
                     projectileAttack: true, player: player);
                 var leech = HitLeechSources(playerStats, attack: true, gem.Stats, weapon.LocalSources);
 
-                var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
+                var nearby = player.Area.MonstersNear(centre, range, now).ToArray();
                 var volley = GatewayProjectileDefaults.Resolve(effectId, Get, 1, attack: true);
                 int projCount = Math.Min(ItemNovaRayLimit, volley.Count);
                 int splits = ItemNovaSplitCount(volley);
+                bool converted = splits > 0 && Get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0;
                 var hitSet = new HashSet<uint>();
                 for (int p = 0; p < projCount; p++)
                 {
@@ -845,7 +846,9 @@ public static partial class Game
                 void FireRay((int X, int Y) origin, double rx, double ry,
                     KeyValuePair<uint, SpawnedMonster>[] candidates, bool primary)
                 {
-                    int hitsPerRay = volley.CannotPierce ? 1 : volley.Pierce < 0
+                    // A converted primary has one contact at the centre, not a flight direction after a block.
+                    bool atCentre = primary && converted;
+                    int hitsPerRay = atCentre || volley.CannotPierce ? 1 : volley.Pierce < 0
                         ? candidates.Length : (int)Math.Min(candidates.Length, 1L + volley.Pierce);
                     for (int hit = 0; hit < hitsPerRay; hit++)
                     {
@@ -854,19 +857,19 @@ public static partial class Game
                         double bestDist = double.MaxValue;
                         foreach (var (id, m) in candidates)
                         {
-                            if (!Available(id, m)) continue;
-                            // A converting nova starts on the struck enemy. A normal nova radiates away from it.
-                            if (id == originTargetId)
+                            if (atCentre)
                             {
-                                if (!primary || splits == 0 || hit != 0) continue;
+                                if (id != originTargetId || m.Dead || m.Life == 0) continue;
+                                if (!Available(id, m)) return;
                                 bestId = id;
                                 bestMonster = m;
                                 break;
                             }
+                            if (id == originTargetId || !Available(id, m)) continue;
                             var pos = m.Walk.Position(now);
                             double dx = (double)pos.X - origin.X, dy = (double)pos.Y - origin.Y;
                             double along = dx * rx + dy * ry;
-                            if (along < 0 || along > range) continue;
+                            if (!(along >= 0 && along <= range)) continue;
                             double perp = Math.Abs(dx * ry - dy * rx);
                             if (perp <= rayWidth + 4 && along < bestDist)
                             {
@@ -875,7 +878,12 @@ public static partial class Game
                                 bestMonster = m;
                             }
                         }
-                        if (bestMonster is null) break;
+                        if (bestMonster is null)
+                        {
+                            // The triggering hit can kill or remove the target before the nova runs.
+                            if (atCentre) SplitAt(origin);
+                            break;
+                        }
                         hitSet.Add(bestId);
                         var contact = primary && splits > 0 ? bestMonster.Walk.Position(now) : default;
                         int blockedPct = 0;
@@ -914,22 +922,25 @@ public static partial class Game
                 bool SplitAt((int X, int Y) contact)
                 {
                     double reach = Math.Min(range, volley.SplitRange ?? volley.ChainRange);
-                    var targets = player.Area.MonstersNear(contact, (int)range).ToArray();
-                    int fired = 0;
+                    var targets = player.Area.MonstersNear(contact, range, now).ToArray();
+                    Span<(double X, double Y)> directions = stackalloc (double, double)[ItemNovaRayLimit];
+                    int count = 0;
                     var ordered = targets.OrderBy(pair => DistanceSquared(pair.Value)).ThenBy(pair => pair.Key);
                     foreach (var (id, m) in ordered)
                     {
-                        if (fired == splits) break;
-                        if (!Available(id, m)) continue;
+                        if (count == splits) break;
+                        if (id == originTargetId || !Available(id, m)) continue;
                         double distance = Math.Sqrt(DistanceSquared(m));
-                        if (distance > reach) continue;
+                        if (!(distance <= reach)) continue;
                         var pos = m.Walk.Position(now);
-                        double x = distance > 0 ? (pos.X - contact.X) / distance : 1;
-                        double y = distance > 0 ? (pos.Y - contact.Y) / distance : 0;
-                        FireRay(contact, x, y, targets, primary: false);
-                        fired++;
+                        double x = distance > 0 ? ((double)pos.X - contact.X) / distance : 1;
+                        double y = distance > 0 ? ((double)pos.Y - contact.Y) / distance : 0;
+                        directions[count++] = (x, y);
                     }
-                    return fired > 0;
+                    // A piercing child can hit another selected target. Never refill that slot.
+                    foreach (var (x, y) in directions[..count])
+                        FireRay(contact, x, y, targets, primary: false);
+                    return count > 0;
 
                     double DistanceSquared(SpawnedMonster m)
                     {
