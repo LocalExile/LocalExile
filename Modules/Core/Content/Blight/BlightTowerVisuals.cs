@@ -116,11 +116,13 @@ static class BlightTowerVisuals
     /// those of towers that are gone.</summary>
     public static async Task Rings(Player player, Defence d, BlightTowers.TowerLayout? towers, double now)
     {
-        if (towers is { RingsShown: true } || player.Instance is not { } instance) return;
-        List<uint> gone = [];
-        List<(Spot Spot, string Art, string? Start, uint Id, double Radius)> drawn = [];
+        if (towers is { RingsShown: true } || player.Instance is not { } instance
+            || LiveAreaPlayer(player, instance) is not { } live) return;
+        List<(uint Tower, uint Id)> gone = [];
+        List<(uint Tower, (int X, int Y) At, string Art, string? Start, double Radius)> drawn = [];
         lock (d)
         {
+            if (towers is not null && d.Towers != towers) return;
             var standing = new HashSet<uint>();
             foreach (var (spot, tower, radius) in towers?.Auras ?? [])
             {
@@ -128,26 +130,43 @@ static class BlightTowerVisuals
                 standing.Add(spot.Id);
                 bool had = d.TowerRings.TryGetValue(spot.Id, out var ring);
                 if (had && ring.Radius == radius) continue;
-                if (had) gone.Add(ring.Id);
-                uint id = instance.World.TakeObjectId();
-                d.TowerRings[spot.Id] = new(id, radius);
-                drawn.Add((spot, aura.Ring, had ? null : aura.Start, id, radius));
+                if (had) gone.Add((spot.Id, ring.Id));
+                drawn.Add((spot.Id, (spot.X, spot.Y), aura.Ring, had ? null : aura.Start, radius));
             }
-            foreach (var (tower, ring) in d.TowerRings.ToArray())
-                if (!standing.Contains(tower) && d.TowerRings.Remove(tower)) gone.Add(ring.Id);
-            if (towers is not null) towers.RingsShown = true;
+            foreach (var (tower, ring) in d.TowerRings)
+                if (!standing.Contains(tower)) gone.Add((tower, ring.Id));
         }
-        foreach (uint id in gone)
-            await BlightEncounter.Shared(player, member => SendWorldRemoval(member, id, null));
-        foreach (var (spot, art, start, id, radius) in drawn)
+        // The defence ticks one at a time. Record each accepted change so a failed send leaves only the
+        // outstanding work for the next tick. An upgrade can change a spot's id while the send awaits.
+        foreach (var (tower, id) in gone)
         {
-            byte[] ring = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(spot.X, spot.Y, TowerArt + art) { Scale = (float)(radius / RingArtRadius) }.Blob());
-            await BlightEncounter.Shared(player, member =>
-                SendWorldCreate(member, id, () => ring, null, wake: true, awaitBirth: false));
-            if (start is not null)
-                await Draw(player, d, spot.Id, TowerArt + start, (spot.X, spot.Y), 0, now, 2.5, 1, TowerItself);
+            if (!await SendRing(live, member => TrySendWorldRemoval(member, id))) return;
+            lock (d) d.TowerRings.Remove(tower);
         }
+        foreach (var (tower, at, art, start, radius) in drawn)
+        {
+            lock (d) if (d.Towers != towers) return;
+            uint id = instance.World.TakeObjectId();
+            byte[] ring = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                new EffectObject(at.X, at.Y, TowerArt + art) { Scale = (float)(radius / RingArtRadius) }.Blob());
+            if (!await SendRing(live, member =>
+                SendWorldCreate(member, id, () => ring, wake: true, awaitBirth: false))) return;
+            lock (d) d.TowerRings[tower] = new(id, radius);
+            if (start is not null)
+                await Draw(live, d, tower, TowerArt + start, at, 0, now, 2.5, 1, TowerItself);
+        }
+        lock (d)
+            if (towers is not null && d.Towers == towers) towers.RingsShown = true;
+    }
+
+    static async Task<bool> SendRing(Player player, Func<Player, Task<bool>> send)
+    {
+        bool admitted = false;
+        await BlightEncounter.Shared(player, async member =>
+        {
+            if (await send(member)) admitted = true;
+        });
+        return admitted;
     }
 
     /// <summary>Removes what has ended (all of it when the defence is over), and lets a fireball burst where it

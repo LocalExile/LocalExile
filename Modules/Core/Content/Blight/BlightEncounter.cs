@@ -1669,7 +1669,13 @@ public sealed class BlightEncounter
                 if (phase is Phase.Ready) continue;
                 if (showLegacyMarkers) await ShowLaneMarkers(player, d);
                 await Timeline(player, d, now);
-                if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
+                if (phase is Phase.Won or Phase.Lost)
+                {
+                    // Cleanup may have lost its last viewer before it could remove every aura ring.
+                    if (d.TowerRings.Count > 0) await BlightTowerVisuals.Rings(player, d, null, now);
+                    await RemoveFoundations(player, d, now);
+                    continue;
+                }
                 await UpdateLaneRoots(player, d, now);
                 await Settle(player, d, now, pump);
                 await RaiseTowers(player, d, now);
