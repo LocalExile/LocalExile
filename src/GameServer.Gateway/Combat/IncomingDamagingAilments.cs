@@ -48,12 +48,21 @@ public sealed class IncomingDamagingAilments
         return count;
     }
 
-    public double BleedPerSecond(double now)
+    public double BleedPerSecond(double now) => StrongestRawBleed(now).PerSecond;
+
+    /// <summary>Whether the active bleed shown by <see cref="BleedPerSecond"/> was reflected. Ties use the
+    /// first active application. Source and movement modifiers can make a different bleed deal damage.
+    /// Read on the area frame while the bleed is active. Expiry and clearing discard this information.</summary>
+    public bool BleedingReflected(double now) => StrongestRawBleed(now).Reflected;
+
+    (double PerSecond, bool Reflected) StrongestRawBleed(double now)
     {
         double best = 0;
-        for (int i = 0; i < bleeds.Count; i++)
-            if (Active(bleeds[i].From, bleeds[i].Until, now)) best = Math.Max(best, bleeds[i].DamagePerSecond);
-        return best;
+        bool reflected = false;
+        foreach (var bleed in bleeds)
+            if (Active(bleed.From, bleed.Until, now) && bleed.DamagePerSecond > best)
+                (best, reflected) = (bleed.DamagePerSecond, bleed.Reflected);
+        return (best, reflected);
     }
 
     public double PoisonPerSecond(double now)
@@ -64,18 +73,8 @@ public sealed class IncomingDamagingAilments
         return sum;
     }
 
-    /// <summary>Whether the bleeding that deals the damage now is one the player's own hit reflected to them.</summary>
-    public bool BleedingReflected(double now)
-    {
-        double best = -1;
-        bool reflected = false;
-        for (int i = 0; i < bleeds.Count; i++)
-            if (Active(bleeds[i].From, bleeds[i].Until, now) && bleeds[i].DamagePerSecond > best)
-                (best, reflected) = (bleeds[i].DamagePerSecond, bleeds[i].Reflected);
-        return reflected;
-    }
-
-    /// <summary>How many of <see cref="PoisonStacks"/> the player's own hits reflected to them.</summary>
+    /// <summary>How many active stacks in <see cref="PoisonStacks"/> came from the player's own reflected hits.
+    /// Read on the area frame. Stacks can expire before the damage callback for their last tick.</summary>
     public int ReflectedPoisonStacks(double now)
     {
         int count = 0;

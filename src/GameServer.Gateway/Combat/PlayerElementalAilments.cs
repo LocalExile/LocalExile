@@ -261,30 +261,24 @@ public sealed class PlayerElementalAilments
     }
     public double Magnitude(Kind kind, double now)
     {
-        lock (effects)
-        {
-            double? highest = null;
-            foreach (var effect in effects)
-                if (effect.Kind == kind && effect.From <= now && now < effect.Until
-                    && (highest is null || effect.Magnitude.CompareTo(highest.Value) > 0))
-                    highest = effect.Magnitude;
-            return highest ?? 0;
-        }
+        lock (effects) return StrongestActive(kind, now)?.Magnitude ?? 0;
     }
 
-    /// <summary>Whether the strongest active instance of <paramref name="kind"/> is one the player's own hit
-    /// reflected to them.</summary>
+    /// <summary>Whether the active effect shown by <see cref="Magnitude"/> was reflected. Ties use the first
+    /// active application. An ignite can expire before the damage callback for its last tick.</summary>
     public bool Reflected(Kind kind, double now)
     {
-        lock (effects)
-        {
-            double best = -1;
-            bool reflected = false;
-            foreach (var effect in effects)
-                if (effect.Kind == kind && effect.From <= now && now < effect.Until && effect.Magnitude > best)
-                    (best, reflected) = (effect.Magnitude, effect.Reflected);
-            return reflected;
-        }
+        lock (effects) return StrongestActive(kind, now)?.Reflected ?? false;
+    }
+
+    Effect? StrongestActive(Kind kind, double now)
+    {
+        Effect? best = null;
+        foreach (var effect in effects)
+            if (effect.Kind == kind && effect.From <= now && now < effect.Until
+                && (best is null || effect.Magnitude.CompareTo(best.Magnitude) > 0))
+                best = effect;
+        return best;
     }
 
     /// <summary>When the strongest active instance of <paramref name="kind"/> ends (<see cref="double.PositiveInfinity"/>

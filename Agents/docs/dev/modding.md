@@ -248,7 +248,7 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `CorpseRaisable` | Raise Spectre / Raise Zombie / corpse-raising minion skills check a corpse (`player`, `corpse`, `family`) | `true` or `false` overrides eligibility; `null` keeps the game's default rules |
 | `MonsterHitTaken` | a monster hit lands. `Incoming` gives damage by type before avoidance, `Taken` gives it after mitigation, and `Damage` counts life and energy shield lost | |
 | `SelfHitTaken` | a hit other than a monster's own lands on the player: reflected or thorns damage, a released impale, or the player's own self-damage. `Source` is the monster that dealt it back (`null` for self-damage), `Reflected` marks reflected damage, and `Incoming`, `Taken` and `Damage` are as in `MonsterHitTaken` | |
-| `PlayerDeath` | the player died in an area, after the death screen. `Cause` names what ended their life when no hit or damage tick above did: an expired Death Offering, life lost on kill, drowning and the like (`Unspecified` otherwise) | |
+| `PlayerDeath` | after the death screen. `Cause` identifies deaths such as an expired Death Offering, life lost on kill or drowning. Hits, damage over time and unknown causes report `Unspecified` | |
 | `PlayerDamageOverTime` | a typed damage tick reaches the player's resources. Amounts include mitigation and precede energy shield and life allocation | |
 | `MonsterHitDealt` | a hit is applied to a monster (under the combat lock). `Damage` is the post-mitigation hit total before life/ES clamping, `LifeLost`/`ShieldLost` are actual resources removed, `Physical`/`Fire`/`Cold`/`Lightning`/`Chaos` apportion `Damage` when typed, and `Critical`/`DirectPlayerHit`/`KillingBlow`/`Reflected` classify the hit | |
 | `MonsterDamageOverTime` | a typed damage-over-time tick is applied to a monster (under the combat lock), with mitigated `Damage`, actual `LifeLost`/`ShieldLost`, `Type`, and `KillingBlow` | |
@@ -293,6 +293,20 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `EquipmentHandRules` | checking `PlayerInventories` hand-slot eligibility (`Offhand1`/`Offhand2`) and main/off-hand placement conflicts (plus `Progression` both-hands-slot weapon deactivation) | override `TwoHandedInOffHand` and/or `IgnoreHandConflict` via `EquipmentHandRules`; auto-released on mod unload |
 | `CharacterAtRest` | the character has left the game (a logout or a disconnect, not an area change) and its save is written; a login of it waits for the subscribers | the character's save, which nothing of the ended connection writes again |
 | `PlayerLeaving`, `HideoutReady`, `EnterMessages`, `BeforeEnterMessages`, `AreaHeader`, `NpcOption` | the connection closing, the hideout loaded, the messages sent on entering an area (after 0x21, or before it for what the client's UI reads as it attaches to the area), the area header, a picked NPC option | |
+
+**Showing reflected ailments.** Read these on the player's area frame using the same game time as the displayed
+values. They describe effects still present at `now`. Both strongest-effect queries choose the first application
+among active ties.
+
+- `player.IncomingAilments.BleedingReflected(now)` follows `BleedPerSecond(now)`, the highest raw bleed DPS.
+  Source modifiers, movement and damage conversion can change which bleed actually deals damage.
+- `player.IncomingAilments.ReflectedPoisonStacks(now)` counts the reflected subset of `PoisonStacks(now)`.
+- `player.ElementalAilments.Reflected(kind, now)` follows `Magnitude(kind, now)` for the specified kind.
+
+Bleeds and poisons test `From <= now + 1e-9 < Until` in seconds. Elemental effects test `From <= now < Until`.
+Without an active match the queries return `false` or zero. A final tick can reach `PlayerDamageOverTime` after
+its effect expired, and death can clear the lists before `PlayerDeath`. For a recap, save live observations while
+the player is alive. Passing an earlier time cannot recover removed effects or identify the source of a paid tick.
 
 When rebuilding a mod, replace `roll.AddTransform(delegate { … })` with `roll.AddTransform(_ => { … })`.
 Omitting the parameter list makes the call ambiguous between the one- and two-parameter overloads.
