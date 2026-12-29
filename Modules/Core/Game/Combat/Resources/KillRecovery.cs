@@ -198,37 +198,41 @@ public static partial class Game
         player.DeathNotificationEpoch == player.IncomingHitEpoch
             || Program.ProjectileOutputGuard.Value is { } guard && !guard() ? null : KillRecoveryDeath(player);
 
-    // The posted check: a frame later, so it must not run under the guards of the work that raised the report (they
-    // flow with the post and may have ended by then: a peer's player updates, a projectile). Async, so clearing them
-    // here never reaches a caller that runs it inline.
     static async Task ListenerDeathCheck(Player player)
     {
-        AreaUpdateContext.Value = null;
-        Program.ActingPlayer.Value = null;
-        Program.ProjectileOutputGuard.Value = null;
-        RecoverySourceScope.Clear();
-        DamageSourceScope.Clear();
         int? epoch;
         using (ProjectileMutation(player, advance: false))
             epoch = player.PlayerLife == 0 && !player.Closed ? RecoveryListenerDeath(player) : null;
         if (epoch is int e) await PlayerDiedAtEpoch(player, "death from a recovery listener", e);
     }
 
+    // The posted check: a frame later, so it must not inherit the async-local state of the work that raised the report
+    // (its output guard, acting player, update context, view, recovery and damage source: they may have ended by then,
+    // a peer's player updates, a projectile). It starts with none, as the area's other posted work does.
+    static Task PostListenerDeathCheck(Player player)
+    {
+        if (ExecutionContext.IsFlowSuppressed()) return player.Frames.Run(() => ListenerDeathCheck(player));
+        using (ExecutionContext.SuppressFlow()) return player.Frames.Run(() => ListenerDeathCheck(player));
+    }
+
     // Raises the recovery a flask use or tincture activation held (RecoveryReport.Defer) once its flask-bar gate is
-    // released. A listener that left no Life of a living player kills them, as a lethal use does.
+    // released. A listener that left no Life of a living player kills them, as a lethal use does: inline in the area's
+    // frame (the use's own check), else posted. A use whose guard has already ended would be refused inline, so its
+    // check is posted too.
     static async Task PublishFlaskRecovery(Player player, RecoveryReport.PendingRecoveries recovered)
     {
         uint life = player.PlayerLife;
         recovered.Publish();
         if (life == 0 || player.PlayerLife != 0) return;
-        await RunOnAreaFrame(player, () => ListenerDeathCheck(player));
+        if (player.Area.Owned && (Program.ProjectileOutputGuard.Value is not { } guard || guard()))
+            await ListenerDeathCheck(player);
+        else await PostListenerDeathCheck(player);
     }
 
     // Every other recovery report (RecoveryReport.ListenerLeftNoLife): a listener left no Life of a living player. The
     // check runs in the area's frame once the work that raised the report is done (and its combat lock released), so a
     // later write of that work, or its own death check, comes first; the player then dies once, as above.
-    static readonly Action<Player> ListenerLeftNoLife =
-        player => _ = player.Frames.Run(() => ListenerDeathCheck(player));
+    static readonly Action<Player> ListenerLeftNoLife = player => _ = PostListenerDeathCheck(player);
 
     /// <summary>Lets a recovery listener that leaves no Life kill the player on every recovery path (installed with the
     /// module's joining hooks).</summary>

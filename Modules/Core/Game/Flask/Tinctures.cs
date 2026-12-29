@@ -200,6 +200,9 @@ public static partial class Game
         {
             var recovered = reports.Detach();
             player.FlaskBarGate.Release();
+            // The held reports carry their source; a death a listener causes (checked inline in the area's frame) is
+            // not the activation's recovery.
+            recoverySource.Dispose();
             await PublishFlaskRecovery(player, recovered);
             if (changed) await PublishFlaskChanges(player);
         }
