@@ -621,36 +621,6 @@ public static partial class Game
         return FlaskCharges.WhenEquipped(flask, safeArea, maxCharges, refill);
     }
 
-    // A monster removes a percentage of the player's current flask charges on hit: each flask loses that share of its
-    // own current charges (remove_%_of_targets_current_flask_charges_on_hit, carried by the monster's skill stat set).
-    // Queued on the projectile session like QueueMonsterFlaskChargeLossLocked, so the drain runs after the hit's sends
-    // and is dropped when the player has left.
-    static void ApplyMonsterFlaskChargeRemoval(Player player, int removePct)
-    {
-        if (player.PlayerLife == 0 || removePct <= 0) return;
-        removePct = Math.Min(removePct, 100);
-        var session = ProjectilesFor(player);
-        session.Enqueue(() => ChangeFlaskBar(player, items =>
-        {
-            if (!session.Active || player.Closed || player.LeavingArea) return null;
-            var catalog = ItemsFor(player);
-            List<InventoryItem> changed = [];
-            foreach (var flask in items.Items(PlayerInventories.Flask))
-            {
-                int current = flask.Item.Charges;
-                if (current <= 0 || catalog.ByHash(flask.Item.TypeHash) is not { } type
-                    || catalog.FlaskChargesOf(type) is null) continue;
-                int debit = (int)Math.Ceiling(current * removePct / 100.0);
-                if (debit <= 0) continue;
-                if (items.ChangeUnsaved(PlayerInventories.Flask, flask.Id,
-                    item => item with { Charges = Math.Max(0, item.Charges - debit) }) is { } updated)
-                    changed.Add(updated);
-            }
-            if (changed.Count == 0) return null;
-            return ([.. changed.Select(item => item.Id)], changed);
-        }, changed => $"0x00c6 monster flask drain {removePct}% on hit affected {changed.Count} flasks"));
-    }
-
     // A flask put on the flask bar in a hostile area has no charges (FlaskCharges.WhenEquipped); in a town or hideout
     // it refills up to maximum charges when league rules allow and the flask does not empty on area entry.
     public static InventoryItem EmptyIfEquippedInHostileArea(Player player, PlayerInventories items, InventoryItem placed)
