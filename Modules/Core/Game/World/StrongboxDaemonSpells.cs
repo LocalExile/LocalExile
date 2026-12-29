@@ -378,7 +378,7 @@ public static partial class MapStrongboxes
             // spell appear the moment the box opened (live 2026-11-23). The end comes with the effect, so the client's
             // release animation and the server's hit land together.
             // The fissure and the thrown weapons leave from the action's contact, half way through it, and their action
-            // ends when the cast time is up, beside the legs (VaalFissure) or the releases (the loop below).
+            // ends when the cast time is up, beside the legs or the releases (the loop below).
             // Showing the daemon can wait on a send, and its opener may die or leave meanwhile: with nobody left to
             // carry the cast on, it ends now, not after its wind-up.
             if (Runner() is not { } caster) return;
@@ -827,12 +827,39 @@ public static partial class MapStrongboxes
                     break;
                 }
                 case "ChestVaalVolcanicFissure":
+                {
                     if (body is null || catalog.ActionHash(row) is not ushort fissureHash ||
                         Monsters.Find(daemon) is not { } fissureDaemon) break;
-                    await VaalFissure(Runner, () => SourceLive() && Watched(saw), saw, catalog, fissureDaemon, row,
-                        (ushort)(fissureHash & 0x3fff), fissureHash, shown, body, at, fissureAim,
-                        AreaTime(runner) + cast / 2, GetKey, stopping);
+                    bool Live() => SourceLive() && Watched(saw);
+                    // The action ends at its own time, beside the legs: the first leg is quicker than the rest of the
+                    // cast, and waiting for the end between two legs would lengthen the gap.
+                    double castEnd = AreaTime(runner) + cast / 2;
+                    async Task End()
+                    {
+                        try
+                        {
+                            if (Runner() is not { } closing) return;
+                            double left = castEnd - AreaTime(closing);
+                            if (left > 0) await Delay(closing, left);
+                            if (Live() && Runner() is { } closer) await EndAction(closer, shown);
+                        }
+                        catch (Exception ex)
+                            when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                        {
+                            Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: " +
+                                $"{ex.GetType().Name}: {ex.Message}");
+                        }
+                    }
+                    var ending = End();
+                    // However the legs stop, the action is still ended.
+                    try
+                    {
+                        await VaalFissure(Runner, Live, saw, catalog, fissureDaemon, row,
+                            (ushort)(fissureHash & 0x3fff), fissureHash, shown, body, at, fissureAim, GetKey, stopping);
+                    }
+                    finally { await ending; }
                     break;
+                }
                 default:
                     if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
                     break;
@@ -925,7 +952,7 @@ public static partial class MapStrongboxes
         // The client scales a skill's nova, storm and ground from these two; without them it shows its own default ring
         // instead of the skill's (the shrine's Ice Nova sets them the same way).
         // A box daemon (mapArea, from the map's monster modifiers) sends its increased area to the client with the
-        // skill, so the drawn area matches the hit.
+        // skill, so the drawn area grows with the map's, as the hit radius does.
         if (mapArea != 0)
             stats[Stat.BaseSkillAreaOfEffectPlusPct] =
                 stats.GetValueOrDefault(Stat.BaseSkillAreaOfEffectPlusPct) + mapArea;
@@ -1025,7 +1052,13 @@ public static partial class MapStrongboxes
         /// <summary>Those who still hold the action.</summary>
         public IEnumerable<Player> Holding() => sent.Where(s => s.To.ProjectileEpoch == s.Epoch).Select(s => s.To);
 
-        public bool Holds(Player player) => Holding().Contains(player);
+        // Asked per player at every strike and leg step, so it allocates nothing.
+        public bool Holds(Player player)
+        {
+            foreach (var (to, epoch) in sent)
+                if (ReferenceEquals(to, player) && to.ProjectileEpoch == epoch) return true;
+            return false;
+        }
 
         /// <summary>These holders narrowed to <paramref name="players"/>.</summary>
         public ActionHolders Only(ICollection<Player> players) => new([.. sent.Where(s => players.Contains(s.To))]);
@@ -1088,7 +1121,7 @@ public static partial class MapStrongboxes
     /// itself. The molten projectiles go to every member in the area: the server draws them.</summary>
     static async Task VaalFissure(Func<Player?> runner, Func<bool> live, ActionHolders saw, SkillCatalog catalog,
         MonsterCatalog.Variety variety, int row, ushort skillId, ushort actionHash, uint shown, SpawnedMonster body,
-        (int X, int Y) start, (int X, int Y) end, double castEnd, Func<uint, int> get, CancellationToken stopping)
+        (int X, int Y) start, (int X, int Y) end, Func<uint, int> get, CancellationToken stopping)
     {
         if (runner() is not { } first || catalog.Projectile(VaalFissureMortar) is not { } mortar) return;
         var own = BossKits.ApplyNativeConversion(BossKits.AttackFor(first, variety, (byte)body.Level,
@@ -1125,25 +1158,7 @@ public static partial class MapStrongboxes
                 from += blast.Projectile.Direction * -.5;
             return Visible(Cell(from), Cell(target));
         }
-        bool logged = false, hitFailed = false;
-
-        // The action ends at its own time, beside the legs: the first leg is quicker than the rest of the cast, and
-        // waiting for the end between two legs would lengthen the gap.
-        async Task End()
-        {
-            try
-            {
-                if (runner() is not { } caster) return;
-                double left = castEnd - AreaTime(caster);
-                if (left > 0) await AreaDelay(caster, left, stopping);
-                if (live() && runner() is { } closer) await EndAction(closer, shown);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
-            {
-                Console.WriteLine("[map-content] strongbox daemon ChestVaalVolcanicFissure action end failed: " +
-                    $"{ex.GetType().Name}: {ex.Message}");
-            }
-        }
+        bool logged = false, hitFailed = false, updateFailed = false;
 
         // Gives the holders the update was sent to: one whose send was refused or threw has no such leg.
         async Task<ActionHolders> Update(Player from, IReadOnlyList<(int X, int Y)> path, double length)
@@ -1162,13 +1177,20 @@ public static partial class MapStrongboxes
                             still: () => live() && saw.Holds(p)))
                         reached.Add(p);
                     else
-                        Console.WriteLine($"[map-content] strongbox daemon ChestVaalVolcanicFissure update to {p.Id} " +
-                            "not sent: refused");
+                    {
+                        // Every leg asks each member: one line for the cast.
+                        if (!updateFailed)
+                            Console.WriteLine("[map-content] strongbox daemon ChestVaalVolcanicFissure update to " +
+                                $"{p.Id} not sent: refused");
+                        updateFailed = true;
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
-                    Console.WriteLine($"[map-content] strongbox daemon ChestVaalVolcanicFissure update to {p.Id} " +
-                        $"failed: {ex.GetType().Name}: {ex.Message}");
+                    if (!updateFailed)
+                        Console.WriteLine("[map-content] strongbox daemon ChestVaalVolcanicFissure update to " +
+                            $"{p.Id} failed: {ex.GetType().Name}: {ex.Message}");
+                    updateFailed = true;
                 }
                 finally { Program.ViewOf.Value = previousView; }
             }
@@ -1200,7 +1222,6 @@ public static partial class MapStrongboxes
             }
         }
 
-        var ending = End();
         if (runner() is { } opening) await AreaDelay(opening, VaalFissureFirstLegDelay, stopping);
         for (int leg = 0; leg <= repeats; leg++)
         {
@@ -1311,7 +1332,6 @@ public static partial class MapStrongboxes
                 .Select(t => t.At).FirstOrDefault(erupted);
             if (end == start) end = SnakingFissureFallback(seeker, start, blast);
         }
-        await ending;
         // The daemon stays while the last eruption's projectiles fly: their hits name it.
         if (runner() is { } remaining)
             await AreaDelay(remaining, 2.0 * VaalFissureMortarCells

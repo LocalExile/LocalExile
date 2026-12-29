@@ -10,6 +10,10 @@ public static class ClientStorm
 {
     const uint ServerStartedByte = 2;
 
+    // Far above any drop area a map gives. The server walks each strike's line a cell at a time, so an override past
+    // this is cut, and its strikes then differ from the client's.
+    const int MaxDropRadius = 1000;
+
     /// <summary>The drop radius (cells). The base is the client's own constant by behaviour variation, not the
     /// skill's base radius; the area percents add up, then the square root is taken in whole percents.
     /// <paramref name="stormAreaPct"/> (firestorm_base_area_of_effect_+%) must not be 0: the client then reads
@@ -24,7 +28,7 @@ public static class ClientStorm
         long area = Bound(Bound(100L + stormAreaPct + skillAreaPct) * Bound(100L + moreAreaPct) / 100);
         long side = (long)Math.Sqrt(area * 100);
         side = Bound(side * Bound(100L + radiusMorePct) / 100);
-        return (int)Bound(baseRadius * side / 100);
+        return (int)Math.Min(baseRadius * side / 100, MaxDropRadius);
     }
 
     /// <summary>One strike per <paramref name="delayMs"/> from the start to the duration inclusive: seconds after

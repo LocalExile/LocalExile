@@ -1650,7 +1650,15 @@ public static partial class Game
     internal static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
         MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
         ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null,
-        double aimCells = 10, bool logRelease = true)
+        bool logRelease = true) =>
+        ReleaseMercenaryProjectiles(player, peers, id, source, attack, projectile, primary, at, direction, sequence,
+            configure, 10, logRelease);
+
+    /// <summary>As above, for a volley aimed <paramref name="aimCells"/> cells from its release.</summary>
+    internal static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
+        MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
+        ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure,
+        double aimCells, bool logRelease)
     {
         var area = player.Area;
         int action = source.ActionGeneration;

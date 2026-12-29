@@ -203,6 +203,8 @@ public static class UniqueMapFloors
                 {
                     run.Done = true;
                     player.Instance.SetState(DoneFlag);
+                    // Taken now: the player ticking may leave the trove during the sends below.
+                    var doomed = CampaignBossHelpers.ActivePlayers(player);
                     try
                     {
                         await Tell(player, ObaCompleted);
@@ -210,7 +212,7 @@ public static class UniqueMapFloors
                     }
                     finally
                     {
-                        foreach (var p in CampaignBossHelpers.ActivePlayers(player))
+                        foreach (var p in doomed)
                             await Isolated("Doomed removal", () => RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow));
                     }
                 }
@@ -459,11 +461,9 @@ public static class UniqueMapFloors
             p.PlayerLife = 0;
             p.EnergyShield.Empty();
             // The life is already 0, so no later tick retries this player: a failed send must not skip the death.
-            await Isolated("Oba kill send", async () =>
-            {
-                await SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)");
-                await SendPlayerEnergyShield(p);
-            });
+            await Isolated("Oba kill send",
+                () => SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)"));
+            await Isolated("Oba shield send", () => SendPlayerEnergyShield(p));
             await Isolated("Oba kill", () => PlayerDied(p, "consumed by Oba's corruption"));
         }
     }
