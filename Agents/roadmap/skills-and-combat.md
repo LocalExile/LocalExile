@@ -17,7 +17,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
   Compare Fire Trap's burning radius and expiry on the caster's screen and a party member's screen.
-  Check Blade Trap in game with bleed on one weapon and poison on the other, then swap hands.
+  Check Blade Trap in game with only an off-hand dagger, then with two weapons swapped before the trap triggers.
   Check the Berserking ragestorm from a second player's view during movement and area changes.
 
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes

@@ -551,7 +551,10 @@ public static partial class Game
     static PlacedSkills.DamageSnapshot CapturePlacedProfile(Player player, ushort skill, SupportedGem gem,
         SupportedHitInputs inputs, SkillCatalog.Unarmed? weapon, bool offHand)
     {
+        // Profile can run again after a weapon swap. Resolve the default main hand while placing the device.
+        weapon ??= inputs.Attack ? WeaponFor(player) : null;
         bool nonAttack = !inputs.Attack;
+        string hand = nonAttack ? "spell" : offHand ? "off_hand" : "main_hand";
         bool spell = inputs.Plan.Kind == SkillHitKind.Spell;
         long additionalIncreased = inputs.Get(PlayerHitDamage.VsBlindedDamageStat);
         SupportedHitInputs WithChaos(long baseChaos) => baseChaos <= 0 ? inputs
@@ -561,18 +564,16 @@ public static partial class Game
             var source = WithChaos(baseChaos);
             return new(
                 SupportedHitFrom(source, suppress: true, additionalIncreased: increased),
-                SupportedIgnite(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased, capturedInputs: source),
-                SupportedBleed(player, skill, nonAttack, inputs.Caster, weapon, melee: inputs.Melee,
-                    additionalIncreased: increased, capturedInputs: source),
-                SupportedPoison(player, skill, nonAttack, inputs.Caster, weapon,
-                    additionalIncreased: increased, capturedInputs: source));
+                SupportedHandIgnite(player, skill, nonAttack, hand, inputs.Caster, source, increased),
+                SupportedHandBleed(player, skill, nonAttack, hand, inputs.Caster, weapon, inputs.Melee,
+                    source, increased),
+                SupportedHandPoison(player, skill, nonAttack, hand, inputs.Caster, weapon, source, increased));
         }
         var normal = Profile(0);
         return new(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
         {
             Spider = CaptureSpiderDamage(player, inputs, AddedEffectiveness(player, gem.Effect, gem.Level), context: true,
-                local: offHand ? inputs.WeaponStats : inputs.Attack ? MainHandLocalSources(player) : null,
-                bow: false, offHand: offHand, forMarkedTarget: true),
+                local: weapon?.LocalSources, bow: false, offHand: offHand, forMarkedTarget: true),
             WeaponLocal = inputs.Attack ? inputs.WeaponStats : null,
             WeaponClass = inputs.Attack ? inputs.WeaponClass : null,
             OffHand = offHand,

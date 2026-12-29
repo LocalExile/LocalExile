@@ -1146,7 +1146,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Skewers impales with its secondary hit and shares the killing-blow reflection.
 - Blade Trap and its variants sweep with two blades, with their own rotation count or duration and a shared
   per-target hit interval.
-  Each blade uses its weapon's local chances to inflict bleeding and poison.
+  Each blade keeps its hand and weapon at placement for bleed, poison and ignite, even after a weapon swap.
 - Hexes and marks: Punishment Debilitate on cursed enemy hits, elemental hex 20q duration, unique-boss hex effect
   stat (Pinnacle innate penalty removed in 3.20), Marks, Mark on Hit, Impending Doom, Cursed Ground, Hex Bloom,
   Hextoad Bursting Toad and Royale hexes/marks. Docs: [11](../docs/protocol/11-skills.md) §12.
