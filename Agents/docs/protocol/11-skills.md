@@ -997,8 +997,9 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
   its reach (MonsterVarieties `MaximumAttackDistance`, the Sand Spitter's 30; `MinimumAttackDistance` does not move
   the ring, but a hostile ranged monster whose attack uses no skill shape and reaches at least 6 cells past it may
   step back from a player inside it;
-  a ranged spell user such as the Maven keeps the larger of its reach and aggro range, as the map affixes gave it:
-  between 2026-11-02 and 2026-11-03 every ranged attacker had that, and Spitters shot from 65 cells while walking)
+  the Maven, the Nucleus and a monster with a summoning skill keep the larger of their attack range and aggro range,
+  as the map affixes gave it: between 2026-11-02 and 2026-11-03 every ranged attacker had that, and Spitters shot from
+  65 cells while walking)
   and a full ring sends it inward, so it stops where its attack covers the player instead of walking to the melee
   contact ring (live 2026-10-29: Spitters chasing to the contact ring came in close).
   Chase repaths have a separate 100 ms minimum interval and require at least three cells of Manhattan target change,
