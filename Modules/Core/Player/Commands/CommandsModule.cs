@@ -100,6 +100,10 @@ public sealed class CommandsModule : IModule
                 case InstanceItems.DndCommand or InstanceItems.DoNotDisturbCommand:
                     await player.Commands!.Reply(ChatPresence.ToggleDnd(player, command.Argument));
                     return true;
+                case InstanceItems.BugCommand:
+                    await BugReportService.Default.HandleCommandAsync(
+                        player, command.Argument, player.Commands!.Reply);
+                    return true;
                 default:
                     return false;
             }
