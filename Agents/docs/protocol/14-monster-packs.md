@@ -442,8 +442,9 @@ Seen in the 3.29.3d client, with the boss spawned by a dev command in a Strand m
 tooltip, the cast again about every 20 s and the movement speed stat going from 19 to 119. Server side only (headless
 checks): the less damage and the less attack and cast speed, neither measured in the client. The arena targeting is not
 checked.
-The players' totems' hits, ailments, attack speed and cast speed are not reduced. Corpse explosions on a totem's kill
-are reduced: they roll with the owner's stats (`ExplodeOnKill`). The arena's bonfires do not remove it yet.
+The players' totems' hits, ailments, attack speed and cast speed are not reduced. The on-kill corpse explosion of a
+totem's kill is reduced: it rolls with the owner's stats (`ExplodeOnKill`). A totem's own Voltaxic Burst explosion is
+totem damage and is not. The arena's bonfires do not remove it yet.
 The less damage reaches damage scaled by the player's skill damage context or hit rolls, corpse explosions included.
 It does not reach brand death explosions, Darktongue's Kiss's chaos over time, Legacy of Fury burns, Faminebind,
 stolen retaliation bursts, stolen Corrupted Blood or reflected damage; other damage built from its own base, and
