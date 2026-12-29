@@ -1030,6 +1030,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Defensive bots (e.g. Meat Shield) of the Skitterbot gem seek enemies, traps and mines within 30 of the player.
   Mercenary and Triggerbot bots are not covered.
   The defensive reach is not checked with a real client.
+  A golem, summoned or reservation minion with a cut move leg waits no longer than the leg takes.
+  The cut-leg wait is not checked with a real client.
   Locus Mine keeps close mines armed and aims detonated volleys at the player.
   Smoke Mine detonates once per sequence, teleports to the selected mine on a clear sight line, and releases two
   blinding clouds and a timed movement-speed buff. A blocked sight line still allows the clouds and buff.
