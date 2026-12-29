@@ -192,9 +192,25 @@ public static partial class Game
     // A recovery listener (PlayerRecovered) left no Life once the work's own pool writes were done: the player dies as
     // that work's own lethal loss would kill them, once. The epoch to notify (PlayerDiedAtEpoch), or null when the
     // listener also processed the death (PlayerDied already notified it at the current epoch: a new epoch would let the
-    // same death be processed again).
+    // same death be processed again), or when the work's output guard has ended (PlayerDiedAtEpoch would refuse the
+    // notification: nothing is applied, and the posted check below, which runs outside that guard, kills them).
     static int? RecoveryListenerDeath(Player player) =>
-        player.DeathNotificationEpoch == player.IncomingHitEpoch ? null : KillRecoveryDeath(player);
+        player.DeathNotificationEpoch == player.IncomingHitEpoch
+            || Program.ProjectileOutputGuard.Value is { } guard && !guard() ? null : KillRecoveryDeath(player);
+
+    // The posted check: a frame later, so it must not run under the guards of the work that raised the report (they
+    // flow with the post and may have ended by then: a peer's player updates, a projectile). Async, so clearing them
+    // here never reaches a caller that runs it inline.
+    static async Task ListenerDeathCheck(Player player)
+    {
+        AreaUpdateContext.Value = null;
+        Program.ActingPlayer.Value = null;
+        Program.ProjectileOutputGuard.Value = null;
+        int? epoch;
+        using (ProjectileMutation(player, advance: false))
+            epoch = player.PlayerLife == 0 && !player.Closed ? RecoveryListenerDeath(player) : null;
+        if (epoch is int e) await PlayerDiedAtEpoch(player, "death from a recovery listener", e);
+    }
 
     // Raises the recovery a flask use or tincture activation held (RecoveryReport.Defer) once its flask-bar gate is
     // released. A listener that left no Life of a living player kills them, as a lethal use does.
@@ -203,25 +219,14 @@ public static partial class Game
         uint life = player.PlayerLife;
         recovered.Publish();
         if (life == 0 || player.PlayerLife != 0) return;
-        await RunOnAreaFrame(player, () =>
-        {
-            int? epoch;
-            using (ProjectileMutation(player, advance: false))
-                epoch = player.PlayerLife == 0 ? RecoveryListenerDeath(player) : null;
-            return epoch is int e ? PlayerDiedAtEpoch(player, "death from a recovery listener", e) : Task.CompletedTask;
-        });
+        await RunOnAreaFrame(player, () => ListenerDeathCheck(player));
     }
 
     // Every other recovery report (RecoveryReport.ListenerLeftNoLife): a listener left no Life of a living player. The
     // check runs in the area's frame once the work that raised the report is done (and its combat lock released), so a
     // later write of that work, or its own death check, comes first; the player then dies once, as above.
-    static readonly Action<Player> ListenerLeftNoLife = player => _ = player.Frames.Run(() =>
-    {
-        int? epoch;
-        using (ProjectileMutation(player, advance: false))
-            epoch = player.PlayerLife == 0 && !player.Closed ? RecoveryListenerDeath(player) : null;
-        return epoch is int e ? PlayerDiedAtEpoch(player, "death from a recovery listener", e) : Task.CompletedTask;
-    });
+    static readonly Action<Player> ListenerLeftNoLife =
+        player => _ = player.Frames.Run(() => ListenerDeathCheck(player));
 
     /// <summary>Lets a recovery listener that leaves no Life kill the player on every recovery path (installed with the
     /// module's joining hooks).</summary>
