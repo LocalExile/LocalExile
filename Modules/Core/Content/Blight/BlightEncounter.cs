@@ -2087,12 +2087,7 @@ public sealed class BlightEncounter
         finally
         {
             // Finish marks the defence won before it sends anything. No later tick will get another chance.
-            if (summoned.Length != 0)
-            {
-                if (pump.Area.Driven && !pump.Area.Owned)
-                    await pump.Instance.World.Frames.Run(() => ClearSummons(player, pump, summoned));
-                else await ClearSummons(player, pump, summoned);
-            }
+            if (summoned.Length != 0) await ClearSummons(player, pump, summoned);
         }
     }
 
@@ -2109,29 +2104,44 @@ public sealed class BlightEncounter
             e is IOException or SocketException or ObjectDisposedException or OperationCanceledException
             || e is InvalidOperationException && (!Current(p) || p.Connection.WorldOutput.Closed);
 
-        var peers = pump.Instance.PlayersExcept(player.Id);
-        Player? Viewer() => Here(player) ? player : Array.Find(peers, Here);
-        bool removed = false;
+        // A wait can outlive the driver. Start each hit and retirement on the pump's current frame, even if
+        // everyone left and a new party entered in between. Run can itself fall back to the pool on shutdown.
+        Task OnPump(Func<Task> work) => pump.Area.Driven && !pump.Area.Owned
+            ? pump.Instance.World.Frames.Run(() => OnPump(work)) : work();
+        Player? Pick(Predicate<Player> eligible) =>
+            eligible(player) ? player : Array.Find(pump.Instance.PlayersSnapshot, eligible);
+        bool removedInFrame = false;
         foreach (var (id, m) in summoned)
         {
-            if (!Alive(id, m)) continue;
-            var actor = CanHit(player) ? player : Array.Find(peers, CanHit);
-            if (actor is not null)
+            await OnPump(async () =>
             {
+                if (!Alive(id, m) || Pick(CanHit) is not { } actor) return;
                 try
                 {
                     await HitMonsterFromSource(actor, id, m, int.MaxValue / 4, "the end of the Blight",
                         playerSource: false, log: false);
                 }
                 catch (Exception e) when (OutputFailure(actor, e)) { }
-            }
-            // Even the last player can leave during the victory or a hit. Retire the original body and its
-            // shared presentation on the pump's own frame, without crediting a kill to an absent player.
-            if (!Alive(id, m)) continue;
-            var viewer = Viewer();
+            });
+            await OnPump(() => Retire(id, m));
+        }
+        // Direct removals already update the count through SendWorldRemoval.
+        if (removedInFrame) await OnPump(async () =>
+        {
+            if (Pick(Here) is not { } remaining) return;
+            try { await SendRemainingMonsters(remaining); }
+            catch (Exception e) when (OutputFailure(remaining, e)) { }
+        });
+
+        Task Retire(uint id, SpawnedMonster m)
+        {
+            if (!Alive(id, m)) return Task.CompletedTask;
+            var framed = Pick(p => Here(p) && Framed(p));
+            var direct = Pick(p => Here(p) && !Framed(p));
+            var viewer = framed ?? direct;
             using (viewer is null ? null : ProjectileMutation(viewer))
             {
-                if (!Alive(id, m)) continue;
+                if (!Alive(id, m)) return Task.CompletedTask;
                 m.NoRewards = true;
                 m.Dead = true;
                 m.Aggro = false;
@@ -2141,20 +2151,20 @@ public sealed class BlightEncounter
                 pump.Instance.World.MonsterOrigins.TryRemove(id, out _);
             }
             const string reason = "Blight summon leaves";
-            if (viewer is null || pump.Area.Driven || Framed(viewer))
-                pump.Area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), reason);
-            else await Shared(viewer, async peer =>
+            // The area's delta reaches framed clients only. A joining viewer can still need a direct removal.
+            if (viewer is null || framed is not null)
             {
-                if (!Here(peer)) return;
-                try { await SendWorldRemoval(peer, id, reason, still: () => Here(peer)); }
+                pump.Area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), reason);
+                if (direct is null && framed is not null) removedInFrame = true;
+            }
+            if (direct is null) return Task.CompletedTask;
+            return Shared(direct, peer => OnPump(async () =>
+            {
+                if (!Here(peer) || Framed(peer) || pump.Area.Monsters.ContainsKey(id)) return;
+                var stay = peer.Registration;
+                try { await SendWorldRemoval(peer, id, reason, still: () => Here(peer) && peer.Registration == stay); }
                 catch (Exception e) when (OutputFailure(peer, e)) { }
-            });
-            removed = true;
-        }
-        if (removed && Viewer() is { } remaining)
-        {
-            try { await SendRemainingMonsters(remaining); }
-            catch (Exception e) when (OutputFailure(remaining, e)) { }
+            }));
         }
     }
 

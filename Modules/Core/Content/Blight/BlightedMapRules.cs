@@ -28,7 +28,7 @@ static class BlightedMapRules
     /// <summary>What a client shows for the Blighted map in its map device.</summary>
     sealed class Refusal
     {
-        public bool ButtonOff, SlotsRed;
+        public volatile bool ButtonOff, SlotsRed;
     }
 
     /// <summary>The players with a Blighted map in the map device.</summary>
@@ -63,83 +63,110 @@ static class BlightedMapRules
         if (row != PlayerInventories.MapDevice || unloading || player.Closed || player.LeavingArea) return;
         var stay = player.Registration;
         bool Current() => !unloading && !player.Closed && !player.LeavingArea && player.Registration == stay;
-        if (Restores(player).Get(new(player.Id)) is { } pending)
+        var restores = Restores(player);
+        EntityId id = new(player.Id);
+        List<InventoryItem> inside;
+        Refusal shown;
+        while (true)
         {
-            await pending;
-            if (!Current()) return;
-        }
-        var inside = ItemsOf(player).Items(PlayerInventories.MapDevice).ToList();
-        if (!inside.Any(i => BlightChests.IsBlighted(i.Item)))
-        {
-            if (Shown.TryGetValue(player, out var was) && Shown.Remove(player))
-                await Restore(player, was, stay);
+            if (restores.Get(id) is { } pending)
+            {
+                await pending;
+                if (!Current()) return;
+                continue;
+            }
+            inside = ItemsOf(player).Items(row).ToList();
+            bool blighted = inside.Any(i => BlightChests.IsBlighted(i.Item));
+            Func<Task>? restore;
+            lock (Shown)
+            {
+                if (!Current()) return;
+                if (restores.Has(id)) continue;
+                if (blighted)
+                {
+                    shown = Shown.GetOrCreateValue(player);
+                    break;
+                }
+                if (!Shown.TryGetValue(player, out var was)) return;
+                restore = ReserveRestore(player, was, stay);
+                Shown.Remove(player);
+            }
+            if (restore is not null) await restore();
             return;
         }
-        Refusal shown;
-        lock (Shown)
-        {
-            if (unloading) return;
-            shown = Shown.GetOrCreateValue(player);
-        }
+        bool Visible() => Current() && Shown.TryGetValue(player, out var view) && view == shown;
         // The client's inventories and tree may be new since the last time: what they show is sent again.
         if (opened && shown.SlotsRed)
         {
-            await ShowSlots(player, false, Current);
-            if (!Current()) return;
+            await ShowSlots(player, false, Visible);
+            if (!Visible()) return;
             shown.SlotsRed = false;
         }
         string? refused = inside.Select(i => Refused(player, i.Item)).FirstOrDefault(name => name is not null);
         if (refused is not null == shown.ButtonOff && !(opened && shown.ButtonOff)) return;
         // Keep a pending reset visible to Clear until it is delivered.
         if (refused is not null) shown.ButtonOff = true;
-        await ShowTree(player, refused, Current);
-        if (!Current()) return;
-        if (refused is null) shown.ButtonOff = false;
-        else if (!opened && player.Commands is { } commands)
+        bool off = await ShowTree(player, refused, Visible);
+        if (!Visible()) return;
+        shown.ButtonOff = off;
+        if (refused is not null && !opened && player.Commands is { } commands)
             await commands.Reply($"{refused} cannot be used with a Blighted Map. Take it out to open the map.");
     }
 
-    /// <summary>Shows the player the real tree and the usual slots again.</summary>
-    static Task Restore(Player player, Refusal was, Player.AreaRegistration stay)
+    // Reserve under the Shown lock before removing the view. Both paths run the sends outside the lock.
+    static Func<Task>? ReserveRestore(Player player, Refusal was, Player.AreaRegistration stay)
     {
-        bool Here() => !player.Closed && !player.LeavingArea && player.Registration == stay;
-        if (!Here()) return Task.CompletedTask;
-        return Task.WhenAll(was.ButtonOff ? ShowTree(player, null, Here) : Task.CompletedTask,
-            was.SlotsRed ? ShowSlots(player, false, Here) : Task.CompletedTask);
+        if (player.Closed || player.LeavingArea || !(was.ButtonOff || was.SlotsRed)) return null;
+        var pending = Restores(player);
+        EntityId id = new(player.Id);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (pending)
+        {
+            if (pending.Has(id)) return null;
+            pending.Set(id, done.Task);
+        }
+        // A reserved reset must finish even across unload. Only its original stay and reservation may send.
+        bool Here() => !player.Closed && !player.LeavingArea && player.Registration == stay
+            && pending.Get(id) == done.Task;
+        return async () =>
+        {
+            try
+            {
+                if (!Here()) return;
+                await Task.WhenAll(was.ButtonOff ? ShowTree(player, null, Here) : Task.CompletedTask,
+                    was.SlotsRed ? ShowSlots(player, false, Here) : Task.CompletedTask);
+            }
+            finally
+            {
+                lock (pending)
+                    if (pending.Get(id) == done.Task) pending.Remove(id);
+                done.SetResult();
+            }
+        };
     }
 
     /// <summary>The module goes: a reloaded one does not know what the clients show.</summary>
     public static void Clear()
     {
-        KeyValuePair<Player, Refusal>[] snapshot;
+        List<Func<Task>> restores = [];
         lock (Shown)
         {
             unloading = true;
-            snapshot = Shown.ToArray();
+            foreach (var (player, was) in Shown)
+                if (ReserveRestore(player, was, player.Registration) is { } restore) restores.Add(restore);
             Shown.Clear();
         }
-        foreach (var (player, was) in snapshot)
+        foreach (var restore in restores)
         {
-            if (player.Closed || player.LeavingArea || !(was.ButtonOff || was.SlotsRed)) continue;
-            var stay = player.Registration;
-            var pending = Restores(player);
-            EntityId id = new(player.Id);
-            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            pending.Set(id, done.Task);
             // Unload runs under the host lock. Neither Atlas callbacks nor sends may run on that stack.
             if (ExecutionContext.IsFlowSuppressed()) _ = Task.Run(Try);
             else using (ExecutionContext.SuppressFlow()) _ = Task.Run(Try);
 
             async Task Try()
             {
-                try { await Restore(player, was, stay); }
+                try { await restore(); }
                 catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException
                     or OperationCanceledException or InvalidOperationException) { }
-                finally
-                {
-                    if (pending.Get(id) == done.Task) pending.Remove(id);
-                    done.SetResult();
-                }
             }
         }
     }
@@ -148,13 +175,16 @@ static class BlightedMapRules
     /// map in the device refuses. The client does that for an inventory that things can only be taken out of.</summary>
     public static async Task Tick(Player player)
     {
-        if (!Shown.TryGetValue(player, out var shown) || player.Closed || player.LeavingArea) return;
+        if (unloading || !Shown.TryGetValue(player, out var shown) || player.Closed || player.LeavingArea) return;
+        var stay = player.Registration;
+        bool Current() => !unloading && !player.Closed && !player.LeavingArea && player.Registration == stay
+            && Shown.TryGetValue(player, out var current) && current == shown;
         bool red = ItemsOf(player).Items(PlayerInventories.Cursor).Any(i => Refused(player, i.Item) is not null)
             && ItemsOf(player).Items(PlayerInventories.MapDevice).Any(i => BlightChests.IsBlighted(i.Item));
-        if (red == shown.SlotsRed) return;
+        if (red == shown.SlotsRed || !Current()) return;
         if (red) shown.SlotsRed = true;
-        await ShowSlots(player, red, () => !unloading && !player.Closed && !player.LeavingArea);
-        if (!red && !unloading) shown.SlotsRed = false;
+        await ShowSlots(player, red, Current);
+        if (!red && Current()) shown.SlotsRed = false;
     }
 
     static Task ShowSlots(Player player, bool red, Func<bool> still) =>
@@ -162,23 +192,24 @@ static class BlightedMapRules
             PlayerInventories.InventoryId(PlayerInventories.MapDevice), notWritable: red),
             $"0x00c2 map device slots: {(red ? "red for the held item" : "as usual")}", still);
 
-    static async Task ShowTree(Player player, string? refused, Func<bool> still)
+    static async Task<bool> ShowTree(Player player, string? refused, Func<bool> still)
     {
         int preset = AtlasActivePreset(player);
-        if (preset < 0 || preset >= player.Character.AtlasPassives.Length) return;
+        if (preset < 0 || preset >= player.Character.AtlasPassives.Length) return false;
         if (refused is null)
         {
             await Send(player, AtlasSlots(player, preset),
                 "0x003d the map device's Activate button is free again", still);
-            return;
+            return false;
         }
-        if (WithNoFragments(player, player.Character.AtlasPassives[preset]) is not { } nodes) return;
+        if (WithNoFragments(player, player.Character.AtlasPassives[preset]) is not { } nodes) return false;
         int points = player.Character.AtlasPassivePoints + nodes.Count - player.Character.AtlasPassives[preset].Count
             - GameEvents.ResolveAtlasExtraPointsSpent(player, preset);
         await Send(player, InstanceEntities.PassiveSlots(AtlasRespecPoints(player), (ushort)Math.Max(0, points),
             (byte)((1 << (2 + preset)) | (HasAtlasFreeReset(player) ? InstanceEntities.PassiveFreeResetFlag : 0)),
             nodes),
             $"0x003d the map device's Activate button is off: {refused} beside a Blighted map", still);
+        return true;
     }
 
     /// <summary>The allocated nodes with Unwavering Vision, the Atlas passive that lets no fragment go with a map, and
