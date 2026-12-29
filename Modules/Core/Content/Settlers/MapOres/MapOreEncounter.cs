@@ -1489,7 +1489,9 @@ public sealed class MapOreEncounter
         string source = $"map-ore:{node.Kind}";
         foreach (var member in InstanceMembers(player))
         {
-            bool StillHere() => Current(member) && ReferenceEquals(member.Instance, expectedInstance);
+            bool StillHere() => Current(member) && !Program.OutputEnded(member)
+                && member.Connection.Ended?.Task.IsCompleted != true
+                && ReferenceEquals(member.Instance, expectedInstance);
             if (!StillHere()) continue;
 
             // Commit the resource grant before any awaited wire send so a half-open socket cannot lose earned ore.
@@ -1498,7 +1500,10 @@ public sealed class MapOreEncounter
 
             try
             {
-                if (amount > 0 && MapOreTables.OrePickupSound is ushort cue)
+                // WorldPopupIconTypes rows 4..13 carry SoundEffect = 674 (auto-played by 0x0278 at 0x140cb1860);
+                // only emit 0x01c9 when the popup row has no built-in SoundEffect (e.g. row 19 VillageMagicDust).
+                if (amount > 0 && !MapOreTables.WorldPopupIconHasSound(resource)
+                    && MapOreTables.OrePickupSound is ushort cue)
                     await SendWorldBatch(member, [],
                         _ => new OutputBatch(OutputRecord.Immediate(InstanceProtocol.PlaySoundEffect(0, cue),
                             "0x01c9 Settlers ore pickup")),
@@ -1520,11 +1525,12 @@ public sealed class MapOreEncounter
                 }
                 if (!StillHere()) continue;
 
-                await PlayerOf(member).Tell(refined
-                    ? $"Refined {amount:N0} {label} directly for Kingsmarch!"
-                    : node.Kind == MapOreSlotKind.DustHourglass
-                        ? $"Collected {amount:N0} Thaumaturgic Dust for Kingsmarch!"
-                        : $"Marked {amount:N0} {label} for mining in Kingsmarch!");
+                if (amount > 0)
+                    await PlayerOf(member).Tell(refined
+                        ? $"Refined {amount:N0} {label} directly for Kingsmarch!"
+                        : node.Kind == MapOreSlotKind.DustHourglass
+                            ? $"Collected {amount:N0} Thaumaturgic Dust for Kingsmarch!"
+                            : $"Marked {amount:N0} {label} for mining in Kingsmarch!");
             }
             catch (Exception ex) when (IsOutputFailure(member, ex)) { }
         }

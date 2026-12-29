@@ -34,15 +34,15 @@ public sealed class BenchModule : IModule
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, at) =>
         {
             bool switchedBench = false;
-            long switchCloseGen = 0;
             if (player.CraftingBenchObject != 0 && (use.TargetId == player.CraftingBenchObject
-                || (switchedBench = global::Game.SelectBenchSkin(player, use.TargetId, out switchCloseGen))))
+                || (switchedBench = global::Game.SelectBenchSkin(player, use.TargetId))))
             {
                 if (switchedBench)
                 {
                     int action = player.ActionCount;
                     var area = player.Area;
                     var instance = player.Instance;
+                    long switchCloseGen = await global::Game.CloseBenchStateOnSendGate(player);
                     await RefreshBenchBalance(player, clear: true,
                         still: () => global::Game.NoBenchOpenSince(player, switchCloseGen));
                     if (player.Closed || player.LeavingArea || player.PlayerLife == 0

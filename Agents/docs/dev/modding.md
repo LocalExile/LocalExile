@@ -247,6 +247,8 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `OwnedKillCountsAsYours` | a monster dies to the player's minion, totem, trap, or mine | return `true` to credit the kill as the player's own (on-kill effects, charges, kill events) |
 | `CorpseRaisable` | Raise Spectre / Raise Zombie / corpse-raising minion skills check a corpse (`player`, `corpse`, `family`) | `true` or `false` overrides eligibility; `null` keeps the game's default rules |
 | `MonsterHitTaken` | a monster hit lands. `Incoming` gives damage by type before avoidance, `Taken` gives it after mitigation, and `Damage` counts life and energy shield lost | |
+| `SelfHitTaken` | a hit other than a monster's own lands on the player: reflected or thorns damage, a released impale, or the player's own self-damage. `Source` is the monster that dealt it back (`null` for self-damage), `Reflected` marks reflected damage, and `Incoming`, `Taken` and `Damage` are as in `MonsterHitTaken` | |
+| `PlayerDeath` | after the death screen. `Cause` identifies deaths such as an expired Death Offering, life lost on kill or drowning. Hits, damage over time and unknown causes report `Unspecified` | |
 | `PlayerDamageOverTime` | a typed damage tick reaches the player's resources. Amounts include mitigation and precede energy shield and life allocation | |
 | `MonsterHitDealt` | a hit is applied to a monster (under the combat lock). `Damage` is the post-mitigation hit total before life/ES clamping, `LifeLost`/`ShieldLost` are actual resources removed, `Physical`/`Fire`/`Cold`/`Lightning`/`Chaos` apportion `Damage` when typed, and `Critical`/`DirectPlayerHit`/`KillingBlow`/`Reflected` classify the hit | |
 | `MonsterDamageOverTime` | a typed damage-over-time tick is applied to a monster (under the combat lock), with mitigated `Damage`, actual `LifeLost`/`ShieldLost`, `Type`, and `KillingBlow` | |
@@ -266,7 +268,7 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `GemLevelStats` | `SkillCatalog.EffectStats` finishes resolving a gem skill's per-level stats (`effectId`, `level`, mutable stats dictionary), filtered by the active league | add, change, or remove per-level base stats for a gem skill |
 | `SpellRepeatCount` | resolving the repeat count of a player's spell cast (`player`, `skillId`, `effectId`, current repeats) | return a replacement repeat count (clamped `>= 0`), or `null` to keep it |
 | `RequirementLevel` | checking the character's level against a level requirement: gems (socketing, using, levelling) and equipping and wearing items (`player`, current level) | return a replacement level, or `null` to keep the character's own; the client checks levels itself too: gems by its own tables (a client half), items by the requirement sent (`Item.LevelRequirementOf`, which a mod can wrap) |
-| `PlayerVisualClassRow` | choosing the `Characters.dat` row for a player's visual presentation (`player`, current visual row): entity `ObjectType`, `PlayerClass` byte (`ClassIndex` for equipment/MTX mesh fitting, wrist FX, and character voice lines/sounds), `.ao` / `.act` rig and animations, area preloads, animation contact timing, and player clones/mirages; resolved outside locks at area entry (`BuildAreaPreloads` / `SendPlayer`) and cached on `Player.ResolvedVisualClassRow` for that area visit (call `Game.SameInstanceReload` to apply mid-area changes) | return a valid `Characters.dat` row index, or `null` to keep the previous value; gameplay class identity (server stats, passive tree `0x0033`, ascendancy, descendancy, base attributes, and gem/item requirements) stays on the character's real class |
+| `PlayerVisualClassRow` | choosing the `Characters.dat` row for a player's visual presentation (`player`, current visual row): entity `ObjectType`, `PlayerClass` byte (`ClassIndex` for equipment/MTX mesh fitting, wrist FX, and character voice lines/sounds), `.ao` / `.act` rig and animations, area preloads, animation contact timing, and player clones/mirages; resolved outside locks at area entry (`BuildAreaPreloads` / `SendPlayer`) and cached on `Player.ResolvedVisualClassRow` for that area visit (pass `Game.SameInstanceReload(player)` to `Game.ChangeArea(player, Game.SameInstanceReload(player), ...)` to apply mid-area changes) | return a valid `Characters.dat` row index, or `null` to keep the previous value; gameplay class identity (server stats, passive tree `0x0033`, ascendancy, descendancy, base attributes, and gem/item requirements) stays on the character's real class |
 | `RequirementAttribute` | checking a character attribute against a gem's attribute requirement (`player`, `attribute`, current value) | return a replacement attribute value, or `null` to keep the character's own |
 | `OwnedCosmetics` | the cosmetics a player owns are needed (Microtransactions panel, store owned marks, Cosmetics tab picks, hideout decorations, worn checks) | return the owned records (or add duplicate records under ids from `GameEvents.ModCosmeticIds` up); nobody subscribed means every cosmetic |
 | `OpenMysteryBox` | opening an owned Mystery Box record (C→S `0x0206`, `recordId`) | return `true` to handle opening the box (removing/granting reward records) before the local offline shop fallback |
@@ -291,6 +293,20 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `EquipmentHandRules` | checking `PlayerInventories` hand-slot eligibility (`Offhand1`/`Offhand2`) and main/off-hand placement conflicts (plus `Progression` both-hands-slot weapon deactivation) | override `TwoHandedInOffHand` and/or `IgnoreHandConflict` via `EquipmentHandRules`; auto-released on mod unload |
 | `CharacterAtRest` | the character has left the game (a logout or a disconnect, not an area change) and its save is written; a login of it waits for the subscribers | the character's save, which nothing of the ended connection writes again |
 | `PlayerLeaving`, `HideoutReady`, `EnterMessages`, `BeforeEnterMessages`, `AreaHeader`, `NpcOption` | the connection closing, the hideout loaded, the messages sent on entering an area (after 0x21, or before it for what the client's UI reads as it attaches to the area), the area header, a picked NPC option | |
+
+**Showing reflected ailments.** Read these on the player's area frame using the same game time as the displayed
+values. They describe effects still present at `now`. Both strongest-effect queries choose the first application
+among active ties.
+
+- `player.IncomingAilments.BleedingReflected(now)` follows `BleedPerSecond(now)`, the highest raw bleed DPS.
+  Source modifiers, movement and damage conversion can change which bleed actually deals damage.
+- `player.IncomingAilments.ReflectedPoisonStacks(now)` counts the reflected subset of `PoisonStacks(now)`.
+- `player.ElementalAilments.Reflected(kind, now)` follows `Magnitude(kind, now)` for the specified kind.
+
+Bleeds and poisons test `From <= now + 1e-9 < Until` in seconds. Elemental effects test `From <= now < Until`.
+Without an active match the queries return `false` or zero. A final tick can reach `PlayerDamageOverTime` after
+its effect expired, and death can clear the lists before `PlayerDeath`. For a recap, save live observations while
+the player is alive. Passing an earlier time cannot recover removed effects or identify the source of a paid tick.
 
 When rebuilding a mod, replace `roll.AddTransform(delegate { … })` with `roll.AddTransform(_ => { … })`.
 Omitting the parameter list makes the call ambiguous between the one- and two-parameter overloads.

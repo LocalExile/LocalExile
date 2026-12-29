@@ -31,7 +31,8 @@ public static partial class Game
         && (type.Id == EinharMonsterType
             || type.Id == "Metadata/Monsters/Mirage/RangerMirage" && m.Attack?.Effect == 12349
                 && player.Companion is { } owner && owner.EntityId == m.SummonerId
-            || type.Chain.Contains("Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase"));
+            || type.Chain.Contains("Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase")
+            || type.Chain.Contains("Metadata/NPC/League/Expedition/ExpeditionWildBase"));
 
     static bool MinionProjectileAttackCurrent(Player player, PlayerMinions.Attack attack)
     {

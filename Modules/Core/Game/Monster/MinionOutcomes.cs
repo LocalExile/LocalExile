@@ -320,6 +320,7 @@ public static partial class Game
 
     internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId, bool destroyCorpse = false, IReadOnlyDictionary<uint, int>? skill = null)
     {
+        var recipients = GameEvents.TakeKillRecipients(player, monster);
         playerKill = CountsAsPlayerKill(player, monster, playerKill);
         SetStats(player, victimId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         monster.RecordRitualTributeAtDeath(player, now);
@@ -359,7 +360,9 @@ public static partial class Game
                 foreach (var effect in effects) state.OutputQueue.Add(new(effect, null, WorldId: player.Id));
         }
         var partyShares = PartyExperienceShares(player, at);
-        ShareKill(player, victimId, monster, variety, at, partyShares, now, gravebindRecipient);
+        var modMonster = DescribeMonster(monster, at, recipients);
+        ShareKillCore(player, victimId, monster, variety, at, partyShares, now, gravebindRecipient,
+            player.Instance.World.MonsterOrigins.ContainsKey(victimId), modMonster);
         // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs). After ShareKill, which looks it up.
         if (ShatterCorpseLocked(player, victimId, monster))
         {
@@ -369,8 +372,9 @@ public static partial class Game
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now, player);
-        if (!corpseDestroyed) ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
-        var killer = PlayerOf(player); var modMonster = ModMonster(monster, at);
+        // Also for a destroyed corpse: ExecuteDeathSkills then leaves only the caustic cloud.
+        ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
+        var killer = PlayerOf(player);
         // An admitted player kill retains its mod notification and charge event; owned kills do not acquire either.
         if (playerKill) QueueMadnessExplosionLocked(player, victimId, monster);
         if (playerKill && gravebindRecipient is null)
@@ -403,7 +407,8 @@ public static partial class Game
             if (TryRollJewelRound5PunishmentOnKill(player, PlayerStatValues(player), now, AreaRng(player), out var punishment))
                 ProjectilesFor(player).EnqueueLater(() => AddPlayerDebuff(player, punishment.Buff, player.Id, punishment.Stats, punishment.BaseSeconds, endsOnDeath: true));
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
-                ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
+                ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player,
+                    "death from life lost on kill", deathEpoch, cause: DeathCause.LifeLostOnKill));
             else if (killEvent is not null && player.PlayerLife > 0)
                 GainAfterKillRecovery(player, killEvent);
             SelfBuffsOnKill(player);
@@ -446,6 +451,7 @@ public static partial class Game
         var kill = new KillContext(player, monster, variety.Id, at)
         {
             PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind, CommittedOutput = packets,
+            RecipientsAtDeath = recipients,
         };
         if (gravebindRecipient is null)
             foreach (var run in GameEvents.Kill.For(player)) run(kill);

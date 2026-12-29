@@ -63,6 +63,8 @@ public sealed class InstanceWorld
     // already in the wake zone"), which broke its object list and crashed it (live 2026-11-04).
     uint _nextMonsterId = 0x08000000;
     public uint NewMonsterId() => Interlocked.Increment(ref _nextMonsterId);
+    /// <summary>The id the next <see cref="NewMonsterId"/> returns; every one taken so far is below it.</summary>
+    public uint NextMonsterId => Volatile.Read(ref _nextMonsterId) + 1;
 
     /// <summary>How each monster was created: what a client that comes later needs to create it too.</summary>
     public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, SharedMonsterOrigin> MonsterOrigins = new();

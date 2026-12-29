@@ -123,7 +123,8 @@ public static partial class Game
 
     static Task<uint> SpawnSkillCorpse(Player player, MonsterCatalog.Variety variety, byte level, (int X, int Y) at,
         Queue<uint> corpses, int maximum, Func<bool> current, MonsterPlacement placement = MonsterPlacement.Proposed,
-        bool spectral = false, int lifePlusPct = 0, uint? summoner = null, bool playerCreated = true)
+        bool spectral = false, int lifePlusPct = 0, uint? summoner = null, bool playerCreated = true,
+        uint? spawnedBy = null)
     {
         var corpseMods = spectral ? SpectralCorpseStats : MonsterModSet.None;
         if (lifePlusPct != 0)
@@ -134,6 +135,7 @@ public static partial class Game
             ownedCurrent: current, owned: (id, corpse) =>
             {
                 corpse.SummonerId = summoner;
+                corpse.SpawnedBy = spawnedBy;
                 corpse.CreatedAsCorpse = corpse.Dead = true;
                 corpse.NoRewards = true;
                 if (playerCreated)

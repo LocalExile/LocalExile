@@ -54,7 +54,7 @@ public static partial class Game
         }
         if (effect == MercenarySummonHolyRelic)
             return MercenaryHolyRelicSummon(catalog, effect, level);
-        if (effect is MercenaryGigaRaiseZombie or MercenaryRaiseFallingZombie)
+        if (effect is MercenaryGigaRaiseZombie or MercenaryRaiseFallingZombie or GemlingRaiseZombie)
             return MercenaryZombieSummon(catalog, effect, level);
         if (effect == MercenarySummonSkitterbots) return MercenarySkitterbotSummon(catalog, effect, level);
         if (effect == ParasiteTreeSummonEffect)

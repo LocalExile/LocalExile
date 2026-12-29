@@ -473,9 +473,10 @@ public static class ExpeditionTables
 
     // [capture] the chain, in frames at 30 fps: the first fuse burns 13 frames after the detonation, each next step 6
     // frames later; the first blast is 4 frames after its explosive lights, the others 91; a dug chest is ready 16 frames
-    // after its blast.
+    // after its blast; non-final fuses are destroyed 503-539 ms (~16 frames) after activation.
     public const int FirstFuseFrames = 13;
     public const int StepFrames = 6;
+    public const int FuseBurnOutFrames = 16;
     public const int FirstBlastFrames = 4;
     public const int BlastFrames = 91;
     public const int ChestReadyFrames = 16;
@@ -526,10 +527,18 @@ public static class ExpeditionTables
 
     static Dictionary<string, IReadOnlyList<Pack>> ElitePackRows = [];
 
-    /// <summary>An Expedition faction leader's NPCs row and <c>NPCTextAudio</c> rows for approach, detonation, and completion.</summary>
-    public sealed record FactionVoice(ushort NpcRow, ushort[] Approach, ushort[] Detonate, ushort[] Complete);
+    /// <summary>An Expedition faction leader's NPCs row and <c>NPCTextAudio</c> rows for approach, detonation,
+    /// completion, and optional placement/all-placed voice lines.</summary>
+    public sealed record FactionVoice(
+        ushort NpcRow, ushort[] Approach, ushort[] Detonate, ushort[] Complete)
+    {
+        public ushort[]? PlacementRisk { get; init; }
+        public ushort[]? PlacementTreasure { get; init; }
+        public ushort[]? AllPlaced { get; init; }
+    }
 
-    /// <summary>Gwennen's Act 6 Coast tutorial <c>NPCTextAudio</c> rows (resolved dynamically by <c>Id</c> from 3.29 <c>client.db</c>).</summary>
+    /// <summary>Gwennen's Act 6 Coast tutorial <c>NPCTextAudio</c> rows (resolved dynamically by <c>Id</c> from 3.29
+    /// <c>client.db</c>).</summary>
     public sealed record GwennenTutorialVoices(
         ushort NpcRow,
         ushort[] Shout,
@@ -538,7 +547,10 @@ public static class ExpeditionTables
         ushort[] ThirdExplosive,
         ushort[] Detonating,
         ushort[] MonstersAppearing,
-        ushort[] AllMonstersDead);
+        ushort[] AllMonstersDead)
+    {
+        public ushort[] MoreMonstersAppearing { get; init; } = [];
+    }
 
     public static GwennenTutorialVoices? GwennenTutorial { get; private set; }
 
@@ -738,6 +750,13 @@ public static class ExpeditionTables
                 audio.Add((aid, (ushort)r.Index));
         ushort[] Match(params string[] prefixes) =>
             [.. audio.Where(a => prefixes.Any(p => a.Id.StartsWith(p, StringComparison.Ordinal))).Select(a => a.Row)];
+        ushort[] Exact(params string[] ids) =>
+            [.. audio.Where(a => ids.Contains(a.Id, StringComparer.Ordinal)).Select(a => a.Row)];
+        ushort[] ExactOrMatch(string exactId, string fallbackPrefix)
+        {
+            var exact = Exact(exactId);
+            return exact.Length > 0 ? exact : Match(fallbackPrefix);
+        }
         ushort NpcRow(params string[] ids)
         {
             foreach (string id in ids)
@@ -745,19 +764,27 @@ public static class ExpeditionTables
             return 0;
         }
         var result = new Dictionary<string, FactionVoice>(StringComparer.Ordinal);
-        void Add(string faction, ushort npcRow, ushort[] approach, ushort[] detonate, ushort[] complete)
+        void Add(string faction, ushort npcRow, ushort[] approach, ushort[] detonate, ushort[] complete,
+            ushort[] placementRisk, ushort[] placementTreasure, ushort[] allPlaced)
         {
-            if (npcRow != 0) result[faction] = new(npcRow, approach, detonate, complete);
+            if (npcRow == 0) return;
+            result[faction] = new(npcRow, approach, detonate, complete)
+            {
+                PlacementRisk = placementRisk,
+                PlacementTreasure = placementTreasure,
+                AllPlaced = allPlaced,
+            };
         }
         Add("Faction1", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_", "Metadata/NPC/League/Expedition/Gambler"),
             Match("GwennenApproachShout"),
             Match("GwennenDetonating", "GwennenOrderHirelingDetonate"),
-            Match("GwennenEncounterComplete"));
+            Match("GwennenEncounterComplete"),
+            ExactOrMatch("GwennenBombPlacedRiskRandom", "GwennenBombPlacedRisk"),
+            ExactOrMatch("GwennenBombPlacedTreasureRandom", "GwennenBombPlacedTreasure"),
+            ExactOrMatch("GwennenAllBombsPlacedRandom", "GwennenAllBombsPlaced"));
         ushort gwennenRow = NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_", "Metadata/NPC/League/Expedition/Gambler");
         if (gwennenRow != 0)
         {
-            ushort[] Exact(params string[] ids) =>
-                [.. audio.Where(a => ids.Contains(a.Id, StringComparer.Ordinal)).Select(a => a.Row)];
             GwennenTutorial = new(
                 gwennenRow,
                 Exact("GwennenTutorialShout"),
@@ -765,21 +792,33 @@ public static class ExpeditionTables
                 Exact("GwennenTutorialPlayerPlacesSecondExplosive"),
                 Exact("GwennenTutorialPlayerPlacesThirdExplosive"),
                 Exact("GwennenTutorialDetonating"),
-                Exact("GwennenTutorialMonstersAppearing", "GwennenTutorialMoreMonstersAppearing"),
-                Exact("GwennenTutorialAllMonstersDead"));
+                Exact("GwennenTutorialMonstersAppearing"),
+                Exact("GwennenTutorialAllMonstersDead"))
+            {
+                MoreMonstersAppearing = Exact("GwennenTutorialMoreMonstersAppearing"),
+            };
         }
         Add("Faction2", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen", "Metadata/NPC/League/Expedition/Haggler"),
             Match("TujenApproachShout"),
             Match("TujenHittingDetonator", "TujenOrderingSquire"),
-            Match("TujenEncounterComplete"));
+            Match("TujenEncounterComplete"),
+            ExactOrMatch("TujenBombPlacedRiskRandom", "TujenBombPlacedRisk"),
+            ExactOrMatch("TujenBombPlacedTreasureRandom", "TujenBombPlacedTreasure"),
+            ExactOrMatch("TujenAllBombsPlacedRandom", "TujenAllBombsPlaced"));
         Add("Faction3", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionRog", "Metadata/NPC/League/Expedition/Dealer"),
             Match("RogFirstApproachShout", "RogSubsequentApproachShout"),
             Match("RogHitsDetonator", "RogOrdersHirelingHitDetonator"),
-            Match("RogEncounterComplete"));
+            Match("RogEncounterComplete"),
+            ExactOrMatch("RogBombPlacedRemnantRandom", "RogBombPlacedRemnant"),
+            ExactOrMatch("RogBombPlacedTreasureRandom", "RogBombPlacedTreasure"),
+            ExactOrMatch("RogAllBombsPlacedRandom", "RogAllBombsPlaced"));
         Add("Faction4", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionDannig", "Metadata/NPC/League/Expedition/Saga"),
             Match("DannigApproachShout"),
             Match("DannigDoingDetonation", "DannigOrdersSquireDetonate"),
-            Match("DannigEncounterComplete"));
+            Match("DannigEncounterComplete"),
+            ExactOrMatch("DannigBombPlacementRiskRandom", "DannigBombPlacementRisk"),
+            ExactOrMatch("DannigBombPlacementTreasureRandom", "DannigBombPlacementTreasure"),
+            ExactOrMatch("DannigAllBombsPlacedRandom", "DannigAllBombsPlaced"));
         return result;
     }
 

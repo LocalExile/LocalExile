@@ -527,12 +527,12 @@ public static partial class Game
             inputs = inputs with { Projectile = false };
         int recentArea = inputs.Area && PlacedKind(gem).Mine
             ? inputs.Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0;
-        if (recentArea == 0) return CapturePlacedProfile(player, skill, gem, inputs, offHand);
+        if (recentArea == 0) return CapturePlacedProfile(player, skill, gem, inputs, weapon, offHand);
         bool recent = player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player));
         var normal = CapturePlacedProfile(player, skill, gem,
-            recent ? AddAreaDamage(inputs, -(long)recentArea) : inputs, offHand);
+            recent ? AddAreaDamage(inputs, -(long)recentArea) : inputs, weapon, offHand);
         var active = CapturePlacedProfile(player, skill, gem, recent ? inputs : AddAreaDamage(inputs, recentArea),
-            offHand);
+            weapon, offHand);
         RecentMineAreaProfiles.Add(normal, active);
         return normal;
     }
@@ -549,7 +549,7 @@ public static partial class Game
     }
 
     static PlacedSkills.DamageSnapshot CapturePlacedProfile(Player player, ushort skill, SupportedGem gem,
-        SupportedHitInputs inputs, bool offHand = false)
+        SupportedHitInputs inputs, SkillCatalog.Unarmed? weapon = null, bool offHand = false)
     {
         bool nonAttack = !inputs.Attack;
         bool spell = inputs.Plan.Kind == SkillHitKind.Spell;
@@ -561,10 +561,12 @@ public static partial class Game
             var source = WithChaos(baseChaos);
             return new(
                 SupportedHitFrom(source, suppress: true, additionalIncreased: increased),
-                SupportedIgnite(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased, capturedInputs: source),
-                SupportedBleed(player, skill, nonAttack, inputs.Caster, melee: inputs.Melee,
+                SupportedIgnite(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased,
+                    capturedInputs: source),
+                SupportedBleed(player, skill, nonAttack, inputs.Caster, weapon: weapon, melee: inputs.Melee,
                     additionalIncreased: increased, capturedInputs: source),
-                SupportedPoison(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased, capturedInputs: source));
+                SupportedPoison(player, skill, nonAttack, inputs.Caster, weapon: weapon,
+                    additionalIncreased: increased, capturedInputs: source));
         }
         var normal = Profile(0);
         return new(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
@@ -2679,12 +2681,14 @@ public static partial class Game
                     bool skitter = false;
                     bool chainTriggered = !placed.Mine && now >= placed.DetonateAt;
                     bool mineScheduled = placed.Mine && double.IsFinite(placed.DetonateAt);
+                    double ownerDist = Dist(placed.At, playerAt);
                     if (!chainTriggered && !mineScheduled && !placed.SkitterTriggered
-                        && (placed.Landed || now >= placed.LandAt) && Dist(placed.At, playerAt) <= 100)
+                        && (placed.Landed || now >= placed.LandAt) && ownerDist <= 100)
                     {
                         var bot = player.Reservations.Fighters.Values
                             .Where(g => g.Definition.Kind.StartsWith("Skitter", StringComparison.Ordinal)
-                                && !g.Monster.Dead && g.Monster.Life > 0 && now >= g.NextOrb)
+                                && !g.Monster.Dead && g.Monster.Life > 0 && now >= g.NextOrb
+                                && ownerDist <= SkitterBotReach(g, now))
                             .MinBy(g => Dist(g.Monster.Walk.Position(now), placed.At));
                         if (bot is not null && SkitterPlacedHasTarget(player, placed, now))
                         {

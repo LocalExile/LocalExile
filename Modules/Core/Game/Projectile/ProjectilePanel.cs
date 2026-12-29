@@ -60,11 +60,23 @@ public static partial class Game
         // client builds that volley from total_number_of_projectiles_to_fire, and 1 left it with one arrow
         // (live 2026-11-04: one SplitArrowDefault child instead of the nine the stats resolve to).
         var volley = Get(Stat.ProjectilesRain) != 0 && profile.EndEmission is { } rain ? rain.Child : profile;
-        int total = IsBarrageGem(Skills.EffectId(effect)) ? BarrageProjectileCount(volley.Count, Get) : volley.Count;
+        var effectId = Skills.EffectId(effect);
+        int total = IsBarrageGem(effectId) ? BarrageProjectileCount(volley.Count, Get) : volley.Count;
         // The client draws Vaal Fireball's spiral itself and runs no calculator on the record: its final count includes
         // base_number_of_projectiles_in_spiral_nova - 1. The split conversion's profile already carries that.
-        if (Skills.EffectId(effect) == "VaalFireball" && Get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) == 0)
+        if (effectId == "VaalFireball" && Get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) == 0)
             total = (int)Math.Min(256, total + Math.Max(0L, Get(Stat.BaseNumberOfProjectilesInSpiralNova) - 1L));
+        switch (effectId)
+        {
+            case GhostCannonsEffect:
+                int basis = Get(Stat.TriggeredGhostCannonsBaseNumberOfCannonsToFire);
+                Put(Stat.TriggeredGhostCannonsNumberOfCannonsToFire, GhostCannonCount(basis, total));
+                total = 1;
+                break;
+            case BoneNovaEffect or IcicleBurstEffect:
+                total = Math.Min(ItemNovaRayLimit, total);
+                break;
+        }
         Put(Stat.TotalNumberOfProjectilesToFire, total);
         Put(Stat.VirtualTotalNumberOfProjectiles, total);
         if (arrows)
@@ -91,13 +103,19 @@ public static partial class Game
         Put(Stat.VirtualNumberOfForksForProjectilesFinal, profile.CannotFork ? 0 : profile.Fork);
         Put(Stat.VirtualProjectilesCannotChain, profile.CannotChain ? 1 : 0);
         Put(Stat.VirtualProjectilesCannotFork, profile.CannotFork ? 1 : 0);
-        if (Skills.EffectId(effect) != VaalLightningArrowEffect && (Get(Stat.KineticBoltForksApplyToZigZags) != 0 || profile.ZigZags > 0))
+        if (effectId != VaalLightningArrowEffect
+            && (Get(Stat.KineticBoltForksApplyToZigZags) != 0 || profile.ZigZags > 0))
         {
             Put(Stat.KineticBoltNumberOfZigZags, profile.ZigZags);
             if (Get(Stat.KineticBoltForksApplyToZigZags) != 0)
                 Put(Stat.TheoreticalNumberOfForks, Math.Max(Get(Stat.TheoreticalNumberOfForks), profile.Fork));
         }
-        int split = volley.CannotSplit ? 0 : volley.Split;
+        int split = effectId switch
+        {
+            BoneNovaEffect or IcicleBurstEffect => ItemNovaSplitCount(volley),
+            GhostCannonsEffect => GhostCannonSplitCount(volley),
+            _ => volley.CannotSplit ? 0 : volley.Split,
+        };
         Put(Stat.VirtualProjectileNumberToSplit, split);
         if (arrows) Put(Stat.VirtualArrowNumberToSplit, split);
         Put(Stat.ProjectilesCannotSplit, volley.CannotSplit ? 1 : 0);

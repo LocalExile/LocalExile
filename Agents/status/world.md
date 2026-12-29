@@ -13,8 +13,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   from the tile placements; during the three waves the gates close and the portals show outside them, and clicking
   one walks to the portal and fade-teleports inside (co-op join past closed gates); clearing or wiping hides them
   and unlocks the gates (verified live with two clients; `artifacts/daresso-pit-coop-live-2026-12-18.log`).
-- Daresso's Dream final pit: the shut gates open as a living player approaches them (checked on a client with one
-  player at the west gate; a second player only in a server scene; [act4.md](../docs/game/campaign/act4.md)).
+- Daresso's Dream final pit: the shut gates open as an active player approaches them (single-player approach verified
+  live at the west gate; multi-player approach verified in a server scene only;
+  [act4.md](../docs/game/campaign/act4.md)).
 - Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
@@ -137,6 +138,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Local tests cover staggered entry, private replacements, replay updates, canceled travel and reload cleanup.
 
+- Viridian Wildwood: Fallen Split joins the Vivid clearing pool (not checked live).
+
 - Chests, breakables, quest containers, strongboxes, Vaal vessels, Expedition, Allflame, and Heist caches fountain
   committed loot with retail stagger; strongboxes, Vaal vessels, and Expedition open in place with unlocked `0x01bd`
   flags, while Allflame replaces the entity via `0x01b2` (not checked live).
@@ -210,6 +213,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   [03](../docs/protocol/03-area-and-world.md)); strike cells and times seen live on 3.29.3d.
   The storm traps on a Betrayal safehouse's reward chest run the same cast (not checked live).
   Putrifying checks corpses through the last wave.
+  Firestorm and Lightning Storm use native art and shared storm falls. Putrifying checks corpses through the last wave.
+  The Maelström Cell's Lightning and Final Dario summon his Orb of Storms daemon (checked headless).
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
   3.29: Arcanist's holds no quality currency (not checked in the client).
@@ -538,7 +543,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
   Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
   Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on first completion only.
-  Hive end stages: walls explode, silent end with loot fountain at +1.0 s, and portal at +3.3 s (not checked live).
+  Hive defence starts 3.6 s after the stabiliser click; the wave counter starts at 0/Total.
+  Hive end: state 2 at the final kill, wall/spawner burst at +1.7 s, state 3 + barrier shrink 100->0 at +2.5 s,
+  env clear at +3.5 s then state 4, and MonasteryPortal 3.3 s after state 3.
   Hive walls burn cleanly without `BurnWaveArt` spam around players (kept on spawner covers); Ailith emits `0x01c7`
   voice lines and Breach uses localized `0x0018` `ClientStrings` notices instead of chat `.Tell` lines.
 

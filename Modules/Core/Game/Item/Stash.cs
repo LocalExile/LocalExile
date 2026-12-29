@@ -178,15 +178,15 @@ public static partial class Game
             && player.StashAt == at
             && GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
         NpcDialogue request;
-        long closeGen;
         lock (player.Npcs)
         {
             if (!Current()) return;
             request = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
-            closeGen = CloseBenchState(player);
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
+        long closeGen = await CloseBenchStateOnSendGate(player);
+        if (!Current()) return;
         if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash",
             action, request) is not { } closed) return;
         await RefreshBenchBalance(player, clear: true,
@@ -243,20 +243,19 @@ public static partial class Game
     {
         var dialogue = NpcDialogue.ForOption(player);
         NpcDialogue closed;
-        long closeGen;
         int action = player.ActionCount;
         lock (player.Npcs)
         {
-            if (player.Closed || player.LeavingArea || player.Sale is not null
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Sale is not null
                 || dialogue.TryClose() is not { } closing) return;
             closed = closing;
             player.StashOpen = false;
             player.GuildStashOpen = false;
-            closeGen = CloseBenchState(player);
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
-        bool Current() => closed.Current() && PlayerActionCurrent(player, action)
+        long closeGen = await CloseBenchStateOnSendGate(player);
+        bool Current() => closed.Current() && player.PlayerLife > 0 && PlayerActionCurrent(player, action)
             && !player.StashOpen && !player.GuildStashOpen && !Volatile.Read(ref player.BenchOpen)
             && player.ModuleWindow is null;
         await closed.SendClose("0x0084 close NPC dialogue for async-trade stash");

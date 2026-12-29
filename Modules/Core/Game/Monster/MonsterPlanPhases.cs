@@ -785,12 +785,17 @@ public static partial class Game
     static void PlanTricksterFlee(in MonsterPlanStep step)
     {
         var (player, id, m, plan, cadence, now, at, target) = step;
-        if (!m.Hostile || !m.Aggro) return;
         var mods = m.Mods.Mods;
         int index = 0;
         while (index < mods.Count && mods[index].Hash != TricksterModHash) index++;
         if (index == mods.Count) return;
         var cycle = TricksterCycles.GetValue(m, _ => new());
+        if (!m.Hostile || !m.Aggro)
+        {
+            // A converted monster drops the flight's stats at once.
+            if (cycle.FleeUntil > 0 && !m.Hostile) EndTricksterFlight(m, cycle, now);
+            return;
+        }
         bool FleeFromPlayer()
         {
             int size = Math.Max(0, LivingCollision.Size(m));
@@ -807,14 +812,6 @@ public static partial class Game
             m.SetTemporaryStats(MapStatMonsters.TricksterSource, TricksterFleeStats);
         }
         if (cycle.FleeUntil <= 0) return;
-        if (now >= cycle.FleeUntil)
-        {
-            cycle.FleeUntil = 0;
-            m.RemoveTemporaryStats(MapStatMonsters.TricksterSource);
-            m.FleeTo = null;
-            MonsterBrains.SetFleeing(m, false, now);
-            return;
-        }
         if (now >= cycle.NextWall)
         {
             cycle.NextWall = now + 1.5;
@@ -891,6 +888,23 @@ public static partial class Game
         }
         else plan.Moves.Add((id, m, action, PlaceMove(plan, m, ground, now), ground, reason));
         CancelMonsterAction(player.Area, m, cadence);
+    }
+
+    static void EndTricksterFlight(SpawnedMonster m, TricksterCycle cycle, double now)
+    {
+        cycle.FleeUntil = 0;
+        m.RemoveTemporaryStats(MapStatMonsters.TricksterSource);
+        m.FleeTo = null;
+        MonsterBrains.SetFleeing(m, false, now);
+    }
+
+    /// <summary>Ends a flight whose time is up, or one whose monster is no longer Hostile (converted). Asked before the
+    /// targeting gate, which skips a monster that lost its target and stands outside its notice range.</summary>
+    static void EndExpiredTricksterFlight(SpawnedMonster m, double now)
+    {
+        if (TricksterCycles.TryGetValue(m, out var cycle) && cycle.FleeUntil > 0
+            && (!m.Hostile || now >= cycle.FleeUntil))
+            EndTricksterFlight(m, cycle, now);
     }
 
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when

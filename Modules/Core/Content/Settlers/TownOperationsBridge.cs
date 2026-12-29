@@ -457,14 +457,17 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
         AddResource(account, league, (int)resource, amount);
     }
 
+    static bool OutputLive(Player player) => !player.Closed && !player.LeavingArea
+        && !Program.OutputEnded(player) && player.Connection.Ended?.Task.IsCompleted != true;
+
     /// <inheritdoc />
     public async Task SyncResourceStateAsync(Player player, string source)
     {
         var expectedInstance = player.Instance;
-        if (player.Closed || player.LeavingArea) return;
+        if (!OutputLive(player)) return;
         if (source.StartsWith("map-ore:", StringComparison.Ordinal))
             await KaruiShoresIntro.OnStrangeOreDiscoveredAsync(player, cleared: true);
-        if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, expectedInstance)
+        if (OutputLive(player) && ReferenceEquals(player.Instance, expectedInstance)
             && KaruiShoresIntro.NeedsVillageRuleset(player))
             await VillageTownService.SyncStateAsync(player);
     }

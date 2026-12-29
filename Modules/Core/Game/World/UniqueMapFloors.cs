@@ -473,7 +473,8 @@ public static class UniqueMapFloors
             await Isolated("Oba kill send",
                 () => SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)"));
             await Isolated("Oba shield send", () => SendPlayerEnergyShield(p));
-            await Isolated("Oba kill", () => PlayerDied(p, "consumed by Oba's corruption"));
+            await Isolated("Oba kill",
+                () => PlayerDied(p, "consumed by Oba's corruption", cause: DeathCause.ObaCorruption));
         }
     }
 

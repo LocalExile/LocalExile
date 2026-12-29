@@ -502,7 +502,7 @@ public static class BestiaryOutcomes
         if (slot is null) return Result.Refused(NeedItem);
         var type = Type(ctx, slot);
         bool utility = recipe.Category == "AddModToUtilityFlask";
-        bool flask = type?.Class is { } c && (utility ? c is "UtilityFlask" or "UtilityFlaskCritical" : c is "LifeFlask" or "ManaFlask" or "HybridFlask");
+        bool flask = type?.Class is { } c && BestiaryCrafts.Fits(recipe.Category, c);
         if (!flask || slot.Rarity == ItemRarity.Unique || !ctx.Rolls.Modifiable(slot))
             return Result.Refused(utility ? "Place a utility flask in the Blood Altar." : "Place a Life or Mana flask in the Blood Altar.", wrongBaseType: true);
         if (!slot.Identified) return Result.Refused("Identify the flask first.");
@@ -531,11 +531,10 @@ public static class BestiaryOutcomes
     static Result Aspect(BestiaryRecipes.Recipe recipe, Item? slot, Context ctx)
     {
         if (slot is null) return Result.Refused(NeedItem);
-        string d = recipe.Description;
-        string beast = Has(d, "Cat") ? "Cat" : Has(d, "Avian") ? "Bird" : Has(d, "Spider") ? "Spider" : Has(d, "Crab") ? "Crab" : "";
-        string id = $"Grants{beast}AspectCrafted" + (Has(d, "Level 30") ? "30" : "");
-        if (beast.Length == 0 || ctx.Catalog.Mods.ById(id) is not { } mod) return Result.Refused($"Unknown aspect \"{recipe.Text}\".");
-        if (slot.Rarity == ItemRarity.Unique || !ctx.Rolls.Modifiable(slot) || !ItemDrops.EquipmentClasses.Contains(Type(ctx, slot)?.Class ?? ""))
+        if (BestiaryCrafts.AspectModId(recipe.Description) is not { } id || ctx.Catalog.Mods.ById(id) is not { } mod)
+            return Result.Refused($"Unknown aspect \"{recipe.Text}\".");
+        if (slot.Rarity == ItemRarity.Unique || !ctx.Rolls.Modifiable(slot)
+            || !BestiaryCrafts.Fits(recipe.Category, Type(ctx, slot)?.Class ?? ""))
             return Result.Refused("Place a non-unique weapon, armour or jewellery item in the Blood Altar.", wrongBaseType: true);
         if (!slot.Identified) return Result.Refused("Identify the item first.");
         var aspects = slot.Mods.Where(m => ctx.Catalog.Mods.ByHash(m.Hash)?.Id.Contains("AspectCrafted", StringComparison.Ordinal) == true).ToList();

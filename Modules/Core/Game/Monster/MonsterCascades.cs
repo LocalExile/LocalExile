@@ -14,7 +14,7 @@ public static partial class Game
             - count * NativeMonsterStat(stats, Stat.TriggerCascadeB) - NativeMonsterStat(stats, Stat.TriggerCascadeC);
     }
 
-    static (int X, int Y) CascadeCell((int X, int Y) centre, double x, double y, double distance) =>
+    internal static (int X, int Y) CascadeCell((int X, int Y) centre, double x, double y, double distance) =>
         (centre.X + (int)Math.Floor(.5 + x * distance), centre.Y + (int)Math.Floor(.5 + y * distance));
 
     // The bubble burst skill (0x141a40070) scatters cluster_burst_spawn_amount bursts around the trigger: up to 10 cells

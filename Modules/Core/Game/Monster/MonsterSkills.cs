@@ -120,8 +120,10 @@ public static partial class MonsterSkills
             or MercenaryChargedDash or MercenarySmokeMine or MercenaryLightningWarpTrap or MercenaryElementalTornado) return null;
         if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
         if (effect == 11461 || TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
-        if (IsFleshrendRaise(effect) || IsMercenaryOffering(effect) || effect == MercenaryRaiseSpectre) return MonsterSkillShape.Corpse;
-        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
+        if (IsFleshrendRaise(effect) || IsNonPlayerOffering(effect) || effect == MercenaryRaiseSpectre)
+            return MonsterSkillShape.Corpse;
+        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield
+            or MercenaryTempestShield or Game.PerandusTempestShield or Game.MonsterTempestShield)
             return MonsterSkillShape.Self;
         if (effect is MercenaryMoltenShell or MercenaryWitheringStep) return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
@@ -175,10 +177,10 @@ public static partial class MonsterSkills
         if (effect == BramblebackEnrage)
             return new(shape, BuffRows.GetValueOrDefault("harvest_hulk_enrage"), SelfSeconds, BramblebackRunning);
 
-        if (IsMercenaryOffering(effect))
+        if (IsNonPlayerOffering(effect))
         {
             var offeringStats = GolemData.Skill(skills, effect, level).Stats;
-            return new(shape, effect == MercenaryBoneOffering ? (ushort)296 : (ushort)295,
+            return new(shape, NonPlayerOfferingBuffRow(effect),
                 offeringStats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d, offeringStats, OnCorpse: true,
                 Radius: SkillArea.Radius(OfferingBaseRadius, offeringStats.GetValueOrDefault, spell: true), Corpses: 5);
         }
@@ -278,6 +280,9 @@ public static partial class MonsterSkills
         if (MonsterMark(effect) is > 0 and var markRow) row = markRow;
         if (AllyThornsRow(effect) is > 0 and var thornsRow) row = thornsRow;
         if (effect == IceElementalColdThorns) row = ColdThornsBuffRow;
+        // Grenn's and the Perandus variant are the same ActiveSkill (tempest_shield); their family names do not say so.
+        if (effect is Game.GrennTempestShield or Game.PerandusTempestShield or Game.MonsterTempestShield)
+            row = AuraCatalog.BuffRow("TempestShield");
         if (effect is MercenaryArcticArmour or HailrakeArcticArmour or DrenchedArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
         return shape switch
         {
@@ -338,6 +343,39 @@ public static partial class MonsterSkills
     /// Volatile Dead, Cremation, Bodyswap). Without one it does nothing in the client.</summary>
     // The encounter variant shares the gem's corpse target type but explicitly waives the corpse cost.
     public static bool IsCorpseSkill(int effect) => effect != MercenaryGigaRaiseZombie && CorpseSkills.Contains(effect);
+
+    static bool HasFlag(SkillCatalog skills, int effect, uint stat)
+    {
+        foreach (var (key, value) in skills.EffectStats(effect, 1))
+            if (key == stat) return value != 0;
+        return false;
+    }
+
+    // The boss kits have no consumed-corpse path, so Droolmaw's pillar stays an ordinary boss move.
+    const int DroolmawSummonPillar = 3460;
+
+    /// <summary>Whether the effect waits for a consumed corpse (cast_on_corpse_consume): no kit picks it.</summary>
+    public static bool WaitsForCorpseConsume(SkillCatalog skills, int effect) =>
+        effect != DroolmawSummonPillar && HasFlag(skills, effect, Stat.CastOnCorpseConsume);
+
+    /// <summary>A skill cast when its user's corpse skill takes a corpse (cast_on_corpse_consume beside a
+    /// corpse_skill_has_triggers skill in the same variety: the Stationary Abyss Grub's brood, the Bestiary Kiweth
+    /// minion's geyser). It is no move of its own. Only summons are cast: the client draws nothing for a geyser cast
+    /// this way (real-client bench, 3.29.3c), so the Kiweth one would be unseen damage.</summary>
+    public static bool CastOnConsume(SkillCatalog skills, IReadOnlyList<int> effects, int effect) =>
+        WaitsForCorpseConsume(skills, effect)
+        && effects.Any(other => HasFlag(skills, other, Stat.CorpseSkillHasTriggers));
+
+    static async Task CastConsumeTriggers(Player player, uint id, SpawnedMonster m, (int X, int Y) at)
+    {
+        var skills = SkillsFor(player);
+        foreach (var entry in m.Kit)
+        {
+            if (!entry.ContinuationOnly || !HasFlag(skills, entry.Effect, Stat.CastOnCorpseConsume)) continue;
+            if (entry.Attack.Summon is { } summon && SummonReadyLocked(player, id, m, entry.Attack, AreaTime(player)))
+                await MonsterSummon(player, id, m, summon, at);
+        }
+    }
 
     const int MercenaryBodyswap = 8868, ExileCorpseWarp = 8874;
 
@@ -494,7 +532,7 @@ public static partial class MonsterSkills
         bool eats = a.Effect == BirdmanConsumeCorpse;
         bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
         bool spectre = a.Effect == MercenaryRaiseSpectre;
-        bool offering = IsMercenaryOffering(a.Effect);
+        bool offering = IsNonPlayerOffering(a.Effect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         uint bestId = uint.MaxValue;
@@ -552,7 +590,7 @@ public static partial class MonsterSkills
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
         && (a.Effect != MercenaryRaiseSpectre || a.Use is { } spectralUse && CanRaiseMercenarySpectre(m, spectralUse, now))
-        && (!IsMercenaryOffering(a.Effect) || MercenaryOfferingHasSummons(player.Area, id, cachedAreaLists))
+        && (!IsNonPlayerOffering(a.Effect) || MercenaryOfferingHasSummons(player.Area, id, cachedAreaLists))
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CanSwapToLivingTarget(a.Effect)
             || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
         && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
@@ -1691,7 +1729,7 @@ public static partial class MonsterSkills
             await RaiseMercenarySpectre(player, id, m, action, corpseId, use);
             return true;
         }
-        bool offering = IsMercenaryOffering(a.Effect);
+        bool offering = IsNonPlayerOffering(a.Effect);
         if (offering && !MercenaryOfferingHasSummons(player.Area, id, cached: false)) return true;
         if (offering && a.Effect is int offeringEffect)
         {
@@ -1719,6 +1757,11 @@ public static partial class MonsterSkills
             GrantMonsterLifeLeech(m, area.Time, m.MaxLife * (leechPct / 100d));
         byte casterLevel = (byte)Math.Clamp((int)m.Level, 1, 100);
         var skills = SkillsFor(player);
+        if (a.Effect is int consumer && HasFlag(skills, consumer, Stat.CorpseSkillHasTriggers))
+        {
+            await CastConsumeTriggers(player, id, m, corpses[0].At);
+            if (player.Closed || m.Dead) return true;
+        }
         bool hasCorpseLife = a.Effect is int ceEffect && HasCorpseExplosionLifeDamage(skills, ceEffect, casterLevel);
         MonsterAttack AttackForCorpse(uint corpseMaxLife) => hasCorpseLife && a.Effect is int eff
             ? a with

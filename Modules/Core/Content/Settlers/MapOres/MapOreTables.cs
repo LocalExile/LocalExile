@@ -248,9 +248,10 @@ public static class MapOreTables
     static IReadOnlyList<string> _runegrafts = [];
     /// <summary>Unique item disenchant dust values keyed by unique Words HASH32 (from <c>VillageUniqueDisenchantValues</c>).</summary>
     static Dictionary<uint, double> _uniqueDustByWordHash = [];
-    /// <summary>1-based <c>WorldPopupIconTypes</c> row per Settlers map-ore resource (0x0278 wire byte).</summary>
-    static FrozenDictionary<VillageResourceKind, byte> _worldPopupIcons =
-        FrozenDictionary<VillageResourceKind, byte>.Empty;
+    /// <summary>1-based <c>WorldPopupIconTypes</c> row and built-in <c>SoundEffect</c> flag per Settlers map-ore
+    /// resource (0x0278 wire byte).</summary>
+    static FrozenDictionary<VillageResourceKind, (byte IconType, bool HasSound)> _worldPopupIcons =
+        FrozenDictionary<VillageResourceKind, (byte IconType, bool HasSound)>.Empty;
 
     static readonly (VillageResourceKind Resource, string PopupId)[] WorldPopupIconIds =
     [
@@ -275,18 +276,26 @@ public static class MapOreTables
     /// Returns the 1-based <c>WorldPopupIconTypes</c> row for <paramref name="resource"/>, or <c>null</c> if unmapped.
     /// </summary>
     public static byte? WorldPopupIconOf(VillageResourceKind resource) =>
-        _worldPopupIcons.TryGetValue(resource, out byte iconType) && iconType > 0 ? iconType : null;
+        _worldPopupIcons.TryGetValue(resource, out var entry) && entry.IconType > 0 ? entry.IconType : null;
+
+    /// <summary>
+    /// Whether the <c>WorldPopupIconTypes</c> row for <paramref name="resource"/> carries a <c>SoundEffect</c>
+    /// auto-played by the client's <c>0x0278</c> popup handler (<c>0x140d7a560</c> / <c>0x140cb1860</c>).
+    /// </summary>
+    public static bool WorldPopupIconHasSound(VillageResourceKind resource) =>
+        _worldPopupIcons.TryGetValue(resource, out var entry) && entry.IconType > 0 && entry.HasSound;
 
     public static void LoadGameData()
     {
         OrePickupSound = ClientTables.TableOrNull("SoundEffects")?.First("Id", "SettlersLeague_OrePickup") is { } cue
+            && cue.Index is >= 0 and <= ushort.MaxValue
             ? checked((ushort)cue.Index) : null;
-        var popupIcons = new Dictionary<VillageResourceKind, byte>();
+        var popupIcons = new Dictionary<VillageResourceKind, (byte IconType, bool HasSound)>();
         if (ClientTables.TableOrNull("WorldPopupIconTypes") is { } popupTable)
         {
             foreach (var (resource, popupId) in WorldPopupIconIds)
                 if (popupTable.First("Id", popupId) is { } row && row.Index is >= 0 and < byte.MaxValue)
-                    popupIcons[resource] = checked((byte)(row.Index + 1));
+                    popupIcons[resource] = (checked((byte)(row.Index + 1)), row.IntOrNull("SoundEffect") is not null);
         }
         _worldPopupIcons = popupIcons.ToFrozenDictionary();
         var oreCurve = BuildFallbackOreCurve();
