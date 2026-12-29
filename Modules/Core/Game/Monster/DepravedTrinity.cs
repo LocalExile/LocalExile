@@ -572,12 +572,14 @@ public static class DepravedTrinity
         async Task AllRecord(uint targetId, byte[] bytes, bool actor = false)
         {
             if (Present.FirstOrDefault(p => !actor || Awake(p)) is { } p)
-                await SendWorldRecord(p, targetId, [.. bytes], null, still: () => !Stopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
+                await SendWorldRecord(p, targetId, [.. bytes], null,
+                    still: () => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
         }
         async Task AllRemove(uint targetId)
         {
             if (Present.FirstOrDefault() is { } p)
-                await SendWorldRemoval(p, targetId, null, still: () => !Stopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
+                await SendWorldRemoval(p, targetId, null,
+                    still: () => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
         }
         public async Task Bind(Player c)
         {
@@ -601,7 +603,7 @@ public static class DepravedTrinity
         }
         public async Task Step(Player c, double now)
         {
-            if (Stopped || !CurrentGameWork) return;
+            if (IsStopped || !CurrentGameWork) return;
             foreach (var fx in effects.Where(f => f.Until <= now).ToArray()) { effects.Remove(fx); await AllRemove(fx.Id); }
             pools.RemoveAll(p => p.Until <= now);
             foreach (var p in Present)
@@ -683,7 +685,7 @@ public static class DepravedTrinity
                         await SpawnMonster(c, v, boss.Level, MonsterRarity.Normal, point.X, point.Y,
                             instanceOwned: true,
                             owned: (add, m) => { m.SummonerId = id; m.NoRewards = true; m.Aggro = true; adds.Add(add); },
-                            ownedCurrent: () => !Stopped && !boss.Dead);
+                            ownedCurrent: () => !IsStopped && !boss.Dead);
                     }
                 Console.WriteLine($"[Rotting Core] scorpion phase {boss.LifePhases.Completed + 1}: {adds.Count} aberrations");
             }
@@ -777,7 +779,8 @@ public static class DepravedTrinity
                         foreach (var p in Present.Where(Awake))
                         {
                             var s = ProjectilesFor(p); s.Advance();
-                            s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + attack.Seconds * .6), () => !Stopped && MonsterActionCurrent(p, id, boss, generation), () =>
+                            s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + attack.Seconds * .6),
+                                () => !IsStopped && MonsterActionCurrent(p, id, boss, generation), () =>
                             {
                                 var shot = MonsterProjectileUse(s, id, boss, attack with { Damage = DamagePacket.Empty }, projectile with { Count = 1, MinimumRange = 0 }, generation, orderedAim: at);
                                 return shot with { Profile = shot.Profile with { DirectDamage = false, EndArea = null } };
@@ -797,7 +800,8 @@ public static class DepravedTrinity
                 var projectile = Game.SkillsFor(c).MonsterProjectile(effect) ?? new("Metadata/Projectiles/UnholyTrioBallLightning", 400, false, 2);
                 foreach (var p in Present.Where(Awake))
                 { var s = ProjectilesFor(p); s.Advance();
-                    s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + 1.5), () => !Stopped && MonsterActionCurrent(p, id, boss, generation),
+                    s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + 1.5),
+                        () => !IsStopped && MonsterActionCurrent(p, id, boss, generation),
                         () => MonsterProjectileUse(s, id, boss, attack with { Projectile = projectile }, projectile, generation, orderedAim: aim)); }
             }
             else hits.Add(new(now + attack.Seconds * .6, effect, from, effect == 406 ? 12 : effect == 209 ? 25 : 30,
@@ -808,7 +812,8 @@ public static class DepravedTrinity
             MonsterHitOutcome? outcome = null; var attack = Attack(p, boss.Variety!, boss.Level, hit.Effect);
             await SendWorldRecord(p, id, [], null, atGate: () =>
             {
-                if (Stopped || !CurrentGameWork || boss.Dead || submerged || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
+                if (IsStopped || !CurrentGameWork || boss.Dead || submerged
+                    || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
                 bool Inside((int X, int Y) at) => Distance(at, hit.Aim) <= hit.Radius && (hit.Facing is not { } facing
                     || (long)(at.X - hit.Aim.X) * (facing.X - hit.Aim.X) + (long)(at.Y - hit.Aim.Y) * (facing.Y - hit.Aim.Y) >= 0);
                 var minionAttack = attack with { Damage = attack.Damage.Scale(Math.Max(0, 1 + Stat(p, hit.Effect,
@@ -858,7 +863,7 @@ public static class DepravedTrinity
         {
             if (Landing(p) is not { } to) return;
             // The tick's evacuation deadline follows the covering vortex; never block the area tick on a timer.
-            if (Stopped || !CurrentGameWork || p.Closed || p.LeavingArea || p.PlayerLife == 0) return;
+            if (IsStopped || !CurrentGameWork || p.Closed || p.LeavingArea || p.PlayerLife == 0) return;
             BumpPlayerAction(p);
             await Fx(p, to, Art + "blood_vortex/rig.ao", AreaTime(p) + 4, 1);
             var targetArea = p.Area;
@@ -867,7 +872,7 @@ public static class DepravedTrinity
                 try
                 {
                     await FadeTeleportPlayer(p, to, "Rotting Core blood evacuation",
-                        still: () => !Stopped && CurrentGameWork && ReferenceEquals(p.Area, targetArea));
+                        still: () => !IsStopped && CurrentGameWork && ReferenceEquals(p.Area, targetArea));
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
