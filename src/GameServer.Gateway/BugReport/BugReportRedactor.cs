@@ -40,11 +40,19 @@ public static partial class BugReportRedactor
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex KnownTokenRegex();
 
-    // JSON or key=value secret fields (password, passwd, pwd, secret, token, api_key, apikey, cookie, authorization).
+    // HTTP Cookie / Set-Cookie headers (redact full value to EOL, including semicolon-separated pairs).
+    [GeneratedRegex(
+        @"(?i)(\b(?:set-)?cookie\s*:\s*)[^\r\n]+",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: RegexTimeoutMs)]
+    private static partial Regex CookieHeaderRegex();
+
+    // JSON or key=value secret fields (password, secret, token, api_key, cookie, authorization, aws_secret_access_key).
     [GeneratedRegex(
         @"(?i)([""']?(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?token|refresh[_-]?token" +
-        @"|authorization|cookie|session[_-]?key|client[_-]?secret)[""']?\s*[:=]\s*)" +
-        @"(?:""(?:\\.|[^""\\\r\n])*""|'(?:\\.|[^'\\\r\n])*'|[^\s,;}\]]+)",
+        @"|authorization|cookie|session[_-]?key|client[_-]?secret|aws[_-]?secret[_-]?access[_-]?key)" +
+        @"[""']?\s*[:=]\s*)" +
+        @"(?:""(?:\\.|[^""\\\r\n])*""|'(?:\\.|[^'\\\r\n])*'|\[REDACTED_[A-Z_]+\]|[^\s,;}\]]+)",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex SecretKeyValueRegex();
@@ -66,42 +74,38 @@ public static partial class BugReportRedactor
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex UnixPathRegex();
 
+    const string Ipv4CorePattern =
+        @"(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)";
+
     // IPv4 addresses (optionally with :port).
     [GeneratedRegex(
-        @"\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}" +
-        @"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?::\d{1,5})?\b",
+        @"\b" + Ipv4CorePattern + @"(?::\d{1,5})?\b",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex Ipv4Regex();
 
-    // IPv6 addresses (bracketed, full 8-group, and RFC 5952 compressed :: forms; excludes HH:MM:SS timestamps).
+    // IPv6 addresses (bracketed, full 8-group, IPv4-mapped/embedded, and compressed :: including 7-group trailing ::).
     [GeneratedRegex(
-        @"(?:\[(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}" +
-        @"|(?:[0-9a-fA-F]{1,4}:){1,6}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?" +
+        @"(?:\[(?:" +
+        @"(?:[0-9a-fA-F]{1,4}:){6}" + Ipv4CorePattern +
+        @"|(?:[0-9a-fA-F]{1,4}:){1,5}:(?:[0-9a-fA-F]{1,4}:){0,4}" + Ipv4CorePattern +
+        @"|::(?:[0-9a-fA-F]{1,4}:){0,5}" + Ipv4CorePattern +
+        @"|(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}" +
+        @"|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?" +
         @"|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}|::)\](?::\d{1,5})?" +
-        @"|(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}(?![A-Za-z0-9_:])" +
-        @"|(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{1,4}:){1,6}:" +
-        @"(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?(?![A-Za-z0-9_:])" +
-        @"|(?<![A-Za-z0-9_:])::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}(?![A-Za-z0-9_:]))",
+        @"|(?<![A-Za-z0-9_:])(?:" +
+        @"(?:[0-9a-fA-F]{1,4}:){6}" + Ipv4CorePattern +
+        @"|(?:[0-9a-fA-F]{1,4}:){1,5}:(?:[0-9a-fA-F]{1,4}:){0,4}" + Ipv4CorePattern +
+        @"|::(?:[0-9a-fA-F]{1,4}:){0,5}" + Ipv4CorePattern +
+        @"|(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}" +
+        @"|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?" +
+        @"|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4})(?![A-Za-z0-9_:.]))",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex Ipv6Regex();
 
     /// <summary>Redacts sensitive tokens, secrets, paths, and IPs from <paramref name="input"/>.</summary>
-    public static string Redact(string? input)
-    {
-        if (string.IsNullOrEmpty(input)) return "";
-        string text = input.Replace("\r\n", "\n").Replace('\r', '\n');
-        text = UrlUserInfoRegex().Replace(text, "$1" + RedactedSecret + "@");
-        text = AuthSchemeRegex().Replace(text, "$1 " + RedactedToken);
-        text = KnownTokenRegex().Replace(text, RedactedToken);
-        text = SecretKeyValueRegex().Replace(text, "$1" + RedactedSecret);
-        text = WindowsPathRegex().Replace(text, RedactedPath);
-        text = UnixPathRegex().Replace(text, RedactedPath);
-        text = Ipv4Regex().Replace(text, RedactedIp);
-        text = Ipv6Regex().Replace(text, RedactedIp);
-        return text;
-    }
+    public static string Redact(string? input) => RedactCore(input, redactIpv4: true);
 
     /// <summary>Redacts and bounds <paramref name="input"/> to at most <paramref name="maxLength"/> chars.</summary>
     public static string Redact(string? input, int maxLength, bool keepTail = false)
@@ -109,6 +113,32 @@ public static partial class BugReportRedactor
         string clean = Redact(input);
         if (maxLength <= 0 || clean.Length <= maxLength) return clean;
         return keepTail ? TruncateTail(clean, maxLength) : TruncateHead(clean, maxLength);
+    }
+
+    /// <summary>Redacts an OS description without mangling kernel versions (e.g. <c>Unix 6.12.57.1</c>).</summary>
+    internal static string RedactOs(string? input, int maxLength = 128)
+    {
+        string clean = RedactCore(input, redactIpv4: false);
+        if (maxLength <= 0 || clean.Length <= maxLength) return clean;
+        return TruncateHead(clean, maxLength);
+    }
+
+    static string RedactCore(string? input, bool redactIpv4)
+    {
+        if (string.IsNullOrEmpty(input)) return "";
+        string text = input.Replace("\r\n", "\n").Replace('\r', '\n');
+        text = UrlUserInfoRegex().Replace(text, "$1" + RedactedSecret + "@");
+        text = AuthSchemeRegex().Replace(text, "$1 " + RedactedToken);
+        text = KnownTokenRegex().Replace(text, RedactedToken);
+        text = SecretKeyValueRegex().Replace(text, "$1" + RedactedSecret);
+        text = CookieHeaderRegex().Replace(text, "$1" + RedactedSecret);
+        text = WindowsPathRegex().Replace(text, RedactedPath);
+        text = UnixPathRegex().Replace(text, RedactedPath);
+        // Run IPv6 before IPv4 so IPv4-mapped IPv6 addresses (e.g. ::ffff:192.0.2.1) do not leak prefixes.
+        text = Ipv6Regex().Replace(text, RedactedIp);
+        if (redactIpv4)
+            text = Ipv4Regex().Replace(text, RedactedIp);
+        return text;
     }
 
     /// <summary>Redacts, strips control chars/newlines, and bounds text for single-line chat/error display.</summary>
@@ -211,7 +241,7 @@ public static partial class BugReportRedactor
         return marker + tail;
     }
 
-    /// <summary>Slices the first <paramref name="maxLength"/> UTF-16 units without splitting a surrogate pair.</summary>
+    /// <summary>Slices the first <paramref name="maxLength"/> UTF-16 units without splitting surrogates.</summary>
     public static string SliceHeadSafe(string text, int maxLength)
     {
         if (string.IsNullOrEmpty(text) || maxLength <= 0) return "";
@@ -251,7 +281,7 @@ public static partial class BugReportRedactor
             ServerVersion: Redact(env.ServerVersion, 64),
             ServerCommit: Redact(env.ServerCommit, 64),
             ClientVersion: Redact(env.ClientVersion, 64),
-            Os: Redact(env.Os, 128),
+            Os: RedactOs(env.Os, 128),
             ActiveMods: mods);
     }
 }

@@ -20,6 +20,10 @@ public sealed partial class BugReportStore : IBugReportStore
 {
     public const int MaxFileBytes = 256 * 1024;
     static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    const UnixFileMode PrivateDirectoryMode =
+        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    const UnixFileMode PrivateFileMode =
+        UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     readonly Lock _gate = new();
     readonly int _retentionLimit;
@@ -75,7 +79,10 @@ public sealed partial class BugReportStore : IBugReportStore
         {
             if (!IsPhysicalPath(ReportsDirectory))
                 throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
-            Directory.CreateDirectory(ReportsDirectory);
+            if (!OperatingSystem.IsWindows())
+                Directory.CreateDirectory(ReportsDirectory, PrivateDirectoryMode);
+            else
+                Directory.CreateDirectory(ReportsDirectory);
             if (!IsPhysicalPath(ReportsDirectory))
                 throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
             if (!IsPhysicalPath(finalPath))
@@ -84,7 +91,22 @@ public sealed partial class BugReportStore : IBugReportStore
             string tmpPath = $"{finalPath}.tmp.{Guid.NewGuid():N}";
             try
             {
-                File.WriteAllBytes(tmpPath, bytes);
+                if (!OperatingSystem.IsWindows())
+                {
+                    var opts = new FileStreamOptions
+                    {
+                        Mode = FileMode.CreateNew,
+                        Access = FileAccess.Write,
+                        Share = FileShare.None,
+                        UnixCreateMode = PrivateFileMode,
+                    };
+                    using var fs = new FileStream(tmpPath, opts);
+                    fs.Write(bytes);
+                }
+                else
+                {
+                    File.WriteAllBytes(tmpPath, bytes);
+                }
                 File.Move(tmpPath, finalPath, overwrite: true);
             }
             finally

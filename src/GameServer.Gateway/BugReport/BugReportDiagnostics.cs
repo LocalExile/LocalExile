@@ -17,7 +17,7 @@ public static class BugReportDiagnostics
         string clientVersion = ClientBuilds.Allowed.Count > 0
             ? ClientBuilds.Allowed[^1].Version
             : "unknown";
-        string os = BugReportRedactor.Redact(RuntimeInformation.OSDescription, 128);
+        string os = BugReportRedactor.RedactOs(RuntimeInformation.OSDescription, 128);
 
         List<string> activeMods = [];
         try

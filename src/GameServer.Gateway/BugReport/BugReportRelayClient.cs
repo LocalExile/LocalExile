@@ -12,19 +12,30 @@ public sealed record BugReportRelayResult(
     string? IssueUrl = null,
     string? Error = null,
     int? StatusCode = null,
-    int? RetryAfterSeconds = null)
+    int? RetryAfterSeconds = null,
+    bool Attempted = true)
 {
     public static BugReportRelayResult RelayDisabled() =>
         new(
             Sent: false,
             Disabled: true,
-            Error: "Bug relay is disabled (LOCALEXILE_BUG_RELAY_URL disabled or invalid).");
+            Error: "Bug relay is disabled (LOCALEXILE_BUG_RELAY_URL disabled or invalid).",
+            Attempted: false);
 
     public static BugReportRelayResult Success(int? issueNumber, string issueUrl, int statusCode) =>
-        new(Sent: true, IssueNumber: issueNumber, IssueUrl: issueUrl, StatusCode: statusCode);
+        new(Sent: true, IssueNumber: issueNumber, IssueUrl: issueUrl, StatusCode: statusCode, Attempted: true);
 
-    public static BugReportRelayResult Failure(string error, int? statusCode = null, int? retryAfterSeconds = null) =>
-        new(Sent: false, Error: error, StatusCode: statusCode, RetryAfterSeconds: retryAfterSeconds);
+    public static BugReportRelayResult Failure(
+        string error,
+        int? statusCode = null,
+        int? retryAfterSeconds = null,
+        bool attempted = true) =>
+        new(
+            Sent: false,
+            Error: error,
+            StatusCode: statusCode,
+            RetryAfterSeconds: retryAfterSeconds,
+            Attempted: attempted);
 }
 
 /// <summary>HTTP client abstraction for submitting bug reports to the relay worker.</summary>
@@ -45,7 +56,7 @@ public sealed partial class BugReportRelayClient : IBugReportRelayClient
     static readonly HttpClient SharedHttpClient = CreateDefaultClient();
 
     [GeneratedRegex(
-        @"\Ahttps://github\.com/LocalExile/LocalExile/issues/[1-9][0-9]{0,9}\z",
+        @"\Ahttps://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]{0,9}\z",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 250)]
     private static partial Regex GitHubIssueUrlRegex();
@@ -58,7 +69,7 @@ public sealed partial class BugReportRelayClient : IBugReportRelayClient
 
     public bool IsConfigured => _endpoint is not null;
 
-    /// <summary>Validates that <paramref name="url"/> is an exact LocalExile GitHub issue URL.</summary>
+    /// <summary>Validates that <paramref name="url"/> is an HTTPS GitHub issue URL.</summary>
     public static bool IsValidGitHubIssueUrl(string? url) =>
         !string.IsNullOrEmpty(url) && url.Length <= 512 && GitHubIssueUrlRegex().IsMatch(url);
 
@@ -85,7 +96,8 @@ public sealed partial class BugReportRelayClient : IBugReportRelayClient
         {
             return BugReportRelayResult.Failure(
                 $"Payload exceeds relay limit ({_maxBodyBytes} bytes) even after trimming diagnostics.",
-                statusCode: 413);
+                statusCode: 413,
+                attempted: false);
         }
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

@@ -104,11 +104,16 @@ public sealed class BugReportService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(report);
+        if (string.Equals(report.Status, BugReportStatus.Reported, StringComparison.OrdinalIgnoreCase))
+            return (report, BugReportRelayResult.Failure("Bug report was already reported.", attempted: false));
+
         if (!_relay.IsConfigured)
             return (report, BugReportRelayResult.RelayDisabled());
 
         DateTimeOffset attempted = _time.GetUtcNow();
         var result = await _relay.SubmitAsync(report, cancellationToken).ConfigureAwait(false);
+        if (result.Disabled || !result.Attempted)
+            return (report, result);
 
         BugReport updated;
         if (result.Sent && BugReportRelayClient.IsValidGitHubIssueUrl(result.IssueUrl))
