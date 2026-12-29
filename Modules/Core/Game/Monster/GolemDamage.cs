@@ -229,16 +229,21 @@ public static partial class Game
     }
 
     // A method of its own so that the order path allocates a closure only when it orders a swing.
-    static void HoldForGolemSwing(Player player, GolemState.Incoming hit) =>
+    static void HoldForGolemSwing(Player player, GolemState.Incoming hit)
+    {
+        var area = player.Area;
         SetUnshownSwing(hit.Monster, () => !hit.Started
-            && UnshownSwingStands(player, hit.Enemy, hit.Monster, hit.Generation)
+            && UnshownSwingStands(player, area, hit.Enemy, hit.Monster, hit.Generation)
             && player.Golems.IncomingHits.Exists(h => ReferenceEquals(h, hit))
             && GolemCurrent(player, hit.Target) && !hit.Target.Monster.Dead);
+    }
 
-    static bool UnshownSwingStands(Player player, uint id, SpawnedMonster enemy, int generation) =>
+    // The orderer may have moved on: the old area's tick then asks, and must not read the new area's monsters. The
+    // callers test the orderer's hits and targets only after this.
+    static bool UnshownSwingStands(Player player, GameArea area, uint id, SpawnedMonster enemy, int generation) =>
         enemy.ActionGeneration == generation && !enemy.Dead
             && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
-        && player.Area.Monsters.GetValueOrDefault(id) == enemy;
+            && ReferenceEquals(player.Area, area) && area.Monsters.GetValueOrDefault(id) == enemy;
 
     static (GolemState.Golem? G, double Distance) GolemTargetLocked(
         Player player, uint id, SpawnedMonster enemy, (int X, int Y) here, double now, double ownerDistance)

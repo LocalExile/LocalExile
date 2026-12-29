@@ -405,10 +405,13 @@ public static partial class Game
         return true;
     }
 
-    static void HoldForCompanionSwing(Player player, CompanionIncomingHit hit) =>
+    static void HoldForCompanionSwing(Player player, CompanionIncomingHit hit)
+    {
+        var area = player.Area;
         SetUnshownSwing(hit.Monster, () => !hit.Started
-            && UnshownSwingStands(player, hit.Enemy, hit.Monster, hit.Generation)
+            && UnshownSwingStands(player, area, hit.Enemy, hit.Monster, hit.Generation)
             && CompanionIncomingList(player).Contains(hit) && hit.Target.Current(player));
+    }
 
     internal static byte[]? CompanionIncomingPresentation(Player player, PlayerMinions.Output output)
     {
@@ -421,7 +424,8 @@ public static partial class Game
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
         if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
         {
-            if (double.IsFinite(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
+            // Only a swing at a transient NPC wrote a deadline; a companion's swing wrote none to give up.
+            if (hit.Target.Companion is null && double.IsFinite(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
             hit.Monster.ActionGeneration++;
             return null;
         }
