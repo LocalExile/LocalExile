@@ -277,8 +277,17 @@ public sealed class BugReportService
             return;
         }
 
-        await reply($"{captureLine} Submitting...");
-        QueueSubmitOffFrame(player, draft, reply);
+        bool handedOff = false;
+        try
+        {
+            await reply($"{captureLine} Submitting...");
+            QueueSubmitOffFrame(player, draft, reply);
+            handedOff = true;
+        }
+        finally
+        {
+            if (!handedOff) ReleaseUploadSlot(draft.Id);
+        }
     }
 
     async Task HandleConfirmAsync(Player player, string requestedId, Func<string, Task> reply)
@@ -345,8 +354,17 @@ public sealed class BugReportService
             return;
         }
 
-        await reply($"Submitting bug report {target.Id}...");
-        QueueSubmitOffFrame(player, target, reply);
+        bool handedOff = false;
+        try
+        {
+            await reply($"Submitting bug report {target.Id}...");
+            QueueSubmitOffFrame(player, target, reply);
+            handedOff = true;
+        }
+        finally
+        {
+            if (!handedOff) ReleaseUploadSlot(target.Id);
+        }
     }
 
     BugReport? FindLatestAccessibleDraft(string ownerKey)
@@ -378,6 +396,12 @@ public sealed class BugReportService
 
         rejectMessage = null;
         return true;
+    }
+
+    void ReleaseUploadSlot(string reportId)
+    {
+        _uploadSlots.Release();
+        _inFlightIds.TryRemove(reportId, out _);
     }
 
     void QueueSubmitOffFrame(Player player, BugReport report, Func<string, Task> reply)
@@ -414,8 +438,7 @@ public sealed class BugReportService
                 }
                 finally
                 {
-                    _uploadSlots.Release();
-                    _inFlightIds.TryRemove(report.Id, out _);
+                    ReleaseUploadSlot(report.Id);
                 }
             });
         }
