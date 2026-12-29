@@ -2008,6 +2008,9 @@ public static class GameEvents
     /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
+    /// <summary>Fired under the combat lock after a hit that is not a monster's own is applied to a player: reflected
+    /// and thorns damage, a released impale, or self-damage. A player already dead does not raise it.</summary>
+    public static readonly GameEvent<Action<SelfHitTaken>> SelfHitTaken = new();
     /// <summary>Damage over time a player takes (ailments, degens, grounds), by type, after resistances and damage taken
     /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock. Legacy ground
     /// sources that only supply an aggregate amount can report their physical share but cannot identify the other types.</summary>
@@ -2109,6 +2112,19 @@ public static class GameEvents
             if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
+        }
+    }
+
+    public static void RunSelfHitTaken(SelfHitTaken hit)
+    {
+        var snapshot = SelfHitTaken.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(hit.Player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, hit.Player)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(SelfHitTaken), ex); }
         }
     }
 

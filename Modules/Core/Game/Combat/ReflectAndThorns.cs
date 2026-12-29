@@ -436,7 +436,7 @@ public static partial class Game
                     ReflectedHitDamageInputs, [rawPhys, preventPhys, 1, 1], LeagueFor(player)), 0, int.MaxValue);
             if (finalPhys > 0)
                 ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, finalPhys, finalPhys), now,
-                    "death from reflected physical damage", reflectedPhysical: true);
+                    "death from reflected physical damage", reflectedPhysical: true, source: monster);
         }
 
         if (anyElem && player.PlayerLife > 0)
@@ -459,7 +459,7 @@ public static partial class Game
             }
             if (deliver)
                 ApplyImmediateSelfHitLocked(player, finalElem, now,
-                    "death from reflected elemental damage", reflectedElemental: true);
+                    "death from reflected elemental damage", reflectedElemental: true, source: monster);
         }
     }
 

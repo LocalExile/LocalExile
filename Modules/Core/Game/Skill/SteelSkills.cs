@@ -64,7 +64,8 @@ public static partial class Game
                         if (ReferenceEquals(peer.Area, area) && peer.IncomingHitEpoch == target.Epoch
                             && Dist(at, peer.Walk.Position(AreaTime(peer))) <= SteelReflectionRadius
                             && !InGracePeriod(peer))
-                            ApplyImmediateSelfHitLocked(peer, damage, Math.Max(now, AreaTime(peer)), "Call of Steel", reflectedPhysical: true);
+                            ApplyImmediateSelfHitLocked(peer, damage, Math.Max(now, AreaTime(peer)), "Call of Steel",
+                                reflectedPhysical: true, source: monster);
                         return Task.CompletedTask;
                     }));
                 }
