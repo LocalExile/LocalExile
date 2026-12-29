@@ -12,6 +12,15 @@ public sealed class AtlasModule : IModule
 {
     /// <summary>Maximum passive points from normal map bonus objectives (100), Nightmare/T17 maps (5), and total retail 3.29 cap.</summary>
     internal const int MapCompletionPoints = 100;
+
+    internal static IReadOnlyList<Player>? BossRecipientsAtDeath(Player player, string variety)
+    {
+        if (!EldritchInfluence.IsPrimordialBoss(variety)) return null;
+        var peers = EldritchAltars.InstanceClients(player);
+        for (int i = peers.Count - 1; i >= 0; i--)
+            if (!AtlasFeature.EligibleForBossProgress(peers[i], player)) peers.RemoveAt(i);
+        return peers;
+    }
     internal const int NightmareMapPoints = 5;
 
     /// <summary>Computes the character's earned Atlas Passive Skill Points from all 3.29 sources:
@@ -78,12 +87,22 @@ public sealed class AtlasModule : IModule
         return peers.Contains(player) ? peers : [player, .. peers];
     }
 
+    // Deferred kills can run outside the frame. Both active and dormant roster reads can rebuild indexes.
+    internal static Task<bool> CheckBossRoster(Player player, Func<GameArea, bool> check)
+    {
+        var area = player.Area;
+        if (area.Owned || (!area.Driven && !player.Frames.Running)) return Task.FromResult(check(area));
+        return player.Frames.Run(() => Task.FromResult(area.Owned && ReferenceEquals(player.Area, area)
+            && check(area)));
+    }
+
     static async Task CompleteMapOnBossKill(Player player, MonsterInfo monster)
     {
         // A Valdo Map completes Valdo's Oubliette when it is cleared (ValdoMaps), never its layout's own node.
         if (ValdoMaps.InValdoMap(player)) return;
         if (AtlasProgress.OfArea(PlayerOf(player).AreaId) is not { } node
-            || !AtlasProgress.CompletesMap(node, monster, player.Area)) return;
+            || !AtlasProgress.CompletesMap(node, monster)
+            || !await CheckBossRoster(player, area => AtlasProgress.CompletesMap(node, monster, area))) return;
         await AtlasFeature.DropHigherTierMapOnCompletion(player, monster, node);
         await AtlasFeature.DropScryingOrbOnCompletion(player, monster, node);
         await CompleteMapObjective(player, node, monster.Name, monster);
@@ -116,6 +135,9 @@ public sealed class AtlasModule : IModule
                     && completedRun.Mods.Get(Stat.MapZanaInfluence) == 1
                     && completedRun.Mods.Get(Stat.AstrolabeEnabledMap) == 1)
                     await global::Game.AwardAchievementItem(peer, "DeepwaterCrossContamination1_3");
+                // A saved completion can also unlock its recipe on the next login.
+                if (AtlasFeature.UnleashedRequirement(player.Layout.Id) != 0
+                    && !AtlasFeature.EligibleForBossProgress(peer, player)) continue;
                 bool again = AtlasProgress.Completed(data).Contains(node.Id);
                 bool completed = AtlasProgress.Complete(data, [node]);
                 bool meetsBonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node);
@@ -200,6 +222,25 @@ public sealed class AtlasModule : IModule
         }
     }
 
+    // Game can outlive Atlas. Give each load distinct delegates so an old cleanup cannot detach a replacement.
+    sealed class PlayerRestoreScope : IDisposable
+    {
+        readonly Func<Player, Task> requirements = new(AtlasFeature.RestoreSavedProgress);
+        readonly Func<Player, IEnumerable<(string Log, byte[] Message)>> messages = new(AtlasFeature.Restore);
+
+        public PlayerRestoreScope()
+        {
+            RestoreAtlasRequirements = requirements;
+            ExtraPlayerMessages = messages;
+        }
+
+        public void Dispose()
+        {
+            Interlocked.CompareExchange(ref RestoreAtlasRequirements, null, requirements);
+            Interlocked.CompareExchange(ref ExtraPlayerMessages, null, messages);
+        }
+    }
+
     sealed class DeferCrucibleScope : IDisposable
     {
         public void Dispose()
@@ -228,11 +269,14 @@ public sealed class AtlasModule : IModule
         NightmareMaps.Register(module.Manifest.Id);
         module.Lifetime.Own(new FoilRewardTables());
         ReliquaryVaults.Register(module.Manifest.Id);
-        ExtraPlayerMessages = player => AtlasFeature.Restore(player);
+        module.Lifetime.Own(new PlayerRestoreScope());
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.MapOpening.Add(module.Manifest.Id, VoidstoneRewards.DeviceOpening);
-        GameEvents.MapOpening.Add(module.Manifest.Id, request => request.OnActivated.Add(MavenWitnessing.ConsumeFearedWitnesses));
+        GameEvents.MapOpening.Add(module.Manifest.Id, MavenWitnessing.PlanInvitation);
+        GameEvents.MapOpening.Add(module.Manifest.Id,
+            request => request.OnActivated.Add(MavenWitnessing.ConsumeInvitationWitnesses));
+        GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) => MavenWitnessing.OnPlayerDied(player));
         GameEvents.AreaPopulated.Add(module.Manifest.Id, VoidstoneRewards.TempleCreated);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
@@ -303,6 +347,7 @@ public sealed class AtlasModule : IModule
             int n = await AtlasFeature.EnsureUnlocked(player);
             await PlayerOf(player).Tell(n == 0 ? "Atlas: beacons and invitations already unlocked." : $"Atlas: granted {n} beacon/invitation flag(s).");
         });
+        GameEvents.KillRecipients.Add(module.Manifest.Id, BossRecipientsAtDeath);
         GameEvents.MonsterKilled.Add(module.Manifest.Id, async kill =>
         {
             await EldritchAltars.OnMonsterKilled(kill.Player, kill.Monster);
@@ -323,17 +368,16 @@ public sealed class AtlasModule : IModule
         {
             if (kill.PlayerKill) return;
             var monster = global::Game.ModMonster(kill.Monster, kill.At);
-            bool eldritchOrBoss = EldritchInfluence.ContextOf(kill.Player) is { } eCtx
-                && EldritchInfluence.IsEldritchMonster(eCtx, monster.ObjectId, kill.VarietyId)
-                || kill.VarietyId is EldritchInfluence.InfiniteHungerVariety
-                    or EldritchInfluence.BlackStarVariety
-                    or EldritchInfluence.EaterOfWorldsVariety
-                    or EldritchInfluence.SearingExarchVariety;
-            if (eldritchOrBoss)
+            if (EldritchInfluence.IsPrimordialBoss(kill.VarietyId))
+            {
+                var peers = kill.RecipientsAtDeath ?? BossRecipientsAtDeath(kill.Player, kill.VarietyId)!;
+                kill.Later(() => EldritchAltars.ProcessMonsterKill(kill.Player, monster, peers));
+            }
+            else if (EldritchInfluence.ContextOf(kill.Player) is { } eCtx
+                && EldritchInfluence.IsEldritchMonster(eCtx, monster.ObjectId, kill.VarietyId))
                 kill.Later(() => EldritchAltars.OnMonsterKilled(kill.Player, monster));
             if (AtlasProgress.OfArea(kill.Player.Layout.Id) is { } node
-                && node.FinalBosses.Contains(kill.VarietyId)
-                && AtlasProgress.CompletesMap(node, monster, kill.Player.Area))
+                && node.FinalBosses.Contains(kill.VarietyId))
             {
                 kill.Later(() => CompleteMapOnBossKill(kill.Player, monster));
             }
@@ -342,7 +386,8 @@ public sealed class AtlasModule : IModule
             if (EnvoyEncounters.PostBossEnvoyForKill(kill.Player.Layout.Id, kill.VarietyId) is not null)
                 kill.Later(() => EnvoyEncounters.OnBossKilled(kill.Player, monster));
             if (kill.Player.Layout.Id is MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
-                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash))
+                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash)
+                || MavenWitnessing.WatchesConqueror(kill.Player, kill.VarietyId))
                 kill.Later(() => MavenWitnessing.OnMonsterKilled(kill.Player, monster));
         });
         GameEvents.Command(module.Manifest.Id, "atlas_complete", "/atlas_complete <map name or AtlasNode id | all> (dev: mark Atlas maps completed, saved)",
@@ -534,7 +579,8 @@ public static class AtlasFeature
         "KiracOnTheMapDeviceSeen", "KiracOnTangleLureSeen", "KiracOnCleansingFireLureSeen",
         "KiracOnCleansingFireKey1Seen", "KiracOnCleansingFireKey2Seen",
         "KiracOnTangleKey1Seen", "KiracOnTangleKey2Seen",
-        "ShaperDefeated", "ElderDefeated", "SirusDefeated",
+        // ShaperDefeated disambiguates the shared Shaper/Uber Elder node on old saves.
+        "ElderDefeated", "SirusDefeated",
     ];
 
     /// <summary>Map-device beacons and Maven invitation gates (Player +0x1d0, bit = id − 1). Applied onto
@@ -555,8 +601,8 @@ public static class AtlasFeature
 
     internal static readonly int[] DeviceSlotLeagueFlags = [6, 7];
 
-    /// <summary>Previously granted in error: they skip Maven/Kirac phases or toast on every area.</summary>
-    internal static readonly int[] StripLeagueFlags = [885, 374, 212, 328, 317, 318, 347, 319];
+    // Keep earned boss recipe requirements when the development beacon command runs.
+    internal static readonly int[] StripLeagueFlags = [374, 317];
 
     internal static async Task<bool?> KiracStarterConversation(Player player, uint id, SpawnedNpc npc)
     {
@@ -633,21 +679,82 @@ public static class AtlasFeature
         return false;
     }
 
+    // MapDeviceRecipes.__col12 on the four-fragment UberBoss rows is a league flag, independent of
+    // the character's LeagueProgressQuestFlags. EldritchInfluence and MemoryTears own their story flags.
+    const int ShaperComplete = 318, UberElderComplete = 319, SirusComplete = 347;
+    const int CortexComplete = 91, MavenComplete = 885;
+
+    internal static bool EligibleForBossProgress(Player peer, Player source) =>
+        !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, source.Instance)
+        && peer.PlayerLife > 0 && !HardcoreProgressBlocked(peer);
+
+    internal static int UnleashedRequirement(string area) => area switch
+    {
+        "MapWorldsShapersRealm" or "MapAtlasShapersRealm" => ShaperComplete,
+        "MapWorldsElderArenaUber" => UberElderComplete,
+        "AtlasExilesBoss5" => SirusComplete,
+        "Synthesis_MapBoss" => CortexComplete,
+        MavenWitnessing.MavenBossAreaId => MavenComplete,
+        _ => 0,
+    };
+
+    // Old saves have account Atlas completions. Shaper and Uber Elder share node 145, so the
+    // character that cleared it must also supply the matching kill flag. Never infer both from that node.
+    static IEnumerable<int> SavedRequirements(IReadOnlySet<string> completed, Func<string, bool> earned)
+    {
+        if (completed.Contains("SirusBoss")) yield return SirusComplete;
+        if (completed.Contains("MavenBoss")) yield return MavenComplete;
+        // The ordinary and Unleashed nodes share the area. OfArea resolves the ordinary node first.
+        if (completed.Contains("Synthesis_MapBoss") || completed.Contains("UberCortexBoss"))
+            yield return CortexComplete;
+        if (completed.Contains("ShaperBoss"))
+        {
+            if (earned("ShaperDefeated")) yield return ShaperComplete;
+            if (earned("UberElderDefeated")) yield return UberElderComplete;
+        }
+    }
+
+    internal static Task RestoreSavedProgress(Player player)
+    {
+        if (!Saves.IsOpen) return Task.CompletedTask;
+        global::Game.EnsureAccountAtlasMigrated(player);
+        return RestoreRequirements(player, AtlasProgress.Completed(WorldOf(PlayerOf(player)).AccountData));
+    }
+
+    static async Task RestoreRequirements(Player player, IReadOnlySet<string> completed)
+    {
+        if (!Saves.IsOpen || HardcoreProgressBlocked(player)) return;
+        var character = player.Character;
+        List<int>? missing = null;
+        if (completed.Count > 0)
+        {
+            foreach (int id in SavedRequirements(completed, character.EarnedQuestFlag))
+                if (!character.HasLeagueQuestFlag(id)) (missing ??= []).Add(id);
+        }
+        // Party credit can precede a player's first personal map completion.
+        missing = EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.Tangle, missing);
+        missing = EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.CleansingFire, missing);
+        if (missing is null) return;
+        PersonalStashOf(player).ChangeLeagueQuestFlags(missing, true);
+        await SyncLeagueQuestFlagsFromStash(player, missing);
+    }
+
     /// <summary>Sets character <c>LeagueProgressQuestFlags</c> (<c>KilledAtziri</c>, <c>KilledAtziri2</c>,
     /// normal and <c>Uber*Defeated</c> pinnacle flags) for every live party member in the boss arena.</summary>
     internal static async Task RecordPinnacleBossFlags(Player player, MonsterInfo monster, IEnumerable<Player> peers)
     {
         string areaId = player.Layout.Id;
         string varietyId = monster.VarietyId;
-        if (!IsPinnacleOrAtziriBoss(areaId, varietyId)) return;
+        if (!IsPinnacleOrAtziriBoss(areaId, varietyId) || ValdoMaps.InValdoMap(player)) return;
 
         // Uber Elder requires both The Elder and The Shaper dead before crediting defeat.
         if (areaId == "MapWorldsElderArenaUber")
         {
             string other = varietyId == UberElderElderVariety ? UberElderShaperVariety : UberElderElderVariety;
-            bool otherAlive = player.Area.Monsters.Values.Any(m =>
-                !m.Dead && m.Life > 0 && m.Variety?.Id == other && (monster.ObjectId == 0 || m.ObjectId != monster.ObjectId));
-            if (otherAlive) return;
+            if (!await AtlasModule.CheckBossRoster(player, area =>
+                !area.Monsters.Values.Concat(area.DormantRoster.Values).Any(m =>
+                    !m.Dead && m.Life > 0 && m.Variety?.Id == other
+                    && (monster.ObjectId == 0 || m.ObjectId != monster.ObjectId)))) return;
         }
 
         var run = global::Game.MapRunOf(player);
@@ -692,13 +799,20 @@ public static class AtlasFeature
                 if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberCortex)) flags.Add("UberVenariusDefeated");
                 break;
         }
-        if (flags.Count == 0) return;
-
-        foreach (var peer in peers)
+        int requirement = UnleashedRequirement(areaId);
+        if (flags.Count == 0 && requirement == 0) return;
+        foreach (var peer in peers.ToArray())
         {
-            var missing = flags.Where(f => !ClientHasQuestFlag(peer, f)).ToList();
-            if (missing.Count > 0)
-                await SetQuestFlags(peer, missing);
+            if (!EligibleForBossProgress(peer, player)) continue;
+            try
+            {
+                if (requirement > 0 && !peer.Character.HasLeagueQuestFlag(requirement))
+                    await SetLeagueQuestFlags(peer, [requirement]);
+                if (!EligibleForBossProgress(peer, player)) continue;
+                var missing = flags.Where(f => !ClientHasQuestFlag(peer, f)).ToList();
+                if (missing.Count > 0) await SetQuestFlags(peer, missing);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
         }
     }
 
@@ -810,7 +924,6 @@ public static class AtlasFeature
     /// Atlas tree unlock/active flags are put on the connection here, before <c>PlayerForCreation</c> reads them.</summary>
     internal static IEnumerable<(string Log, byte[] Message)> Restore(Player player)
     {
-        global::Game.EnsureAccountAtlasMigrated(player);
         ApplyTreeFlags(player);
         var modPlayer = PlayerOf(player);
         MapBossFights.EnsureVoidstonesMigrated(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player));
@@ -1196,10 +1309,8 @@ public static class AtlasFeature
         ScryOffers.Remove(player);
         if (sourceObjectId != 0 && player.TalkingTo == sourceObjectId && AtlasProgress.OfArea(player.Layout.Id) is { IsNormalMap: true } source)
             ScryOffers.AddOrUpdate(player, new(player.Instance, sourceObjectId, source.Id));
-        if (player.TalkingTo != 0)
+        if (EndNpcTalk(player))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue before scrying");
         }
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasScryingUi, 1, sourceObjectId),
@@ -1236,10 +1347,8 @@ public static class AtlasFeature
         await SendScryPairs(player, data);
         if (player.Layout.Id == AtlasAnomalies.NamelessSeerArea)
             await AtlasAnomalies.ConsumeAnomaly(player, 1836);
-        if (player.TalkingTo != 0)
+        if (EndNpcTalk(player))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue after scry");
         }
         await PlayerOf(player).Tell($"Atlas Scrying: {to.Name} now drops the divination cards from {from.Name}.");

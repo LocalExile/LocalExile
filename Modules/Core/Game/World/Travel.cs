@@ -24,7 +24,7 @@ public static partial class Game
                 ? player.Connection.LockstepFrame?.Start ?? checkNow
                 : checkNow;
             if (player.Connection.LockstepClient) StepWalkers(player, now);
-            int action = Interlocked.Increment(ref player.ActionCount);
+            int action = BumpPlayerAction(player);
             SetChannelSkill(player, 0, now);
             var (here, stop, arrive) = centreRange ? player.Walk.Approach(x, y, reach, now, tolerance) : player.Walk.WalkUpTo(x, y, (int)reach, now);
             started = (action, now, here, stop, arrive);
@@ -67,8 +67,13 @@ public static partial class Game
 
     // An area transition click. Plain: change area (0x2b4 now, the move itself once the client acknowledges with 0x2cd).
     // With Ctrl: list the destination's instances (0xae) for the client's instance chooser.
-    public static async Task OnUseObject(Player player,
-        InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    public static Task OnUseObject(Player player,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt) =>
+        OnUseObject(player, use, requestedAt, rawRequestedAt: null);
+
+    internal static async Task OnUseObject(Player player,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt, double? rawRequestedAt,
+        WhirlingBladesInput? bufferedWhirl = null)
     {
         if (PlayerActionBlocked(player, requestedAt, AreaTime(player))) return;
         ushort skill = InteractionSkill(player, use.TargetId, use.SkillId);
@@ -111,7 +116,8 @@ public static partial class Game
         }
         if (target is not null)
         {
-            if (use.SkillId != SkillCatalog.FirstSkillId) await CastOn(player, use, target, requestedAt);
+            if (use.SkillId != SkillCatalog.FirstSkillId)
+                await CastOn(player, use, target, requestedAt, walkedUp: false, rawRequestedAt, bufferedWhirl);
             else if (target.Hostile) await Attack(player, use, target, requestedAt);   // not the player's own minion
             return;
         }
@@ -129,7 +135,7 @@ public static partial class Game
                 gem.Name is null ? null : CooldownForSkill(player, use.SkillId), false,
                 () =>
                 {
-                    Interlocked.Increment(ref player.ActionCount);
+                    BumpPlayerAction(player);
                     self = player.Walk.Position(at);
                     aim = recipient.Walk.Position(at);
                     player.Walk.Order(self.X, self.Y, at);
@@ -517,7 +523,7 @@ public static partial class Game
             double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start : at;
             if (lockstep) StepWalkers(player, actionAt);
             CancelMeleeRepeats(player, at);
-            action = Interlocked.Increment(ref player.ActionCount);
+            action = BumpPlayerAction(player);
             (px, py) = player.Walk.Position(actionAt);
             if (target is not null) aim = target.Walk.Position(actionAt);
             if (lockstep) player.Walk.Cancel(actionAt);
@@ -612,8 +618,15 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || (still is not null && !still())) return false;
             using (ProjectileMutation(player))
                 player.Walk.Teleport(to.X, to.Y, ProjectileWorldTime(player));
-            return await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-                $"0x01b7 player through {through} to ({to.X}, {to.Y})", still: still);
+            // A server-driven traveller has no socket acknowledgement. Its guarded
+            // projection still commits the same move and must keep its return portal.
+            bool simulated = false;
+            bool sent = await SendWorldRecord(player, player.Id, () =>
+            {
+                simulated = !player.HasClient;
+                return InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+            }, $"0x01b7 player through {through} to ({to.X}, {to.Y})", still: still);
+            return sent || simulated;
         }
         finally
         {
@@ -766,8 +779,11 @@ public static partial class Game
         // The checkpoint never lands in a boss room. When the side it would take is one (a departure inside an arena the
         // label or the source type still calls an entrance, an arrival inside one), the other side of the gate is taken
         // rather than dropping the update and leaving the checkpoint where it was.
+        // Olmec's Sanctum wing rooms (map_legends_miniboss_1..4.arm) contain both the exterior vestibule and the arena,
+        // so entering a wing keeps its verified exterior departure cell even though it lies inside the room bounds.
+        bool keepWingVestibule = OlmecsSanctum.IsWingEntrance(layout, transition);
         (int X, int Y)? cell = VerifiedWalkableCheckpointCell(layout, preferred, fallback, player.Barrier);
-        if (cell is not null && IsBossArenaRoom(layout, RoomAt(layout, cell.Value)))
+        if (!keepWingVestibule && cell is not null && IsBossArenaRoom(layout, RoomAt(layout, cell.Value)))
         {
             var other = enteringArena ? (transition.TeleportTo ?? arrival) : departure;
             cell = VerifiedWalkableCheckpointCell(layout, other, other, player.Barrier);
@@ -823,6 +839,9 @@ public static partial class Game
             && AreaTransitionCatalog.IdOf(transition.DestinationHash16) is { } claimDestId
             && HideoutCatalog.ClaimForClaimArea(claimDestId) is not null)
             return true;
+
+        if (OlmecsSanctum.IsWingReturn(layout, transition)) return false;
+        if (OlmecsSanctum.IsWingEntrance(layout, transition)) return true;
 
         // Explicit return / exit objects always land on the exterior side.
         if (transition.SourceType is
@@ -1521,8 +1540,7 @@ public static partial class Game
                 && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
         if (!hasHideoutFlags)
             await SetLeagueQuestFlags(player, [Quests.League.UnlockedHideouts, Quests.League.HaveHideout]);
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
+        EndNpcTalk(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 close hideout dialogue");
         await SendWorldRecord(player, player.Id, InstanceEntities.PlayerHideoutsUpdate(player.Id, hideout.Hash16, GameEvents.ResolveGuildHideoutHash(player) ?? 0),
             $"0x02bc selected personal hideout: {hideout.Name}");
@@ -1554,20 +1572,14 @@ public static partial class Game
                 await player.Commands!.Reply(refusal);
                 return;
             }
-        if (!player.TryBeginAreaChange(t, out var projectiles))
+        if (!await Program.BeginAreaDeparture(player, t))
         {
             t.Done?.Invoke(new() { Ok = false, Error = "area change refused" });
             return;
         }
-        await Program.CancelActionHits(player);
-        await GameEvents.RunPlayerLeaving(player, "left the area");
-        // Remove outstanding visuals while the old world still exists, before 0x2b4. If Auth refuses the transfer,
-        // their canceled tasks must not leave permanent projectile/explosion objects in the retained world.
-        foreach (uint id in projectiles)
-            await Game.SendWorldRemoval(player, id, $"0x02bd remove projectile 0x{id:x} (leaving area)",
-                still: () => !player.Closed);
         if (player.Closed || player.Character.HardcoreDeathRecorded || !ReferenceEquals(player.PendingTransfer, t)) return;
-        await Send(player, InstanceTransfer.ChangeArea(t.Area, t.LoadingScreen), $"0x02b4 change area to 0x{t.Area:x4} ({why})");
+        await Send(player, InstanceTransfer.ChangeArea(t.Area, t.LoadingScreen), $"0x02b4 change area to 0x{t.Area:x4} ({why})",
+            still: () => !player.Closed && !player.Character.HardcoreDeathRecorded && ReferenceEquals(player.PendingTransfer, t));
         // If the client never acknowledges, move it anyway after a moment.
         _ = AreaFrames.Start(async () => { await AreaDelayCore(player, 2, default, playerOwned: true); if (ReferenceEquals(player.PendingTransfer, t)) await RunTransfer(player, t); });
     }
@@ -1598,16 +1610,24 @@ public static partial class Game
             player.PendingTransfer = null;
         }
         if (t is null) return;
+        await Program.AfterAreaDeparture(player, () => CancelClaimedTransfer(player, t));
+    }
+
+    static async Task CancelClaimedTransfer(Player player, PendingTransfer t)
+    {
         try
         {
             await RunOnAreaFrame(player, async () =>
             {
                 var failure = new ControlResponse { Ok = false, Error = "cancelled" };
                 t.Done?.Invoke(failure);
-                ResumeVitalsAfterFailedTransfer(player);
-                player.ResumeAfterFailedTransfer();
-                await SendCancelChangeArea(player);
-                await GameEvents.RunTransferFailed(player);
+                if (!player.Closed && !Volatile.Read(ref player.PendingCharacterSelectExit))
+                {
+                    ResumeVitalsAfterFailedTransfer(player);
+                    player.ResumeAfterFailedTransfer();
+                    await SendCancelChangeArea(player);
+                    await GameEvents.RunTransferFailed(player);
+                }
                 foreach (var resolved in GameEvents.TransferResolved.For(player)) await resolved(player, t, failure);
             });
         }
@@ -1682,6 +1702,11 @@ public static partial class Game
             if (!ReferenceEquals(player.PendingTransfer, t)) return; // the acknowledgement, fallback timer, and CancelAreaChange can race
             player.PendingTransfer = null;
         }
+        await Program.AfterAreaDeparture(player, () => CompleteTransfer(player, t, control));
+    }
+
+    static async Task CompleteTransfer(Player player, PendingTransfer t, Func<ControlRequest, Task<ControlResponse>>? control)
+    {
         string remote = player.Connection.Remote;
         var call = control ?? (request => InstanceControl.CallAsync(request));
 

@@ -650,7 +650,7 @@ public static partial class Game
     {
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return false;
-        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         int repeats = SpellRepeats(player, skillId, gem.Effect);
         var source = SupportedSkill(player, skillId);
         bool spawned = false;
@@ -857,7 +857,7 @@ public static partial class Game
     {
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return false;
-        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         var source = SupportedSkill(player, skillId);
         int repeats = SpellRepeats(player, skillId, gem.Effect);
         bool Current() => current() && player.ActionInterruptionGeneration == recoveryGeneration
@@ -2363,7 +2363,7 @@ public static partial class Game
         TotemState.Totem? totem = null)
     {
         if (m.Invulnerable) return;
-        bool blocked = MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats);
+        bool blocked = MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats, playerStats, player.Id);
         if (blocked && MonsterBlockedDamagePct(m) == 0 && !HitReaction.CanStun(m, now, blocked: true)) return;
         bool playerHit = placement is null && totem is null;
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem, totem: totem is not null) is not { } inputs) return;

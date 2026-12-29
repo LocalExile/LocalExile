@@ -871,7 +871,7 @@ public static class SettlersBosses
     {
         if (!blocked)
         {
-            if (player.DoorBarriers.Remove(objectId)) player.UpdateBarrier();
+            if (player.RemoveDoorBarrier(objectId)) player.UpdateBarrier();
             return;
         }
         if (player.Layout.Walkable is not { } walk) return;
@@ -886,7 +886,7 @@ public static class SettlersBosses
             }
         if (cells.Count > 0)
         {
-            player.DoorBarriers[objectId] = cells;
+            player.SetDoorBarrier(objectId, cells);
             player.UpdateBarrier();
         }
     }
@@ -899,8 +899,7 @@ public static class SettlersBosses
     {
         if (!blocked)
         {
-            bool removed = player.DoorBarriers.Remove(objectId);
-            removed |= player.SightDoorBarriers.Remove(objectId);
+            bool removed = player.RemoveDoorBarrier(objectId);
             if (removed && update) player.UpdateBarrier();
             return removed;
         }
@@ -910,8 +909,8 @@ public static class SettlersBosses
             var walk = ServerLevels.ModelWalkCells(model, x, y, rotation);
             if (walk.Count > 0)
             {
-                player.DoorBarriers[objectId] = walk;
-                player.SightDoorBarriers[objectId] = ServerLevels.ModelSightCells(model, x, y, rotation);
+                player.SetDoorBarrier(objectId, walk,
+                    ServerLevels.ModelSightCells(model, x, y, rotation));
                 if (update) player.UpdateBarrier();
                 return true;
             }
@@ -927,8 +926,7 @@ public static class SettlersBosses
             for (int dy = -fallbackRadius; dy <= fallbackRadius; dy++)
                 if (dx * dx + dy * dy <= r2) cells.Add((x + dx, y + dy));
         if (cells.Count == 0) return false;
-        player.DoorBarriers[objectId] = cells;
-        player.SightDoorBarriers.Remove(objectId);
+        player.SetDoorBarrier(objectId, cells);
         return true;
     }
 
@@ -936,7 +934,7 @@ public static class SettlersBosses
     {
         if (!blocked)
         {
-            if (player.DoorBarriers.Remove(objectId)) player.UpdateBarrier();
+            if (player.RemoveDoorBarrier(objectId)) player.UpdateBarrier();
             return;
         }
         var cells = new HashSet<(int X, int Y)>();
@@ -947,7 +945,7 @@ public static class SettlersBosses
                     cells.Add((x + dx, y + dy));
         if (cells.Count > 0)
         {
-            player.DoorBarriers[objectId] = cells;
+            player.SetDoorBarrier(objectId, cells);
             player.UpdateBarrier();
         }
     }

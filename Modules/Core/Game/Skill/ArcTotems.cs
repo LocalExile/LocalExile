@@ -187,14 +187,14 @@ public static partial class Game
         (int X, int Y) aim, uint target, ushort sequence, int castMs, double acceptedAt, VaalUseReservation paid,
         Func<bool> current)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using (ProjectileMutation(player, advance: false))
         {
             var session = ProjectilesFor(player);
             var source = SupportedSkill(player, gem.Id);
             var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem);
             double castSeconds = castMs / 1000d;
-            double contact = acceptedAt + castSeconds
-                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            double contact = acceptedAt + castSeconds * spellAreaRelease;
             int repeats = SpellRepeats(player, gem.Id, gem.Effect);
             bool Current() => current() && PlayerStateAllowsAction(player)
                 && player.ActionInterruptionGeneration == paid.RecoveryGeneration
@@ -253,7 +253,8 @@ public static partial class Game
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
             if (m.Invulnerable) return;
-            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats) ? MonsterBlockedDamagePct(m) : -1;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats, caster, player.Id)
+                ? MonsterBlockedDamagePct(m) : -1;
             if (blockedPct == 0) return;
             double more = damageMore * Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
             uint lifeBefore = m.Life;

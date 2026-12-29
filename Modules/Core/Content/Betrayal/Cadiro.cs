@@ -15,7 +15,7 @@ internal static class Cadiro
     internal sealed record Deal(string Npc, int X, int Y, uint Price, CharacterSaves.SavedItem[] Items);
     // Buy and CtrlBuy name the displayed inventory id. Retain its index into this
     // raid's immutable stock while the panel stays open across a module reload.
-    sealed record Window(uint Npc, uint[] Ids);
+    sealed record Window(uint Npc, uint[] Ids, uint Revision);
     static string OpenKey(Player player) => Key + ".window." + player.Id;
 
     static bool Owner(Player player) => MapRunOf(player) is { } map
@@ -61,7 +61,7 @@ internal static class Cadiro
 
     static Task Close(Player player)
     {
-        player.Instance?.ContentState.TryRemove(OpenKey(player), out _);
+        lock (player.Npcs) player.Instance?.ContentState.TryRemove(OpenKey(player), out _);
         return Task.CompletedTask;
     }
 
@@ -91,35 +91,51 @@ internal static class Cadiro
     static async Task<bool> OpenDealer(Player player, NpcCatalog.Talk talk)
     {
         if (talk.Row is not (3754 or 3764 or 3774) || Safehouses.Current(player)?.Job != Job.Research) return true;
-        if (!Owner(player) || !GameEvents.AllowsLoot(player) || player.TalkingTo == 0) return false;
-        if (!player.Instance.ContentState.TryGetValue(Key, out string? stock))
+        var guard = GameEvents.NpcOptionGuard(player);
+        uint npc, revision;
+        lock (player.Npcs) (npc, revision) = (player.TalkingTo, player.NpcDialogueRevision);
+        if (!Owner(player) || !GameEvents.AllowsLoot(player) || npc == 0 || player.Instance is not { } instance) return false;
+        if (!instance.ContentState.TryGetValue(Key, out string? stock))
         {
             await PlayerOf(player).Tell("Cadiro has no more offers.");
             return false;
         }
         if (JsonSerializer.Deserialize<Deal>(stock) is not { } deal || ItemsFor(player).ById(ItemDrops.GoldId) is not { } gold)
             return false;
-        uint npc = player.TalkingTo;
-        lock (player.Npcs)
-            if (player.Npcs.GetValueOrDefault(npc)?.Npc.Id != deal.Npc) return false;
         var items = ItemsOf(player);
         var arranged = QuestRewardCatalog.Arrange(deal.Items.Select(saved =>
             (items.NewItemId(), CharacterSaves.FromSaved(saved, ItemsFor(player)) with { Price = [(gold.Hash, deal.Price)] })), ItemsFor(player));
-        player.Instance.ContentState[OpenKey(player)] = JsonSerializer.Serialize(new Window(npc, [.. arranged.Select(i => i.Id)]));
-        player.Shop = null;
-        player.InNpcTalk = false;
-        player.NpcWindowOpen = true;
+        string key = OpenKey(player);
+        string window = JsonSerializer.Serialize(new Window(npc, [.. arranged.Select(i => i.Id)], revision));
+        bool Talking() => player.Instance == instance && player.TalkingTo == npc && player.NpcDialogueRevision == revision
+            && player.Npcs.GetValueOrDefault(npc)?.Npc.Id == deal.Npc && player.Sale is null && (guard is null || guard());
+        lock (player.Npcs)
+        {
+            if (!Talking() || instance.ContentState.GetValueOrDefault(Key) != stock) return false;
+            instance.ContentState[key] = window;
+            player.Shop = null;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = true;
+        }
+        bool Current()
+        {
+            lock (player.Npcs)
+                return Talking() && player.Shop is null && player.NpcWindowOpen
+                    && instance.ContentState.GetValueOrDefault(key) == window && instance.ContentState.ContainsKey(Key);
+        }
         await Send(player, InstanceInventories.AddInventory(Tab, NpcShops.Tab, NpcShops.Manager, arranged),
-            $"0x00c0 Cadiro: {arranged.Count} offers at {deal.Price} gold");
+            $"0x00c0 Cadiro: {arranged.Count} offers at {deal.Price} gold", still: Current);
         await Send(player, InstanceNpcs.Dialogue(npc, 0, false, [Tab], [new InstanceNpcs.Choice(0, talk.Option)]),
-            "0x008c Cadiro's Offer");
-        await PlayerOf(player).Tell("You may purchase one of Cadiro's items.");
+            "0x008c Cadiro's Offer", still: Current);
+        if (Current()) await PlayerOf(player).Tell("You may purchase one of Cadiro's items.");
         return false;
     }
 
     static async Task<bool> Buy(Player player, uint id)
     {
-        if (player.TalkingTo == 0 || player.Shop != null || player.ModuleWindow != null || player.StashOpen || player.BenchOpen
+        lock (player.Npcs)
+            if (player.TalkingTo == 0 || player.Shop != null) return false;
+        if (player.ModuleWindow != null || player.StashOpen || Volatile.Read(ref player.BenchOpen)
             || player.Instance is not { } instance || !instance.ContentState.TryGetValue(OpenKey(player), out var data)
             || JsonSerializer.Deserialize<Window>(data) is not { } window || player.TalkingTo != window.Npc) return false;
         int index = Array.IndexOf(window.Ids, id);
@@ -127,26 +143,49 @@ internal static class Cadiro
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !Owner(player) || !GameEvents.AllowsLoot(player)
             || !instance.ContentState.TryGetValue(Key, out var stock) || JsonSerializer.Deserialize<Deal>(stock) is not { } deal
             || deal.Items.Length != window.Ids.Length || ItemsFor(player).ById(ItemDrops.GoldId) is not { } currency) return true;
-        lock (player.Npcs)
-            if (player.Npcs.GetValueOrDefault(window.Npc)?.Npc.Id != deal.Npc) return true;
+        bool Current()
+        {
+            lock (player.Npcs)
+                return player.Instance == instance && player.TalkingTo == window.Npc && player.NpcDialogueRevision == window.Revision
+                    && player.Npcs.GetValueOrDefault(window.Npc)?.Npc.Id == deal.Npc && player.Shop is null && player.Sale is null
+                    && player.NpcWindowOpen && instance.ContentState.GetValueOrDefault(OpenKey(player)) == data;
+        }
         var offer = CharacterSaves.FromSaved(deal.Items[index], ItemsFor(player)) with { Price = [(currency.Hash, deal.Price)] };
         var items = ItemsOf(player);
         var gold = PersonalStashOf(player);
-        var bought = ItemMoves.PurchaseVendor(items, null, gold, offer, ItemsFor(player), ShapeOf,
-            () => instance.ContentState.TryRemove(new KeyValuePair<string, string>(Key, stock)));
+        ItemMoves.VendorPurchase? bought;
+        lock (player.Npcs)
+        {
+            if (!Current()) return true;
+            bought = ItemMoves.PurchaseVendor(items, null, gold, offer, ItemsFor(player), ShapeOf,
+                () => instance.ContentState.TryRemove(new KeyValuePair<string, string>(Key, stock)));
+        }
         if (bought == null)
         {
             await PlayerOf(player).Tell("You need enough gold and space in your inventory.");
             return true;
         }
-        instance.ContentState.TryRemove(OpenKey(player), out _);
         const byte row = PlayerInventories.MainInventory;
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], bought.Bought),
             "0x00bf Cadiro purchase");
         await Send(player, InstanceEntities.Gold(gold.Gold), "0x02aa Cadiro gold balance");
         await Send(player, InstanceItems.InventoryChange(Tab, 1, window.Ids, [], NpcShops.Manager),
-            "0x00bf consume Cadiro offer");
-        await WorldOf(player).NpcClose("0x0084 close Cadiro");
+            "0x00bf consume Cadiro offer", still: Current);
+        uint? closed = null;
+        lock (player.Npcs)
+        {
+            if (Current())
+            {
+                ClearNpcDialogueState(player);
+                closed = player.NpcDialogueRevision;
+            }
+            instance.ContentState.TryRemove(new KeyValuePair<string, string>(OpenKey(player), data));
+        }
+        if (closed.HasValue)
+            await Send(player, InstanceNpcs.Talk(0), "0x0084 close Cadiro", still: () =>
+            {
+                lock (player.Npcs) return player.NpcDialogueRevision == closed && player.TalkingTo == 0;
+            });
         // NPCTalk _trade_complete_ transitions this dealer only after a successful purchase.
         // The NPC's .ot disables targeting in the transitioned state.
         SpawnedNpc? npc;

@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using GameServer.Core;
 
 /// <summary>
@@ -55,14 +56,15 @@ public static partial class Game
         if (AreaRng(player).Next(100) >= chance) return;
         if (AlchemistsGeniusRow is not ushort row)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 Alchemist's Genius: no BuffDefinitions row '{AlchemistsGeniusBuffId}', not granted");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 Alchemist's Genius: no BuffDefinitions row '{AlchemistsGeniusBuffId}', not granted");
             return;
         }
         double now = AreaTime(player);
         var genius = player.AlchemistsGenius;
         genius.Start(row, now, AlchemistsGeniusSeconds);
         player.Area.Buffs.Set(player.Id, BuffRows.Spec(row, player.Id, null, AlchemistsGeniusSeconds));
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 Alchemist's Genius granted: row {row} for {AlchemistsGeniusSeconds:0.#} s");
+        if (ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 Alchemist's Genius granted: row {row} for {AlchemistsGeniusSeconds:0.#} s");
         BuffChanged(player);
     }
 

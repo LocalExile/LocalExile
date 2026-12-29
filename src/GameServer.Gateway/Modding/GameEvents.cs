@@ -441,6 +441,8 @@ public static class GameEventOwners
 /// CommittedOutput instead requires handlers to commit gameplay synchronously and append primitive output there.</summary>
 public sealed record KillContext(Player Player, SpawnedMonster Monster, string VarietyId, (int X, int Y) At)
 {
+    /// <summary>Optional party snapshot taken before kill notifications or shared credit can be deferred.</summary>
+    public IReadOnlyList<Player>? RecipientsAtDeath { get; init; }
     // Attributed owned kills still dispatch league content; only owner-specific triggers filter this flag.
     public bool PlayerKill { get; init; } = true;
     public bool CreditedByGravebind { get; init; }
@@ -772,7 +774,10 @@ public static class GameEvents
     public static void ResolveMapOpening(MapOpening request)
     {
         foreach (var (owner, run) in MapOpening.Subscribers(request.Player))
+        {
             GameEventOwners.Guard(owner, nameof(MapOpening), () => run(request));
+            if (request.Refused) break;
+        }
         if (request.Opening is not null)
             foreach (string message in request.UnhandledContent)
                 Console.WriteLine($"[map-content] {message}");
@@ -827,6 +832,42 @@ public static class GameEvents
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterSpawnStats), ex); }
         }
         return sum;
+    }
+
+    /// <summary>Snapshot a specific encounter's recipients synchronously at death. Return null for
+    /// unrelated varieties. The first matching provider supplies both kill notifications.</summary>
+    public static readonly GameEvent<Func<Player, string, IReadOnlyList<Player>?>> KillRecipients = new();
+
+    // Distinguish an unrelated kill from a tracked encounter with no eligible recipients.
+    static readonly IReadOnlyList<Player> UntrackedKill = new List<Player>();
+
+    public static void FreezeKillRecipients(Player player, SpawnedMonster monster) =>
+        monster.PendingKillRecipients = CaptureKillRecipients(player, monster) ?? UntrackedKill;
+
+    public static IReadOnlyList<Player>? TakeKillRecipients(Player player, SpawnedMonster monster)
+    {
+        var pending = Interlocked.Exchange(ref monster.PendingKillRecipients, null);
+        if (ReferenceEquals(pending, UntrackedKill)) return null;
+        // Scripted kills can enter the kill pipeline directly without a lethal combat hit.
+        return pending ?? CaptureKillRecipients(player, monster);
+    }
+
+    static IReadOnlyList<Player>? CaptureKillRecipients(Player player, SpawnedMonster monster)
+    {
+        if (monster.Variety is not { } variety) return null;
+        foreach (var (owner, run) in KillRecipients.SubscribersArray(player))
+        {
+            try
+            {
+                if (run(player, variety.Id) is { } recipients) return recipients;
+            }
+            catch (Exception ex)
+            {
+                GameEventOwners.Failed(owner, nameof(KillRecipients), ex);
+                return [];
+            }
+        }
+        return null;
     }
 
     /// <summary>A hostile monster died by the player's hand, after its kill was committed (<see cref="Kill"/> runs inside the commit).</summary>
@@ -1112,6 +1153,48 @@ public static class GameEvents
         return resolved;
     }
 
+    /// <summary>Overrides the <c>Characters.dat</c> row used for player visual presentation (entity <c>ObjectType</c>,
+    /// <c>PlayerClass</c> byte / <c>ClassIndex</c> for equipment and MTX mesh fitting, wrist FX, and character voice
+    /// lines/sounds, <c>.ao</c> / <c>.act</c> rig and animations, area preloads, animation contact timing, and player
+    /// clones/mirages) without altering gameplay class identity (server stats, passive tree <c>0x0033</c>, ascendancy,
+    /// descendancy, base attributes, and gem/item requirements). Resolved outside locks via
+    /// <see cref="RefreshPlayerVisualClassRow"/> at area entry and cached on
+    /// <see cref="Player.ResolvedVisualClassRow"/>. Return a valid row index or null to keep the previous
+    /// value.</summary>
+    public static readonly GameEvent<Func<Player, int, int?>> PlayerVisualClassRow = new();
+
+    public static int ResolvePlayerVisualClassRow(Player player)
+    {
+        var subscribers = PlayerVisualClassRow.Snapshot;
+        if (subscribers.IsEmpty || !GameServer.Core.ClientTables.Has("Characters"))
+            return player.Character.ClassRow;
+        var league = Program.LeagueFor(player);
+        int maxRows = GameServer.Core.ClientTables.Table("Characters").Count;
+        int resolved = player.Character.ClassRow;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try
+            {
+                if (subscriber.Run(player, resolved) is int next && next >= 0 && next < maxRows)
+                    resolved = next;
+            }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerVisualClassRow), ex); }
+        }
+        return resolved;
+    }
+
+    /// <summary>Resolves <see cref="PlayerVisualClassRow"/> and caches the result on
+    /// <see cref="Player.ResolvedVisualClassRow"/> so locked combat, projectile, and mirage paths read the player's
+    /// active area visual class without invoking mod callbacks under a lock. Call outside locks.</summary>
+    public static int RefreshPlayerVisualClassRow(Player player)
+    {
+        int resolved = ResolvePlayerVisualClassRow(player);
+        player.SetResolvedVisualClassRow(resolved);
+        return resolved;
+    }
+
     /// <summary>Stats added to the character's own, by <c>Stats.dat</c> id, whenever the server rebuilds its stats.</summary>
     public static readonly GameEvent<Action<StatSheet>> Stats = new();
 
@@ -1358,11 +1441,41 @@ public static class GameEvents
         }
     }
 
-    /// <summary>True when a subscriber answered the option.</summary>
-    public static async Task<bool> AnyNpcOption(NpcOption option)
+    // A subscriber may look up the player's world only after awaiting a save or a packet.
+    // Each async dispatch has its own guard, even for concurrent options from the same player.
+    static readonly AsyncLocal<(Player Player, Func<bool> Current)?> NpcOptionContext = new();
+
+    /// <summary>Validity of the option being handled in this async flow, if any.</summary>
+    public static Func<bool>? NpcOptionGuard(Player player) =>
+        NpcOptionContext.Value is { } context && context.Player == player ? context.Current : null;
+
+    /// <summary>After closing its own dialogue, a handler can still open the associated window.
+    /// Other subscribers remain subject to the original dispatch guard.</summary>
+    public static void ContinueNpcOption(Player player, Func<bool> current)
     {
+        if (NpcOptionGuard(player) is not null) NpcOptionContext.Value = (player, current);
+    }
+
+    static Func<bool> CaptureNpcOption(Player player)
+    {
+        uint speaker, revision;
+        lock (player.Npcs) (speaker, revision) = (player.TalkingTo, player.NpcDialogueRevision);
+        return () =>
+        {
+            lock (player.Npcs) return player.TalkingTo == speaker && player.NpcDialogueRevision == revision;
+        };
+    }
+
+    /// <summary>True when a subscriber answered the option.</summary>
+    public static Task<bool> AnyNpcOption(NpcOption option) => AnyNpcOption(option, null);
+
+    public static async Task<bool> AnyNpcOption(NpcOption option, Func<bool>? still)
+    {
+        still ??= CaptureNpcOption(option.Player);
+        NpcOptionContext.Value = (option.Player, still);
         foreach (var (owner, run) in NpcOption.Subscribers(option.Player))
         {
+            if (!still()) break;
             bool taken = false;
             if (await GameEventOwners.Guard(owner, nameof(NpcOption), async () => taken = await run(option)) && taken) return true;
         }
@@ -1652,6 +1765,9 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, uint, WorldItemObject, InstanceTransfer.UseSkillOnObject, double, Task<bool>>> GroundItemUse = new();
     /// <summary>An NPC option was picked, before its action; false stops it.</summary>
     public static readonly GameEvent<Func<Player, NpcCatalog.Talk, Task<bool>>> NpcOptionPicked = new();
+    /// <summary>Finish the consequences of an option's league flag changes even if the dialogue was replaced.
+    /// Presentation and travel still belong to the active conversation.</summary>
+    public static readonly GameEvent<Func<Player, NpcCatalog.Talk, Task>> NpcLeagueFlagsApplied = new();
     public static readonly GameEvent<Func<Player, SpawnedMonster, bool>> LethalTrinket = new();
 
     public static bool ConsumeLethalTrinket(Player player, SpawnedMonster monster)
@@ -1794,6 +1910,14 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, IReadOnlyList<Player>>> GuildPeers = new();
     /// <summary>The player's party members (the Social module's roster), for a caller that must not know the module.</summary>
     public static readonly GameEvent<Func<Player, IReadOnlyList<Player>>> PartyMembers = new();
+    /// <summary>Read-only, allocation-free party membership lookup owned by the roster provider.</summary>
+    public interface IPartyRosterSnapshot
+    {
+        uint PartyOf(Player player);
+    }
+
+    /// <summary>An atomic read-only party membership lookup from the roster provider, or null without one.</summary>
+    public static readonly GameEvent<Func<Player, IPartyRosterSnapshot>> PartySnapshot = new();
     /// <summary>The player selected a guild hideout template row via C→S 0x254 (bit 15 set); true when handled.</summary>
     public static readonly GameEvent<Func<Player, int, Task<bool>>> GuildHideoutSelected = new();
     /// <summary>The Hideouts.dat HASH16 of the player's guild hideout, or null when none is selected.</summary>
@@ -1862,6 +1986,9 @@ public static class GameEvents
     /// <summary>Display label for standalone non-Atlas Map Device activation when the player has a matching invitation,
     /// boss key, Reliquary Key, or fragment set ready in Map Device slots; returns null when unavailable.</summary>
     public static readonly GameEvent<Func<Player, string?>> MapDeviceOpenableLabel = new();
+    /// <summary>The area a map item opens in place of the selected Atlas node, or null for the node. The Map Device
+    /// checks the map's fragments, Divine Vessel and level against it.</summary>
+    public static readonly GameEvent<Func<Player, Item, MapDevice.MapArea?>> MapItemArea = new();
     /// <summary>Activates standalone non-Atlas Map Device slots (or an item by exact name).</summary>
     public static readonly GameEvent<Func<Player, string[], Task>> ActivateMapDevice = new();
     /// <summary>Offers rolled for a Grand Heist Blueprint Curio Display Case before persisting the curio item.</summary>
@@ -1919,6 +2046,9 @@ public static class GameEvents
     /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
+    /// <summary>Fired under the combat lock after a hit that is not a monster's own is applied to a player: reflected
+    /// and thorns damage, a released impale, or self-damage. A player already dead does not raise it.</summary>
+    public static readonly GameEvent<Action<SelfHitTaken>> SelfHitTaken = new();
     /// <summary>Damage over time a player takes (ailments, degens, grounds), by type, after resistances and damage taken
     /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock. Legacy ground
     /// sources that only supply an aggregate amount can report their physical share but cannot identify the other types.</summary>
@@ -2023,6 +2153,19 @@ public static class GameEvents
         }
     }
 
+    public static void RunSelfHitTaken(SelfHitTaken hit)
+    {
+        var snapshot = SelfHitTaken.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(hit.Player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, hit.Player)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(SelfHitTaken), ex); }
+        }
+    }
+
     public static void RunPlayerHitEnergyShieldDepleted(Player player, double now)
     {
         var snapshot = PlayerHitEnergyShieldDepleted.Snapshot;
@@ -2045,9 +2188,15 @@ public static class GameEvents
             if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, attackerId, attacker, now);
     }
 
-    public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc)
+    public static Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc) => AnyNpcTalk(player, id, npc, null);
+
+    public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc, Func<bool>? still)
     {
-        foreach (var run in NpcTalk.For(player)) if (await run(player, id, npc)) return true;
+        foreach (var run in NpcTalk.For(player))
+        {
+            if (still is not null && !still()) break;
+            if (await run(player, id, npc)) return true;
+        }
         return false;
     }
 
@@ -2064,10 +2213,16 @@ public static class GameEvents
         }
     }
 
-    public static async Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc)
+    public static Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc) =>
+        ResolveNpcQuestConversation(player, id, npc, null);
+
+    public static async Task<bool?> ResolveNpcQuestConversation(Player player, uint id, SpawnedNpc npc, Func<bool>? still)
     {
         foreach (var run in NpcQuestConversation.For(player))
+        {
+            if (still is not null && !still()) break;
             if (await run(player, id, npc) is bool handled) return handled;
+        }
         return null;
     }
 
@@ -2210,9 +2365,16 @@ public static class GameEvents
         return false;
     }
 
-    public static async Task<bool> AllowNpcOption(Player player, NpcCatalog.Talk talk)
+    public static Task<bool> AllowNpcOption(Player player, NpcCatalog.Talk talk) => AllowNpcOption(player, talk, null);
+
+    public static async Task<bool> AllowNpcOption(Player player, NpcCatalog.Talk talk, Func<bool>? still)
     {
-        foreach (var run in NpcOptionPicked.For(player)) if (!await run(player, talk)) return false;
+        still ??= CaptureNpcOption(player);
+        NpcOptionContext.Value = (player, still);
+        foreach (var run in NpcOptionPicked.For(player))
+        {
+            if (!still() || !await run(player, talk)) return false;
+        }
         return true;
     }
 
@@ -2527,9 +2689,15 @@ public static class GameEvents
         foreach (var run in MapObjectiveCompleted.For(player)) await run(player, objective);
     }
 
-    public static async Task RunNpcDialogueClosing(Player player)
+    public static Task RunNpcDialogueClosing(Player player) => RunNpcDialogueClosing(player, null);
+
+    public static async Task RunNpcDialogueClosing(Player player, Func<bool>? still)
     {
-        foreach (var run in NpcDialogueClosing.For(player)) await run(player);
+        foreach (var run in NpcDialogueClosing.For(player))
+        {
+            if (still is not null && !still()) break;
+            await run(player);
+        }
     }
 
     public static bool? RunSkillCast(Player player, string? effect, ushort skillId, (int X, int Y) from, Func<bool> current)
@@ -2745,6 +2913,19 @@ public static class GameEvents
         return null;
     }
 
+    /// <summary>The first area a subscriber of <see cref="MapItemArea"/> gives the item.</summary>
+    public static MapDevice.MapArea? ResolveMapItemArea(Player player, Item item)
+    {
+        if (!MapItemArea.Any) return null;
+        foreach (var (owner, run) in MapItemArea.Subscribers(player))
+        {
+            MapDevice.MapArea? area = null;
+            if (GameEventOwners.Guard(owner, nameof(MapItemArea), () => area = run(player, item)) && area is not null)
+                return area;
+        }
+        return null;
+    }
+
     public static async Task<bool> RequestMapDeviceActivation(Player player, string[]? args = null)
     {
         if (!ActivateMapDevice.Any) return false;
@@ -2953,6 +3134,18 @@ public static class GameEvents
                 return answer;
         }
         return [];
+    }
+
+    public static IPartyRosterSnapshot? ResolvePartySnapshot(Player player)
+    {
+        var subs = PartySnapshot.SubscribersArray(player);
+        for (int i = 0; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
+            try { return run(player); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(PartySnapshot), ex); }
+        }
+        return null;
     }
 
     public static async Task<bool> RunGuildHideoutSelected(Player player, int row)

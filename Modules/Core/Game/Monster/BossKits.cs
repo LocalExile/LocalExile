@@ -238,6 +238,7 @@ public static class BossKits
         bool allyBeam = TowerPair.EmpowerSkill(variety, effect);
         bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
         if (effect < 0 || Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
+            || MonsterSkills.WaitsForCorpseConsume(catalog, effect)
             || MonsterCandidateCues.IsInternalPayload(variety, effect)
             || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect) && !MonsterSkills.TargetsMonsterAlly(effect)) || IsMissingContactAnimationPool(catalog, variety, effect)
             // Suicide explosions self-detonate at melee reach (EssenceDeathEffects / MonsterKits.BuildDeathSkills) and
@@ -260,9 +261,12 @@ public static class BossKits
         if (MonsterSkills.IsFleshrendRaise(effect) || effect == MercenaryTemporalAnomaly || IsMercenaryArrowClone(effect)) return true;
         if (TowerPair.EmpowerSkill(variety, effect) || TowerPair.EmpoweredSkill(variety, effect)
             || TowerProjectiles(variety, effect) || TowerWallHook(variety, effect) || TowerLevitation(variety, effect)
+            || AhuatotliBloodMeteors(variety, effect)
             || variety.Row == TowerPair.Bazur && effect == 6710
             || JeineiCloneArrows.Handles(variety, effect) || CellsGhostBrutus(variety, effect) || StrandBladeFlurry(variety, effect))
             return true;
+        // Dario's "Daemon" skill is the summon of his storm daemon (MaelstromCellStormDaemon.cs).
+        if (effect == MaelstromCellStormSummon) return true;
         if (id is not null && (id.Contains("Teleport", StringComparison.Ordinal)
             || (!forSummon && id.Contains("Daemon", StringComparison.Ordinal))
             || id.Contains("MemoryGame", StringComparison.Ordinal)
@@ -415,6 +419,7 @@ public static class BossKits
             foreach (int effect in candidates)
                 if (effect >= 0 && !effects.Contains(effect) && !catalog.CastsOnDeath(effect) && !IsLeavePortal(catalog, effect)
                     && !Game.IsAttackHitSpell(catalog, effect) && !Game.IsCycloneSpell(catalog, effect)
+                    && !MonsterSkills.WaitsForCorpseConsume(catalog, effect)
                     && !MonsterCandidateCues.IsInternalPayload(variety, effect)
                     && (!IsUnsafeGenericTarget(effect) || MonsterSkills.TargetsMonsterAlly(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
                     && !IsMissingContactAnimationPool(catalog, variety, effect)
@@ -623,7 +628,9 @@ public static class BossKits
             }
             bool isBarrage = BossMoves.IsBarrage(catalog, effect, level);
             if (TowerPair.EmpowerSkill(variety, effect) || TowerProjectiles(variety, effect)
-                || TowerLevitation(variety, effect) || TowerWallHook(variety, effect) || variety.Row == TowerPair.Bazur && effect is 6710 or 6712
+                || TowerLevitation(variety, effect) || TowerWallHook(variety, effect)
+                || AhuatotliBloodMeteors(variety, effect)
+                || variety.Row == TowerPair.Bazur && effect is 6710 or 6712
                 || StrandBladeFlurry(variety, effect) || CellsGhostBrutus(variety, effect) || JeineiCloneArrows.Handles(variety, effect))
             {
                 var actionStats = GolemData.Skill(catalog, effect, level).Stats;
@@ -661,6 +668,26 @@ public static class BossKits
                         Ranged = true, AreaRadius = radius, Projectile = shot,
                         Use = new(MonsterSkillShape.TargetDebuff, 0, cast, actionStats),
                     }), Math.Max(cooldown, cast + 5)) { CooldownGroup = 6715 });
+                    continue;
+                }
+                if (AhuatotliBloodMeteors(variety, effect))
+                {
+                    if (catalog.Projectile(DelveBloodMeteorPath) is not { } art) continue;
+                    // 9948 and 9949 carry no radius stat: the landing radius of 10 is our own value (scaled by any
+                    // area stat); the collision radius is the Projectiles row's.
+                    double radius = SkillArea.Radius(10, key => actionStats.GetValueOrDefault(key), spell: true);
+                    var shot = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, true,
+                        catalog.ProjectileContactCells(art.Id) ?? 2)
+                    {
+                        AreaRadius = radius,
+                    };
+                    double cast = catalog.CastTimeMs(effect) / 1000d;
+                    kit.Add(new(effect, ScaleNewNativeAction(nativeAttack with
+                    {
+                        Effect = effect, Spell = true, Seconds = cast, Ranged = true,
+                        AreaRadius = radius, Range = 70, Projectile = shot,
+                        Use = new(MonsterSkillShape.TargetDebuff, 0, cast, actionStats),
+                    }), cooldown));
                     continue;
                 }
                 if (TowerLevitation(variety, effect))
@@ -1085,7 +1112,11 @@ public static class BossKits
             // resolves to none is left out: its hit would land with nothing in flight.
             // Every skill of a unique is shaped, its default one too: a default that does not shape stays the attack it
             // had before the kit.
-            if (unique)
+            // A delayed spark's cast leaves its daemon's nova (DelayedSparks.cs), so one with no hit of its own (the
+            // Atlas uber's 7810) stays too, in the area shape MonsterKits gives it.
+            bool sparkOnly = unique && attack.Damage.IsZero && Game.SparkSummonOf(variety, effect) is not null;
+            if (sparkOnly) attack = attack with { AreaRadius = 16, Range = Math.Min(variety.AggroRange, 28) };
+            else if (unique)
             {
                 // A totem's skill is its body's to use: the summon is kept only when that body has something to do.
                 if (attack.Summon is { Effect: >= 0 } totem)
@@ -1120,7 +1151,7 @@ public static class BossKits
             }
             if (keepUnshaped && attack.Ranged && attack.Range < 45)
                 attack = attack with { Range = 45 };
-            if (!Acts(attack) && !kept) continue;
+            if (!Acts(attack) && !kept && !sparkOnly) continue;
             // A storm (Fire Fury's Firestorm) is not cast again while its last one still falls: its falls already run
             // the skill's whole duration, and back-to-back casts stacked three storms on the player at once.
             if (attack.Storm is { DurationMs: > 0 } storm) cooldown = Math.Max(cooldown, storm.DurationMs / 1000d);
@@ -2234,7 +2265,12 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind) ?? (Get(Stat.IceNovaPlacesGroundIce) != 0
-            ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.Landing) : null);
+            ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.Landing)
+            // A spit that leaves chilled ground where it ends (the Primal Viper's), for the projectile's own duration.
+            : Get(Stat.ProjectilesDropGroundIce) != 0
+                ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.ProjectileEnd,
+                    Stat.BaseProjectileGroundEffectDuration)
+                : null);
         if (variety.Row == 4557 && effect == 4256)
         {
             int radius = SkillArea.Radius(SkillArea.BaseRadius(catalog.EffectId(effect), Get), Get, spell: true);
@@ -2298,8 +2334,19 @@ public static class BossKits
         attack = attack with
         {
             Debuffs = nativeDebuffs.Count > 0 ? nativeDebuffs : SkillDebuffs(catalog, effect, kind, Get, names),
-            AlwaysBleedsOnHit = attack.AlwaysBleedsOnHit || Get(Stat.GlobalBleedOnHit) != 0,
+            AlwaysBleedsOnHit = attack.AlwaysBleedsOnHit || Get(Stat.GlobalBleedOnHit) != 0
+                || !attack.Spell && Get(Stat.MainHandBleedOnHit) != 0,
         };
+        // Burtok's Bone Roil: a hit of the skill adds one stack of BuffDefinitions talisman_degen
+        // for the skill's duration.
+        if (Get(Stat.BasePhysicalDamageTakenPerMinutePerTalismanDegenStack) is > 0 and var boneRoil
+            && Get(Stat.BaseSkillEffectDuration) is > 0 and var boneRoilMs)
+            attack = attack with
+            {
+                HitDebuffs = [.. attack.HitDebuffs, new(BoneRoilBuffRow,
+                    new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = boneRoil },
+                    boneRoilMs / 1000d)],
+            };
 
         string? namedProjectile = effectId switch
         {
@@ -2643,7 +2690,8 @@ public static class BossKits
             new("ChaosOfferingOfJudgement", null, ActionClasses.GroundAt.ProjectileEnd),
         "CGEThaumaturgistDesecratedGround" => new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.Landing),
         "CGEDoomFodder2CausticGround" => new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.Landing),
-        "CGEConsumePhantasmShockGround" => new("Lightning", Stat.GroundVortexLightningArtVariation, ActionClasses.GroundAt.Landing),
+        "CGEConsumePhantasmShockGround" => new("LightningVortex", Stat.GroundVortexLightningArtVariation,
+            ActionClasses.GroundAt.Landing),
         _ => kind?.Ground,
     };
 
@@ -2694,6 +2742,13 @@ public static class BossKits
 
     internal static IReadOnlyList<MonsterDebuffSpec> NativeHitDebuffs(SkillCatalog catalog, int effect, Func<uint, int> get)
     {
+        // A skill's own curse_on_hit_level_temporal_chains (BansheeScreechMapBoss): its hits apply that hex.
+        if (get(Stat.CurseOnHitLevelTemporalChains) is > 0 and var chains)
+        {
+            List<MonsterDebuffSpec> hex = [];
+            AddMonsterLevelHex(hex, catalog, "TemporalChains", chains);
+            return hex;
+        }
         if (get(Stat.RainOfArrowsPin) != 0 && get(Stat.BaseSkillEffectDuration) is > 0 and var time
             && BuffRows.Find("pinned") is > 0 and var pinRow)
             return [new(pinRow, new Dictionary<uint, int> { [Stat.NoMovementSpeed] = 1 }, time / 1000.0)];

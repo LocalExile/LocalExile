@@ -608,7 +608,7 @@ public static partial class Game
             if (now >= player.Walk.ArrivesAt) run = 0;
             return 0;
         }
-        var rig = SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        var rig = VisualClassFor(player).AnimatedObject;
         int steps = PassiveGrantedSkills.Footsteps(before, run, Animations.RunClip(rig, AnimationWeaponProfileFor(player)));
         if (now >= player.Walk.ArrivesAt) run = 0;
         return steps;
@@ -785,7 +785,8 @@ public static partial class Game
                 var profile = webs > 0 || !added.IsZero
                     ? Profile(blinded ? additionalIncreased : 0, webs, added)
                     : blinded ? blindedProfile : normalProfile;
-                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, AreaTime(player)) ? MonsterBlockedDamagePct(m) : -1;
+                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, AreaTime(player), own, playerStats,
+                    player.Id) ? MonsterBlockedDamagePct(m) : -1;
                 if (blockedPct == 0) continue;
                 var targetRoll = damageRoll.Against(m, hitAt);
                 var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);

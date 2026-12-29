@@ -136,6 +136,8 @@ public static partial class Game
                 player.ApplyMovementSpeed();
             }
             restored = [.. restored.Where(aura => player.Auras.ContainsKey(aura.SkillId))];
+            if (restored.FirstOrDefault(a => a.EffectId == HeraldHiveEffect) is { } hive)
+                EnsureHeraldHiveLocked(player, hive, AreaTime(player));
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
             Console.WriteLine($"[gateway] {CharacterName(player)}: restored saved auras: {string.Join(", ", restored.Select(a => a.EffectId))}");
@@ -154,6 +156,7 @@ public static partial class Game
     public static async Task PlayerEnteredArea(Player player)
     {
         player.Connection.PlayerSent = true;
+        await UpdateShownTransitions(player, "reconcile transitions after player entry");
         if (InTown(player)) ClearCountedCharges(player);
         ReconcileDeathAura(player);
         ReconcileFaminebind(player);
@@ -312,6 +315,7 @@ public static partial class Game
         bool triggersEnded = ClearCooldownTriggersLocked(player);
         ClearInstantBuffSkillsLocked(player);
         player.Auras.Clear();
+        foreach (var aura in ended) EndReservationRuntimeLocked(player, aura);
         ReconcileStanceSelectionLocked(player, persist: false);
         player.PetrifiedBlood.Clear();
         player.LeechDisplay.Clear();
@@ -588,7 +592,7 @@ public static partial class Game
     public static Task SendPlayerEnergyShield(Player player) =>
         SendWorldRecords(player, player.Id, () =>
         {
-            if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+            if (!player.CanPublishToArea || player.RageRetired) return null;
             var stats = CharacterPlayerStats(player);
             int Get(uint key) => stats.GetValueOrDefault(key);
             if (player.PlayerLife == 0) player.EnergyShield.Empty();
@@ -1353,10 +1357,7 @@ public static partial class Game
         }
         if (state is null) return;
         StartRighteousFireBurn(player, state);
-        EveryAsPlayer(player, PlayerTickMs, () => RighteousFireOwnerCurrentLocked(player, state),
-            p => CampaignChests.BreakWoodenBarrels(p,
-                () => !p.Paused && !InGracePeriod(p) && RighteousFireCurrentLocked(p, state), () => state.Radius),
-            () => !InGracePeriod(player));
+        StartRighteousFireBarrels(player, state);
         var current = state;
         string sourceLabel = current.SourceLifetime!.Key.ToString() ?? "exact";
         bool Current()
@@ -1389,6 +1390,19 @@ public static partial class Game
             $"0x02b9 create effect 0x{ringId:x} {ringArt} at ({at.X}, {at.Y}), " +
             $"scale {RighteousFireRingScale(initialRadius, ringArt!):0.###} for radius {initialRadius}",
             still: RingCurrent, awaitBirth: false);
+    }
+
+    static void StartRighteousFireBarrels(Player player, RighteousFireState state)
+    {
+        var owner = player.Registration.Entity;
+        EveryAsPlayer(player, PlayerTickMs, () => RighteousFireOwnerCurrentLocked(player, state),
+            p => CampaignChests.BreakWoodenBarrels(p,
+                () => !p.Paused && !InGracePeriod(p) && RighteousFireCurrentLocked(p, state), () => state.Radius),
+            () => !InGracePeriod(player), stopped: () =>
+            {
+                if (ReferenceEquals(player.RighteousFire, state) && InterruptedBurn(player, owner) is { } burns)
+                    burns.Barrels = state;
+            });
     }
 
     public static async Task<bool> EndRighteousFire(Player player, string why, RighteousFireState? expected = null, PlayerSkillSource? expectedSource = null,
@@ -1436,7 +1450,19 @@ public static partial class Game
     {
         var content = new GameEvents.AreaTickRunner(player);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, state), _ => content.Run(FrameSeconds),
-            needsWork: () => content.NeedsTick);
+            needsWork: () => content.NeedsTick, stopped: () =>
+            {
+                if (!player.HasClient && ReferenceEquals(player.PlayerUpdatesState, state)
+                    && state.Entity is { } owner && (owner.EntityOwner != player || !player.CanPublishToArea))
+                {
+                    // Release the lease on both displacement and absence. Only an interrupted
+                    // stay of the same entity may resume in the Stats phase.
+                    if (!player.LeavingArea && PlayerUpdatesCurrent(player, state))
+                        InterruptedUpdates.GetOrCreateValue(owner);
+                    player.RetirePlayerUpdates();
+                }
+                else state.Clear();
+            });
         EveryAsPlayer(player, PlayerTickMs, () => PlayerUpdatesCurrent(player, state), async player =>
         {
             // Elemental Overload's diamond: the client does not expire the invisible indicator buff itself, so remove it
@@ -3175,12 +3201,64 @@ public static partial class Game
         return MapDevices.IsMapArea(player.Layout.Hash) ? ExpiredMapFallbackTransfer(player) : null;
     }
 
+    /// <summary>The <c>Characters.dat</c> row used for this player's visual presentation (may differ from
+    /// <see cref="Character.ClassRow"/> when a mod subscribes to <see cref="GameEvents.PlayerVisualClassRow"/>).
+    /// Reads the cached area presentation row (<see cref="Player.ResolvedVisualClassRow"/>) once resolved so locked
+    /// combat, projectile, and mirage paths never invoke mod callbacks under a lock.</summary>
+    public static int VisualClassRow(Player player)
+    {
+        int cached = player.ResolvedVisualClassRow;
+        if (cached >= 0) return cached;
+        if (LevelUpdatesFor(player).Gate.IsHeldByCurrentThread || Monitor.IsEntered(player.Npcs)
+            || Monitor.IsEntered(player.Auras) || Monitor.IsEntered(player.Character.QuestFlagsLock))
+            return player.Character.ClassRow;
+        return GameEvents.ResolvePlayerVisualClassRow(player);
+    }
+
+    /// <summary>The <c>Characters.dat</c> class info used for this player's visual presentation.</summary>
+    public static SkillCatalog.ClassInfo VisualClassFor(Player player) =>
+        SkillsFor(player).ClassFor(VisualClassRow(player));
+
+    /// <summary>The player's animated-object (<c>.ao</c>) path for rendering and animation timing.</summary>
+    public static string PlayerAnimatedObject(Player player) =>
+        PlayerAnimatedObject(VisualClassFor(player));
+
+    /// <summary>The player's animated-object (<c>.ao</c>) path derived from an already-resolved visual class.</summary>
+    public static string PlayerAnimatedObject(SkillCatalog.ClassInfo visualClass) =>
+        Environment.GetEnvironmentVariable("Game_PLAYER_AO") is { Length: > 0 } ao
+            ? ao
+            : visualClass.AnimatedObject;
+
+    /// <summary>The packed class byte sent on the player entity (<c>PlayerClass +0x158</c>): matches
+    /// <see cref="PackedClass"/> when unswapped, or the visual class's base <c>IntegerId</c> (ascendancy 0) when
+    /// <see cref="GameEvents.PlayerVisualClassRow"/> overrides the visual class.</summary>
+    public static byte PackedVisualClass(Player player) => PackedVisualClass(player, VisualClassRow(player));
+
+    static byte PackedVisualClass(Player player, int visualRow)
+    {
+        if (visualRow == player.Character.ClassRow) return PackedClass(player);
+        int id = SkillsFor(player).ClassFor(visualRow).IntegerId;
+        return id is >= 0 and <= 6 ? CharacterClassByte.Encode((byte)id, 0) : PackedClass(player);
+    }
+
+    /// <summary>A transfer back into the player's current live instance at their current position (preserving instance
+    /// state, portals, monsters, and loot; requires a live <see cref="Player.InstanceNumber"/>).</summary>
+    public static PendingTransfer SameInstanceReload(Player player) =>
+        new(player.Layout.Hash, player.InstanceNumber, false, ArriveAt: player.Walk.Position(AreaTime(player)))
+        {
+            InstanceOwner = player.InstanceOwner is { Length: > 0 } owner
+                && !owner.StartsWith("guild:", StringComparison.OrdinalIgnoreCase)
+                ? owner
+                : null,
+        };
+
     // The player in its class: the Characters.dat row's object type (Metadata/Characters/StrInt/StrInt for the Templar), model
     // (AOFile), class byte (IntegerId), attributes and unarmed attack; the name is the character's.
-    public static PlayerObject PlayerForCreation(Player player)
+    public static PlayerObject PlayerForCreation(Player player) => PlayerForCreation(player, VisualClassRow(player));
+
+    static PlayerObject PlayerForCreation(Player player, int visualRow)
     {
-        var (layout, name, classRow, pools) = (player.Layout, player.Character.Name, player.Character.ClassRow, player.Pools);
-        var cls = SkillsFor(player).ClassFor(classRow);
+        var (layout, name, pools) = (player.Layout, player.Character.Name, player.Pools);
         // Keep the ticket's remaining Rage timers frozen while the destination loads (before 0x7d).
         RestoreRage(player);
         RestoreRampage(player);
@@ -3200,7 +3278,7 @@ public static partial class Game
         var statList = stats.Select(kv => (kv.Key, kv.Value)).ToList();
         var weaponStats = WeaponStats(player, weapon, stats);
         // The new player object starts with exactly these (PlayerStatsWithCleared clears from here).
-        player.Area.Stats.Created(player.Id, [.. statList, .. weaponStats]);
+        if (player.CanPublishToArea) player.Area.Stats.CreatedForPlayer(player, [.. statList, .. weaponStats]);
         int reservedMana = ReservedMana(player);
         _ = ReservedLife(player); // Reconcile the usable cap before snapshotting current life.
         var lifeWire = ReservedLifeWire(player);
@@ -3221,11 +3299,16 @@ public static partial class Game
             Quests.Rows(player.Character.QuestFlagsSnapshot()).ToHashSet(),
             Saves.IsOpen ? PersonalStashOf(player).InvitedHideoutNpcs() : null);
         RefreshAreaHideoutProjections(player);
-        var playerObject = new PlayerObject(string.IsNullOrEmpty(name) ? "Exile" : name, ClassIndex: PackedClass(player), GridX: layout.SpawnX, GridY: layout.SpawnY, Life: player.PlayerLife, EnergyShield: player.EnergyShield.Current,
-            Mana: (uint)Math.Min(player.PlayerMana, (uint)Math.Max(0, (int)pools.Mana - reservedMana)), ManaReserved: manaWire.Flat,
+        var visualCls = SkillsFor(player).ClassFor(visualRow);
+        var playerObject = new PlayerObject(string.IsNullOrEmpty(name) ? "Exile" : name,
+            ClassIndex: PackedVisualClass(player, visualRow),
+            GridX: layout.SpawnX, GridY: layout.SpawnY,
+            Life: player.PlayerLife, EnergyShield: player.EnergyShield.Current,
+            Mana: (uint)Math.Min(player.PlayerMana, (uint)Math.Max(0, (int)pools.Mana - reservedMana)),
+            ManaReserved: manaWire.Flat,
             LifeReserved: lifeWire.Flat,
             Experience: player.Character.Experience,
-            AnimatedObject: WornMorph(player)?.Model ?? Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? cls.AnimatedObject,
+            AnimatedObject: WornMorph(player)?.Model ?? PlayerAnimatedObject(visualCls),
             Skills: [.. PlayerDefaultSkills(player, weaponStats, stats), .. GemSkills(player, [.. weaponStats, .. statList], characterInputs, panelSources!), .. GameEvents.ExtraSkills(player)], Stats: [.. weaponStats, .. statList],
             Equipped: Looks(player, PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player))),
             QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: leagueBits,
@@ -3255,6 +3338,7 @@ public static partial class Game
 
     public static async Task SendPlayer(Player player)
     {
+        player.Area.Buffs.BeforePlayerCreate(player);
         RestoreFortification(player);
         PrepareHideoutWaypoint(player);
         PrepareKaruiBridgeGates(player);
@@ -3262,10 +3346,7 @@ public static partial class Game
         PrepareMapTrialReturn(player);
         PrepareCampaignTransitions(player);
         DepravedTrinity.ConfigureRoutes(player);
-        var (layout, name, classRow) = (player.Layout, player.Character.Name, player.Character.ClassRow);
-        var cls = SkillsFor(player).ClassFor(classRow);
-        uint type = InstanceEntities.ObjectTypeHash(cls.ObjectType);
-        player.PeerType = type;
+        var (layout, name) = (player.Layout, player.Character.Name);
         const string creationLabel = "0x02bb create current player";
         var creates = new Dictionary<byte[], uint>();
         byte[] Create(uint id, uint type, byte[] blob, bool awake = false)
@@ -3297,6 +3378,7 @@ public static partial class Game
         // Enumerating the Atlas restore updates the Map Device slot flags. Build it before the
         // inventory restrictions, but keep the presets and progress after inventories on the wire.
         var atlasMessages = AtlasPresetMessages(player, "player").ToList();
+        if (RestoreAtlasRequirements is { } restore) await restore(player);
         if (ExtraPlayerMessages is { } extra)
             atlasMessages.AddRange(extra(player));
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.
@@ -3453,20 +3535,25 @@ public static partial class Game
             foreach (var (label, bytes) in messages)
                 if (label == creationLabel)
                 {
-                    await SendWorldCreate(player, player.Id, () =>
+                    int cachedRow = player.ResolvedVisualClassRow;
+                    int visualRow = cachedRow >= 0
+                        ? cachedRow
+                        : GameEvents.RefreshPlayerVisualClassRow(player);
+                    uint visualType = InstanceEntities.ObjectTypeHash(SkillsFor(player).ClassFor(visualRow).ObjectType);
+                    bool createdPlayer = await SendWorldCreate(player, player.Id, () =>
                     {
-                        if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+                        if (!player.CanPublishToArea || player.RageRetired) return null;
                         ReconcileOwnAuras(player, validateSkills: true);
-                        var raw = PlayerForCreation(player);
+                        var raw = PlayerForCreation(player, visualRow);
                         var (fitted, overflow) = raw.FitSkillList(out byte[] fittedBlob);
+                        if (!player.Area.Buffs.TryResetForCreation(player)) return null;
                         overflowSkills = overflow;
+                        player.PeerType = visualType;
                         player.PeerTemplate = fitted;
                         player.ClientSkillIds = [.. raw.Skills!.Select(s => s.Id)];
                         player.SentVaalSouls.Clear();
                         foreach (var budget in fitted.Souls ?? [])
                             player.SentVaalSouls.Add(budget.ActiveSkillsRow, budget);
-                        // A new player object has no buffs: every system's are written again.
-                        player.Area.Buffs.Removed(player.Id);
                         PresentCarriedEnduringCry(player);
                         PresentCooldownTriggersLocked(player);
                         player.LeechDisplay.Clear();
@@ -3476,8 +3563,9 @@ public static partial class Game
                         player.AuraStatsDirty = false;
                         player.Connection.PlayerObjectCreated = true;
                         RecordPlayerSkills(player, raw.Skills!);
-                        return InstanceEntities.CreateObject(player.Id, player.PeerType, fittedBlob);
+                        return InstanceEntities.CreateObject(player.Id, visualType, fittedBlob);
                     }, label);
+                    if (!createdPlayer) return;
                     if (overflowSkills.Count > 0)
                         await SendWorldRecords(player, player.Id,
                             () => InstanceEntities.PlayerSkillsChangeBatches(player.Id, overflowSkills, [],

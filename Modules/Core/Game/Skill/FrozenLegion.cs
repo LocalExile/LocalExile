@@ -19,12 +19,12 @@ public static partial class Game
         (int X, int Y) from, (int X, int Y) aim, ushort sequence, int castMs, int recovery,
         double? startedAt, CooldownUseTicket? ticket, Func<bool> castCurrent)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using var mutation = ProjectileMutation(player);
         if (ticket is not { State: { } state, FrozenLegionUses: > 0 } || !castCurrent()) return false;
         var session = ProjectilesFor(player);
         var parent = SupportedSkill(player, gem.Id);
-        double release = (startedAt ?? AreaTime(player)) + castMs / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double release = (startedAt ?? AreaTime(player)) + castMs / 1000d * spellAreaRelease;
         bool CastCurrent() => castCurrent() && player.ActionInterruptionGeneration == recovery
             && SameTriggerSource(parent, SupportedSkill(player, gem.Id));
         session.ScheduleContact(ProjectileRuntime.Time(release), CastCurrent, Place);
@@ -110,12 +110,10 @@ public static partial class Game
         var centre = Along(SweepCentreOffset);
         int epoch = player.ProjectileEpoch;
         bool Current() => session.Active && player.ProjectileActive(epoch) && player.PlayerLife > 0;
-        bool created = false;
-        player.TrackProjectileObject(id);
+        if (player.RegisterProjectileObject(id) is not { } registration) return;
         session.Create(id, () =>
         {
             if (!Current()) return null;
-            created = true;
             return InstanceEntities.CreateObject(id, FrozenStatueType,
                 FrozenLegionStatueObject.Blob(at.X, at.Y, rotation, actorSkill, equipment, [(Stat.HideMiniLifeBar, 1)]));
         }, wake: true, log: $"Frozen Legion statue at ({at.X},{at.Y})");
@@ -127,11 +125,8 @@ public static partial class Game
             "Frozen Legion statue windup"));
         long release = windup + ProjectileRuntime.Time(SweepWindupSeconds);
         session.ScheduleContact(release, Current, Release);
-        session.Runtime.Schedule(release + ProjectileRuntime.Time(SweepClipSeconds / speed), () =>
-        {
-            if (player.UntrackProjectileObject(id) && created)
-                session.WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], log: "Frozen Legion statue retirement", remove: true);
-        });
+        long expires = release + ProjectileRuntime.Time(SweepClipSeconds / speed);
+        session.RemoveTrackedObject(id, registration, "Frozen Legion statue retirement", expires - session.Runtime.Now);
 
         (int X, int Y) Along(double length)
         {

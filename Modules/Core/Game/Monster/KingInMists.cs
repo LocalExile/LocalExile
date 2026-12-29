@@ -8,8 +8,8 @@ using static Game;
 
 /// <summary>
 /// The King in the Mists, Crux of Nothingness (WorldAreas AzmeriLeagueBoss, level 83). The arena's WorldAreas row names
-/// the humanoid VoodooKingBoss2; the fight brings VoodooKingBoss3 (the treant) when the three Mystic Fetishes have been
-/// activated. This controller owns both forms: the ordinary monster AI skips them so every action is serialized here.
+/// the humanoid VoodooKingBoss2; the fight brings VoodooKingBoss3 (the treant) after the maze.
+/// This controller owns both forms: the ordinary monster AI skips them so every action is serialized here.
 /// <para>Data: MonsterVarieties 10150 (Boss2: 1800% life, 210% damage, 1.5 s attack, reach 15, boss bar) and the
 /// VoodooKingBoss3 row (1050% life, 60% energy shield, 255% damage). At level 83 the map-boss scaling gives 45,614,731
 /// life for the humanoid and about 26.6M for the treant; resistances are 50/50/50/30. The mechanics and the full skill
@@ -225,7 +225,7 @@ public static partial class KingInMists
         if (!AvailableIn(player, instance) || !exit.Returning.Add(player)) return false;
         try
         {
-            Interlocked.Increment(ref player.ActionCount);
+            BumpPlayerAction(player);
             if (!await FadeTeleportPlayer(player, exit.Portal.TeleportTo!.Value, "King in the Mists maze return",
                 still: () => AvailableIn(player, instance), freeze: false)) return false;
             exit.Travellers.Remove(player);
@@ -635,7 +635,7 @@ public static partial class KingInMists
 
                 // The retiring module cannot finish the delayed fade after its area timers have been cancelled.
                 var (x, y) = exit.Portal.TeleportTo!.Value;
-                Interlocked.Increment(ref traveller.ActionCount);
+                BumpPlayerAction(traveller);
                 traveller.Walk.Teleport(x, y, world.Time);
                 world.Delta.Add(traveller.Id, InstanceProtocol.Teleport(traveller.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ),
                     $"0x01b7 player returned from the King's maze on module unload to ({x}, {y})");
@@ -848,7 +848,6 @@ public static partial class KingInMists
         int _nextAltar;
         ushort? _portentBuff;
         readonly uint?[] _fetishes = new uint?[3];
-        readonly ushort?[] _fetishBuffs = new ushort?[3];
         readonly bool[] _fetishUsed = new bool[3];
         uint? _centralShrine;
         StateMachineData? _centralShrineStates;
@@ -915,8 +914,18 @@ public static partial class KingInMists
             if (_phase == 1) boss.KingGrace = true;
             try
             {
-                await FindOrSpawnFetishes();
-                await SpawnCentralShrine();
+                if (_phase == 3)
+                {
+                    // A single hit can skip rituals on the way to 50%. The treant never channels them.
+                    // Release the surviving actors by id, including on re-entry with a new controller.
+                    foreach (var (fetishId, fetish) in player.Area.Monsters)
+                        if (IsFetish(fetish.Variety)) MakeFetishVulnerable(fetishId, fetish);
+                }
+                else
+                {
+                    await FindOrSpawnFetishes();
+                    await SpawnCentralShrine();
+                }
                 // The arena room objects (platform shield, descension object, RitualBossPortal) need their own component
                 // layouts; the generic EffectObject blob aborted the client on entry (0xe0000001 in KERNELBASE, live
                 // 2026-10-31), so they are not created until their types are ported.
@@ -1799,7 +1808,8 @@ public static partial class KingInMists
                 if (!Present()) return;
                 // The fetish's activation belongs to the ritual animation: it only becomes hostile and attackable
                 // once call_end_01 has finished, not while the King is still channelling.
-                await MakeFetishVulnerable(which);
+                if (player.Area.Monsters.TryGetValue(fetishId, out var fetish))
+                    MakeFetishVulnerable(fetishId, fetish);
                 // A hit reaction owns the actor until its recovery ends; starting the return action before that would
                 // replace the flinch and leave the model at the fetish.
                 while (Present() && AreaTime(player) < boss.FlinchUntil) await Wait(0.05);
@@ -1976,26 +1986,20 @@ public static partial class KingInMists
             // controller clears both in MakeFetishVulnerable.
             for (int i = 0; i < _fetishes.Length; i++)
             {
-                if (_fetishes[i] is not { } fetishId || _fetishBuffs[i] is not null) continue;
-                if (player.Area.Monsters.TryGetValue(fetishId, out var fetish))
-                    fetish.FetishGrace = true;
-                _fetishBuffs[i] = 1;
+                if (_fetishes[i] is not { } fetishId || !player.Area.Monsters.TryGetValue(fetishId, out var fetish)
+                    || fetish.Dead || fetish.Life == 0) continue;
+                fetish.FetishGrace = true;
                 player.Area.Buffs.Set(fetishId, new(CannotBeDamagedRow, fetishId));
                 SetStats(player, fetishId, [(Stat.HideMiniLifeBar, 1)]); Note($"0x01b3 Mystic Fetish {i + 1} hides its overhead life bar until the ritual");
             }
         }
 
-        async Task MakeFetishVulnerable(int which)
+        void MakeFetishVulnerable(uint fetishId, SpawnedMonster fetish)
         {
-            if (_fetishes[which] is not { } fetishId) return;
-            if (player.Area.Monsters.TryGetValue(fetishId, out var fetish))
-                fetish.FetishGrace = false;
-            if (_fetishBuffs[which] is not null)
-            {
-                _fetishBuffs[which] = null;
-                player.Area.Buffs.Clear(fetishId, CannotBeDamagedRow, fetishId);
-            }
-            SetStats(player, fetishId, [(Stat.HideMiniLifeBar, 0)]); Note($"0x01b3 Mystic Fetish {which + 1} shows its overhead life bar");
+            if (fetish.Dead || fetish.Life == 0) return;
+            fetish.FetishGrace = false;
+            player.Area.Buffs.Clear(fetishId, CannotBeDamagedRow, fetishId);
+            SetStats(player, fetishId, [(Stat.HideMiniLifeBar, 0)]); Note($"0x01b3 Mystic Fetish 0x{fetishId:x} shows its overhead life bar");
         }
 
         (int X, int Y) FetishPoint(int which)
@@ -2350,7 +2354,7 @@ public static partial class KingInMists
                 if (!Present() || !AvailableIn(player, instance)) return;
                 if (!AvailableIn(member, instance)) continue;
                 maze.Travellers.Add(member, 0);
-                Interlocked.Increment(ref member.ActionCount);
+                BumpPlayerAction(member);
                 if (!await FadeTeleportPlayer(member, entrance, "King in the Mists maze entry",
                     still: () => AvailableIn(member, instance) && !recovery.Interrupted, freeze: false))
                 {

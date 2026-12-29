@@ -215,7 +215,7 @@ public static class HitReaction
         if (nextUntil <= m.FlinchUntil) return false;
         // A walker on frames walks on until its client has the 0x1d1: the stop is placed in the frame that is written in
         // (Game.TakeHitPacket), which is a later one when the hit was committed ahead of its output (a projectile's).
-        if (!m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        if (!m.Walk.OnFrames(now)) Game.InterruptMonsterWalk(m, now);
         m.LastTarget = null;   // after recovery the chase must acquire a fresh path, even to the same target cell
         Game.ReleaseInterruptedAction(m, now);
         m.ActionGeneration++;
@@ -426,7 +426,7 @@ public static partial class Game
     static StunHit OwnerStun(Player player, int effect, SpawnedMonster m, int damage, DamagePacket mitigated, bool melee,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own,
         uint? lifeBefore = null, int? localStunReduction = null, string? weaponClass = null,
-        Func<uint, int>? ownLookup = null, DamagePacket? takenOverride = null)
+        Func<uint, int>? ownLookup = null, DamagePacket? takenOverride = null, bool secondary = false)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
         var taken = takenOverride ?? MonsterTakenComponents(m, mitigated, spell);
@@ -437,11 +437,11 @@ public static partial class Game
         double stunning = total <= 0 || coldCritical || Get(Stat.CannotStun) > 0 ? 0
             : HitReaction.StunningDamage(damage, taken[DamageType.Physical].Max / total, melee,
                 taken[DamageType.Fire].Max / total, Get(Stat.PassiveSkillHitsStunAsIfDealingMeleeFireDamagePlusPctFinal));
-        int local = spell ? 0 : localStunReduction ?? MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0;
+        int local = spell || secondary ? 0 : localStunReduction ?? MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0;
         // Sample before the caller applies this hit: a damaging hit can leave its previously full-life target injured.
         uint preLife = lifeBefore ?? m.Life;
         bool fullLife = preLife > 0 && preLife == m.MaxLife;
-        bool tinctureWeapon = !spell && Get(Stat.TinctureApplied) != 0;
+        bool tinctureWeapon = !spell && !secondary && Get(Stat.TinctureApplied) != 0;
         long duration = (long)Get(Stat.BaseStunDurationPlusPct)
             + (tinctureWeapon ? Get(Stat.StunDurationPlusPctWithTincturedWeapons) : 0)
             + (fullLife ? Get(Stat.StunDurationPlusPctVsEnemiesThatAreOnFullLife) : 0)
@@ -457,7 +457,7 @@ public static partial class Game
         if (effect >= 0 && lightningReduction != 0 && SkillsFor(player).HasType(effect, "Lightning"))
             thresholdReduction += lightningReduction;
         int finalDuration = 0;
-        if (!spell)
+        if (!spell && !secondary)
         {
             weaponClass ??= WeaponFor(player).ItemClass;
             bool twoHandedMelee = IsTwoHandMeleeClass(weaponClass);
@@ -479,7 +479,7 @@ public static partial class Game
         bool guaranteed = stunning > 0 && (Get(Stat.AlwaysStun) > 0
             || fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
                 || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0));
-        bool attack = !spell && (effect < 0 || SkillsFor(player).IsAttack(effect));
+        bool attack = !spell && !secondary && (effect < 0 || SkillsFor(player).IsAttack(effect));
         int aggravateBleedChance = attack && Get(Stat.KeystoneCrimsonDance) == 0
             ? Math.Clamp(Get(Stat.AggravateBleedingOnAttackStunChancePct), 0, 100) : 0;
         Action<double>? chillOnStun = null;
@@ -578,7 +578,7 @@ public static partial class Game
         if (!MonsterPresent(player, id, m)) { return 0; }
         if (!HitReaction.TryFlinch(m, stun, now, random, triggerStunEvents)) { return 0; }
         float seconds = (float)Math.Max(0, m.FlinchUntil - now);
-        if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        if (m.Walk.OnFrames(now)) InterruptMonsterWalk(m, now);
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame)
             m.FlinchUntil = LockstepRecoveryEnds(frame, seconds);
         ushort ms = (ushort)Math.Clamp((int)Math.Round(seconds * 1000f, MidpointRounding.AwayFromZero), 1, ushort.MaxValue);

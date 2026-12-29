@@ -124,8 +124,7 @@ public static partial class Game
         {
             uint id = orb.Value;
             orb.List!.Remove(orb);
-            Player.UntrackProjectileObject(id);
-            WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+            RemoveTrackedObject(id);
         }
 
         void ClearPlacedVolatileOrbs()

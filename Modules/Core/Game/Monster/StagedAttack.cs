@@ -76,6 +76,7 @@ internal sealed class StagedAttack : IDisposable
     {
         bool immune = monster.DamageImmune, nonBlocking = monster.NonBlocking;
         monster.DamageImmune = monster.NonBlocking = true;
+        NotifyConduitTargetChanged(monster, AreaTime(player));
         return new(player.Area, area =>
         {
             monster.DamageImmune = immune;

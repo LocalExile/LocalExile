@@ -983,14 +983,19 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
   path reads the virtual base when the action starts. (The King crash first put down to this, `0xc0000005` at
   `0x19e37bf`, is `GeometryChannelBase::StartChannelling` reading a missing GeometryChannel row:
   [king-in-the-mists](../game/king-in-the-mists.md).)
+- **Harbinger trigger cascades** (Storm Call, Upheaval).
+  The actor's `0x1ab` aims at its target, and each spike, the first included, is a triggered `0x1ce` with its cell.
+  When the `0x1ab` is not sent, the skill lands once, as without a cascade.
+  The 3.29.3c client executes the repeats but draws no Upheaval line of its own (it reads a spike count of 0).
+  The King casts the first skill of its list that is off cooldown, so Upheaval and flameblast seldom come up.
 - **AI** (`StartMonsterAi`, `MonsterAiCadence`): decisions run at 50 ms intervals of elapsed game time.
   A late wake runs one decision and schedules the next from the current time; it never replays missed steps.
   Pause freezes game time, and disabled AI or a dead player does not accumulate work to replay afterward.
   Hostile monsters neither chase nor swing while the entry grace period still protects the player.
   Chasers take surround cells around the player (`MonsterSurround`); a negative footprint keeps its direct approach.
   A ranged chaser (its first effect a ranged attack, or a ranged weapon) stands off: its first ring lies one cell inside
-  its reach (MonsterVarieties `MaximumAttackDistance`, the Sand Spitter's 30; `MinimumAttackDistance` 6 is not read
-  yet; a ranged spell user such as the Maven keeps the larger of that and its aggro range, as the map affixes gave it:
+  its reach (MonsterVarieties `MaximumAttackDistance`, the Sand Spitter's 30;
+  a ranged spell user such as the Maven keeps the larger of that and its aggro range, as the map affixes gave it:
   between 2026-11-02 and 2026-11-03 every ranged attacker had that, and Spitters shot from 65 cells while walking)
   and a full ring sends it inward, so it stops where its attack covers the player instead of walking to the melee
   contact ring (live 2026-10-29: Spitters chasing to the contact ring came in close).
@@ -1178,6 +1183,16 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
     `MaxOrdinaryKitSkills = 16` skills, enforce `MinRange` and `CooldownGroup`, reuse cached `GrantedSkill` arrays on
     unmodified Normal spawns, and expose module-agnostic `MonsterKitHooks` (`AddEffectFilter`, `AddComboBindings`,
     `AddClipEventObserver`, `AddActionLifecycleObserver`, `AddStateTransitions`).
+
+### Monster skills cast on a consumed corpse
+
+A skill with `cast_on_corpse_consume` is no move of its own: no monster or spectre kit picks it, except Droolmaw's
+`DroolmawSummonPillar` (3460) -- the boss kits have no consumed-corpse path, so its pillar stays an ordinary boss move.
+An ordinary (non-unique) monster whose variety also has a `corpse_skill_has_triggers` skill keeps it in the kit,
+and casts its summons when that skill takes a corpse.
+Its other effects are not cast (the Bestiary Kiweth minion's geyser).
+Unique boss, summoned and spectre kits do not hold it, except Droolmaw's pillar above.
+The pairing of the two stats is inferred; no AI script was read.
 
 ## 7. The death screen
 
@@ -1892,6 +1907,12 @@ then stops before the first cell the player cannot stand on (setup `0x141b5cc70`
 refuses a use whose line meets such a cell within the weapon's reach plus the player's size, or a ground aim beyond
 120 cells; the client discards a refused use. Live 2026-12-08: the client discarded 9 uses into walls and 7 past 120
 cells, and after both changes all 56 landings of a session matched the server's within 2 cells.
+A Predictive use on a monster gives its ID, so the server estimates the relative aim from both walkers at input
+time, from 250 ms before the simulation boundary through one tick after it. Both positions use the earlier
+frame limit when the monster runs in Lockstep. A buffered input keeps that relative aim across path changes.
+Observers get a ground aim within 120 cells that traces the same slide, even when the monster has crossed the player.
+Different offsets can trace the same cells up to a wall. If no legal aim reproduces the slide, observers get placement.
+The attack reservation and movement use one landing on the current simulation clock.
 
 **Leap Slam** (ActionTypes `LeapSlam` 0x9779) resolves its range independently of its damage radius.
 `0x1412fafd0` gives range 60, or 30 for `skill_behaviour_variation` 2 (Groundbreaking, from GrantedEffects.SkillID).
@@ -1913,6 +1934,8 @@ The client never creates that buff. The Gateway grants it for the use's own atta
 (Jatin_GGG, forum thread 2537995): movement skills are instant when first used and have their cast time when used
 consecutively, until a delay that attack or cast speed shortens (`MovementSkillDelay.cs`).
 Played live 2026-12-08 (held and repeated Flame Dash, Leap Slam): no end lag or snap back after a repeat.
+After a startup skip, Predictive Leap Slam uses the remaining clip time for its repeat deadline.
+Lockstep keeps the full swing, and a different attack may start at `hit_ground` in either mode.
 
 Landing occupancy is separate from a successful hit: `0x1419fe0f0` pushes overlapping enemy centers apart by
 source size + target size + 2, even without a hit roll. The server uses that geometry with its existing walkability,

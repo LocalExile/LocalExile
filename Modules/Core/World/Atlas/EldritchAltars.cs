@@ -22,7 +22,8 @@ public static class EldritchAltars
     public const int TargetInfluencedMonsters = 1;
     public const int TargetMapBoss = 2;
 
-    const int BasePackAltarSpawnChancePct = 24;
+    // ESTIMATED: base chance per completed influence pack, including packs from activated altars.
+    const int BasePackAltarSpawnChancePct = 10;
 
     public sealed record AltarModDef(
         int ChoiceRow,
@@ -622,10 +623,12 @@ public static class EldritchAltars
 
     // ---- Altar Spawning on Eldritch Pack Kills ----
 
-    public static async Task OnMonsterKilled(Player player, MonsterInfo monster)
+    public static Task OnMonsterKilled(Player player, MonsterInfo monster) =>
+        ProcessMonsterKill(player, monster, monster.RecipientsAtDeath ?? InstanceClients(player));
+
+    internal static async Task ProcessMonsterKill(Player player, MonsterInfo monster, IReadOnlyList<Player> peers)
     {
         // Always check Primordial Pinnacle / Mini-boss kills (Infinite Hunger, Black Star, Eater, Exarch).
-        var peers = InstanceClients(player);
         await EldritchInfluence.OnPrimordialBossKilled(player, monster.VarietyId, peers);
 
         var ctx = EldritchInfluence.ContextOf(player);

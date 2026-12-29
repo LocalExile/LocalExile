@@ -1544,35 +1544,38 @@ public static class MalachaiEncounter
 
             // Re-sync from the persisted gate after a reload/re-entry: an active heart phase must keep its
             // completed count and active index so a missing heart cannot leave the boss immune forever.
-            if (p2HeartsCompleted < phases.Completed) p2HeartsCompleted = phases.Completed;
-            else if (p2HeartsCompleted > phases.Completed)
+            if (p2HeartsCompleted > phases.Completed)
             {
+                // A replacement can still be gated on a heart this fight has already finished.
+                phases.Cancel();
                 AdvancePhases(phases, p2HeartsCompleted);
-                p2HeartsCompleted = phases.Completed;
             }
+            p2HeartsCompleted = phases.Completed;
             if (phases.Active) activeHeartIndex = phases.Completed;
-
-            if (p2PendingTransitionState > p2TransitionState)
-                await AdvanceP2Transition(runner, bossId, boss, p2PendingTransitionState, "pending retry");
+            else if (activeHeartIndex < phases.Completed) activeHeartIndex = -1;
 
             if (!p2Initialized || bossRebound)
             {
+                // Both the displayed state and any failed send belonged to the old object. Derive the new
+                // target from the encounter: emerge (3), then expose (4/6/8) and destroy (5/7/9) each heart.
+                p2TransitionState = p2PendingTransitionState = 0;
                 if (activeHeartIndex is >= 0 and < 3)
                     heartExposed[activeHeartIndex] = false;
-                AdvancePhases(phases, p2HeartsCompleted);
-                p2HeartsCompleted = phases.Completed;
-                if (phases.Active) activeHeartIndex = phases.Completed;
                 if (!p2Initialized)
                 {
                     p2Initialized = true;
-                    await AdvanceP2Transition(runner, bossId, boss, 2, "intro");
-                    await AdvanceP2Transition(runner, bossId, boss, 3, "emerge");
+                    if (p2HeartsCompleted == 0 && activeHeartIndex < 0)
+                        await AdvanceP2Transition(runner, bossId, boss, 2, "intro");
                     nextRuneAt = now + 4.5;
                     nextTriBombAt = now + 8;
                     nextTeleportSlamAt = now + 11;
                     nextAddAt = now + 10;
                 }
-                await EnsureRemainingHearts(runner, bossId, boss, pos);
+                int targetState = activeHeartIndex >= 0 ? 4 + activeHeartIndex * 2 : 3 + p2HeartsCompleted * 2;
+                await AdvanceP2Transition(runner, bossId, boss, targetState, "sync");
+                // Keep a known active heart's id until the death check below, even if its corpse
+                // has already left the area. Only a never-spawned active heart needs replacement.
+                await EnsureRemainingHearts(runner, bossId, boss, pos, keepActive: true);
                 if (activeHeartIndex is >= 0 and < 3)
                 {
                     if (!boss.LifePhases.Active)
@@ -1586,6 +1589,8 @@ public static class MalachaiEncounter
                 }
                 Console.WriteLine($"[gateway] Malachai P2: Black Core synced for 0x{bossId:x} ({p2HeartsCompleted}/3 hearts done)");
             }
+            else if (p2PendingTransitionState > p2TransitionState)
+                await AdvanceP2Transition(runner, bossId, boss, p2PendingTransitionState, "pending retry");
 
             if (phases.Active && activeHeartIndex is >= 0 and < 3)
             {
@@ -1684,11 +1689,13 @@ public static class MalachaiEncounter
             return true;
         }
 
-        async Task EnsureRemainingHearts(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) center)
+        async Task EnsureRemainingHearts(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) center,
+            bool keepActive = false)
         {
             for (int i = p2HeartsCompleted; i < 3; i++)
             {
-                if (heartIds[i] != 0 && runner.Area.Monsters.TryGetValue(heartIds[i], out var existing) && Alive(existing))
+                if (heartIds[i] != 0 && (keepActive && i == activeHeartIndex
+                    || runner.Area.Monsters.TryGetValue(heartIds[i], out var existing) && Alive(existing)))
                     continue;
                 uint adopted = 0;
                 foreach (var pair in runner.Area.Monsters)

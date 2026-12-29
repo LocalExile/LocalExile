@@ -199,10 +199,8 @@ public static partial class Game
         if (id == 0) return;
         lock (player.Npcs) player.Npcs.Remove(id);
         player.RemoveBlocker(id);
-        if (player.TalkingTo == id)
+        if (EndNpcTalk(player, id))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0),
                 $"0x0084 close dialogue for despawning quest npc 0x{id:x} {c.Npc.Name}");
         }

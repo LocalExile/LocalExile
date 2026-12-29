@@ -358,7 +358,7 @@ STEPS = [
 |---|---|---|---|---|
 | Daresso | `DaressoBoss` (4334) | `boss_1.arm` `mapboss1` | `DaressoKaomEncounters` fight | live check |
 | Arena machinery | `ColosseumDoubleDoors*`, props | tile/room | `DaressoKaomEncounters` gates | live check |
-| Pit arena | `PitGate`, `PitGateTransition`, `PitSpawner*` | `arena_pit_*.tdt` | `DreamPits` waves; gates close and clickable Arena portals (`PitGateTransition`, state 2) show while the waves run, clicking one walks to it and fade-teleports inside (co-op join); clearing or a wipe hides them and unlocks the gates | live check |
+| Pit arena | `PitGate`, `PitGateTransition`, `PitSpawner*` | `arena_pit_*.tdt` | `DreamPits` waves; gates close and clickable Arena portals (`PitGateTransition`, state 2) show while the waves run, clicking one walks to it and fade-teleports inside (co-op join); clearing or a wipe hides them and unlocks the gates; the final pit's gates start shut (`0x82`) and open when a living, active (unpaused, post-grace) player outside comes within 40 cells of a gate or 70 of the pit centre (radii and initial locked state unverified against retail); with one already inside, wave 1 starts and the gates remain shut | live check |
 | The Eye of Desire | BaseItemTypes 1563 `.../Act4/DaressoGem` | Daresso's death | no drop | kill → drop |
 
 ### Gates
@@ -394,7 +394,6 @@ STEPS = [
 - The Grand Arena's `ColosseumDoubleDoors` and `ColosseumDoubleDoorsDaresso` encounter gates can still lock the way to
   Daresso even with `/tp`; the four `AreaTransitionToggleableReverse` exits are not gated. The `/tp` must land inside
   his arena section.
-- The Daresso's Dream pit gates' role is unverified.
 
 ## a4q5 "Corpus Malachus" (Quest row 38, main)
 **Start:** `PietyBelly` NPCTalk 621 idx 1 "Malachai". **Finish:** `PietyHarvest` NPCTalk 627 idx 4 "Malachai's Organs".

@@ -1248,15 +1248,18 @@ public static partial class Game
         InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds, actor);
     }
 
+    /// <summary>The flame owner a player's traps and mines share, so their flames count against one cap.</summary>
+    const uint PlacedFlameActor = uint.MaxValue;
+
     /// <summary>The Supreme Truth (local_inflict_hallowing_flame_on_hit) on a non-melee attack hit (the melee path
     /// combines it with Hallow Support and Marshal of Divinity in HallowOnMeleeHit). On-hit can land on a killing hit,
     /// like Hallow Support's.</summary>
     static void HallowOnWeaponHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
-        IReadOnlyDictionary<uint, int> playerStats)
+        IReadOnlyDictionary<uint, int> playerStats, uint? actor = null)
     {
         if (skill is null || skill.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) == 0
             || m is not { Hostile: true, Invulnerable: false }) return;
-        InflictHallowingFlameLocked(player, m, playerStats, skill, now);
+        InflictHallowingFlameLocked(player, m, playerStats, skill, now, actor: actor);
     }
 
     static readonly string[] s_hallowingFlameAddedFirePctInputs = ["magnitude_pct"];
@@ -1474,7 +1477,8 @@ public static partial class Game
         var gem = source ?? SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var profile = WeaponProfileFor(player);
-        bool unarmedMelee = offHand is null && profile.Unarmed && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect);
+        bool unarmedMelee = (offHand is null || !WeaponAttributeDamage.Armed(offHand))
+            && profile.Unarmed && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect);
         if (Stat.AttackSpeedPlusPct is var raw && Stat.MainHandAttackSpeedPlusPct is var final)
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
@@ -1773,6 +1777,7 @@ public static partial class Game
         public int BurningWeaponMeleeBonus { get; init; }
         public HitIncreases WeaponTypedIncreases { get; init; }
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
+        public string? WeaponClass { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
         public bool Dead { get; init; }
@@ -2323,6 +2328,7 @@ public static partial class Game
                     && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0,
             WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get, meleeWeaponHit),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
+            WeaponClass = secondary ? null : attackWeapon?.ItemClass,
             BurningWeaponMeleeModifier = burningWeaponModifier,
             BurningWeaponMeleeBonus = BurningWeaponMeleeBonusAt(player, burningWeaponModifier),
             Armed = attackWeapon is not null && !secondary && WeaponAttributeDamage.Armed(attackWeapon),
@@ -2538,8 +2544,13 @@ public static partial class Game
                     basis = ActorScale.Saturate((long)basis + (shield.EnergyShield / 10) * (long)per10);
             }
             else
+            {
                 basis = weapon.Unarmed && (!skills.IsMelee(gem.Effect) || skills.IsSpell(gem.Effect)) ? 0
                     : AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponCritical ?? weapon.Critical, Player);
+                if (weapon.Unarmed && weaponCritical is int offUnarmedBase
+                    && skills.IsMelee(gem.Effect) && !skills.IsSpell(gem.Effect))
+                    basis = ActorScale.Saturate((long)basis + offUnarmedBase);
+            }
             if (Own(Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) is int elusiveBase and not 0
                 && SkillDynamic.RecordBool(SkillDynamicKey.ElusiveActive, ElusiveFactor(player) > 0))
                 basis = ActorScale.Saturate((long)basis + elusiveBase);

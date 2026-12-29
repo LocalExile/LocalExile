@@ -110,11 +110,14 @@ public static partial class Game
     static void SyncSharedAuraZones(Player player, IReadOnlyList<SharedAura> shared)
     {
         bool linkedOnly = NonCurseAurasOnlyReachLinks(player);
+        if (!player.CanPublishToArea) return;
         var ordinary = shared.Where(aura => !linkedOnly || !SharedPlayerAura(aura.Aura.EffectId));
         SyncZones(player, player.Id, SharedAuraZones, ordinary.Select(a => ((uint)a.Aura.SkillId, a.Radius, default((int, int)))),
             new(ReachesAlliesBut(player, player.Id), new EntityId(player.Id), id =>
             {
-                if (AreaPlayer(player, id.Value) is { } ally) PresentNearby(ally);
+                if (player.Instance.Player(id.Value) is { } ally
+                    && ReferenceEquals(ally.Frames.Area, player.Frames.Area))
+                    PresentNearby(ally);
                 else PresentStats(player);
             }));
     }
@@ -153,7 +156,7 @@ public static partial class Game
         && (ReferenceEquals(next.SkillStats, old.SkillStats)
             || next.SkillStats is { } stats && old.SkillStats is { } oldStats && stats.SequenceEqual(oldStats));
 
-    static byte[][] ReconcileReceivedAuraRecordsLocked(Player player)
+    static byte[][] ReconcileReceivedAuraRecordsLocked(Player player, bool restore)
     {
         var desired = player.PlayerLife == 0 || InTown(player) || player.Pools.ImmuneToAllyBuffAuras
             ? [] : player.Instance.PlayersExcept(player.Id)
@@ -168,8 +171,12 @@ public static partial class Game
         {
             // Peer snapshots can recreate the stat array without changing the received effect.
             if (desired.TryGetValue(key, out var next) && next.SourceBuff == old.SourceBuff && SameAuraEffect(old, next))
+            {
+                // A cancelled transfer can clear all rows while the same ally still reaches us.
+                if (restore && old.BuffRow != 0) player.Area.Buffs.SetForPlayer(player, new(old.BuffRow, key.Item1), keep: true);
                 continue;
-            if (old.BuffRow != 0) player.Area.Buffs.Clear(player.Id, old.BuffRow, key.Item1);
+            }
+            if (old.BuffRow != 0) player.Area.Buffs.ClearForPlayer(player, old.BuffRow, key.Item1);
             player.ReceivedAuras.Remove(key); changed = true;
         }
         foreach (var (key, candidate) in desired)
@@ -177,7 +184,7 @@ public static partial class Game
             if (player.ReceivedAuras.ContainsKey(key)) continue;
             player.ReceivedAuras[key] = candidate; changed = true;
             // A received buff has no cancellation association with an unrelated local skill id; its source is the caster.
-            if (candidate.BuffRow != 0) player.Area.Buffs.Set(player.Id, new(candidate.BuffRow, key.Item1));
+            if (candidate.BuffRow != 0) player.Area.Buffs.SetForPlayer(player, new(candidate.BuffRow, key.Item1));
         }
         if (changed)
         {

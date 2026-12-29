@@ -477,7 +477,7 @@ public static class DaressoKaomEncounters
 
     // ---- Daresso's Dream Pit Enclosures (1_4_5_1) ----
 
-    const int PitWaves = 3, PitLink = 130, MaxPitSpawnRetries = 5;
+    const int PitWaves = 3, PitLink = 130, MaxPitSpawnRetries = 5, PitGateReach = 40;
 
     /// <summary>Whether a way through a pit gate (PitGateTransition) is shut: its pit's fight is on.</summary>
     public static bool PitGateLocked(Player player, AreaTransitionObject transition) =>
@@ -734,6 +734,13 @@ public static class DaressoKaomEncounters
             var livingPlayers = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
             byte level = (byte)Math.Clamp(Packs.For(DaressosDream)?.AreaLevel ?? 37, 1, 100);
 
+            static bool HasLockedGate(List<ArenaGate> gates)
+            {
+                foreach (var g in gates)
+                    if (g.Locked) return true;
+                return false;
+            }
+
             foreach (var pit in enclosures)
             {
                 if (pit.GateCloseAt > 0 && now >= pit.GateCloseAt)
@@ -744,7 +751,7 @@ public static class DaressoKaomEncounters
                 }
                 if (pit.Wave > PitWaves)
                 {
-                    if (pit.PendingUnlockReconcile || pit.Gates.Any(g => g.Locked))
+                    if (pit.PendingUnlockReconcile || HasLockedGate(pit.Gates))
                         await SetPitGates(runner, pit, false);
                     continue;
                 }
@@ -759,9 +766,26 @@ public static class DaressoKaomEncounters
                 }
                 if (pit.Wave == 0)
                 {
-                    if (pit.IsFinal && pit.Gates.Any(g => g.Locked)
-                        && livingPlayers.Any(p => Distance(p.Walk.Position(now), pit.Center) <= 70))
-                        await SetPitGates(runner, pit, false);
+                    // A gate can stand 70 cells or more from the centre, so a player outside it may not get within 70.
+                    // With a player already inside, the wave starts now and the gates stay shut.
+                    if (pit.IsFinal && !playerInside && HasLockedGate(pit.Gates))
+                    {
+                        foreach (var p in livingPlayers)
+                        {
+                            var at = p.Walk.Position(now);
+                            bool near = Distance(at, pit.Center) <= 70;
+                            if (!near)
+                            {
+                                foreach (var g in pit.Gates)
+                                    if (Distance(at, (g.X, g.Y)) <= PitGateReach) { near = true; break; }
+                            }
+                            if (!near) continue;
+                            if (await SetPitGates(runner, pit, false) && TraceEnabled)
+                                Console.WriteLine(
+                                    $"[gateway] Daresso's Dream final pit at {pit.Center}: gates unlocked on approach");
+                            break;
+                        }
+                    }
                     if (!playerInside) continue;
                     if (!pitIntroStarted && introId != 0)
                     {

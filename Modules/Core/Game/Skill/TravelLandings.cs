@@ -106,7 +106,7 @@ public static partial class Game
         // and would retire this one (current) with its cost already paid.
         double interval = cast.Value / 1000d;
         double windup = triggered ? 0 : interval
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         int repeats = triggered || vaal ? 0 : SpellRepeats(player, gem.Id, gem.Effect);
         SacrificeUse? sacrifice = null;
         for (int repeat = 0; repeat <= repeats; repeat++)

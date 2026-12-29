@@ -40,6 +40,18 @@ public interface IVillageOreSink
 {
     /// <summary>Adds <paramref name="amount"/> of <paramref name="resource"/> to <paramref name="player"/>'s town.</summary>
     void GrantResource(Player player, VillageResourceKind resource, long amount, string source);
+
+    /// <summary>
+    /// Commits <paramref name="amount"/> of <paramref name="resource"/> without starting a background client sync;
+    /// callers follow up with <see cref="SyncResourceStateAsync"/> at the intended point in wire order.
+    /// </summary>
+    void GrantResourceDeferredSync(Player player, VillageResourceKind resource, long amount, string source) =>
+        GrantResource(player, resource, amount, source);
+
+    /// <summary>
+    /// Performs a single awaited client sync after a deferred-sync grant. Default is a no-op for custom sinks.
+    /// </summary>
+    Task SyncResourceStateAsync(Player player, string source) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -107,12 +119,31 @@ public static class VillageResourceHooks
     /// Grants a Settlers resource to <paramref name="player"/> through the registered <see cref="IVillageOreSink"/>,
     /// falling back to character module data storage if Kingsmarch town state is not yet attached.
     /// </summary>
-    public static void GrantResource(Player player, VillageResourceKind resource, long amount, string source)
+    public static void GrantResource(Player player, VillageResourceKind resource, long amount, string source) =>
+        GrantResourceCore(player, resource, amount, source, deferSync: false);
+
+    /// <summary>
+    /// Commits a Settlers resource grant without starting a background client sync so callers can await
+    /// <see cref="SyncResourceStateAsync"/> once in the required wire order.
+    /// </summary>
+    public static void GrantResourceDeferredSync(
+        Player player, VillageResourceKind resource, long amount, string source) =>
+        GrantResourceCore(player, resource, amount, source, deferSync: true);
+
+    /// <summary>
+    /// Awaits the registered <see cref="IVillageOreSink"/>'s client sync after a deferred-sync grant.
+    /// </summary>
+    public static Task SyncResourceStateAsync(Player player, string source) =>
+        _sink is { } sink ? sink.SyncResourceStateAsync(player, source) : Task.CompletedTask;
+
+    static void GrantResourceCore(
+        Player player, VillageResourceKind resource, long amount, string source, bool deferSync)
     {
         if (amount <= 0) return;
         if (_sink is { } sink)
         {
-            sink.GrantResource(player, resource, amount, source);
+            if (deferSync) sink.GrantResourceDeferredSync(player, resource, amount, source);
+            else sink.GrantResource(player, resource, amount, source);
             return;
         }
 

@@ -29,6 +29,7 @@ public static partial class Game
         public readonly double Until = until;
         public readonly int SpellMore = spellMore;
         public readonly int SpellIncreased = spellIncreased;
+        public required Buff Display;
         public DamageAura? Aura;
         public Action? RemoveRing;
     }
@@ -67,11 +68,15 @@ public static partial class Game
         if (seconds <= 0) return;
 
         EndVaalRighteousFire(player);
+        int spellMore = Own(Stat.VaalRighteousFireSpellDamagePlusPctFinal);
         var state = new VaalRighteousFireState(player.Area, player.ProjectileEpoch, AreaTime(player) + seconds,
-            Own(Stat.VaalRighteousFireSpellDamagePlusPctFinal), Own(Stat.RighteousFireSpellDamagePlusPct));
+            spellMore, Own(Stat.RighteousFireSpellDamagePlusPct))
+        {
+            Display = new(VaalRighteousFireBuff, player.Id, paid.Skill,
+                Values: [unchecked((uint)spellMore)], U68: Buff.Seconds(seconds)),
+        };
         VaalRighteousFires.AddOrUpdate(player, state);
-        state.Area.Buffs.Set(player.Id, new(VaalRighteousFireBuff, player.Id, paid.Skill,
-            Values: [unchecked((uint)state.SpellMore)], U68: Buff.Seconds(seconds)));
+        state.Area.Buffs.SetForEntity(player, state.Display);
         MarkPlayerStats(player, PlayerStatStep.Sources);
 
         int radius = RighteousFireRadius(player, gem.Stats);
@@ -101,7 +106,8 @@ public static partial class Game
             },
         };
         StartDamageAura(player, state.Aura);
-        AfterSeconds(player, seconds, () => EndVaalRighteousFire(player, state));
+        void End() => EndVaalRighteousFire(player, state);
+        AfterSeconds(player, seconds, End, cancelled: End);
     }
 
     static void EndVaalRighteousFire(Player player, VaalRighteousFireState? expected = null)
@@ -112,17 +118,17 @@ public static partial class Game
         {
             if (!VaalRighteousFires.TryGetValue(player, out var current) || !ReferenceEquals(current, state)) return;
             VaalRighteousFires.Remove(player);
-            state.Area.Buffs.Clear(player.Id, VaalRighteousFireBuff, player.Id);
+            state.Area.Buffs.ClearIfCurrent(player.Id, state.Display);
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
         void Remove(GameArea area)
         {
-            if (state.Aura is { } aura)
+            if (state.Aura is { Mark: { } mark } aura)
             {
                 foreach (uint monster in aura.Marks.Keys)
-                    area.Buffs.Clear(monster, VaalRighteousFireBurn, player.Id);
+                    area.Buffs.ClearIfCurrent(monster, mark);
                 foreach (var (monster, _) in aura.Left)
-                    area.Buffs.Clear(monster, VaalRighteousFireBurn, player.Id);
+                    area.Buffs.ClearIfCurrent(monster, mark);
             }
             state.RemoveRing?.Invoke();
         }

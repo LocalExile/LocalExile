@@ -53,10 +53,9 @@ static class QuestObjectsFeature
         foreach (var (o, flag) in loaded)
         {
             if (ClientHasQuestFlag(player, flag!)) continue;
-            if (TutorialObjects.IsTutorialWall(o.Type) && !ShouldSpawnTutorialWall(player, o.Type, tutorial)) continue;
+            bool isTutorialWall = TutorialObjects.IsTutorialWall(o.Type);
+            if (isTutorialWall && !ShouldSpawnTutorialWall(player, o.Type, tutorial)) continue;
             var blocker = new BlockerObject(o.X, o.Y, o.Angle, o.Scale);
-            await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type), blocker.Blob()),
-                $"0x02bb create room object 0x{id:x} {o.Type} at ({o.X}, {o.Y}), angle {o.Angle:0.###}, scale {o.Scale:0.##}, until quest flag {flag}", wake: true, awaitBirth: false);
             // The server's own wall: the walkable cells across the way (QuestBarriers).
             var guarded = player.Layout.AreaTransitions.Where(t => TransitionFlag(player, t.Transition) == flag)
                 .Select(t => player.Layout.Near((t.Transition.GridX, t.Transition.GridY))).ToList();
@@ -74,9 +73,34 @@ static class QuestObjectsFeature
                     ? QuestBarriers.ForceWallCells(walkable, player.Layout.GridW, player.Layout.GridH, (o.X, o.Y), o.Angle, o.Scale, from, guarded)
                     : QuestBarriers.Cells(walkable, player.Layout.GridW, player.Layout.GridH, (o.X, o.Y), o.Angle, from, guarded)
                 : [];
+            // Install at projection, before the gate can admit a delayed release for the previous
+            // wall with this id. Flag and tutorial checks run outside the dictionary lock.
+            bool created = await global::Game.SendWorldCreate(player, id, () =>
+            {
+                var packet = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type), blocker.Blob());
+                lock (player.QuestRoomObjects) player.QuestRoomObjects[id] = (flag!, cells);
+                return packet;
+            }, $"0x02bb create room object 0x{id:x} {o.Type} at ({o.X}, {o.Y}), angle {o.Angle:0.###}, "
+                + $"scale {o.Scale:0.##}, until quest flag {flag}", wake: true, awaitBirth: false);
+            bool ineligible = !created || ClientHasQuestFlag(player, flag!)
+                || (isTutorialWall && !ShouldSpawnTutorialWall(
+                    player, o.Type, CharacterSaves.Load(CharacterName(player))?.Tutorial));
+            if (ineligible)
+            {
+                bool removed;
+                lock (player.QuestRoomObjects)
+                    removed = player.QuestRoomObjects.TryGetValue(id, out var current)
+                        && ReferenceEquals(current.Cells, cells) && player.QuestRoomObjects.Remove(id);
+                if (removed)
+                {
+                    player.UpdateBarrier();
+                    if (created) await global::Game.ReleaseQuestRoomObject(player, id, flag);
+                }
+                id++;
+                continue;
+            }
             Console.WriteLine($"[gateway] {player.Connection.Remote} room object 0x{id:x}: {cells.Count} walkable cell(s) closed on the server between ({from.X}, {from.Y}) " +
                 $"and {string.Join(", ", guarded)}" + (cells.Count == 0 ? "" : $", from {cells.Min()} to {cells.Max()}"));
-            player.QuestRoomObjects[id] = (flag!, cells);
             player.UpdateBarrier();
             id++;
         }
@@ -106,18 +130,24 @@ static class QuestObjectsFeature
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Layout.Id != TutorialObjects.Strand) return;
         bool hasB1 = false, hasB2 = false;
-        foreach (var (_, (flag, _)) in player.QuestRoomObjects)
-        {
-            if (flag == TutorialObjects.SkillGemTutorialFlag) hasB1 = true;
-            else if (flag == TutorialObjects.SupportGemTutorialFlag) hasB2 = true;
-        }
+        lock (player.QuestRoomObjects)
+            foreach (var (_, (flag, _)) in player.QuestRoomObjects)
+            {
+                if (flag == TutorialObjects.SkillGemTutorialFlag) hasB1 = true;
+                else if (flag == TutorialObjects.SupportGemTutorialFlag) hasB2 = true;
+            }
         if (!hasB1 && !hasB2) return;
         if (ClientHasQuestFlag(player, Quests.CompletedAllTutorials))
         {
-            List<(uint Id, string Flag)> gone = [.. player.QuestRoomObjects
-                .Where(o => o.Value.Flag is TutorialObjects.SkillGemTutorialFlag or TutorialObjects.SupportGemTutorialFlag)
-                .Select(o => (o.Key, o.Value.Flag))];
-            foreach (var (id, _) in gone) player.QuestRoomObjects.Remove(id);
+            List<(uint Id, string Flag)> gone;
+            lock (player.QuestRoomObjects)
+            {
+                gone = [.. player.QuestRoomObjects
+                    .Where(o => o.Value.Flag is TutorialObjects.SkillGemTutorialFlag
+                        or TutorialObjects.SupportGemTutorialFlag)
+                    .Select(o => (o.Key, o.Value.Flag))];
+                foreach (var (id, _) in gone) player.QuestRoomObjects.Remove(id);
+            }
             if (gone.Count > 0) player.UpdateBarrier();
             foreach (var (id, flag) in gone)
                 await global::Game.ReleaseQuestRoomObject(player, id, flag);
@@ -229,15 +259,17 @@ static class QuestObjectsFeature
     {
         var at = nest.At;
         if (player.Instance.ChestOpened(at.X, at.Y, CharacterName(player))) return;
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         double now = AreaTime(player);
-        var (here, stop, arrive) = player.Walk.WalkUpTo(at.X, at.Y, GlyphQuest.NestSize, now);
+        int nestSize = StationaryCollision.Chest(nest.Type, GlyphQuest.NestSize).Size;
+        var (here, stop, arrive) = player.Walk.WalkUpTo(at.X, at.Y, nestSize, now);
         if (!use.Started)   // a lockstep client got its start from the frame pass
             await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
                 $"0x01ab player opens Rhoa Nest 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (player.ActionCount != action || player.Closed) return;
-        if (GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, (at.X, at.Y), GlyphQuest.NestSize))
+        if (player.ActionCount != action || player.Closed || player.LeavingArea || player.PlayerLife <= 0) return;
+        if (GameServer.Core.World.PlayerWalk.InWalkUpRange(
+            player.Walk.Position(AreaTime(player)), (at.X, at.Y), nestSize))
             await OpenRhoaNestCore(player, use.TargetId, nest);
         await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
     }
@@ -267,7 +299,7 @@ static class QuestObjectsFeature
     internal static async Task UseGlyphWall(Player player, InstanceTransfer.UseSkillOnObject use)
     {
         if (player.Glyphs?.Wall is not { } wall) return;
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         double now = AreaTime(player);
         var (here, stop, arrive) = player.Walk.WalkUpTo(wall.X, wall.Y, GlyphQuest.WallSize, now);
         if (!use.Started)   // a lockstep client got its start from the frame pass
@@ -298,7 +330,7 @@ static class QuestObjectsFeature
         bool armed = WeaponIn(player, ActiveMainHand(player)) is not null
             || WeaponIn(player, ActiveOffHand(player)) is not null;
         var dialogue = TutorialObjects.Dialogue(armed, tutorial.WeaponPromptHeard);
-        player.InNpcTalk = true;
+        lock (player.Npcs) player.InNpcTalk = true;
         await Send(player,InstanceNpcs.Talk(id,dialogue.Option),"0x0084 dying exile: class weapon check");
         if (dialogue.BiteAt is not double biteAt)
         {

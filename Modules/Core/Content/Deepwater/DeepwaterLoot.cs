@@ -1151,19 +1151,28 @@ internal static class DeepwaterLoot
 
     /// <summary>Items on the ground in a ring around an object of this size, as just dropped (nothing when the area allows
     /// no loot).</summary>
-    internal static async Task Drop(Player player, int x, int y, int size, string label, IReadOnlyList<ItemDrops.Drop> drops)
+    internal static Task Drop(Player player, int x, int y, int size, string label, IReadOnlyList<ItemDrops.Drop> drops) =>
+        Drop(player, x, y, size, label, drops, delaySeconds: 0, staggerSeconds: 0);
+
+    /// <summary>Commits items into <c>instance.Ground</c> in a ring around an object of this size, then presents them
+    /// through <c>Game.PresentDrops</c> with the requested open delay and fountain stagger.</summary>
+    internal static async Task Drop(Player player, int x, int y, int size, string label, IReadOnlyList<ItemDrops.Drop> drops,
+        double delaySeconds, double staggerSeconds)
     {
         if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
         var rng = AreaRng(player);
         int ring = Math.Max(2, size / 2 + 2);
+        var placed = new List<(uint Id, WorldItemObject Item, string Log)>(drops.Count);
         for (int i = 0; i < drops.Count; i++)
         {
             double angle = i * 2.399963229728653 + rng.NextDouble();
             var at = player.Layout.Near((x + (int)Math.Round(Math.Cos(angle) * ring), y + (int)Math.Round(Math.Sin(angle) * ring)));
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"{label} drops {drops[i].Type.Name} ×{drops[i].Item.StackSize}", justDropped: true);
+            if (id == 0) continue;
+            placed.Add((id, ground, $"{label} drops {drops[i].Type.Name} ×{drops[i].Item.StackSize}"));
         }
+        await global::Game.PresentDrops(player, placed, delaySeconds, staggerSeconds);
     }
 
     /// <summary>Golden Lantern's Glow (BuffDefinitions 2798) with its stacks, one per Golden Lantern used, for the rest of

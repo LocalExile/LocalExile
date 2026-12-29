@@ -3,7 +3,7 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     const ushort CycloneStagesBuffRow = 1305;
-    static readonly RuleTable<Player, CycloneStageState> CycloneStages = new();
+    static readonly PlayerEffectTable<CycloneStageState> CycloneStages = new();
 
     sealed class CycloneStageState(Player player, ushort skill, SupportedGem gem, int action, int generation, double at)
     {
@@ -51,7 +51,7 @@ public static partial class Game
 
     internal static void BeginCycloneStages(Player player, ushort skill, SupportedGem gem, int action, int generation, double at)
     {
-        if (gem.Stats.GetValueOrDefault(Stat.CycloneMaxNumberOfStages) <= 0) return;
+        if (gem.Stats.GetValueOrDefault(Stat.CycloneMaxNumberOfStages) <= 0 || !player.CanPublishToArea) return;
         lock (LevelUpdatesFor(player).Gate)
         {
             var state = new CycloneStageState(player, skill, gem, action, generation, at);
@@ -150,11 +150,11 @@ public static partial class Game
             : ActorScale.Saturate((long)Math.Round((100.0 + basePct) * Math.Max(0, 100 + finalPct) / 100.0) - 100);
         if (player.Frames.Running && player.Area.Stats.HasWritten(player.Id))
         {
-            player.Area.Stats.Set(player.Id, Stat.MovementVelocityPlusPct, publishedPct);
-            player.Area.Stats.Set(player.Id, Stat.CycloneMovementSpeedPlusPctFinal, finalPct);
-            player.Area.Stats.Set(player.Id, Stat.VirtualMovementVelocityPlusPctFinal, finalPct);
-            player.Area.Stats.Set(player.Id, Stat.IsChannelling, active ? 1 : 0);
-            player.Area.Stats.Set(player.Id, Stat.CannotBeKnockedBack,
+            player.Area.Stats.SetForPlayer(player, Stat.MovementVelocityPlusPct, publishedPct);
+            player.Area.Stats.SetForPlayer(player, Stat.CycloneMovementSpeedPlusPctFinal, finalPct);
+            player.Area.Stats.SetForPlayer(player, Stat.VirtualMovementVelocityPlusPctFinal, finalPct);
+            player.Area.Stats.SetForPlayer(player, Stat.IsChannelling, active ? 1 : 0);
+            player.Area.Stats.SetForPlayer(player, Stat.CannotBeKnockedBack,
                 active ? 1 : CharacterPlayerStats(player).GetValueOrDefault(Stat.CannotBeKnockedBack));
         }
         player.ApplyMovementSpeedAt(at, forceRelay: true, movementPctOverride: publishedPct);
@@ -201,13 +201,22 @@ public static partial class Game
         ActorScale.Saturate((long)state.BaseMovement
             + (player.Connection.LockstepClient ? (long)state.MovementPerStage * state.Stages : 0));
 
+    // The stage override is separate from the whole stat list. A decay during a roster
+    // gap can leave a written count even when the last stage and its timer are gone.
+    static void RestoreCycloneStages(Player player)
+    {
+        int count = CycloneStages.TryGetValue(player, out var state) && state.InArea(player)
+            && player.PlayerLife > 0 ? state.Stages : 0;
+        PublishCycloneStages(player, count);
+    }
+
     static void PublishCycloneStages(Player player, int count)
     {
-        player.Area.Stats.Set(player.Id, Stat.CycloneCurrentNumberOfStages, count);
+        player.Area.Stats.SetForPlayer(player, Stat.CycloneCurrentNumberOfStages, count);
         if (count > 0)
-            player.Area.Buffs.Set(player.Id, new(CycloneStagesBuffRow, player.Id, Stacks: (ushort)count, KeepInstance: true));
+            player.Area.Buffs.SetForPlayer(player, new(CycloneStagesBuffRow, player.Id, Stacks: (ushort)count, KeepInstance: true));
         else
-            player.Area.Buffs.Clear(player.Id, CycloneStagesBuffRow, player.Id);
+            player.Area.Buffs.ClearForPlayer(player, CycloneStagesBuffRow, player.Id);
         SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
     }
 

@@ -1842,7 +1842,8 @@ public sealed class BreachFortress
         };
         if (BreachRulesets.EstablishedState(wireState, state.CoreX, state.CoreY, isSkyFortress: true) is { } st)
             await Broadcast(members, st, $"0x02c9 EstablishedBrequelEncounterRules (Fortress) state={wireState}");
-        if (BreachRulesets.EstablishedWave(state.Phase == PhaseDefense ? state.Wave : 0, state.Phase == PhaseDefense ? state.TotalWaves : 0) is { } wv)
+        if (BreachRulesets.EstablishedWave(state.Phase == PhaseDefense ? Math.Max(0, state.Wave - 1) : 0,
+                state.Phase == PhaseDefense ? state.TotalWaves : 0) is { } wv)
             await Broadcast(members, wv, null);
         int remaining = Math.Max(0, state.MaxHits - state.HitsTaken);
         bool shielded = members.Count > 0 && state.ShieldUntil > AreaTime(members[0]);

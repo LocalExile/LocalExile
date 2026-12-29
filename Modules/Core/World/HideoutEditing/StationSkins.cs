@@ -90,18 +90,20 @@ static partial class HideoutEditingFeature
             member.RemoveBlocker(id);
             if (id == member.StashObject) member.StashOpen = false;
             if (id == member.GuildStashObject) member.GuildStashOpen = false;
-            if (id == member.CraftingBenchObject && member.BenchOpen)
-            {
-                member.BenchOpen = false;
+            if (id == member.CraftingBenchObject)
                 (benches ??= []).Add(member);
-            }
             member.SetHideoutDoodad(id, null);
         }
         if (benches is not null)
             foreach (var viewer in benches)
             {
+                long closeGen = await global::Game.CloseBenchStateOnSendGate(viewer);
                 if (viewer.Closed || viewer.LeavingArea) continue;
-                try { await RefreshBenchBalance(viewer, clear: true); }
+                try
+                {
+                    await RefreshBenchBalance(viewer, clear: true,
+                        still: () => global::Game.NoBenchOpenSince(viewer, closeGen));
+                }
                 catch (Exception ex) when (IsDisconnectError(ex)) { }
             }
     }

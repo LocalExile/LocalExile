@@ -1562,7 +1562,7 @@ public sealed partial class AbyssEncounter
                 stats[Stat.BaseItemFoundQuantityPlusPct] += consortPriorPits * 25;
                 stats[Stat.BaseItemFoundRarityPlusPct] += consortPriorPits * 25;
                 var affixes = MonsterModRolls.Roll(variety, state.Level, MonsterRarity.Rare, state.Random,
-                    alone: true, count: consortPriorPits).Affixes;
+                    alone: true, consortPriorPits, forced: null, "abyss_monster").Affixes;
                 var unique = MonsterModRolls.Roll(variety, state.Level, rarity, state.Random, alone: true);
                 inherited = MonsterModRolls.Create([.. unique.Mods, .. affixes], unique.NameWords, rarity, state.Level);
             }
@@ -1571,13 +1571,14 @@ public sealed partial class AbyssEncounter
         else if (soul is not null)
         {
             rarity = (MonsterRarity)Math.Max((int)rarity, (int)soul.Rarity);
-            var tags = MonsterModRolls.TagsOf(variety, rarity, alone: true);
+            var tags = new HashSet<string>(MonsterModRolls.TagsOf(variety, rarity, alone: true)) { "abyss_monster" };
             var affix = soul.Affixes.Select(MonsterModRolls.Mods.ByHash).FirstOrDefault(mod => mod is not null
                 && mod.Domain == MonsterModCatalog.Domain && mod.GenerationType is MonsterModCatalog.Prefix or MonsterModCatalog.Suffix
                 && mod.Level <= state.Level && mod.WeightFor(tags) > 0 && MonsterModCatalog.SupportOf(mod) != MonsterModCatalog.Support.None);
             // ESTIMATED: carry one eligible native affix until inheritance rates are measured on the reference server.
             if (affix is not null)
-                inherited = MonsterModRolls.Roll(variety, state.Level, rarity, state.Random, alone: true, forced: [affix]);
+                inherited = MonsterModRolls.Roll(variety, state.Level, rarity, state.Random, alone: true, count: null,
+                    [affix], "abyss_monster");
         }
         uint id = await SpawnMonster(player, variety, state.Level, rarity, cell.X, cell.Y,
             mods: inherited, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)),

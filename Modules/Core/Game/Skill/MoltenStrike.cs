@@ -154,7 +154,7 @@ public static partial class Game
     public static double MoltenStrikeContactDelay(Player player, int effect, double attackSeconds, ushort sequence,
         out string? clip, out double fraction, out double earliestSeconds)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         var weapon = AnimationWeaponProfileFor(player);
         double latestLimit = Math.Max(0, attackSeconds - AttackTiming.LandMargin);
         if (SkillsFor(player).EffectId(effect) is { } effectId
@@ -410,7 +410,10 @@ public static partial class Game
             var ailmentStats = WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand,
                 otherWeapon: hand == AttackHand.Both ? OffhandWeaponFor(player)?.LocalSources : null,
                 weaponClass: attackSource.ItemClass);
-            var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, skillStats, local), playerStats, skillStats, offHand);
+            var blind = WithWeaponHandBlind(
+                BlindHitInput.Capture(playerStats, skillStats, local)
+                    .WithWeapon(hand == AttackHand.Both ? OffhandWeaponFor(player)?.LocalSources : null),
+                playerStats, skillStats, offHand || hand == AttackHand.Both && OffhandWeaponFor(player) is not null);
             bool allDamageChills = MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, attackSource);
             var swingWeapon = OffHandSwing(player, hand);
             var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
@@ -538,7 +541,9 @@ public static partial class Game
                 {
                     ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now,
                         cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).PreventsKill(m, now),
-                        skillStats: skillStats, meleeKill: true);
+                        skillStats: skillStats, meleeKill: true,
+                        onAccepted: hallowingFlame is null ? null
+                            : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
                     continue;
                 }
                 double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));

@@ -112,7 +112,9 @@ public static partial class Game
             && (triggeredCurrent?.Invoke() ?? true)
             && (cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken));
         double delay;
-        delay = immediate ? 0 : sealDelay + castMs / 1000.0 * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+        delay = immediate ? 0
+            : sealDelay + castMs / 1000.0
+                * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
         if (!immediate) await AreaDelay(player, Math.Max(0.05, delay));
         await WhilePaused(player);
         if (!Current())

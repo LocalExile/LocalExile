@@ -6,6 +6,94 @@ public static partial class Game
 {
     sealed class AtlasJewelPickupAbortedException(string message, Exception? innerException = null) : Exception(message, innerException);
 
+    // A committed change may wait behind another packet (even the other player's trade close).
+    // Keep independent changes, but never replay a replaced, moved or newly reserved item.
+    internal static Task SendInventoryDelta(Player player, byte row, IReadOnlyList<uint> removed,
+        IReadOnlyList<InventoryItem> added, string log)
+    {
+        var items = ItemsOf(player);
+        return SendPrivateImmediate(player, () =>
+        {
+            var current = items.Items(row);
+            var keep = added.Where(i => current.Contains(i) && !items.IsOffered(i.Id)).ToList();
+            if (keep.Count != added.Count)
+            {
+                var stale = added.Except(keep).Select(i => i.Id).ToHashSet();
+                removed = [.. removed.Where(id => !stale.Contains(id))];
+            }
+            if (removed.Count == 0 && keep.Count == 0) return null;
+            return InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), removed, keep);
+        }, log);
+    }
+
+    // Keep the cells reserved until their restore reaches the wire. Otherwise a pickup can
+    // remove an item before the delayed restore adds it back with a newer revision.
+    internal static async Task RestoreOfferView(Player player, IReadOnlySet<uint>? hidden = null)
+    {
+        var items = ItemsOf(player);
+        var restore = items.OfferedInPlace().Where(i => hidden is null || hidden.Contains(i.Item.Id));
+        foreach (var group in restore.GroupBy(i => i.Row))
+        {
+            // A vendor leaves a locked imprint that the client must remove before re-adding the id.
+            var back = group.Select(i => i.Item).ToList();
+            await SendImmediate(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(group.Key),
+                items.NextRevision(group.Key), hidden is null ? [.. back.Select(i => i.Id)] : [], back),
+                $"0x00bf trade cancelled: restore {back.Count} item(s)");
+        }
+    }
+
+    internal static async Task ReleaseOffers(Player player)
+    {
+        foreach (var (row, item) in ItemsOf(player).CancelOffers())
+            if (PromoteReturnedOffhand(player, row, item) is { } promoted)
+                await SendOffhandPromotion(player, row, promoted);
+    }
+
+    // Picking up the main hand leaves a reserved offhand in place. Revisit that exact
+    // weapon after cancellation or take-back, using the ordinary pickup rules.
+    internal static InventoryItem? PromoteReturnedOffhand(Player player, byte row, InventoryItem item)
+    {
+        if (row is not (PlayerInventories.Offhand1 or PlayerInventories.Offhand2)) return null;
+        var items = ItemsOf(player);
+        byte main = (byte)(row - 1);
+        bool equipped = ItemModStats.EquipmentRows.Contains(main);
+        using (ProjectileMutation(player, advance: false, phase: "offhand returned from offer"))
+        {
+            if (items.Items(main).Count != 0 || !items.Items(row).Contains(item)) return null;
+            var sources = equipped ? PlayerSkillSourcesLocked(player) : [];
+            if (items.PromoteOffhand(main, ShapeOf) is not { } moved) return null;
+            if (equipped) ReconcileEquipmentChangeLocked(player, sources);
+            return moved;
+        }
+    }
+
+    // Private inventory changes can follow the trade close during departure. The world no longer
+    // accepts equipment updates then. A refused transfer needs a fresh snapshot in the retained area.
+    internal static Task RefreshReturnedWeapon(Player player) =>
+        Interlocked.Exchange(ref player.PendingEquipmentRefresh, 0) != 0 && !player.Closed
+            ? SendEquipment(player, ItemsOf(player)) : Task.CompletedTask;
+
+    internal static async Task SendOffhandPromotion(Player player, byte row, InventoryItem promoted, bool hidden = false)
+    {
+        if (player.Closed) return;
+        byte main = (byte)(row - 1);
+        if (!hidden)
+            await SendInventoryDelta(player, row, [promoted.Id], [], $"0x00bf returned item {promoted.Id} leaves the off hand");
+        await SendInventoryDelta(player, main, [], [promoted], $"0x00bf returned item {promoted.Id} moves to the main hand");
+        if (ItemModStats.EquipmentRows.Contains(main))
+        {
+            if (player.LeavingArea)
+            {
+                Interlocked.Exchange(ref player.PendingEquipmentRefresh, 1);
+                // Cancellation may have resumed the player while the refresh was being registered.
+                if (!player.LeavingArea) await RefreshReturnedWeapon(player);
+            }
+            else await SendEquipment(player, ItemsOf(player));
+        }
+        await GameEvents.RunInventoryChanged(player, row);
+        await GameEvents.RunInventoryChanged(player, main);
+    }
+
     // C→S 0x28: a click on an item. It moves to the cursor inventory (row 12) in one save (PlayerInventories.PickUp): one 0xbf
     // removes it from its inventory, another adds it to the cursor at (0, 0). Refused (logged) when the cursor already holds an
     // item or the item is not there.
@@ -37,15 +125,7 @@ public static partial class Game
                 var sourcesBefore = equipped ? PlayerSkillSourcesLocked(player) : [];
                 picked = items.PickUp(row, pick.ItemId);
                 if (picked is not null && promotesOffhand) promoted = items.PromoteOffhand(row, ShapeOf);
-                if (picked is not null && equipped)
-                {
-                    using (new PlayerStatScope(player, fresh: true))
-                    {
-                        RecomputePoolsAndSpeed(player);
-                        ReconcileBeastCompanionsLocked(player);
-                        ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
-                    }
-                }
+                if (picked is not null && equipped) ReconcileEquipmentChangeLocked(player, sourcesBefore);
                 if (picked is { } taken)
                 {
                     equipmentOutputs.Add((InstanceItems.InventoryChange(pick.InventoryId, items.NextRevision(row),
@@ -390,7 +470,7 @@ public static partial class Game
             var changed = items.ChangeSocketedGems((_, _, socket) =>
                 GemLevelUpReady(player, socket.Gem!) ? NextGemLevel(player, socket.Gem!, out _) : null,
                 (before, after) => ConsumeLeveledSupports(player, before, after));
-            if (changed.Count != 0) ReconcileLeveledGemSourcesLocked(player, sourcesBefore);
+            if (changed.Count != 0) ReconcileEquipmentChangeLocked(player, sourcesBefore);
             return changed;
         }
     }
@@ -426,7 +506,7 @@ public static partial class Game
                     sockets[(int)s.Socket] = sockets[(int)s.Socket] with { Gem = next };
                     return ConsumeLeveledSupports(player, it, it with { Sockets = sockets });
                 });
-                if (after is not null) ReconcileLeveledGemSourcesLocked(player, sourcesBefore);
+                if (after is not null) ReconcileEquipmentChangeLocked(player, sourcesBefore);
             }
         }
         if (after is null || next is null)
@@ -450,7 +530,7 @@ public static partial class Game
         await CheckGemLevelAchievements(player, next, level + 1);
     }
 
-    static void ReconcileLeveledGemSourcesLocked(Player player, IReadOnlyList<PlayerSkillSource> sourcesBefore)
+    static void ReconcileEquipmentChangeLocked(Player player, IReadOnlyList<PlayerSkillSource> sourcesBefore)
     {
         using var scope = new PlayerStatScope(player, fresh: true);
         RecomputePoolsAndSpeed(player);

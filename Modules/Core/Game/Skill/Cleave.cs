@@ -29,8 +29,8 @@ public static partial class Game
         public int AoeMorePct, LowLifeMorePct;
     }
 
-    static readonly RuleTable<Player, VaalCleaveStolenState> VaalCleaveStolenBuffs = new();
-    static readonly RuleTable<Player, VaalCleaveExecutionerState> VaalCleaveExecutionerBuffs = new();
+    static readonly PlayerEffectTable<VaalCleaveStolenState> VaalCleaveStolenBuffs = new();
+    static readonly PlayerEffectTable<VaalCleaveExecutionerState> VaalCleaveExecutionerBuffs = new();
 
     internal static bool CleaveAttack(string? effect) =>
         effect is "Cleave" or "CleaveAltX" or "CleaveAltY" or "CleaveRoyale" or "VaalCleave";
@@ -92,7 +92,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> playerStats)
     {
         if (!victim.Hostile || victim.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
-            || player.PlayerLife == 0 || player.LeavingArea) return;
+            || player.PlayerLife == 0 || !player.CanPublishToArea) return;
         var area = player.Area;
         double now = area.Time;
         int execMs = skill.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration);
@@ -106,7 +106,7 @@ public static partial class Game
             int lowLifeMore = skill.GetValueOrDefault(VaalCleaveExecutionerLowLifeStat);
             bool active = VaalCleaveExecutionerBuffs.TryGetValue(player, out var exec)
                 && ReferenceEquals(exec.Area, area) && exec.Until > now;
-            if (!active)
+            if (!active || now + execSec < exec!.Until)
             {
                 ClearVaalCleaveExecutioner(player);
                 exec = new(area, player.Id);
@@ -130,7 +130,8 @@ public static partial class Game
         if (stealSec <= 0) return;
         bool stolenActive = VaalCleaveStolenBuffs.TryGetValue(player, out var stolen)
             && ReferenceEquals(stolen.Area, area) && stolen.Until > now;
-        if (!stolenActive)
+        // An existing callback can follow an extension, but cannot wake up any earlier.
+        if (!stolenActive || now + stealSec < stolen!.Until)
         {
             ClearVaalCleaveStolen(player);
             stolen = new(area, player.Id);

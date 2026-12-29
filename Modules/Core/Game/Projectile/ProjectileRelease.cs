@@ -186,8 +186,8 @@ public static partial class Game
         // Vaal Lightning Arrow uses the native barrage stat for its own redirecting volley.
         // A Barrage fits its whole volley in the attack time, so its count is settled here: arrows gained later wait.
         int minionArrows = attack ? MinionArrowsFor(player, gem.Effect) : 0;
-        int barrageArrows = attack ? BowArrowsFor(player, gem.Effect) + minionArrows : 0;
-        int arrowGains = ChargesOf(player).BowArrowsGains;
+        var (bowArrows, arrowGains) = attack ? BowVolleyFor(player, gem.Effect) : default;
+        int barrageArrows = bowArrows + minionArrows;
         int barrageCount = attack && !nativeBarrage && effect != VaalLightningArrowEffect
             ? BarrageSupportCount(player, skillId, gem.Effect, barrageArrows) : 0;
         // On a lockstep client every action the server starts is one the client runs: a Move started before the release
@@ -201,13 +201,12 @@ public static partial class Game
         // A Spectral Throw's own weapon leaves on the client's swing (SpectralThrowRelease), without the server-object lead.
         double attackSeconds = attack ? SupportedAttackSeconds(player, skillId, sequence) : 0;
         double? thrown = attack && (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect) || IsSpectralHelix(effect))
-            ? SpectralThrowRelease.Delay(player, Environment.GetEnvironmentVariable("Game_PLAYER_AO")
-                ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject, AnimationWeaponProfileFor(player),
+            ? SpectralThrowRelease.Delay(player, PlayerAnimatedObject(player), AnimationWeaponProfileFor(player),
                 attackSeconds)
             : null;
         double delay = thrown is { } swing ? swing
             : attack ? AttackReleaseDelay(AttackContactDelay(player, attackSeconds, false))
-            : cast.Value / 1000d * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            : cast.Value / 1000d * Animations.SpellRelease(VisualClassFor(player).AnimatedObject);
         int epoch = player.ProjectileEpoch;
         VaalUseReservation? payment = null;
         if (SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is not null)
@@ -790,7 +789,7 @@ public static partial class Game
         // Arrow's clip) has attack1_bow's contact and position. Released at the feet 1.5 cells ahead, the arrow showed up
         // inside the body at the ground instead of at the bow.
         var release = spell ? null : Animations.AttackContactPoint(
-            Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject,
+            PlayerAnimatedObject(player),
             AnimationWeaponProfileFor(player));
         // 3.29.3c client spawn forward offset (0x141ba7840 -> 0x141ba7c30): 30 world units (~2.76 cells) unless
         // projectile_uses_contact_position, projectile_firing_forward_distance_override, or projectiles_not_offset applies.

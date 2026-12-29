@@ -19,6 +19,8 @@ public sealed class Spot(uint id, int x, int y)
     public double NextFire;
     internal bool? CounterOverride;
     internal SeismicCascade? Seismic;
+    /// <summary>The <see cref="NextFire"/> the tower was last shown gathering power for.</summary>
+    internal double Gathered;
     /// <summary>Registered GrantedEffects skill ids (0x4100+, disjoint from monster kit 0x4000..0x401f) indexed by Empowering tier 0..3.</summary>
     public ushort[] SkillIds = [];
     /// <summary>Parent EmptyAction* skill id for combo-cast towers (Fireball 1..3, Freezebolt), played via 0x01cd before 0x01ce triggered child.</summary>
@@ -44,17 +46,24 @@ internal readonly record struct LightningStormZone(uint Tower, ushort ImpactSkil
 
 internal readonly record struct PendingPetrification(double StartsAt, double Duration, int HitsToBreak, IReadOnlyDictionary<uint, int> Stats);
 
-internal sealed record SeismicCascade(int Count, double Interval, double Start, double Range, int Damage, double StunSeconds, string Source)
+/// <summary>A Seismic Tower at work: <paramref name="Count"/> waves of <paramref name="Lines"/> cascades.</summary>
+internal sealed record SeismicCascade(int Count, int Lines, double Interval, double Start, double Range, int Damage,
+    double StunSeconds, string Source)
 {
     public int Fired { get; set; }
 }
+
+/// <summary>One burst of a cascade, the larger one at its end when <paramref name="Last"/>. A wave hits an enemy once:
+/// its bursts share <paramref name="Struck"/>.</summary>
+internal sealed record SeismicBurst(Spot Tower, SeismicCascade Wave, (int X, int Y) At, int Step, bool Last, double Due,
+    HashSet<uint> Struck);
 
 internal sealed record ShockGroundPatch(uint Id, (int X, int Y) Position, double Until, bool AffectsLightning, int BaseMagnitude, Func<uint, int> Attacker)
 {
     public HashSet<uint> Targets { get; } = [];
 }
 
-public readonly record struct TowerMeteor((int X, int Y) At, double Due, double Radius, int Damage,
+public readonly record struct TowerMeteor(Spot Tower, (int X, int Y) At, double Due, double Radius, int Damage,
     bool BypassesImmunity, bool AlwaysStuns, int BurningDps, int BurningMs, string TowerName);
 
 public enum Phase { Ready, Building, Running, Won, Lost }
@@ -75,8 +84,17 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public byte PumpTransition = 1;
     public int PumpStep;
     public BlightLayout.Plan? Plan;
+    /// <summary>The plan the defence will start with, laid ahead.</summary>
+    internal BlightLayout.Plan? Laid;
     public readonly Dictionary<uint, Spot> Spots = [];
+    /// <summary>The plan's foundations (their indexes) that no open lane runs along yet: not created so far.</summary>
+    public readonly HashSet<int> HiddenFoundations = [];
+    /// <summary>While <see cref="BlightEncounter.Start"/> still creates the lane markers: a tick must not update them
+    /// before that.</summary>
+    internal bool Starting;
     internal BlightTowers.TowerLayout? Towers;
+    /// <summary>Who is in the area, as of the last tick.</summary>
+    internal IReadOnlyList<Player> Viewers = [];
     internal readonly AreaGrid TowerTargets = new();
     internal readonly List<EntityId> NearbyTargets = [];
     internal int Stepping;
@@ -113,6 +131,15 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly List<BurningGroundZone> BurningGrounds = [];
     internal readonly List<ShockGroundPatch> ShockGrounds = [];
     public readonly List<TowerMeteor> Meteors = [];
+    internal readonly List<SeismicBurst> SeismicBursts = [];
+    /// <summary>When the last attack drawn for a tower's minion hits, by the minion's id.</summary>
+    internal readonly Dictionary<uint, double> MinionShots = [];
+    /// <summary>Objects drawn for the towers' attacks; they do nothing.</summary>
+    internal readonly List<TowerVisual> TowerVisuals = [];
+    /// <summary>The ring drawn around each tower that works on an area, by the tower's id.</summary>
+    internal readonly Dictionary<uint, TowerRing> TowerRings = [];
+    /// <summary>The <c>petrified</c> buff instance of each monster a Stone Gaze Tower holds, for the client.</summary>
+    internal readonly Dictionary<uint, ushort> StoneBuffs = [];
     /// <summary>Monsters enhanced by Empowering/Imbuing/Smothering towers under Scarab of Invigoration (Buff 2462).</summary>
     public readonly Dictionary<uint, int> EnhancedMonsters = [];
     public readonly Dictionary<uint, ushort> InvigoratedBuffInstances = [];
@@ -166,6 +193,7 @@ public sealed class SavedDefence
     public double StartedAt, EndedAt = double.PositiveInfinity, EncounterDuration;
     public int[] PumpStates = [];
     public List<SavedSpot> Spots = [];
+    public List<int> HiddenFoundations = [];
     public Dictionary<int, double> LaneNext = [];
     public Dictionary<int, int> LaneSpawned = [];
     public Dictionary<int, int> LaneEncounterTypes = [];
@@ -178,6 +206,9 @@ public sealed class SavedDefence
     public List<BlightChestState> Chests = [];
     public List<LanePortalVisual> LanePortals = [];
     public List<PathSegmentVisual> PathSegments = [];
+    public List<TowerVisual> TowerVisuals = [];
+    public Dictionary<uint, TowerRing> TowerRings = [];
+    public Dictionary<uint, ushort> StoneBuffs = [];
     public List<(Item Item, string? Killer)>? BankedLoot;
 }
 
@@ -286,7 +317,8 @@ public sealed class BlightEncounter
     public static readonly string[] PumpStateNames =
         ["ready_to_build", "health", "ui_description", "next_path", "activated", "success", "fail", "build_step", "ready_to_start"];
 
-    const int PumpHealth = 1, PumpNextPath = 3, PumpActivated = 4, PumpSuccess = 5, PumpFail = 6, PumpBuildStep = 7, PumpReadyToStart = 8;
+    const int PumpReadyToBuild = 0, PumpHealth = 1, PumpNextPath = 3, PumpActivated = 4, PumpSuccess = 5,
+        PumpFail = 6, PumpBuildStep = 7, PumpReadyToStart = 8;
 
     /// <summary>The pump's component order (the .ot): the indexes of the components a defence updates.</summary>
     const byte PumpStateMachine = 6, PumpTransitionable = 7, PumpInteraction = 10;
@@ -317,7 +349,7 @@ public sealed class BlightEncounter
     // Separate the additional Blightheart wave from the ordinary spawns.
     const int AdditionalWaveDelayFrames = 60;
 
-    /// <summary>The empty foundations go 44 frames after the defence ends.</summary>
+    /// <summary>The foundations and the towers on them go 44 frames after the defence ends.</summary>
     public const int FoundationsGoFrames = 44;
 
     static readonly (int Frame, int State, int Value, int Transition)[] PumpTimeline =
@@ -496,7 +528,7 @@ public sealed class BlightEncounter
     static double Frames(int frames) => frames * Program.FrameMs / 1000.0;
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
-    static List<Player> Members(Player player)
+    internal static List<Player> Members(Player player)
     {
         var members = InGame.Keys.Where(c => c.HasClient && ReferenceEquals(c.Instance, player.Instance) && Current(c)).ToList();
         if (!members.Contains(player) && Current(player)) members.Insert(0, player);
@@ -512,19 +544,58 @@ public sealed class BlightEncounter
 
     static bool Framed(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
-    internal static async Task Shared(Player player, Func<Player, Task> send)
+    internal static Task Shared(Player player, Func<Player, Task> send) => TryShared(player, async member =>
     {
-        if (Framed(player))
+        var delivery = send(member);
+        // The chest and encounter callbacks also pass creates through the Task-only delegate.
+        if (delivery is Task<bool> admitted) return await admitted;
+        await delivery;
+        return true;
+    });
+
+    /// <summary>Publish once through a live framed viewer, then to each viewer still on direct output.
+    /// A rejected frame write leaves the next framed viewer free to try.</summary>
+    internal static async Task<bool> TryShared(Player player, Func<Player, Task<bool>> send)
+    {
+        if (player.Instance is not { } instance) return false;
+        var peers = instance.PlayersSnapshot;
+        bool scoped = Program.ViewOf.Value is not null;
+        bool accepted = false, framedAccepted = false;
+        HashSet<Player>? rejected = null;
+        // AreaDelta.Add installs the shared create before the frame flushes. RecordDirect can then reuse it.
+        for (int pass = 0; pass < 2; pass++)
+        for (int i = -1; i < peers.Length; i++)
         {
-            try { await send(player); }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
-            return;
+            var member = i < 0 ? player : peers[i];
+            if (i >= 0 && member == player || member.Instance != instance || !Current(member)
+                || !member.CanPublishToArea || member.Connection.WorldOutput.Closed) continue;
+            bool framed = !scoped && Framed(member);
+            if (pass == 0 && !framed) continue;
+            if (framed && (framedAccepted || rejected?.Contains(member) == true)) continue;
+            // A viewer can join frames during a direct write, before that write is available for replay.
+            // Once a direct send succeeds, catch up each such viewer on the existing object sequence.
+            // A new broadcast create would replace it and forget the viewers who already got their copy.
+            bool catchUp = framed && accepted;
+            bool delivered;
+            try
+            {
+                if (catchUp) Program.ViewOf.Value = member;
+                delivered = await send(member);
+            }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException
+                or OperationCanceledException || e is InvalidOperationException
+                && (!Current(member) || member.Connection.WorldOutput.Closed)) { delivered = false; }
+            finally { if (catchUp) Program.ViewOf.Value = null; }
+            if (!delivered)
+            {
+                if (pass == 0) (rejected ??= []).Add(member);
+                continue;
+            }
+            accepted = true;
+            if (framed && !catchUp) framedAccepted = true;
+            if (pass == 0) break;
         }
-        foreach (var member in Members(player))
-        {
-            try { await send(member); }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
-        }
+        return accepted;
     }
 
     static Task Update(Player player, uint id, Func<byte[]> make, string log) => Shared(player, member => SendWorldRecord(member, id, make(), log));
@@ -547,7 +618,8 @@ public sealed class BlightEncounter
         foreach (var member in Members(player))
         {
             member.Connection.SentMonsterTypes.TryAdd(((ushort)row, level), 0);
-            await Send(member, InstanceEntities.MonsterTypes([((ushort)row, level)], preload: 0), log);
+            try { await Send(member, InstanceEntities.MonsterTypes([((ushort)row, level)], preload: 0), log); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
         }
     }
 
@@ -622,7 +694,7 @@ public sealed class BlightEncounter
         {
             var probeRng = new Random(HashCode.Combine(player.Seed, cand.X, cand.Y));
             if (BlightLayout.Pick(BlightTables.Topologies, level, probeRng, blighted: true) is { } topo
-                && BlightLayout.Lay(BlightTables.Nodes, topo, (cand.X, cand.Y), Walkable, probeRng).Lanes.Count > 0)
+                && BlightLayout.HasWay(BlightTables.Nodes, topo, (cand.X, cand.Y), Walkable, probeRng))
                 return cand;
         }
         return ordered[0];
@@ -707,6 +779,7 @@ public sealed class BlightEncounter
                 if (p.Minions is { Count: > 0 }) spot.Minions.AddRange(p.Minions);
                 d.Spots[p.Id] = spot;
             }
+            d.HiddenFoundations.UnionWith(s.HiddenFoundations);
             foreach (var (lane, at) in s.LaneNext) d.LaneNext[lane] = at;
             foreach (var (lane, n) in s.LaneSpawned) d.LaneSpawned[lane] = n;
             foreach (var (lane, et) in s.LaneEncounterTypes) d.LaneEncounterTypes[lane] = et;
@@ -727,6 +800,13 @@ public sealed class BlightEncounter
                 Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
                 BeamRow = seg.BeamRow, Lanes = [.. seg.Lanes], Visual = seg.Visual, Pending = seg.Pending,
             });
+            d.TowerVisuals.AddRange(s.TowerVisuals);
+            foreach (var (tower, ring) in s.TowerRings) d.TowerRings[tower] = ring;
+            foreach (var (id, buff) in s.StoneBuffs)
+            {
+                d.StoneBuffs[id] = buff;
+                d.NextTowerBuffInstance = Math.Max(d.NextTowerBuffInstance, buff);
+            }
             if (s.BankedLoot is not null)
                 foreach (var (item, killer) in s.BankedLoot)
                 {
@@ -806,6 +886,7 @@ public sealed class BlightEncounter
                             Upgrade = s.Upgrade, NextFire = s.NextFire, Minions = [.. s.Minions],
                             CounterOverride = s.CounterOverride,
                         })],
+                        HiddenFoundations = [.. d.HiddenFoundations],
                         LaneNext = new(d.LaneNext), LaneSpawned = new(d.LaneSpawned), LaneEncounterTypes = new(d.LaneEncounterTypes),
                         LaneRewards = new(d.LaneRewards), BossLanes = [.. d.BossLanes], BossOnlyLanes = [.. d.BossOnlyLanes],
                         PathIndex = new(d.PathIndex), Resolved = [.. d.Resolved],
@@ -820,6 +901,8 @@ public sealed class BlightEncounter
                             Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
                             BeamRow = seg.BeamRow, Lanes = [.. seg.Lanes], Visual = seg.Visual, Pending = seg.Pending,
                         })],
+                        TowerVisuals = [.. d.TowerVisuals], TowerRings = new(d.TowerRings),
+                        StoneBuffs = new(d.StoneBuffs),
                         BankedLoot = includeLoot && d.BankedPumpLoot.Count > 0
                             ? [.. d.BankedPumpLoot.Select(i => (i, d.BankedPumpKillers.GetValueOrDefault(i)))] : null,
                     });
@@ -857,6 +940,12 @@ public sealed class BlightEncounter
             if (first)
             {
                 changed = true;
+                // A Blighted map's 20 lanes take 0.1 to 0.2 s to lay: while the area loads, not at the click.
+                if (d.Blighted && d.Phase == Phase.Ready)
+                {
+                    d.PlanSeed = HashCode.Combine(player.Seed, d.Cell.X, d.Cell.Y);
+                    d.Laid = MakePlan(player, d);
+                }
                 await ShowPump(player, d);
                 await BlightCassia.SpawnNearPump(player, d, Members);
                 foreach (var spot in spots) await ShowSpot(player, d, spot);
@@ -964,7 +1053,9 @@ public sealed class BlightEncounter
         if (VarietyOf(spot.Row) is not { } variety) return;
         byte level = d.Level;
         await RegisterType(player, variety.Row, level, $"0x0020 monster type {variety.Id}@{level}");
-        var states = SpotStates(variety, spot);
+        bool done;
+        lock (d) done = d.Phase is Phase.Won or Phase.Lost;
+        var states = SpotStates(variety, spot, done);
         var (skills, tierSkills, emptyActionId, triggeredTierSkills) = spot.Row > 0
             ? BuildTowerSkills(player, variety, level)
             : ([], [], (ushort)0, []);
@@ -982,14 +1073,25 @@ public sealed class BlightEncounter
         uint type = InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level));
         await Shared(player, member => SendWorldCreate(member, spot.Id, () => InstanceEntities.CreateObject(spot.Id, type, blob),
             $"Blight {variety.Name} 0x{spot.Id:x}", wake: true, awaitBirth: false));
+        if (done) return;
+        // A defence that ended during the create sent encounter_done before a client had the object: send it again.
+        lock (d)
+            if (d.Phase is not (Phase.Won or Phase.Lost) || !d.Spots.ContainsKey(spot.Id)) return;
+        states = SpotStates(variety, spot, done: true);
+        await Update(player, spot.Id, () => InstanceEntities.StateMachineUpdate(spot.Id, SpotStateMachine, states),
+            $"Blight 0x{spot.Id:x} encounter_done=1");
     }
 
-    static StateMachineData SpotStates(MonsterCatalog.Variety variety, SpotView spot)
+    // encounter_done (BlightTower.ot shared state) once the defence is over, so the client no longer offers the tower
+    // menu; a tower still rising then stands built, never a partial step with build_pending.
+    static StateMachineData SpotStates(MonsterCatalog.Variety variety, SpotView spot, bool done = false)
     {
         var s = variety.StateMachine!;
+        if (done) s = s.Set("encounter_done", 1);
         if (spot.Row == 0) return s;
         int step = spot.Raising;
-        if (step is > 0 and < RaiseSteps) return s.Set("show_segments", step).Set("building", 1).Set("build_pending", 1);
+        if (!done && step is > 0 and < RaiseSteps)
+            return s.Set("show_segments", step).Set("building", 1).Set("build_pending", 1);
         return s.Set("show_segments", 8).Set("building", spot.Upgrade ? 0 : 1).Set("show_effects", 1).Set("tower_active", 1);
     }
 
@@ -1146,16 +1248,17 @@ public sealed class BlightEncounter
 
     /// <summary>Lane roots grow out while the pump builds and the fight runs: at <c>StartedAt + lane.Delay</c> its
     /// portal opens and any pathway pieces not yet shown switch pending 1 → 2 (the .ot appear animation and minimap
-    /// icon). Shared trunk pieces appear with the first lane that uses them. The lane's waves still start at
-    /// <c>StartedAt + BuildFrames + lane.Delay</c>.</summary>
+    /// icon). Shared trunk pieces and the foundations along them appear with the first lane that uses them. The lane's
+    /// waves still start at <c>StartedAt + BuildFrames + lane.Delay</c>.</summary>
     async Task UpdateLaneRoots(Player player, Defence d, double now)
     {
         if (d.Plan is not { } plan) return;
         List<LanePortalVisual> portals = [];
         List<PathSegmentVisual> segments = [];
+        List<SpotView> spots = [];
         lock (d)
         {
-            if (d.Phase is not (Phase.Building or Phase.Running)) return;
+            if (d.Phase is not (Phase.Building or Phase.Running) || player.Instance is not { } instance) return;
             foreach (var portal in d.LanePortals)
             {
                 if (portal.Lane < 0 || portal.Lane >= plan.Lanes.Count || portal.Appeared
@@ -1168,6 +1271,17 @@ public sealed class BlightEncounter
                     segment.Pending = BlightObjectState.PathwayPendingShown;
                     segments.Add(segment);
                 }
+            }
+            foreach (int i in d.HiddenFoundations.Count > 0 ? d.HiddenFoundations.Order().ToList() : [])
+            {
+                if (now + 1e-6 < d.StartedAt + plan.FoundationDelays.ElementAtOrDefault(i)) continue;
+                d.HiddenFoundations.Remove(i);
+                if (i >= plan.Foundations.Count) continue;
+                var (x, y) = plan.Foundations[i];
+                var spot = new Spot(instance.World.TakeObjectId(), x, y);
+                d.Spots[spot.Id] = spot;
+                d.Towers = null;
+                spots.Add(View(spot));
             }
         }
         foreach (var portal in portals)
@@ -1186,6 +1300,7 @@ public sealed class BlightEncounter
             await Update(player, id, () => InstanceEntities.StateMachineUpdate(id, BlightObjectState.PathwayStateMachineIndex,
                 BlightObjectState.PathwayStates(visual, pending)), $"Blight pathway 0x{id:x} pending {pending}");
         }
+        foreach (var spot in spots) await ShowSpot(player, d, spot);
     }
 
     /// <summary>Updates each pathway beam's visual state (inactive/active/complete) from the lanes that use it.</summary>
@@ -1470,20 +1585,27 @@ public sealed class BlightEncounter
     {
         double now = AreaTime(player);
         var stats = AreaStats(player);
-        List<SpotView> spots;
         lock (d)
         {
             if (d.Phase != Phase.Ready) return;
-            d.PlanSeed = HashCode.Combine(player.Seed, d.Cell.X, d.Cell.Y);
-            if (MakePlan(player, d) is not { } plan)
+            if (d.Laid is null) d.PlanSeed = HashCode.Combine(player.Seed, d.Cell.X, d.Cell.Y);
+        }
+        var laid = d.Laid ?? MakePlan(player, d);
+        lock (d)
+        {
+            if (d.Phase != Phase.Ready) return;
+            if (laid is not { } plan)
             {
                 Console.WriteLine($"[blight] {player.Layout.Id}: pump 0x{d.Pump:x} at {d.Cell} has no walkable lane; the defence does not start");
                 return;
             }
             d.Plan = plan;
             d.Phase = Phase.Building;
+            d.Starting = true;
             d.StartedAt = now;
             d.PumpStates[PumpReadyToStart] = 0;
+            // The only state that takes the pump's own click away (its .ot), also for whoever comes in later.
+            d.PumpStates[PumpReadyToBuild] = 1;
             d.PumpStates[PumpActivated] = 1;
             d.PumpStep = 0;
             int pack = Math.Max(10, 100 + stats.GetValueOrDefault(Stat.MapBlightEncounterPackSizePlusPctFinal));
@@ -1525,18 +1647,20 @@ public sealed class BlightEncounter
 
             for (int lane = 0; lane < plan.Lanes.Count; lane++)
                 d.LaneNext[lane] = now + Frames(BuildFrames) + plan.Lanes[lane].Delay;
-            foreach (var (x, y) in plan.Foundations)
-            {
-                uint id = player.Instance.World.TakeObjectId();
-                d.Spots[id] = new Spot(id, x, y);
-            }
-            spots = [.. d.Spots.Values.Select(View)];
+            d.HiddenFoundations.UnionWith(Enumerable.Range(0, plan.Foundations.Count));
         }
-        await CreateLaneMarkers(player, d);
-        if (d.Plan is not null) await UpdateLaneRoots(player, d, now);
-        await SendPumpStates(player, d, "activated");
-        await Update(player, d.Pump, () => InstanceEntities.ComponentUpdate(d.Pump, PumpInteraction, [0]), $"Blight pump 0x{d.Pump:x} InteractionAction 0");
-        foreach (var spot in spots) await ShowSpot(player, d, spot);
+        try
+        {
+            await CreateLaneMarkers(player, d);
+            await SendPumpStates(player, d, "activated");
+            await Update(player, d.Pump, () => InstanceEntities.ComponentUpdate(d.Pump, PumpInteraction, [0]),
+                $"Blight pump 0x{d.Pump:x} InteractionAction 0");
+            await UpdateLaneRoots(player, d, now);
+        }
+        finally
+        {
+            lock (d) d.Starting = false;
+        }
         await SendResource(player, d);
         await BroadcastHudSnapshot(player, d, now);
         await Tell(player, () => BuildTimer(Frames(BuildFrames)), BuildTimerLog(Frames(BuildFrames)));
@@ -1574,6 +1698,7 @@ public sealed class BlightEncounter
                 bool showLegacyMarkers;
                 lock (d)
                 {
+                    if (d.Starting) continue;
                     phase = d.Phase;
                     showLegacyMarkers = d.ShowLegacyMarkersOnEnter;
                     d.ShowLegacyMarkersOnEnter = false;
@@ -1581,7 +1706,15 @@ public sealed class BlightEncounter
                 if (phase is Phase.Ready) continue;
                 if (showLegacyMarkers) await ShowLaneMarkers(player, d);
                 await Timeline(player, d, now);
-                if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
+                if (phase is Phase.Won or Phase.Lost)
+                {
+                    // Cleanup may have lost its last viewer before it could remove every effect.
+                    if (d.TowerVisuals.Count > 0 || d.StoneBuffs.Count > 0)
+                        await BlightTowerVisuals.Step(player, d, double.PositiveInfinity);
+                    if (d.TowerRings.Count > 0) await BlightTowerVisuals.Rings(player, d, null, now);
+                    await RemoveFoundations(player, d, now);
+                    continue;
+                }
                 await UpdateLaneRoots(player, d, now);
                 await Settle(player, d, now, pump);
                 await RaiseTowers(player, d, now);
@@ -1855,6 +1988,7 @@ public sealed class BlightEncounter
         try
         {
             await BlightTowers.CleanupDefence(player, d, Members);
+            await MarkSpotsDone(player, d);
             foreach (var (id, m) in left)
             {
                 bool sentFailed = false;
@@ -1946,17 +2080,21 @@ public sealed class BlightEncounter
         }
     }
 
+    /// <summary>Clears the defence's ground a moment after it ends, won or lost: the empty foundations and the towers.
+    /// Templar Ingenuity's salvaged towers are chests of their own and stay
+    /// (<see cref="BlightChests.SpawnVictoryChests"/>).</summary>
     async Task RemoveFoundations(Player player, Defence d, double now)
     {
-        List<uint> go;
+        List<(uint Id, int Row)> go;
         lock (d)
         {
             if (now < d.EndedAt + Frames(FoundationsGoFrames)) return;
-            go = [.. d.Spots.Where(s => s.Value.Row == 0).Select(s => s.Key)];
-            foreach (uint id in go) d.Spots.Remove(id);
+            go = [.. d.Spots.Select(s => (s.Key, s.Value.Row))];
+            d.Spots.Clear();
             if (go.Count > 0) d.Towers = null;
         }
-        foreach (uint id in go) await Remove(player, id, $"Blight foundation 0x{id:x} goes");
+        foreach (var (id, row) in go)
+            await Remove(player, id, $"Blight {(row > 0 ? "tower" : "foundation")} 0x{id:x} goes");
         if (go.Count > 0 && Of(player) is { } run) Save(player, run);
     }
 
@@ -2161,17 +2299,43 @@ public sealed class BlightEncounter
         return true;
     }
 
+    /// <summary>Every foundation and tower left gets encounter_done = 1 when the defence ends (no more building or
+    /// upgrading); a tower still rising stands built, in the live state too, so no later raising step reopens its
+    /// construction.</summary>
+    async Task MarkSpotsDone(Player player, Defence d)
+    {
+        List<(SpotView View, MonsterCatalog.Variety Variety)> spots = [];
+        lock (d)
+            foreach (var spot in d.Spots.Values)
+            {
+                spot.Raising = 0;
+                if (VarietyOf(spot.Row) is { } variety) spots.Add((View(spot), variety));
+            }
+        foreach (var (view, variety) in spots)
+        {
+            var states = SpotStates(variety, view, done: true);
+            await Update(player, view.Id, () => InstanceEntities.StateMachineUpdate(view.Id, SpotStateMachine, states),
+                $"Blight 0x{view.Id:x} encounter_done=1");
+        }
+    }
+
     async Task RaiseTowers(Player player, Defence d, double now)
     {
         List<(SpotView View, MonsterCatalog.Variety Variety)> raising = [];
         lock (d)
+        {
+            // MarkSpotsDone stood every tower at the end: a step now would reopen construction (as a loss in this
+            // tick's Settle could).
+            if (d.Phase is Phase.Won or Phase.Lost) return;
             foreach (var spot in d.Spots.Values.Where(s => s.Raising != 0))
                 if (VarietyOf(spot.Row) is { } variety) raising.Add((View(spot), variety));
+        }
         foreach (var (view, variety) in raising)
         {
             StateMachineData states;
             lock (d)
             {
+                if (d.Phase is Phase.Won or Phase.Lost) return;
                 if (!d.Spots.TryGetValue(view.Id, out var spot) || spot.Raising != view.Raising) continue;
                 states = SpotStates(variety, View(spot));
                 spot.Raising = view.Raising < RaiseSteps ? view.Raising + 1 : 0;

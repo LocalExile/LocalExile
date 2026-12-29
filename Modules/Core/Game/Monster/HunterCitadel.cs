@@ -26,6 +26,9 @@ static class HunterCitadel
 
     static bool Applies(Player player) => MapModsOf(player)?.Get(Stat.MapContainsCitadel) == 3;
 
+    /// <summary>The Conqueror fought in this map's citadel, or null (the other three have no fight yet).</summary>
+    internal static string? BossOf(Player player) => Applies(player) ? Apparition : null;
+
     // FUN_14174f490 consumes all nine bytes directly. The first byte is the completion flag.
     internal static byte[] Packet(bool complete) => InstanceRulesets.Data(Ruleset,
         new BlobWriter().U8(complete ? (byte)1 : (byte)0).F32(.001f).F32(.001f).ToArray());
@@ -96,7 +99,7 @@ static class HunterCitadel
         public void Bind(Player player)
         {
             if (phase is not (Phase.Emerging or Phase.Combat)) return;
-            player.DoorBarriers[blocker] = barrier;
+            player.SetDoorBarrier(blocker, barrier);
             ArenaBarriers.Give(player, blocker, barrier);
             player.UpdateBarrier();
         }
@@ -104,10 +107,9 @@ static class HunterCitadel
         public void Leave(Player player)
         {
             if (exposure.Remove(player.Id) && boss is not null) player.Area.Buffs.Clear(player.Id, Acid, boss.ObjectId);
-            if (blocker != 0 && player.DoorBarriers.TryGetValue(blocker, out var cells) && ReferenceEquals(cells, barrier))
+            if (blocker != 0 && player.RemoveDoorBarrier(blocker, barrier))
             {
                 ArenaBarriers.TakeBack(player, blocker);
-                player.DoorBarriers.Remove(blocker);
                 player.UpdateBarrier();
             }
         }

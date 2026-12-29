@@ -134,6 +134,7 @@ public static class MapFinalGasp
         s.Deadline = now + WindowSeconds;
         s.NextNova = now;
         m.DamageImmune = true;
+        NotifyConduitTargetChanged(m, now);
         var at = m.Walk.Position(now);
         m.Walk.Order(at.X, at.Y, now);
         m.LastTarget = null;
@@ -200,7 +201,8 @@ public static class MapFinalGasp
                 s.NextNova = now + NovaCycle;
                 var begun = await MapStrongboxes.BeginGhostNova(player, m.Walk.Position(now), now);
                 // Released while the daemon was being shown (a leaving player, the area's end): take it away at once.
-                if (!s.Ghost && begun is not null) await MapStrongboxes.FinishGhostNova(player, begun, hit: false);
+                if (begun is not null && (!s.Ghost || !ReferenceEquals(player.Area, area)))
+                    await MapStrongboxes.FinishGhostNova(player, begun, hit: false);
                 else s.Cast = begun;
             }
         }

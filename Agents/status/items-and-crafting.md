@@ -29,6 +29,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   The item crafter catalog also lists mods from the 3.29 crafting systems by source (Essence, Beastcrafting, Temple,
   Veiled, Delve, Synthesis, elevated influence, enchantments, map fragments …) and keeps unreferenced legacy rows
   flagged; it lists selectable uniques with modifiers, ranges, random pools and `/item_give` creates named uniques.
+  A unique that draws more random rows from a higher item level (Watcher's Eye: three aura modifiers from item level 86)
+  stays one entry, the item level decides; its roll pool exports `baseCount` and `highLevel`/`highLevelCount` so
+  Waypoint can show the rule, and a custom definition whose roll groups cannot be drawn or total over 1000 rows at some
+  item level is rejected.
   Docs: [13](../docs/protocol/13-items.md) §2f; [item crafter](../docs/dev/item-crafter.md).
 - Game content in world.db (#734), republished on `/reload`.
   Docs: [editable game data](../docs/dev/editable-game-data.md),
@@ -92,7 +96,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
   divination buffs (incl. The Life Thief, Boon of Justice, Loyalty, 60 s The Doctor), degrading-speed flasks,
   Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks' own buff icons, and crit-taken /
-  unusable-flask charge rules); Oriath explosion parity remains open.
+  unusable-flask charge rules); Oriath's End and equipment kill explosions run secondary crits, ailments, ignite
+  proliferation, exposure, and stun/cull while preserving Inpulsa and Foulborn Berek's prohibitions.
   Docs: [13](../docs/protocol/13-items.md) §8a.
 - The Druggery: the share of the stat of a flask's life recovery goes to the allies within 7.5 metres (other players,
   and the golems, summons and raised minions of both) instead of its user, over time, instant, as energy shield, and

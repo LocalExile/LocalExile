@@ -41,7 +41,27 @@ public static class PartyRoster
     static readonly Dictionary<uint, (byte Mode, byte Scaling)> Options = Keep("Options", () => new Dictionary<uint, (byte, byte)>());
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, byte[]> Preferences =
         Keep("Preferences", () => new System.Runtime.CompilerServices.ConditionalWeakTable<Player, byte[]>());
+    static readonly object[] SnapshotBox = Keep("SnapshotBox",
+        () => new object[] { Array.Empty<KeyValuePair<uint, Player[]>>() });
     static uint nextId = 0x100;
+
+    static readonly ImmutableRosterSnapshot EmptySnapshot = new(Array.Empty<KeyValuePair<uint, Player[]>>());
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        KeyValuePair<uint, Player[]>[], ImmutableRosterSnapshot> CachedSnapshots = new();
+
+    static void RebuildSnapshot()
+    {
+        if (Humans.Count == 0)
+        {
+            Volatile.Write(ref SnapshotBox[0], Array.Empty<KeyValuePair<uint, Player[]>>());
+            return;
+        }
+        var next = new KeyValuePair<uint, Player[]>[Humans.Count];
+        int i = 0;
+        foreach (var (id, members) in Humans) next[i++] = new(id, [.. members]);
+        CachedSnapshots.AddOrUpdate(next, new ImmutableRosterSnapshot(next));
+        Volatile.Write(ref SnapshotBox[0], next);
+    }
 
     static bool Same(Player a, Player b) => ReferenceEquals(a, b)
         || a.Character.Account is not null && string.Equals(a.Character.Account, b.Character.Account, StringComparison.OrdinalIgnoreCase)
@@ -68,6 +88,7 @@ public static class PartyRoster
         if (members.Count != 0 && (Count(id) >= 2 || Invites.Keys.Any(k => k.Party == id) || PublicDescriptions.ContainsKey(id))) return;
         foreach (var c in members) Forget(id, c);
         Humans.Remove(id);
+        RebuildSnapshot();
         Companions.Remove(id);
         PublicDescriptions.Remove(id);
         Options.Remove(id);
@@ -121,6 +142,33 @@ public static class PartyRoster
         await Publish(party);
     }
 
+    sealed class ImmutableRosterSnapshot(KeyValuePair<uint, Player[]>[] parties) : GameEvents.IPartyRosterSnapshot
+    {
+        public uint PartyOf(Player player)
+        {
+            for (int i = 0; i < parties.Length; i++)
+            {
+                var members = parties[i].Value;
+                for (int j = 0; j < members.Length; j++)
+                    if (Same(members[j], player)) return parties[i].Key;
+            }
+            return 0;
+        }
+    }
+
+    // A reload from a module without snapshots can already have populated the shared roster.
+    static PartyRoster()
+    {
+        lock (Gate) RebuildSnapshot();
+    }
+
+    public static GameEvents.IPartyRosterSnapshot Snapshot()
+    {
+        var raw = (KeyValuePair<uint, Player[]>[])Volatile.Read(ref SnapshotBox[0]);
+        if (raw.Length == 0) return EmptySnapshot;
+        return CachedSnapshots.GetValue(raw, static r => new ImmutableRosterSnapshot(r));
+    }
+    public static GameEvents.IPartyRosterSnapshot SnapshotFor(Player _) => Snapshot();
     public static uint PartyOf(Player c) { lock (Gate) return Find(c); }
     public static bool SameParty(Player a, Player b)
     {
@@ -169,6 +217,7 @@ public static class PartyRoster
             {
                 party = restore != 0 && !Humans.ContainsKey(restore) && !Invites.Keys.Any(k => k.Party == restore) ? restore : Allocate();
                 Humans[party] = [inviter];
+                RebuildSnapshot();
             }
             else if (!Compatible(Humans[party][0], inviter)) return false;
             if (!Companions.TryGetValue(party, out var guests)) Companions[party] = guests = [];
@@ -196,6 +245,7 @@ public static class PartyRoster
         {
             if (!Companions.TryGetValue(party, out var guests) || guests.RemoveAll(m => m.Account == account) == 0) return false;
             Normalize(party);
+            RebuildSnapshot();
             return true;
         }
     }
@@ -380,7 +430,7 @@ public static class PartyRoster
             party = Find(from);
             if (Same(from, to) || !Compatible(from, to) || Find(to) != 0
                 || party != 0 && (!Humans[party].Contains(from) || Count(party) >= Capacity)) return true;
-            if (party == 0) Humans[party = Allocate()] = [from];
+            if (party == 0) { Humans[party = Allocate()] = [from]; RebuildSnapshot(); }
             Invites[(party, toName)] = (from, to);
         }
         await Output.WaitAsync();
@@ -433,6 +483,7 @@ public static class PartyRoster
                     && Humans.TryGetValue(party, out var roster) && roster.Contains(invite.From) && Count(party) < Capacity)
                 {
                     roster.Add(to);
+                    RebuildSnapshot();
                 }
                 else
                 {
@@ -463,6 +514,7 @@ public static class PartyRoster
                 {
                     // Noticeboard "Join" sends C→S 0x0095 with the public party's id directly (no prior invite).
                     members.Add(to);
+                    RebuildSnapshot();
                     changed = true;
                 }
             }
@@ -489,7 +541,7 @@ public static class PartyRoster
             }
             else
             {
-                if (party == 0) Humans[party = Allocate()] = [actor];
+                if (party == 0) { Humans[party = Allocate()] = [actor]; RebuildSnapshot(); }
                 else if (!ReferenceEquals(Humans[party][0], actor)) return;
                 PublicDescriptions[party] = desc;
             }
@@ -590,6 +642,7 @@ public static class PartyRoster
                 Invites.Remove(key);
             }
             Normalize(party);
+            RebuildSnapshot();
             return true;
         }
     }
@@ -632,6 +685,7 @@ public static class PartyRoster
             var leader = members[target];
             members.RemoveAt(target);
             members.Insert(0, leader);
+            RebuildSnapshot();
         }
         await Publish(party);
         return true;
@@ -695,6 +749,7 @@ public static class PartyRoster
             var list = Humans[party];
             int i = list.FindIndex(m => Same(m, c));
             list[i] = c;
+            RebuildSnapshot();
         }
         await Publish(party);
     }

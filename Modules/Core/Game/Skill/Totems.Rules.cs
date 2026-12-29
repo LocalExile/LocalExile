@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
@@ -351,7 +350,7 @@ public static partial class Game
             && (SpellTotemEffect(player, effect) || NativeProjectileTotem(player, effect)
                 || SkillsFor(player).HasType(effect, TotemSkillType) || BallistaEffect(player, effect));
         double contact = twoStage
-            ? start + seconds * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject)
+            ? start + seconds * Animations.SpellRelease(VisualClassFor(player).AnimatedObject)
             : placedAt;
         if (await WaitUntil(contact))
             await CreateTotem(player, skillId, effect, level, variety, at, Valid,
@@ -893,7 +892,7 @@ public static partial class Game
         uint? created = null;
         bool threeTotems = false;
         // The objects are registered and created at the send gate, so the tick's presentation never sends a totem the client lacks.
-        await SendWorldBatch(player, [], admission =>
+        await SendPlacedWorldBatch(player, [], bytes =>
         {
             if (!Valid()) return null;
             if (count > 1)
@@ -902,7 +901,6 @@ public static partial class Game
                 if (limit < 1) return null;
                 playerStats = CharacterPlayerStats(player);
             }
-            var bytes = new WorldRecordBuilder(player, admission);
             var objectStats = new List<(uint, int)>();
             if (life != baseLife) objectStats.Add((Stat.MaximumLife, (int)life));
             if (spellTotem && Stat.UsesNoMana is var noMana) objectStats.Add((noMana, 1));
@@ -955,14 +953,13 @@ public static partial class Game
             while (await finishPlacement())
             {
                 bool paused = false;
-                await SendWorldBatch(player, [player.Connection.WorldOutput.PublishedObject(pendingId)], admission =>
+                await SendPlacedWorldBatch(player, [player.Connection.WorldOutput.PublishedObject(pendingId)], bytes =>
                 {
                     if (!Valid()) return null;
                     if (player.Paused) { paused = true; return null; }
                     limit = TotemLimit(player, skillId);
                     if (limit < 1) return null;
                     playerStats = CharacterPlayerStats(player);
-                    var bytes = new WorldRecordBuilder(player, admission);
                     var clear = ClearPosition(pendingId) ?? place;
                     if (clear != place)
                     {
@@ -1311,36 +1308,23 @@ public static partial class Game
                 if (ground.Object is uint groundObject) retired.Add(groundObject);
         }
 
-        static byte[] RemoveBytes(uint id)
-        {
-            var remove = InstanceProtocol.RemoveObject(id);
-            BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
-            return remove;
-        }
-
+        long generation = area.DriverGeneration;
+        foreach (uint id in retired)
+            area.Objects.RetireOwned(id, player, $"0x02bd area exit removes totem object 0x{id:x}");
         if (area.Owned)
         {
-            foreach (uint id in retired)
-                area.Delta.RemoveSharedObject(id, RemoveBytes(id), $"0x02bd area exit removes totem object 0x{id:x}");
             if (rosterChanges.Length > 0 && !player.Closed)
                 area.Delta.Add(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, rosterChanges,
                     canDetonateMines), only: player);
             return;
         }
-
-        // Purge AreaObjectRecords immediately (thread-safe) so returning/joining players never see ghost totems even if
-        // this was the last player in the area and the frame driver stops before any deferred callback runs.
-        foreach (uint id in retired)
-            area.Objects.RecordDirect(id, RemoveBytes(id), AreaDelta.Kind.Remove, player);
-        if (area.Driven)
-            area.Defer(a =>
+        if (rosterChanges.Length > 0 && !player.Closed)
+            area.TryDeferIfDriven(a =>
             {
-                foreach (uint id in retired)
-                    a.Delta.RemoveSharedObject(id, RemoveBytes(id), $"0x02bd area exit removes totem object 0x{id:x}");
-                if (rosterChanges.Length > 0 && !player.Closed && ReferenceEquals(player.Area, a))
+                if (!player.Closed && ReferenceEquals(player.Area, a))
                     a.Delta.Add(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, rosterChanges,
                         canDetonateMines), only: player);
-            });
+            }, generation);
     }
 
     static void SyncReceivedTotemAuraLocked(Player player, double now, WorldRecordBuilder bytes)
@@ -1506,11 +1490,15 @@ public static partial class Game
         var criticalRoll = sharedCritical ?? CaptureSkillCriticalRoll(player, totem.SkillId);
         var penetration = WithLowManaLightningPenetration(player, caster, skill.Stats,
             Penetration.Of(caster, Stats, attack, skill.Stats));
-        var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
-            ? HandWeapon(player, AttackHand.Main).LocalSources : null;
+        var weapon = attack && !SkillsFor(player).RequiresShield(skill.Effect)
+            ? HandWeapon(player, AttackHand.Main) : null;
+        var weaponLocal = weapon?.LocalSources;
         var resistance = HitResistMods(caster, skill.Stats, weaponLocal);
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
-        var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
+        // As the player's area hits: the weapon hand's debuffs need a weapon (not a shield attack or an unarmed hit).
+        var ailmentSkillStats = weapon?.ItemClass is not null
+            ? WithWeaponHandDebuffStats(skill.Stats, caster, weaponLocal, weaponClass: weapon.ItemClass) ?? skill.Stats
+            : WithWeaponAilmentStats(skill.Stats, weaponLocal);
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
             elementalSkill: IsElementalSkill(player, skill.Effect), area: SkillsFor(player).IsArea(skill.Effect))
             .ForWeapon(weaponLocal);
@@ -1562,7 +1550,8 @@ public static partial class Game
                 hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
-            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster) ? MonsterBlockedDamagePct(m) : -1;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, caster,
+                playerId: player.Id, weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
             if (blockedPct == 0) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var hitInputs = ResolveRandomElementInputs(inputs, AreaRng(player));
@@ -1660,13 +1649,25 @@ public static partial class Game
                 HitSummonsOnHitLocked(player, m, skill.Stats, totem.SkillId, now, AreaRng(player), playerConsumesCorpse: false);
             double ailmentMore = ailmentDamageMore ?? (hex is null ? damageMore
                 : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
+            // A slam totem's melee hit (Vaal Ancestral Warchief, Earthbreaker) inflicts
+            // Hallowing Flame like the player's. A non-melee attack totem keeps the weapon's own flame.
+            if (!m.Invulnerable && attack && SkillsFor(player).HasType(skill.Effect, "Melee"))
+                HallowOnMeleeHit(player, m, ailmentSkillStats, now, caster, actor: totem.Id);
+            else if (!m.Invulnerable && attack && !inputs.Secondary)
+                HallowOnWeaponHitLocked(player, m, ailmentSkillStats, now, caster, totem.Id);
             if (damage > 0)   // a killing hit inflicts its ailments too
             {
+                bool cursedBeforeHit = attack && m.HasCurses && m.Curses.HasActive(now);
+                int ignitedBleedChance = attack ? IgnitedBleedChance(m, now, weaponLocal) : 0;
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),
                     attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                     sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
                     poison: RepeatAilment(poison, ailmentMore),
+                    weaponWitherChance: !inputs.Secondary && weapon?.ItemClass is not null
+                        ? weaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0 : 0,
+                    weaponAllDamageChills: !inputs.Secondary
+                        && MasteryMechanics.WeaponAllDamageCanChill(caster, skill.Stats, spell: !attack, weapon),
                     extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
                     decay: new(DecayActor.Totem, totem.Id, More: decayMore), who: CombatActors.Totem);
                 var hitIgnite = !ReferenceEquals(hitInputs, inputs)
@@ -1684,7 +1685,10 @@ public static partial class Game
                             igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
                 }
                 if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0 && !m.Ailments.Shattered)
-                    foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
+                    foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now,
+                        reflect: false, playerOwned: true, playerStats: ownerStats, skillStats: ailmentSkillStats,
+                        cursedBeforeHit: cursedBeforeHit, attackHit: true, ownHit: false,
+                        ignitedBleedChance: ignitedBleedChance) ?? [])
                         session.World(id, packet);
             }
             if (hex is not null && id == hexblastTarget)
@@ -1775,10 +1779,9 @@ public static partial class Game
     }
 
     static Task SendTotems(Player player) =>
-        SendWorldBatch(player, [], admission =>
+        SendPlacedWorldBatch(player, [], bytes =>
         {
             if (!CurrentGameWork || player.Paused || player.Closed || player.LeavingArea) return null;
-            var bytes = new WorldRecordBuilder(player, admission);
             TickSpellTotemsLocked(player, bytes);
             TickTotemUsesLocked(player, bytes);
             return TotemRecords(player, bytes);

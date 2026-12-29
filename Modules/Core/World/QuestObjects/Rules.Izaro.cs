@@ -233,7 +233,7 @@ static partial class QuestobjectsRules
         var cells = LabyrinthTrials.HullCells(door.X, door.Y, door.Angle, halfX, halfY).Where(c => walk(c.X, c.Y)).ToHashSet();
         foreach (var peer in IzaroClients(player))
         {
-            peer.DoorBarriers[id] = new HashSet<(int X, int Y)>(cells);
+            peer.SetDoorBarrier(id, new HashSet<(int X, int Y)>(cells));
             peer.UpdateBarrier();
         }
     }
@@ -250,7 +250,7 @@ static partial class QuestobjectsRules
                     if (dx * dx + dy * dy <= r * r && walk(lift.X + dx, lift.Y + dy)) cells.Add((lift.X + dx, lift.Y + dy));
             foreach (var peer in IzaroClients(player))
             {
-                peer.DoorBarriers[id] = new HashSet<(int X, int Y)>(cells);
+                peer.SetDoorBarrier(id, new HashSet<(int X, int Y)>(cells));
                 peer.UpdateBarrier();
             }
         }
@@ -276,7 +276,7 @@ static partial class QuestobjectsRules
     {
         foreach (var peer in IzaroClients(player))
         {
-            peer.DoorBarriers.Remove(id);
+            peer.RemoveDoorBarrier(id);
             peer.UpdateBarrier();
         }
     }

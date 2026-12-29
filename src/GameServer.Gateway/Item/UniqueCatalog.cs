@@ -62,7 +62,7 @@ public sealed partial class UniqueCatalog
     public static IDisposable RegisterOverlay(string owner, Definition definition, double? dropWeight = null, double? ruthlessDropWeight = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        ValidateOverlay(definition);
+        definition = ValidateOverlay(definition);
         long id = Interlocked.Increment(ref _sharedNextId);
         double? normalWeight = dropWeight ?? definition.DropWeight;
         double? hardWeight = ruthlessDropWeight ?? definition.RuthlessDropWeight ?? normalWeight;
@@ -80,7 +80,7 @@ public sealed partial class UniqueCatalog
     public IDisposable Register(string owner, Definition definition, double? dropWeight = null, double? ruthlessDropWeight = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        ValidateOverlay(definition);
+        definition = ValidateOverlay(definition);
         long id = Interlocked.Increment(ref _localNextId);
         double? normalWeight = dropWeight ?? definition.DropWeight;
         double? hardWeight = ruthlessDropWeight ?? definition.RuthlessDropWeight ?? normalWeight;
@@ -93,7 +93,10 @@ public sealed partial class UniqueCatalog
         }));
     }
 
-    static void ValidateOverlay(Definition definition)
+    /// <summary>Checks a runtime definition and returns the copy to store: its mods and roll groups are snapshotted first, so
+    /// the caller changing its arrays afterwards cannot bypass what was checked. An option's modifier may be registered after
+    /// the unique, so only a weight of 0 or less (never drawn) takes an option out of a group's capacity.</summary>
+    static Definition ValidateOverlay(Definition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         if (string.IsNullOrWhiteSpace(definition.Name))
@@ -101,7 +104,72 @@ public sealed partial class UniqueCatalog
         if (string.IsNullOrWhiteSpace(definition.BaseTypeId))
             throw new ArgumentException("Unique definition BaseTypeId must be non-empty.", nameof(definition));
         ArgumentNullException.ThrowIfNull(definition.Mods);
+        var groups = new RollGroup[definition.RollGroups?.Length ?? 0];
+        for (int i = 0; i < groups.Length; i++)
+        {
+            var group = definition.RollGroups![i];
+            if (group is null || group.Options is null)
+                throw new ArgumentException("Unique definition RollGroups must not hold a null group or Options.", nameof(definition));
+            if (group.Options.Any(string.IsNullOrWhiteSpace))
+                throw new ArgumentException("Unique definition roll group Options must not hold a null or blank modifier id.", nameof(definition));
+            groups[i] = group with { Options = [.. group.Options], Weights = group.Weights is null ? null : [.. group.Weights] };
+        }
+        definition = definition with { Mods = [.. definition.Mods], RollGroups = definition.RollGroups is null ? null : groups };
+        bool repeats = definition.Name == "Precursor's Emblem";
+        foreach (var group in groups)
+        {
+            if (!ValidCount(group.Count) || group.HighLevelCount is int more && !ValidCount(more))
+                throw new ArgumentException($"Unique definition roll group counts must be 0 to {MaxRollCount}.", nameof(definition));
+            if (group.HighLevel is < 1 or > 100)
+                throw new ArgumentException("Unique definition roll group HighLevel must be an item level from 1 to 100.", nameof(definition));
+            // A group draws without replacement (Precursor's Emblem's repeats), so it needs that many options to draw from:
+            // the options that can be drawn (a weight above 0), at the most it draws at a reachable level.
+            if (!repeats && ReachableMax(group) > Eligible(group))
+                throw new ArgumentException("Unique definition roll group counts must not exceed its number of Options.", nameof(definition));
+        }
+        // One item draws from the groups of no variant and of its own variant: the total at every level stays bounded. The
+        // total only changes at a group's HighLevel, so level 1 and each HighLevel are all there is to check.
+        var shared = groups.Where(g => g.Variant is null).ToArray();
+        var sharedLevels = Levels(shared);
+        var sharedAt = sharedLevels.ToDictionary(level => level, level => DrawsAt(shared, level));
+        long SharedAt(int level) => sharedAt[sharedLevels.Last(l => l <= level)];
+        foreach (var variant in groups.Where(g => g.Variant is not null).GroupBy(g => g.Variant).Select(g => g.ToArray()).DefaultIfEmpty([]))
+            foreach (int level in sharedLevels.Concat(Levels(variant)).Distinct())
+                if (SharedAt(level) + DrawsAt(variant, level) > MaxRollCount)
+                    throw new ArgumentException($"Unique definition roll groups must draw at most {MaxRollCount} rows in total.", nameof(definition));
+        return definition;
     }
+
+    /// <summary>The item levels at which these groups' total can change: 1 and each group's HighLevel, in order.</summary>
+    static int[] Levels(IEnumerable<RollGroup> groups) => [.. groups.Select(g => g.HighLevel ?? 1).Append(1).Distinct().Order()];
+
+    /// <summary>The most a group draws at a level an item can have (1 to 100): a rise at level 1 leaves its base count unreachable.</summary>
+    static int ReachableMax(RollGroup group)
+    {
+        int high = group.HighLevelCount ?? group.Count;
+        return group.HighLevel is int from ? (from <= 1 ? high : Math.Max(group.Count, high)) : group.Count;
+    }
+
+    static int Eligible(RollGroup group)
+    {
+        int eligible = 0;
+        for (int i = 0; i < group.Options.Length; i++)
+        {
+            int weight = group.Weights is { } weights && i < weights.Length ? weights[i] : 1;
+            if (weight > 0) eligible++;
+        }
+        return eligible;
+    }
+
+    /// <summary>The most random rows one roll group can draw, and one item in total: a custom definition above either
+    /// is rejected at registration rather than summed.</summary>
+    internal const int MaxRollCount = 1000;
+
+    static bool ValidCount(int count) => count is >= 0 and <= MaxRollCount;
+
+    /// <summary>The rows <paramref name="groups"/> draw at item level <paramref name="level"/>.</summary>
+    static long DrawsAt(IEnumerable<RollGroup> groups, int level) =>
+        groups.Sum(g => (long)(g.HighLevel is int from && level >= from ? g.HighLevelCount ?? g.Count : g.Count));
 
     sealed class Undo(Action undo) : IDisposable
     {

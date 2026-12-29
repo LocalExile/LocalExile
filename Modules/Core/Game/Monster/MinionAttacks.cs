@@ -172,6 +172,7 @@ public static partial class Game
         InitialAlliedFighterTargets.TryGetValue(m, out var initial);
         bool TryPickCandidate(uint targetId, SpawnedMonster t)
         {
+            if (m.AlliedFighter && m.EncounterObject != 0 && t.EncounterObject != m.EncounterObject) return false;
             if (targetId == id || taunter is not null && t != taunter || !ValidMinionCombatTarget(player, t)
                 || !chooseSkill && !MonsterAttackCanReach(t, a)) return false;
             var to = t.Walk.Position(now);
@@ -611,11 +612,7 @@ public static partial class Game
             LeechFromMonsterHit(m, now, Math.Min(damage, dealt), resistance: t.Effects[Stat.ResistLifeLeechPct]);
         }
         if (!t.Dead && t.Life > 0 && effects[Stat.MaledictionOnHit] > 0)
-        {
-            bool started = t.MaledictedUntil <= now;
-            t.MaledictedUntil = Math.Max(t.MaledictedUntil, now + 2.0); // ReminderText[123]
-            if (started) t.PresentationChanged?.Invoke();
-        }
+            ApplyMinionMalediction(t, now);
         HitLandedLocked(player, t, critical, a.Spell, supported?.Stats, CombatActors.Minion, at: now, damage: mitigated,
             monsterId: targetId, enemyWasFullLife: targetWasFullLife);
         bool knockedBack = false;

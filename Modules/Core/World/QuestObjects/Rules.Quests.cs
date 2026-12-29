@@ -74,7 +74,7 @@ static partial class QuestobjectsRules
                 player.TutorialSceneId = 0;
                 await global::Game.SendWorldRemoval(player, sceneId, "0x02bd remove opening bite zombie prop");
             }
-            if(player.TalkingTo==id) { player.InNpcTalk=false;player.TalkingTo=0;await Send(player,InstanceNpcs.Talk(0),null); }
+            if (EndNpcTalk(player, id)) await Send(player, InstanceNpcs.Talk(0), null);
             await SpawnTutorialZombie(player, playBite: true);
         }
         catch(Exception ex) when(ex is IOException or ObjectDisposedException)
@@ -140,8 +140,8 @@ static partial class QuestobjectsRules
                 bool opened = player.Instance.ChestOpened(nest.At.X, nest.At.Y, CharacterName(player));
                 uint id = (opened ? OpenedNestFirstId : GlyphObjectFirstId) + (uint)i;
                 lock (player.GlyphNests) player.GlyphNests[id] = nest;
-                player.SetObjectBlocker(id, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true,
-                    collisionRadius: null, blocks: null, phased: true);
+                StationaryCollision.Chest(nest.Type, GlyphQuest.NestSize).Place(player, id, nest.At.X, nest.At.Y,
+                    QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true);
                 await global::Game.Private(player, () => global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(nest.Type), GlyphQuest.NestBlob(nest.At, opened)),
                     $"0x02bb Rhoa Nest 0x{id:x} {nest.Type} at ({nest.At.X}, {nest.At.Y}) with glyph {nest.Glyph + 1}, opened={opened}", wake: true, awaitBirth: false));
             }

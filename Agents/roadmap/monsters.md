@@ -8,6 +8,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Monsters: beyond `/spawn_mob`
 
+- Check Arc and Herald of Thunder against surviving Mystic Fetishes after the King's maze and on re-entry.
 - Check armour on bandit champions and the Frostfire Mage during movement and attacks.
 - Compare mercenary beacon, smoke mine and projectile explosion visuals during party play.
 - Compare the Wild Hellion's burning ground radius with Harvest encounter footage.
@@ -34,6 +35,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   areas are populated with their MonsterPacks and unique boss ([14](../docs/protocol/14-monster-packs.md));
   Twilight Strand has a provisional 45-monster calibration cap; complete official population and placement rules
   remain unresolved because the reference capture misses its opening.
+  The level 7+ Ruthless Strand still needs a live check of normal Hillock and his starter drop.
   Verify the weighting of extra members in packs without flagged entries against an official spawn.
   emerge monsters rise near the player ([10](../docs/protocol/10-chat-and-commands.md) §5).
   Compare Abyss pit clearance on the Blood Aqueduct stairs with the client after a pit opens.
@@ -41,6 +43,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
+  Check Black Core re-entry during a heart phase and immediately after the heart dies in Act 4 and maps.
   Compare Core's natural combat timing and recovery against a reference fight.
   Calibrate Act 5 Kitava's attack weights, shockwave reach, swipe hit intervals, darkness trails and X Blast radii
   against a campaign capture.
@@ -80,9 +83,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Historical LocalExile controls verify chase response, turning, pacing and native pause; this port awaits a rerun.
   Automated cadence and lifecycle checks retain interruption and stage-completion guards.
   Ordinary Melee follows resolved native clip clocks, including slow spans and published action-speed changes.
-- **Start:** the systems the 74 unsupported monster mods need (auras on allies, retaliation and on-death skills, ailments and
-  curses on the player; [14](../docs/protocol/14-monster-packs.md) §5), live calibration and passivity retest of
-  Act 1–10 boss controllers,
+- **Start:** the systems the 14 unsupported monster mods need ([14](../docs/protocol/14-monster-packs.md) §5), live
+  calibration and passivity retest of Act 1–10 boss controllers,
   ground sampling on mixed tiles and pack draw order, the varieties with BlightTower components
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses
   (Marceus), and wiring campaign Bestiary, Blight, Delirium and Vaal Side Area encounters once their league
