@@ -343,7 +343,6 @@ public static partial class Game
             await SendPlayerMana(player, "vendor restores mana");
         }
         bool closingSale;
-        long closeGen;
         lock (player.Npcs)
         {
             if (!previous.Current()) return;
@@ -361,11 +360,11 @@ public static partial class Game
             player.StashOpen = false;
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
-            closeGen = CloseBenchState(player);
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
             closingSale = player.Sale is not null;
         }
+        long closeGen = await CloseBenchStateOnSendGate(player);
         await RefreshBenchBalance(player, clear: true,
             still: () => previous.Current() && NoBenchOpenSince(player, closeGen));
         if (!previous.Current()) return;

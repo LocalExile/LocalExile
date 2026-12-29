@@ -33,14 +33,19 @@ public static class MapTierGate
     }
 
     /// <summary>The node's tier for this player: its own tier, or 16 when a Voidstone elevates its quadrant.</summary>
-    public static int TierOf(Player player, AtlasCatalog.Layout layout)
+    public static HashSet<int> VoidstoneSlots(Player player)
     {
-        int tier = layout.Tier;
-        if (layout.Region < 0) return tier;
         int mask = MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), ItemsFor(player));
         var slots = new HashSet<int>();
         for (int slot = 0; slot < 4; slot++)
             if ((mask & (1 << slot)) != 0) slots.Add(slot);
-        return AtlasProgress.IsRegionElevated(layout.Region, slots) ? Math.Max(tier, ElevatedTier) : tier;
+        return slots;
     }
+
+    public static int TierOf(IReadOnlySet<int> voidstoneSlots, AtlasCatalog.Layout layout) =>
+        layout.Region >= 0 && AtlasProgress.IsRegionElevated(layout.Region, voidstoneSlots)
+            ? Math.Max(layout.Tier, ElevatedTier) : layout.Tier;
+
+    public static int TierOf(Player player, AtlasCatalog.Layout layout) =>
+        layout.Region < 0 ? layout.Tier : TierOf(VoidstoneSlots(player), layout);
 }

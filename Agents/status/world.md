@@ -13,8 +13,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   from the tile placements; during the three waves the gates close and the portals show outside them, and clicking
   one walks to the portal and fade-teleports inside (co-op join past closed gates); clearing or wiping hides them
   and unlocks the gates (verified live with two clients; `artifacts/daresso-pit-coop-live-2026-12-18.log`).
-- Daresso's Dream final pit: the shut gates open as a living player approaches them (checked on a client with one
-  player at the west gate; a second player only in a server scene; [act4.md](../docs/game/campaign/act4.md)).
+- Daresso's Dream final pit: the shut gates open as an active player approaches them (single-player approach verified
+  live at the west gate; multi-player approach verified in a server scene only;
+  [act4.md](../docs/game/campaign/act4.md)).
 - Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
@@ -531,7 +532,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
   Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
   Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on first completion only.
-  Hive end stages: walls explode, silent end with loot fountain at +1.0 s, and portal at +3.3 s (not checked live).
+  Hive defence starts 3.6 s after the stabiliser click; the wave counter starts at 0/Total.
+  Hive end: state 2 at the final kill, wall/spawner burst at +1.7 s, state 3 + barrier shrink 100->0 at +2.5 s,
+  env clear at +3.5 s then state 4, and MonasteryPortal 3.3 s after state 3.
   Hive walls burn cleanly without `BurnWaveArt` spam around players (kept on spawner covers); Ailith emits `0x01c7`
   voice lines and Breach uses localized `0x0018` `ClientStrings` notices instead of chat `.Tell` lines.
 

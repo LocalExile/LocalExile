@@ -1094,7 +1094,9 @@ public static partial class Game
                         MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules), at,
                         allyAt: state.ProxyActor?.At, ignoresProximityShield: snap.IgnoresProximityShield,
                         cannotKill: (critical ? snap.CullCritical : snap.CullNormal).PreventsKill(m, at),
-                        byMinion: state.MirageProxy, skillStats: skillStats, meleeKill: snap.IsMeleeSkill);
+                        byMinion: state.MirageProxy, skillStats: skillStats, meleeKill: snap.IsMeleeSkill,
+                        onAccepted: hallowingFlame is null ? null
+                            : HallowConsumeAction(player, m, hallowingFlame, at));
                 var fromPos = state.ProxyActor?.At ?? player.Walk.Position(at);
                 var targetPos = m.Walk.Position(at);
                 return new(null, hitCode, 0, critical, null, null, null, "", "", default, null, StopLoop: false,

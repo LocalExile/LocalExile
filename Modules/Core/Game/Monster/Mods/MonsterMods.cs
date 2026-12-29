@@ -1167,7 +1167,8 @@ public static partial class Game
     static void ApplyMonsterBlockedDamageLocked(Player player, SpawnedMonster monster, int percent, int damage,
         int chaosDamage, double now, (int X, int Y)? allyAt = null, bool ignoresProximityShield = false,
         bool bypassesShell = false, bool cannotKill = false, bool byMinion = false, bool byTotem = false,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false, bool partyScaled = false)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false, bool partyScaled = false,
+        Action? onAccepted = null)
     {
         System.Diagnostics.Debug.Assert(percent > 0);
         if (damage <= 0 || monster is { Dead: true } or { Life: 0 } or { Invulnerable: true }
@@ -1181,6 +1182,7 @@ public static partial class Game
         factor *= Math.Max(0, 1 + monster.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] / 100d);
         damage = ActorScale.Saturate((long)Math.Round(damage * factor));
         if (damage <= 0 || AvoidsMonsterHit(monster)) return;
+        onAccepted?.Invoke();
         chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * factor)));
         int afterFrost = AbsorbMercenaryFrostShieldLocked(player, monster, damage, ref chaosDamage, allyAt, now);
         int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, monster, afterFrost, ref chaosDamage, now);

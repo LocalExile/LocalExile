@@ -184,7 +184,10 @@ public static class BreachRulesets
         body[0] = 0;
         BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(1, 4), centerX);
         BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(5, 4), centerY);
-        WriteExpandingRadius(body.AsSpan(9, 29), startRadius, targetRadius, duration, elapsed, speedPercent);
+        // Negative hold marker as in the Unstable ring lines; conn=25's barrier lines carry -0.033 (conn=23's
+        // first entry carried 0.0).
+        WriteExpandingRadius(body.AsSpan(9, 29), startRadius, targetRadius, duration, elapsed, speedPercent,
+            holdTimer: -Rate);
         return InstanceRulesets.Data(row, body);
     }
 

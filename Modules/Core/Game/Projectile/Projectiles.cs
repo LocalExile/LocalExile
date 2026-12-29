@@ -2195,7 +2195,9 @@ public static partial class Game
                         MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules), at,
                         allyAt: owned ? RoundCell(contact.Projectile.Use.Origin) : null, bypassesShell: shot.BypassesSomaticShell,
                         cannotKill: (critical ? contactCache.CullCrit : contactCache.CullNormal).PreventsKill(target, at),
-                        byMinion: owned, byTotem: shot.FromTotem, skillStats: shot.SkillStats);
+                        byMinion: owned, byTotem: shot.FromTotem, skillStats: shot.SkillStats,
+                        onAccepted: hallowingFlame is null ? null
+                            : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
                 }
                 return ProjectileHitResult.Blocked;
             }

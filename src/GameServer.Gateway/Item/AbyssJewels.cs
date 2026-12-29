@@ -4,6 +4,10 @@ public static class AbyssJewels
 {
     public const string StygianVise = "Metadata/Items/Belts/BeltAbyss";
 
+    // The Assembled Eye base belongs to Reclaimed Malevolence and has no ordinary affixes.
+    public static bool CanRollAffixes(ItemCatalog.BaseType type) =>
+        type.Class == "AbyssJewel" && !type.Tags.Contains("abyss_jewel_special");
+
     public static bool Is(Item jewel, ItemCatalog catalog) => catalog.ByHash(jewel.TypeHash)?.Class == "AbyssJewel";
 
     public static Item StygianSockets(Item item, IReadOnlyDictionary<uint, int> local)

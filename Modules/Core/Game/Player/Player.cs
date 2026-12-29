@@ -156,6 +156,7 @@ public static partial class Game
     public static async Task PlayerEnteredArea(Player player)
     {
         player.Connection.PlayerSent = true;
+        await UpdateShownTransitions(player, "reconcile transitions after player entry");
         if (InTown(player)) ClearCountedCharges(player);
         ReconcileDeathAura(player);
         ReconcileFaminebind(player);
@@ -3286,9 +3287,10 @@ public static partial class Game
     {
         int cached = player.ResolvedVisualClassRow;
         if (cached >= 0) return cached;
-        return LevelUpdatesFor(player).Gate.IsHeldByCurrentThread
-            ? player.Character.ClassRow
-            : GameEvents.ResolvePlayerVisualClassRow(player);
+        if (LevelUpdatesFor(player).Gate.IsHeldByCurrentThread || Monitor.IsEntered(player.Npcs)
+            || Monitor.IsEntered(player.Auras) || Monitor.IsEntered(player.Character.QuestFlagsLock))
+            return player.Character.ClassRow;
+        return GameEvents.ResolvePlayerVisualClassRow(player);
     }
 
     /// <summary>The <c>Characters.dat</c> class info used for this player's visual presentation.</summary>

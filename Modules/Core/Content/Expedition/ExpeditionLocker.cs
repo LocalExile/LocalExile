@@ -323,8 +323,9 @@ public static class ExpeditionLocker
     }
 
     /// <summary>Credits auto-collected Expedition artifacts into <see cref="ExpeditionArtifacts"/> (and any non-artifact
-    /// Expedition reroll currencies into row 69), syncs S→C <c>0x028a</c>, and — when <paramref name="popupCell"/> is
-    /// provided — emits PoE's native S→C <c>0x028b</c> <c>ExpeditionCurrencyAutoLoot</c> popup and loot sound.</summary>
+    /// Expedition reroll currencies into row 69), emits PoE's native S→C <c>0x028b</c>
+    /// <c>ExpeditionCurrencyAutoLoot</c> popup and loot sound when <paramref name="popupCell"/> is provided, and then
+    /// syncs S→C <c>0x028a</c>.</summary>
     public static async Task AwardArtifactsAsync(Player player, IReadOnlyDictionary<uint, int> amounts, (int X, int Y)? popupCell = null)
     {
         if (amounts.Count == 0) return;
@@ -353,7 +354,6 @@ public static class ExpeditionLocker
         if (artifactCredits.Count > 0)
         {
             ExpeditionArtifacts.Credit(player, artifactCredits);
-            await SendBalancesAsync(player, $"0x028a Expedition artifacts credited ({artifactCredits.Values.Sum()})");
             if (popupCell is { } cell && autoLoot.Count > 0 && CanSend(player))
             {
                 try
@@ -364,6 +364,7 @@ public static class ExpeditionLocker
                 }
                 catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
             }
+            await SendBalancesAsync(player, $"0x028a Expedition artifacts credited ({artifactCredits.Values.Sum()})");
         }
 
         if (lockerItems.Count > 0)

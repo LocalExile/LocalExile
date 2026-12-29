@@ -348,31 +348,53 @@ public sealed class MapRunCatalog
     /// <summary>A recipe opening's mods without its key items'.</summary>
     public MapMods OfRecipe(Recipe recipe, ModCatalog catalog) => OfRecipe(recipe, catalog, []);
 
-    /// <summary>A recipe opening's mods: the recipe's own mod rows, plus the explicit mods rolled on its key items,
-    /// taken as a map's explicits are.</summary>
+    /// <summary>A recipe opening's mods: the recipe's own mod rows plus the key items' implicits, quality, rarity,
+    /// corruption, and explicit mods (with any local explicit mod effect applied).</summary>
     public MapMods OfRecipe(Recipe recipe, ModCatalog catalog, IReadOnlyList<MapDevice.Slot> keys)
     {
         var implicitStats = new Dictionary<uint, int>();
         AddModRows(implicitStats, recipe.ModRows, catalog);
         var explicitMods = new List<IReadOnlyDictionary<uint, int>>();
         var explicitModKinds = new List<int>();
+        int quality = 0;
+        var rarity = ItemRarity.Normal;
+        bool corrupted = false;
         foreach (var key in keys)
+        {
+            if (key.Quality > quality) quality = key.Quality;
+            if (key.Rarity > rarity) rarity = key.Rarity;
+            corrupted |= key.Corrupted;
+            int ownEffect = ItemModStats.LocalValue(new Item(0, [], 0) { Mods = key.Mods }, catalog,
+                Stat.LocalExplicitModEffectPlusPct);
             foreach (var mod in key.Mods.Where(m => m.Section == ModSection.Explicit))
             {
                 var own = new Dictionary<uint, int>();
                 AddItemMods(own, [mod], catalog);
+                if (own.Count == 0) continue;
+                if (ownEffect != 0 && catalog.ByHash(mod.Hash) is { } row)
+                    foreach (var stat in row.Stats)
+                        if (stat.Scalable && own.TryGetValue(stat.Id, out int value))
+                            own[stat.Id] = ItemModStats.Scale(value, ownEffect);
                 explicitMods.Add(own);
                 explicitModKinds.Add(catalog.ByHash(mod.Hash)?.GenerationType ?? 0);
             }
+            AddItemMods(implicitStats, [.. key.Mods.Where(m => m.Section != ModSection.Explicit)], catalog);
+            AddQuality(implicitStats, key.Quality, key.AlternateQualityType);
+        }
         var sum = new Dictionary<uint, int>(implicitStats);
         foreach (var part in explicitMods)
             foreach (var (id, value) in part) sum[id] = sum.GetValueOrDefault(id) + value;
-        // The recipe's mods as an item's implicits (unscaled); the keys' explicits as a map's, which the area stats
-        // scale by the map's mod effect.
-        return sum.Count == 0 ? MapMods.None
-            : new MapMods(sum)
+        // Recipe and key implicits stay unscaled in Implicit; key explicits stay separate in ExplicitMods so
+        // MapAreaStats scales map-eligible areas while callers like MavenWitnessing.InvitationRolls inspect raw rolls.
+        return sum.Count == 0 && explicitMods.Count == 0 && quality == 0 && rarity == ItemRarity.Normal && !corrupted
+            ? MapMods.None
+            : new MapMods(sum, quality)
             {
-                Implicit = implicitStats, ExplicitMods = explicitMods, ExplicitModKinds = explicitModKinds,
+                Implicit = implicitStats,
+                ExplicitMods = explicitMods,
+                ExplicitModKinds = explicitModKinds,
+                MapRarity = rarity,
+                Corrupted = corrupted,
             };
     }
 
