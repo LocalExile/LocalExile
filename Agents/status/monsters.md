@@ -321,7 +321,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   several summon none yet (headless check). Xixic's offering glow on its minions was seen on 3.29.3d.
 - Chayula's mass Flicker Strike strikes five times (the client tables' count), blinking beside a player for each; a
   strike with no player to strike or a blocked landing is left out (not checked on screen).
-- Wb characters place a Rejuvenation Totem that heals monsters near it, no longer the caster from
+- Wb characters place a Rejuvenation Totem that heals monsters on its side near it, no longer the caster from
   spawn (not checked with the client).
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
@@ -484,7 +484,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
   The Exarch's Rolling Meteor lines, gap and timing come from its CleansingFireWall rows (normal 8 / 12 / 16 lines,
   uber 16 / 17 / 18). The meteors are the client's CleansingFireWall projectile at its table speed (400);
-  arena span and damage are provisional. A player who cannot be hit (Grace Period, pause) does not use one up.
+  arena span, hit radius (5.5 cells) and damage are provisional. A player who cannot be hit (Grace Period, pause)
+  does not use one up. The Rolling Meteor walls are not checked with the client.
   In Seething Chyme, both Infinite Hunger intermissions use the side room and its exit. A 3.29.3d client
   returned on the 14-second timer and by reaching the exit. The server applies damage and slow without
   the Drowning visual that crashed the client during submersion.
@@ -758,7 +759,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - A Marceus statue (The Marketplace's or a map's), the Emperor Radiant statue or a Perandus guard under Tempest Shield
   lashes back with lightning on a block (headless only).
 - A shared monster shot hits a Dark Effigy or observed ally as in solo play on the launch paths that share a party's
-  shot; other party launches may still hit them once per player.
+  shot; other party launches may still hit them once per player (not checked with the client).
 
 ## Not working yet
 
