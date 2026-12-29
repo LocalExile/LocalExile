@@ -21,6 +21,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.join(REPO, "scripts", "dev"))
 import clientdb  # noqa: E402
 import monster_cache  # noqa: E402
+from ot_components import strip_comments  # noqa: E402
 
 EXCLUDED_ORDINARY_TOKENS = (
     "Spectre", "WhileSpectred", "EmptyAction", "Wait", "Taunt", "ChangeToStance",
@@ -288,7 +289,7 @@ def collect_coverage(cache_dir: str):
             if txt is None:
                 ot_cache[np] = None
                 return None
-            clean = re.sub(r"//[^\n]*", "", txt)
+            clean = strip_comments(txt)
             parents = [q for m in EXT_RE.finditer(clean) for q in Q_RE.findall(m.group(1)) if q != "nothing"]
             shared, local = [], []
             for kind, dst in (("define_shared_state", shared), ("define_state", local)):

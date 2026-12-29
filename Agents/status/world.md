@@ -137,6 +137,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Local tests cover staggered entry, private replacements, replay updates, canceled travel and reload cleanup.
 
+- Viridian Wildwood: Fallen Split joins the Vivid clearing pool (not checked live).
+
 - Chests, breakables, quest containers, strongboxes, Vaal vessels, Expedition, Allflame, and Heist caches fountain
   committed loot with retail stagger; strongboxes, Vaal vessels, and Expedition open in place with unlocked `0x01bd`
   flags, while Allflame replaces the entity via `0x01b2` (not checked live).
@@ -204,6 +206,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
   frames after the click, and the items drop only once all the guards are dead.
   Firestorm and Lightning Storm use native art and shared storm falls. Putrifying checks corpses through the last wave.
+  The Maelström Cell's Lightning and Final Dario summon his Orb of Storms daemon (checked headless).
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
   3.29: Arcanist's holds no quality currency (not checked in the client).
