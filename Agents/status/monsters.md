@@ -144,7 +144,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Their life, hit, attack time, walk (sent as movement_velocity_+%, the client walks at the same speed), resistances,
   physical reduction, block, evasion, critical strikes and regeneration act on the server (each checked live); the
   instance keeps them.
-  Only the 97 supported mods roll; the other 14 are listed in [14](../docs/protocol/14-monster-packs.md)
+  Only the 98 supported mods roll; the other 13 are listed in [14](../docs/protocol/14-monster-packs.md)
   §5. Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
   the DefaultMonsterStats Armour column), ES/evasion/accuracy/crit/ailment thresholds, pack aggro and leash also apply.
   Code: `MonsterMods.cs`, `Modules/Core/Game/Monster/Mods/MonsterMods.cs`, `MagicProperties.cs`.
