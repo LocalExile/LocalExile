@@ -99,7 +99,8 @@ public static partial class Game
             state.NextAt = now + ArcaneNovaCooldownSeconds;
 
             var at = monster.Walk.Position(now);
-            int radius = SkillArea.Radius(ArcaneNovaRadius, k => monster.Effects[k], spell: true);
+            int radius = (int)(SkillArea.Radius(ArcaneNovaRadius, k => monster.Effects[k], spell: true)
+                * monster.Effects.AreaScaleFactor);
             var damage = monster.Mods.Effects.Hit(MonsterSpellBaseDamage(stats, 0, 0));
             var attack = new MonsterAttack(SkillCatalog.FirstSkillId, 0, radius, damage)
             {
