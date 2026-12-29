@@ -1261,8 +1261,9 @@ public static partial class Game
             player, id, m, a, projectile, origin, still, sequence, delay, orderedAim, null);
 
     internal static void LaunchDetachedMonsterProjectile(Player player,
-        uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, (int X, int Y) origin,
-        Func<bool> still, ushort sequence, double delay, (int X, int Y)? orderedAim, PartyShot? party)
+        uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile,
+        (int X, int Y) origin, Func<bool> still, ushort sequence, double delay, (int X, int Y)? orderedAim,
+        PartyShot? party)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -1394,9 +1395,9 @@ public static partial class Game
         LaunchMonsterProjectileSweep(
             player, id, monster, attack, projectile, action, aim, sequence, shots, null);
 
-    internal static void LaunchMonsterProjectileSweep(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
-        SkillCatalog.MonsterProjectileInfo projectile, int action, (int X, int Y) aim, ushort sequence,
-        IReadOnlyList<(double Delay, double Turn)> shots, PartyShot? party)
+    internal static void LaunchMonsterProjectileSweep(Player player, uint id, SpawnedMonster monster,
+        MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, int action, (int X, int Y) aim,
+        ushort sequence, IReadOnlyList<(double Delay, double Turn)> shots, PartyShot? party)
     {
         var session = ProjectilesFor(player);
         if (!session.Active || shots.Count == 0) return;

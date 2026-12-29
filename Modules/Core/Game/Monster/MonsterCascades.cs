@@ -159,8 +159,13 @@ public static partial class Game
                 ? BlastRainCells(player, cells[i], 1 + extra, scatter, seq, id).Select(a => a.Cell).ToList()
                 : [cells[i]];
             foreach (var cell in arrows)
+            {
+                // A send can outlast its player: the next arrow needs one that is still there.
+                if (instance is null ? !ReferenceEquals(player.Area, area)
+                    : !ContinueAsLivingViewer(ref player, instance, area)) return;
                 await PlaceMonsterMarker(player, id, monster, scaled,
                     new(ArcherRainFallSeconds, null, null, 0, false), cell, sequence: seq);
+            }
         }
     }
 
