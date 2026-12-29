@@ -29,6 +29,7 @@ static class BlightedMapRules
     sealed class Refusal
     {
         public volatile bool ButtonOff, SlotsRed;
+        public string? LastWarning;
     }
 
     /// <summary>The players with a Blighted map in the map device.</summary>
@@ -103,13 +104,16 @@ static class BlightedMapRules
             shown.SlotsRed = false;
         }
         string? refused = inside.Select(i => Refused(player, i.Item)).FirstOrDefault(name => name is not null);
+        // A player with Unwavering Vision already has the restriction, so no tree update records the refusal.
+        if (refused is null) Interlocked.Exchange(ref shown.LastWarning, null);
         if (refused is not null == shown.ButtonOff && !(opened && shown.ButtonOff)) return;
         // Keep a pending reset visible to Clear until it is delivered.
         if (refused is not null) shown.ButtonOff = true;
         bool off = await ShowTree(player, refused, Visible);
         if (!Visible()) return;
         shown.ButtonOff = off;
-        if (refused is not null && !opened && player.Commands is { } commands)
+        if (refused is not null && !opened && player.Commands is { } commands
+            && Interlocked.Exchange(ref shown.LastWarning, refused) != refused)
             await commands.Reply($"{refused} cannot be used with a Blighted Map. Take it out to open the map.");
     }
 

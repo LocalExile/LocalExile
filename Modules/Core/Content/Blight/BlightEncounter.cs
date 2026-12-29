@@ -2125,10 +2125,11 @@ public sealed class BlightEncounter
             });
             await OnPump(() => Retire(id, m));
         }
-        // Direct removals already update the count through SendWorldRemoval.
+        // A direct send may fail or lose its viewer. SendRemainingMonsters coalesces duplicate counts.
         if (removedInFrame) await OnPump(async () =>
         {
-            if (Pick(Here) is not { } remaining) return;
+            var remaining = Pick(p => Here(p) && Framed(p)) ?? Pick(Here);
+            if (remaining is null) return;
             try { await SendRemainingMonsters(remaining); }
             catch (Exception e) when (OutputFailure(remaining, e)) { }
         });
@@ -2151,16 +2152,26 @@ public sealed class BlightEncounter
                 pump.Instance.World.MonsterOrigins.TryRemove(id, out _);
             }
             const string reason = "Blight summon leaves";
-            // The area's delta reaches framed clients only. A joining viewer can still need a direct removal.
-            if (viewer is null || framed is not null)
+            // A viewer can start receiving frames between the snapshot and delivery. Queue one area removal
+            // even if several viewers make that transition while their direct sends are pending.
+            bool removedShared = false;
+            void RemoveShared()
             {
+                if (removedShared) return;
                 pump.Area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), reason);
-                if (direct is null && framed is not null) removedInFrame = true;
+                removedShared = true;
+                removedInFrame = true;
             }
+            if (viewer is null || framed is not null) RemoveShared();
             if (direct is null) return Task.CompletedTask;
             return Shared(direct, peer => OnPump(async () =>
             {
-                if (!Here(peer) || Framed(peer) || pump.Area.Monsters.ContainsKey(id)) return;
+                if (!Here(peer) || pump.Area.Monsters.ContainsKey(id)) return;
+                if (Framed(peer))
+                {
+                    RemoveShared();
+                    return;
+                }
                 var stay = peer.Registration;
                 try { await SendWorldRemoval(peer, id, reason, still: () => Here(peer) && peer.Registration == stay); }
                 catch (Exception e) when (OutputFailure(peer, e)) { }
