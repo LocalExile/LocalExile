@@ -121,7 +121,7 @@ public static partial class Game
 
     // In the area's frame, with the connection's frames begun: a world record is the area's (Program.SendRecords puts it in
     // the frame every client of the area is written), whatever the client's network mode.
-    static bool InAreaFrame(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
+    internal static bool InAreaFrame(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
     /// <summary>Runs a shared world send across <paramref name="members"/> without duplicating records in framed areas:
     /// when <see cref="Program.ViewOf"/> is null, framed members (<see cref="InAreaFrame"/>) share one <c>Only: null</c>
@@ -372,18 +372,28 @@ public static partial class Game
     {
         byte[] destroy = InstanceProtocol.DestroyObject(id, orderKey, checkpoint);
         byte[] remove = InstanceProtocol.RemoveObject(id, InstanceProtocol.WorldOrderEnd, 0);
+        bool admitted;
+        bool completed = true;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
-            return await Program.TrySendDirectRemoval(player, id, () => [destroy, remove], log, still);
-        var target = player.Connection.WorldOutput.PublishedObject(id);
-        bool admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
-            new([
-                PresentedRecord(target, destroy, null),
-                OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, remove, log),
-            ]), still);
-        if (!admitted) return false;
-        if (QuestKillCommitOutput is not null || InAreaFrame(player)) return true;
-        await target.Removed;
-        return true;
+        {
+            admitted = await Program.TrySendDirectRemoval(player, id, () => [destroy, remove], log, still);
+        }
+        else
+        {
+            var target = player.Connection.WorldOutput.PublishedObject(id);
+            admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
+                new([
+                    PresentedRecord(target, destroy, null),
+                    OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, remove, log),
+                ]), still);
+            if (admitted && QuestKillCommitOutput is null && !InAreaFrame(player)) completed = await target.Removed;
+        }
+        if (admitted && QuestKillCommitOutput is null)
+        {
+            try { await SendRemainingMonsters(player); }
+            catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException or OperationCanceledException) { }
+        }
+        return admitted && completed;
     }
 
     public static Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>

@@ -2475,7 +2475,8 @@ public sealed partial class PlayerInventories
 
     /// <summary>As <see cref="Exchange(IReadOnlyList{Item}, Func{Item, Shape?})"/> with per-item stack limits already
     /// resolved outside locks.</summary>
-    public Stacking? Exchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit)[] limits) =>
+    public Stacking? Exchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf,
+        (int Limit, int FullLimit)[]? limits) =>
         Receive(received, shapeOf, trade: true, limits);
 
     /// <summary>Stack the entire batch in the main inventory, or change nothing. Offered items stay reserved.</summary>

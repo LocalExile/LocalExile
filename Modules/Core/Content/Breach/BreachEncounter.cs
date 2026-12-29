@@ -23,14 +23,16 @@ internal sealed class BreachCheckpoint<T> where T : class
     bool retired;
     internal bool Dirty { get { lock (this) return deaths.Count != 0; } }
 
-    internal void Save(InstanceState instance, string key, string text)
+    internal bool Save(InstanceState instance, string key, string text, bool clearLoot = false)
     {
         lock (this)
         {
-            if (retired) return;
+            if (retired) return false;
             instance.ContentState[key] = saved = text;
             deaths.Clear();
+            if (clearLoot) loot.Clear();
             revision++;
+            return true;
         }
     }
 

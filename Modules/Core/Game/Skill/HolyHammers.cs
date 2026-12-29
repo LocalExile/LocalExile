@@ -10,7 +10,7 @@ public static partial class Game
     static double HolyHammersContactDelay(Player player, double attackSeconds, out string? clip, out double fraction)
     {
         // All seven HolySlam timelines are views of the class's ground slam clips.
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         var weapon = AnimationWeaponProfileFor(player);
         var animation = Animations.SkillAttackContact(ao, weapon, HolyHammersSourceClip(weapon));
         clip = animation?.Name;

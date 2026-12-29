@@ -267,6 +267,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
   `0x10` (Astrolabe Shaped Regions); `0x01a4` bit `0x04` marks incremental witnessing.
+  Sirus, Maven, Cortex, Shaper and Uber Elder kills save the league flag for their Unleashed recipe.
+  Entry also restores it from prior completions. Shaper and Uber Elder need matching kill evidence on their shared node.
+  Eldritch and Memory bosses retain their existing quest unlocks.
   Completing a Maven invitation or carrying The Maven's Writ unlocks her boss encounter in the Map Device.
   Maven invitations stand the witnessed bosses' arena copies in waves (Atlas invitation run checked live); she heals
   and guards witnessed map bosses (party carrier, Elder guardian, multi-form: agent client runs only, not live).
@@ -294,7 +297,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Eater/Exarch packs roll data-driven counts and three of eight pack types sampled uniformly, with weighted random
   members, fixed entries and a data-driven pack-boss chance (old Tentacle Mass / Flame Wraith chance modifiers no
   longer affect champions); Altars roll two distinct targets, non-repeating downsides and spawn an Eldritch pack on
-  activation (not checked live).
+  activation. Each cleared influence pack, including those added by altars, rolls a 10% base chance (estimated).
 - Normal Atlas nodes with a socketed Voidstone can reveal anomalies in their quadrant from T16 (including
   Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
   without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
@@ -632,8 +635,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
   chests, Cassia anointing, and Oil Extractor; HUD live check pending). Lane-end portals and pathway beams show the
-  spawn points and trajectories on the minimap; roots pre-create hidden and their portals/pathways appear as delayed
-  lanes spawn; opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
+  spawn points and trajectories on the minimap (seen in the client on 3.29.3d); at least one lane shows at the start,
+  the farthest one in the long chain layouts, and delayed lanes bring their portal, pathway and foundations with them;
+  foundations stand beside the lanes at uneven gaps, two for a lane of its own and fewer per lane where lanes
+  join (design choice). Lanes wind and side lanes are short; a Blighted map's lanes cross, are 200 cells or longer but
+  where walls cut them short, and keep with their 60 foundations around the pump (shapes and distances ESTIMATED from
+  footage). Foundations and towers go after the defence, Templar Ingenuity's tower chests stay.
+  Opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
   Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
   Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.

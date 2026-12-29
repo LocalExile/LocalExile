@@ -478,6 +478,11 @@ public sealed partial class Player
     public FortificationShare? Fortification;
     public ActionSpeedFloorShare? ActionSpeedFloor;
     public uint PeerType;
+    int resolvedVisualClassRow = -1;
+    /// <summary>The <c>Characters.dat</c> row last resolved via <see cref="GameEvents.RefreshPlayerVisualClassRow"/>
+    /// for this player's area presentation (<c>-1</c> until resolved).</summary>
+    public int ResolvedVisualClassRow => Volatile.Read(ref resolvedVisualClassRow);
+    internal void SetResolvedVisualClassRow(int row) => Volatile.Write(ref resolvedVisualClassRow, row);
     /// <summary>This player's minions as created (SharedMonsters.cs), and as of its last frame, for the other clients.</summary>
     public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, SharedMonsterOrigin> MinionOrigins = new();
     sealed record TransferTarget(ushort Area, ulong Instance);

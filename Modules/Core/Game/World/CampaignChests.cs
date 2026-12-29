@@ -890,7 +890,10 @@ public static class CampaignChests
         double dropDelay = def.Tier == ChestTier.Breakable
             ? ChestAnimations.BreakableDropDelaySeconds
             : ChestAnimations.ChestDropDelaySeconds;
-        if (placed.Count > 0) await PresentDrops(player, placed, dropDelay);
+        double stagger = def.Tier == ChestTier.Breakable
+            ? ChestAnimations.BreakableFountainIntervalSeconds
+            : ChestAnimations.ChestFountainIntervalSeconds;
+        if (placed.Count > 0) await PresentDrops(player, placed, dropDelay, stagger);
     }
 
     // Clicks and area-opening skills share the area gate. Recheck after waiting for the
@@ -912,11 +915,12 @@ public static class CampaignChests
             if (drops.Count == 0 || CommitQuestFlags(player, [PromenadeGarden.Complete]) is not { } change) return;
             RecordOpenedChest(player);
             var placed = PlaceLoot(player, chest, def, drops);
-            await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds, async () =>
-            {
-                await PublishQuestFlags(player, change);
-                await Private(player, () => ChestAnimations.Open(player, chest.Id));
-            });
+            await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds,
+                ChestAnimations.ChestFountainIntervalSeconds, async () =>
+                {
+                    await PublishQuestFlags(player, change);
+                    await Private(player, () => ChestAnimations.Open(player, chest.Id));
+                });
         }
         finally { player.Character.QuestGate.Release(); }
     }

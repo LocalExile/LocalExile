@@ -852,9 +852,9 @@ public static partial class MapStrongboxes
     }
 
     /// <summary>The Chest component's extra flags for this box: bit 1 (0x02 = <c>Chest.Locked</c>, <c>+0x169</c>) once
-    /// activated (Phase 1+) so the box cannot be rolled with currency and hides its nameplate while its guards are alive;
-    /// a closed box (Phase 0) carries none.</summary>
-    static byte ChestFlags(Box box) => box.Phase > 0 ? (byte)0x02 : (byte)0;
+    /// activated (Phase 1 only) so the box cannot be rolled with currency and hides its nameplate while its guards are alive;
+    /// closed (Phase 0) and looted (Phase 2) boxes carry none.</summary>
+    static byte ChestFlags(Box box) => box.Phase == 1 ? (byte)0x02 : (byte)0;
 
     /// <summary>The rarity's looping glow on a closed or locked (unopened) box, and none once opened (Phase 2): the
     /// ChestEffects row's <c>…_Closed_AOFile</c> (white/blue/gold/brown for normal/magic/rare/unique; their default
@@ -943,7 +943,7 @@ public static partial class MapStrongboxes
     }
 
     /// <summary>Opens a strongbox in place (Phase 1→2, once all guards are defeated, or immediately for Atziri's Vessel):
-    /// advances StateMachine <c>opened=1</c> (hiding the minimap marker), sends S→C 0x01bd (<c>opened=true, locked=true</c>)
+    /// advances StateMachine <c>opened=1</c> (hiding the minimap marker), sends S→C 0x01bd (<c>opened=true, locked=false</c>)
     /// so <c>ClientChest::OnOpen</c> (<c>0x1415d75e0</c> → <c>0x141e17620</c>) plays the box's <c>"open"</c> clip, lid
     /// SoundEvents, and rarity <c>ChestEffects</c> <c>*_Open_AOFile</c> natively with zero entity removal/recreation flash,
     /// and removes the server-side closed glow.</summary>
@@ -954,7 +954,7 @@ public static partial class MapStrongboxes
             await SendWorldRecord(player, box.Id,
                 InstanceEntities.StateMachineUpdate(box.Id, (byte)machine, states.Set("started", 1).Set("opened", 1)),
                 $"strongbox 0x{box.Id:x} opened state (the marker hides)");
-        await ChestAnimations.Open(player, box.Id, locked: true);
+        await ChestAnimations.Open(player, box.Id, locked: false);
         if (player.Instance is not null && Areas.TryGetValue(player.Instance, out var area) && area.Shown.ContainsKey(box.Id))
             area.Shown[box.Id] = box;
         await Wear(player, box);
@@ -1047,11 +1047,8 @@ public static partial class MapStrongboxes
             {
                 try
                 {
-                    await OpenPresentation(viewer, vessel);
-                    await ChestAnimations.DropAfterOpen(viewer, ChestAnimations.ChestDropDelaySeconds, async target =>
-                    {
-                        foreach (var item in items) await PresentReward(target, vessel, item);
-                    });
+                    await PresentDrops(viewer, RewardDrops(vessel, items), ChestAnimations.ChestDropDelaySeconds,
+                        ChestAnimations.ChestFountainIntervalSeconds, open: () => OpenPresentation(viewer, vessel));
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
                 {
@@ -1525,14 +1522,11 @@ public static partial class MapStrongboxes
                 area.Boxes[prior.Index] = opened;
                 Keep(player, area);
                 var items = await PlaceRewards(player, opened);
-                // All guards are dead (and daemons finished): now play the strongbox opening animation in place and drop
-                // rewards as the lid swings open.
-                await OpenPresentation(player, opened);
-                if (items.Count > 0)
-                    await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
-                    {
-                        foreach (var item in items) await PresentReward(viewer, opened, item);
-                    });
+                // All guards are dead (and daemons finished): now play the strongbox opening animation in place and
+                // fountain the already-committed rewards as the lid swings open (PresentDrops uses CommitAfter for
+                // shared drops so disconnect, area exit, or hot-reload never loses rewards).
+                await PresentDrops(player, RewardDrops(opened, items), ChestAnimations.ChestDropDelaySeconds,
+                    ChestAnimations.ChestFountainIntervalSeconds, open: () => OpenPresentation(player, opened));
                 int close = AreaMods(player).Get(Stat.MapStrongboxCloseAfterOpeningChancePct)
                     + (StrongboxCatalog.Find(opened.Type) is { } type
                         ? StrongboxMods.Stat(ItemsFor(player).Mods, type, opened.Explicits, "strongbox_close_after_opening_chance") : 0);
@@ -1547,8 +1541,13 @@ public static partial class MapStrongboxes
                     }
                     else
                     {
+                        var (batchSize, stepSeconds) = ChestAnimations.FountainStep(items.Count, ChestAnimations.ChestFountainIntervalSeconds);
+                        double fountainDuration = batchSize > 0
+                            ? ChestAnimations.ChestDropDelaySeconds + Math.Max(0, (items.Count - 1) / batchSize) * stepSeconds
+                            : 0;
+                        double recloseDelay = fountainDuration >= OpenClipSeconds ? fountainDuration + FrameMs / 1000.0 : OpenClipSeconds;
                         var instance = player.Instance;
-                        SendAfter(player, OpenClipSeconds, async () =>
+                        SendAfter(player, recloseDelay, async () =>
                         {
                             if (instance is null) return;
                             var boxArea = Areas.GetOrCreateValue(instance);
@@ -1573,8 +1572,14 @@ public static partial class MapStrongboxes
 
     const double ItemDistanceMin = 3.0, ItemDistanceMax = 8.5;
 
-    static Task PresentReward(Player player, Box box, (uint Id, WorldItemObject Ground, string Name) item) =>
-        SendGroundItem(player, item.Id, item.Ground, $"strongbox 0x{box.Id:x} drops {item.Name}", justDropped: true);
+    static List<(uint Id, WorldItemObject Item, string Log)> RewardDrops(Box box,
+        IReadOnlyList<(uint Id, WorldItemObject Ground, string Name)> items)
+    {
+        var drops = new List<(uint Id, WorldItemObject Item, string Log)>(items.Count);
+        foreach (var item in items)
+            drops.Add((item.Id, item.Ground, $"strongbox 0x{box.Id:x} drops {item.Name}"));
+        return drops;
+    }
 
     static async Task<IReadOnlyList<(uint Id, WorldItemObject Ground, string Name)>> PlaceRewards(Player player, Box box)
     {

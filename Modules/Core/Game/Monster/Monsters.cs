@@ -3560,6 +3560,25 @@ public static partial class Game
         // The packet label is evaluated before the order is admitted.
         bool trace = ServerTrace.Combat || ServerTrace.Ai;
         double requestedSeconds = seconds;
+        byte? resolvedSummonAnim = null;
+        bool summonFallbackOrientation = false;
+        if (a.Summon is { KeepsAttack: false } && !viperSnakes)
+        {
+            byte anim = a.Effect switch
+            {
+                BossSummons.DwellerSummonEffect => DwellerSummonAnimation,
+                // Atziri.act (monster_contacts profile 602) has no SpellAreaOfEffect.
+                // Her two summon actions have no GrantedEffects.Animation of their own.
+                3401 or 3402 => 23, // SpellBuff: mirror_image
+                3386 => 73,         // Cyclone: beckoning_channel
+                int effect when SkillCatalog.EffectAnimationRow(effect) is >= 0 and <= byte.MaxValue and int row => (byte)row,
+                _ => SummonAnimation,
+            };
+            resolvedSummonAnim = m.Variety is { } variety
+                ? ResolveMonsterSummonAnimation(SkillsFor(player), variety.Id, anim)
+                : anim;
+            summonFallbackOrientation = resolvedSummonAnim is null;
+        }
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
@@ -3608,17 +3627,12 @@ public static partial class Game
                     if (player.Connection.LockstepClient) seq = m.NextSequence();
                     return InstanceProtocol.Orientation(id, MathF.Atan2(playerAt.X - from.X, from.Y - playerAt.Y));
                 }
-                byte anim = a.Effect switch
+                if (resolvedSummonAnim is not byte playAnim)
                 {
-                    BossSummons.DwellerSummonEffect => DwellerSummonAnimation,
-                    // Atziri.act (monster_contacts profile 602) has no SpellAreaOfEffect.
-                    // Her two summon actions have no GrantedEffects.Animation of their own.
-                    3401 or 3402 => 23, // SpellBuff: mirror_image
-                    3386 => 73,         // Cyclone: beckoning_channel
-                    int effect when SkillCatalog.EffectAnimationRow(effect) is >= 0 and <= byte.MaxValue and int row => (byte)row,
-                    _ => SummonAnimation,
-                };
-                return InstanceProtocol.ActorAnimation(id, (float)seconds, anim);
+                    if (player.Connection.LockstepClient) seq = m.NextSequence();
+                    return InstanceProtocol.Orientation(id, MathF.Atan2(playerAt.X - from.X, from.Y - playerAt.Y));
+                }
+                return InstanceProtocol.ActorAnimation(id, (float)seconds, playAnim);
             }
             bool scytheDash = m.Variety?.Row == 9299 && a.Effect == ExpeditionScytheDash;
             bool karuiDash = KaruiDashSlam.Handles(m.Variety, a.Effect);
@@ -3712,7 +3726,10 @@ public static partial class Game
             ? (viperSnakes ? $"0x01b9 monster 0x{id:x} ({m.Label}) aims LegionVaalViperSummonSnakes, requested cast time {seconds:0.00} s"
                 : a.Effect == MonsterCandidateCues.ViperCausticSpark && m.Variety?.Row == 7817
                     ? $"0x01d1 monster 0x{id:x} ({m.Label}) plays low_attack for LegionVaalViperCausticSpark, requested cast time {seconds:0.00} s"
-                : a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, requested cast time {seconds:0.00} s"
+                : a.Summon is { KeepsAttack: false }
+                    ? (summonFallbackOrientation
+                        ? $"0x01b9 monster 0x{id:x} ({m.Label}) turns to summon, requested cast time {seconds:0.00} s"
+                        : $"0x01d1 monster 0x{id:x} ({m.Label}) summons, requested cast time {seconds:0.00} s")
                 : $"0x01ab monster 0x{id:x} ({m.Label}) attacks the player with {(a.Effect is int used ? SkillsFor(player).EffectId(used) : null) ?? "its attack"} 0x{a.SkillId:x4}, requested attack time {seconds:0.00} s")
             : null)) return false;
         if (trace && seconds != requestedSeconds)
@@ -5050,6 +5067,10 @@ public static partial class Game
     /// <c>.act</c>: <c>spawn</c>, its doors opening and shutting).</summary>
     public const byte SummonAnimation = 22;
     const byte DwellerSummonAnimation = 62; // Animation.dat Taunt, assigned by EASDwellerSummon.
+    internal static readonly string[] SummonAnimationFallbacks = ["SpellBuff", "Taunt"];
+
+    internal static byte? ResolveMonsterSummonAnimation(SkillCatalog skills, string varietyId, byte preferredRow) =>
+        skills.ResolveMonsterAnimation(varietyId, preferredRow, SummonAnimationFallbacks);
 
     internal const int MercenarySlicingWind = 5920;
     static async Task DeployShadeChains(Player player, uint id, SpawnedMonster boss, (int X, int Y) at)
