@@ -644,7 +644,7 @@ public sealed class BreachHive
                     {
                         await CallNpcFunction(player, wildId, "BecomeInteractable");
                         bool deliveredComment = hive.FirstCompletionPlayerIds.Contains(player.Id)
-                            && await CallNpcFunction(player, wildId, "AfterFirstHiveDefeatedComment",
+                            && await TryCallNpcFunction(player, wildId, "AfterFirstHiveDefeatedComment",
                                 FunctionArg.Objects(player.Id));
                         if (deliveredComment && hive.FirstCompletionPlayerIds.Remove(player.Id))
                             Save(instance, hive);
@@ -2413,7 +2413,7 @@ public sealed class BreachHive
             bool sent;
             try
             {
-                sent = await CallNpcFunction(m, wildId, "AfterFirstHiveDefeatedComment", FunctionArg.Objects(m.Id));
+                sent = await TryCallNpcFunction(m, wildId, "AfterFirstHiveDefeatedComment", FunctionArg.Objects(m.Id));
             }
             catch (Exception ex) when (IsOutputFailure(m, ex)) { continue; }
             if (sent) delivered.Add(m);
