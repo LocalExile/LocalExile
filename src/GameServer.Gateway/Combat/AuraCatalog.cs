@@ -759,9 +759,9 @@ public static class AuraCatalog
         auraEffectPct = skills.IsAura(aura.Effect) ? (aura.ExternalEffectPct ?? auraEffectPct) : 0;
         auraEffectPct += aura.PerAuraEffectPct + extraEffectPct;
         int value = EffectStats(aura, skills).FirstOrDefault(kv => kv.Item1 == key).Item2;
-        // PoB ModStore.ScaleAddList truncates these integer defence-aura stats before character-wide scaling.
+        // PoB ModStore.ScaleAddList truncates these integer defence-aura and herald buff stats before character-wide scaling.
         // Decimal preserves the exact hundredths from the integer aura-effect percentage.
-        if (Family(aura.EffectId) is "Discipline" or "Determination" or "Grace" or "TempestShield")
+        if (aura.IsHerald || Family(aura.EffectId) is "Discipline" or "Determination" or "Grace" or "TempestShield")
         {
             int defCode = (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct)
                 * (100 + aura.MoreEffectPct) * (100m + aura.SecondaryMoreEffectPct) / 1_000_000m), int.MinValue, int.MaxValue);
@@ -787,11 +787,13 @@ public static class AuraCatalog
         or Stat.InSandStance or Stat.InBloodStance;
 
     /// <summary>Scales an aura stat value by <paramref name="auraEffectPct"/>, matching <see cref="Value"/> rounding
-    /// (truncate for defence auras, away-from-zero rounding otherwise).</summary>
+    /// (truncate for defence auras and heralds, away-from-zero rounding otherwise).</summary>
     public static int ScaleAuraStat(string effectId, uint stat, int value, int auraEffectPct)
     {
         if (auraEffectPct == 0 || value == 0 || IsNonScalingBuffStat(stat)) return value;
-        if (Family(effectId) is "Discipline" or "Determination" or "Grace" or "TempestShield")
+        string family = Family(effectId);
+        if (family is "Discipline" or "Determination" or "Grace" or "TempestShield"
+            || family.StartsWith("Herald", StringComparison.Ordinal))
         {
             int defCode = (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct) / 100m), int.MinValue, int.MaxValue);
             return !Quantities.HasOverrides ? defCode

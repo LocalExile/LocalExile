@@ -84,7 +84,7 @@ public static partial class Game
         if (!MovementSkillDelayed(player, at, sequence, actionToken) || SpellRepeats(player, skill, effect) > 0)
             return 0;
         var skills = SkillsFor(player);
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         double delay = Animations.CastContactFraction(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile) is double contact
             ? MovementSkillUseSeconds(player, skill, effect, sequence, leap: false) * contact : 0;
         if (delay <= 0 || !player.Connection.LockstepClient) return delay;

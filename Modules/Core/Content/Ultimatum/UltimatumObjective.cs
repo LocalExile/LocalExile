@@ -15,10 +15,10 @@ public sealed class UltimatumObjective
         Kind.Defense => State.AltarLife > 0 && State.Kills >= State.Target,
         _ => State.Kills >= State.Target,
     };
+    public int Captured => State.Circles.Count(c => c.Seconds >= State.Target);
     public bool Destroyed => State.Kind == Kind.Defense && State.AltarLife == 0;
     public bool Replenishes => State.Kind is Kind.Survival or Kind.Conquer;
-    public int Captured => State.Circles.Count(c => c.Seconds >= State.Target);
-
+    /// <summary>The HUD bar's fraction. Every circle adds the seconds held in it, not only a finished one.</summary>
     public float Progress
     {
         get
@@ -26,7 +26,8 @@ public sealed class UltimatumObjective
             double ratio = State.Kind switch
             {
                 Kind.Survival => State.Elapsed / State.Target,
-                Kind.Conquer => State.Circles.Length == 0 ? 0 : (double)Captured / State.Circles.Length,
+                Kind.Conquer => State.Circles.Length == 0 ? 0
+                    : State.Circles.Sum(c => c.Seconds) / (State.Target * State.Circles.Length),
                 _ => State.Kills / State.Target, // Attackers Slain and Monsters Slain
             };
             return double.IsFinite(ratio) ? (float)Math.Clamp(ratio, 0, 1) : 0;

@@ -17,6 +17,13 @@ public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameS
 public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMonster Attacker, GameServer.Core.World.DamagePacket Incoming,
     GameServer.Core.World.DamagePacket Taken, int Damage, bool Blocked, double Now);
 
+/// <summary>A hit a player took outside a monster's own hit (<see cref="GameEvents.SelfHitTaken"/>): reflected and
+/// thorns damage, a released impale, or the player's own self-damage. <paramref name="Source"/> is the monster that
+/// dealt it back, or null for the player's own. <paramref name="Incoming"/>, <paramref name="Taken"/> and
+/// <paramref name="Damage"/> are as in <see cref="MonsterHitTaken"/>.</summary>
+public sealed record SelfHitTaken(Player Player, SpawnedMonster? Source, GameServer.Core.World.DamagePacket Incoming,
+    GameServer.Core.World.DamagePacket Taken, int Damage, bool Reflected, double Now);
+
 /// <summary>A hit applied to a monster (<see cref="GameEvents.MonsterHitDealt"/>), after mitigation, avoidance, and
 /// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale bonus,
 /// before clamping to remaining life/energy shield); <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are
@@ -288,6 +295,8 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public IReadOnlyList<int>? ConsumeSlots { get; set; }
     public MapDevice.Opening? Opening { get; set; } = opening;
     public string Reason { get; set; } = reason;
+    /// <summary>Whether a subscriber refused the opening with <see cref="Refuse"/>.</summary>
+    public bool Refused { get; private set; }
     public bool ReturnToSource { get; set; }
     /// <summary>Run only after device activation succeeds and the final map is known.</summary>
     public List<Func<Player, MapDevice.OpenMap, Task>> OnActivated { get; } = [];
@@ -297,6 +306,15 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public List<(string Content, string Message)> ContentWarnings { get; } = [];
     public IEnumerable<string> UnhandledContent => ContentWarnings
         .Where(w => !HandledContent.Contains(w.Content)).Select(w => w.Message);
+
+    /// <summary>Refuses the opening for good: nothing is used, and no later subscriber is asked. Setting
+    /// <see cref="Opening"/> to null instead lets a later one open something else with the same items.</summary>
+    public void Refuse(string why)
+    {
+        Opening = null;
+        Reason = why;
+        Refused = true;
+    }
 }
 
 /// <summary>A module's special reward pool added items for a player. Subscribers may add or change

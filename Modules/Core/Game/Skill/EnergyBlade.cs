@@ -54,11 +54,11 @@ public static partial class Game
     static bool ScheduleEnergyBlade(Player player, ushort skill, int effect, int castMs, int recovery,
         double? startedAt, Func<bool> current)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using var mutation = ProjectileMutation(player);
         if (!current() || !CanUseEnergyBlade(player)
             || CaptureGemSourceLifetimeLocked(player, skill, effect) is not { } source) return false;
-        double release = (startedAt ?? AreaTime(player)) + castMs / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double release = (startedAt ?? AreaTime(player)) + castMs / 1000d * spellAreaRelease;
         ProjectilesFor(player).ScheduleContact(ProjectileRuntime.Time(release),
             () => current() && player.ActionInterruptionGeneration == recovery
                 && GemSourceLifetimeCurrentLocked(player, skill, effect, source),

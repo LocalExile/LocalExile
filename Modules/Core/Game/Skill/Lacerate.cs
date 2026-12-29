@@ -145,9 +145,9 @@ public static partial class Game
             : 60;
         var area = SkillAreaStats(player, gem.Stats, gem.Effect);
         int radius = (int)(SkillArea.Radius(LacerateWaves.BaseRadius, area.GetValueOrDefault, spell: false) * radiusMore);
-        var actor = SkillsFor(player).ClassFor(player.Character.ClassRow);
+        var actor = VisualClassFor(player);
         var weapon = AnimationWeaponProfileFor(player);
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? actor.AnimatedObject;
+        string ao = PlayerAnimatedObject(actor);
         string name = LacerateClip(player, weapon, (CharacterClass)actor.IntegerId, hands);
         var first = Animations.SkillAttackContactAt(ao, weapon, name, 0)
             ?? Animations.SkillAttackContactAt(ao, weapon, "doubleslash", 0);

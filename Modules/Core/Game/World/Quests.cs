@@ -105,26 +105,35 @@ public static partial class Game
         }
         player.RefreshBlockers();
         Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
-        if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+        // The stash has committed. A disconnect during the source send must not swallow sibling awards.
+        try
         {
-            await SendWorldRecord(player, player.Id,
-                InstanceEntities.PlayerProgressUpdate(player.Id, leagueQuestFlags: Quests.League.Bits(all),
-                    hideoutUnlocks: newRaw9, includeHideoutUnlocks: raw9Changed),
-                $"0x02bc player league quest flags: {string.Join(", ", all)}" + (raw9Changed ? " (+raw9)" : ""));
-            if (tx.NewlySet.Count > 0)
-                await EmitLeagueAwards(player, tx.NewlySet);
-            if (wanted.Contains(Quests.League.VillageFaustusMet) && HideoutCatalog.ByArea(player.Layout.Hash) is not null
-                && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
-            {
-                RefreshAreaHideoutProjections(player);
-                await SendPlayerQuestFlags(player, "0x02bc player CanSeeFaustusInHideout refresh");
-            }
             if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
-                await UpdateQuestNpcs(player, $"league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
+            {
+                await SendWorldRecord(player, player.Id,
+                    InstanceEntities.PlayerProgressUpdate(player.Id, leagueQuestFlags: Quests.League.Bits(all),
+                        hideoutUnlocks: newRaw9, includeHideoutUnlocks: raw9Changed),
+                    $"0x02bc player league quest flags: {string.Join(", ", all)}" + (raw9Changed ? " (+raw9)" : ""));
+                if (tx.NewlySet.Count > 0)
+                    await EmitLeagueAwards(player, tx.NewlySet);
+                if (wanted.Contains(Quests.League.VillageFaustusMet)
+                    && HideoutCatalog.ByArea(player.Layout.Hash) is not null
+                    && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+                {
+                    RefreshAreaHideoutProjections(player);
+                    await SendPlayerQuestFlags(player, "0x02bc player CanSeeFaustusInHideout refresh");
+                }
+                if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+                    await UpdateQuestNpcs(player,
+                        $"league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
+            }
+            if (wanted.Contains(Quests.League.VillageFaustusMet))
+                await RefreshHideoutGuestsForFaustus(player);
         }
-        if (wanted.Contains(Quests.League.VillageFaustusMet))
-            await RefreshHideoutGuestsForFaustus(player);
-        await PushLeagueFlagsToSiblings(player, stash, wanted, tx.NewlySet, anyHideoutFlag);
+        finally
+        {
+            await PushLeagueFlagsToSiblings(player, stash, wanted, tx.NewlySet, anyHideoutFlag);
+        }
     }
 
     /// <summary>Synchronizes <paramref name="player"/> and online siblings from the committed <see cref="AccountStash"/>
@@ -1048,6 +1057,7 @@ public static partial class Game
         int action;
         (int X, int Y) here;
         double getupSeconds = 0;
+        string ao = PlayerAnimatedObject(player);
         using (ProjectileMutation(player))
         {
             double now = ProjectileWorldTime(player);
@@ -1059,7 +1069,6 @@ public static partial class Game
             // The client plays its class's getup clip in place (0x141c6fd70, speed 1) and takes nothing else until it
             // ends (0x141c6fe10): hold provisionally here and anchor to the send frame's countdown in atGate so a Move
             // sent during getup never arrives before the client finishes getting up (which would discard its path).
-            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
             if (Animations.ClipLengthMs(ao, "getup") is int getup)
             {
                 getupSeconds = getup / 1000.0;

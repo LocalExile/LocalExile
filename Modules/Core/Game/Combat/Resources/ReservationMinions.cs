@@ -165,18 +165,8 @@ public static partial class Game
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
             var agony = ReservationAura(player, "HeraldOfAgony");
             if (agony is null) state.Virulence = 0;
-            else
-            {
-                // The exact retail decay curve is server-only. This increasing rate is deliberately isolated.
-                while (state.Virulence > 0 && now >= state.NextVirulence)
-                {
-                    state.Virulence--;
-                    int dropOffSpeed = GolemStat(CharacterPlayerStats(player), Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct)
-                        + GolemStat(SupportedSkill(player, agony.SkillId).Stats, Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct);
-                    double speed = Math.Max(.01, 1 + dropOffSpeed / 100.0);
-                    state.NextVirulence += Math.Max(.05, 1.0 / Math.Max(1, state.Virulence)) / speed;
-                }
-            }
+            else if (state.Virulence > 0 && now >= state.NextVirulence)
+                StepVirulenceDecayLocked(player, now, VirulenceDropOffSpeed(CharacterPlayerStats(player), agony));
             ReservationStackBuffLocked(player, ref state.VirulenceBuff, ref state.ShownVirulence, state.Virulence, 1178);
             foreach (var fighter in state.Fighters.Values.ToArray())
                 if (fighter.Monster.Dead || fighter.Monster.Life == 0 || now >= state.Until.GetValueOrDefault(fighter.Id)
@@ -234,7 +224,8 @@ public static partial class Game
         }
     }
 
-    static PlacedSkills.Placed? PendingSkitterPlaced(Player player, GolemState.Golem fighter, (int X, int Y) owner, double now)
+    static PlacedSkills.Placed? PendingSkitterPlaced(Player player, GolemState.Golem fighter, (int X, int Y) owner,
+        double now, int reach)
     {
         if (player.Placed.All.Count == 0 || now < fighter.NextOrb) return null;
         var state = player.Reservations;
@@ -244,12 +235,16 @@ public static partial class Game
         foreach (var p in player.Placed.All.Values)
         {
             if (p.SkitterTriggered || double.IsFinite(p.DetonateAt) || now < p.Armed
-                || (!p.Landed && now < p.LandAt) || Dist(p.At, owner) > 100 || !SkitterPlacedHasTarget(player, p, now)) continue;
+                || (!p.Landed && now < p.LandAt) || Dist(p.At, owner) > reach
+                || !SkitterPlacedHasTarget(player, p, now)) continue;
             GolemState.Golem? nearest = null;
             double nearestDist = double.MaxValue;
             foreach (var g in state.Fighters.Values)
             {
                 if (!g.Definition.Kind.StartsWith("Skitter", StringComparison.Ordinal) || g.Monster.Dead || g.Monster.Life == 0 || now < g.NextOrb) continue;
+                // A bot whose own reach cannot cover the object from the owner cannot trigger it; skip it so a
+                // near defensive bot does not block a farther bot that can.
+                if (Dist(p.At, owner) > SkitterBotReach(g, now)) continue;
                 double d = Dist(g.Monster.Walk.Position(now), p.At);
                 if (d < nearestDist) { nearestDist = d; nearest = g; }
             }

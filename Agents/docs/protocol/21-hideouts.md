@@ -233,6 +233,16 @@ HideoutEditing module emits it on hideout entry for the placed Delirium/Ritual/E
 The window's button handler `0x140c284f0` sends 0x00d8 in mode 0xd (`Map1`, row 13), **C→S 0x0297** (3 bytes: u8 boss
 option) in mode 0x5e (`MemoryLineMaps1`, row 94), and **C→S 0x0298** (3 bytes: u8 invitation slot 0..10) in mode 0x56
 (`MavenInvitations`, row 86).
+Row 94 holds the active Memory Line's next map: before UI `0x42` opens, the server puts a map of the line type's tier
+(`MemoryLineType.Tier`) into its first free cell with 0xbf, and the item's map-key word names the step's WorldAreas
+`HASH16`. It is crafted in place. 0x0297 checks it, its scarabs and a Divine Vessel against that area, whatever node is
+selected (`GameEvents.MapItemArea`), and uses them up together. Picking the map up, displacing it, offering it in a
+trade or a sale, copying it and making it unique are refused. With all four cells taken the map is not placed, and
+0x0297 refuses the items without using them, also when they would open a map of their own. A refusal of 0x0297 is final
+(`MapOpening.Refuse`): no other module opens something else with these items. [ESTIMATE] The map starts as a normal,
+identified map without an implicit mod.
+Ctrl + click sends 0x00e4 / 0x00e5 for this window as for the hideout device's, so the open window decides whether the
+item moves to or from row 94 or row 13.
 The server checks the slots itself (`MapDevice.Check`): only maps and map fragments, and exactly one map. Otherwise
 nothing is consumed and a chat line (S→C 0x17) gives the reason. Then the slots are emptied (0xbf), the map's area
 opens (Maps.dat `BaseItemTypesKey` → `Regular_WorldAreasKey`), and six portals appear around the device (where they
@@ -1177,7 +1187,7 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
     The 3.29.3d client sends `0x0075` for a carried Scrying Orb and for consecutive applications from a carried Orb of Scouring stack while Shift is held. The type-based form has no individual Scrying Orb origin.
     The ScryingOrb item component carries its source WorldAreas HASH16 as a little-endian u16 (reader `0x14250a320`). The destination comes from the Atlas click. An Orb of Scouring removes the connection from either endpoint.
   - `Rulesets.dat` row `99` (`AtlasPrimordialBossInfluenceRules`, `0x141750170` / `0x141e4c7e0`): `S→C 0x001f` + `S→C 0x02c9` sub-id `0` carries 6 lists of `(u8 count, count × (u16 LE Mods.HASH16, compact-int stat values))` for the Primordial Altar HUD tracker.
-  - Eldritch Altars (`TangleAltar` / `CleansingFireAltar`): area stat `0x2a03` (`map_atlas_primordial_boss_influence`: `1` Tangle, `2` Cleansing Fire, `0x140c78279`) chooses frame art; altar choices sit in `0x02bb` `BaseData` (`0x140c78140`: 12 `int32[]` keys, `values[0] = Mods.HASH32`, `values[1..] = statValues`); clicking the altar from any distance opens its choice UI (`0x140cafac0` → `0x140c7b170`, no range test) and clicking an option sends `C→S 0x028e` (7 bytes, `0x141f96e50`: `u32 BE altarEntityId`, `u8 choice` `1|2`), which the server accepts from any distance.
+  - Eldritch Altars (`TangleAltar` / `CleansingFireAltar`): area stat `0x2a03` (`map_atlas_primordial_boss_influence`: `1` Tangle, `2` Cleansing Fire, `0x140c78279`) chooses frame art; altar choices sit in `0x02bb` `BaseData` (`0x140c78140`: 12 `int32[]` keys, `values[0] = Mods.HASH32`, `values[1..] = statValues`); clicking the altar from any distance opens its choice UI (`0x140cafac0` → `0x140c7b170`, no range test) and clicking an option sends `C→S 0x028e` (7 bytes, `0x141f96e50`: `u32 BE altarEntityId`, `u8 choice` `1|2`), which the server accepts from any distance. The Memory Altar (`Memories_of_Zana/MemoryAltar`) has its own UI (`0x140c9c500`) that reads only `0xa65b6ae2` (top, choice 1) and `0xde45464e` (bottom, choice 2), with the same values; with other keys both halves show no text.
   - `S→C 0x007b` Atlas/device screens (`0x142169dd0`): kind `0x42` (`MemoryLinesMapDeviceScreen`, `0x140dcba80`, `C→S 0x0297`), kind `0x52` (`MavenInvitationMapDeviceScreen`, `0x140dcbb20`, `u8 invSlot 0..10`, `C→S 0x0298`), and kind `0x1e` (`KiracMissionUI`, no-op in 3.29 — Kirac missions are replaced by Astrolabe Shaped Regions via `0x01a3` `0x10`, while `KiracLevels` drives Kirac's shop level/reroll at `0x140755a00`).
   - In 3.29, `S→C 0x02c9` row 112 (`MavenBossFightRules`, `0x141731a60`) sub-id 0 carries a state byte
     and four LE floats for angle, speed, zero acceleration and elapsed seconds. Sub-ids 1 and 2 stop and start

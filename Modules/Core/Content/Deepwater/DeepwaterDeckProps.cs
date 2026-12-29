@@ -112,7 +112,7 @@ public sealed partial class DeepwaterModule
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
-        player.BenchOpen = false;
+        global::Game.CloseBenchState(player);
         player.ModuleWindow = DeepwaterExtraction.CollectionWindow;
         player.ModuleWindowAnchor = (DeepwaterExtraction.CollectionWindow, state.ChestAt.X, state.ChestAt.Y);
         await PlayerOf(player).Send(InstanceWaypoints.OpenUi(CollectionUi, state.Chest),

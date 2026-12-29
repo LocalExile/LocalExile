@@ -1714,6 +1714,46 @@ public sealed class SkillCatalog
     /// <summary>Whether <c>monster_contact_clips</c> has extracted animation pools for <paramref name="varietyId"/>.</summary>
     public bool HasMonsterContacts(string varietyId) => _monsterContacts.ContainsKey(MonsterCatalog.TimingId(varietyId));
 
+    sealed record AnimationIndex(Dictionary<int, string> ByRow, Dictionary<string, int> ByName);
+    sealed record CachedAnimationIndex(object Table, AnimationIndex Index);
+    static CachedAnimationIndex? _animationIndex;
+
+    static AnimationIndex? GetAnimationIndex()
+    {
+        if (ClientTables.TableOrNull("Animation") is not { } table) return null;
+        if (Volatile.Read(ref _animationIndex) is { } cached && ReferenceEquals(cached.Table, table))
+            return cached.Index;
+        var byRow = new Dictionary<int, string>(table.Count);
+        var byName = new Dictionary<string, int>(table.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var row in table)
+        {
+            string? id = row.TextOrNull("Id");
+            if (string.IsNullOrEmpty(id)) continue;
+            byRow[row.Index] = id;
+            byName.TryAdd(id, row.Index);
+        }
+        var built = new AnimationIndex(byRow, byName);
+        Volatile.Write(ref _animationIndex, new CachedAnimationIndex(table, built));
+        return built;
+    }
+
+    /// <summary>Returns <paramref name="preferredRow"/> when <paramref name="varietyId"/> has clips for that animation,
+    /// otherwise the first present animation in <paramref name="fallbackNames"/>, or null if none exist.</summary>
+    public byte? ResolveMonsterAnimation(string varietyId, byte preferredRow, IReadOnlyList<string> fallbackNames)
+    {
+        if (!HasMonsterContacts(varietyId)) return preferredRow;
+        if (GetAnimationIndex() is not { } index) return preferredRow;
+        if (index.ByRow.TryGetValue(preferredRow, out string? preferredName)
+            && MonsterContactPool(varietyId, preferredName) is { Length: > 0 })
+            return preferredRow;
+        foreach (string name in fallbackNames)
+            if (index.ByName.TryGetValue(name, out int idx) && idx is >= 0 and <= byte.MaxValue
+                && index.ByRow.TryGetValue(idx, out string? animName)
+                && MonsterContactPool(varietyId, animName) is { Length: > 0 })
+                return (byte)idx;
+        return null;
+    }
+
     /// <summary>A variety's whole pool for an animation key (every clip the selector may pick), or null. A pool a mod
     /// registered (<see cref="RegisterMonsterClips"/>) comes first.</summary>
     public MonsterClipContact[]? MonsterContactPool(string varietyId, string animationKey) =>

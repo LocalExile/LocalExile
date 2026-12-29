@@ -514,7 +514,7 @@ static class PortalsFeature
             {
                 AlternateQualityType = i.Item.AlternateQualityType, Components = t.Components,
                 Rarity = i.Item.Rarity, Corrupted = i.Item.Corrupted, Identified = i.Item.Identified, BaseId = t.Id, NameWords = i.Item.NameWords,
-                SourceItem = i.Item,
+                SourceItem = i.Item, OwnArea = GameEvents.ResolveMapItemArea(player, i.Item),
             }
             : new MapDevice.Slot(i.Item.TypeHash, "", $"Item 0x{i.Item.TypeHash:x8}", -1, [], 0) { SourceItem = i.Item })];
         byte bossOption = !campaign && bossOptionInput is >= 1 and <= 3 ? bossOptionInput : (byte)0;
@@ -780,7 +780,7 @@ static class PortalsFeature
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
-        player.BenchOpen = false;
+        global::Game.CloseBenchState(player);
         player.ModuleWindow = MapDeviceWindowOwner;
         player.ModuleWindowAnchor = (MapDeviceWindowOwner, x, y);
         MapDeviceWindows.AddOrUpdate(player, new MapDeviceWindow(player.Area, deviceId, player.InstanceNumber));

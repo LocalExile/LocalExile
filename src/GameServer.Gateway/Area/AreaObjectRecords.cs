@@ -752,6 +752,9 @@ public sealed class AreaObjectRecords(GameArea area)
 
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
 
+    /// <summary>Whether <paramref name="id"/> currently has a live shared or roster-backed create sequence.</summary>
+    public bool IsTracked(uint id) => CreationOf(id).HasValue;
+
     // A scoped reconstruction can have viewer-specific bytes. It does not
     // replace replay or acquire ownership of the body it reconstructs.
     internal void RecordReconstruction(uint id, Player viewer, long sequence)

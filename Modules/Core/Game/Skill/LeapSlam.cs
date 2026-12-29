@@ -142,7 +142,7 @@ public static partial class Game
 
     public static LeapSlam.Phases LeapSlamTiming(Player player, ushort skillId, int effect, double seconds, bool delayed = false)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         var weapon = AnimationWeaponProfileFor(player);
         var leave = Animations.SkillAnimationEventBounds(ao, weapon, "leapslam", "leave_ground");
         var hit = Animations.SkillAnimationEventBounds(ao, weapon, "leapslam", "hit_ground");

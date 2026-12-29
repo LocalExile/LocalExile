@@ -564,6 +564,25 @@ public sealed class ExpeditionEncounter : IDisposable
             await SyncTutorialFlags(player, state);
             if (state.Stage != Stage.Hidden)
                 foreach (var (what, message) in Replay(state, plan)) await Send(player, message, what);
+            if (player.HasClient && !player.Closed && !player.LeavingArea && player.Connection.CanReceiveArea)
+            {
+                foreach (var (chestId, chest) in state.Chests)
+                {
+                    if (!chest.Opened || !ExpeditionTables.ObjectType(chest.Type).Components.Contains("Chest")) continue;
+                    if (player.Closed || player.LeavingArea || !player.Connection.CanReceiveArea) break;
+                    uint visualId = chest.VisualId != 0 ? chest.VisualId : chestId;
+                    try
+                    {
+                        await Private(player, () => SendWorldRecord(player, visualId,
+                            () => InstanceProtocol.ChestUpdate(visualId, opened: true, locked: false, stage: 0, openerId: 0),
+                            $"0x01bd Expedition chest 0x{visualId:x} already opened (late viewer)"));
+                    }
+                    catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException or OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
+            }
         }
         finally { Persist(player, state); state.Gate.Release(); }
     }
@@ -1747,8 +1766,8 @@ public sealed class ExpeditionEncounter : IDisposable
             hideMinimapIcon: chest.Opened, opened: chest.Opened));
     }
 
-    /// <summary>A click (or warcry/mastery open) on an unearthed chest: recreates it opened so Chest.Opened and nameplate
-    /// removal sync cleanly (Chest has no 0x2bc update reader), then drops its rewards.</summary>
+    /// <summary>A click (or warcry/mastery open) on an unearthed chest: opens it in place via 0x01bd (matching retail
+    /// 3.30) and updates its StateMachine, MinimapIcon, and InteractionAction components, then fountains its rewards.</summary>
     async Task OpenChest(Player player, State state, uint chestId, bool allowBeforeReady = false)
     {
         if (!state.Chests.TryGetValue(chestId, out var chest) || chest.Opened) return;
@@ -1757,13 +1776,34 @@ public sealed class ExpeditionEncounter : IDisposable
         chest.Opened = true;
         byte level = AreaLevel(player);
         uint oldVisualId = chest.VisualId != 0 ? chest.VisualId : chestId;
-        uint openedId = player.TakeObjectId();
-        chest.VisualId = openedId;
-        // Chest has no 0x2bc update reader in PoE (CampaignChests.Open / MapStrongboxes.OpenPresentation):
-        // remove the closed chest and recreate under a fresh object id with opened = true so the blue nameplate vanishes.
-        await Drop(player, state, oldVisualId);
-        await Keep(player, state, openedId, chest.Type, "chest opened", () => ExpeditionWire.Object(chest.Type, chest.Cell, 0, level,
-            interaction: 0x00, stateValues: [3], hideMinimapIcon: true, opened: true));
+        chest.VisualId = oldVisualId;
+        var components = ExpeditionTables.ObjectType(chest.Type).Components;
+        if (components.Contains("Chest"))
+        {
+            if (components.Contains("StateMachine"))
+                // StateUpdate returns null (safe no-op) if SharedStates.Count != 1, matching ReadyChest/Restore.
+                await Update(player, oldVisualId, ExpeditionWire.StateUpdate(oldVisualId, chest.Type, [3], false),
+                    "Expedition chest opened state");
+            int miIdx = -1;
+            for (int i = 0; i < components.Count; i++)
+                if (components[i] == "MinimapIcon") { miIdx = i; break; }
+            if (miIdx >= 0)
+                await SendWorldRecord(player, oldVisualId, InstanceEntities.HideMinimapIcon(oldVisualId, (byte)miIdx),
+                    "Expedition chest hide minimap icon");
+            if (components.Contains("InteractionAction"))
+                await Update(player, oldVisualId, ExpeditionWire.ComponentUpdate(oldVisualId, chest.Type, "InteractionAction", 0x00),
+                    "Expedition chest interaction off");
+            await ChestAnimations.Open(player, oldVisualId, locked: false);
+        }
+        else
+        {
+            // Fallback for any chest type without a Chest component.
+            uint openedId = player.TakeObjectId();
+            chest.VisualId = openedId;
+            await Drop(player, state, oldVisualId);
+            await Keep(player, state, openedId, chest.Type, "chest opened", () => ExpeditionWire.Object(chest.Type, chest.Cell, 0, level,
+                interaction: 0x00, stateValues: [3], hideMinimapIcon: true, opened: true));
+        }
         await DropReward(player, state, chest, chestId);
     }
 
@@ -1795,14 +1835,17 @@ public sealed class ExpeditionEncounter : IDisposable
         await AwardArtifactsToPartyAsync(player, artifacts, chest.Cell);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Expedition chest 0x{chestId:x} ({factionId} {chest.Tier}): dropped {items.Count} item(s), credited {artifacts.Values.Sum()} artifact(s)");
         var layout = player.Layout;
+        var placed = new List<(uint Id, WorldItemObject Item, string Log)>(items.Count);
         for (int i = 0; i < items.Count; i++)
         {
             double angle = i * 2.399963229728653, radius = 3 + Math.Sqrt(i) * 1.5;
             var at = Floor(layout, ((int)Math.Round(chest.Cell.X + Math.Cos(angle) * radius), (int)Math.Round(chest.Cell.Y + Math.Sin(angle) * radius)));
             var ground = new WorldItemObject(at.X, at.Y, items[i]);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, "Expedition reward on the floor", justDropped: true);
+            if (id == 0) continue;
+            placed.Add((id, ground, "Expedition reward on the floor"));
         }
+        await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds, ChestAnimations.ChestFountainIntervalSeconds);
     }
 
     static string FactionIdFromChest(string chestType)

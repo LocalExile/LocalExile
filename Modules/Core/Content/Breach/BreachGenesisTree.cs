@@ -158,7 +158,7 @@ public static partial class BreachGenesisTree
 
     /// <summary>The chance a completed Breach in a Mirage drops a Foulborn Afarud or Restored Maraketh unique (poewiki:
     /// they "can drop after completing Breach encounters"; the chance is not published: our estimate).</summary>
-    static readonly LootConstant MirageFoulbornChance = new("breach.mirage_foulborn_chance", 0.25);
+    internal static readonly LootConstant MirageFoulbornChance = new("breach.mirage_foulborn_chance", 0.25);
 
     /// <summary>A Mirage's Breach completion reward: by <see cref="MirageFoulbornChance"/>, one Foulborn Afarud or
     /// Restored Maraketh unique on the ground at <paramref name="at"/> for <paramref name="member"/>.</summary>

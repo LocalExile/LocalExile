@@ -137,7 +137,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Local tests cover staggered entry, private replacements, replay updates, canceled travel and reload cleanup.
 
-- Chests, breakables, quest containers and strongboxes drop loot the frame after they open (not checked live).
+- Viridian Wildwood: Fallen Split joins the Vivid clearing pool (not checked live).
+
+- Chests, breakables, quest containers, strongboxes, Vaal vessels, Expedition, Allflame, and Heist caches fountain
+  committed loot with retail stagger; strongboxes, Vaal vessels, and Expedition open in place with unlocked `0x01bd`
+  flags, while Allflame replaces the entity via `0x01b2` (not checked live).
+  Ultimatum shatters the altar before fountaining rewards and destroys daemons via `0x01a8` (not checked live).
+  Incursion delays return loot and portal `fadein_present` teardown (not checked live).
   Chest collision and interaction range use the same client footprint, including Rhoa nests.
 - Both temple plates unlock one [Twilight's End](../docs/game/campaign/act8.md) reward per character.
 
@@ -157,7 +163,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   compares client tile hashes against server-generated `TileHash` (not yet checked live).
   Docs: [02](../docs/protocol/02-instance-connection.md), [03](../docs/protocol/03-area-and-world.md).
 - Campaign world objects and encounters: ordinary clickable doors, ordinary breakables/chests, biome-filtered packs,
-  Essences, Voltaxic Sulphite deposits and Act 6–10 Smuggler's Caches spawn across Acts 1–10 (not checked live).
+  Essences, Voltaxic Sulphite deposits and Act 6–10 Smuggler's Caches spawn across Acts 1–10 (not checked live);
+  `CampaignDoors` also spawns ordinary supported doors (such as `thinwall_door.ao`) in `MapWorldsDungeon`
+  (checked live) and `MapAtlasDungeon` (not checked live).
 - HUD mission timers (S→C 0x163) and countdown timers (S→C 0x162): protocol encoders implemented and wired into
   Allflame lantern collapse (`Deepwater`) and Survivors stage countdowns (`Generic`); not yet checked live.
 - Life-0 `0x2bb` dead-pose bytes and `0x2bc` updates for shrines, ground effects and beams (not checked live).
@@ -198,6 +206,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
   frames after the click, and the items drop only once all the guards are dead.
   Firestorm and Lightning Storm use native art and shared storm falls. Putrifying checks corpses through the last wave.
+  The Maelström Cell's Lightning and Final Dario summon his Orb of Storms daemon (checked headless).
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
   3.29: Arcanist's holds no quality currency (not checked in the client).
@@ -521,7 +530,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: the Genesis Tree stays open when clicked from afar, so Wombgifts birth from there (not checked in the client).
   Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
   Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
-  Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on completion.
+  Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on first completion only.
+  Hive end stages: walls explode, silent end with loot fountain at +1.0 s, and portal at +3.3 s (not checked live).
   Hive walls burn cleanly without `BurnWaveArt` spam around players (kept on spawner covers); Ailith emits `0x01c7`
   voice lines and Breach uses localized `0x0018` `ClientStrings` notices instead of chat `.Tell` lines.
 

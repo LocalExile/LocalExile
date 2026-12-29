@@ -142,7 +142,7 @@ public static partial class Game
     public static (double Delay, ContactPoint? Point) OrdinaryRangedContact(Player player, double attackSeconds,
         string projectileId, ushort sequence, bool clientClock = false)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? Skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         var profile = AnimationWeaponProfileFor(player);
         if (Animations.TryDefaultAttackClip(ao, profile, sequence, attackSeconds, out var selected))
         {
