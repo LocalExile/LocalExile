@@ -103,7 +103,11 @@ public static partial class Game
         int span = gem.Stats.GetValueOrDefault(Stat.ActiveSkillAdditionalProjectilesFireParallelXDist);
         double width = span > 0 ? span : GhostCannonsParallelSpan;
         var stats = MergeSkillStats(playerStats, gem.Stats);
-        var volley = GatewayProjectileDefaults.Resolve(GhostCannonsEffect, stats.GetValueOrDefault, 1, attack: true);
+        var meta = skills.Projectile("Metadata/Projectiles/GhostProjectile");
+        double speed = ProjectileSpeed.CellsPerSecond(meta?.Speed ?? 2200, _ => 0, _ => 0);
+        var baseProfile = GatewayProjectileDefaults.Create(
+            meta?.Id ?? "Metadata/Projectiles/GhostProjectile", stats.GetValueOrDefault, speed) with { Range = 90.0 };
+        var volley = GatewayProjectileModifiers.Resolve(baseProfile, stats.GetValueOrDefault, attack: true);
         int basis = stats.GetValueOrDefault(Stat.TriggeredGhostCannonsBaseNumberOfCannonsToFire);
         int count = GhostCannonCount(basis, volley.Count);
         if (stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire) <= 0)
@@ -119,21 +123,13 @@ public static partial class Game
             supportModifiers: supportStats, skillTypes: supportTypes,
             wieldingWand: matchingWeapon.WieldingWand, wieldingBow: matchingWeapon.Bow);
 
-        double range = 90.0;
         var emitter = new ProjectileActorKey(player.Id, 0);
-        var meta = skills.Projectile("Metadata/Projectiles/GhostProjectile");
-        var profile = new ProjectileProfile(meta?.Id ?? "Metadata/Projectiles/GhostProjectile")
+        var profile = volley with
         {
             Count = 1,
-            Pierce = volley.Pierce,
             Split = GhostCannonSplitCount(volley),
-            CannotSplit = volley.CannotSplit,
-            SplitRange = volley.SplitRange,
-            SplitOnTerrain = volley.SplitOnTerrain,
-            SplitAtEndOfRange = volley.SplitAtEndOfRange,
-            Speed = ProjectileSpeed.CellsPerSecond(meta?.Speed ?? 2200, _ => 0, _ => 0),
-            Range = range,
         };
+        double range = profile.Range;
 
         var accuracy = SupportedAccuracy(player, source.Id, matchingHand);
         int? weaponCritical = matchingHand == AttackHand.Off ? HandWeaponCritical(player, matchingHand, playerStats) : null;
