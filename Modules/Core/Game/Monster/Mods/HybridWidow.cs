@@ -30,8 +30,8 @@ public static partial class Game
     internal static void RestartHybridWidows(GameArea area, Player player)
     {
         foreach (var (id, monster) in area.Monsters.ToArray())
-            if (!monster.Dead && monster.Life > 0) ShowHybridWidow(player.Area, id, monster.Variety);
-        foreach (var (id, monster) in area.DormantMonsters) ShowHybridWidow(player.Area, id, monster.Variety);
+            if (!monster.Dead && monster.Life > 0) ShowHybridWidow(area, id, monster.Variety);
+        foreach (var (id, monster) in area.DormantMonsters) ShowHybridWidow(area, id, monster.Variety);
     }
 
     /// <summary>Area tick, on the monster runner: an awake, aggroed Hybrid Widow casts when its cooldown is over and a
