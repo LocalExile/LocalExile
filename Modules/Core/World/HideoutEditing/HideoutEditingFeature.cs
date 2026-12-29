@@ -402,14 +402,17 @@ static partial class HideoutEditingFeature
                     await SendInUseDecorations(player, inUse: false, [oldHash]);
                 return;
             }
-            await ReplaceMapDevice(player, new(global::Game.MapDeviceKey, hash, place.X, place.Y, place.Rotation, devVar, place.Mirrored));
+            await ReplaceMapDevice(player,
+                new(global::Game.MapDeviceKey, hash, place.X, place.Y, place.Rotation, devVar, place.Mirrored));
             return;
         }
-        if (HideoutCatalog.DoodadByHash(hash) is ({ } deviceTypeFallback, _) && HideoutCatalog.IsMapDevice(deviceTypeFallback))
+        if (HideoutCatalog.DoodadByHash(hash) is ({ } deviceTypeFallback, _)
+            && HideoutCatalog.IsMapDevice(deviceTypeFallback))
         {
             if (!global::Game.ServableMapDevice(deviceTypeFallback))
             {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} refused map device {deviceTypeFallback}: unknown type, unsupported components or a puzzle this server does not run");
+                Console.WriteLine($"[gateway] {player.Connection.Remote} refused map device {deviceTypeFallback}: "
+                    + "unknown type, unsupported components or a puzzle this server does not run");
                 await Tell("This map device cannot be placed on this server yet.");
                 return;
             }
@@ -428,11 +431,13 @@ static partial class HideoutEditingFeature
                     await Tell("You have not unlocked this station for your hideout yet.");
                     return;
                 }
+                var priorAppearances = SnapshotAppearances(player);
                 byte clampedVar = HideoutCatalog.ClampVariation(hash, place.Variation);
                 var pos = new HideoutPlacement(place.X, place.Y, place.Rotation);
                 global::Game.SetAccountHideoutPlacement(player, player.Layout.Id, stationKey, pos);
                 if (HideoutCatalog.HideoutDoodadComponentIndex(HideoutCatalog.DoodadByHash(hash)?.Type) >= 0)
-                    global::Game.SetAccountHideoutAppearance(player, player.Layout.Id, stationKey, new(clampedVar, place.Mirrored));
+                    global::Game.SetAccountHideoutAppearance(player, player.Layout.Id, stationKey,
+                        new(clampedVar, place.Mirrored));
                 var removedHashes = await RemoveStationSkins(player, stationKey);
                 if (removedHashes.Count > 0)
                 {
@@ -442,7 +447,16 @@ static partial class HideoutEditingFeature
                 if (FindEditorObjectByKey(player, stationKey) is uint liveStationId)
                 {
                     await MoveHideoutObjectCore(player, liveStationId, place.X, place.Y, place.Rotation,
-                        clampedVar, place.Mirrored, persist: false);
+                        clampedVar, place.Mirrored, persist: false, priorAppearances: priorAppearances);
+                }
+                else if (removedHashes.Count == 0 && stationKey == "harvest"
+                    && IsFixedGroupUnlocked(player, groupId)
+                    && LeagueFor(player).Modules.Contains("Harvest"))
+                {
+                    await RestoreStation(player, "harvest");
+                    await BroadcastRebuildCollision(player,
+                        "rebuild hideout collision after restoring harvest");
+                    await PushOutOfCollision(player);
                 }
                 else if (removedHashes.Count > 0)
                 {
@@ -463,6 +477,13 @@ static partial class HideoutEditingFeature
             else if (!isSkinnableFamily && FindEditorObjectByKey(player, stationKey) is uint existingFixedId)
             {
                 await MoveHideoutObjectCore(player, existingFixedId, place.X, place.Y, place.Rotation,
+                    HideoutCatalog.ClampVariation(hash, place.Variation), place.Mirrored, persist: true);
+                return;
+            }
+            else if (!isSkinnableFamily
+                && FindDecorationByFixedGroup(player, groupId, hash) is uint existingFixedDecoId)
+            {
+                await MoveHideoutObjectCore(player, existingFixedDecoId, place.X, place.Y, place.Rotation,
                     HideoutCatalog.ClampVariation(hash, place.Variation), place.Mirrored, persist: true);
                 return;
             }
@@ -503,12 +524,14 @@ static partial class HideoutEditingFeature
             int limit = global::Game.MaxHideoutDecorations;
             if (global::Game.AccountHideoutDecorations(player).Count(d => !replacedKeys.Contains(d.Key)) >= limit)
             {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout place {what}: hideout decoration limit ({limit}) reached");
+                Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout place {what}: "
+                    + $"hideout decoration limit ({limit}) reached");
                 await Tell($"Hideout decoration limit ({limit}) reached.");
                 return;
             }
             if (await SpawnDecorationObject(player, saved, "hideout decoration",
-                    commit: () => global::Game.ReplaceAccountHideoutDecorations(player, player.Layout.Id, replacedKeys, saved)) is not uint spawnedId)
+                    commit: () => global::Game.ReplaceAccountHideoutDecorations(player, player.Layout.Id,
+                        replacedKeys, saved)) is not uint spawnedId)
             {
                 await Tell("This decoration cannot be placed on this server yet.");
                 return;
@@ -530,7 +553,8 @@ static partial class HideoutEditingFeature
             if (!global::Game.AddAccountHideoutDecoration(player, player.Layout.Id, saved))
             {
                 int limit = global::Game.MaxHideoutDecorations;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout place {what}: hideout decoration limit ({limit}) reached");
+                Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout place {what}: "
+                    + $"hideout decoration limit ({limit}) reached");
                 await Tell($"Hideout decoration limit ({limit}) reached.");
                 return;
             }
@@ -591,7 +615,8 @@ static partial class HideoutEditingFeature
         "mercenary-banner-1" => HideoutCatalog.FixedBaseHash("MercenaryBannerOne"),
         "mercenary-banner-2" => HideoutCatalog.FixedBaseHash("MercenaryBannerTwo"),
         "mercenary-banner-3" => HideoutCatalog.FixedBaseHash("MercenaryBannerThree"),
-        "sentinel-locker" => HideoutCatalog.DoodadHashByType("Metadata/MiscellaneousObjects/Sentinel/SentinelLocker_Hideout"),
+        "sentinel-locker" => HideoutCatalog.DoodadHashByType(
+            "Metadata/MiscellaneousObjects/Sentinel/SentinelLocker_Hideout"),
         "harvest" => HideoutCatalog.FixedBaseHash("HarvestCraftingBench"),
         "breach-locker" => HideoutCatalog.FixedBaseHash("GraftLocker"),
         "heist-locker" => HideoutCatalog.FixedBaseHash("HeistLocker"),
@@ -617,7 +642,8 @@ static partial class HideoutEditingFeature
         "expedition-locker" => "Metadata/MiscellaneousObjects/Expedition/ExpeditionStash_Hideout",
         "sanctum-locker" => "Metadata/MiscellaneousObjects/Sanctum/SanctumLocker_Hideout",
         "sentinel-locker" => "Metadata/MiscellaneousObjects/Sentinel/SentinelLocker_Hideout",
-        "mercenary-banner-1" or "mercenary-banner-2" or "mercenary-banner-3" => "Metadata/MiscellaneousObjects/HideoutDoodad",
+        "mercenary-banner-1" or "mercenary-banner-2" or "mercenary-banner-3"
+            => "Metadata/MiscellaneousObjects/HideoutDoodad",
         _ => null,
     };
 
@@ -641,6 +667,24 @@ static partial class HideoutEditingFeature
                     return id;
         }
         return null;
+    }
+
+    static uint? FindDecorationByFixedGroup(Player player, string groupId, uint preferredHash)
+    {
+        var areaDecorations = DecorationsOf(player);
+        uint? groupMatch = null;
+        lock (areaDecorations)
+        {
+            foreach (var (id, d) in areaDecorations)
+            {
+                if (!d.Name.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal)) continue;
+                if (d.Hash == preferredHash) return id;
+                if (groupMatch is null
+                    && HideoutCatalog.FixedGroupByHash(d.Hash) is { } g && g.GroupId == groupId)
+                    groupMatch = id;
+            }
+        }
+        return groupMatch;
     }
 
     static List<(uint Id, string Key, uint Hash)> GetStationSkins(Player player, string familyKey)
@@ -681,7 +725,8 @@ static partial class HideoutEditingFeature
         var areaDecorations = DecorationsOf(player);
         List<uint> unused;
         lock (areaDecorations)
-            unused = [.. candidateHashes.Distinct().Where(h => h != 0 && !areaDecorations.Values.Any(d => d.Hash == h))];
+            unused = [.. candidateHashes.Distinct()
+                .Where(h => h != 0 && !areaDecorations.Values.Any(d => d.Hash == h))];
         if (unused.Count > 0)
             await SendInUseDecorations(player, inUse: false, unused);
     }
@@ -716,7 +761,8 @@ static partial class HideoutEditingFeature
                 && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
             var ownerStash = sameOwnerLeague
                 ? PersonalStashOf(player)
-                : AccountStash.For(AccountStash.Key(ownerAccount, ownerLeague), global::Game.ItemsForLeague(ownerLeague));
+                : AccountStash.For(AccountStash.Key(ownerAccount, ownerLeague),
+                    global::Game.ItemsForLeague(ownerLeague));
             invitedSet = ownerStash.InvitedHideoutNpcs();
             if (!sameOwnerLeague)
                 ownerLqfs = ownerStash.LeagueQuestFlags.ToHashSet();
@@ -761,25 +807,30 @@ static partial class HideoutEditingFeature
             return false;
         if (placement.RequiredQuestFlag is int reqQf && !invited)
         {
-            bool helenaFallback = canonicalNpcId == helenaHideoutId && ownerLqfs?.Contains(Quests.League.HaveHideout) == true;
+            bool helenaFallback = canonicalNpcId == helenaHideoutId
+                && ownerLqfs?.Contains(Quests.League.HaveHideout) == true;
             if (!helenaFallback && ownerQfRows?.Contains(reqQf) != true) return false;
         }
         return true;
     }
 
-    static async Task PlaceHideoutNpc(Player player, string npcId, InstanceHideoutEditing.Place place, Func<string, Task> tell)
+    static async Task PlaceHideoutNpc(Player player, string npcId, InstanceHideoutEditing.Place place,
+        Func<string, Task> tell)
     {
         string canonical = HideoutUnlockCatalog.CanonicalHideoutNpcId(npcId);
         if (FindNpcObjectId(player, canonical) is uint existingId)
         {
-            await MoveHideoutObjectCore(player, existingId, place.X, place.Y, place.Rotation, 0, place.Mirrored, persist: true);
+            await MoveHideoutObjectCore(player, existingId, place.X, place.Y, place.Rotation, 0,
+                place.Mirrored, persist: true);
             return;
         }
-        var placement = NpcCatalog.HideoutNpcs.FirstOrDefault(p => HideoutUnlockCatalog.CanonicalHideoutNpcId(p.Id) == canonical);
+        var placement = NpcCatalog.HideoutNpcs.FirstOrDefault(
+            p => HideoutUnlockCatalog.CanonicalHideoutNpcId(p.Id) == canonical);
         var npc = placement is not null ? Npcs.Place(placement) : Npcs.Find(canonical);
         if (npc is not { Supported: true })
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout NPC {canonical}: unknown or unsupported NPC");
+            Console.WriteLine(
+                $"[gateway] {player.Connection.Remote} refused hideout NPC {canonical}: unknown or unsupported NPC");
             await tell("This NPC cannot be placed on this server yet.");
             return;
         }
@@ -790,19 +841,25 @@ static partial class HideoutEditingFeature
         }
         global::Game.SetAccountHideoutPlacement(player, player.Layout.Id, "npc:" + npc.Id,
             new HideoutPlacement(place.X, place.Y, place.Rotation));
-        foreach (var member in AreaPlayers(player))
-            await global::Game.SpawnNpc(member, npc, place.X, place.Y, place.Rotation);
+        var members = AreaPlayers(player).ToList();
+        foreach (var member in members)
+        {
+            if (member.Closed || member.LeavingArea) continue;
+            try { await global::Game.SpawnNpc(member, npc, place.X, place.Y, place.Rotation); }
+            catch (Exception ex) when (IsDisconnectError(ex)) { }
+        }
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after placing npc:{npc.Id}");
         await PushOutOfCollision(player);
     }
 
-    /// <summary>C→S 0x5d: reclaims a placed decoration or map device variant matching the owned MTX record ID.</summary>
+    /// <summary>C→S 0x5d: reclaims a placed decoration or map device variant for the owned MTX record ID.</summary>
     internal static async Task ReclaimDecorationByRecord(Player player, uint recordId)
     {
         if (!CanEditHere(player)) return;
         if (global::Game.OwnedRecord(player, recordId)?.MtxTypeHash is not uint hash)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout reclaim record {recordId}: not an owned record");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout reclaim record {recordId}: "
+                + "not an owned record");
             return;
         }
         if (global::Game.AccountMapDevice(player) is { } dev && dev.Hash == hash)
@@ -830,7 +887,8 @@ static partial class HideoutEditingFeature
         }
         if ((matchedId ?? fallbackId) is not uint objectId)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout reclaim record {recordId} (0x{hash:x8}): no matching placed decoration");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout reclaim record {recordId} "
+                + $"(0x{hash:x8}): no matching placed decoration");
             return;
         }
         await ReclaimDecoration(player, objectId);
@@ -1248,9 +1306,15 @@ static partial class HideoutEditingFeature
     sealed record MovedMeta(uint Hash, string? Type, string? Model, byte PrevVariation, bool PrevMirrored,
         bool IsMapDevice, bool IsWaypoint, bool IsNpc);
 
-    static MovedMeta ResolveMovedMetadata(Player player, uint objectId, string key, HideoutCatalog.Doodad? areaDoodad)
+    static IReadOnlyDictionary<string, global::Game.SavedHideoutAppearance> SnapshotAppearances(Player player) =>
+        global::Game.SavedHideoutAppearances(player) is { } apps
+            ? new Dictionary<string, global::Game.SavedHideoutAppearance>(apps, StringComparer.Ordinal)
+            : new Dictionary<string, global::Game.SavedHideoutAppearance>(StringComparer.Ordinal);
+
+    static MovedMeta ResolveMovedMetadata(Player player, uint objectId, string key, HideoutCatalog.Doodad? areaDoodad,
+        IReadOnlyDictionary<string, global::Game.SavedHideoutAppearance>? priorAppearances = null)
     {
-        var savedApp = global::Game.SavedHideoutAppearances(player)?.GetValueOrDefault(key);
+        var savedApp = (priorAppearances ?? global::Game.SavedHideoutAppearances(player))?.GetValueOrDefault(key);
         if (key == global::Game.MapDeviceKey)
         {
             HideoutCatalog.Doodad? dev;
@@ -1283,9 +1347,13 @@ static partial class HideoutEditingFeature
         {
             var bench = global::Game.HideoutFurniture(player)?.Bench;
             uint benchHash = bench?.Hash ?? KnownHashForKey(key) ?? 0u;
+            var fallbackBench = priorAppearances is not null
+                ? (HideoutCatalog.ByArea(player.Layout.Hash)?.First(HideoutCatalog.CraftingBenchType)
+                    ?? HideoutCatalog.Default?.First(HideoutCatalog.CraftingBenchType))
+                : bench;
             return new(benchHash, bench?.Type ?? HideoutCatalog.CraftingBenchType, bench?.Model,
-                savedApp?.Variation ?? (byte)Math.Clamp(bench?.Variation ?? 0, 0, byte.MaxValue),
-                savedApp?.Mirrored ?? bench?.Mirrored ?? false,
+                savedApp?.Variation ?? (byte)Math.Clamp(fallbackBench?.Variation ?? 0, 0, byte.MaxValue),
+                savedApp?.Mirrored ?? fallbackBench?.Mirrored ?? false,
                 IsMapDevice: false, IsWaypoint: false, IsNpc: false);
         }
         HideoutCatalog.Doodad? doodad;
@@ -1295,7 +1363,8 @@ static partial class HideoutEditingFeature
                 (byte)Math.Clamp(doodad.Variation, 0, byte.MaxValue), doodad.Mirrored,
                 IsMapDevice: false, IsWaypoint: false, IsNpc: false);
         string? knownType = KnownTypeForKey(key);
-        uint knownHash = KnownHashForKey(key) ?? (knownType is not null ? HideoutCatalog.DoodadHashByType(knownType) ?? 0u : 0u);
+        uint knownHash = KnownHashForKey(key)
+            ?? (knownType is not null ? HideoutCatalog.DoodadHashByType(knownType) ?? 0u : 0u);
         return new(knownHash, knownType, null, savedApp?.Variation ?? (byte)0, savedApp?.Mirrored ?? false,
             IsMapDevice: false, IsWaypoint: false, IsNpc: false);
     }
@@ -1316,7 +1385,8 @@ static partial class HideoutEditingFeature
         if (compIdx < 0) return;
         if (variationChanged)
             await global::Game.SendWorldRecord(player, targetId,
-                InstanceHideoutEditing.HideoutDoodadUpdate(targetId, (byte)compIdx, new HideoutDoodad(meta.Hash, nextVariation, 1)),
+                InstanceHideoutEditing.HideoutDoodadUpdate(targetId, (byte)compIdx,
+                    new HideoutDoodad(meta.Hash, nextVariation, 1)),
                 $"0x02bc hideout doodad variation {meta.Type} 0x{targetId:x} -> {nextVariation}");
         if (mirroredChanged)
             await global::Game.SendWorldRecord(player, targetId,
@@ -1342,18 +1412,20 @@ static partial class HideoutEditingFeature
     }
 
     static async Task MoveHideoutObjectCore(Player player, uint objectId, int x, int y, float rotation,
-        byte variation, bool mirrored, bool persist, bool rebuildAndPush = true)
+        byte variation, bool mirrored, bool persist, bool rebuildAndPush = true,
+        IReadOnlyDictionary<string, global::Game.SavedHideoutAppearance>? priorAppearances = null)
     {
         if (!player.HideoutEditor.TryGet(objectId, out var current))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout move 0x{objectId:x}: not registered");
+            Console.WriteLine(
+                $"[gateway] {player.Connection.Remote} refused hideout move 0x{objectId:x}: not registered");
             return;
         }
         var areaDecorations = DecorationsOf(player);
         HideoutCatalog.Doodad? areaDoodad;
         lock (areaDecorations) areaDoodad = areaDecorations.GetValueOrDefault(objectId);
 
-        var meta = ResolveMovedMetadata(player, objectId, current.Key, areaDoodad);
+        var meta = ResolveMovedMetadata(player, objectId, current.Key, areaDoodad, priorAppearances);
         bool supportsHideoutDoodad = meta.Hash != 0 && HideoutCatalog.HideoutDoodadComponentIndex(meta.Type) >= 0;
         byte nextVariation = meta.Hash != 0 ? HideoutCatalog.ClampVariation(meta.Hash, variation) : (byte)0;
         bool nextMirrored = supportsHideoutDoodad ? mirrored : meta.PrevMirrored;
@@ -1362,25 +1434,30 @@ static partial class HideoutEditingFeature
         string? nextModel = meta.Hash != 0
             ? (HideoutCatalog.ModelForVariation(meta.Hash, nextVariation) ?? meta.Model)
             : meta.Model;
-        double? nextRadius = nextModel is not null ? HideoutCatalog.CollisionRadius(nextModel) : current.CollisionRadius;
+        double? nextRadius = nextModel is not null
+            ? HideoutCatalog.CollisionRadius(nextModel)
+            : current.CollisionRadius;
         if (nextRadius is <= 0) nextRadius = current.CollisionRadius;
         var p = new HideoutPlacement(x, y, rotation);
 
         if (persist)
         {
             if (current.Key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal))
-                global::Game.UpdateAccountHideoutDecoration(player, player.Layout.Id, current.Key, p, nextVariation, nextMirrored);
+                global::Game.UpdateAccountHideoutDecoration(player, player.Layout.Id, current.Key,
+                    p, nextVariation, nextMirrored);
             else if (current.Key == global::Game.MapDeviceKey)
                 global::Game.UpdateAccountMapDevice(player, p, nextVariation, nextMirrored);
             else
             {
                 global::Game.SetAccountHideoutPlacement(player, player.Layout.Id, current.Key, p);
                 if (supportsHideoutDoodad && (variationChanged || mirroredChanged))
-                    global::Game.SetAccountHideoutAppearance(player, player.Layout.Id, current.Key, new(nextVariation, nextMirrored));
+                    global::Game.SetAccountHideoutAppearance(player, player.Layout.Id, current.Key,
+                        new(nextVariation, nextMirrored));
             }
         }
         var entry = current with { Position = p, CollisionRadius = nextRadius };
-        player.HideoutEditor.Register(objectId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
+        player.HideoutEditor.Register(objectId, entry.Key, p.X, p.Y, p.Rotation,
+            entry.BlockerSize, entry.CollisionRadius);
 
         var members = AreaPlayers(player).ToList();
         if (meta.IsMapDevice)
@@ -1404,21 +1481,24 @@ static partial class HideoutEditingFeature
                             Variation = nextVariation, Model = nextModel,
                             CollisionRadius = nextRadius ?? 0, Mirrored = nextMirrored,
                         };
-                        member.HideoutEditor.Register(memberDeviceId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
+                        member.HideoutEditor.Register(memberDeviceId, entry.Key, p.X, p.Y, p.Rotation,
+                            entry.BlockerSize, entry.CollisionRadius);
                         member.SetHideoutDoodad(memberDeviceId, updatedDevice);
                         member.Furniture = null;
                         if (meta.Type is not null)
-                            await global::Game.RegisterPlayerCollisionCore(member, memberDeviceId, meta.Type, p.X, p.Y, p.Rotation,
-                                entry.Key, nextModel, nextMirrored, sharedHull);
+                            await global::Game.RegisterPlayerCollisionCore(member, memberDeviceId, meta.Type,
+                                p.X, p.Y, p.Rotation, entry.Key, nextModel, nextMirrored, sharedHull);
                         global::Game.ApplyMapDeviceFallbackCap(member, memberDeviceId, updatedDevice);
                         Program.ViewOf.Value = member;
                         await global::Game.SendWorldRecord(member, memberDeviceId,
-                            InstanceProtocol.Teleport(memberDeviceId, p.X, p.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ),
+                            InstanceProtocol.Teleport(memberDeviceId, p.X, p.Y, 0x7fffffff,
+                                InstanceProtocol.FollowTerrainZ),
                             $"hideout move {entry.Key} 0x{memberDeviceId:x} to ({p.X},{p.Y}), saved");
                         await global::Game.SendWorldRecord(member, memberDeviceId,
                             InstanceHideoutEditing.Rotation(memberDeviceId, p.Rotation),
                             $"hideout rotation {p.Rotation:0.###}");
-                        await SendAppearanceUpdates(member, memberDeviceId, meta, nextVariation, variationChanged, nextMirrored, mirroredChanged);
+                        await SendAppearanceUpdates(member, memberDeviceId, meta,
+                            nextVariation, variationChanged, nextMirrored, mirroredChanged);
                         await global::Game.SyncMapDeviceButton(member, memberDeviceId, updatedDevice);
                     }
                     catch (Exception ex) when (IsDisconnectError(ex)) { }
@@ -1453,7 +1533,8 @@ static partial class HideoutEditingFeature
                     if (!member.HideoutEditor.TryGet(WaypointCatalog.ObjectId, out _)) continue;
                     try
                     {
-                        member.HideoutEditor.Register(WaypointCatalog.ObjectId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
+                        member.HideoutEditor.Register(WaypointCatalog.ObjectId, entry.Key, p.X, p.Y, p.Rotation,
+                            entry.BlockerSize, entry.CollisionRadius);
                         if (member.Layout.Waypoint is { } wp)
                         {
                             var hd = wp.Hideout is { } wh
@@ -1468,12 +1549,14 @@ static partial class HideoutEditingFeature
                         member.Furniture = null;
                         Program.ViewOf.Value = member;
                         await global::Game.SendWorldRecord(member, WaypointCatalog.ObjectId,
-                            InstanceProtocol.Teleport(WaypointCatalog.ObjectId, p.X, p.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ),
+                            InstanceProtocol.Teleport(WaypointCatalog.ObjectId, p.X, p.Y, 0x7fffffff,
+                                InstanceProtocol.FollowTerrainZ),
                             $"hideout move waypoint 0x{WaypointCatalog.ObjectId:x} to ({p.X},{p.Y})");
                         await global::Game.SendWorldRecord(member, WaypointCatalog.ObjectId,
                             InstanceHideoutEditing.Rotation(WaypointCatalog.ObjectId, p.Rotation),
                             $"hideout rotation {p.Rotation:0.###}");
-                        await SendAppearanceUpdates(member, WaypointCatalog.ObjectId, meta, nextVariation, variationChanged, nextMirrored, mirroredChanged);
+                        await SendAppearanceUpdates(member, WaypointCatalog.ObjectId, meta,
+                            nextVariation, variationChanged, nextMirrored, mirroredChanged);
                     }
                     catch (Exception ex) when (IsDisconnectError(ex)) { }
                 }
@@ -1486,7 +1569,8 @@ static partial class HideoutEditingFeature
             SpawnedNpc? npcForMove = null;
             lock (player.Npcs) player.Npcs.TryGetValue(objectId, out npcForMove);
             var sharedNpcHull = npcForMove is not null
-                ? StationaryCollision.ResolveHull(npcForMove.Npc.Id, p.X, p.Y, p.Rotation, npcForMove.Npc.Model, mirrored: nextMirrored)
+                ? StationaryCollision.ResolveHull(npcForMove.Npc.Id, p.X, p.Y, p.Rotation,
+                    npcForMove.Npc.Model, mirrored: nextMirrored)
                 : null;
             var previousView = Program.ViewOf.Value;
             try
@@ -1516,18 +1600,21 @@ static partial class HideoutEditingFeature
                                 member.Npcs[foundId] = memberNpc with { X = p.X, Y = p.Y };
                         }
                         if (memberNpcId is not uint targetNpcId || memberNpc is null) continue;
-                        member.HideoutEditor.Register(targetNpcId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
+                        member.HideoutEditor.Register(targetNpcId, entry.Key, p.X, p.Y, p.Rotation,
+                            entry.BlockerSize, entry.CollisionRadius);
                         member.Furniture = null;
                         await global::Game.RegisterPlayerCollisionCore(member, targetNpcId, memberNpc.Npc.Id, p.X, p.Y,
                             p.Rotation, entry.Key, memberNpc.Npc.Model, nextMirrored, sharedNpcHull);
                         Program.ViewOf.Value = member;
                         await global::Game.SendWorldRecord(member, targetNpcId,
-                            InstanceProtocol.Teleport(targetNpcId, p.X, p.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ),
+                            InstanceProtocol.Teleport(targetNpcId, p.X, p.Y, 0x7fffffff,
+                                InstanceProtocol.FollowTerrainZ),
                             $"hideout move {entry.Key} 0x{targetNpcId:x} to ({p.X},{p.Y})");
                         await global::Game.SendWorldRecord(member, targetNpcId,
                             InstanceHideoutEditing.Rotation(targetNpcId, p.Rotation),
                             $"hideout rotation {p.Rotation:0.###}");
-                        await SendAppearanceUpdates(member, targetNpcId, meta, nextVariation, variationChanged, nextMirrored, mirroredChanged);
+                        await SendAppearanceUpdates(member, targetNpcId, meta,
+                            nextVariation, variationChanged, nextMirrored, mirroredChanged);
                     }
                     catch (Exception ex) when (IsDisconnectError(ex)) { }
                 }
@@ -1550,7 +1637,8 @@ static partial class HideoutEditingFeature
                 bool ownsDoodad;
                 lock (member.HideoutDoodads) ownsDoodad = member.HideoutDoodads.ContainsKey(objectId);
                 if (!ReferenceEquals(member, player) && (isSharedMove || ownsDoodad))
-                    member.HideoutEditor.Register(objectId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
+                    member.HideoutEditor.Register(objectId, entry.Key, p.X, p.Y, p.Rotation,
+                        entry.BlockerSize, entry.CollisionRadius);
                 if (objectId == member.StashObject) member.StashAt = (p.X, p.Y);
                 if (objectId == member.GuildStashObject) member.GuildStashAt = (p.X, p.Y);
                 if (objectId == member.CraftingBenchObject) member.CraftingBenchAt = (p.X, p.Y);
@@ -1599,7 +1687,8 @@ static partial class HideoutEditingFeature
                 await global::Game.SendWorldRecord(player, objectId,
                     InstanceHideoutEditing.Rotation(objectId, p.Rotation),
                     $"hideout rotation {p.Rotation:0.###}");
-                await SendAppearanceUpdates(player, objectId, meta, nextVariation, variationChanged, nextMirrored, mirroredChanged);
+                await SendAppearanceUpdates(player, objectId, meta,
+                    nextVariation, variationChanged, nextMirrored, mirroredChanged);
             }
             finally { Program.ViewOf.Value = previousView; }
         }
@@ -1740,13 +1829,15 @@ static partial class HideoutEditingFeature
         ushort? musicRow = HideoutCatalog.HideoutMusicRowByHash16(layout.MusicHash);
 
         uint? previousDeviceHash = global::Game.AccountMapDevice(player)?.Hash;
+        var priorAppearances = SnapshotAppearances(player);
         var musicArea = player.Area;
         var musicFrames = player.Frames;
         var musicInstance = player.Instance;
         (long[] State, int Value, long Version)? importedMusic = null;
         bool replaced = Saves.Atomically(() =>
         {
-            if (!global::Game.ReplaceAccountHideoutLayout(player, player.Layout.Id, importedPlacements, importedDecorations, musicRow, importedDevice, importedAppearances))
+            if (!global::Game.ReplaceAccountHideoutLayout(player, player.Layout.Id, importedPlacements,
+                    importedDecorations, musicRow, importedDevice, importedAppearances))
                 return false;
             if (musicRow is not null)
                 Saves.Db.OnCommit(() => importedMusic = SetAreaMusicValue(musicArea, musicRow));
@@ -1782,10 +1873,12 @@ static partial class HideoutEditingFeature
             // Move matched functional objects in place and broadcast teleport, rotation, variation and mirror updates.
             foreach (var (key, p) in importedPlacements)
             {
-                if ((refreshDevice && key == global::Game.MapDeviceKey) || !objectIdByKey.TryGetValue(key, out var target)) continue;
+                if ((refreshDevice && key == global::Game.MapDeviceKey)
+                    || !objectIdByKey.TryGetValue(key, out var target)) continue;
                 var app = importedAppearances.GetValueOrDefault(key);
                 await MoveHideoutObjectCore(player, target.Id, p.X, p.Y, p.Rotation,
-                    app?.Variation ?? 0, app?.Mirrored ?? false, persist: false, rebuildAndPush: false);
+                    app?.Variation ?? 0, app?.Mirrored ?? false, persist: false, rebuildAndPush: false,
+                    priorAppearances: priorAppearances);
             }
 
             if (refreshDevice) await RefreshMapDevice(player);

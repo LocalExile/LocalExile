@@ -22,8 +22,10 @@ public static partial class Game
         Dictionary<string, List<SavedHideoutDecoration>>? Decorations = null,
         Dictionary<string, ushort>? Music = null,
         Dictionary<string, SavedHideoutDecoration>? MapDevices = null,
-        List<string>? UnlockedAreas = null,
-        Dictionary<string, Dictionary<string, SavedHideoutAppearance>>? StationAppearances = null);
+        List<string>? UnlockedAreas = null)
+    {
+        public Dictionary<string, Dictionary<string, SavedHideoutAppearance>>? StationAppearances { get; init; }
+    }
     public sealed class HideoutMigrationSettings
     {
         public string? LegacySourceCharacter { get; set; }
@@ -459,7 +461,8 @@ public static partial class Game
     public static IReadOnlyDictionary<string, SavedHideoutAppearance>? SavedHideoutAppearances(Player player) =>
         SharedHideout(player, instanceOwner: true)?.StationAppearances?.GetValueOrDefault(player.Layout.Id);
 
-    public static void SetAccountHideoutAppearance(Player player, string area, string key, SavedHideoutAppearance appearance)
+    public static void SetAccountHideoutAppearance(Player player, string area, string key,
+        SavedHideoutAppearance appearance)
     {
         if (!IsGuildHideoutInstance(player) && player.Character.Account is null) return;
         ChangeSharedHideout(player, p =>
@@ -533,8 +536,8 @@ public static partial class Game
         return added;
     }
 
-    /// <summary>Atomically removes <paramref name="replacedKeys"/> and adds <paramref name="decoration"/> while enforcing
-    /// <see cref="MaxHideoutDecorations"/> against the net count.</summary>
+    /// <summary>Atomically removes <paramref name="replacedKeys"/> and adds <paramref name="decoration"/> while
+    /// enforcing <see cref="MaxHideoutDecorations"/> against the net count.</summary>
     public static bool ReplaceAccountHideoutDecorations(Player player, string area,
         IReadOnlyCollection<string> replacedKeys, SavedHideoutDecoration decoration)
     {
@@ -542,7 +545,9 @@ public static partial class Game
         bool replaced = false;
         ChangeSharedHideout(player, p =>
         {
-            var areas = p.Decorations is null ? new Dictionary<string, List<SavedHideoutDecoration>>() : new(p.Decorations);
+            var areas = p.Decorations is null
+                ? new Dictionary<string, List<SavedHideoutDecoration>>()
+                : new(p.Decorations);
             var old = areas.TryGetValue(area, out var existing) ? existing : [];
             var list = replacedKeys.Count == 0
                 ? new List<SavedHideoutDecoration>(old)
@@ -611,7 +616,13 @@ public static partial class Game
                 appearances = appearances is null ? null : new(appearances);
                 appearances?.Remove(area);
             }
-            return p with { Placements = placements, Decorations = decorations, MapDevices = devices, StationAppearances = appearances };
+            return p with
+            {
+                Placements = placements,
+                Decorations = decorations,
+                MapDevices = devices,
+                StationAppearances = appearances,
+            };
         }, instanceOwner: true);
         return true;
     }
@@ -636,7 +647,11 @@ public static partial class Game
             {
                 var devices = new Dictionary<string, SavedHideoutDecoration>(p.MapDevices)
                 {
-                    [area] = existing with { X = position.X, Y = position.Y, Rotation = position.Rotation, Variation = variation, Mirrored = mirrored }
+                    [area] = existing with
+                    {
+                        X = position.X, Y = position.Y, Rotation = position.Rotation,
+                        Variation = variation, Mirrored = mirrored,
+                    }
                 };
                 return p with { Placements = placements, MapDevices = devices };
             }
@@ -746,7 +761,14 @@ public static partial class Game
                 nextAppearances = new Dictionary<string, Dictionary<string, SavedHideoutAppearance>>(nextAppearances);
                 nextAppearances.Remove(area);
             }
-            return p with { Placements = nextPlacements, Decorations = nextDecorations, Music = nextMusic, MapDevices = devices, StationAppearances = nextAppearances };
+            return p with
+            {
+                Placements = nextPlacements,
+                Decorations = nextDecorations,
+                Music = nextMusic,
+                MapDevices = devices,
+                StationAppearances = nextAppearances,
+            };
         }, instanceOwner: true);
         return true;
     });

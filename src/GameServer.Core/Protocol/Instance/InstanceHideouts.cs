@@ -21,7 +21,8 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
     public int SharedTimers { get; init; }
     /// <summary>Base-data script variables available before the object's animation and state callbacks run.</summary>
     public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
-    /// <summary>Whether Positioned flags0 bit 0 (0x01) is set, mirroring the object (3.29 FUN_141e323f0: +0x1e5 bit 4).</summary>
+    /// <summary>Whether Positioned flags0 bit 0 (0x01) is set, mirroring the object (3.29 FUN_141e323f0: +0x1e5 bit
+    /// 4).</summary>
     public bool Mirrored { get; init; }
     static readonly HashSet<string> Supported = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "HideoutDoodad", "StateMachine", "MinimapIcon", "ItemDisplayCase",
         "Functions", "ControlZone", "TriggerableBlockage", "Brackets"];

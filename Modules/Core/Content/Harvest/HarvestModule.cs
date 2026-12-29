@@ -39,9 +39,24 @@ public sealed class HarvestModule : IModule, IDisposable
 
     static bool IsHarvestDoodad(Player player, uint targetId)
     {
+        bool matches;
         lock (player.HideoutDoodads)
-            return player.HideoutDoodads.TryGetValue(targetId, out var doodad)
+            matches = player.HideoutDoodads.TryGetValue(targetId, out var doodad)
                 && (doodad.Type == StationType || doodad.Type == SkinStationType);
+        return matches && player.Area.Objects.Has(targetId);
+    }
+
+    static bool HasHarvestDoodad(Player player)
+    {
+        List<uint>? candidates = null;
+        lock (player.HideoutDoodads)
+            foreach (var (id, doodad) in player.HideoutDoodads)
+                if (doodad.Type == StationType || doodad.Type == SkinStationType)
+                    (candidates ??= []).Add(id);
+        if (candidates is null) return false;
+        foreach (uint id in candidates)
+            if (player.Area.Objects.Has(id)) return true;
+        return false;
     }
 
     public void Dispose()
@@ -206,7 +221,7 @@ public sealed class HarvestModule : IModule, IDisposable
     {
         var modPlayer = PlayerOf(player);
         var world = WorldOf(modPlayer);
-        if (world.OpenWindowOwner != Window || StationOf(player) is null)
+        if (world.OpenWindowOwner != Window || (StationOf(player) is null && !HasHarvestDoodad(player)))
         {
             await modPlayer.Send(InstanceHarvest.CraftResult(0), "0x0276 Harvest item event (early refusal)");
             return;

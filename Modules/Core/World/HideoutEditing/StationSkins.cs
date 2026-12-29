@@ -146,6 +146,7 @@ static partial class HideoutEditingFeature
     {
         player.Furniture = null;
         if (global::Game.HideoutFurniture(player) is not { } scene) return;
+        player.CurrentHideoutScene = scene;
         if (key == "bench") await global::Game.SpawnHideoutBench(player);
         else if (key == "stash")
             await global::Game.SpawnStash(player, scene.Stash.X, scene.Stash.Y, scene.Stash.Rotation, false, true);
@@ -208,7 +209,8 @@ static partial class HideoutEditingFeature
         if (id == WaypointCatalog.ObjectId) return !player.HideoutEditor.TryGet(id, out _);
         HideoutCatalog.Doodad? d;
         lock (player.HideoutDoodads) d = player.HideoutDoodads.GetValueOrDefault(id);
-        if (d is null || global::Game.HideoutStationSkin(d.Type) is not { } key || key is "bench" or "harvest") return false;
+        if (d is null || global::Game.HideoutStationSkin(d.Type) is not { } key
+            || key is "bench" or "harvest") return false;
         if (key == "waypoint")
         {
             if (player.Layout.Waypoint is { } wp)

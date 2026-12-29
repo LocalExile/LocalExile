@@ -27,7 +27,9 @@ public static partial class Game
         uint hash = waypoint.Hideout?.Hash ?? HideoutCatalog.FixedBaseHash("Waypoint") ?? 0u;
         byte variation = HideoutCatalog.ClampVariation(hash, app.Variation);
         string? model = HideoutCatalog.ModelForVariation(hash, variation) ?? waypoint.Model;
-        var hd = waypoint.Hideout is { } existing ? existing with { Variation = variation } : new HideoutDoodad(hash, variation);
+        var hd = waypoint.Hideout is { } existing
+            ? existing with { Variation = variation }
+            : new HideoutDoodad(hash, variation);
         return waypoint with { Model = model, Hideout = hd, Mirrored = app.Mirrored };
     }
 

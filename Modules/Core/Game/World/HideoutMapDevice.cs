@@ -308,7 +308,8 @@ public static partial class Game
     }
 
     /// <summary>Synchronizes the map device's button after a move, rotation, or variation change: removes it when the
-    /// new variation has none, moves/rotates it when the button type is unchanged, or replaces it when the type changed.</summary>
+    /// new variation has none, moves/rotates it when the button type is unchanged, or replaces it when the type
+    /// changed.</summary>
     public static async Task SyncMapDeviceButton(Player player, uint device, HideoutCatalog.Doodad d)
     {
         var desired = HideoutCatalog.MapDeviceButton(d.Hash, d.Variation);
@@ -316,7 +317,8 @@ public static partial class Game
         lock (ButtonsOf(player))
         {
             if (ButtonsOf(player).FirstOrDefault(b => b.Value.Device == device) is { Key: > 0 } button)
-                existing = (button.Key, HideoutCatalog.MapDeviceButton(button.Value.At.Hash, button.Value.At.Variation)?.Type);
+                existing = (button.Key,
+                    HideoutCatalog.MapDeviceButton(button.Value.At.Hash, button.Value.At.Variation)?.Type);
         }
         if (desired is null)
         {

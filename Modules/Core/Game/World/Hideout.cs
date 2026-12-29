@@ -342,7 +342,8 @@ public static partial class Game
             || !HideoutObject.CanSerialize(definition.Components)) return;
         uint id = player.TakeObjectId();
         var obj = new HideoutObject(bench.X, bench.Y, bench.Rotation, definition.Components,
-            new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. definition.SharedStates.Select(_ => 0)], bench.Model)
+            new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. definition.SharedStates.Select(_ => 0)],
+            bench.Model)
             { SharedTimers = HideoutCatalog.SharedTimers(bench.Type!), Mirrored = bench.Mirrored };
         if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(bench.Type!), obj.Blob()),

@@ -48,7 +48,8 @@ public static class InstanceHideoutEditing
     }
 
     /// <summary>C→S 0x5d (6 bytes): reclaim a placed decoration by owned MTX <b>record ID</b> (u32 BE;
-    /// <c>FUN_140916590</c> / <c>FUN_140915fe0</c>), not a world object ID (<c>0x5c</c> carries the world object ID).</summary>
+    /// <c>FUN_140916590</c> / <c>FUN_140915fe0</c>), not a world object ID (<c>0x5c</c> carries the object
+    /// ID).</summary>
     public const ushort ReclaimId = 0x5d;
     public const int ReclaimLength = 6;
 
