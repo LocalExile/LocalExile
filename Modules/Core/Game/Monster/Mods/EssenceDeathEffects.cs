@@ -626,6 +626,7 @@ public static partial class Game
         // The kill's rewards (experience, flask charges, on-kill effects, drops). A blast on a golem is its owner's minion
         // kill (the golem as the killer, as CommitAcceptedKillLocked credits the golem's own kills), not a personal kill.
         await MonsterKilledBy(recipient, id, insect, playerKill: killerMinion == 0, byHit: false, killerId: killerMinion);
+    }
 
     // A volatile that reached nobody bursts where it is. Kept until it is dead: a frozen one bursts after the thaw.
     static void LightExpiredFusesLocked(Player player, EssenceInsectContacts contacts)
