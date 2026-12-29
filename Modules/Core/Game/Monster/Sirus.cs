@@ -45,7 +45,7 @@ static partial class Sirus
         SpawnedMonster? body;
         uint id, throne, apparition, apparitionDaemon;
         bool initialized, stopped, hazardsCleared, zanaPostFightSpawned;
-        int stage, introBeat, rotation, envStage;
+        int stage, introBeat, rotation, envStage, zanaEmergeStage;
         double deadline, ready, nextApparition, introAt, kiracWoundedAt, deathAt, outsideSince, stormPulseAt;
         /// <summary>Where the throne phase began, where the throne is drifting to, and when he ascended.</summary>
         (int X, int Y) throneDriftFrom, throneGoal;
@@ -130,6 +130,7 @@ static partial class Sirus
                 : c.Instance.HasState(Flag("Env2")) || Round >= 1 ? 2
                 : c.Instance.HasState(Flag("Env1")) || stage >= 1 ? 1 : 0;
             zanaPostFightSpawned = c.Instance.HasState(Flag("ZanaPostFight"));
+            zanaEmergeStage = stage == 8 ? 2 : 0;
         }
         static (ushort Row, byte Slot, float Seconds)[] EnvStack(int level)
         {
@@ -156,8 +157,41 @@ static partial class Sirus
                 if (p.Npcs.Values.Any(n => string.Equals(n.Npc.Id, ZanaPostFightNpc, StringComparison.Ordinal))) return;
             }
             if (Npcs.Find(ZanaPostFightNpc) is not { Supported: true } zanaNpc) return;
+            if (zanaEmergeStage >= 2 && zanaNpc.StateMachine is { } sm)
+                zanaNpc = zanaNpc with { StateMachine = sm.Set("emerge", 2).Set("visible", 1) };
             var at = p.Layout.Near((scene.Centre.X - 10, scene.Centre.Y + 10));
             await SpawnNpc(p, zanaNpc, at.X, at.Y, 0f);
+        }
+        async Task SetPostFightZanaState(byte emerge, byte visible)
+        {
+            foreach (var p in Present.ToArray())
+            {
+                uint npcId = 0;
+                SpawnedNpc? spawned = null;
+                lock (p.Npcs)
+                {
+                    foreach (var (oid, n) in p.Npcs)
+                        if (string.Equals(n.Npc.Id, ZanaPostFightNpc, StringComparison.Ordinal))
+                        {
+                            npcId = oid;
+                            spawned = n;
+                            break;
+                        }
+                }
+                if (npcId == 0 || spawned?.Npc.Components is not { } comps || spawned.Npc.StateMachine is not { } sm)
+                    continue;
+                int smIdx = -1;
+                for (int i = 0; i < comps.Count; i++) if (comps[i] == "StateMachine") { smIdx = i; break; }
+                if (smIdx < 0) continue;
+                var updated = sm.Set("emerge", emerge).Set("visible", visible);
+                lock (p.Npcs)
+                {
+                    if (p.Npcs.TryGetValue(npcId, out var cur))
+                        p.Npcs[npcId] = cur with { Npc = cur.Npc with { StateMachine = updated } };
+                }
+                await SendWorldRecord(p, npcId, InstanceEntities.StateMachineUpdate(npcId, (byte)smIdx, updated),
+                    $"0x02bc ZanaOrionPostFight emerge={emerge} visible={visible}");
+            }
         }
         async Task SpawnOriathCivilians(Player c)
         {
@@ -350,6 +384,11 @@ static partial class Sirus
         {
             if (stopped || !CurrentGameWork || c.Paused) return;
             if (!initialized) await Initialize(c, now);
+            if (zanaEmergeStage == 1 && now >= deathAt + 14.45)
+            {
+                zanaEmergeStage = 2;
+                await SetPostFightZanaState(2, 1);
+            }
             if (stage == 8) return;
             if (kiracWoundedAt > 0 && now >= kiracWoundedAt && !c.Instance.HasState(Flag("KiracWounded")))
             {
@@ -384,6 +423,11 @@ static partial class Sirus
                     c.Instance.SetState(Flag("Won"));
                     stage = 8;
                     if (!hazardsCleared) { hazardsCleared = true; await ClearHazards(); }
+                    if (zanaPostFightSpawned && zanaEmergeStage == 0)
+                    {
+                        zanaEmergeStage = 1;
+                        await SetPostFightZanaState(1, 1);
+                    }
                     foreach (var p in Present.ToArray())
                         await UpdateShownTransitions(p, "Sirus Oriath Docks escape portal");
                 }
