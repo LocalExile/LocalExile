@@ -1042,6 +1042,7 @@ public static class MonsterKits
         bool altarGrounds = !BossMods.NoRewards(variety);
 
         var instance = player.Instance;
+        var area = player.Area;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
         // Read before the first await: a corpse taken by the killing blow, not one used up while the cloud is placed.
         bool corpseGone = m.CorpseConsumed;
@@ -1057,7 +1058,7 @@ public static class MonsterKits
             && GroundKindOf("Tar") is { } tar)
             await PlaceHostileGround(player, id, tar,
                 new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = tarSlow }, at, tarRadius,
-                tarMs / 1000d);
+                tarMs / 1000d, expectedArea: area);
         if (corpseGone || !Still()) return;
 
         if (altarGrounds && m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance
