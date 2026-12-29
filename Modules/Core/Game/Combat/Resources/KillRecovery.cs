@@ -206,6 +206,8 @@ public static partial class Game
         AreaUpdateContext.Value = null;
         Program.ActingPlayer.Value = null;
         Program.ProjectileOutputGuard.Value = null;
+        RecoverySourceScope.Clear();
+        DamageSourceScope.Clear();
         int? epoch;
         using (ProjectileMutation(player, advance: false))
             epoch = player.PlayerLife == 0 && !player.Closed ? RecoveryListenerDeath(player) : null;

@@ -44,6 +44,9 @@ public static class DamageSourceScope
         return new Restore(previous);
     }
 
+    /// <summary>Clears the ambient source for the work running now (see <see cref="RecoverySourceScope.Clear"/>).</summary>
+    public static void Clear() => current.Value = null;
+
     sealed class Restore(DamageSource? previous) : IDisposable
     {
         public void Dispose() => current.Value = previous;
