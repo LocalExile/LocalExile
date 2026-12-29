@@ -20,7 +20,10 @@ public sealed record BugReportOptions
     /// <summary>When true, <c>/bug &lt;msg&gt;</c> saves a Draft and waits for <c>/bug confirm</c>.</summary>
     public bool RequireConfirm { get; init; } = true;
 
-    /// <summary>Relay endpoint (<c>POST /v1/reports</c>). Defaults to <see cref="DefaultRelayUrl"/>; null/empty or "off" keeps reporting local-only.</summary>
+    /// <summary>
+    /// Relay endpoint (<c>POST /v1/reports</c>). Defaults to <see cref="DefaultRelayUrl"/>;
+    /// null/empty or "off" keeps reporting local-only.
+    /// </summary>
     public string? RelayUrl { get; init; } = DefaultRelayUrl;
 
     /// <summary>Directory where <c>br-*.json</c> files are stored.</summary>

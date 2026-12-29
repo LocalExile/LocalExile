@@ -40,13 +40,15 @@ public static partial class BugReportRedactor
         @"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?::\d{1,5})?\b")]
     private static partial Regex Ipv4Regex();
 
-    // IPv6 addresses (full or compressed, e.g. 2001:db8::1, fe80::1, ::1, [::1]:8080).
+    // IPv6 addresses (bracketed, full 8-group, and RFC 5952 compressed :: forms; excludes HH:MM:SS timestamps).
     [GeneratedRegex(
-        @"(?:\[(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\](?::\d{1,5})?" +
-        @"|(?<![0-9a-fA-F:])(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}(?![0-9a-fA-F:])" +
-        @"|(?<![0-9a-fA-F:])[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*::" +
-        @"(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?![0-9a-fA-F:])" +
-        @"|(?<![0-9a-fA-F:])::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*|1)(?![0-9a-fA-F:]))")]
+        @"(?:\[(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}" +
+        @"|(?:[0-9a-fA-F]{1,4}:){1,6}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?" +
+        @"|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}|::)\](?::\d{1,5})?" +
+        @"|(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}(?![A-Za-z0-9_:])" +
+        @"|(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{1,4}:){1,6}:" +
+        @"(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?(?![A-Za-z0-9_:])" +
+        @"|(?<![A-Za-z0-9_:])::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}(?![A-Za-z0-9_:]))")]
     private static partial Regex Ipv6Regex();
 
     /// <summary>Redacts sensitive tokens, secrets, paths, and IPs from <paramref name="input"/>.</summary>

@@ -18,6 +18,7 @@ public interface IBugReportStore
 /// <summary>Atomic local JSON store with retention pruning, UTF-8 without BOM, and LF newlines.</summary>
 public sealed partial class BugReportStore : IBugReportStore
 {
+    public const int MaxFileBytes = 256 * 1024;
     static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     readonly Lock _gate = new();
@@ -68,7 +69,14 @@ public sealed partial class BugReportStore : IBugReportStore
 
         lock (_gate)
         {
+            if (!IsPhysicalPath(ReportsDirectory))
+                throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
             Directory.CreateDirectory(ReportsDirectory);
+            if (!IsPhysicalPath(ReportsDirectory))
+                throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
+            if (!IsPhysicalPath(finalPath))
+                throw new IOException("Bug report file cannot be a symlink or reparse point.");
+
             string tmpPath = $"{finalPath}.tmp.{Guid.NewGuid():N}";
             try
             {
@@ -91,6 +99,7 @@ public sealed partial class BugReportStore : IBugReportStore
     public BugReport? Load(string id)
     {
         if (!IsValidId(id)) return null;
+        if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return null;
         string path = PathFor(id);
         lock (_gate) return TryReadFile(path);
     }
@@ -124,7 +133,7 @@ public sealed partial class BugReportStore : IBugReportStore
 
     void PruneLocked()
     {
-        if (!Directory.Exists(ReportsDirectory)) return;
+        if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return;
         var files = new DirectoryInfo(ReportsDirectory).GetFiles("br-*.json");
         if (files.Length <= _retentionLimit) return;
 
@@ -133,7 +142,7 @@ public sealed partial class BugReportStore : IBugReportStore
         foreach (var file in files)
         {
             string id = Path.GetFileNameWithoutExtension(file.Name);
-            if (!IsValidId(id)) continue;
+            if (!IsValidId(id) || !IsPhysicalPath(file.FullName)) continue;
             var report = TryReadFile(file.FullName);
             bool isDraft = report is not null
                 && string.Equals(report.Status, BugReportStatus.Draft, StringComparison.OrdinalIgnoreCase);
@@ -167,7 +176,7 @@ public sealed partial class BugReportStore : IBugReportStore
     List<(string FileName, BugReport Report)> LoadAllLocked()
     {
         var result = new List<(string, BugReport)>();
-        if (!Directory.Exists(ReportsDirectory)) return result;
+        if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return result;
         foreach (string file in Directory.EnumerateFiles(ReportsDirectory, "br-*.json"))
         {
             string id = Path.GetFileNameWithoutExtension(file);
@@ -186,15 +195,85 @@ public sealed partial class BugReportStore : IBugReportStore
 
     static BugReport? TryReadFile(string path)
     {
-        if (!File.Exists(path)) return null;
+        if (!File.Exists(path) || !IsPhysicalPath(path)) return null;
         try
         {
-            string json = File.ReadAllText(path, Utf8NoBom);
-            return JsonSerializer.Deserialize<BugReport>(json, BugReportJson.StoreOptions);
+            var info = new FileInfo(path);
+            if (info.Length <= 0 || info.Length > MaxFileBytes) return null;
+            byte[]? bytes = ReadBoundedBytes(path, MaxFileBytes);
+            if (bytes is null) return null;
+            return JsonSerializer.Deserialize<BugReport>(bytes, BugReportJson.StoreOptions);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or JsonException or NotSupportedException)
         {
             return null;
         }
+    }
+
+    static byte[]? ReadBoundedBytes(string path, int maxBytes)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var buffer = new MemoryStream();
+        byte[] chunk = new byte[Math.Min(8192, maxBytes)];
+        int total = 0;
+        while (true)
+        {
+            int read = stream.Read(chunk, 0, Math.Min(chunk.Length, maxBytes - total + 1));
+            if (read == 0) break;
+            total += read;
+            if (total > maxBytes) return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
+
+    internal static bool IsPhysicalPath(string path)
+    {
+        try
+        {
+            string full = Path.GetFullPath(path);
+            string? root = Path.GetPathRoot(full);
+            if (!string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+                full = Path.TrimEndingDirectorySeparator(full);
+
+            for (string? current = full; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+            {
+                if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase)) break;
+                if (IsSymlinkOrReparsePoint(current)) return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    static bool IsSymlinkOrReparsePoint(string path)
+    {
+        try
+        {
+            if (File.ResolveLinkTarget(path, returnFinalTarget: false) is not null)
+                return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+
+        try
+        {
+            if (Directory.ResolveLinkTarget(path, returnFinalTarget: false) is not null)
+                return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+
+        return false;
     }
 }

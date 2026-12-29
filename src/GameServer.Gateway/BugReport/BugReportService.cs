@@ -156,7 +156,16 @@ public sealed class BugReportService
             };
         }
 
-        _store.Save(updated);
+        try
+        {
+            _store.Save(updated);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Keep the already-completed relay outcome even if local disk persistence fails.
+            Console.WriteLine(
+                $"[bug-report] failed to persist submission state for {updated.Id}: {ServerLog.Describe(ex)}");
+        }
         return (updated, result);
     }
 

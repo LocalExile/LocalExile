@@ -14,7 +14,10 @@ public sealed record BugReportRelayResult(
     int? RetryAfterSeconds = null)
 {
     public static BugReportRelayResult RelayDisabled() =>
-        new(Sent: false, Disabled: true, Error: "Bug relay is disabled (LOCALEXILE_BUG_RELAY_URL disabled or invalid).");
+        new(
+            Sent: false,
+            Disabled: true,
+            Error: "Bug relay is disabled (LOCALEXILE_BUG_RELAY_URL disabled or invalid).");
 
     public static BugReportRelayResult Success(int? issueNumber, string issueUrl, int statusCode) =>
         new(Sent: true, IssueNumber: issueNumber, IssueUrl: issueUrl, StatusCode: statusCode);
@@ -37,6 +40,7 @@ public interface IBugReportRelayClient
 /// </summary>
 public sealed class BugReportRelayClient : IBugReportRelayClient
 {
+    public const int MaxResponseBytes = 64 * 1024;
     static readonly HttpClient SharedHttpClient = CreateDefaultClient();
 
     readonly BugReportOptions _options;
@@ -82,7 +86,7 @@ public sealed class BugReportRelayClient : IBugReportRelayClient
         try
         {
             // Single attempt only; no auto-retry per bug-reporter design.
-            response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, timeoutCts.Token)
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -99,15 +103,24 @@ public sealed class BugReportRelayClient : IBugReportRelayClient
         using (response)
         {
             int statusCode = (int)response.StatusCode;
-            string responseText = "";
+            string? responseText;
             try
             {
-                responseText = await response.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
+                responseText = await ReadBoundedBodyAsync(response.Content, MaxResponseBytes, timeoutCts.Token)
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 return BugReportRelayResult.Failure("Relay response timed out.", statusCode);
             }
+            catch (Exception ex) when (ex is IOException or HttpRequestException)
+            {
+                return BugReportRelayResult.Failure($"Relay response read failed: {ex.Message}", statusCode);
+            }
+
+            if (responseText is null)
+                return BugReportRelayResult.Failure(
+                    $"Relay response exceeded {MaxResponseBytes} bytes.", statusCode);
 
             BugReportRelayResponse? parsed = TryParseResponse(responseText);
             if (response.IsSuccessStatusCode)
@@ -144,10 +157,32 @@ public sealed class BugReportRelayClient : IBugReportRelayClient
         }
     }
 
+    static async Task<string?> ReadBoundedBodyAsync(HttpContent content, int maxBytes, CancellationToken ct)
+    {
+        if (content.Headers.ContentLength is long contentLength && contentLength > maxBytes)
+            return null;
+
+        using var stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        byte[] chunk = new byte[Math.Min(8192, maxBytes)];
+        int total = 0;
+        while (true)
+        {
+            int read = await stream.ReadAsync(chunk.AsMemory(0, Math.Min(chunk.Length, maxBytes - total + 1)), ct)
+                .ConfigureAwait(false);
+            if (read == 0) break;
+            total += read;
+            if (total > maxBytes) return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
     static HttpClient CreateDefaultClient()
     {
         var handler = new SocketsHttpHandler
         {
+            AllowAutoRedirect = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             AutomaticDecompression = System.Net.DecompressionMethods.None,
         };
