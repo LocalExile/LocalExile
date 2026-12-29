@@ -25,15 +25,32 @@ public static class OshabiEncounter
     const string VineEndType = "Metadata/Terrain/Leagues/Harvest/Objects/OshabiVinePathEndMarker";
     const string SaveKey = "Harvest/oshabi";
     public const int Orange = 1, Blue = 2, Green = 3, Red = 4;
-    // MonsterVarieties rows: Oshabi, Vine Hammer, Groveguard Vine, Primal Groveguard Vine, Volatile Orchard, Root Wall.
-    const int BossRow = 8658, HammerVine = 8660, Groveguard = 8663, PrimalGroveguard = 8664, VolatileOrchard = 8665, RootWall = 8666;
-    static readonly HashSet<int> AddRows = [HammerVine, Groveguard, PrimalGroveguard, VolatileOrchard, RootWall];
+    // Verified 3.29.3d Environments rows for Oshabi's Sacred Grove encounter.
+    const string EnvKey = "oshabi";
+    const ushort EnvFinalBoss = 1259, EnvOrange = 1260, EnvBlue = 1261,
+        EnvGreen = 1262, EnvRed = 1263, EnvEmerge = 1264;
+    const float EnvFade = 2.0f;
+    // Verified 3.29.3d MonsterVarieties rows: Oshabi, vines, and vine-summoning daemons.
+    const int BossRow = 8658, CombatVineBasic = 8659, HammerVine = 8660, CombatVine = 8661, CombatVineSmall = 8662,
+        Groveguard = 8663, PrimalGroveguard = 8664, VolatileOrchard = 8665, RootWall = 8666,
+        RedVolatileDaemon = 8667, CrownOfThornsDaemon = 8670, VineSummoningDaemon = 8672, VineProximityDaemon = 8673;
+    static readonly System.Collections.Frozen.FrozenSet<int> AddRows =
+        System.Collections.Frozen.FrozenSet.ToFrozenSet([
+            CombatVineBasic, HammerVine, CombatVine, CombatVineSmall, Groveguard, PrimalGroveguard,
+            VolatileOrchard, RootWall, RedVolatileDaemon, CrownOfThornsDaemon, VineSummoningDaemon, VineProximityDaemon,
+        ]);
     // [G] Her Emerge: oshabiboss.ot hands the camera back 5.5 s after emerge 1. A colour change: soultree.ot's SwapTo*
-    // functions end 3 s after the change.
-    const double EmergeSeconds = 5.5, TransitionSeconds = 3;
-    // [G] The colour changes at 75, 50 and 25% life.
-    static readonly int[] Thresholds = [75, 50, 25];
+    // functions end 3 s after the change. Retail vine-wall cages hold invulnerability for 24 s; post-kill env fade-out
+    // and staggered loot begin 7.0 s after death.
+    const double EmergeSeconds = 5.5, TransitionSeconds = 3, VineCageSeconds = 24.0,
+        PostKillDelay = 7.0, LootStaggerSeconds = 0.11;
+    // Retail 5-phase progression: Orange -> Blue -> Green -> Red -> Orange (final).
+    static readonly int[] Thresholds = [80, 60, 40, 20];
     static readonly string[] Energy = ["", "energy_orange_stage", "energy_blue_stage", "energy_green_stage", "energy_red_stage"];
+    static ushort EnvForColour(int colour) => colour switch
+    {
+        Blue => EnvBlue, Green => EnvGreen, Red => EnvRed, _ => EnvOrange,
+    };
 
     /// <summary>The object types the Harvest tables load for the encounter (HarvestTables.Objects).</summary>
     internal static readonly HashSet<string> Types = new(StringComparer.Ordinal) { TreeType, AltarType };
@@ -57,6 +74,7 @@ public static class OshabiEncounter
         public bool Started { get; set; }
         public bool Emerged { get; set; }
         public bool Done { get; set; }
+        public bool PostKillDone { get; set; }
         public List<uint> Adds { get; set; } = [];
     }
 
@@ -64,11 +82,24 @@ public static class OshabiEncounter
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public Saved? State;
+        public GameArea? Area;
         public Random Random = new();
-        /// <summary>A fight runs (started, Oshabi not dead): the tick reads only this otherwise.</summary>
+        /// <summary>A fight (or its 7 s post-kill epilogue) runs: the tick reads only this otherwise.</summary>
         public volatile bool Running;
         /// <summary>When the current colour's adds come (Clock seconds), NaN when none are due.</summary>
         public double AddsAt = double.NaN;
+        /// <summary>When the current colour's environment fades in after the previous colour faded out.</summary>
+        public double EnvFadeInAt = double.NaN;
+        public int PendingEnvColour;
+        /// <summary>Active 24 s vine-wall cage invulnerability window and its barrier monster IDs.</summary>
+        public double CageEndsAt = double.NaN;
+        public readonly List<uint> CageWalls = [];
+        /// <summary>7.0 s post-kill delay for env fade-out and staggered loot drops.</summary>
+        public double PostKillAt = double.NaN;
+        public bool PostKillEnvFaded;
+        public double NextLootAt = double.NaN;
+        public (int X, int Y) LootOrigin;
+        public readonly List<ItemDrops.Drop> PendingLoot = [];
     }
 
     static readonly RuleTable<InstanceState, Encounter> Encounters = new();
@@ -83,7 +114,15 @@ public static class OshabiEncounter
     {
         public void Dispose()
         {
-            foreach (var (_, e) in Encounters) e.Running = false;
+            foreach (var (_, e) in Encounters)
+            {
+                e.Running = false;
+                if (!double.IsNaN(e.CageEndsAt) && e.Area is { } area && e.State is { Boss: not 0 } st
+                    && area.Monsters.TryGetValue(st.Boss, out var boss))
+                    CampaignBossHelpers.ClearInvulnerableOnUnload(area, st.Boss, boss);
+                e.CageEndsAt = double.NaN;
+                e.CageWalls.Clear();
+            }
             Encounters.Clear();
             Presented.Clear();
         }
@@ -134,10 +173,24 @@ public static class OshabiEncounter
         }
         e.Random = new Random(unchecked((int)(player.Seed ^ 0x4f534842u)) ^ (state.Started ? 7919 : 0));
         e.State = state;
-        e.Running = state.Started && !state.Done;
+        e.Area = player.Area;
+        e.Running = state.Started && !state.PostKillDone;
+        if (state.Started && !state.PostKillDone)
+        {
+            int curColour = state.Colours.Count > 0
+                ? state.Colours[Math.Clamp(state.Stage, 0, state.Colours.Count - 1)] : Orange;
+            if (state.Emerged)
+                AreaEnvironments.EnsureState(player, EnvKey, (EnvEmerge, EnvFade), (EnvFinalBoss, EnvFade),
+                    (EnvForColour(curColour), EnvFade));
+            else
+                AreaEnvironments.EnsureState(player, EnvKey, (EnvEmerge, EnvFade));
+        }
         // An emerge or a colour change cut short by a reload: its adds come at once and the gate opens again.
-        if (e.Running && (!state.Emerged || player.Area.Monsters.TryGetValue(state.Boss, out var boss) && boss.LifePhases is { Active: true }))
+        if (e.Running && !state.Done && (!state.Emerged
+            || player.Area.Monsters.TryGetValue(state.Boss, out var boss) && boss.LifePhases is { Active: true }))
             e.AddsAt = AreaTime(player);
+        if (state.Done && !state.PostKillDone)
+            e.PostKillAt = AreaTime(player);
         return true;
     }
 
@@ -149,13 +202,8 @@ public static class OshabiEncounter
             Console.WriteLine($"[harvest] {options.Log}: client.db has no {TreeType} object type (object-types v12); no encounter");
             return null;
         }
-        var random = new Random(unchecked((int)(player.Seed ^ 0x4f534842u)));
-        // The fight opens in orange (Sacred): only current_colour 1 reaches the emerge effects (soultree.ot
-        // on_state_current_colour_1 with oshabi_emerge 1 calls DoEmergeEffects, oshabiboss.ot's the same with emerge 1);
-        // 2-4 play only SwapTo*. [G] The other three come in a random order.
-        List<int> colours = [Blue, Green, Red];
-        random.Shuffle(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(colours));
-        colours.Insert(0, Orange);
+        // Retail phase sequence: Orange (Sacred) -> Blue (Primal) -> Green (Vivid) -> Red (Wild) -> Orange (final).
+        List<int> colours = [Orange, Blue, Green, Red, Orange];
         var roomObjects = player.Layout.Level?.RoomObjects ?? [];
         var state = new Saved
         {
@@ -211,6 +259,7 @@ public static class OshabiEncounter
             }
         }
         finally { Program.ViewOf.Value = previousView; }
+        await AreaEnvironments.Sync(player, "0x00df Oshabi environment sync");
     }
 
     // Under the gate: sets states on the encounter's objects and sends each changed object's StateMachine to the members
@@ -321,6 +370,7 @@ public static class OshabiEncounter
         state.Started = true;
         state.Boss = id;
         state.Stage = 0;
+        e.Area = player.Area;
         e.Running = true;
         e.AddsAt = now + EmergeSeconds;
         Keep(player, state);
@@ -328,12 +378,13 @@ public static class OshabiEncounter
         bool repeat = SacredGrove.Members(player).Any(m => ClientHasQuestFlag(m, DefeatedFlag));
         Console.WriteLine($"[harvest] {CharacterName(player)} woke the soul tree: {state.Log} 0x{id:x} emerges (colour {first}"
             + (repeat ? ", repeat fight" : "") + ")");
+        await AreaEnvironments.Set(player, EnvKey, EnvEmerge, EnvFade, "0x00df Oshabi emerge environment");
         // soultree.ot: interactable 2 is the fight's start (camera and BossFightStart.ao), disable_interactables hides the
         // tree's marker, oshabi_emerge 1 plays its emerge clip.
         await SetStates(player, state, (tree, "interactable", 2), (tree, "disable_interactables", 1), (tree, "pre_emerge_effects", 1),
             (tree, "oshabi_emerge", 1), (tree, "current_colour", first), (tree, "next_colour", state.Colours[1]));
         await BossStates(player, id, ("visible", 1), ("emerge", 1), ("minimap_icon", 1), ("current_colour", first), ("repeat_fight", repeat ? 1 : 0));
-        if (HarvestTables.Current.OshabiBossIntroAudio is var (npcRow, audioRow))
+        if (!repeat && HarvestTables.Current.OshabiBossIntroAudio is var (npcRow, audioRow))
             foreach (var member in SacredGrove.Members(player))
                 await Send(member, InstanceNpcs.TextAudio(0, npcRow, audioRow),
                     $"0x01c7 Oshabi HarvestBossIntroOne (NPCs {npcRow}, NPCTextAudio {audioRow})");
@@ -372,16 +423,41 @@ public static class OshabiEncounter
 
     static async Task Step(Player player, Encounter e, Saved state, double now)
     {
+        if (state.Done)
+        {
+            await StepPostKill(player, e, state, now);
+            return;
+        }
         bool dead = !player.Area.Monsters.TryGetValue(state.Boss, out var boss) || boss.Dead || boss.Life == 0;
         bool begun = false;
         int lifePercent = 100;
         if (!dead)
         {
             lifePercent = (int)((ulong)boss!.Life * 100 / Math.Max(1u, boss.MaxLife));
-            if (double.IsNaN(e.AddsAt) && boss.LifePhases is { Active: false } phases) begun = phases.Begin(boss.Life, boss.MaxLife);
+            if (double.IsNaN(e.AddsAt) && double.IsNaN(e.CageEndsAt) && boss.LifePhases is { Active: false } phases)
+                begun = phases.Begin(boss.Life, boss.MaxLife);
         }
-        if (dead) { await Death(player, e, state); return; }
+        if (dead) { await Death(player, e, state, now); return; }
         var tree = state.Tree;
+        if (!double.IsNaN(e.EnvFadeInAt) && now >= e.EnvFadeInAt)
+        {
+            int envColour = e.PendingEnvColour;
+            e.EnvFadeInAt = double.NaN;
+            await AreaEnvironments.SetMany(player, EnvKey,
+                [(EnvEmerge, EnvFade), (EnvFinalBoss, EnvFade), (EnvForColour(envColour), EnvFade)],
+                $"0x00df Oshabi colour {envColour} environment");
+        }
+        if (!double.IsNaN(e.CageEndsAt))
+        {
+            bool wallsAlive = e.CageWalls.Any(wid =>
+                player.Area.Monsters.TryGetValue(wid, out var wm) && !wm.Dead && wm.Life > 0);
+            if (now >= e.CageEndsAt || !wallsAlive)
+            {
+                e.CageEndsAt = double.NaN;
+                e.CageWalls.Clear();
+                CampaignBossHelpers.SetInvulnerable(player, state.Boss, boss!, false);
+            }
+        }
         if (!double.IsNaN(e.AddsAt))
         {
             if (now < e.AddsAt) return;
@@ -392,6 +468,11 @@ public static class OshabiEncounter
                 state.Emerged = true;
                 await SetStates(player, state, (tree, "oshabi_emerge", 2));
                 await BossStates(player, state.Boss, ("emerge", 2));
+                await AreaEnvironments.SetMany(player, EnvKey,
+                    [(EnvEmerge, EnvFade), (EnvOrange, EnvFade)], "0x00df Oshabi Orange environment");
+                await AreaEnvironments.SetMany(player, EnvKey,
+                    [(EnvEmerge, EnvFade), (EnvOrange, EnvFade), (EnvFinalBoss, EnvFade)],
+                    "0x00df Oshabi FinalBoss environment");
             }
             await Adds(player, e, state, state.Colours[state.Stage]);
             if (player.Area.Monsters.TryGetValue(state.Boss, out var liveBoss)) liveBoss.LifePhases?.Finish();
@@ -407,6 +488,12 @@ public static class OshabiEncounter
             e.AddsAt = now + TransitionSeconds;
             Keep(player, state);
             Console.WriteLine($"[harvest] {state.Log} at {lifePercent}%: colour {ended} -> {colour}");
+            await AreaEnvironments.Update(player, EnvKey,
+                [(EnvEmerge, EnvFade), (EnvFinalBoss, EnvFade)],
+                [(EnvForColour(ended), -EnvFade)],
+                $"0x00df Oshabi fade out colour {ended}");
+            e.PendingEnvColour = colour;
+            e.EnvFadeInAt = colour == Orange ? now : now + 1.0;
             await SetStates(player, state, (tree, Energy[colour], 12), (tree, "current_colour", colour), (tree, "next_colour", next));
             await BossStates(player, state.Boss, ("current_colour", colour));
             return;
@@ -418,6 +505,53 @@ public static class OshabiEncounter
         string energy = Energy[state.Colours[state.Stage + 1]];
         int current = tree.States.GetValueOrDefault(energy);
         if (target > current) await SetStates(player, state, (tree, energy, current + 1));
+    }
+
+    static async Task StepPostKill(Player player, Encounter e, Saved state, double now)
+    {
+        if (state.PostKillDone) { e.Running = false; return; }
+        if (double.IsNaN(e.PostKillAt) || now < e.PostKillAt) return;
+        if (!e.PostKillEnvFaded)
+        {
+            e.PostKillEnvFaded = true;
+            int curColour = state.Colours.Count > 0
+                ? state.Colours[Math.Clamp(state.Stage, 0, state.Colours.Count - 1)] : Orange;
+            await AreaEnvironments.Clear(player, EnvKey, -EnvFade, "0x00df Oshabi post-kill fade-out",
+                [EnvFinalBoss, EnvEmerge, EnvForColour(curColour)]);
+            e.NextLootAt = now;
+        }
+        ItemDrops.Drop? next = null;
+        int remaining;
+        lock (e.PendingLoot)
+        {
+            remaining = e.PendingLoot.Count;
+            if (remaining > 0 && now >= e.NextLootAt)
+            {
+                next = e.PendingLoot[0];
+                e.PendingLoot.RemoveAt(0);
+                remaining--;
+            }
+        }
+        if (next is not null)
+        {
+            e.NextLootAt = now + LootStaggerSeconds;
+            if (SacredGrove.Members(player).FirstOrDefault() is { } dropper)
+            {
+                var origin = e.LootOrigin == default ? (state.Tree.X, state.Tree.Y) : e.LootOrigin;
+                var at = dropper.Layout.Near((
+                    origin.X + e.Random.Next(-6, 7),
+                    origin.Y + e.Random.Next(-6, 7)));
+                var ground = new WorldItemObject(at.X, at.Y, next.Item);
+                uint itemId = dropper.Instance.Ground.Add(ground, dropper);
+                if (itemId != 0)
+                    await SendGroundItem(dropper, itemId, ground, $"Oshabi {next.Type.Name}", justDropped: true);
+            }
+            return;
+        }
+        if (remaining > 0) return;
+        state.PostKillDone = true;
+        e.Running = false;
+        Keep(player, state);
     }
 
     // The seed colour (HarvestTables: 1 Wild red, 2 Vivid green, 3 Primal blue) of a phase's Harvest monsters; the Sacred
@@ -444,32 +578,75 @@ public static class OshabiEncounter
         }.Where(kv => kv.Value != 0).ToDictionary()));
         int spawned = 0, lost = 0;
         var skipped = new HashSet<string>();
-        async Task Spawn(int row, (int X, int Y) at, MonsterRarity rarity = MonsterRarity.Normal, bool established = false)
+        async Task<uint> Spawn(
+            int row, (int X, int Y) at, MonsterRarity rarity = MonsterRarity.Normal, bool established = false)
         {
             // The ticking player may take a portal mid-colour: the rest come through another player still here.
-            if (SacredGrove.Members(player).FirstOrDefault() is not { } by) { lost++; return; }
-            if (Monsters.Find(row.ToString()) is not { Supported: true } variety) { skipped.Add(row.ToString()); return; }
+            if (SacredGrove.Members(player).FirstOrDefault() is not { } by) { lost++; return 0; }
+            if (Monsters.Find(row.ToString()) is not { Supported: true } variety)
+            {
+                skipped.Add(row.ToString());
+                return 0;
+            }
             uint id = await SpawnMonster(by, variety, (byte)state.Level, rarity, at.X, at.Y,
                 alone: false, extraMods: life, placement: established ? MonsterPlacement.Established : MonsterPlacement.Proposed);
-            if (id == 0) return;
+            if (id == 0) return 0;
             lock (state.Adds) state.Adds.Add(id);
             spawned++;
+            return id;
         }
         (int X, int Y) Around((int X, int Y) at, double radius, double angle) =>
             player.Layout.Near(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
         switch (colour)
         {
             case Orange:
-                // [W] Root Walls cage the player; one must be broken to get out. Their bodies (object size 6) are the
-                // cage, 7.7 cells apart on the ring: the spawn's clear-cell search would push them apart and open it.
-                for (int i = 0; i < 8; i++) await Spawn(RootWall, Around(near, 10, i * Math.Tau / 8), established: true);
+                // Retail vine-wall cage (OshabiVineBarrier + daemons) + 24 s invulnerability.
+                e.CageWalls.Clear();
+                for (int i = 0; i < 8; i++)
+                {
+                    uint wallId = await Spawn(RootWall, Around(near, 10, i * Math.Tau / 8), established: true);
+                    if (wallId != 0) e.CageWalls.Add(wallId);
+                }
+                await Spawn(CrownOfThornsDaemon, Around(near, 12, random.NextDouble() * Math.Tau));
+                for (int i = 0; i < 2; i++)
+                {
+                    await Spawn(VineSummoningDaemon,
+                        Around(centre, 18 + random.Next(10), random.NextDouble() * Math.Tau));
+                    await Spawn(VineProximityDaemon, Around(near, 14 + random.Next(8), random.NextDouble() * Math.Tau));
+                }
+                for (int i = 0; i < 2; i++)
+                    await Spawn(CombatVine, Around(centre, 14 + random.Next(10), random.NextDouble() * Math.Tau));
+                for (int i = 0; i < 3; i++)
+                    await Spawn(CombatVineSmall, Around(near, 12 + random.Next(8), random.NextDouble() * Math.Tau));
+                if (e.CageWalls.Count > 0
+                    && player.Area.Monsters.TryGetValue(state.Boss, out var cageBoss) && !cageBoss.Dead)
+                {
+                    e.CageEndsAt = now + VineCageSeconds;
+                    CampaignBossHelpers.SetInvulnerable(player, state.Boss, cageBoss, true);
+                }
                 break;
             case Blue:
                 for (int i = 0, n = 3 + random.Next(3); i < n; i++)
                     await Spawn(VolatileOrchard, Around(centre, 15 + random.Next(15), random.NextDouble() * Math.Tau));
+                for (int i = 0; i < 2; i++)
+                    await Spawn(VineSummoningDaemon,
+                        Around(centre, 18 + random.Next(10), random.NextDouble() * Math.Tau));
                 break;
             case Green:
                 await Spawn(HammerVine, Around(near, 8, random.NextDouble() * Math.Tau));
+                for (int i = 0; i < 2; i++)
+                {
+                    await Spawn(CombatVine, Around(centre, 14 + random.Next(10), random.NextDouble() * Math.Tau));
+                    await Spawn(CombatVineSmall, Around(near, 12 + random.Next(8), random.NextDouble() * Math.Tau));
+                    await Spawn(VineProximityDaemon, Around(near, 14 + random.Next(8), random.NextDouble() * Math.Tau));
+                }
+                break;
+            case Red:
+                for (int i = 0; i < 3; i++)
+                    await Spawn(RedVolatileDaemon, Around(near, 14 + random.Next(10), random.NextDouble() * Math.Tau));
+                for (int i = 0; i < 2; i++)
+                    await Spawn(VineSummoningDaemon,
+                        Around(centre, 18 + random.Next(10), random.NextDouble() * Math.Tau));
                 break;
         }
         for (int i = 0; i < 2; i++)
@@ -488,11 +665,17 @@ public static class OshabiEncounter
     }
 
     // Under the gate: Oshabi died.
-    static async Task Death(Player player, Encounter e, Saved state)
+    static async Task Death(Player player, Encounter e, Saved state, double now)
     {
-        e.Running = false;
         e.AddsAt = double.NaN;
+        e.EnvFadeInAt = double.NaN;
+        e.CageEndsAt = double.NaN;
+        e.CageWalls.Clear();
+        if (player.Area.Monsters.TryGetValue(state.Boss, out var deadBoss))
+            CampaignBossHelpers.SetInvulnerable(player, state.Boss, deadBoss, false);
         state.Done = true;
+        e.PostKillAt = now + PostKillDelay;
+        e.PostKillEnvFaded = false;
         Keep(player, state);
         var members = SacredGrove.Members(player).ToList();
         if (Descendancies.Find("Oshabi") is { } bloodline)
@@ -573,5 +756,17 @@ public static class OshabiEncounter
             else drop.Items.Add(item);
         }
         Console.WriteLine($"[harvest] {state.Log} rewards: " + string.Join(", ", drop.Items.Concat(drop.Stacks.Select(s => s.Item))));
+        // Retail delays Oshabi's loot drop by 7.0 s after kill (synced with env fade-out) and staggers items.
+        var origin = (drop.Monster.X, drop.Monster.Y);
+        drop.AddPlacing(drops =>
+        {
+            if (drops.Count == 0) return;
+            lock (e.PendingLoot)
+            {
+                e.LootOrigin = origin;
+                e.PendingLoot.AddRange(drops);
+            }
+            drops.Clear();
+        });
     }
 }

@@ -121,7 +121,11 @@ abstract class AtlasBossFight
         {
             // Nobody is left to fight: the arena idles. An intermission that was running ends and resets subclass phase
             // state so a player who returns finds a clean boss instead of stale deadlines or leaked phase effects.
-            if (!PauseOnWipe && (shielding || Phases is { Active: true }))
+            if (PauseOnWipe)
+            {
+                await OnWipePaused(Present().FirstOrDefault() ?? player, now);
+            }
+            else if (shielding || Phases is { Active: true })
             {
                 var actor = Present().FirstOrDefault() ?? player;
                 if (shielding) await Shield(actor, false);
@@ -450,6 +454,12 @@ abstract class AtlasBossFight
         }
     }
 
+    protected async Task VoicePresent(ushort line, ushort speaker)
+    {
+        foreach (var peer in Present())
+            await Send(peer, InstanceNpcs.TextAudio(0, speaker, line), $"{Name} NPCTextAudio {line}");
+    }
+
     protected async Task Announce(string message)
     {
         foreach (var peer in Watchers())
@@ -515,6 +525,9 @@ abstract class AtlasBossFight
     /// <summary>Called when an active intermission is aborted because no live watchers remain in the arena.
     /// Subclasses reset their intermission phase flags and remove any temporary phase effects.</summary>
     protected virtual Task OnIntermissionAborted(Player player) => Task.CompletedTask;
+
+    /// <summary>Called on each idle tick while <see cref="PauseOnWipe"/> is true and no live watchers remain.</summary>
+    protected virtual Task OnWipePaused(Player player, double now) => Task.CompletedTask;
 
     /// <summary>The players currently in this instance (alive or dead, still connected and not leaving).</summary>
     protected Player[] Present()
