@@ -19,6 +19,8 @@ public sealed class Spot(uint id, int x, int y)
     public double NextFire;
     internal bool? CounterOverride;
     internal SeismicCascade? Seismic;
+    /// <summary>The <see cref="NextFire"/> the tower was last shown gathering power for.</summary>
+    internal double Gathered;
     /// <summary>Registered GrantedEffects skill ids (0x4100+, disjoint from monster kit 0x4000..0x401f) indexed by Empowering tier 0..3.</summary>
     public ushort[] SkillIds = [];
     /// <summary>Parent EmptyAction* skill id for combo-cast towers (Fireball 1..3, Freezebolt), played via 0x01cd before 0x01ce triggered child.</summary>
@@ -44,17 +46,24 @@ internal readonly record struct LightningStormZone(uint Tower, ushort ImpactSkil
 
 internal readonly record struct PendingPetrification(double StartsAt, double Duration, int HitsToBreak, IReadOnlyDictionary<uint, int> Stats);
 
-internal sealed record SeismicCascade(int Count, double Interval, double Start, double Range, int Damage, double StunSeconds, string Source)
+/// <summary>A Seismic Tower at work: <paramref name="Count"/> waves of <paramref name="Lines"/> cascades.</summary>
+internal sealed record SeismicCascade(int Count, int Lines, double Interval, double Start, double Range, int Damage,
+    double StunSeconds, string Source)
 {
     public int Fired { get; set; }
 }
+
+/// <summary>One burst of a cascade, the larger one at its end when <paramref name="Last"/>. A wave hits an enemy once:
+/// its bursts share <paramref name="Struck"/>.</summary>
+internal sealed record SeismicBurst(Spot Tower, SeismicCascade Wave, (int X, int Y) At, int Step, bool Last, double Due,
+    HashSet<uint> Struck);
 
 internal sealed record ShockGroundPatch(uint Id, (int X, int Y) Position, double Until, bool AffectsLightning, int BaseMagnitude, Func<uint, int> Attacker)
 {
     public HashSet<uint> Targets { get; } = [];
 }
 
-public readonly record struct TowerMeteor((int X, int Y) At, double Due, double Radius, int Damage,
+public readonly record struct TowerMeteor(Spot Tower, (int X, int Y) At, double Due, double Radius, int Damage,
     bool BypassesImmunity, bool AlwaysStuns, int BurningDps, int BurningMs, string TowerName);
 
 public enum Phase { Ready, Building, Running, Won, Lost }
@@ -84,6 +93,8 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     /// before that.</summary>
     internal bool Starting;
     internal BlightTowers.TowerLayout? Towers;
+    /// <summary>Who is in the area, as of the last tick.</summary>
+    internal IReadOnlyList<Player> Viewers = [];
     internal readonly AreaGrid TowerTargets = new();
     internal readonly List<EntityId> NearbyTargets = [];
     internal int Stepping;
@@ -120,6 +131,15 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly List<BurningGroundZone> BurningGrounds = [];
     internal readonly List<ShockGroundPatch> ShockGrounds = [];
     public readonly List<TowerMeteor> Meteors = [];
+    internal readonly List<SeismicBurst> SeismicBursts = [];
+    /// <summary>When the last attack drawn for a tower's minion hits, by the minion's id.</summary>
+    internal readonly Dictionary<uint, double> MinionShots = [];
+    /// <summary>Objects drawn for the towers' attacks; they do nothing.</summary>
+    internal readonly List<TowerVisual> TowerVisuals = [];
+    /// <summary>The ring drawn around each tower that works on an area, by the tower's id.</summary>
+    internal readonly Dictionary<uint, TowerRing> TowerRings = [];
+    /// <summary>The <c>petrified</c> buff instance of each monster a Stone Gaze Tower holds, for the client.</summary>
+    internal readonly Dictionary<uint, ushort> StoneBuffs = [];
     /// <summary>Monsters enhanced by Empowering/Imbuing/Smothering towers under Scarab of Invigoration (Buff 2462).</summary>
     public readonly Dictionary<uint, int> EnhancedMonsters = [];
     public readonly Dictionary<uint, ushort> InvigoratedBuffInstances = [];
@@ -186,6 +206,9 @@ public sealed class SavedDefence
     public List<BlightChestState> Chests = [];
     public List<LanePortalVisual> LanePortals = [];
     public List<PathSegmentVisual> PathSegments = [];
+    public List<TowerVisual> TowerVisuals = [];
+    public Dictionary<uint, TowerRing> TowerRings = [];
+    public Dictionary<uint, ushort> StoneBuffs = [];
     public List<(Item Item, string? Killer)>? BankedLoot;
 }
 
@@ -505,7 +528,7 @@ public sealed class BlightEncounter
     static double Frames(int frames) => frames * Program.FrameMs / 1000.0;
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
-    static List<Player> Members(Player player)
+    internal static List<Player> Members(Player player)
     {
         var members = InGame.Keys.Where(c => c.HasClient && ReferenceEquals(c.Instance, player.Instance) && Current(c)).ToList();
         if (!members.Contains(player) && Current(player)) members.Insert(0, player);
@@ -521,19 +544,58 @@ public sealed class BlightEncounter
 
     static bool Framed(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
-    internal static async Task Shared(Player player, Func<Player, Task> send)
+    internal static Task Shared(Player player, Func<Player, Task> send) => TryShared(player, async member =>
     {
-        if (Framed(player))
+        var delivery = send(member);
+        // The chest and encounter callbacks also pass creates through the Task-only delegate.
+        if (delivery is Task<bool> admitted) return await admitted;
+        await delivery;
+        return true;
+    });
+
+    /// <summary>Publish once through a live framed viewer, then to each viewer still on direct output.
+    /// A rejected frame write leaves the next framed viewer free to try.</summary>
+    internal static async Task<bool> TryShared(Player player, Func<Player, Task<bool>> send)
+    {
+        if (player.Instance is not { } instance) return false;
+        var peers = instance.PlayersSnapshot;
+        bool scoped = Program.ViewOf.Value is not null;
+        bool accepted = false, framedAccepted = false;
+        HashSet<Player>? rejected = null;
+        // AreaDelta.Add installs the shared create before the frame flushes. RecordDirect can then reuse it.
+        for (int pass = 0; pass < 2; pass++)
+        for (int i = -1; i < peers.Length; i++)
         {
-            try { await send(player); }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
-            return;
+            var member = i < 0 ? player : peers[i];
+            if (i >= 0 && member == player || member.Instance != instance || !Current(member)
+                || !member.CanPublishToArea || member.Connection.WorldOutput.Closed) continue;
+            bool framed = !scoped && Framed(member);
+            if (pass == 0 && !framed) continue;
+            if (framed && (framedAccepted || rejected?.Contains(member) == true)) continue;
+            // A viewer can join frames during a direct write, before that write is available for replay.
+            // Once a direct send succeeds, catch up each such viewer on the existing object sequence.
+            // A new broadcast create would replace it and forget the viewers who already got their copy.
+            bool catchUp = framed && accepted;
+            bool delivered;
+            try
+            {
+                if (catchUp) Program.ViewOf.Value = member;
+                delivered = await send(member);
+            }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException
+                or OperationCanceledException || e is InvalidOperationException
+                && (!Current(member) || member.Connection.WorldOutput.Closed)) { delivered = false; }
+            finally { if (catchUp) Program.ViewOf.Value = null; }
+            if (!delivered)
+            {
+                if (pass == 0) (rejected ??= []).Add(member);
+                continue;
+            }
+            accepted = true;
+            if (framed && !catchUp) framedAccepted = true;
+            if (pass == 0) break;
         }
-        foreach (var member in Members(player))
-        {
-            try { await send(member); }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
-        }
+        return accepted;
     }
 
     static Task Update(Player player, uint id, Func<byte[]> make, string log) => Shared(player, member => SendWorldRecord(member, id, make(), log));
@@ -738,6 +800,13 @@ public sealed class BlightEncounter
                 Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
                 BeamRow = seg.BeamRow, Lanes = [.. seg.Lanes], Visual = seg.Visual, Pending = seg.Pending,
             });
+            d.TowerVisuals.AddRange(s.TowerVisuals);
+            foreach (var (tower, ring) in s.TowerRings) d.TowerRings[tower] = ring;
+            foreach (var (id, buff) in s.StoneBuffs)
+            {
+                d.StoneBuffs[id] = buff;
+                d.NextTowerBuffInstance = Math.Max(d.NextTowerBuffInstance, buff);
+            }
             if (s.BankedLoot is not null)
                 foreach (var (item, killer) in s.BankedLoot)
                 {
@@ -832,6 +901,8 @@ public sealed class BlightEncounter
                             Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
                             BeamRow = seg.BeamRow, Lanes = [.. seg.Lanes], Visual = seg.Visual, Pending = seg.Pending,
                         })],
+                        TowerVisuals = [.. d.TowerVisuals], TowerRings = new(d.TowerRings),
+                        StoneBuffs = new(d.StoneBuffs),
                         BankedLoot = includeLoot && d.BankedPumpLoot.Count > 0
                             ? [.. d.BankedPumpLoot.Select(i => (i, d.BankedPumpKillers.GetValueOrDefault(i)))] : null,
                     });
@@ -1635,7 +1706,15 @@ public sealed class BlightEncounter
                 if (phase is Phase.Ready) continue;
                 if (showLegacyMarkers) await ShowLaneMarkers(player, d);
                 await Timeline(player, d, now);
-                if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
+                if (phase is Phase.Won or Phase.Lost)
+                {
+                    // Cleanup may have lost its last viewer before it could remove every effect.
+                    if (d.TowerVisuals.Count > 0 || d.StoneBuffs.Count > 0)
+                        await BlightTowerVisuals.Step(player, d, double.PositiveInfinity);
+                    if (d.TowerRings.Count > 0) await BlightTowerVisuals.Rings(player, d, null, now);
+                    await RemoveFoundations(player, d, now);
+                    continue;
+                }
                 await UpdateLaneRoots(player, d, now);
                 await Settle(player, d, now, pump);
                 await RaiseTowers(player, d, now);

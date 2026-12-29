@@ -643,8 +643,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   where walls cut them short, and keep with their 60 foundations around the pump (shapes and distances ESTIMATED from
   footage). Foundations and towers go after the defence, Templar Ingenuity's tower chests stay.
   Opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
-  Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
-  Cassia's Pride distinguishes damage sources.
+  Towers deal their skills' damage at the area level, show their attacks, and resolve lane counters, timed control
+  and shocked ground. Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.
   Docs: [Blight](../docs/game/blight.md).
 
