@@ -527,12 +527,18 @@ public static class ExpeditionTables
 
     static Dictionary<string, IReadOnlyList<Pack>> ElitePackRows = [];
 
-    /// <summary>An Expedition faction leader's NPCs row and <c>NPCTextAudio</c> rows for approach, detonation, completion,
-    /// and optional placement/all-placed voice lines.</summary>
-    public sealed record FactionVoice(ushort NpcRow, ushort[] Approach, ushort[] Detonate, ushort[] Complete,
-        ushort[]? PlacementRisk = null, ushort[]? PlacementTreasure = null, ushort[]? AllPlaced = null);
+    /// <summary>An Expedition faction leader's NPCs row and <c>NPCTextAudio</c> rows for approach, detonation,
+    /// completion, and optional placement/all-placed voice lines.</summary>
+    public sealed record FactionVoice(
+        ushort NpcRow, ushort[] Approach, ushort[] Detonate, ushort[] Complete)
+    {
+        public ushort[]? PlacementRisk { get; init; }
+        public ushort[]? PlacementTreasure { get; init; }
+        public ushort[]? AllPlaced { get; init; }
+    }
 
-    /// <summary>Gwennen's Act 6 Coast tutorial <c>NPCTextAudio</c> rows (resolved dynamically by <c>Id</c> from 3.29 <c>client.db</c>).</summary>
+    /// <summary>Gwennen's Act 6 Coast tutorial <c>NPCTextAudio</c> rows (resolved dynamically by <c>Id</c> from 3.29
+    /// <c>client.db</c>).</summary>
     public sealed record GwennenTutorialVoices(
         ushort NpcRow,
         ushort[] Shout,
@@ -541,8 +547,10 @@ public static class ExpeditionTables
         ushort[] ThirdExplosive,
         ushort[] Detonating,
         ushort[] MonstersAppearing,
-        ushort[] AllMonstersDead,
-        ushort[] MoreMonstersAppearing);
+        ushort[] AllMonstersDead)
+    {
+        public ushort[] MoreMonstersAppearing { get; init; } = [];
+    }
 
     public static GwennenTutorialVoices? GwennenTutorial { get; private set; }
 
@@ -759,7 +767,13 @@ public static class ExpeditionTables
         void Add(string faction, ushort npcRow, ushort[] approach, ushort[] detonate, ushort[] complete,
             ushort[] placementRisk, ushort[] placementTreasure, ushort[] allPlaced)
         {
-            if (npcRow != 0) result[faction] = new(npcRow, approach, detonate, complete, placementRisk, placementTreasure, allPlaced);
+            if (npcRow == 0) return;
+            result[faction] = new(npcRow, approach, detonate, complete)
+            {
+                PlacementRisk = placementRisk,
+                PlacementTreasure = placementTreasure,
+                AllPlaced = allPlaced,
+            };
         }
         Add("Faction1", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_", "Metadata/NPC/League/Expedition/Gambler"),
             Match("GwennenApproachShout"),
@@ -779,8 +793,10 @@ public static class ExpeditionTables
                 Exact("GwennenTutorialPlayerPlacesThirdExplosive"),
                 Exact("GwennenTutorialDetonating"),
                 Exact("GwennenTutorialMonstersAppearing"),
-                Exact("GwennenTutorialAllMonstersDead"),
-                Exact("GwennenTutorialMoreMonstersAppearing"));
+                Exact("GwennenTutorialAllMonstersDead"))
+            {
+                MoreMonstersAppearing = Exact("GwennenTutorialMoreMonstersAppearing"),
+            };
         }
         Add("Faction2", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen", "Metadata/NPC/League/Expedition/Haggler"),
             Match("TujenApproachShout"),

@@ -165,8 +165,15 @@ public static class ExpeditionWire
     /// </summary>
     public static byte[]? Object(string type, (int X, int Y) cell, double rotation, byte level = 0,
         string? ao = null, byte animated = 0x00, byte interaction = 0x00, float scale = 0,
-        IReadOnlyList<ItemMod>? mods = null, IReadOnlyList<int>? stateValues = null, Beam? beam = null, byte[]? baseData = null,
-        bool hideMinimapIcon = false, bool opened = false, bool wakeOnCreate = true)
+        IReadOnlyList<ItemMod>? mods = null, IReadOnlyList<int>? stateValues = null, Beam? beam = null,
+        byte[]? baseData = null, bool hideMinimapIcon = false, bool opened = false) =>
+        Object(type, cell, rotation, level, ao, animated, interaction, scale, mods, stateValues, beam,
+            baseData, hideMinimapIcon, opened, wakeOnCreate: true);
+
+    public static byte[]? Object(string type, (int X, int Y) cell, double rotation, byte level,
+        string? ao, byte animated, byte interaction, float scale,
+        IReadOnlyList<ItemMod>? mods, IReadOnlyList<int>? stateValues, Beam? beam,
+        byte[]? baseData, bool hideMinimapIcon, bool opened, bool wakeOnCreate)
     {
         var (components, states) = ExpeditionTables.ObjectType(type);
         if (components.Count == 0 || !components.All(Writable.Contains)) return null;
@@ -235,8 +242,9 @@ public static class ExpeditionWire
         return index < 0 ? null : InstanceEntities.ComponentUpdate(id, (byte)index, data);
     }
 
-    /// <summary>An ObjectMagicProperties update of an object of this type (matches retail <c>02cc ... 05 08 00 00 00</c>
-    /// sent when opening an Expedition chest). Null when the type has no ObjectMagicProperties component.</summary>
+    /// <summary>An ObjectMagicProperties update of an object of this type (matches retail <c>0x02bc</c>
+    /// <c>05 08 00 00 00</c> sent when opening an Expedition chest). Null when the type has no
+    /// ObjectMagicProperties component.</summary>
     public static byte[]? ObjectMagicPropertiesUpdate(uint id, string type, IReadOnlyList<ItemMod>? mods = null)
     {
         var w = new BlobWriter();
@@ -258,7 +266,7 @@ public static class ExpeditionWire
     /// <see cref="From"/>'s in all 38 creates).</summary>
     public sealed record Beam(BeamEnd From, uint FromKind, BeamEnd To, uint ToKind);
 
-    /// <summary>The kinds a Beam names its ends by [capture: a pole 9 (56 ends), an explosive 6 (9 ends), and the detonator
-    /// 6 in both retail captures (conn=22 and conn=16)].</summary>
+    /// <summary>The kinds a Beam names its ends by [capture: a pole 9 (56 ends), an explosive 6 (9 ends), and the
+    /// detonator 6 in both retail captures (conn=22 and conn=16)].</summary>
     public const uint BeamDetonator = 6, BeamExplosive = 6, BeamPole = 9;
 }

@@ -323,8 +323,9 @@ public static class ExpeditionLocker
     }
 
     /// <summary>Credits auto-collected Expedition artifacts into <see cref="ExpeditionArtifacts"/> (and any non-artifact
-    /// Expedition reroll currencies into row 69), emits PoE's native S→C <c>0x028b</c> <c>ExpeditionCurrencyAutoLoot</c>
-    /// popup and loot sound when <paramref name="popupCell"/> is provided, and then syncs S→C <c>0x028a</c>.</summary>
+    /// Expedition reroll currencies into row 69), emits PoE's native S→C <c>0x028b</c>
+    /// <c>ExpeditionCurrencyAutoLoot</c> popup and loot sound when <paramref name="popupCell"/> is provided, and then
+    /// syncs S→C <c>0x028a</c>.</summary>
     public static async Task AwardArtifactsAsync(Player player, IReadOnlyDictionary<uint, int> amounts, (int X, int Y)? popupCell = null)
     {
         if (amounts.Count == 0) return;

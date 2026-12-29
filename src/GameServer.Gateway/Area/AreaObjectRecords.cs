@@ -520,7 +520,8 @@ public sealed class AreaObjectRecords(GameArea area)
         ushort message = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes);
         if (message == InstanceProtocol.LeaveWakeZoneId)
             return (InstanceProtocol.EnterWakeZoneId, 0);
-        return (message, message == InstanceEntities.ComponentUpdateId && record.Bytes.Length > 14 ? record.Bytes[14] : (byte)0);
+        return (message, message == InstanceEntities.ComponentUpdateId && record.Bytes.Length > 14
+            ? record.Bytes[14] : (byte)0);
     }
 
     // Static scenery with Positioned first and no Sector prefix. Read the retained create only for
