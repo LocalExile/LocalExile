@@ -20,9 +20,16 @@ public static class DepravedTrinity
     sealed class Routes { public readonly Dictionary<AreaTransitionObject, (int Soul, bool Return)> Gates = []; }
     static readonly Store<Player, Routes> Routing = new();
     // A body can leave the area (consumed or destroyed) as soon as it dies, whoever or whatever killed it: hold on to
-    // each tracked monster to read the death off it, and put that death on the instance, which outlives a reload of
-    // this module.
-    static readonly Store<InstanceState, ConcurrentDictionary<string, (uint Id, SpawnedMonster Monster)>> Seen = new();
+    // each tracked monster while alive to read the death off it, put that death on the instance (which outlives a
+    // reload of this module), and retain only the monster id once dead.
+    sealed class SeenState
+    {
+        public readonly ConcurrentDictionary<string, (uint Id, SpawnedMonster? Monster)> Entries =
+            new(StringComparer.Ordinal);
+        public long MonstersVersion = -1;
+        public int MonstersCount = -1;
+    }
+    static readonly Store<InstanceState, SeenState> Seen = new();
     static readonly Dictionary<string, string> DeathStates = Souls.Append(Boss)
         .ToDictionary(variety => variety,
             variety => Quests.InstanceFlag("rotting-core-death:" + variety),
@@ -32,18 +39,59 @@ public static class DepravedTrinity
     {
         // With every death on the instance nothing is left to record. A reloaded module holds no entry yet, so it
         // scans once more for the bodies still in the area.
-        if (Seen.TryGetValue(c.Instance, out var seen) && AllRecorded(c.Instance)) return;
-        seen ??= Seen.GetValue(c.Instance, static _ => new(StringComparer.Ordinal));
+        if (Seen.TryGetValue(c.Instance, out var state))
+        {
+            Record(c.Instance, state);
+            if (AllRecorded(c.Instance))
+            {
+                PruneMonsters(state);
+                return;
+            }
+            if (state.MonstersVersion == c.Area.MonstersVersion && state.MonstersCount == c.Area.Monsters.Count)
+                return;
+        }
+        state ??= Seen.GetValue(c.Instance, static _ => new());
         foreach (var (id, m) in c.Area.Monsters)
-            if (m.Variety?.Id is { } variety && DeathStates.ContainsKey(variety)
-                && (!seen.TryGetValue(variety, out var held) || held.Monster != m)) seen[variety] = (id, m);
-        Record(c.Instance, seen);
+        {
+            if (m.Variety?.Id is not { } variety || !DeathStates.TryGetValue(variety, out var flag)) continue;
+            bool dead = c.Instance.HasState(flag) || Dead(m);
+            if (dead)
+            {
+                if (!c.Instance.HasState(flag)) c.Instance.SetState(flag);
+                state.Entries[variety] = (id, null);
+            }
+            else if (!state.Entries.TryGetValue(variety, out var held) || !ReferenceEquals(held.Monster, m))
+            {
+                state.Entries[variety] = (id, m);
+            }
+        }
+        state.MonstersVersion = c.Area.MonstersVersion;
+        state.MonstersCount = c.Area.Monsters.Count;
+        Record(c.Instance, state);
+        if (AllRecorded(c.Instance)) PruneMonsters(state);
     }
-    static void Record(InstanceState instance, ConcurrentDictionary<string, (uint Id, SpawnedMonster Monster)> seen)
+    static void Record(InstanceState instance, SeenState state)
     {
-        foreach (var (variety, state) in DeathStates)
-            if (seen.TryGetValue(variety, out var held) && Dead(held.Monster)
-                && !instance.HasState(state)) instance.SetState(state);
+        foreach (var (variety, flag) in DeathStates)
+        {
+            if (!state.Entries.TryGetValue(variety, out var held)) continue;
+            if (instance.HasState(flag))
+            {
+                if (held.Monster is not null) state.Entries[variety] = (held.Id, null);
+                continue;
+            }
+            if (Dead(held.Monster))
+            {
+                instance.SetState(flag);
+                state.Entries[variety] = (held.Id, null);
+            }
+        }
+    }
+    static void PruneMonsters(SeenState state)
+    {
+        foreach (var (variety, held) in state.Entries)
+            if (held.Monster is not null)
+                state.Entries[variety] = (held.Id, null);
     }
     static bool AllRecorded(InstanceState instance)
     {
@@ -51,20 +99,43 @@ public static class DepravedTrinity
             if (!instance.HasState(state)) return false;
         return true;
     }
-    public static bool Died(Player c, string variety) => c.Instance.HasState(DeathStates[variety]);
+    public static Task OnMonsterKilled(MonsterKill kill)
+    {
+        RecordKill(kill.Player, null, kill.Monster.VarietyId);
+        return Task.CompletedTask;
+    }
+    public static void OnKill(KillContext kill) => RecordKill(kill.Player, kill.Monster, kill.VarietyId);
+    static void RecordKill(Player c, SpawnedMonster? monster, string varietyId)
+    {
+        if (c.Layout.Id != Area || !DeathStates.TryGetValue(varietyId, out var flag)) return;
+        c.Instance.SetState(flag);
+        var state = Seen.GetValue(c.Instance, static _ => new());
+        uint id = state.Entries.GetValueOrDefault(varietyId).Id;
+        if (id == 0 && monster is not null)
+            foreach (var (k, v) in c.Area.Monsters)
+                if (ReferenceEquals(v, monster)) { id = k; break; }
+        state.Entries[varietyId] = (id, null);
+        if (AllRecorded(c.Instance)) PruneMonsters(state);
+    }
+    public static bool Died(Player c, string variety) =>
+        DeathStates.TryGetValue(variety, out var state) && c.Instance.HasState(state);
     static bool SoulDead(Player c, int n) => Died(c, Souls[n]);
     // A held body can be on neither list Game.ReleaseMonsterRunnerLocked walks (the area's monsters and dormant
-    // roster): drop on it the targets that release drops on those monsters, and on a dead one its LastHitBy and walk.
+    // roster): drop on it the targets that release drops on those monsters, and on a dead one its LastHitBy (and walk
+    // when no other players remain in the instance).
     internal static void ReleaseHeldBodies(InstanceState instance, Player left, double now)
     {
-        if (!Seen.TryGetValue(instance, out var seen)) return;
-        foreach (var (_, m) in seen.Values)
+        if (!Seen.TryGetValue(instance, out var state)) return;
+        bool lastPlayer = !instance.Presence.PlayersExcept(left.Id).Any(p => !p.Closed && !p.LeavingArea);
+        foreach (var (_, m) in state.Entries.Values)
         {
+            if (m is null) continue;
             if (ReferenceEquals(m.Target, left)) m.Target = null;
             if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
             // A living one is in the table and keeps what the area's monsters keep.
             if (!Dead(m)) continue;
             if (ReferenceEquals(m.LastHitBy, left)) m.LastHitBy = null;
+            if (!lastPlayer) continue;
             var at = m.Walk.Position(now);
             m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
         }
@@ -228,10 +299,11 @@ public static class DepravedTrinity
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;
     static ushort Skill(int effect) => (ushort)(0x4000 + Array.IndexOf(Effects, effect));
-    // Off the area frame (Use) only the held body answers: the monster table is not enumerated there.
+    // When the area is driven off-frame (e.g. fallback/teardown Use), only the held body answers: the monster table
+    // is not enumerated there.
     static SpawnedMonster? Soul(Player c, int n) =>
         (c.Area.Driven && !c.Area.Owned ? null : c.Area.Monsters.Values.FirstOrDefault(m => m.Variety?.Id == Souls[n]))
-        ?? (Seen.TryGetValue(c.Instance, out var seen) && seen.TryGetValue(Souls[n], out var held)
+        ?? (Seen.TryGetValue(c.Instance, out var state) && state.Entries.TryGetValue(Souls[n], out var held)
             ? held.Monster : null);
     static bool Dead(SpawnedMonster? m) => m is not null && (m.Dead || m.Life == 0);
     public static int Portal(string? model) => Array.FindIndex(PortalNames, n => model?.Contains(n, StringComparison.OrdinalIgnoreCase) == true);
@@ -290,8 +362,10 @@ public static class DepravedTrinity
     {
         (int X, int Y)[] safe;
         lock (c.Npcs) safe = [.. c.Npcs.Values.Where(n => n.Npc.Id is "Metadata/NPC/Act9/SinCore" or "Metadata/NPC/Act9/Lilly").Select(n => (n.X, n.Y))];
-        var dead = Seen.TryGetValue(c.Instance, out var seen)
-            ? seen.Values.Where(e => Dead(e.Monster)).Select(e => e.Id).ToHashSet() : [];
+        var dead = Seen.TryGetValue(c.Instance, out var state)
+            ? state.Entries.Where(e => DeathStates.TryGetValue(e.Key, out var flag) && c.Instance.HasState(flag)
+                || Dead(e.Value.Monster)).Select(e => e.Value.Id).ToHashSet()
+            : [];
         double now = AreaTime(c);
         var gone = c.Area.Monsters.Where(m => m.Value.Hostile && m.Value.OwnerId is null && !Dead(m.Value)
             && (m.Value.SummonerId is uint parent && dead.Contains(parent)
@@ -400,7 +474,9 @@ public static class DepravedTrinity
         {
             var p = c.Area.Monsters.FirstOrDefault(m => IsBoss(m.Value.Variety));
             if (p.Value is null) return;
-            f = Fights.GetValue(c.Instance, _ => new(p.Key, p.Value, c));
+            f?.Stop();
+            f = new(p.Key, p.Value, c);
+            Fights.AddOrUpdate(c.Instance, f);
         }
         await f.Gate.WaitAsync();
         try { await f.Bind(c); if (IsMonsterRunner(c)) await f.Step(c, AreaTime(c)); }

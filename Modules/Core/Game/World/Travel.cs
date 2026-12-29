@@ -770,8 +770,11 @@ public static partial class Game
         // The checkpoint never lands in a boss room. When the side it would take is one (a departure inside an arena the
         // label or the source type still calls an entrance, an arrival inside one), the other side of the gate is taken
         // rather than dropping the update and leaving the checkpoint where it was.
+        // Olmec's Sanctum wing rooms (map_legends_miniboss_1..4.arm) contain both the exterior vestibule and the arena,
+        // so entering a wing keeps its verified exterior departure cell even though it lies inside the room bounds.
+        bool keepWingVestibule = OlmecsSanctum.IsWingEntrance(layout, transition);
         (int X, int Y)? cell = VerifiedWalkableCheckpointCell(layout, preferred, fallback, player.Barrier);
-        if (cell is not null && IsBossArenaRoom(layout, RoomAt(layout, cell.Value)))
+        if (!keepWingVestibule && cell is not null && IsBossArenaRoom(layout, RoomAt(layout, cell.Value)))
         {
             var other = enteringArena ? (transition.TeleportTo ?? arrival) : departure;
             cell = VerifiedWalkableCheckpointCell(layout, other, other, player.Barrier);
@@ -827,6 +830,9 @@ public static partial class Game
             && AreaTransitionCatalog.IdOf(transition.DestinationHash16) is { } claimDestId
             && HideoutCatalog.ClaimForClaimArea(claimDestId) is not null)
             return true;
+
+        if (OlmecsSanctum.IsWingReturn(layout, transition)) return false;
+        if (OlmecsSanctum.IsWingEntrance(layout, transition)) return true;
 
         // Explicit return / exit objects always land on the exterior side.
         if (transition.SourceType is

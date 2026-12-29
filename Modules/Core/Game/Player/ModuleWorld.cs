@@ -82,7 +82,6 @@ public static partial class Game
                 dialogue = closed;
             }
             var here = anchor ?? player.Walk.Position(AreaTime(player));
-            long closeGen;
             lock (player.Npcs)
             {
                 if (!dialogue.Current() || !PlayerActionCurrent(player, action) || player.PendingTransfer is not null
@@ -92,13 +91,21 @@ public static partial class Game
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
-                closeGen = CloseBenchState(player);
                 player.ModuleWindow = null;
                 player.ModuleWindowAnchor = null;
                 setOpen?.Invoke(false);
                 if (player.Trade is not null)
                 {
                     CancelAnsweredNpcDeparture(player);
+                    return;
+                }
+            }
+            long closeGen = await CloseBenchStateOnSendGate(player);
+            lock (player.Npcs)
+            {
+                if (!dialogue.TryOpenPanel(still))
+                {
+                    if (player.NpcDialogueRevision == dialogue.Revision) CancelAnsweredNpcDeparture(player);
                     return;
                 }
             }

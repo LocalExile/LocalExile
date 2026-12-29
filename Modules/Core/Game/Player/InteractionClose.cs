@@ -39,7 +39,8 @@ public static partial class Game
         try
         {
             var here = player.Walk.Position(at);
-            long? benchCloseGen = null;
+            bool closeBench = false;
+            long benchOpenGen = 0;
             NpcDialogue? closed = null;
             PendingTalk534Reconcile? deferredTalk534 = null;
             lock (player.Npcs)
@@ -78,7 +79,8 @@ public static partial class Game
                     && BeyondCloseRange(here, movingTo, player.CraftingBenchAt,
                         player.StationaryInteractionSize(player.CraftingBenchObject)))
                 {
-                    benchCloseGen = CloseBenchState(player);
+                    closeBench = true;
+                    benchOpenGen = CurrentBenchOpenGeneration(player);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} crafting bench closed (moved out of range)");
                 }
                 if (player.ModuleWindow is { } openModule)
@@ -96,6 +98,7 @@ public static partial class Game
                     }
                 }
             }
+            long? benchCloseGen = closeBench ? await CloseBenchStateOnSendGateIf(player, benchOpenGen) : null;
             if (closed is not null)
             {
                 if (deferredTalk534 is not null)

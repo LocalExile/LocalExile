@@ -58,20 +58,34 @@ public sealed partial class BetrayalEncounter
         var craft = CraftFor(run.Plan.Member, ruthless);
         var timed = TimedFor(run.Plan.Member, ruthless, BenchType(player));
         if (craft == null && timed == null) return false;
-        long closeGen = CloseBenchState(player);
-        player.ModuleWindow = CraftWindow + run.Cache;
+        var area = player.Area;
+        var instance = player.Instance;
+        bool StillInArea() => !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
+        long closeGen = await CloseBenchStateOnSendGate(player);
+        if (!StillInArea()) return false;
+        string window = CraftWindow + run.Cache;
+        player.ModuleWindow = window;
         var here = player.Walk.Position(AreaTime(player));
-        player.ModuleWindowAnchor = (player.ModuleWindow, here.X, here.Y);
-        await RefreshBenchBalance(player, clear: true, still: () => NoBenchOpenSince(player, closeGen));
+        player.ModuleWindowAnchor = (window, here.X, here.Y);
+        await RefreshBenchBalance(player, clear: true,
+            still: () => StillInArea() && NoBenchOpenSince(player, closeGen));
+        bool StillCurrent() => StillInArea()
+            && string.Equals(player.ModuleWindow, window, StringComparison.Ordinal);
+        if (!StillCurrent()) return false;
         if (timed != null)
         {
             if (!ruthless && timed.Spree != null && CraftInput(run.Plan.Member) is { } input)
                 await PlayerOf(player).Tell($"Place {input} in the crafting window.");
-            await Send(player, timed.Window(run.Cache), $"0x007b timed {run.Plan.Member.Id} reward 0x{run.Cache:x}");
+            if (!StillCurrent()) return false;
+            await Send(player, timed.Window(run.Cache), $"0x007b timed {run.Plan.Member.Id} reward 0x{run.Cache:x}",
+                still: StillCurrent);
             return true;
         }
-        await Send(player, InstanceWaypoints.OpenUi(0x23, run.Cache, PlayerInventories.InventoryId(CraftSlot), (uint)craft!.Row),
-            $"0x007b BetrayalSafehouseBYOCraftingWindow {craft.Row} object 0x{run.Cache:x}");
+        await Send(player,
+            InstanceWaypoints.OpenUi(0x23, run.Cache, PlayerInventories.InventoryId(CraftSlot), (uint)craft!.Row),
+            $"0x007b BetrayalSafehouseBYOCraftingWindow {craft.Row} object 0x{run.Cache:x}",
+            still: StillCurrent);
         return true;
     }
 
