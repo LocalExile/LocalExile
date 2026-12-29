@@ -316,7 +316,6 @@ public static partial class Game
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
         if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
         {
-            if (double.IsPositiveInfinity(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
             hit.Monster.ActionGeneration++;
             return null;
         }

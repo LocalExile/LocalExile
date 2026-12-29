@@ -133,8 +133,8 @@ public static partial class Game
         if (m.Hostile && !m.Dead && LowLifeSuicideEffectFor(m.Variety?.Id) is { } lowLifeSuicide)
         {
             MarkLowLifeSuicideLocked(m, lowLifeSuicide);
-            if (MonsterAiCadence.Due(now, m.BusyUntil) && (m.ClientSwingAt is null || m.ClientSwingAction != m.ActionGeneration)
-                && !cadence.SwingPending(m))
+            if (MonsterAiCadence.Due(now, m.BusyUntil) && !m.HasUnshownSwing
+                && (m.ClientSwingAt is null || m.ClientSwingAction != m.ActionGeneration) && !cadence.SwingPending(m))
                 SwapToLowLifeSuicideLocked(player, m);
         }
         var decoy = DecoyTarget(m, now);

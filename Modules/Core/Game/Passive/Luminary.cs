@@ -421,7 +421,7 @@ public static partial class Game
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
         if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
         {
-            hit.Monster.BusyUntil = now;
+            if (double.IsFinite(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
             hit.Monster.ActionGeneration++;
             return null;
         }
@@ -449,6 +449,10 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.RemoveAt(i);
+                // A swing at a transient NPC dropped before it was shown gives up its deadline; a scripted hold stays.
+                if (hit.Target.Companion is null && !hit.Started && hit.Monster.ActionGeneration == hit.Generation
+                    && double.IsFinite(hit.Monster.BusyUntil))
+                    hit.Monster.BusyUntil = now;
                 continue;
             }
             if (!hit.Started || now < hit.ContactAt) { i++; continue; }

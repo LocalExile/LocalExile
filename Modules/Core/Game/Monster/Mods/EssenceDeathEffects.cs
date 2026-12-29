@@ -636,7 +636,8 @@ public static partial class Game
         contacts.Fuses.RemoveAll(f =>
             f.Monster.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(f.Id), f.Monster));
         foreach (var (id, monster, at) in contacts.Fuses)
-            if (now >= at && monster.Attack is { } attack && !double.IsPositiveInfinity(monster.BusyUntil))
+            if (now >= at && monster.Attack is { } attack && !double.IsPositiveInfinity(monster.BusyUntil)
+                && !monster.HasUnshownSwing)
                 QueueEssenceInsectContactLocked(player, id, monster, attack, monster.ActionGeneration);
     }
 
