@@ -200,6 +200,7 @@ public static partial class Game
     static void CollectPartyVaalSoulsAtDeathLocked(Player runner, SpawnedMonster monster, Player? departedCaster = null)
     {
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return;
+        GameEvents.FreezeKillRecipients(runner, monster);
         if (!monster.Hostile || monster.Variety is null) return;
         uint id = ResolveDeathMonsterId(runner.Area, monster);
         if (id == 0) return;
