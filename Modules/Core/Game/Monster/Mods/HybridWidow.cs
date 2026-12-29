@@ -21,17 +21,17 @@ public static partial class Game
     /// <summary>The less damage alone, for damage that takes no <see cref="SkillDamageContext"/>.</summary>
     static double CoveredInSpidersMore(int pct) => Math.Max(0, 1 + pct / 100d);
 
-    static void ShowHybridWidow(Player player, uint id, MonsterCatalog.Variety? variety)
+    static void ShowHybridWidow(GameArea area, uint id, MonsterCatalog.Variety? variety)
     {
-        if (BossMods.Has(variety, HybridWidowMod)) HybridWidows.GetOrCreateValue(player.Area).TryAdd(id, 0);
+        if (BossMods.Has(variety, HybridWidowMod)) HybridWidows.GetOrCreateValue(area).TryAdd(id, 0);
     }
 
     /// <summary>On area start or a module reload, takes up the Hybrid Widows already in the area.</summary>
     internal static void RestartHybridWidows(GameArea area, Player player)
     {
         foreach (var (id, monster) in area.Monsters.ToArray())
-            if (!monster.Dead && monster.Life > 0) ShowHybridWidow(player, id, monster.Variety);
-        foreach (var (id, monster) in area.DormantMonsters) ShowHybridWidow(player, id, monster.Variety);
+            if (!monster.Dead && monster.Life > 0) ShowHybridWidow(player.Area, id, monster.Variety);
+        foreach (var (id, monster) in area.DormantMonsters) ShowHybridWidow(player.Area, id, monster.Variety);
     }
 
     /// <summary>Area tick, on the monster runner: an awake, aggroed Hybrid Widow casts when its cooldown is over and a
@@ -94,7 +94,7 @@ public static partial class Game
                 || !ReferenceEquals(current, boss)) break;
             if (!Covers(target)) continue;
             try { await AddPlayerDebuff(target, CoveredInSpidersDebuffRow, id, stats, seconds); }
-            catch (Exception ex)
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(target, ex))
             {
                 Console.WriteLine($"[map-content] hybrid-widow debuff on {CharacterName(target)} failed: "
                     + $"{ex.GetType().Name}: {ex.Message}");

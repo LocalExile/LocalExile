@@ -1161,6 +1161,7 @@ public static partial class Game
         Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false, Func<Action, bool>? admit = null,
         HiddenMonsterBatch? hidden = null)
     {
+        var area = player.Area;
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
         movement ??= MonsterMovement.Default;
@@ -1719,7 +1720,7 @@ public static partial class Game
         if (mods.ShrineBuffRows is { } shrineRows)
             foreach (ushort row in shrineRows) player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
         ShowAstralTouched(player, id, mods);
-        ShowHybridWidow(player, id, variety);
+        ShowHybridWidow(area, id, variety);
         if (auras.Rows is { Count: > 0 }) await MonsterSkills.ShowAuras(player, id, auras.Rows, log);
         if (log && mods.Affixes.Any()) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} mods: {MonsterModRolls.Describe(mods)}" +
             (mods.NameWords.Count > 0 ? $", named {MonsterModRolls.NameOf(mods.NameWords)}" : ""));
@@ -2179,7 +2180,7 @@ public static partial class Game
             foreach (ushort row in newShrineRows)
                 player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
         ShowAstralTouched(player, id, mods);
-        ShowHybridWidow(player, id, variety);
+        ShowHybridWidow(player.Area, id, variety);
         if (auras.Rows is { Count: > 0 })
             await MonsterSkills.ShowAuras(player, id, auras.Rows, log: false);
 

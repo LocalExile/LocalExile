@@ -287,9 +287,10 @@ public static partial class Game
     }
 
     /// <summary><see cref="MapRevives"/> as the Synthesised ally and <see cref="ReviveOnce"/> ask it in the kill's own
-    /// handlers: Restless Dead's queued revival gives nothing back, so it does not keep the body from them, and the one
-    /// that takes the body drops it. Its handler runs before theirs (GameModule registers it before the ally, and the
-    /// Atlas module's petals come after the whole Game module), so registration order must not decide.</summary>
+    /// handlers: a queued revival that gives nothing back (Restless Dead's, or a Valdo reviving pack's) does not keep
+    /// the body from them, and the one that takes the body drops it. <see cref="MapRestlessDead"/>, which queues both,
+    /// runs before theirs (GameModule registers it before the ally, and the Atlas module's petals come after the whole
+    /// Game module), so registration order must not decide.</summary>
     static bool RevivalKeeps(GameArea area, uint id)
     {
         if (!MapExtras.TryGetValue(area, out var state)) return false;

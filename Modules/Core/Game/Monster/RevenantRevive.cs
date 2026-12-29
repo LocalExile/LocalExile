@@ -104,12 +104,12 @@ public static partial class Game
             {
                 if (!Here(peer)) continue;
                 // One connection going away must not spare the others or leave the body.
-                // A peer may finish moving to another area while its hit waits to be sent.
+                // The send gate asks Here again: a peer may finish moving to another area while its hit waits.
                 try
                 {
                     await ArenaHazards.Hit(peer, id, m, hit, Inside, () => Here(peer) && Current(), actorSource: false);
                 }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex))
                 {
                     Console.WriteLine(
                         $"[gateway] {peer.Connection.Remote} revive burst of 0x{id:x} not delivered: {ex.Message}");

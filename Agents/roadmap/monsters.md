@@ -110,8 +110,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   `SpawnedMonster.CorpseConsumed` flag. Revivals also share a reservation (`Game.MapRevives` / `MarkRaised`): restless
   dead, revive-once, Synthesised allies, Soul Conduit, Revive Undead and Fleshrend raises ask it before taking a body.
   The Strongbox revive does not ask (`StrongboxDaemonSpells.cs`). Eating, offerings, spectre raises, explosions and
-  player skills check the flag, not the reservation. Restless dead's queued revival pays nothing, so the Synthesised
-  ally and revive-once take the body from it, whichever kill handler ran first.
+  player skills check the flag, not the reservation. A queued revival that pays nothing (restless dead
+  or a Valdo reviving pack) does not keep the body from the Synthesised ally and revive-once: they take it,
+  whichever kill handler ran first.
   Preserve zero-Life, type, spectre and owned restrictions; dead snapshots also need Actor's conditional death bytes.
   Check every new component with `scripts/re/frida/check-components.js`.
   Extend contact timing to off-hand/special actions only after resolving their actual AO, animation category and
