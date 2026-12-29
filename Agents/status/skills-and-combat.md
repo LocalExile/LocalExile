@@ -278,9 +278,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- A Raging Spirit summoned by a direct cast walks one move of at most 12 cells toward the cast's aim point
-  (the targeted enemy, else the cursor); an enemy in its range takes over. The walk is ordered once and is
-  dropped when the spirit or its caster can no longer take it (not checked with a real client).
+- Each direct-cast Raging Spirit walks toward the aim point; combat and defensive following take over (not run live).
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
