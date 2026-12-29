@@ -583,7 +583,8 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
             boss.EntranceGrace = false;
             MarkStarted(runner.Instance, "Basilisk");
 
-            if (activeBreath is not null || boss.Busy(now) || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0)
+            if (activeBreath is not null || boss.Busy(now) || now < boss.FlinchUntil
+                || Formulas.ActionFactor(boss, now) == 0)
                 return;
 
             var aim = target.Walk.Position(now);

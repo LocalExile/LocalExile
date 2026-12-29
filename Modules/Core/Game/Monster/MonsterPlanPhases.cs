@@ -177,7 +177,8 @@ public static partial class Game
             && LowLifeSuicideMarks.TryGetValue(m, out var chasing) && !chasing.Exploded
             && SkillsFor(player).EffectRow(chasing.Effect) >= 0;
         if (m.Aggro && m.Kit.Count > 0 && !lowLifeChase && !(m.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
-            && MonsterAiCadence.Due(now, m.BusyUntil) && !m.HasUnshownSwing && m.ClientSwingAt is null && !cadence.SwingPending(m))
+            && MonsterAiCadence.Due(now, m.BusyUntil) && !m.HasUnshownSwing
+                && m.ClientSwingAt is null && !cadence.SwingPending(m))
         {
             var chosen = MonsterAbilitySelection.Select(
                 new(player, id, m, now, distance, CachedAreaLists: true));
@@ -360,7 +361,8 @@ public static partial class Game
         bool blockedShot = m.Hostile && m.Attack is { Ranged: true, NoSightRequired: false, Summon: null } shot
             && shot.Projectile?.Lobbed != true && distance <= shot.Range
             && player.Layout.Sight is { } sight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), sight, 1);
-        if (blockedShot && m.Kit.Count > 1 && MonsterAiCadence.Due(now, m.BusyUntil) && !m.HasUnshownSwing && m.ClientSwingAt is null && !cadence.SwingPending(m))
+        if (blockedShot && m.Kit.Count > 1 && MonsterAiCadence.Due(now, m.BusyUntil) && !m.HasUnshownSwing
+            && m.ClientSwingAt is null && !cadence.SwingPending(m))
         {
             var unblocked = MonsterAbilitySelection.Select(
                 new(player, id, m, now, distance, CachedAreaLists: true, RangedBlocked: true));

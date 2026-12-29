@@ -236,7 +236,8 @@ public static partial class Game
             && GolemCurrent(player, hit.Target) && !hit.Target.Monster.Dead);
 
     static bool UnshownSwingStands(Player player, uint id, SpawnedMonster enemy, int generation) =>
-        enemy.ActionGeneration == generation && !enemy.Dead && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+        enemy.ActionGeneration == generation && !enemy.Dead
+            && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
         && player.Area.Monsters.GetValueOrDefault(id) == enemy;
 
     static (GolemState.Golem? G, double Distance) GolemTargetLocked(
