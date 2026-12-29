@@ -456,9 +456,12 @@ public static partial class MapStrongboxes
                         foreach (var (after, spot) in strikes)
                         {
                             if (Runner() is not { } waiting) break;
-                            double remaining = first + after - AreaTime(waiting);
+                            double due = first + after;
+                            double remaining = due - AreaTime(waiting);
                             if (remaining > 0) await Delay(waiting, remaining);
                             if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
+                            // As for the Vaal storm: a strike more than one delay late is dropped.
+                            if (AreaTime(member) - due > storm.DelayMs / 1000.0) continue;
                             // The client draws no strike whose line from the box is blocked. The test only reads the
                             // grid and the member's walls, as for every shot; it throws when this Game work retires,
                             // which ends the cast for every member.
