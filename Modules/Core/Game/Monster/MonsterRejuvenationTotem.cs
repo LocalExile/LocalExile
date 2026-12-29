@@ -74,9 +74,11 @@ public static partial class Game
         }
     }
 
-    // Auras of one kind do not stack: a recipient holds one source, read while that totem stands and reaches it.
+    // Auras of one kind do not stack: a recipient holds one source, read while that totem stands, reaches it and is on
+    // its side (a Conversion Trap can turn either of them after the hand-out).
     static int MonsterRejuvenationPerMinute(SpawnedMonster monster, double now) =>
         MonsterRejuvenationRecipients.TryGetValue(monster, out var source)
+            && monster.Hostile == source.Totem.Hostile
             && MonsterRejuvenationTotemStands(source.Totem, now)
             && Dist(source.Totem.Walk.Position(now), monster.Walk.Position(now)) <= source.Radius
             ? source.PerMinute : 0;
