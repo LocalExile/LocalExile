@@ -9,8 +9,25 @@ public interface IBugReportStore
     string ReportsDirectory { get; }
     string PathFor(string id);
     string Save(BugReport report);
+    BugReport SaveNew(BugReport report)
+    {
+        Save(report);
+        return report;
+    }
     BugReport? Load(string id);
     IReadOnlyList<BugReport> ListRecent(int limit = 20);
+    IReadOnlyList<BugReport> FindByShortCode(string shortCode, int limit = 20)
+    {
+        if (limit <= 0 || !BugReportIds.IsValidShortCode(shortCode)) return [];
+        var recent = ListRecent(limit);
+        var matches = new List<BugReport>();
+        foreach (var report in recent)
+        {
+            if (string.Equals(BugReportIds.ShortCode(report.Id), shortCode, StringComparison.OrdinalIgnoreCase))
+                matches.Add(report);
+        }
+        return matches;
+    }
     BugReport? FindLatestDraft();
 }
 
@@ -18,6 +35,7 @@ public interface IBugReportStore
 public sealed partial class BugReportStore : IBugReportStore
 {
     public const int MaxFileBytes = 256 * 1024;
+    const int MaxIdCollisionRetries = 16;
     static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     const UnixFileMode PrivateDirectoryMode =
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -64,16 +82,23 @@ public sealed partial class BugReportStore : IBugReportStore
     }
 
     /// <summary>Atomically writes <paramref name="report"/> via sibling temp file and enforces retention.</summary>
-    public string Save(BugReport report)
+    public string Save(BugReport report) => SaveCore(report, allowOverwrite: true, out _);
+
+    /// <summary>
+    /// Atomically saves a new draft without overwriting an existing report on same-second 4-char ID collision,
+    /// regenerating the trailing short code up to <see cref="MaxIdCollisionRetries"/> times.
+    /// </summary>
+    public BugReport SaveNew(BugReport report)
+    {
+        SaveCore(report, allowOverwrite: false, out BugReport saved);
+        return saved;
+    }
+
+    string SaveCore(BugReport report, bool allowOverwrite, out BugReport saved)
     {
         ArgumentNullException.ThrowIfNull(report);
-        string finalPath = PathFor(report.Id);
-        string json = JsonSerializer.Serialize(report, BugReportJson.StoreOptions);
-        if (!json.EndsWith('\n')) json += "\n";
-        byte[] bytes = Utf8NoBom.GetBytes(json);
-        if (bytes.Length > MaxFileBytes)
-            throw new InvalidOperationException(
-                $"Bug report '{report.Id}' ({bytes.Length} bytes) exceeds maximum file size ({MaxFileBytes} bytes).");
+        BugReport current = report;
+        _ = PathFor(current.Id);
 
         lock (_gate)
         {
@@ -85,41 +110,91 @@ public sealed partial class BugReportStore : IBugReportStore
                 Directory.CreateDirectory(ReportsDirectory);
             if (!IsPhysicalPath(ReportsDirectory))
                 throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
-            if (!IsPhysicalPath(finalPath))
-                throw new IOException("Bug report file cannot be a symlink or reparse point.");
 
-            string tmpPath = $"{finalPath}.tmp.{Guid.NewGuid():N}";
-            try
+            int maxAttempts = allowOverwrite ? 1 : MaxIdCollisionRetries;
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
-                if (!OperatingSystem.IsWindows())
+                string finalPath = PathFor(current.Id);
+                if (!allowOverwrite && File.Exists(finalPath))
                 {
-                    var opts = new FileStreamOptions
+                    current = current with { Id = RegenerateIdSuffix(current.Id) };
+                    continue;
+                }
+
+                if (!IsPhysicalPath(finalPath))
+                    throw new IOException("Bug report file cannot be a symlink or reparse point.");
+
+                byte[] bytes = SerializeBounded(current);
+                string tmpPath = $"{finalPath}.tmp.{Guid.NewGuid():N}";
+                try
+                {
+                    WritePrivateTempFile(tmpPath, bytes);
+                    File.Move(tmpPath, finalPath, overwrite: allowOverwrite);
+                }
+                catch (IOException) when (!allowOverwrite && File.Exists(finalPath))
+                {
+                    current = current with { Id = RegenerateIdSuffix(current.Id) };
+                    continue;
+                }
+                finally
+                {
+                    if (File.Exists(tmpPath))
                     {
-                        Mode = FileMode.CreateNew,
-                        Access = FileAccess.Write,
-                        Share = FileShare.None,
-                        UnixCreateMode = PrivateFileMode,
-                    };
-                    using var fs = new FileStream(tmpPath, opts);
-                    fs.Write(bytes);
+                        try { File.Delete(tmpPath); }
+                        catch (IOException) { }
+                    }
                 }
-                else
-                {
-                    File.WriteAllBytes(tmpPath, bytes);
-                }
-                File.Move(tmpPath, finalPath, overwrite: true);
+
+                PruneLocked();
+                saved = current;
+                return finalPath;
             }
-            finally
-            {
-                if (File.Exists(tmpPath))
-                {
-                    try { File.Delete(tmpPath); }
-                    catch (IOException) { }
-                }
-            }
-            PruneLocked();
         }
-        return finalPath;
+
+        throw new IOException(
+            $"Failed to allocate a unique bug report ID after {MaxIdCollisionRetries} attempts.");
+    }
+
+    static byte[] SerializeBounded(BugReport report)
+    {
+        string json = JsonSerializer.Serialize(report, BugReportJson.StoreOptions);
+        if (!json.EndsWith('\n')) json += "\n";
+        byte[] bytes = Utf8NoBom.GetBytes(json);
+        if (bytes.Length > MaxFileBytes)
+            throw new InvalidOperationException(
+                $"Bug report '{report.Id}' ({bytes.Length} bytes) exceeds maximum file size ({MaxFileBytes} bytes).");
+        return bytes;
+    }
+
+    static void WritePrivateTempFile(string tmpPath, byte[] bytes)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            var opts = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                UnixCreateMode = PrivateFileMode,
+            };
+            using var fs = new FileStream(tmpPath, opts);
+            fs.Write(bytes);
+        }
+        else
+        {
+            File.WriteAllBytes(tmpPath, bytes);
+        }
+    }
+
+    static string RegenerateIdSuffix(string existingId)
+    {
+        int dash = existingId.LastIndexOf('-');
+        string prefix = dash > 0 ? existingId[..(dash + 1)] : "br-00000000-000000-";
+        string oldCode = dash > 0 ? existingId[(dash + 1)..] : "";
+        string newCode = BugReportIds.GenerateShortCode();
+        if (string.Equals(newCode, oldCode, StringComparison.OrdinalIgnoreCase))
+            newCode = BugReportIds.GenerateShortCode();
+        return prefix + newCode;
     }
 
     public BugReport? Load(string id)
@@ -144,6 +219,21 @@ public sealed partial class BugReportStore : IBugReportStore
         }
     }
 
+    public IReadOnlyList<BugReport> FindByShortCode(string shortCode, int limit = 20)
+    {
+        if (limit <= 0 || !BugReportIds.IsValidShortCode(shortCode)) return [];
+        string requiredSuffix = "-" + shortCode.ToLowerInvariant() + ".json";
+        lock (_gate)
+        {
+            var entries = LoadAllLocked(requiredSuffix);
+            entries.Sort(CompareNewestFirst);
+            var result = new List<BugReport>(Math.Min(limit, entries.Count));
+            for (int i = 0; i < entries.Count && result.Count < limit; i++)
+                result.Add(entries[i].Report);
+            return result;
+        }
+    }
+
     public BugReport? FindLatestDraft()
     {
         lock (_gate)
@@ -160,7 +250,15 @@ public sealed partial class BugReportStore : IBugReportStore
     void PruneLocked()
     {
         if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return;
-        var files = new DirectoryInfo(ReportsDirectory).GetFiles("br-*.json");
+        FileInfo[] files;
+        try
+        {
+            files = new DirectoryInfo(ReportsDirectory).GetFiles("br-*.json");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
         if (files.Length <= _retentionLimit) return;
 
         var candidates = new List<(FileInfo File, bool IsDraft, string SortKey)>(files.Length);
@@ -201,16 +299,27 @@ public sealed partial class BugReportStore : IBugReportStore
         }
     }
 
-    List<(string FileName, BugReport Report)> LoadAllLocked()
+    List<(string FileName, BugReport Report)> LoadAllLocked(string? requiredSuffix = null)
     {
         var result = new List<(string, BugReport)>();
         if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return result;
-        foreach (string file in Directory.EnumerateFiles(ReportsDirectory, "br-*.json"))
+        try
         {
-            string id = Path.GetFileNameWithoutExtension(file);
-            if (!IsValidId(id)) continue;
-            if (TryReadFile(file, id) is { } report)
-                result.Add((Path.GetFileName(file), report));
+            foreach (string file in Directory.EnumerateFiles(ReportsDirectory, "br-*.json"))
+            {
+                string fileName = Path.GetFileName(file);
+                if (requiredSuffix is not null
+                    && !fileName.EndsWith(requiredSuffix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string id = Path.GetFileNameWithoutExtension(fileName);
+                if (!IsValidId(id)) continue;
+                if (TryReadFile(file, id) is { } report)
+                    result.Add((fileName, report));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return result;
         }
         return result;
     }
