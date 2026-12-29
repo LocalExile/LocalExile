@@ -68,6 +68,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- A monster variety's own flask charge bonus applies on its kill (Hyrri's Ambushers); not checked with the client.
 - Monster drops check pickup sight and seek floor around blocked kills such as Doedre's cauldron.
 - Filled Coffins serialize the [NecropolisCorpse component](../docs/protocol/13-items.md#2-the-item-data).
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party

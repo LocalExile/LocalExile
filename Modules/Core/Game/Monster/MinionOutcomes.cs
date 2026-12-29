@@ -494,9 +494,11 @@ public static partial class Game
                 state.OutputQueue.Add(new([], "0x0033 current passive skill tree (accepted level)", Kind: PlayerMinions.OutputKind.Passives));
             }
         }
-        if (MonsterGrantsKillFlaskCharges(monster))
+        int speciesFlaskPct = SpeciesFlaskChargesPct(player, monster);
+        if (MonsterGrantsKillFlaskCharges(monster, speciesFlaskPct))
             state.FlaskRewards.Add(new(monster.Rarity)
             {
+                SpeciesPct = speciesFlaskPct,
                 KillChargesPct = BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true),
                 KillGainIncrease = MarkedKillFlaskGain(player, monster),
             });
@@ -987,7 +989,7 @@ public static partial class Game
                     var charges = FlaskCharges.Of(basis, local);
                     if (flask.Item.Charges >= charges.MaxCharges || !CanGainFlaskCharges(player, flask, local, playerStats)) continue;
                     double gain = reward.CritGains is { } gains ? gains.GetValueOrDefault(flask.Id)
-                        : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats);
+                        : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats, reward.SpeciesPct);
                     int whole = player.FlaskChargeCarry.Take(flask.Id,
                         gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
                     if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, item => Flasks.Gain(item, charges, whole)) is { } done) changed.Add(done);

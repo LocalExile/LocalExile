@@ -6306,9 +6306,10 @@ public static partial class Game
             have = player.Character.Experience;
             if (have < needed) await GainExperience(player, needed - have, $"quest: {m.Label} killed, level {level}");
         }
-        if (MonsterGrantsKillFlaskCharges(m))
+        int speciesFlaskPct = SpeciesFlaskChargesPct(player, m);
+        if (MonsterGrantsKillFlaskCharges(m, speciesFlaskPct))
             await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
-                flaskChargesPct, MarkedKillFlaskGain(player, m));
+                flaskChargesPct, MarkedKillFlaskGain(player, m), speciesFlaskPct);
         await DropLoot(player, m, at, firstBossKill);
     }
 
