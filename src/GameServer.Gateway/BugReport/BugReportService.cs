@@ -265,7 +265,7 @@ public sealed class BugReportService
         if (!_relay.IsConfigured)
         {
             await reply(
-                $"Bug relay is not configured (LOCALEXILE_BUG_RELAY_URL unset). " +
+                $"Bug relay is disabled. " +
                 $"Report {target.Id} is saved locally at {_store.PathFor(target.Id)}.");
             return;
         }

@@ -6,6 +6,8 @@ public sealed record BugReportOptions
     public const string RequireConfirmEnvVar = "LOCALEXILE_BUG_REQUIRE_CONFIRM";
     public const string ServerCommitEnvVar = "LOCALEXILE_SERVER_COMMIT";
 
+    public const string DefaultRelayUrl = "https://localexile-bug-relay.localexile.workers.dev/v1/reports";
+
     public const int DefaultRetentionLimit = 100;
     public const int DefaultMaxBodyBytes = 61_440;
     public const int DefaultMaxSummaryLength = 200;
@@ -18,8 +20,8 @@ public sealed record BugReportOptions
     /// <summary>When true, <c>/bug &lt;msg&gt;</c> saves a Draft and waits for <c>/bug confirm</c>.</summary>
     public bool RequireConfirm { get; init; } = true;
 
-    /// <summary>Relay endpoint (<c>POST /v1/reports</c>). Null/empty keeps reporting local-only.</summary>
-    public string? RelayUrl { get; init; }
+    /// <summary>Relay endpoint (<c>POST /v1/reports</c>). Defaults to <see cref="DefaultRelayUrl"/>; null/empty or "off" keeps reporting local-only.</summary>
+    public string? RelayUrl { get; init; } = DefaultRelayUrl;
 
     /// <summary>Directory where <c>br-*.json</c> files are stored.</summary>
     public string ReportsDirectory { get; init; } = DefaultReportsDirectory();
@@ -72,10 +74,15 @@ public sealed record BugReportOptions
                 || v.Equals("off", StringComparison.OrdinalIgnoreCase));
         }
 
+        string? envRelay = Environment.GetEnvironmentVariable(RelayUrlEnvVar);
+        string? relayUrl = string.IsNullOrWhiteSpace(envRelay)
+            ? DefaultRelayUrl
+            : NormalizeRelayUrl(envRelay);
+
         return new BugReportOptions
         {
             RequireConfirm = requireConfirm,
-            RelayUrl = NormalizeRelayUrl(Environment.GetEnvironmentVariable(RelayUrlEnvVar)),
+            RelayUrl = relayUrl,
             ReportsDirectory = DefaultReportsDirectory(),
         };
     }

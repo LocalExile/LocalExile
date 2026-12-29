@@ -14,7 +14,7 @@ public sealed record BugReportRelayResult(
     int? RetryAfterSeconds = null)
 {
     public static BugReportRelayResult RelayDisabled() =>
-        new(Sent: false, Disabled: true, Error: "Bug relay URL is not configured (LOCALEXILE_BUG_RELAY_URL unset).");
+        new(Sent: false, Disabled: true, Error: "Bug relay is disabled (LOCALEXILE_BUG_RELAY_URL disabled or invalid).");
 
     public static BugReportRelayResult Success(int? issueNumber, string issueUrl, int statusCode) =>
         new(Sent: true, IssueNumber: issueNumber, IssueUrl: issueUrl, StatusCode: statusCode);
@@ -32,8 +32,8 @@ public interface IBugReportRelayClient
 
 /// <summary>
 /// Single-attempt HTTP client for <c>POST /v1/reports</c>. Never auto-retries, enforces a bounded
-/// timeout (default 10s) and body size cap (60 KiB), and stays local-only when <c>LOCALEXILE_BUG_RELAY_URL</c>
-/// is unset.
+/// timeout (default 10s) and body size cap (60 KiB), and stays local-only when <see cref="BugReportOptions.RelayUrl"/>
+/// is disabled or unset.
 /// </summary>
 public sealed class BugReportRelayClient : IBugReportRelayClient
 {
