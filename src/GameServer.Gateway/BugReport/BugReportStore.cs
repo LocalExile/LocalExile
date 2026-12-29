@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -10,8 +9,25 @@ public interface IBugReportStore
     string ReportsDirectory { get; }
     string PathFor(string id);
     string Save(BugReport report);
+    BugReport SaveNew(BugReport report)
+    {
+        Save(report);
+        return report;
+    }
     BugReport? Load(string id);
     IReadOnlyList<BugReport> ListRecent(int limit = 20);
+    IReadOnlyList<BugReport> FindByShortCode(string shortCode, int limit = 20)
+    {
+        if (limit <= 0 || !BugReportIds.IsValidShortCode(shortCode)) return [];
+        var recent = ListRecent(limit);
+        var matches = new List<BugReport>();
+        foreach (var report in recent)
+        {
+            if (string.Equals(BugReportIds.ShortCode(report.Id), shortCode, StringComparison.OrdinalIgnoreCase))
+                matches.Add(report);
+        }
+        return matches;
+    }
     BugReport? FindLatestDraft();
 }
 
@@ -19,6 +35,7 @@ public interface IBugReportStore
 public sealed partial class BugReportStore : IBugReportStore
 {
     public const int MaxFileBytes = 256 * 1024;
+    const int MaxIdCollisionRetries = 16;
     static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     const UnixFileMode PrivateDirectoryMode =
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -28,7 +45,10 @@ public sealed partial class BugReportStore : IBugReportStore
     readonly Lock _gate = new();
     readonly int _retentionLimit;
 
-    [GeneratedRegex(@"\Abr-\d{8}-\d{6}-[0-9a-f]{4}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 250)]
+    [GeneratedRegex(
+        @"\Abr-\d{8}-\d{6}-[0-9a-f]{4}\z",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 250)]
     private static partial Regex ReportIdRegex();
 
     public string ReportsDirectory { get; }
@@ -44,14 +64,12 @@ public sealed partial class BugReportStore : IBugReportStore
         _retentionLimit = Math.Max(1, retentionLimit);
     }
 
-    /// <summary>Generates a schema-compliant report ID: <c>br-YYYYMMDD-HHMMSS-&lt;4hex&gt;</c>.</summary>
+    /// <summary>Generates a schema-compliant report ID: <c>br-YYYYMMDD-HHMMSS-&lt;4char&gt;</c>.</summary>
     public static string GenerateId(DateTimeOffset? utcNow = null)
     {
         var ts = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
-        Span<byte> random = stackalloc byte[2];
-        RandomNumberGenerator.Fill(random);
-        string hex = Convert.ToHexString(random).ToLowerInvariant();
-        return string.Create(CultureInfo.InvariantCulture, $"br-{ts:yyyyMMdd}-{ts:HHmmss}-{hex}");
+        string code = BugReportIds.GenerateShortCode();
+        return string.Create(CultureInfo.InvariantCulture, $"br-{ts:yyyyMMdd}-{ts:HHmmss}-{code}");
     }
 
     public static bool IsValidId(string? id) => !string.IsNullOrEmpty(id) && ReportIdRegex().IsMatch(id);
@@ -64,16 +82,23 @@ public sealed partial class BugReportStore : IBugReportStore
     }
 
     /// <summary>Atomically writes <paramref name="report"/> via sibling temp file and enforces retention.</summary>
-    public string Save(BugReport report)
+    public string Save(BugReport report) => SaveCore(report, allowOverwrite: true, out _);
+
+    /// <summary>
+    /// Atomically saves a new draft without overwriting an existing report on same-second 4-char ID collision,
+    /// regenerating the trailing short code up to <see cref="MaxIdCollisionRetries"/> times.
+    /// </summary>
+    public BugReport SaveNew(BugReport report)
+    {
+        SaveCore(report, allowOverwrite: false, out BugReport saved);
+        return saved;
+    }
+
+    string SaveCore(BugReport report, bool allowOverwrite, out BugReport saved)
     {
         ArgumentNullException.ThrowIfNull(report);
-        string finalPath = PathFor(report.Id);
-        string json = JsonSerializer.Serialize(report, BugReportJson.StoreOptions);
-        if (!json.EndsWith('\n')) json += "\n";
-        byte[] bytes = Utf8NoBom.GetBytes(json);
-        if (bytes.Length > MaxFileBytes)
-            throw new InvalidOperationException(
-                $"Bug report '{report.Id}' ({bytes.Length} bytes) exceeds maximum file size ({MaxFileBytes} bytes).");
+        BugReport current = report;
+        _ = PathFor(current.Id);
 
         lock (_gate)
         {
@@ -85,49 +110,102 @@ public sealed partial class BugReportStore : IBugReportStore
                 Directory.CreateDirectory(ReportsDirectory);
             if (!IsPhysicalPath(ReportsDirectory))
                 throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
-            if (!IsPhysicalPath(finalPath))
-                throw new IOException("Bug report file cannot be a symlink or reparse point.");
 
-            string tmpPath = $"{finalPath}.tmp.{Guid.NewGuid():N}";
-            try
+            int maxAttempts = allowOverwrite ? 1 : MaxIdCollisionRetries;
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
-                if (!OperatingSystem.IsWindows())
+                string finalPath = PathFor(current.Id);
+                if (!allowOverwrite && File.Exists(finalPath))
                 {
-                    var opts = new FileStreamOptions
+                    current = current with { Id = RegenerateIdSuffix(current.Id) };
+                    continue;
+                }
+
+                if (!IsPhysicalPath(finalPath))
+                    throw new IOException("Bug report file cannot be a symlink or reparse point.");
+
+                byte[] bytes = SerializeBounded(current);
+                string tmpPath = $"{finalPath}.tmp.{Guid.NewGuid():N}";
+                try
+                {
+                    WritePrivateTempFile(tmpPath, bytes);
+                    File.Move(tmpPath, finalPath, overwrite: allowOverwrite);
+                }
+                catch (IOException) when (!allowOverwrite && File.Exists(finalPath))
+                {
+                    current = current with { Id = RegenerateIdSuffix(current.Id) };
+                    continue;
+                }
+                finally
+                {
+                    if (File.Exists(tmpPath))
                     {
-                        Mode = FileMode.CreateNew,
-                        Access = FileAccess.Write,
-                        Share = FileShare.None,
-                        UnixCreateMode = PrivateFileMode,
-                    };
-                    using var fs = new FileStream(tmpPath, opts);
-                    fs.Write(bytes);
+                        try { File.Delete(tmpPath); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
                 }
-                else
-                {
-                    File.WriteAllBytes(tmpPath, bytes);
-                }
-                File.Move(tmpPath, finalPath, overwrite: true);
+
+                PruneLocked();
+                saved = current;
+                return finalPath;
             }
-            finally
-            {
-                if (File.Exists(tmpPath))
-                {
-                    try { File.Delete(tmpPath); }
-                    catch (IOException) { }
-                }
-            }
-            PruneLocked();
         }
-        return finalPath;
+
+        throw new IOException(
+            $"Failed to allocate a unique bug report ID after {MaxIdCollisionRetries} attempts.");
+    }
+
+    static byte[] SerializeBounded(BugReport report)
+    {
+        string json = JsonSerializer.Serialize(report, BugReportJson.StoreOptions);
+        if (!json.EndsWith('\n')) json += "\n";
+        byte[] bytes = Utf8NoBom.GetBytes(json);
+        if (bytes.Length > MaxFileBytes)
+            throw new InvalidOperationException(
+                $"Bug report '{report.Id}' ({bytes.Length} bytes) exceeds maximum file size ({MaxFileBytes} bytes).");
+        return bytes;
+    }
+
+    static void WritePrivateTempFile(string tmpPath, byte[] bytes)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            var opts = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                UnixCreateMode = PrivateFileMode,
+            };
+            using var fs = new FileStream(tmpPath, opts);
+            fs.Write(bytes);
+        }
+        else
+        {
+            File.WriteAllBytes(tmpPath, bytes);
+        }
+    }
+
+    static string RegenerateIdSuffix(string existingId)
+    {
+        int dash = existingId.LastIndexOf('-');
+        string prefix = dash > 0 ? existingId[..(dash + 1)] : "br-00000000-000000-";
+        string oldCode = dash > 0 ? existingId[(dash + 1)..] : "";
+        string newCode = BugReportIds.GenerateShortCode();
+        if (string.Equals(newCode, oldCode, StringComparison.OrdinalIgnoreCase))
+            newCode = BugReportIds.GenerateShortCode();
+        return prefix + newCode;
     }
 
     public BugReport? Load(string id)
     {
         if (!IsValidId(id)) return null;
-        if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return null;
+        if (!Directory.Exists(ReportsDirectory)) return null;
+        if (!IsPhysicalPath(ReportsDirectory))
+            throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
         string path = PathFor(id);
-        lock (_gate) return TryReadFile(path, id);
+        lock (_gate) return TryReadFile(path, id, throwOnIoError: true);
     }
 
     public IReadOnlyList<BugReport> ListRecent(int limit = 20)
@@ -136,6 +214,21 @@ public sealed partial class BugReportStore : IBugReportStore
         lock (_gate)
         {
             var entries = LoadAllLocked();
+            entries.Sort(CompareNewestFirst);
+            var result = new List<BugReport>(Math.Min(limit, entries.Count));
+            for (int i = 0; i < entries.Count && result.Count < limit; i++)
+                result.Add(entries[i].Report);
+            return result;
+        }
+    }
+
+    public IReadOnlyList<BugReport> FindByShortCode(string shortCode, int limit = 20)
+    {
+        if (limit <= 0 || !BugReportIds.IsValidShortCode(shortCode)) return [];
+        string requiredSuffix = "-" + shortCode.ToLowerInvariant() + ".json";
+        lock (_gate)
+        {
+            var entries = LoadAllLocked(requiredSuffix);
             entries.Sort(CompareNewestFirst);
             var result = new List<BugReport>(Math.Min(limit, entries.Count));
             for (int i = 0; i < entries.Count && result.Count < limit; i++)
@@ -160,7 +253,15 @@ public sealed partial class BugReportStore : IBugReportStore
     void PruneLocked()
     {
         if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return;
-        var files = new DirectoryInfo(ReportsDirectory).GetFiles("br-*.json");
+        FileInfo[] files;
+        try
+        {
+            files = new DirectoryInfo(ReportsDirectory).GetFiles("br-*.json");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
         if (files.Length <= _retentionLimit) return;
 
         var candidates = new List<(FileInfo File, bool IsDraft, string SortKey)>(files.Length);
@@ -201,16 +302,23 @@ public sealed partial class BugReportStore : IBugReportStore
         }
     }
 
-    List<(string FileName, BugReport Report)> LoadAllLocked()
+    List<(string FileName, BugReport Report)> LoadAllLocked(string? requiredSuffix = null)
     {
         var result = new List<(string, BugReport)>();
-        if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return result;
+        if (!Directory.Exists(ReportsDirectory)) return result;
+        if (!IsPhysicalPath(ReportsDirectory))
+            throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
+
         foreach (string file in Directory.EnumerateFiles(ReportsDirectory, "br-*.json"))
         {
-            string id = Path.GetFileNameWithoutExtension(file);
+            string fileName = Path.GetFileName(file);
+            if (requiredSuffix is not null
+                && !fileName.EndsWith(requiredSuffix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            string id = Path.GetFileNameWithoutExtension(fileName);
             if (!IsValidId(id)) continue;
             if (TryReadFile(file, id) is { } report)
-                result.Add((Path.GetFileName(file), report));
+                result.Add((fileName, report));
         }
         return result;
     }
@@ -221,9 +329,15 @@ public sealed partial class BugReportStore : IBugReportStore
         return timeCmp != 0 ? timeCmp : string.CompareOrdinal(b.FileName, a.FileName);
     }
 
-    static BugReport? TryReadFile(string path, string expectedId)
+    static BugReport? TryReadFile(string path, string expectedId, bool throwOnIoError = false)
     {
-        if (!File.Exists(path) || !IsPhysicalPath(path)) return null;
+        if (!File.Exists(path)) return null;
+        if (!IsPhysicalPath(path))
+        {
+            if (throwOnIoError)
+                throw new IOException("Bug report file cannot be a symlink or reparse point.");
+            return null;
+        }
         try
         {
             var info = new FileInfo(path);
@@ -241,8 +355,16 @@ public sealed partial class BugReportStore : IBugReportStore
                 return null;
             return report;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-            or JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (throwOnIoError) throw;
+            return null;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             return null;
         }
