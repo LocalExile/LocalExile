@@ -1003,10 +1003,19 @@ public static partial class Game
     /// <summary>Sends the player's client the current <see cref="TransitionDisabled"/> state of each exit it has and
     /// <paramref name="match"/> selects (a live AreaTransition update; a later create carries it in its
     /// flags).</summary>
-    public static async Task UpdateDisabledTransitions(
+    public static Task UpdateDisabledTransitions(
+        Player player, Func<AreaTransitionObject, bool> match, string why) =>
+        TryUpdateDisabledTransitions(player, match, why);
+
+    /// <summary>Sends the player's client the current <see cref="TransitionDisabled"/> state of each created exit
+    /// <paramref name="match"/> selects; returns true only when at least one matching exit was created and every send
+    /// was admitted.</summary>
+    internal static async Task<bool> TryUpdateDisabledTransitions(
         Player player, Func<AreaTransitionObject, bool> match, string why)
     {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return false;
+        bool any = false;
+        bool allSent = true;
         foreach (var (id, transition) in player.Layout.AreaTransitions.Select(t => (t.Id, t.Transition))
             .Where(t => match(t.Transition)).ToList())
         {
@@ -1014,11 +1023,16 @@ public static partial class Game
             lock (player.Connection.ShownTransitions) created = player.Connection.ShownTransitions.Contains(id);
             int index = QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("AreaTransition") ?? -1;
             if (!created || index < 0) continue;
+            any = true;
             bool disabled = TransitionDisabled(player, transition);
-            await Private(player, () => SendWorldRecord(player, id,
-                InstanceEntities.AreaTransitionDisabled(id, (byte)index, disabled),
-                $"0x02bc area transition 0x{id:x} {(disabled ? "disabled" : "enabled")} ({why})"));
+            bool sent = false;
+            await Private(player, async () =>
+                sent = await SendWorldRecord(player, id,
+                    () => InstanceEntities.AreaTransitionDisabled(id, (byte)index, disabled),
+                    $"0x02bc area transition 0x{id:x} {(disabled ? "disabled" : "enabled")} ({why})"));
+            allSent &= sent;
         }
+        return any && allSent;
     }
 
     // The area transitions whose shown state changed (a quest flag, an NPC script): created on the client or removed.

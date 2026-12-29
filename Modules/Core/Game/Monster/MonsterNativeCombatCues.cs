@@ -70,6 +70,13 @@ internal static class MonsterNativeCombatCues
         [.. InstanceProtocol.Orientation(id, MathF.Atan2(target.X - from.X, from.Y - target.Y)),
             .. InstanceProtocol.AnimationUpdate(id, 0, clip, speed)];
 
+    internal static byte[][] StartRigClipRecords(uint id, uint clip, float speed,
+        (int X, int Y) from, (int X, int Y) target) =>
+    [
+        InstanceProtocol.Orientation(id, MathF.Atan2(target.X - from.X, from.Y - target.Y)),
+        InstanceProtocol.AnimationUpdate(id, 0, clip, speed),
+    ];
+
     internal static Task<bool> TriggerGeometry(Player player, uint id, SpawnedMonster monster, int action,
         MonsterAttack attack, (int X, int Y) target, ushort sequence) =>
         Game.SendMonsterAction(player, id, monster, action,
