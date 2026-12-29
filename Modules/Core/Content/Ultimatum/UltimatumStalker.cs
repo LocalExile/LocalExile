@@ -20,9 +20,9 @@ public sealed partial class UltimatumModule
         if (kit.Count == 0) throw new InvalidDataException("Stalking Ruin has no native skill executor");
         uint id = await SpawnMonster(p, config.Variety, live.Level, MonsterRarity.Normal, at.X, at.Y,
             ownedKit: kit, extraMods: mods, instanceOwned: true,
-            owned: (_, body) =>
+            owned: (admitted, body) =>
             {
-                body.NoRewards = true; body.DamageImmune = true;
+                live.Members.TryAdd(admitted, 0); body.NoRewards = true; body.DamageImmune = true;
                 // The native shade's own Ruin skills supply their hit stat. Tier speed is server calibration.
                 body.SetTemporaryStats("Ultimatum/Stalker", new Dictionary<uint, int>
                 { [Stat.BaseMovementVelocityPlusPct] = (config.Rank - 1) * 20 });

@@ -77,6 +77,12 @@ Confirmed `0x016b` choices start a wave. Early withdrawal uses `0x016a`. The las
 because the client disables the decision buttons without a next reward.
 Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
 Monster loot is held during a fighting round and drops stacked around the altar when the round succeeds; a failed round forfeits it.
+The client sinks a dead trial member by itself (1 s wait, then the 10 s `corpse_sink_time_ms` of
+`UltimatumMonsterBase.ot`); a removal cuts the sink short, so the corpse is removed 12 s after its kill work and death
+message settle. Members still alive when a round or the trial ends are disintegrated and removed; that state
+does not sink (`SetPreventCorpseSinking`). Hostile monsters that came from a member (summons, on-death spawns, revived
+monsters, Desecrate corpses, and theirs) are treated as the trial's (whether their often non-Ultimatum types sink is
+not seen).
 
 The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
 `0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory

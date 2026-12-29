@@ -709,6 +709,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The monster whose summoning skill brought it (MonsterAttack.Summon), whether its death gives no experience or items
     // (summoned_monsters_no_drops_or_experience), and when its own summoning skill is off cooldown.
     public uint? SummonerId;
+    /// <summary>The monster this one came from without being summoned (no <see cref="SummonerId"/>): the dead monster
+    /// whose death skill spawned it, the dead monster revived as it, or the monster whose Desecrate created it as a
+    /// corpse. Lets content trace a spawn to its source; not saved with the monster.</summary>
+    public uint? SpawnedBy;
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;

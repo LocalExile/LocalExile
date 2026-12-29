@@ -227,6 +227,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   over the whole radius, and the 3.29 round rewards by wave.
   Monster loot is held during each fighting round and dropped stacked around the altar on successful completion;
   failed rounds forfeit it.
+  Checked live: trial corpses sink fully, then are removed; the standalone Trialmaster arena is not swept.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all ten reward categories of 3.29. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.

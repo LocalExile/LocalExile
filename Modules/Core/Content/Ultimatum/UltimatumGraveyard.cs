@@ -28,9 +28,9 @@ public sealed partial class UltimatumModule
         var at = (X: kill.Monster.X, Y: kill.Monster.Y);
         uint id = await SpawnMonster(p, variety, live.Level, MonsterRarity.Normal, at.X, at.Y,
             extraMods: WaveModifiers(p, live), instanceOwned: true,
-            owned: (_, body) =>
+            owned: (admitted, body) =>
             {
-                body.NoRewards = true;
+                live.Members.TryAdd(admitted, 0); body.NoRewards = true;
                 if (ruin) body.SetTemporaryStats("Ultimatum/Ruin", new Dictionary<uint, int> { [Stat.ApplyUltimatumRuinOnHit] = 1 });
             });
         if (id == 0) throw new InvalidDataException("Ultimatum graveyard resurrection failed");
