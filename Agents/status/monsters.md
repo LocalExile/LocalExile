@@ -295,6 +295,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Greust's archers rain 10 pairs of arrows through their cascade (the client draws only the launch and one splash on
   the player); Alira's cascade needs no sight (headless only).
 - The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill. The client draws the patches.
+- Greust's archers rain 10 pairs of arrows through their cascade (10 spikes and one additional arrow in the client
+  tables); Alira's cascade needs no sight (headless only; what the client draws is not checked).
+- The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill (not checked with the client).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
@@ -321,7 +324,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Splash damage (hit damage verified live). The splash onto nearby targets is not dealt.
 - Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions;
   several summon none yet (headless check). Xixic's offering glow on its minions was seen on 3.29.3d.
-- Chayula's mass Flicker Strike blinks beside a player for each of its five hits (not checked on screen).
+- Chayula's mass Flicker Strike strikes five times (the client tables' count), blinking beside a player for each; a
+  strike with no player to strike or a blocked landing is left out (not checked on screen).
 - Wb characters place a Rejuvenation Totem that heals monsters near it, no longer the caster from spawn (headless).
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
@@ -338,7 +342,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   bosses and strongboxes and change their drops (extra jewels; fully linked, fractured, corrupted, duplicated items).
   Rewards follow retained world ids across players and reentry; Anarchy scarab counts and strongbox guards seen live.
   All 71 exile varieties played headless; other map modifiers and boss guards not yet seen live.
-  Baracus Phraxisanct converts 99% of life to Energy Shield, which his chill, freeze and stun thresholds read.
+  Baracus Phraxisanct converts 99% of life to Energy Shield (`ExileMaximumLifeConvertedToEnergyShield` in the client
+  tables), which his chill, freeze and stun thresholds read (not checked with the client).
   Left out: Flameblast and Toxic Rain (no radius found), Desecrate's corpses, the tether's break by distance, the
   alternate-minion skills (Raise Zombie, Summon Raging Spirit, Ice Golem), Cremation's and Volatile Dead's flights;
   possessed exiles (Torment) and the special and exceptional rewards' contents are guesses or missing; the active Atlas
@@ -671,8 +676,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [04](../docs/protocol/04-player-entity.md#44-life-0x141e72890-55-bytes).
 - Wild Hellions leave five seconds of burning ground on death.
   Neither the living monster nor its spectre casts the ground skill as an attack.
-- A rare with Caustic Orb on Death leaves three Toxic Volatiles that chase at a constant speed, burst and leave
-  caustic ground; the Sanctum version does not roll.
+- A rare with Caustic Orb on Death leaves three Toxic Volatiles (`SSMArchnemesisToxicVolatile`'s count) that chase
+  at a constant speed, burst and leave caustic ground; the Sanctum version does not roll (not checked with the
+  client).
 - The Breach Hellion's Empowering Howl (effects 6261, and its spectre version 6262) carries
   `empowering_cry_physical_damage_added_as_fire_damage_%` per gem level on the use's own stats.
   `MonsterSkills.UseOf` adds it to the use's `PhysicalDamagePctToAddAsFire`, so the howler's hits
