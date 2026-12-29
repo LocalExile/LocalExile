@@ -126,8 +126,11 @@ public static partial class Game
         var scaled = rain with { AreaRadius = rain.AreaRadius * monster.Effects.AreaScaleFactor };
         var (instance, area) = (player.Instance, player.Area);
         // A rain with additional arrows (Greust's) scatters them around each spike as a monster's Blast Rain does.
-        int extra = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), rain.Effect ?? -1, monster.Level),
-            Stat.NumberOfAdditionalArrows) + monster.Effects.AdditionalProjectiles;
+        var rainStats = NativeMonsterSkillStats(SkillsFor(player), rain.Effect ?? -1, monster.Level);
+        long extra = (long)NativeMonsterStat(rainStats, Stat.NumberOfAdditionalArrows)
+            + monster.Effects.AdditionalProjectiles;
+        // Bounded as the Artillery Ballista's arrows are (MonsterBlastRain.cs): each arrow of each spike is a marker.
+        int perSpike = (int)Math.Clamp(1 + extra, 1, 256);
         double scatter = extra > 0 && ActionClasses.OfEffect(rain.Effect ?? -1)?.BaseRadius is int baseRadius and > 0
             ? scaled.AreaRadius / (double)baseRadius : 0;
         for (int i = 0; i < cells.Count; i++)
@@ -156,7 +159,7 @@ public static partial class Game
                 : !ContinueAsLivingViewer(ref player, instance, area)) return;
             // The arrows are in the air from here: a delayed strike, so a later action does not take it back.
             var arrows = scatter > 0
-                ? BlastRainCells(player, cells[i], 1 + extra, scatter, seq, id).Select(a => a.Cell).ToList()
+                ? BlastRainCells(player, cells[i], perSpike, scatter, seq, id).Select(a => a.Cell).ToList()
                 : [cells[i]];
             foreach (var cell in arrows)
             {

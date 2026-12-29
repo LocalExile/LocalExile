@@ -638,7 +638,8 @@ public static partial class Game
             var groundStats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = chill };
             var iceArea = player.Area;
             var instance = player.Instance;
-            double patch = SkillArea.Radius((int)Math.Round(chilled.ArtCells), SkillStat, spell: true);
+            // At least a cell: the patches are spaced by this, and none would drop one every projectile quantum.
+            double patch = Math.Max(1, SkillArea.Radius((int)Math.Round(chilled.ArtCells), SkillStat, spell: true));
             profile = LeaveGroundDuringFlight(profile, patch, at =>
                 StagedAttack.Viewer(player, instance, iceArea) is { } viewer && MonsterPresent(viewer, id, m)
                     ? PlaceHostileGround(viewer, id, chilled, groundStats, at, patch, iceMs / 1000d)

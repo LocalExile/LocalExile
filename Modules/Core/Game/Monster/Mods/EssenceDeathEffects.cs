@@ -229,7 +229,8 @@ public static partial class Game
             || !source.Mods.Mods.Any(mod => mod.Hash == hash)) return null;
         var catalog = SkillsFor(player);
         return catalog.MonsterSummon(catalog.EffectRow(ToxicVolatileSummon), source.Level) is { } summon
-            ? new(summon.Variety, summon.Count) : null;
+            // The row's count is 3; bounded because the death queue spawns until the count is reached.
+            ? new(summon.Variety, Math.Min(summon.Count, 16)) : null;
     }
 
     public static bool HasPendingMapBossDuplicate(InstanceState instance) =>
