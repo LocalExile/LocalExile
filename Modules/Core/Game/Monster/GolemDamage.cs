@@ -213,12 +213,27 @@ public static partial class Game
     }
     static readonly RuleTable<Player, LivingTargetableMinionsCache> LivingTargetableMinions = new();
 
+    // The monsters given an UnshownSwing, whose delegate is this module's code on a server object.
+    static readonly RuleTable<SpawnedMonster, object> UnshownSwingHolders = new();
+
+    static void SetUnshownSwing(SpawnedMonster monster, Func<bool> holds)
+    {
+        UnshownSwingHolders.AddOrUpdate(monster, monster);
+        monster.UnshownSwing = holds;
+    }
+
+    internal static void ReleaseUnshownSwingsOnUnload()
+    {
+        foreach (var (monster, _) in UnshownSwingHolders) monster.UnshownSwing = null;
+        UnshownSwingHolders.Clear();
+    }
+
     // A method of its own so that the order path allocates a closure only when it orders a swing.
     static void HoldForGolemSwing(Player player, GolemState.Incoming hit) =>
-        hit.Monster.UnshownSwing = () => !hit.Started
+        SetUnshownSwing(hit.Monster, () => !hit.Started
             && UnshownSwingStands(player, hit.Enemy, hit.Monster, hit.Generation)
             && player.Golems.IncomingHits.Exists(h => ReferenceEquals(h, hit))
-            && GolemCurrent(player, hit.Target) && !hit.Target.Monster.Dead;
+            && GolemCurrent(player, hit.Target) && !hit.Target.Monster.Dead);
 
     static bool UnshownSwingStands(Player player, uint id, SpawnedMonster enemy, int generation) =>
         enemy.ActionGeneration == generation && !enemy.Dead && !player.Closed && !player.LeavingArea && player.PlayerLife > 0

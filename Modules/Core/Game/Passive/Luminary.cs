@@ -406,9 +406,9 @@ public static partial class Game
     }
 
     static void HoldForCompanionSwing(Player player, CompanionIncomingHit hit) =>
-        hit.Monster.UnshownSwing = () => !hit.Started
+        SetUnshownSwing(hit.Monster, () => !hit.Started
             && UnshownSwingStands(player, hit.Enemy, hit.Monster, hit.Generation)
-            && CompanionIncomingList(player).Contains(hit) && hit.Target.Current(player);
+            && CompanionIncomingList(player).Contains(hit) && hit.Target.Current(player));
 
     internal static byte[]? CompanionIncomingPresentation(Player player, PlayerMinions.Output output)
     {
