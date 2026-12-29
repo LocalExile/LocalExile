@@ -1189,7 +1189,8 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
 its body bursts after the skill's effect duration (`base_skill_effect_duration`) for
 `revenant_revive_explode_damage_%` of its maximum life. Reading the percentage as a share of life, the physical secondary damage,
 the 15-cell radius and one corpse a cast are the server's choice. The pending burst is not saved: after a module reload
-or a saved area's restore the risen monster's body does not burst.
+or a saved area's restore the risen monster's body does not burst. The record of which bodies revivals took or raised is
+lost too, so restless dead can stand a risen monster's body up again; its no-reward mark stays.
 
 ### Monster skills cast on a consumed corpse
 
