@@ -1655,7 +1655,8 @@ public static partial class Game
         var area = player.Area;
         int action = source.ActionGeneration;
         var origin = ProjectileSession.Vector(at);
-        var aim = ((int)Math.Round(origin.X + direction.X * aimCells), (int)Math.Round(origin.Y + direction.Y * aimCells));
+        var aim = ((int)Math.Round(origin.X + direction.X * aimCells),
+            (int)Math.Round(origin.Y + direction.Y * aimCells));
         var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
         int? steelSpent = null;
         ProjectileOffense.LancingSteelHitSeries? steelHits = null;
