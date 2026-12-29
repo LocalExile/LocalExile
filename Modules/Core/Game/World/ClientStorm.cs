@@ -17,7 +17,8 @@ public static class ClientStorm
     /// <summary>The drop radius (cells). The base is the client's own constant by behaviour variation, not the
     /// skill's base radius; the area percents add up, then the square root is taken in whole percents.
     /// <paramref name="stormAreaPct"/> (firestorm_base_area_of_effect_+%) must not be 0: the client then reads
-    /// total_skill_area_of_effect_radius_+%_including_final instead, which no strongbox storm does.</summary>
+    /// total_skill_area_of_effect_radius_+%_including_final instead, which no strongbox storm does (both rows carry
+    /// 107).</summary>
     public static int DropRadius(int variation, int additionalRadius, int stormAreaPct, int skillAreaPct,
         int moreAreaPct, int radiusMorePct)
     {

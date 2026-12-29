@@ -371,7 +371,8 @@ weapons and the first leg leave from the action's contact, half way through the 
 cast time is up, while the weapons are still flying or the legs still running. Firestorm's and Lightning Storm's
 strikes are picked by the client alone (3.29.3c): one generator per cast,
 seeded with the action's sequence, 2 and the daemon's object id; each strike draws its distance (square root of a
-uniform draw up to radius²) and angle; the radius is 25 by the skill's behaviour variation, scaled by the area
+uniform draw up to radius²) and angle; the radius goes by the skill's behaviour variation (25 for these two skills;
+22 for variations 1, 2 and 4, 20 for 3), scaled by the area
 percents (`firestorm_base_area_of_effect_+%`, `skill_area_of_effect_+%` and not `base_skill_area_of_effect_+%`,
 `skill_area_of_effect_+%_final`, `active_skill_area_of_effect_radius_+%_final`); one strike per delay up to the duration
 inclusive, none behind a blocked line (`ClientStorm`; the server cuts the radius at 1000 cells). The strikes hit only

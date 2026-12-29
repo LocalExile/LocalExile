@@ -432,8 +432,9 @@ public static partial class MapStrongboxes
                         double remaining = start + after - AreaTime(waiting);
                         if (remaining > 0) await Delay(waiting, remaining);
                         if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
-                        // The client draws no strike whose line from the box is blocked. The terrain test throws only
-                        // when this Game work retires, which ends the cast for every member.
+                        // The client draws no strike whose line from the box is blocked. The test only reads the grid
+                        // and the member's walls, as for every shot; it throws when this Game work retires, which
+                        // ends the cast for every member.
                         if (EncounterProjectiles(member).TraceTerrain(
                                 ProjectileSession.Vector(at), ProjectileSession.Vector(spot)) is not null) continue;
                         await HitPlayers(member, spot, storm.ImpactRadius, type, hit, only: saw.Holds);
@@ -575,51 +576,56 @@ public static partial class MapStrongboxes
                             if (left > 0) await Delay(closer, left);
                             if (SourceLive() && Runner() is { } current) await EndAction(current, shown);
                         }
-                        // A stop ends it quietly: the loop beside it can stop on its own exception and never await this task.
+                        // A stop ends it quietly.
                         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
                         catch (Exception ex)
                         { Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: {ex.GetType().Name}: {ex.Message}"); }
                     }
                     var ending = End();
                     int released = 0;
-                    foreach (var (turn, after) in spiral)
+                    // However the releases stop, the action is still ended.
+                    try
                     {
-                        if (Runner() is not { } waiting) break;
-                        double remaining = start + after - AreaTime(waiting);
-                        if (remaining > 0) await Delay(waiting, remaining);
-                        if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
-                        foreach (var side in (ReadOnlySpan<double>)[turn, -turn])
+                        foreach (var (turn, after) in spiral)
                         {
-                            var direction = toward.Rotate(side);
-                            released++;
-                            // It skips those who are not in the area.
-                            ReleaseMercenaryProjectiles(member, [.. saw.Holding()], shown, body, attack, shot, null, at,
-                                direction, MonsterActionSequence, use =>
-                                {
-                                    return use with
+                            if (Runner() is not { } waiting) break;
+                            double remaining = start + after - AreaTime(waiting);
+                            if (remaining > 0) await Delay(waiting, remaining);
+                            if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
+                            foreach (var side in (ReadOnlySpan<double>)[turn, -turn])
+                            {
+                                var direction = toward.Rotate(side);
+                                released++;
+                                // It skips those who are not in the area.
+                                ReleaseMercenaryProjectiles(member, [.. saw.Holding()], shown, body, attack, shot,
+                                    null, at, direction, MonsterActionSequence, use =>
                                     {
-                                        Payload = ((HostileProjectileOffense)use.Payload!) with { Window = window },
-                                        Aim = use.Origin + direction * use.Profile.Range,
-                                        ReturnPoint = use.Origin,
-                                        Profile = use.Profile with
+                                        return use with
                                         {
-                                            Legs = _ => new SpectralThrowLegs(SpectralThrowLegs.BaseSpeed, 1, returnAtWall: true),
-                                            LegLeash = SpectralThrowLegs.Leash(SpectralThrowLegs.BaseSpeed),
-                                            Pierce = -1,
-                                            HideVisual = true,
-                                            Returns = true,
-                                            ReturnSpeedMultiplier = SpectralThrowLegs.ReturnSpeedMultiplier,
-                                            ReturnOvershoot = 0,
-                                            HitRule = repeatMs > 0
-                                                ? new(ProjectileHitScope.Projectile, ProjectileRepeat.Window,
-                                                    ProjectileRuntime.Time(repeatMs / 1000d))
-                                                : new(ProjectileHitScope.Projectile),
-                                        },
-                                    };
-                                }, logRelease: false);
+                                            Payload = ((HostileProjectileOffense)use.Payload!) with { Window = window },
+                                            Aim = use.Origin + direction * use.Profile.Range,
+                                            ReturnPoint = use.Origin,
+                                            Profile = use.Profile with
+                                            {
+                                                Legs = _ => new SpectralThrowLegs(
+                                                    SpectralThrowLegs.BaseSpeed, 1, returnAtWall: true),
+                                                LegLeash = SpectralThrowLegs.Leash(SpectralThrowLegs.BaseSpeed),
+                                                Pierce = -1,
+                                                HideVisual = true,
+                                                Returns = true,
+                                                ReturnSpeedMultiplier = SpectralThrowLegs.ReturnSpeedMultiplier,
+                                                ReturnOvershoot = 0,
+                                                HitRule = repeatMs > 0
+                                                    ? new(ProjectileHitScope.Projectile, ProjectileRepeat.Window,
+                                                        ProjectileRuntime.Time(repeatMs / 1000d))
+                                                    : new(ProjectileHitScope.Projectile),
+                                            },
+                                        };
+                                    }, logRelease: false);
+                            }
                         }
                     }
-                    await ending;
+                    finally { await ending; }
                     // One line for the whole spiral: a release line per weapon and player would bury the log.
                     Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {skill}: queued {released} of {2 * spiral.Length} {weapon.Id} from {at}");
                     // The daemon stays while its weapons fly: their hits name it.
@@ -1097,6 +1103,7 @@ public static partial class MapStrongboxes
         stats[Stat.VirtualTotalNumberOfProjectiles] = count;
     }
 
+    // The trigger daemon's id is the client row's own, the trailing underscore included.
     const string VaalFissureTriggerDaemon = "Metadata/Monsters/Daemon/ChestDaemonVaalTriggerVolcanicFissure_";
     const string VaalFissureUseDaemon = "Metadata/Monsters/Daemon/ChestDaemonVaalUseVolcanicFissure";
     const string VaalFissureMortar = "Metadata/Projectiles/VolcanicSlamMortar";
@@ -1290,14 +1297,15 @@ public static partial class MapStrongboxes
 
             if (!live() || runner() is not { } striker) return;
             var erupted = end;
+            // Where each stands is read before the eruption's hits wait on their sends.
+            var standing = PlayersNear(striker, erupted, blast)
+                .Where(p => Visible(erupted, p.Walk.Position(AreaTime(p)))).Select(p => p.Id).ToArray();
             await Hit(holders, striker, contacted, blast,
                 spot => Distance(spot, erupted) <= blast && Visible(erupted, spot));
             // Who the eruption caught is fixed now, as for the Snaking Fissure: walking out during the pause changes
-            // nothing.
-            var caught = runner() is { } judge
-                ? PlayersNear(judge, erupted, blast).Where(p => contacted.Contains(p.Id)
-                    && Visible(erupted, p.Walk.Position(AreaTime(p)))).Select(p => p.Id).ToHashSet()
-                : [];
+            // nothing. `contacted` is this leg's alone, shared by its sweep and eruption (one hit per leg), so one the
+            // sweep hit who stands in the eruption counts as caught.
+            var caught = standing.Where(contacted.Contains).ToHashSet();
             // The eruption's hits wait on sends: the cast may have stopped meanwhile.
             if (count > 0 && live() && runner() is { } thrower)
             {

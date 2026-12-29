@@ -384,6 +384,7 @@ public static class UniqueMapFloors
         return id != 0;
     }
 
+    // A 4-part save holds no next step time: a countdown already begun takes its next step at once.
     static void RestoreObaTimer(Player player, Run run)
     {
         if (player.Layout.Id != ObasTrove || !player.Instance.ContentState.TryGetValue(ObaTimerKey, out var saved)) return;
@@ -443,7 +444,7 @@ public static class UniqueMapFloors
         {
             // Doomed until the countdown ends: the seconds are multiplied by the player's effect-time rate, which
             // ApplyPlayerDebuff divides them by, so the skull does not run out before the kill. An immune player is
-            // not killed (below) and gets none.
+            // not killed (below) and gets none; ApplyPlayerDebuff refuses one in the Grace Period.
             foreach (var p in players)
                 if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !p.Paused && !p.Immune
                     && !HasPlayerDebuff(p, ObaDoomedBuffRow))
@@ -463,7 +464,8 @@ public static class UniqueMapFloors
         run.Countdown = 0;
         foreach (var p in players)
         {
-            if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || p.Paused || p.Immune) continue;
+            // One in the Grace Period is left until it ends, as by the areas' other hazards.
+            if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || p.Paused || p.Immune || InGracePeriod(p)) continue;
             p.PlayerLife = 0;
             p.EnergyShield.Empty();
             // The life is already 0, so no later tick retries this player: a failed send must not skip the death.
