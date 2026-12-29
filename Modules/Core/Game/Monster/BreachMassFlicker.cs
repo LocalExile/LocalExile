@@ -5,7 +5,7 @@ using static Game;
 /// <summary>Chayula's mass Flicker Strike (BreachMassFlickerStrike): mass_flicker_strike_number_of_teleports strikes
 /// in a row, each after a teleport beside a player, at flicker_strike_more_attack_speed_+%_final. The order of the
 /// targets (the players in the area in turn that it may strike: out of their Grace Period and within ArenaReach) is
-/// our choice. A strike whose landing is blocked is left out.</summary>
+/// our choice. A strike with no player to strike, or whose landing is blocked, is left out.</summary>
 static class BreachMassFlicker
 {
     const int Effect = 6377;
@@ -43,14 +43,18 @@ static class BreachMassFlicker
             if (!await WaitMonsterActionTime(player, id, boss, action, start + segment * (strike + .25))) return;
             var center = (X: 0, Y: 0);
             bool landed = true;
-            if (!await SendMonsterAction(player, id, boss, action, () =>
+            bool sent = await SendMonsterAction(player, id, boss, action, () =>
             {
                 double now = AreaTime(player);
                 var targets = (player.Instance?.PlayersExcept(player.Id).Prepend(player) ?? [player])
                     .Where(peer => ReferenceEquals(peer.Area, player.Area) && !peer.Closed && !peer.LeavingArea
                         && peer.PlayerLife > 0 && !InGracePeriod(peer)
                         && Dist(peer.Walk.Position(now), boss.Walk.Position(now)) <= ArenaReach).ToArray();
-                if (targets.Length == 0) return null;
+                if (targets.Length == 0)
+                {
+                    landed = false;
+                    return null;
+                }
                 center = targets[strike % targets.Length].Walk.Position(now);
                 var from = boss.Walk.Position(now);
                 var landing = CampaignBossHelpers.WalkableNear(player,
@@ -63,8 +67,10 @@ static class BreachMassFlicker
                 }
                 boss.Walk.Teleport(landing.X, landing.Y, now);
                 return MonsterPositionCorrection(id, boss, landing);
-            })) return;
+            });
+            // No player to strike, or a blocked landing: only this strike is left out.
             if (!landed) continue;
+            if (!sent) return;
             if (!await WaitMonsterActionTime(player, id, boss, action, start + segment * (strike + .75))) return;
             await MonsterAreaHit(player, id, boss, attack, action, center,
                 attack.AreaRadius * boss.Effects.AreaScaleFactor, sequence);
