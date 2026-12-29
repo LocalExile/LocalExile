@@ -51,17 +51,17 @@ public static class BugReportCategory
 /// <summary>Helpers for generating and parsing bug report IDs and short 4-character codes.</summary>
 public static partial class BugReportIds
 {
-    /// <summary>Unambiguous lowercase Crockford-style alphabet excluding <c>0/o/1/i/l/u</c>.</summary>
-    public const string Alphabet = "23456789abcdefghjkmnpqrstvwxyz";
+    /// <summary>Unambiguous lowercase hex alphabet excluding <c>0</c> and <c>1</c>.</summary>
+    public const string Alphabet = "23456789abcdef";
     public const int ShortCodeLength = 4;
 
     [GeneratedRegex(
-        @"\A(?:[23456789abcdefghjkmnpqrstvwxyz]{4}|[0-9a-f]{4})\z",
+        @"\A[0-9a-f]{4}\z",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         matchTimeoutMilliseconds: 250)]
     private static partial Regex ShortCodeRegex();
 
-    /// <summary>Generates a random 4-character unambiguous code from <see cref="Alphabet"/>.</summary>
+    /// <summary>Generates a random 4-character unambiguous hex code from <see cref="Alphabet"/>.</summary>
     public static string GenerateShortCode() =>
         string.Create(ShortCodeLength, 0, static (span, _) =>
         {
@@ -69,7 +69,7 @@ public static partial class BugReportIds
                 span[i] = Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)];
         });
 
-    /// <summary>Returns the trailing short code after the last <c>-</c> (e.g. <c>k4m9</c>).</summary>
+    /// <summary>Returns the trailing short code after the last <c>-</c> (e.g. <c>a4f9</c>).</summary>
     public static string ShortCode(string? fullId)
     {
         if (string.IsNullOrEmpty(fullId)) return "";
@@ -77,7 +77,7 @@ public static partial class BugReportIds
         return dash >= 0 && dash + 1 < fullId.Length ? fullId[(dash + 1)..] : fullId;
     }
 
-    /// <summary>True when <paramref name="code"/> is a valid 4-character short code (new or legacy hex).</summary>
+    /// <summary>True when <paramref name="code"/> is a valid 4-character hex short code.</summary>
     public static bool IsValidShortCode(string? code) =>
         !string.IsNullOrEmpty(code) && ShortCodeRegex().IsMatch(code);
 }

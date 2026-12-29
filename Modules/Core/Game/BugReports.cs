@@ -34,7 +34,7 @@ public static partial class Game
         }
 
         /// <summary>Registers the gateway handlers backing <see cref="CaptureAsync"/> and SubmitAsync.</summary>
-        public static void RegisterHandlers(
+        internal static void RegisterHandlers(
             Func<Player, BugReportRequest, CancellationToken, Task<BugReportOutcome>>? capture,
             Func<Player, string, CancellationToken, Task<BugReportOutcome>>? submit)
         {

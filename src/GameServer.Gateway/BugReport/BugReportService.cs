@@ -10,6 +10,7 @@ using GameServer.Core.Diagnostics;
 public sealed class BugReportService
 {
     public const int MaxConcurrentUploads = 4;
+    public const int MinSummaryLength = 3;
     const int CooldownPruneThreshold = 256;
     const int CooldownHardCap = 1024;
 
@@ -103,10 +104,15 @@ public sealed class BugReportService
     {
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
 
         string summary = request.Summary?.Trim() ?? "";
-        if (summary.Length == 0)
-            return new BugReportOutcome(false, Error: "Bug report summary must not be empty.");
+        if (summary.Length < MinSummaryLength)
+        {
+            return new BugReportOutcome(
+                false,
+                Error: $"Bug report summary must be at least {MinSummaryLength} characters.");
+        }
 
         if (!TryConsumeCooldown(_lastCaptureTick, player, out double waitSeconds))
         {
@@ -144,6 +150,7 @@ public sealed class BugReportService
                 Error: "Saved locally (auto-upload disabled).");
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (!TryConsumeCooldown(_lastSubmitTick, player, out double submitWait))
         {
             return new BugReportOutcome(
@@ -167,6 +174,7 @@ public sealed class BugReportService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(player);
+        cancellationToken.ThrowIfCancellationRequested();
 
         string requested = reportIdOrShortId?.Trim() ?? "";
         if (requested.Length > 0
@@ -217,6 +225,7 @@ public sealed class BugReportService
                 Error: $"Report {shortId} is already being submitted.");
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (!TryConsumeCooldown(_lastSubmitTick, player, out double waitSeconds))
         {
             return new BugReportOutcome(
@@ -310,9 +319,6 @@ public sealed class BugReportService
         string id = BugReportStore.GenerateId(now);
 
         string trimmed = message.Trim();
-        string summary = trimmed.Length <= _options.MaxSummaryLength
-            ? trimmed
-            : BugReportRedactor.SliceHeadSafe(trimmed, _options.MaxSummaryLength);
         string description = !string.IsNullOrWhiteSpace(explicitDescription)
             ? explicitDescription.Trim()
             : (trimmed.Length > _options.MaxSummaryLength ? trimmed : "");
@@ -335,7 +341,7 @@ public sealed class BugReportService
             Status = BugReportStatus.Draft,
             Source = BugReportSource.InGame,
             Category = category,
-            Summary = summary,
+            Summary = trimmed,
             Description = description,
             Environment = BugReportDiagnostics.CaptureEnvironment(),
             Area = BugReportDiagnostics.CaptureArea(player),
@@ -372,7 +378,7 @@ public sealed class BugReportService
 
     async Task HandleCaptureAsync(Player player, string message, Func<string, Task> reply)
     {
-        if (message.Length < 3)
+        if (message.Length < MinSummaryLength)
         {
             await reply("Please provide a short bug description (at least 3 characters).");
             return;
@@ -452,12 +458,6 @@ public sealed class BugReportService
         {
             string idNote = requestedId.Length > 0 ? $"Report {requestedId} remains" : "Drafts remain";
             await reply($"Bug relay is disabled. {idNote} saved locally on the server.");
-            return;
-        }
-
-        if (BugReportStore.IsValidId(requestedId) && _inFlightIds.ContainsKey(requestedId))
-        {
-            await reply($"Report {BugReportIds.ShortCode(requestedId)} is already being submitted.");
             return;
         }
 
@@ -557,14 +557,36 @@ public sealed class BugReportService
 
         try
         {
-            var (updated, result) = await RunOffFrameAsync(
-                () => SubmitReportAsync(target, cancellationToken), cancellationToken).ConfigureAwait(false);
-            if (result.Sent && BugReportRelayClient.IsValidGitHubIssueUrl(result.IssueUrl))
-                return new BugReportOutcome(true, ReportId: updated.Id, ShortId: shortId, IssueUrl: result.IssueUrl);
+            return await RunOffFrameAsync(async () =>
+            {
+                BugReport latest = _store.Load(target.Id) ?? target;
+                if (string.Equals(latest.Status, BugReportStatus.Reported, StringComparison.OrdinalIgnoreCase))
+                {
+                    string? existingUrl = BugReportRelayClient.IsValidGitHubIssueUrl(latest.Submission?.IssueUrl)
+                        ? latest.Submission!.IssueUrl
+                        : null;
+                    return new BugReportOutcome(
+                        false,
+                        ReportId: latest.Id,
+                        ShortId: shortId,
+                        IssueUrl: existingUrl,
+                        Error: $"Report {shortId} was already reported.");
+                }
 
-            string safeError = BugReportRedactor.SanitizeSingleLine(result.Error, 200);
-            if (safeError.Length == 0) safeError = "Relay submission failed.";
-            return new BugReportOutcome(false, ReportId: updated.Id, ShortId: shortId, Error: safeError);
+                var (updated, result) = await SubmitReportAsync(latest, cancellationToken).ConfigureAwait(false);
+                if (result.Sent && BugReportRelayClient.IsValidGitHubIssueUrl(result.IssueUrl))
+                {
+                    return new BugReportOutcome(
+                        true,
+                        ReportId: updated.Id,
+                        ShortId: shortId,
+                        IssueUrl: result.IssueUrl);
+                }
+
+                string safeError = BugReportRedactor.SanitizeSingleLine(result.Error, 200);
+                if (safeError.Length == 0) safeError = "Relay submission failed.";
+                return new BugReportOutcome(false, ReportId: updated.Id, ShortId: shortId, Error: safeError);
+            }, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -620,7 +642,19 @@ public sealed class BugReportService
             {
                 try
                 {
-                    var (updated, result) = await SubmitReportAsync(report).ConfigureAwait(false);
+                    BugReport latest = _store.Load(report.Id) ?? report;
+                    if (string.Equals(latest.Status, BugReportStatus.Reported, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!IsPlayerStillHere(player)) return;
+                        string url = BugReportRelayClient.IsValidGitHubIssueUrl(latest.Submission?.IssueUrl)
+                            ? latest.Submission!.IssueUrl!
+                            : "(no URL)";
+                        await reply($"Report {BugReportIds.ShortCode(latest.Id)} was already reported: {url}")
+                            .ConfigureAwait(false);
+                        return;
+                    }
+
+                    var (updated, result) = await SubmitReportAsync(latest).ConfigureAwait(false);
                     if (!IsPlayerStillHere(player)) return;
 
                     string safeError = BugReportRedactor.SanitizeSingleLine(result.Error, 200);

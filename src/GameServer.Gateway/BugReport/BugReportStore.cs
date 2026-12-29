@@ -28,7 +28,7 @@ public sealed partial class BugReportStore : IBugReportStore
     readonly int _retentionLimit;
 
     [GeneratedRegex(
-        @"\Abr-\d{8}-\d{6}-(?:[23456789abcdefghjkmnpqrstvwxyz]{4}|[0-9a-f]{4})\z",
+        @"\Abr-\d{8}-\d{6}-[0-9a-f]{4}\z",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 250)]
     private static partial Regex ReportIdRegex();
