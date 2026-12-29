@@ -124,14 +124,16 @@ public static partial class Game
                 if (stacks != shown || sent.Source != state.Source || sent.Slow != state.SlowPerVine
                     || sent.Chaos != state.ChaosPerMinute)
                 {
-                    await HoldStackedPlayerDebuff(player, holder, ThornedVinesBuffRow, state.Source,
+                    // A new use during the send changes the state: what counts as sent is what went into it.
+                    var sending = (state.Source, Slow: state.SlowPerVine, Chaos: state.ChaosPerMinute);
+                    await HoldStackedPlayerDebuff(player, holder, ThornedVinesBuffRow, sending.Source,
                         new Dictionary<uint, int>
                         {
-                            [Stat.GraspingVinesMovementSpeedPlusPctFinal] = stacks * state.SlowPerVine,
-                            [Stat.BaseChaosDamageTakenPerMinute] = state.ChaosPerMinute,
+                            [Stat.GraspingVinesMovementSpeedPlusPctFinal] = stacks * sending.Slow,
+                            [Stat.BaseChaosDamageTakenPerMinute] = sending.Chaos,
                         }, (ushort)stacks);
                     shown = stacks;
-                    sent = (state.Source, state.SlowPerVine, state.ChaosPerMinute);
+                    sent = sending;
                 }
                 await AreaDelay(player, .05);
             }

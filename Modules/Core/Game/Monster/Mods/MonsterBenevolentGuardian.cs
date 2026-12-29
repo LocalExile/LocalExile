@@ -23,46 +23,51 @@ public static partial class Game
     static void StepBenevolentGuardiansLocked(GameArea area, Player? player,
         IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now)
     {
-        if (BenevolentGrants.TryGetValue(area, out var grants))
-            EndBenevolentGrants(grants, grant => now >= grant.Until);
-        for (int i = 0; i < living.Count; i++)
+        // The grant lists are read and changed under lock (area.Monsters): here, at a death and at the delayed end.
+        lock (area.Monsters)
         {
-            var owner = living[i].Monster;
-            if (owner.Rarity == MonsterRarity.Normal || !BenevolentCanPulse(owner)) continue;
-            var pulse = BenevolentPulses.GetOrCreateValue(owner);
-            if (now < pulse.Next) continue;
-            pulse.Next = now + BenevolentCooldown;
-            var at = owner.Walk.Position(now);
-            for (int j = 0; j < living.Count; j++)
+            if (BenevolentGrants.TryGetValue(area, out var grants))
+                EndBenevolentGrants(grants, grant => now >= grant.Until);
+            for (int i = 0; i < living.Count; i++)
             {
-                var (id, ally) = living[j];
-                if (ReferenceEquals(ally, owner) || !ally.Hostile || ally.Dead || ally.Life == 0 || ally.EntranceGrace
-                    || ally.OnNonLethalZero is not null
-                    || ally.Effects[Stat.MonsterAlliesCannotTakeDamagePulseOwner] != 0) continue;
-                var to = ally.Walk.Position(now);
-                double dx = to.X - at.X, dy = to.Y - at.Y;
-                if (dx * dx + dy * dy > BenevolentRadius * BenevolentRadius) continue;
-                grants ??= BenevolentGrants.GetValue(area, static _ => []);
-                if (grants.Any(grant => ReferenceEquals(grant.Ally, ally))) continue;
-                ally.SetTemporaryStats(BenevolentStatsKey, BenevolentStats);
-                area.Buffs.Set(id, BuffRows.Spec(BenevolentAllyBuff, owner.ObjectId, BenevolentStats,
-                    BenevolentDuration));
-                uint allyId = id, ownerId = owner.ObjectId;
-                var end = new StagedAttack(area, world =>
+                var owner = living[i].Monster;
+                if (owner.Rarity == MonsterRarity.Normal || !BenevolentCanPulse(owner)) continue;
+                var pulse = BenevolentPulses.GetOrCreateValue(owner);
+                if (now < pulse.Next) continue;
+                pulse.Next = now + BenevolentCooldown;
+                var at = owner.Walk.Position(now);
+                for (int j = 0; j < living.Count; j++)
                 {
-                    ally.RemoveTemporaryStats(BenevolentStatsKey);
-                    world.Buffs.Clear(allyId, BenevolentAllyBuff, ownerId);
-                });
-                var grant = new BenevolentGrant(owner, ally, now + BenevolentDuration, end);
-                grants.Add(grant);
-                // The step only comes every 15 frames: end the stat when the buff runs out. The step's own
-                // expiry backs this delayed end up.
-                var held = grants;
-                MonsterAreaAfter(player, area, BenevolentDuration, () =>
-                {
-                    EndBenevolentGrants(held, other => ReferenceEquals(other, grant));
-                    return Task.CompletedTask;
-                });
+                    var (id, ally) = living[j];
+                    if (ReferenceEquals(ally, owner) || !ally.Hostile || ally.Dead || ally.Life == 0
+                        || ally.EntranceGrace || ally.OnNonLethalZero is not null
+                        || ally.Effects[Stat.MonsterAlliesCannotTakeDamagePulseOwner] != 0) continue;
+                    var to = ally.Walk.Position(now);
+                    double dx = to.X - at.X, dy = to.Y - at.Y;
+                    if (dx * dx + dy * dy > BenevolentRadius * BenevolentRadius) continue;
+                    grants ??= BenevolentGrants.GetValue(area, static _ => []);
+                    if (grants.Any(grant => ReferenceEquals(grant.Ally, ally))) continue;
+                    ally.SetTemporaryStats(BenevolentStatsKey, BenevolentStats);
+                    area.Buffs.Set(id, BuffRows.Spec(BenevolentAllyBuff, owner.ObjectId, BenevolentStats,
+                        BenevolentDuration));
+                    uint allyId = id, ownerId = owner.ObjectId;
+                    var end = new StagedAttack(area, world =>
+                    {
+                        ally.RemoveTemporaryStats(BenevolentStatsKey);
+                        world.Buffs.Clear(allyId, BenevolentAllyBuff, ownerId);
+                    });
+                    var grant = new BenevolentGrant(owner, ally, now + BenevolentDuration, end);
+                    grants.Add(grant);
+                    // The step only comes every 15 frames: end the stat when the buff runs out. The step's own
+                    // expiry backs this delayed end up.
+                    var held = grants;
+                    MonsterAreaAfter(player, area, BenevolentDuration, () =>
+                    {
+                        lock (area.Monsters)
+                            EndBenevolentGrants(held, other => ReferenceEquals(other, grant));
+                        return Task.CompletedTask;
+                    });
+                }
             }
         }
     }
@@ -85,7 +90,9 @@ public static partial class Game
     // A dead or retired monster, as the carrier or as the ally.
     static void ClearBenevolentGuardianLocked(GameArea area, SpawnedMonster m)
     {
-        if (BenevolentGrants.TryGetValue(area, out var grants))
-            EndBenevolentGrants(grants, grant => ReferenceEquals(grant.Owner, m) || ReferenceEquals(grant.Ally, m));
+        lock (area.Monsters)
+            if (BenevolentGrants.TryGetValue(area, out var grants))
+                EndBenevolentGrants(grants,
+                    grant => ReferenceEquals(grant.Owner, m) || ReferenceEquals(grant.Ally, m));
     }
 }

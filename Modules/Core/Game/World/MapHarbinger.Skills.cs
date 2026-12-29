@@ -701,8 +701,9 @@ public static partial class MapHarbinger
 
         for (int i = area.Hazards.Count - 1; i >= 0; i--)
         {
-            // A closed runner sends nothing: the next one to run the area takes the casts and effects still to come.
-            if (player.Closed) break;
+            // A closed or leaving runner sends nothing: the next one to run the area takes the casts and effects still
+            // to come.
+            if (player.Closed || player.LeavingArea) break;
             var hazard = area.Hazards[i];
             try
             {
@@ -736,12 +737,14 @@ public static partial class MapHarbinger
                                 ? $"0x01ce harbinger actor 0x{hazard.SourceId:x} triggers skill "
                                     + $"0x{hazard.CastSkillId:x} at ({aim.X}, {aim.Y})"
                                 : null);
-                        if (hazard.CastAo is { } marker)
+                        if (hazard.CastAo is { } marker && !player.Closed && !player.LeavingArea)
                             await SpawnEffect(player, area, hazard.At, marker, hazard.CastAoSeconds);
                     }
                 }
                 if (hazard.DelayedHit is { } hit && !hazard.HitFired)
                 {
+                    // The runner may have left during the cast's sends: the hit stays for the next one.
+                    if (player.Closed || player.LeavingArea) break;
                     hazard.HitDelay -= dt;
                     if (hazard.HitDelay <= 0)
                     {
