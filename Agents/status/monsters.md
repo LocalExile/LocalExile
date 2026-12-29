@@ -34,9 +34,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Gardens map boss, the Chrome Iguana and the Undying Ravager drop Bladefall in timed volleys
   (`MercenaryBladefall.cs`).
 - The Sanguine Siren sends a line of blood bursts towards her target (`MonsterCascades.cs`, as the Sewer Goliath).
-- Ralakesh's Oak and Alira archers rain arrows through their trigger cascades: 3 and 5 rains on a line through the
-  target from a random direction (`MonsterCascades.cs`). Alira's rain lays no chaos cloud; Kraityn's archers have no
-  cascade yet.
 - A leap slam leaves its burning ground or caustic cloud where it lands, also after a miss (`LeaveLeapSlamGround`).
 - Simi, the Nature Touched, summons the Aspects of Simi (`MonsterMinions.cs`).
 - The Goddess of Purity, Asphyxia and the Torrent of Fear summon Pure Water elementals, the Mother of the Hive and the
@@ -765,9 +762,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;
-  14 monster mods are not supported and do not roll ([14](../docs/protocol/14-monster-packs.md) §5);
-  73 monster mods need systems the server lacks (auras on allies, monster skills, ailments on the player …) and do
-  not roll;
+  13 monster mods are not supported and do not roll ([14](../docs/protocol/14-monster-packs.md) §5);
   Drowned ignore their ground types; how near the player must come before an emerge monster rises is our choice;
   a layout that gives an area no boss room point stands its unique boss at the walk map's deepest cell from the
   entrance, so a new (area, seed) has its boss; the room points themselves are still what `-Walkmaps` captures
