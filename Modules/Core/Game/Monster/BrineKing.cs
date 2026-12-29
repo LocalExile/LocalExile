@@ -1033,7 +1033,8 @@ public static class BrineKing
         {
             if (QuestObjectTypes.Find(Wave) is { } info)
                 lock (player.QuestObjects)
-                    player.QuestObjects[id] = (new Quests.ObjectRule(player.Layout.Id, Wave, null), new(Wave, "", center.X, center.Y, 0, null, 0), info);
+                    player.QuestObjects[id] = (new Quests.ObjectRule(player.Layout.Id, Wave, null),
+                        new(Wave, "", center.X, center.Y, 0, null, 0), info);
         }
 
         async Task WaveState(Player runner, byte state)
