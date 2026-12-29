@@ -171,8 +171,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   blocks its shot.
   Ordinary monster spells use level-scaled `GrantedEffectStatSets` elemental/chaos base damage, native cast-speed
   modifiers and cooldowns, and on-screen reach capped by `spell_maximum_action_distance_+%`.
-  A hostile ranged monster whose attack uses no skill shape may step back from a player
-  inside its `MinimumAttackDistance`.
+  A hostile ranged monster whose attack uses no skill shape and reaches at least 6 cells past its
+  `MinimumAttackDistance` may step back from a player inside that distance.
   A monster notices at its MinAgroRange and gives up past its MaxAgroRange (twice the aggro range for a row
   without a MinAgroRange); a give-up ends the client's chase action with S→C 0x1ac before its Move (GGG's server
   does the same: 925 of 1166 live give-ups carried one, 3.29 capture; a predictive client needs it, a lockstep one

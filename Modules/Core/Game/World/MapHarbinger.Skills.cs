@@ -701,7 +701,7 @@ public static partial class MapHarbinger
 
         for (int i = area.Hazards.Count - 1; i >= 0; i--)
         {
-            // The casts and effects still to come are sent through the runner: the next one to run the area takes them.
+            // A closed runner sends nothing: the next one to run the area takes the casts and effects still to come.
             if (player.Closed) break;
             var hazard = area.Hazards[i];
             try

@@ -994,8 +994,10 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
   Hostile monsters neither chase nor swing while the entry grace period still protects the player.
   Chasers take surround cells around the player (`MonsterSurround`); a negative footprint keeps its direct approach.
   A ranged chaser (its first effect a ranged attack, or a ranged weapon) stands off: its first ring lies one cell inside
-  its reach (MonsterVarieties `MaximumAttackDistance`, the Sand Spitter's 30; `MinimumAttackDistance` 6 is not read
-  yet; a ranged spell user such as the Maven keeps the larger of that and its aggro range, as the map affixes gave it:
+  its reach (MonsterVarieties `MaximumAttackDistance`, the Sand Spitter's 30; `MinimumAttackDistance` does not move
+  the ring, but a hostile ranged monster whose attack uses no skill shape and reaches at least 6 cells past it may
+  step back from a player inside it;
+  a ranged spell user such as the Maven keeps the larger of its reach and aggro range, as the map affixes gave it:
   between 2026-11-02 and 2026-11-03 every ranged attacker had that, and Spitters shot from 65 cells while walking)
   and a full ring sends it inward, so it stops where its attack covers the player instead of walking to the melee
   contact ring (live 2026-10-29: Spitters chasing to the contact ring came in close).
