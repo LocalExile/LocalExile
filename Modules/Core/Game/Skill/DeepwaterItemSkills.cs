@@ -45,6 +45,9 @@ public static partial class Game
     public static bool IsDeepwaterItemSkillEffect(string? effectId) =>
         effectId is GhostCannonsEffect or BarnacleSnapEffect;
 
+    static int GhostCannonSplitCount(ProjectileProfile volley) =>
+        volley.CannotSplit ? 0 : Math.Min(volley.Split, ProjectileLimits.Count);
+
     // Each additional projectile creates a cannon. Each cannon still fires a single shot.
     static int GhostCannonCount(int basis, int projectiles)
     {
@@ -123,6 +126,11 @@ public static partial class Game
         {
             Count = 1,
             Pierce = volley.Pierce,
+            Split = GhostCannonSplitCount(volley),
+            CannotSplit = volley.CannotSplit,
+            SplitRange = volley.SplitRange,
+            SplitOnTerrain = volley.SplitOnTerrain,
+            SplitAtEndOfRange = volley.SplitAtEndOfRange,
             Speed = ProjectileSpeed.CellsPerSecond(meta?.Speed ?? 2200, _ => 0, _ => 0),
             Range = range,
         };

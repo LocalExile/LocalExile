@@ -110,7 +110,12 @@ public static partial class Game
             if (Get(Stat.KineticBoltForksApplyToZigZags) != 0)
                 Put(Stat.TheoreticalNumberOfForks, Math.Max(Get(Stat.TheoreticalNumberOfForks), profile.Fork));
         }
-        int split = volley.CannotSplit ? 0 : volley.Split;
+        int split = effectId switch
+        {
+            BoneNovaEffect or IcicleBurstEffect => ItemNovaSplitCount(volley),
+            GhostCannonsEffect => GhostCannonSplitCount(volley),
+            _ => volley.CannotSplit ? 0 : volley.Split,
+        };
         Put(Stat.VirtualProjectileNumberToSplit, split);
         if (arrows) Put(Stat.VirtualArrowNumberToSplit, split);
         Put(Stat.ProjectilesCannotSplit, volley.CannotSplit ? 1 : 0);

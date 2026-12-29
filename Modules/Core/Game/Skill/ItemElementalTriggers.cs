@@ -787,6 +787,9 @@ public static partial class Game
 
     const int ItemNovaRayLimit = 24;
 
+    static int ItemNovaSplitCount(ProjectileProfile volley) =>
+        volley.CannotSplit ? 0 : Math.Min(volley.Split, ItemNovaRayLimit);
+
     static bool ExecuteItemAttackNovaLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
         uint originTargetId, (int X, int Y) centre, double now)
     {
@@ -826,27 +829,42 @@ public static partial class Game
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
                 var volley = GatewayProjectileDefaults.Resolve(effectId, Get, 1, attack: true);
                 int projCount = Math.Min(ItemNovaRayLimit, volley.Count);
-                int hitsPerRay = volley.CannotPierce ? 1 : volley.Pierce < 0
-                    ? nearby.Length : (int)Math.Min(nearby.Length, 1L + volley.Pierce);
+                int splits = ItemNovaSplitCount(volley);
                 var hitSet = new HashSet<uint>();
                 for (int p = 0; p < projCount; p++)
                 {
                     double angle = Math.Tau * p / projCount;
-                    double rx = Math.Cos(angle), ry = Math.Sin(angle);
+                    FireRay(centre, Math.Cos(angle), Math.Sin(angle), nearby, primary: true);
+                }
+
+                bool Available(uint id, SpawnedMonster m) =>
+                    !hitSet.Contains(id) && m is { Hostile: true, Dead: false, Life: > 0,
+                        Invulnerable: false, Asleep: false, OwnerId: null }
+                    && !MonsterAsleep(player, id) && MonsterPresent(player, id, m);
+
+                void FireRay((int X, int Y) origin, double rx, double ry,
+                    KeyValuePair<uint, SpawnedMonster>[] candidates, bool primary)
+                {
+                    int hitsPerRay = volley.CannotPierce ? 1 : volley.Pierce < 0
+                        ? candidates.Length : (int)Math.Min(candidates.Length, 1L + volley.Pierce);
                     for (int hit = 0; hit < hitsPerRay; hit++)
                     {
                         uint bestId = 0;
                         SpawnedMonster? bestMonster = null;
                         double bestDist = double.MaxValue;
-                        for (int i = 0; i < nearby.Length; i++)
+                        foreach (var (id, m) in candidates)
                         {
-                            var (id, m) = nearby[i];
-                            if (id == originTargetId || hitSet.Contains(id)
-                                || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
-                                || MonsterAsleep(player, id) || !MonsterPresent(player, id, m))
-                                continue;
+                            if (!Available(id, m)) continue;
+                            // A converting nova starts on the struck enemy. A normal nova radiates away from it.
+                            if (id == originTargetId)
+                            {
+                                if (!primary || splits == 0 || hit != 0) continue;
+                                bestId = id;
+                                bestMonster = m;
+                                break;
+                            }
                             var pos = m.Walk.Position(now);
-                            double dx = pos.X - centre.X, dy = pos.Y - centre.Y;
+                            double dx = (double)pos.X - origin.X, dy = (double)pos.Y - origin.Y;
                             double along = dx * rx + dy * ry;
                             if (along < 0 || along > range) continue;
                             double perp = Math.Abs(dx * ry - dy * rx);
@@ -859,6 +877,7 @@ public static partial class Game
                         }
                         if (bestMonster is null) break;
                         hitSet.Add(bestId);
+                        var contact = primary && splits > 0 ? bestMonster.Walk.Position(now) : default;
                         int blockedPct = 0;
                         if (MonsterBlocks(bestMonster, rng, spell: false, now, gem.Stats, playerStats,
                             projectile: true, playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: local))
@@ -887,6 +906,36 @@ public static partial class Game
                         }
                         CommitAcceptedHitLocked(player, bestId, bestMonster, accepted, damage, now, effectId,
                             playerKill: true, skill: gem.Stats, stun: stun);
+                        if (primary && splits > 0 && SplitAt(contact)) break;
+                    }
+                }
+
+                // Match the runtime's nearest-target order. Split children may pierce but never split again.
+                bool SplitAt((int X, int Y) contact)
+                {
+                    double reach = Math.Min(range, volley.SplitRange ?? volley.ChainRange);
+                    var targets = player.Area.MonstersNear(contact, (int)range).ToArray();
+                    int fired = 0;
+                    var ordered = targets.OrderBy(pair => DistanceSquared(pair.Value)).ThenBy(pair => pair.Key);
+                    foreach (var (id, m) in ordered)
+                    {
+                        if (fired == splits) break;
+                        if (!Available(id, m)) continue;
+                        double distance = Math.Sqrt(DistanceSquared(m));
+                        if (distance > reach) continue;
+                        var pos = m.Walk.Position(now);
+                        double x = distance > 0 ? (pos.X - contact.X) / distance : 1;
+                        double y = distance > 0 ? (pos.Y - contact.Y) / distance : 0;
+                        FireRay(contact, x, y, targets, primary: false);
+                        fired++;
+                    }
+                    return fired > 0;
+
+                    double DistanceSquared(SpawnedMonster m)
+                    {
+                        var pos = m.Walk.Position(now);
+                        double x = (double)pos.X - contact.X, y = (double)pos.Y - contact.Y;
+                        return x * x + y * y;
                     }
                 }
             }
