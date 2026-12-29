@@ -211,7 +211,8 @@ public static partial class Game
             };
         var playerStats = CharacterPlayerStats(player);
         // A trap or mine says which it is: the gem's supports may differ by the time it releases.
-        var placedKind = placedMine is bool mine ? (Trap: !mine, Mine: mine) : from is not null ? PlacedKind(supported) : default;
+        var placedKind = placedMine is bool mine ? (Trap: !mine, Mine: mine)
+            : from is not null ? PlacedKind(supported) : default;
         bool fromPlaced = from is not null && (placedKind.Trap || placedKind.Mine);
         if (fromPlaced)
             shot = shot with
@@ -371,7 +372,8 @@ public static partial class Game
         double dps = toxic && id != "ToxicRainAltX" && !damageContext.Suppressed
             ? ToxicPodDps(Get, Own, totem is not null, placedKind.Trap, placedKind.Mine, recentMine)
                 * (mirage ? MirageDamageFactor(own) : 1) * podDamageFactor
-                * CoveredInSpidersMore(damageContext.ActualCaster.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal)) : 0;
+                * CoveredInSpidersMore(
+                    damageContext.ActualCaster.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal)) : 0;
         if (totem is not null && dps > 0)
             dps *= DamageFactor(Own(Stat.SupportTotemDamagePlusPctFinal))
                 * DamageFactor(Own(Stat.SupportAdditionalTotemDamagePlusPctFinal));

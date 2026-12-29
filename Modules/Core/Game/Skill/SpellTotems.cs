@@ -207,7 +207,8 @@ public static partial class Game
         if (TotemProxySpeed(player, gem.Effect, skill, null, 0) is int speed)
             payload[Stat.CastSpeedPlusPct] = speed;
         if (SkillsFor(player).IsAttack(gem.Effect))
-            AddProxyAttackStats(player, payload, TotemCasterStats(CharacterPlayerStats(player)), TotemAttackSeconds(player, skill));
+            AddProxyAttackStats(player, payload, TotemCasterStats(CharacterPlayerStats(player)),
+                TotemAttackSeconds(player, skill));
         var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
         return proxy is null ? null : proxy with { Parent = (player.Id, skill) };
     }

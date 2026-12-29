@@ -536,7 +536,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats, int speed)
     {
         bool unarmed = weapon is { ItemClass: null, Melee: true };
-        if (unarmed) speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
+        if (unarmed)
+            speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         int handMore = stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPctFinal);
         if (handMore != 0) speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + handMore / 100d));
         if (stats.GetValueOrDefault(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) is int coveredMore and not 0)

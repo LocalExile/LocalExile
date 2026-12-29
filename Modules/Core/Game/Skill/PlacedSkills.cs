@@ -2536,7 +2536,8 @@ public static partial class Game
         if (HasPlacedBurn(placed.Own))
         {
             int Get(uint n) => GolemStat(placed.Own, n) + GolemStat(playerStats, n);
-            var damage = PlacedBurnDamage(player, placed.Own, playerStats, placed.Offense?.Caster ?? PlacedCasterStats(playerStats),
+            var damage = PlacedBurnDamage(player, placed.Own, playerStats,
+                placed.Offense?.Caster ?? PlacedCasterStats(playerStats),
                 placed.Mine, fireTrap, skitterMore, damageMore, now);
             int baseDuration = Get(Stat.BaseSkillEffectDuration);
             double seconds = SkillDurationModifiers.Seconds(baseDuration > 0 ? baseDuration : 1750,

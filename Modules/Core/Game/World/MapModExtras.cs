@@ -161,7 +161,8 @@ public static partial class Game
                 foreach (var ally in allies)
                 {
                     // Already risen: MakeMonsterAlly does not reach one that waits buried.
-                    uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where, ally.Mods, MonsterModSet.None,
+                    uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where,
+                        ally.Mods, MonsterModSet.None,
                         onRevived: (_, risen) => risen.NoRewards = true, unrisen: false);
                     if (id != 0) await MakeMonsterAlly(player, id, SynthesisAllySeconds);
                 }
@@ -272,10 +273,13 @@ public static partial class Game
         var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
         if (MapRevives(player.Area, m.ObjectId)) return;
         lock (state.Risen) state.Queued.Add(m.ObjectId);
-        lock (state.Rising) state.Rising.Add(new(AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false, valdo ? m : null, m.ObjectId));
+        lock (state.Rising)
+            state.Rising.Add(new(AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false,
+                valdo ? m : null, m.ObjectId));
     }
 
-    /// <summary>Whether a revival has this body already (queued or taken), or raised this monster: no other one takes it.</summary>
+    /// <summary>Whether a revival has this body already (queued or taken), or raised this monster: no other one takes
+    /// it.</summary>
     internal static bool MapRevives(GameArea area, uint id)
     {
         if (!MapExtras.TryGetValue(area, out var state)) return false;
@@ -322,7 +326,8 @@ public static partial class Game
         lock (state.Rising)
         {
             state.Rising.RemoveAll(r => r.Body == m.ObjectId);
-            state.Rising.Add(new(AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, true, null, m.ObjectId));
+            state.Rising.Add(new(AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At,
+                m.Mods, true, null, m.ObjectId));
         }
     }
 
@@ -421,7 +426,8 @@ public static partial class Game
             && RandomRolls.Chance(SynthesisedStat(mods, m, GivesModsToKiller), 100, Random.Shared) && m.Mods.Affixes.Any())
             player.StolenMods.Steal(m.Mods, ItemsFor(player).Mods, AreaTime(player), 20);
         if (!RevivalKeeps(player.Area, m.ObjectId)
-            && RandomRolls.Chance(SynthesisedStat(mods, m, ResurrectAsAlly), 100, Random.Shared) && m.Variety is { } variety)
+            && RandomRolls.Chance(SynthesisedStat(mods, m, ResurrectAsAlly), 100, Random.Shared)
+            && m.Variety is { } variety)
         {
             var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
             // The ally takes this body (MapRevives): nothing else stands it up a second time.

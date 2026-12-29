@@ -645,7 +645,8 @@ public static partial class Game
         bool mapAgony = saved.NoRewards && variety.Id == CreepingAgonyActor
             && MapModsOf(player)?.Get(Stat.MapContainsCreepingAgony) > 0;
         // Set at admission: a restored one that still waits buried (MonsterEmerge) never reaches owned.
-        Action<uint, SpawnedMonster>? marks = saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
+        Action<uint, SpawnedMonster>? marks =
+            saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
         {
             m.NoRewards |= saved.NoRewards;
             m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;

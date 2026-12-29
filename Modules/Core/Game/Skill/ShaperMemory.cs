@@ -296,7 +296,8 @@ public static partial class Game
                     + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
                     + Get(increased)) / 100d)
                     * Math.Max(0, 1 + Get(Stat.DotMultiplierPlus) / 100d) * more
-                    * Game.SupportedDotMore(type, Get) * CoveredInSpidersMore(Get(Stat.CoveredInSpidersDamagePlusPctFinal));
+                    * Game.SupportedDotMore(type, Get)
+                    * CoveredInSpidersMore(Get(Stat.CoveredInSpidersDamagePlusPctFinal));
                 packet = packet.Add(type, new(amount, amount));
             }
             for (long at = finish + step; at <= until; at += step)

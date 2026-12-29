@@ -540,12 +540,16 @@ public static partial class MonsterSkills
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (spectre ? !MercenarySpectreCorpse(corpse, use) : raises || eats ? !UsableHostileCorpse(corpse) || raises && Game.MapRevives(player.Area, id) : revives ? !RevivableCorpse(player.Area, corpse) : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
+            if (spectre ? !MercenarySpectreCorpse(corpse, use)
+                : raises || eats ? !UsableHostileCorpse(corpse) || raises && Game.MapRevives(player.Area, id)
+                : revives ? !RevivableCorpse(player.Area, corpse)
+                : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
-                : eats ? fromMonster <= use.Reach : fromMonster <= a.Range && (raises || offering || spectre || revives || fromPlayer <= use.Reach);
+                : eats ? fromMonster <= use.Reach
+                : fromMonster <= a.Range && (raises || offering || spectre || revives || fromPlayer <= use.Reach);
             double priority = eats || offering || spectre || revives ? fromMonster : fromPlayer;
             if (!fits || priority > bestDistance || (priority == bestDistance && id >= bestId)) continue;
             (best, bestDistance, bestId) = ((id, corpse, at), priority, id);
@@ -681,7 +685,8 @@ public static partial class MonsterSkills
                 unrisen: false, extraStats: size, extraMods: modifiers, ownedCurrent: Current,
                 extraKit: BossKits.SummonKit(player, zombie, caster.Level),
                 ownedAdmission: () => Current() && FleshrendCanRaise(player, id, use)
-                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse) && UsableHostileCorpse(corpse)
+                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse)
+                    && UsableHostileCorpse(corpse)
                     && !Game.MapRevives(player.Area, bodyId),
                 owned: (raisedId, raised) =>
                 {

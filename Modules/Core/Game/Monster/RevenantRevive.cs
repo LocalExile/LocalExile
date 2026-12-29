@@ -5,22 +5,27 @@ using static Game;
 
 /// <summary>The Revenants' Revive Undead (GrantedEffects 5147): an undead corpse stands up again, and bursts after it
 /// dies for a part of its maximum life (revenant_revive_explode_damage_%) once the skill's effect duration has passed.
-/// Using the body before then cancels the burst. The client tables give the percentage and the duration; reading them as
-/// a share of maximum life and a delay from death is this server's choice, as are the physical secondary damage, the radius below
+/// Using the body before then cancels the burst. The client tables give the percentage and the duration; reading
+/// them as
+/// a share of maximum life and a delay from death is this server's choice, as are the physical secondary damage, the
+/// radius below
 /// and one corpse a cast.</summary>
 public static partial class MonsterSkills
 {
     internal const int RevenantReviveUndead = 5147;
 
     /// <summary>A hostile ordinary undead body. Not one a player's Desecrate or Unearth placed, not a spectre corpse an
-    /// item placed, not one a map effect stands up or has raised, and not one left out of the monsters remaining (what a
+    /// item placed, not one a map effect stands up or has raised, and not one left out of the monsters remaining
+    /// (what a
     /// Revenant or a reviving pack raised).</summary>
     static bool RevivableCorpse(GameArea area, SpawnedMonster corpse) =>
-        UsableHostileCorpse(corpse) && !corpse.CreatedAsCorpse && corpse.Rarity != MonsterRarity.Unique && !corpse.ExcludedFromRemaining
+        UsableHostileCorpse(corpse) && !corpse.CreatedAsCorpse && corpse.Rarity != MonsterRarity.Unique
+        && !corpse.ExcludedFromRemaining
         && !Game.IsSpectreCorpse(corpse) && !Game.MapRevives(area, corpse.ObjectId)
         && corpse.Variety is { Supported: true } variety && MonsterModRolls.HasVarietyTag(variety.Row, "undead");
 
-    static async Task RevenantRevive(Player player, uint id, SpawnedMonster caster, int action, uint corpseId, MonsterAttack a)
+    static async Task RevenantRevive(Player player, uint id, SpawnedMonster caster, int action, uint corpseId,
+        MonsterAttack a)
     {
         var area = player.Area;
         var instance = player.Instance;
@@ -75,10 +80,13 @@ public static partial class Game
     {
         var area = player.Area;
         var instance = player.Instance;
-        // shortcut: the burst and the "do not stand up again" record are not saved, and the burst is queued once. After a
-        // module reload or a saved area's restore the risen one leaves its body unburst, and restless dead can stand it up
+        // shortcut: the burst and the "do not stand up again" record are not saved, and the burst is queued once. After
+        // a
+        // module reload or a saved area's restore the risen one leaves its body unburst, and restless dead can stand it
+        // up
         // again. Its no-reward mark stays. Upgrade by saving the record with the monster.
-        // On the area's clock, not the killer's output guard: the others still take it after the killer leaves. With nobody
+        // On the area's clock, not the killer's output guard: the others still take it after the killer leaves. With
+        // nobody
         // left the delay waits with the area's frames.
         StagedAttack.After(player, burst.Delay, async () =>
         {
@@ -97,10 +105,14 @@ public static partial class Game
                 if (!Here(peer)) continue;
                 // One connection going away must not spare the others or leave the body.
                 // A peer may finish moving to another area while its hit waits to be sent.
-                try { await ArenaHazards.Hit(peer, id, m, hit, Inside, () => Here(peer) && Current(), actorSource: false); }
+                try
+                {
+                    await ArenaHazards.Hit(peer, id, m, hit, Inside, () => Here(peer) && Current(), actorSource: false);
+                }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
                 {
-                    Console.WriteLine($"[gateway] {peer.Connection.Remote} revive burst of 0x{id:x} not delivered: {ex.Message}");
+                    Console.WriteLine(
+                        $"[gateway] {peer.Connection.Remote} revive burst of 0x{id:x} not delivered: {ex.Message}");
                 }
             }
             // chosen again: the actor may have left while the hits were sent

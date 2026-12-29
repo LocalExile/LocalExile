@@ -910,7 +910,8 @@ public static partial class Game
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
                 Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? walkerImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage, CausticTrail = mercenaryTrail, TravelDebuff = travelDebuff,
-                        OnStop = rocMarker ? stop => RocMortarMarker.Land(player, projectileArea, id, m, stop, origin) : null,
+                        OnStop = rocMarker
+                            ? stop => RocMortarMarker.Land(player, projectileArea, id, m, stop, origin) : null,
                         LightningArrowTargets = IsMercenaryLightningArrow(nativeEffect)
                             ? SkillStat(Stat.LightningArrowMaximumNumberOfExtraTargets) : 0,
                         LightningArrowRadius = IsMercenaryLightningArrow(nativeEffect)

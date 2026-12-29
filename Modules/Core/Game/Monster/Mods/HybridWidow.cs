@@ -3,7 +3,8 @@ using GameServer.Core;
 using GameServer.Core.World;
 
 /// <summary>Hybrid Widow (Arachnid Tomb's boss, MonsterVarieties 2606 to 2608) carries the daemon mod
-/// <c>MonsterCoverInSpidersDaemon</c>, whose daemon has GrantedEffect 6237 <c>CoverInSpiders</c> (cooldown 20 s; stat set
+/// <c>MonsterCoverInSpidersDaemon</c>, whose daemon has GrantedEffect 6237 <c>CoverInSpiders</c> (cooldown 20 s;
+/// stat set
 /// 6245: movement speed +100%, 50% less damage, 50% less attack and cast speed, for 10 s; debuff row 781).</summary>
 public static partial class Game
 {
@@ -51,7 +52,8 @@ public static partial class Game
         }
     }
 
-    /// <summary>Casts on every player in the boss arena room the boss stands in ("will no longer apply unless you are in
+    /// <summary>Casts on every player in the boss arena room the boss stands in ("will no longer apply unless you are
+    /// in
     /// the boss' arena", 2.4.1), or, outside any arena, within its attack range.</summary>
     static async Task CastCoverInSpiders(Player player, ConcurrentDictionary<uint, double> widows, uint id,
         SpawnedMonster boss, double now)
@@ -61,7 +63,8 @@ public static partial class Game
         var layout = player.Layout;
         var at = boss.Walk.Position(now);
         double reach = boss.Variety?.AttackRange ?? 8;
-        var arena = RoomAt(layout, at) is { } room && (IsBossArenaRoom(layout, room) || RoomHasBossSpawnPoint(room)) ? room : null;
+        var arena = RoomAt(layout, at) is { } room && (IsBossArenaRoom(layout, room) || RoomHasBossSpawnPoint(room))
+            ? room : null;
         // Checked again right before each application: a player may transfer, die, enter a grace period or walk out
         // while the one before is awaited.
         bool Covers(Player p)
@@ -82,7 +85,8 @@ public static partial class Game
             if (key is Stat.BaseMovementVelocityPlusPct or Stat.CoveredInSpidersDamagePlusPctFinal
                 or Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal)
                 stats[key] = value;
-        Console.WriteLine($"[map-content] hybrid-widow boss 0x{id:x} casts CoverInSpiders on {targets.Length} player(s)");
+        Console.WriteLine(
+            $"[map-content] hybrid-widow boss 0x{id:x} casts CoverInSpiders on {targets.Length} player(s)");
         foreach (var target in targets)
         {
             // The boss may have died or left the area while the application before was awaited.
@@ -92,7 +96,8 @@ public static partial class Game
             try { await AddPlayerDebuff(target, CoveredInSpidersDebuffRow, id, stats, seconds); }
             catch (Exception ex)
             {
-                Console.WriteLine($"[map-content] hybrid-widow debuff on {CharacterName(target)} failed: {ex.GetType().Name}: {ex.Message}");
+                Console.WriteLine($"[map-content] hybrid-widow debuff on {CharacterName(target)} failed: "
+                    + $"{ex.GetType().Name}: {ex.Message}");
             }
         }
     }

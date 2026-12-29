@@ -27,7 +27,8 @@ internal static class RocMortarMarker
             releasedFrom: origin);
     }
 
-    internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster sentinel, ProjectileVector stop,
+    internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster sentinel,
+        ProjectileVector stop,
         ProjectileVector released)
     {
         (int X, int Y) at = ((int)Math.Round(stop.X), (int)Math.Round(stop.Y));

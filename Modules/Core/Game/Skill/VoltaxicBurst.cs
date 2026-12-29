@@ -203,7 +203,8 @@ public static partial class Game
         AddVoltaxicBurstMark(player, monsterId, skillId, effect, own, supports, now, radius, damageMore, playerOwned,
             companionBlast, fromTotem: false);
 
-    static void AddVoltaxicBurstMark(Player player, uint monsterId, ushort skillId, int effect, IReadOnlyDictionary<uint, int> own,
+    static void AddVoltaxicBurstMark(Player player, uint monsterId, ushort skillId, int effect,
+        IReadOnlyDictionary<uint, int> own,
         IReadOnlyList<GemSupports.Applied> supports, double now, int radius, double damageMore, bool playerOwned,
         Action<VoltaxicBurstDeath, double>? companionBlast, bool fromTotem)
     {
@@ -344,7 +345,8 @@ public static partial class Game
                     * (double)TotemAllowance(Player, gem.Effect, spell.Stats, caster) / 100);
                 TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
                     ailmentDamageMore: stackMore,
-                    onHit: id => AddVoltaxicBurstMark(Player, id, totem.SkillId, gem.Effect, spell.Stats, spell.Supports, now, radius,
+                    onHit: id => AddVoltaxicBurstMark(Player, id, totem.SkillId, gem.Effect, spell.Stats,
+                        spell.Supports, now, radius,
                         damageMore: corpseMore * Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d),
                         playerOwned: false, companionBlast: null, fromTotem: true));
             });

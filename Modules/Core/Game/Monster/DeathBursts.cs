@@ -56,7 +56,8 @@ public static partial class Game
         using (ProjectileMutation(actor, advance: false))
         {
             // re-checked under the area's mutation scope: an actor that left in between would scope the wrong area
-            if (Here(actor) && DeathBursts.Removable(m.CorpseConsumed, ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)))
+            if (Here(actor)
+                && DeathBursts.Removable(m.CorpseConsumed, ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)))
             {
                 m.CorpseConsumed = true;
                 area.Monsters.Remove(id);

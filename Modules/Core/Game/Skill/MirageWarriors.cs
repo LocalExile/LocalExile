@@ -1181,7 +1181,8 @@ public static partial class Game
                     : SupportedHitInputsFor(player, skillId, weapon: off, capturedGem: admittedGem);
                 string? effectId = SkillsFor(player).EffectId(gem.Effect);
                 bool splitDualStrike = offInputs is not null && IsDualStrike(effectId);
-                double coveredMore = CoveredInSpidersMore(playerStats.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal));
+                double coveredMore =
+                    CoveredInSpidersMore(playerStats.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal));
                 DamagePacket WeaponHit(SupportedHitInputs main, SupportedHitInputs? second, DamageRange addedPhysical)
                 {
                     DamagePacket Contact(SupportedHitInputs source) =>

@@ -1909,7 +1909,8 @@ public static partial class Game
     static double WintertideDpsFor(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats,
         int stages, double now, PlacedAreaHit? placement, bool totem)
     {
-        var caster = placement is null ? playerStats : placement.Device.Offense?.Caster ?? PlacedCasterStats(playerStats);
+        var caster = placement is null ? playerStats
+            : placement.Device.Offense?.Caster ?? PlacedCasterStats(playerStats);
         var merged = MergeSkillStats(caster, gem.Stats);
         int Get(uint key) => merged.GetValueOrDefault(key);
         int Own(string name) => BrandStat(gem.Stats, name);

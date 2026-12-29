@@ -78,7 +78,8 @@ public static partial class Game
                     || id.Contains("Bond", StringComparison.Ordinal)
                     || id.Contains("Mark", StringComparison.Ordinal)
                     || id.Contains("Souls", StringComparison.Ordinal)
-                    // Corpse-utility spells deal no direct hit damage and need a corpse, so none is picked as the attack
+                    // Corpse-utility spells deal no direct hit damage and need a corpse, so none is picked as the
+                    // attack
                     // here (e.g. Avian Retch's BirdmanConsumeCorpse; MonsterKits adds the Revenants' Revive Undead).
                     || id.Contains("Revive", StringComparison.Ordinal)
                     || id.Contains("ConsumeCorpse", StringComparison.Ordinal)
