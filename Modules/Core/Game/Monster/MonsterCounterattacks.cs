@@ -178,11 +178,12 @@ public static partial class Game
         if (cold?.GetValueOrDefault(Stat.MaximumColdDamageToReturnWhenHit) is > 0 and var maximum)
         {
             int minimum = Math.Clamp(cold.GetValueOrDefault(Stat.MinimumColdDamageToReturnWhenHit), 0, maximum);
-            EnqueueMonsterThorns(player, DamageType.Cold, minimum, maximum, "Cold Thorns");
+            EnqueueMonsterThorns(player, monster, DamageType.Cold, minimum, maximum, "Cold Thorns");
         }
         // Fire Enrage burns whoever hits the monster while it stands.
         if (monster.Effects.MaxFireThorns is > 0 and var most)
-            EnqueueMonsterThorns(player, DamageType.Fire, Math.Clamp(monster.Effects.MinFireThorns, 0, most), most, "Fire Enrage");
+            EnqueueMonsterThorns(player, monster, DamageType.Fire,
+                Math.Clamp(monster.Effects.MinFireThorns, 0, most), most, "Fire Enrage");
         if (MonsterSkills.ActiveSkillBuff(monster, 2442, now) is not null)
             QueueLightningReprisalLocked(player, monster, now);
     }
@@ -230,7 +231,8 @@ public static partial class Game
             });
     }
 
-    static void EnqueueMonsterThorns(Player player, DamageType type, int minimum, int maximum, string source)
+    static void EnqueueMonsterThorns(Player player, SpawnedMonster monster, DamageType type, int minimum, int maximum,
+        string source)
     {
         int epoch = player.IncomingHitEpoch;
         var session = ProjectilesFor(player);
@@ -244,7 +246,7 @@ public static partial class Game
                 int amount = minimum == maximum ? maximum
                     : (int)player.IncomingHitRandom.NextInt64(minimum, (long)maximum + 1);
                 ApplySelfHitLocked(player, DamagePacket.Of(type, amount, amount),
-                    AreaTime(player), reflectedElemental: true);
+                    AreaTime(player), reflectedElemental: true, source: monster);
             }
             await SendPlayerEnergyShield(player);
             if (player.PlayerMana != manaBefore) await SendPlayerMana(player, $"mana after {source}");

@@ -2682,12 +2682,14 @@ public static partial class Game
                     bool skitter = false;
                     bool chainTriggered = !placed.Mine && now >= placed.DetonateAt;
                     bool mineScheduled = placed.Mine && double.IsFinite(placed.DetonateAt);
+                    double ownerDist = Dist(placed.At, playerAt);
                     if (!chainTriggered && !mineScheduled && !placed.SkitterTriggered
-                        && (placed.Landed || now >= placed.LandAt) && Dist(placed.At, playerAt) <= 100)
+                        && (placed.Landed || now >= placed.LandAt) && ownerDist <= 100)
                     {
                         var bot = player.Reservations.Fighters.Values
                             .Where(g => g.Definition.Kind.StartsWith("Skitter", StringComparison.Ordinal)
-                                && !g.Monster.Dead && g.Monster.Life > 0 && now >= g.NextOrb)
+                                && !g.Monster.Dead && g.Monster.Life > 0 && now >= g.NextOrb
+                                && ownerDist <= SkitterBotReach(g, now))
                             .MinBy(g => Dist(g.Monster.Walk.Position(now), placed.At));
                         if (bot is not null && SkitterPlacedHasTarget(player, placed, now))
                         {
