@@ -28,8 +28,9 @@ public static class RecoverySourceScope
         current.Value = source;
         return new Restore(previous);
     }
-
-    /// <summary>Clears the ambient source for the work running now (a posted check that must not report under the source
+    /// <summary>Clears the ambient source for the work running now (a posted check that must not report under the
+    /// source of the work that raised it); a scope still open in the caller restores it on the caller's own flow.
+    /// </summary>
     /// of the work that raised it); a scope still open in the caller restores it on the caller's own flow.</summary>
     public static void Clear() => current.Value = null;
 
