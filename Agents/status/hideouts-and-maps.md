@@ -632,8 +632,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.
   Cast speed only shortens a cast: on the Glacial Cage, Stone Gaze, Freezebolt and minion Towers (client cooldowns)
-  it touches only the cast-time floor, and it leaves alone Lightning Storm and the Chilling and Seismic Towers
-  (the server's own intervals). In the client (3.29.3d)
+  it touches only the cast-time floor; it shortens Lightning Storm's cast, not its cooldown, and leaves alone the
+  Chilling and Seismic Towers (the server's own intervals). In the client (3.29.3d)
   Scout and Sentinel Towers kept their pace beside an Empowering Tower; the other towers and the anoints were not
   compared there.
   Docs: [Blight](../docs/game/blight.md).
