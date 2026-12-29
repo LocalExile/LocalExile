@@ -731,8 +731,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   no charge icon seen on the client).
 - Benevolent rares give allies within 50 five seconds of damage immunity every six seconds (the pulsing glow seen on
   3.29.3d; the immunity not tried there).
-- A Marketplace statue, Marceus the Emperor Radiant statue or a Perandus guard under Tempest Shield lashes back
-  with lightning on a block (headless only).
+- A Marceus statue (The Marketplace's or a map's), the Emperor Radiant statue or a Perandus guard under Tempest Shield
+  lashes back with lightning on a block (headless only).
 
 ## Not working yet
 
