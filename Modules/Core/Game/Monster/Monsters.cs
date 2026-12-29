@@ -981,7 +981,8 @@ public static partial class Game
 
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
         MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods,
-        Action<uint, SpawnedMonster>? onRevived = null, SpawnedMonster? corpse = null, bool bulk = false)
+        Action<uint, SpawnedMonster>? onRevived = null, SpawnedMonster? corpse = null, bool bulk = false,
+        uint? from = null)
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false, bulk: bulk,
@@ -992,7 +993,13 @@ public static partial class Game
             {
                 MonsterBrains.SetAggro(monster, true);
                 if (corpse is not null) monster.NoRewards = monster.ExcludedFromRemaining = true;
-            }, onAdmission: onRevived);
+            },
+            // The source is set at admission (a buried body gets no owned callback), before the caller's callback.
+            onAdmission: (revivedId, monster) =>
+            {
+                monster.SpawnedBy = from ?? corpse?.ObjectId;
+                onRevived?.Invoke(revivedId, monster);
+            });
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
@@ -4708,7 +4715,7 @@ public static partial class Game
                     desecrate.Radius * m.Effects.AreaScaleFactor, groundSeconds,
                     combatParticipants: m.CombatParticipants, expectedArea: player.Area);
             }
-            await DesecrateMonsterCorpses(player, m, MercenaryDesecrate, areaAim, Current);
+            await DesecrateMonsterCorpses(player, id, m, MercenaryDesecrate, areaAim, Current);
             return false;
         }
         if (a.Effect == MercenarySmokeMine)
@@ -4944,7 +4951,7 @@ public static partial class Game
             for (int cast = 0; cast <= repeats && (cast == 0 || await NextCast(cast)); cast++)
                 await MonsterAreaHit(player, id, m, RepeatedCast(player, m, a, cast), action, areaAim, radius, seq, reaveFrom: null);
             if (a.Effect == FleshrendDesecrate)
-                await DesecrateMonsterCorpses(player, m, FleshrendDesecrate, areaAim,
+                await DesecrateMonsterCorpses(player, id, m, FleshrendDesecrate, areaAim,
                     () => MonsterActionCurrent(player, id, m, action));
             return false;
         }
