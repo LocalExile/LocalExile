@@ -1059,13 +1059,16 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
                 var at = peer.Walk.Position(now);
                 // The whole stretch flown since the last step: a step can be longer than the meteor is wide.
                 var (miss, x, y) = MeteorPass(at, lastX, lastY, ball.X, ball.Y);
-                if (miss > MeteorReach || !ball.Struck.Add(peer)) continue;
+                // One who cannot be hit neither takes the meteor nor counts as struck: it flies on to those behind.
+                if (miss > MeteorReach || peer.Paused || peer.Immune || InGracePeriod(peer)
+                    || !ball.Struck.Add(peer)) continue;
                 balls.Remove(ball);
                 await RemoveEffect(ball.Id);
                 var cell = ((int)Math.Round(x), (int)Math.Round(y));
                 await Effect(player, cell, MeteorImpactArt, 1.4, 1.4f);
-                Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor 0x{ball.Id:x} hit at {cell} "
-                    + $"after {now - ball.MovedAt ?? 0:0.00}s of flight");
+                if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                    Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor 0x{ball.Id:x} hit at {cell} "
+                        + $"after {now - ball.MovedAt ?? 0:0.00}s of flight");
                 var attack = Attack(player, AtlasBosses.ExarchBugMortarEffect);
                 await Hit(peer, attack with { Damage = attack.Damage.Scale(1.45) }, cell);
                 break;
@@ -1347,8 +1350,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, orb, () => create,
                 still: () => balls.Any(ball => ball.Id == orb), awaitBirth: false));
         }
-        Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor line {linesReleased} of {wallLines}: "
-            + $"gap {gap}+{wallDestroyed} of {wallProjectiles}");
+        if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor line {linesReleased} of {wallLines}: "
+                + $"gap {gap}+{wallDestroyed} of {wallProjectiles}");
     }
 
     protected override async Task OnIntermissionAborted(Player player)

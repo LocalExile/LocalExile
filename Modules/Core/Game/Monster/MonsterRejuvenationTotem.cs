@@ -11,6 +11,9 @@ public static partial class Game
     static readonly RuleTable<GameArea, Dictionary<uint, MonsterRejuvenationSource>> MonsterRejuvenationTotems = new();
     static readonly RuleTable<SpawnedMonster, MonsterRejuvenationSource> MonsterRejuvenationRecipients = new();
 
+    // The areas this module load has already looked through for standing totems.
+    static readonly RuleTable<GameArea, object> MonsterRejuvenationRestored = new();
+
     // The aura's row and base radius are the ones the player's Rejuvenation Totem uses (TotemAuras).
     static void RegisterMonsterRejuvenationTotemLocked(Player player, uint id, SpawnedMonster totem)
     {
@@ -27,21 +30,26 @@ public static partial class Game
     static bool MonsterRejuvenationTotemStands(SpawnedMonster totem, double now) =>
         !totem.Dead && totem.Life > 0 && totem.ExpiresAt > now;
 
-    // A module reload empties the table while the totems keep standing. A totem's body is known by the attack
-    // BossKits.BodyAttack gave it; the caster's own kit attack is no proxy.
+    // A module reload empties the table while the totems keep standing, so each area is looked through once per load
+    // (a later totem registers as it spawns). A totem's body is known by the attack BossKits.BodyAttack gave it; the
+    // caster's own kit attack is no proxy.
     static void RestoreMonsterRejuvenationTotemsLocked(GameArea area, Player[] players,
         IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now)
     {
+        if (MonsterRejuvenationRestored.TryGetValue(area, out _)) return;
+        Player? viewer = null;
+        for (int i = 0; viewer is null && i < players.Length; i++)
+            if (ReferenceEquals(players[i].Area, area)) viewer = players[i];
+        if (viewer is null) return;
+        MonsterRejuvenationRestored.AddOrUpdate(area, area);
         var registered = MonsterRejuvenationTotems.TryGetValue(area, out var totems) ? totems : null;
-        foreach (var (id, monster) in living)
+        for (int i = 0; i < living.Count; i++)
+        {
+            var (id, monster) = living[i];
             if (monster.Attack is { Effect: MonsterRejuvenationTotemEffect, Proxy: true, Summon: null }
                 && MonsterRejuvenationTotemStands(monster, now) && registered?.ContainsKey(id) != true)
-                foreach (var player in players)
-                    if (ReferenceEquals(player.Area, area))
-                    {
-                        RegisterMonsterRejuvenationTotemLocked(player, id, monster);
-                        break;
-                    }
+                RegisterMonsterRejuvenationTotemLocked(viewer, id, monster);
+        }
     }
 
     static void StepMonsterRejuvenationTotemsLocked(GameArea area, Player[] players,

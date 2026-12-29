@@ -40,10 +40,13 @@ static class BreachMassFlicker
         double segment = seconds / count;
         for (int strike = 0; strike < count; strike++)
         {
-            if (!await WaitMonsterActionTime(player, id, boss, action, start + segment * (strike + .25))) return;
+            // The strikes outlast a runner who dies or leaves: another living player's view carries them on.
+            double blink = start + segment * (strike + .25);
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, boss, action, blink)))
+                return;
             var center = (X: 0, Y: 0);
             bool landed = true;
-            bool sent = await SendMonsterAction(player, id, boss, action, () =>
+            byte[]? Blink()
             {
                 double now = AreaTime(player);
                 var targets = (player.Instance?.PlayersExcept(player.Id).Prepend(player) ?? [player])
@@ -67,11 +70,19 @@ static class BreachMassFlicker
                 }
                 boss.Walk.Teleport(landing.X, landing.Y, now);
                 return MonsterPositionCorrection(id, boss, landing);
-            });
+            }
+            while (!await SendMonsterAction(player, id, boss, action, Blink) && landed)
+            {
+                // Unsent because the runner dropped out after the wait: send it through another one.
+                var gone = player;
+                if (!ContinueMonsterAction(ref player,
+                        await WaitSharedMonsterAction(player, id, boss, action, blink))
+                    || ReferenceEquals(gone, player)) return;
+            }
             // No player to strike, or a blocked landing: only this strike is left out.
             if (!landed) continue;
-            if (!sent) return;
-            if (!await WaitMonsterActionTime(player, id, boss, action, start + segment * (strike + .75))) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, boss, action,
+                    start + segment * (strike + .75)))) return;
             await MonsterAreaHit(player, id, boss, attack, action, center,
                 attack.AreaRadius * boss.Effects.AreaScaleFactor, sequence);
         }
