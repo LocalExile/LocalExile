@@ -1238,7 +1238,7 @@ public sealed class MonsterModCatalog
         return [.. result];
     }
 
-    // spawnTag: a tag the spawn adds that no MonsterVarieties row carries (essence_monster, abyss_monster, an area's
+    // spawnTag: a tag the spawn adds, which the variety's own row may lack (essence_monster, abyss_monster, an area's
     // delve_monster); Mods.SpawnWeight_Tags weighs some affixes 0 for it.
     (ModCatalog.Mod Mod, int Weight)[] CachedPool(MonsterModTables tables, MonsterCatalog.Variety variety,
         MonsterRarity rarity, bool alone, int level, bool unsupported, string? spawnTag = null) =>
