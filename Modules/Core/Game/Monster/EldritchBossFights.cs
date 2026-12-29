@@ -964,7 +964,8 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     readonly List<RollingBall> balls = [];
     // A meteor is the client's own projectile of the CleansingFireWall row, which the client flies at the row's speed.
     const double MeteorSpan = 64, MeteorReach = 5.5;
-    static readonly double MeteorSpeed = ProjectileSpeed.CellsPerSecond(AtlasBosses.ExarchFireWallShot.Speed, _ => 0, _ => 0);
+    static readonly double MeteorSpeed =
+        ProjectileSpeed.CellsPerSecond(AtlasBosses.ExarchFireWallShot.Speed, _ => 0, _ => 0);
     // Meteors of one line share Struck: projectiles of one cast do not shotgun.
     sealed class RollingBall(uint orb, double x, double y, double vx, double vy, double starts, HashSet<Player> struck)
     {
@@ -1049,7 +1050,8 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             else if (now >= ball.Starts)
             {
                 ball.MovedAt = now;
-                var move = ProjectileHeight.Terrain.MoveTo(ball.Id, ball.End.X, ball.End.Y, (float)(MeteorSpan / MeteorSpeed));
+                var move = ProjectileHeight.Terrain.MoveTo(ball.Id, ball.End.X, ball.End.Y,
+                    (float)(MeteorSpan / MeteorSpeed));
                 await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, ball.Id, move, null));
             }
             foreach (var peer in watchers)
@@ -1062,7 +1064,8 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
                 await RemoveEffect(ball.Id);
                 var cell = ((int)Math.Round(x), (int)Math.Round(y));
                 await Effect(player, cell, MeteorImpactArt, 1.4, 1.4f);
-                Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor 0x{ball.Id:x} hit at {cell} after {now - ball.MovedAt ?? 0:0.00}s of flight");
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor 0x{ball.Id:x} hit at {cell} "
+                    + $"after {now - ball.MovedAt ?? 0:0.00}s of flight");
                 var attack = Attack(player, AtlasBosses.ExarchBugMortarEffect);
                 await Hit(peer, attack with { Damage = attack.Damage.Scale(1.45) }, cell);
                 break;
@@ -1111,8 +1114,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             {
                 if (ball.MovedAt is not double moved) continue;
                 double flown = Math.Min(now - moved, MeteorSpan / MeteorSpeed);
-                area.Delta.Add(ball.Id, ProjectileHeight.Terrain.StopAt(ball.Id, (int)Math.Round(ball.FromX + ball.Vx * flown),
-                    (int)Math.Round(ball.FromY + ball.Vy * flown)), null, only: player);
+                var stop = ProjectileHeight.Terrain.StopAt(ball.Id, (int)Math.Round(ball.FromX + ball.Vx * flown),
+                    (int)Math.Round(ball.FromY + ball.Vy * flown));
+                area.Delta.Add(ball.Id, stop, null, only: player);
                 area.Delta.Add(ball.Id, ProjectileHeight.Terrain.MoveTo(ball.Id, ball.End.X, ball.End.Y,
                     (float)Math.Max(.05, MeteorSpan / MeteorSpeed - flown)), null, only: player);
             }
@@ -1339,7 +1343,8 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, orb, () => create,
                 still: () => balls.Any(ball => ball.Id == orb), awaitBirth: false));
         }
-        Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor line {linesReleased} of {wallLines}: gap {gap}+{wallDestroyed} of {wallProjectiles}");
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor line {linesReleased} of {wallLines}: "
+            + $"gap {gap}+{wallDestroyed} of {wallProjectiles}");
     }
 
     protected override async Task OnIntermissionAborted(Player player)
