@@ -2681,7 +2681,7 @@ public static partial class Game
                 && reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Landing)
             {
                 var area = Player.Area;
-                var from = LobbedBurstFrom(Player, value.Position, p.Direction, p.FlightDistance);
+                var from = LobbedBurstFrom(Player, value.Position, p.Direction, OwnFlight(p, value.Position));
                 Enqueue(() => ImpactBreachBatSpine(Player, area, spine, (x, y), from, reason));
             }
             // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (CausticGround.cs) using the

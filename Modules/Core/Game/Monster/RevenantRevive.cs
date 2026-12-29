@@ -107,7 +107,7 @@ public static partial class Game
                 // The send gate asks Here again: a peer may finish moving to another area while its hit waits.
                 try
                 {
-                    await ArenaHazards.Hit(peer, id, m, hit, Inside, () => Here(peer) && Current(), actorSource: false);
+                    await ArenaHazards.Hit(peer, id, m, hit, Inside, () => Here(peer) && Current());
                 }
                 catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex))
                 {
