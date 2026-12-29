@@ -63,12 +63,16 @@ public sealed class BreachBosses
 
     static WildBossState? WildOf(InstanceState instance)
     {
-        lock (WildStatesLock)
+        if (WildStates.TryGetValue(instance, out var fast))
         {
-            if (WildStates.TryGetValue(instance, out var known))
+            if (!fast.Retired) return fast;
+            lock (WildStatesLock)
             {
-                if (!known.Retired) return known;
-                WildStates.Remove(instance);
+                if (WildStates.TryGetValue(instance, out var known))
+                {
+                    if (!known.Retired) return known;
+                    WildStates.Remove(instance);
+                }
             }
         }
         if (!instance.ContentState.TryGetValue(WildStateKey, out var text)) return null;
@@ -106,9 +110,7 @@ public sealed class BreachBosses
     internal static async Task RetireWildBossIfLoaded(InstanceState instance, GameArea area, uint bossId)
     {
         if (bossId == 0) return;
-        WildBossState? state;
-        lock (WildStatesLock)
-            if (!WildStates.TryGetValue(instance, out state) || state.Retired) return;
+        if (!WildStates.TryGetValue(instance, out var state) || state.Retired) return;
         if (!state.BossStates.TryUpdate(bossId, 2, 0))
         {
             if (!state.BossStates.TryGetValue(bossId, out var existing) || existing != 2) return;
@@ -120,17 +122,19 @@ public sealed class BreachBosses
             var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
             if (rec is not null)
             {
+                uint[] adds = [.. rec.Adds];
+                rec.Adds.Clear();
+                rec.Dead = true;
+                state.BossStates.TryRemove(bossId, out _);
+                TrySaveWild(instance, state, "dismiss-fallback");
                 var liveMembers = instance.PlayersExcept(0)
                     .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
                         && ReferenceEquals(p.Area, area)).ToList();
-                try { await RemoveWildBossAdds(instance, area, rec, liveMembers); }
+                try { await RemoveWildBossAdds(instance, area, rec.BossId, adds, liveMembers); }
                 catch (Exception e)
                 {
                     Console.WriteLine($"[breach] Vruun 0x{bossId:x}: fallback add cleanup failed: {e.Message}");
                 }
-                rec.Dead = true;
-                TrySaveWild(instance, state, "dismiss-fallback");
-                state.BossStates.TryRemove(bossId, out _);
             }
             else if (!state.InFlightSpawns.ContainsKey(bossId))
             {
@@ -326,8 +330,8 @@ public sealed class BreachBosses
 
     public async Task StepWild(Player runner, double seconds)
     {
-        if (runner.Instance is not { } instance || WildOf(instance) is not { } state || !Current(runner) || runner.Paused
-            || !IsMonsterRunner(runner)) return;
+        if (runner.Instance is not { } instance || !Current(runner) || runner.Paused || !IsMonsterRunner(runner)
+            || WildOf(instance) is not { } state) return;
         var area = runner.Area;
         if (state.Retired || state.BossStates.IsEmpty) return;
         if (!await state.Gate.WaitAsync(0)) return;
@@ -345,10 +349,13 @@ public sealed class BreachBosses
                 if (state.BossStates.TryGetValue(rec.BossId, out var curState) && curState == 2)
                 {
                     var members = Members(runner);
+                    uint[] adds = [.. rec.Adds];
+                    rec.Adds.Clear();
                     rec.Dead = true;
                     state.BossStates.TryRemove(rec.BossId, out _);
-                    dirty = true;
-                    try { await RemoveWildBossAdds(instance, area, rec, members); }
+                    TrySaveWild(instance, state, "step");
+                    dirty = false;
+                    try { await RemoveWildBossAdds(instance, area, rec.BossId, adds, members); }
                     catch (Exception e)
                     {
                         Console.WriteLine($"[breach] Vruun 0x{rec.BossId:x}: retired cleanup failed: {e.Message}");
@@ -363,12 +370,15 @@ public sealed class BreachBosses
                 if (boss is null || boss.Dead || boss.Life == 0)
                 {
                     var members = Members(runner);
+                    uint[] adds = [.. rec.Adds];
+                    rec.Adds.Clear();
                     rec.Dead = true;
                     bool removedState = state.BossStates.TryRemove(rec.BossId, out var bossState);
+                    TrySaveWild(instance, state, "step");
+                    dirty = false;
                     if (removedState && bossState == 2)
                     {
-                        dirty = true;
-                        try { await RemoveWildBossAdds(instance, area, rec, members); }
+                        try { await RemoveWildBossAdds(instance, area, rec.BossId, adds, members); }
                         catch (Exception e)
                         {
                             Console.WriteLine(
@@ -377,11 +387,10 @@ public sealed class BreachBosses
                         if (state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
                         continue;
                     }
-                    dirty = true;
                     try
                     {
                         await CleanupWildBoss(
-                            runner, instance, area, rec, members, state.Atlas ?? BreachAtlas.From(runner));
+                            runner, instance, area, rec, adds, members, state.Atlas ?? BreachAtlas.From(runner));
                     }
                     catch (Exception e)
                     {
@@ -449,32 +458,28 @@ public sealed class BreachBosses
     }
 
     static async Task RemoveWildBossAdds(
-        InstanceState instance, GameArea area, WildBossRecord rec, IReadOnlyList<Player> members)
+        InstanceState instance, GameArea area, uint bossId, IReadOnlyList<uint> adds, IReadOnlyList<Player> members)
     {
-        try
+        foreach (uint addId in adds)
         {
-            foreach (uint addId in rec.Adds)
+            if (area.Monsters.Remove(addId, out var m) || area.DormantRoster.Remove(addId, out m))
             {
-                if (area.Monsters.Remove(addId, out var m) || area.DormantRoster.Remove(addId, out m))
-                {
-                    m.Dead = true;
-                    m.Life = 0;
-                    m.ActionGeneration++;
-                }
-                instance.World.MonsterOrigins.TryRemove(addId, out _);
-                area.Buffs.Removed(addId);
-                await SendRemovalToMembers(instance, area, members, rec.BossId, addId);
+                m.Dead = true;
+                m.Life = 0;
+                m.ActionGeneration++;
             }
+            instance.World.MonsterOrigins.TryRemove(addId, out _);
+            area.Buffs.Removed(addId);
+            await SendRemovalToMembers(instance, area, members, bossId, addId);
         }
-        finally { rec.Adds.Clear(); }
     }
 
     static async Task CleanupWildBoss(
         Player runner, InstanceState instance, GameArea area,
-        WildBossRecord rec, List<Player> members, BreachAtlas atlas)
+        WildBossRecord rec, IReadOnlyList<uint> adds, List<Player> members, BreachAtlas atlas)
     {
         var rng = AreaRng(runner);
-        await RemoveWildBossAdds(instance, area, rec, members);
+        await RemoveWildBossAdds(instance, area, rec.BossId, adds, members);
 
         int baseBlood = atlas.BossHivebloodInsteadOfGold ? 240 : 140;
         foreach (var member in members)
@@ -527,28 +532,39 @@ public sealed class BreachBosses
             var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
             if (rec is null)
             {
-                if (!state.InFlightSpawns.ContainsKey(bossId))
-                    state.BossStates.TryRemove(new KeyValuePair<uint, int>(bossId, 2));
+                if (state.InFlightSpawns.ContainsKey(bossId)) return;
+                state.BossStates.TryRemove(new KeyValuePair<uint, int>(bossId, 2));
+                if (area.Monsters.Remove(bossId, out var residual)
+                    || area.DormantRoster.Remove(bossId, out residual))
+                {
+                    residual.Dead = true;
+                    residual.Life = 0;
+                    residual.Aggro = false;
+                    residual.ActionGeneration++;
+                    instance.World.MonsterOrigins.TryRemove(bossId, out _);
+                    area.Buffs.Removed(bossId);
+                    var liveMembers = instance.PlayersExcept(0)
+                        .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
+                            && ReferenceEquals(p.Area, area)).ToList();
+                    try { await SendRemovalToMembers(instance, area, liveMembers, bossId, bossId); }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine($"[breach] Vruun 0x{bossId:x}: dismiss cleanup failed: {e.Message}");
+                    }
+                }
                 return;
             }
+            uint[] adds = [.. rec.Adds];
+            rec.Adds.Clear();
             rec.Dead = true;
             state.BossStates.TryRemove(rec.BossId, out _);
+            TrySaveWild(instance, state, "dismiss");
             var members = instance.PlayersExcept(0)
-                .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)).ToList();
+                .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)
+                    && ReferenceEquals(p.Area, area)).ToList();
             try
             {
-                foreach (uint addId in rec.Adds)
-                {
-                    if (area.Monsters.Remove(addId, out var add) || area.DormantRoster.Remove(addId, out add))
-                    {
-                        add.Dead = true;
-                        add.Life = 0;
-                        add.ActionGeneration++;
-                    }
-                    instance.World.MonsterOrigins.TryRemove(addId, out _);
-                    area.Buffs.Removed(addId);
-                    await SendRemovalToMembers(instance, area, members, rec.BossId, addId);
-                }
+                await RemoveWildBossAdds(instance, area, rec.BossId, adds, members);
             }
             finally
             {
@@ -569,11 +585,6 @@ public sealed class BreachBosses
                 catch (Exception e)
                 {
                     Console.WriteLine($"[breach] Vruun 0x{bossId:x}: dismiss cleanup failed: {e.Message}");
-                }
-                finally
-                {
-                    rec.Adds.Clear();
-                    TrySaveWild(instance, state, "dismiss");
                 }
             }
         }
@@ -1155,9 +1166,7 @@ public sealed class BreachBosses
 
     internal void MarkWildBossKilled(InstanceState instance, uint objectId)
     {
-        WildBossState? wild;
-        lock (WildStatesLock)
-            if (!WildStates.TryGetValue(instance, out wild) || wild.Retired || wild.BossStates.IsEmpty) return;
+        if (!WildStates.TryGetValue(instance, out var wild) || wild.Retired || wild.BossStates.IsEmpty) return;
         wild.BossStates.TryUpdate(objectId, 1, 0);
     }
 
@@ -1165,7 +1174,8 @@ public sealed class BreachBosses
     {
         var killer = kill.Player;
         if (killer.Instance is not { } instance) return;
-        MarkWildBossKilled(instance, kill.Monster.ObjectId);
+        if (kill.Monster.VarietyId == WildBossId)
+            MarkWildBossKilled(instance, kill.Monster.ObjectId);
         if (!_warcryMarks.TryGetValue(instance, out var marks)
             || !marks.TryRemove(kill.Monster.ObjectId, out var mark)) return;
         var at = (kill.Monster.X, kill.Monster.Y);
