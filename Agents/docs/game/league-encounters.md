@@ -77,6 +77,12 @@ Confirmed `0x016b` choices start a wave. Early withdrawal uses `0x016a`. The las
 because the client disables the decision buttons without a next reward.
 Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
 Monster loot is held during a fighting round and drops stacked around the altar when the round succeeds; a failed round forfeits it.
+The client sinks a dead trial member by itself (1 s wait, then the 10 s `corpse_sink_time_ms` of
+`UltimatumMonsterBase.ot`); a removal cuts the sink short, so the corpse is removed 12 s after its kill work and death
+message settle. Members still alive when a round or the trial ends are disintegrated and removed; that state
+does not sink (`SetPreventCorpseSinking`). Hostile monsters that came from a member (summons, on-death spawns, revived
+monsters, Desecrate corpses, and theirs) are treated as the trial's (whether their often non-Ultimatum types sink is
+not seen).
 
 The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
 `0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory
@@ -255,8 +261,9 @@ start an arm; kills of monsters created 62 to 85 cells from a piece did, one cre
 
 3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, every kill, poewiki), so no other
 reward pool rolls them. No Abyss spawns inside a Breach Hive (3.29.2): the Breach module answers
-`GameEvents.LeagueContentBlockedAt` for the Hive's area (its purple area once placed, else the outer wall ring's reach
-round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its Abyss. A map's
+`GameEvents.LeagueContentBlockedAt` for the Hive's area (its wall/spawner footprint once placed, else the outer wall
+ring's reach round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its
+Abyss. A map's
 manual Hive whose centre is not known before placement keeps the whole map clear of Abyss (defensive fallback).
 Without a scarab, the final pit of an area of level 78 or more can open the Abyssal Depths ("rarely" on the wiki; 10%
 ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and following its monster family (Lich). Like

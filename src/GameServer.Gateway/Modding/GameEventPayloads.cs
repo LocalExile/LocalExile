@@ -5,6 +5,8 @@ using GameServer.Modding;
 /// <summary>A monster: its <c>MonsterVarieties.dat</c> id, name, level, rarity and where it is (cells).</summary>
 public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameServer.Core.Protocol.Instance.MonsterRarity Rarity, int X, int Y)
 {
+    /// <summary>Optional party snapshot taken before kill notifications or shared credit can be deferred.</summary>
+    public IReadOnlyList<Player>? RecipientsAtDeath { get; init; }
     /// <summary>Retained world identity; zero for callers without a registered object.</summary>
     public uint ObjectId { get; init; }
     /// <summary>The monster whose summoning skill brought this one, when it is a summoned minion.</summary>
@@ -16,6 +18,13 @@ public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameS
 /// or redirection, and <paramref name="Damage"/> the total life and energy shield lost to the hit.</summary>
 public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMonster Attacker, GameServer.Core.World.DamagePacket Incoming,
     GameServer.Core.World.DamagePacket Taken, int Damage, bool Blocked, double Now);
+
+/// <summary>A hit a player took outside a monster's own hit (<see cref="GameEvents.SelfHitTaken"/>): reflected and
+/// thorns damage, a released impale, or the player's own self-damage. <paramref name="Source"/> is the monster that
+/// dealt it back, or null for the player's own. <paramref name="Incoming"/>, <paramref name="Taken"/> and
+/// <paramref name="Damage"/> are as in <see cref="MonsterHitTaken"/>.</summary>
+public sealed record SelfHitTaken(Player Player, SpawnedMonster? Source, GameServer.Core.World.DamagePacket Incoming,
+    GameServer.Core.World.DamagePacket Taken, int Damage, bool Reflected, double Now);
 
 /// <summary>A hit applied to a monster (<see cref="GameEvents.MonsterHitDealt"/>), after mitigation, avoidance, and
 /// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale bonus,

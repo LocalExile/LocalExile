@@ -441,6 +441,8 @@ public static class GameEventOwners
 /// CommittedOutput instead requires handlers to commit gameplay synchronously and append primitive output there.</summary>
 public sealed record KillContext(Player Player, SpawnedMonster Monster, string VarietyId, (int X, int Y) At)
 {
+    /// <summary>Optional party snapshot taken before kill notifications or shared credit can be deferred.</summary>
+    public IReadOnlyList<Player>? RecipientsAtDeath { get; init; }
     // Attributed owned kills still dispatch league content; only owner-specific triggers filter this flag.
     public bool PlayerKill { get; init; } = true;
     public bool CreditedByGravebind { get; init; }
@@ -830,6 +832,42 @@ public static class GameEvents
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterSpawnStats), ex); }
         }
         return sum;
+    }
+
+    /// <summary>Snapshot a specific encounter's recipients synchronously at death. Return null for
+    /// unrelated varieties. The first matching provider supplies both kill notifications.</summary>
+    public static readonly GameEvent<Func<Player, string, IReadOnlyList<Player>?>> KillRecipients = new();
+
+    // Distinguish an unrelated kill from a tracked encounter with no eligible recipients.
+    static readonly IReadOnlyList<Player> UntrackedKill = new List<Player>();
+
+    public static void FreezeKillRecipients(Player player, SpawnedMonster monster) =>
+        monster.PendingKillRecipients = CaptureKillRecipients(player, monster) ?? UntrackedKill;
+
+    public static IReadOnlyList<Player>? TakeKillRecipients(Player player, SpawnedMonster monster)
+    {
+        var pending = Interlocked.Exchange(ref monster.PendingKillRecipients, null);
+        if (ReferenceEquals(pending, UntrackedKill)) return null;
+        // Scripted kills can enter the kill pipeline directly without a lethal combat hit.
+        return pending ?? CaptureKillRecipients(player, monster);
+    }
+
+    static IReadOnlyList<Player>? CaptureKillRecipients(Player player, SpawnedMonster monster)
+    {
+        if (monster.Variety is not { } variety) return null;
+        foreach (var (owner, run) in KillRecipients.SubscribersArray(player))
+        {
+            try
+            {
+                if (run(player, variety.Id) is { } recipients) return recipients;
+            }
+            catch (Exception ex)
+            {
+                GameEventOwners.Failed(owner, nameof(KillRecipients), ex);
+                return [];
+            }
+        }
+        return null;
     }
 
     /// <summary>A hostile monster died by the player's hand, after its kill was committed (<see cref="Kill"/> runs inside the commit).</summary>
@@ -2008,6 +2046,9 @@ public static class GameEvents
     /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
+    /// <summary>Fired under the combat lock after a hit that is not a monster's own is applied to a player: reflected
+    /// and thorns damage, a released impale, or self-damage. A player already dead does not raise it.</summary>
+    public static readonly GameEvent<Action<SelfHitTaken>> SelfHitTaken = new();
     /// <summary>Damage over time a player takes (ailments, degens, grounds), by type, after resistances and damage taken
     /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock. Legacy ground
     /// sources that only supply an aggregate amount can report their physical share but cannot identify the other types.</summary>
@@ -2109,6 +2150,19 @@ public static class GameEvents
             if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
+        }
+    }
+
+    public static void RunSelfHitTaken(SelfHitTaken hit)
+    {
+        var snapshot = SelfHitTaken.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(hit.Player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, hit.Player)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(SelfHitTaken), ex); }
         }
     }
 

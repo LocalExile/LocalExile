@@ -115,7 +115,9 @@ public static class GatewayProjectileModifiers
             if (p.CountConsumer == ProjectileCountConsumer.Primary)
             {
                 p = p with { Count = 1, Split = p.Split + Math.Max(0, extra) };
-                modifiers = modifiers with { ExtraProjectiles = 0 };
+                // Ghostly Artillery uses the same bonus for its cannon row and for each shot's splits.
+                if (get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToNumberOfSummonedGhostCannons) == 0)
+                    modifiers = modifiers with { ExtraProjectiles = 0 };
             }
             // Arrow Nova's payload cannot split, but its landing volley uses the supported skill's split budget.
             else if (p.CountConsumer == ProjectileCountConsumer.Children && p.CannotSplit

@@ -676,7 +676,11 @@ public static class VillageTownService
     // Typed output admission keeps snapshot/deduplication together in predictive and framed areas.
     static Task PublishStateAsync(Player player, VillageTownState state, bool force)
     {
-        if (!player.Connection.Connected) return Task.CompletedTask;
+        var expectedInstance = player.Instance;
+        bool StillHere() => player.Connection.Connected && !player.Closed && !player.LeavingArea
+            && !Program.OutputEnded(player) && player.Connection.Ended?.Task.IsCompleted != true
+            && ReferenceEquals(player.Instance, expectedInstance);
+        if (!StillHere()) return Task.CompletedTask;
         return G.SendWorldBatch(player, [], _ =>
         {
             lock (state.Gate)
@@ -695,7 +699,7 @@ public static class VillageTownService
                 return new OutputBatch(OutputRecord.Immediate(InstanceVillage.FullVillageState(snapshot),
                     "0x02c9[0x04] full village state"));
             }
-        });
+        }, still: StillHere);
     }
 
     public static async Task SyncWorkersAsync(Player player, VillageTownState? existing = null)

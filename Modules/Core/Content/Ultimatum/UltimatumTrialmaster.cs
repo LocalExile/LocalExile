@@ -813,13 +813,14 @@ public sealed partial class UltimatumModule
         if (ids is not null) RemoveSharedIdsDeferred(area, ids, actor);
     }
 
-    static void RemoveSharedIdsDeferred(GameArea area, IReadOnlyList<uint> ids, Player? actor = null)
+    static void RemoveSharedIdsDeferred(GameArea area, IReadOnlyList<uint> ids, Player? actor = null,
+        string label = "Ultimatum Trialmaster ended")
     {
         if (ids.Count == 0) return;
         void Clear(GameArea world)
         {
             foreach (uint id in ids)
-                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), "Ultimatum Trialmaster ended");
+                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), label);
         }
         if (!area.Driven || area.Owned)
         {
@@ -828,7 +829,7 @@ public sealed partial class UltimatumModule
         }
         if (actor is not null)
             foreach (uint id in ids)
-                area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, actor, "Ultimatum Trialmaster ended");
+                area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, actor, label);
         area.Defer(Clear);
     }
 

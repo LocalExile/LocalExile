@@ -189,7 +189,8 @@ public static partial class Game
                     owned: (_, monster) => MonsterBrains.SetAggro(monster, true),
                     onAdmission: (raisedId, monster) =>
                     {
-                        MarkRaised(area, id, raisedId); monster.NoRewards = true; KeepRevivalMarks(monster);
+                        MarkRaised(area, id, raisedId); monster.NoRewards = true; monster.SpawnedBy = id;
+                        KeepRevivalMarks(monster);
                     });
                 if (revived != 0) await SendWorldRemoval(player, id, "Soul Conduit revives a corpse");
             }

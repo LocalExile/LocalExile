@@ -537,6 +537,8 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::Yugul.CleanupOnUnload());
         module.Lifetime.Own(global::Arakaali.CleanupOnUnload());
         module.Lifetime.Own(global::DepravedTrinity.CleanupOnUnload());
+        GameEvents.MonsterKilled.Add(id, global::DepravedTrinity.OnMonsterKilled);
+        GameEvents.Kill.Add(id, global::DepravedTrinity.OnKill);
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::DepravedTrinity.Use);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::DepravedTrinity.PlayerStats);
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DepravedTrinity.Leaving(player));

@@ -1119,8 +1119,10 @@ public static class MonsterKits
                     for (int i = 0; i < summon.Count && Still(); i++)
                     {
                         var place = swarm ? CampaignBossHelpers.RingSpot(player, at, startAngle + i * Math.Tau / summon.Count, 4 + i % 5) : at;
-                        await SpawnMonster(player, summoned, m.Level, MonsterRarity.Normal, place.X, place.Y,
-                            alone: true, ownedAdmission: Still, owned: (_, child) => child.NoRewards = summon.NoRewards);
+                        // The source is set at admission: a buried body gets no owned callback.
+                        await SpawnPackMonster(0, player, summoned, m.Level, MonsterRarity.Normal, place.X, place.Y,
+                            alone: true, ownedAdmission: Still, onAdmission: (_, child) => child.SpawnedBy = id,
+                            owned: (_, child) => child.NoRewards = summon.NoRewards);
                     }
                 }
                 continue;

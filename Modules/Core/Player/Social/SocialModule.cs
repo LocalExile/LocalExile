@@ -138,6 +138,7 @@ public sealed class SocialModule : IModule
         GameEvents.GuildTagQuery.Add(module.Manifest.Id, GuildFeature.TagOf);
         GameEvents.GuildCanManageStash.Add(module.Manifest.Id, GuildFeature.CanManageStash);
         module.Lifetime.Own(new GuildCleanup());
+        if (Saves.IsOpen) GuildFeature.WarmOnline();
         GameEvents.Packet(InstanceGuilds.CreateId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             await GuildFeature.Create(player, InstanceGuilds.ReadText(bytes));

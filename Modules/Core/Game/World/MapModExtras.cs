@@ -31,7 +31,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     sealed record PendingRevival(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
-        (int X, int Y) Where, MonsterModSet Mods, bool Rewards, SpawnedMonster? Corpse, uint Body);
+        (int X, int Y) Where, MonsterModSet Mods, bool Rewards, SpawnedMonster? Corpse, uint From);
 
     sealed class MapExtrasState
     {
@@ -149,7 +149,7 @@ public static partial class Game
                 foreach (var r in due)
                 {
                     uint revived = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
-                        r.Rewards ? null : (_, risen) => risen.NoRewards = true, r.Corpse);
+                        r.Rewards ? null : (_, risen) => risen.NoRewards = true, r.Corpse, from: r.From);
                     if (revived != 0 && r.Corpse is { } corpse)
                         await CampaignBossHelpers.RetireMonsters(player, [corpse.ObjectId]);
                 }
@@ -295,7 +295,7 @@ public static partial class Game
     {
         if (!MapExtras.TryGetValue(area, out var state)) return false;
         lock (state.Rising)
-            if (state.Rising.Exists(r => r.Body == id && !r.Rewards)) return false;
+            if (state.Rising.Exists(r => r.From == id && !r.Rewards)) return false;
         return MapRevives(area, id);
     }
 
@@ -326,7 +326,7 @@ public static partial class Game
         lock (state.Risen) state.Queued.Add(m.ObjectId);
         lock (state.Rising)
         {
-            state.Rising.RemoveAll(r => r.Body == m.ObjectId);
+            state.Rising.RemoveAll(r => r.From == m.ObjectId);
             state.Rising.Add(new(AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At,
                 m.Mods, true, null, m.ObjectId));
         }
@@ -433,7 +433,7 @@ public static partial class Game
             var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
             // The ally takes this body (MapRevives): nothing else stands it up a second time.
             lock (state.Risen) state.Queued.Add(m.ObjectId);
-            lock (state.Rising) state.Rising.RemoveAll(r => r.Body == m.ObjectId);
+            lock (state.Rising) state.Rising.RemoveAll(r => r.From == m.ObjectId);
             lock (state.Allies) state.Allies.Add((variety, (byte)m.Level, kill.At, m.Mods));
         }
     }
