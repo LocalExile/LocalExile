@@ -13,6 +13,7 @@ public sealed class BugReportService
     public const int MinSummaryLength = 3;
     public const int MaxRawSummaryLength = 2048;
     public const int MaxRawDescriptionLength = 16_384;
+    const int MaxRawBoundaryBacktrack = 256;
     const int MaxShortCodeLookupsPerWindow = 4;
     const int CooldownPruneThreshold = 256;
     const int CooldownHardCap = 1024;
@@ -41,6 +42,7 @@ public sealed class BugReportService
     readonly Dictionary<string, (long WindowStart, int Count)> _shortCodeLookupWindows =
         new(StringComparer.OrdinalIgnoreCase);
 
+    readonly ConcurrentDictionary<string, byte> _inFlightCaptures = new(StringComparer.OrdinalIgnoreCase);
     readonly ConcurrentDictionary<string, byte> _inFlightIds = new(StringComparer.Ordinal);
     readonly SemaphoreSlim _uploadSlots = new(MaxConcurrentUploads, MaxConcurrentUploads);
 
@@ -115,8 +117,8 @@ public sealed class BugReportService
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string boundedSummary = BugReportRedactor.SliceHeadSafe(
-            request.Summary?.Trim() ?? "", MaxRawSummaryLength);
+        string boundedSummary = BoundRawInput(
+            request.Summary?.Trim() ?? "", MaxRawSummaryLength, _options.MaxSummaryLength);
         string sanitizedSummary = BugReportRedactor.SanitizeSingleLine(
             boundedSummary, _options.MaxSummaryLength);
         if (sanitizedSummary.Length < MinSummaryLength)
@@ -126,30 +128,45 @@ public sealed class BugReportService
                 Error: $"Bug report summary must be at least {MinSummaryLength} characters.");
         }
 
-        if (IsOnCooldown(_lastCaptureTick, player, out double waitSeconds))
+        string playerKey = PlayerKey(player);
+        if (!_inFlightCaptures.TryAdd(playerKey, 0))
         {
-            return new BugReportOutcome(false, Error: string.Create(CultureInfo.InvariantCulture,
-                $"Please wait {waitSeconds:0.#}s before capturing another bug report."));
+            return new BugReportOutcome(
+                false,
+                Error: "A bug report capture is already in progress.");
         }
 
-        string category = BugReportCategory.Normalize(request.Category);
         BugReport draft;
         try
         {
-            draft = BuildRedactedDraft(player, boundedSummary, category, request.Description);
-            draft = await RunOffFrame(() => _store.SaveNew(draft), cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[bug-report] mod capture failed: {ServerLog.Describe(ex)}");
-            return new BugReportOutcome(false, Error: "Failed to save bug report locally; see server log.");
-        }
+            if (IsOnCooldown(_lastCaptureTick, player, out double waitSeconds))
+            {
+                return new BugReportOutcome(false, Error: string.Create(CultureInfo.InvariantCulture,
+                    $"Please wait {waitSeconds:0.#}s before capturing another bug report."));
+            }
 
-        RecordCooldown(_lastCaptureTick, player);
+            string category = BugReportCategory.Normalize(request.Category);
+            try
+            {
+                draft = BuildRedactedDraft(player, boundedSummary, category, request.Description);
+                draft = await RunOffFrame(() => _store.SaveNew(draft), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[bug-report] mod capture failed: {ServerLog.Describe(ex)}");
+                return new BugReportOutcome(false, Error: "Failed to save bug report locally; see server log.");
+            }
+
+            RecordCooldown(_lastCaptureTick, player);
+        }
+        finally
+        {
+            _inFlightCaptures.TryRemove(playerKey, out _);
+        }
 
         string shortId = BugReportIds.ShortCode(draft.Id);
         if (!request.SubmitNow)
@@ -210,14 +227,13 @@ public sealed class BugReportService
                     $"Please wait {waitSeconds:0.#}s before submitting another bug report."));
         }
 
-        if (requested.Length > 0
-            && BugReportIds.IsValidShortCode(requested)
+        if ((requested.Length == 0 || BugReportIds.IsValidShortCode(requested))
             && !TryConsumeShortCodeLookup(player, out double lookupWait))
         {
             return new BugReportOutcome(
                 false,
                 Error: string.Create(CultureInfo.InvariantCulture,
-                    $"Please wait {lookupWait:0.#}s before looking up another short code."));
+                    $"Please wait {lookupWait:0.#}s before looking up another bug report."));
         }
 
         string ownerKey = PlayerKey(player);
@@ -346,9 +362,9 @@ public sealed class BugReportService
         DateTimeOffset now = _time.GetUtcNow();
         string id = BugReportStore.GenerateId(now);
 
-        string trimmed = BugReportRedactor.SliceHeadSafe(message.Trim(), MaxRawSummaryLength);
+        string trimmed = BoundRawInput(message.Trim(), MaxRawSummaryLength, _options.MaxSummaryLength);
         string description = !string.IsNullOrWhiteSpace(explicitDescription)
-            ? BugReportRedactor.SliceHeadSafe(explicitDescription.Trim(), MaxRawDescriptionLength)
+            ? BoundRawInput(explicitDescription.Trim(), MaxRawDescriptionLength, _options.MaxDescriptionLength)
             : (trimmed.Length > _options.MaxSummaryLength ? trimmed : "");
 
         string? pobCode = null;
@@ -416,34 +432,54 @@ public sealed class BugReportService
 
     async Task HandleCaptureAsync(Player player, string message, Func<string, Task> reply)
     {
-        string boundedMessage = BugReportRedactor.SliceHeadSafe(message.Trim(), MaxRawSummaryLength);
+        string boundedMessage = BoundRawInput(message.Trim(), MaxRawSummaryLength, _options.MaxSummaryLength);
         if (BugReportRedactor.SanitizeSingleLine(boundedMessage, _options.MaxSummaryLength).Length < MinSummaryLength)
         {
             await reply("Please provide a short bug description (at least 3 characters).");
             return;
         }
 
-        if (IsOnCooldown(_lastCaptureTick, player, out double waitSeconds))
+        string playerKey = PlayerKey(player);
+        if (!_inFlightCaptures.TryAdd(playerKey, 0))
         {
-            await reply(string.Create(CultureInfo.InvariantCulture,
-                $"Please wait {waitSeconds:0.#}s before capturing another bug report."));
+            await reply("A bug report capture is already in progress.");
             return;
         }
 
-        BugReport draft;
+        BugReport? draft = null;
+        string? rejectError = null;
         try
         {
-            draft = BuildRedactedDraft(player, boundedMessage);
-            draft = await RunOffFrame(() => _store.SaveNew(draft)).ConfigureAwait(false);
+            if (IsOnCooldown(_lastCaptureTick, player, out double waitSeconds))
+            {
+                rejectError = string.Create(CultureInfo.InvariantCulture,
+                    $"Please wait {waitSeconds:0.#}s before capturing another bug report.");
+            }
+            else
+            {
+                try
+                {
+                    var built = BuildRedactedDraft(player, boundedMessage);
+                    draft = await RunOffFrame(() => _store.SaveNew(built)).ConfigureAwait(false);
+                    RecordCooldown(_lastCaptureTick, player);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[bug-report] capture failed: {ServerLog.Describe(ex)}");
+                    rejectError = "Failed to save bug report locally; see server log.";
+                }
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            Console.WriteLine($"[bug-report] capture failed: {ServerLog.Describe(ex)}");
-            await reply("Failed to save bug report locally; see server log.");
-            return;
+            _inFlightCaptures.TryRemove(playerKey, out _);
         }
 
-        RecordCooldown(_lastCaptureTick, player);
+        if (rejectError is not null || draft is null)
+        {
+            await reply(rejectError ?? "Failed to save bug report locally; see server log.");
+            return;
+        }
 
         string shortId = BugReportIds.ShortCode(draft.Id);
         string areaLabel = draft.Area is { } area ? $"{area.WorldAreaId} ({area.X},{area.Y})" : "unknown area";
@@ -474,8 +510,13 @@ public sealed class BugReportService
         bool handedOff = false;
         try
         {
-            await reply($"{captureLine} Submitting...");
-            QueueSubmitOffFrame(player, draft, reply, consumeSubmitCooldown: false);
+            await reply(captureLine);
+            QueueSubmitOffFrame(
+                player,
+                draft,
+                reply,
+                consumeSubmitCooldown: false,
+                submittingMessage: $"Submitting bug report {shortId}...");
             handedOff = true;
         }
         finally
@@ -509,12 +550,11 @@ public sealed class BugReportService
             return;
         }
 
-        if (requestedId.Length > 0
-            && BugReportIds.IsValidShortCode(requestedId)
+        if ((requestedId.Length == 0 || BugReportIds.IsValidShortCode(requestedId))
             && !TryConsumeShortCodeLookup(player, out double lookupWait))
         {
             await reply(string.Create(CultureInfo.InvariantCulture,
-                $"Please wait {lookupWait:0.#}s before looking up another short code."));
+                $"Please wait {lookupWait:0.#}s before looking up another bug report."));
             return;
         }
 
@@ -569,8 +609,12 @@ public sealed class BugReportService
         bool handedOff = false;
         try
         {
-            await reply($"Submitting bug report {shortId}...");
-            QueueSubmitOffFrame(player, target, reply, consumeSubmitCooldown: true);
+            QueueSubmitOffFrame(
+                player,
+                target,
+                reply,
+                consumeSubmitCooldown: true,
+                submittingMessage: $"Submitting bug report {shortId}...");
             handedOff = true;
         }
         finally
@@ -653,7 +697,16 @@ public sealed class BugReportService
                         Error: "Failed to read local bug report; see server log.");
                 }
 
-                BugReport latest = reloaded ?? target;
+                if (reloaded is null)
+                {
+                    return new BugReportOutcome(
+                        false,
+                        ReportId: target.Id,
+                        ShortId: shortId,
+                        Error: "Bug report is no longer available.");
+                }
+
+                BugReport latest = reloaded;
                 if (!CanAccessReport(latest, ownerKey))
                 {
                     return new BugReportOutcome(
@@ -748,7 +801,8 @@ public sealed class BugReportService
         Player player,
         BugReport report,
         Func<string, Task> reply,
-        bool consumeSubmitCooldown)
+        bool consumeSubmitCooldown,
+        string? submittingMessage = null)
     {
         // Never block the area frame thread or flow AsyncLocal frame/wire state into off-frame work.
         string ownerKey = PlayerKey(player);
@@ -774,7 +828,14 @@ public sealed class BugReportService
                         return;
                     }
 
-                    BugReport latest = reloaded ?? report;
+                    if (reloaded is null)
+                    {
+                        if (IsPlayerStillHere(player))
+                            await reply("Bug report is no longer available.").ConfigureAwait(false);
+                        return;
+                    }
+
+                    BugReport latest = reloaded;
                     if (!CanAccessReport(latest, ownerKey))
                     {
                         if (IsPlayerStillHere(player))
@@ -806,6 +867,9 @@ public sealed class BugReportService
                         }
                         return;
                     }
+
+                    if (!string.IsNullOrEmpty(submittingMessage) && IsPlayerStillHere(player))
+                        await reply(submittingMessage).ConfigureAwait(false);
 
                     var (updated, result) = await SubmitReportAsync(latest).ConfigureAwait(false);
                     if (!IsPlayerStillHere(player)) return;
@@ -1038,6 +1102,29 @@ public sealed class BugReportService
         if (reports.Count == 0) return "No local bug reports saved.";
         return string.Join('\n', reports.Select(r =>
             $"{BugReportIds.ShortCode(r.Id)} [{r.Status}] {TruncateLine(r.Summary, 80)}"));
+    }
+
+    internal static string BoundRawInput(string text, int floorLimit, int configuredLimit)
+    {
+        int limit = Math.Max(floorLimit, configuredLimit);
+        if (string.IsNullOrEmpty(text) || limit <= 0) return "";
+        if (text.Length <= limit) return text;
+
+        string head = BugReportRedactor.SliceHeadSafe(text, limit);
+        if (head.Length == 0 || head.Length >= text.Length) return head;
+
+        // Back up to the last whitespace within a bounded window so tokens straddling the cut are not split.
+        if (!char.IsWhiteSpace(head[^1]) && !char.IsWhiteSpace(text[head.Length]))
+        {
+            int minIndex = Math.Max(0, head.Length - MaxRawBoundaryBacktrack);
+            for (int i = head.Length - 1; i >= minIndex; i--)
+            {
+                if (char.IsWhiteSpace(head[i]))
+                    return head[..i].TrimEnd();
+            }
+        }
+
+        return head;
     }
 
     static string TruncateLine(string text, int maxLength) =>

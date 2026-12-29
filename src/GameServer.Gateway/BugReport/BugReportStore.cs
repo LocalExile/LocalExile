@@ -142,6 +142,7 @@ public sealed partial class BugReportStore : IBugReportStore
                     {
                         try { File.Delete(tmpPath); }
                         catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
                     }
                 }
 
@@ -200,9 +201,11 @@ public sealed partial class BugReportStore : IBugReportStore
     public BugReport? Load(string id)
     {
         if (!IsValidId(id)) return null;
-        if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return null;
+        if (!Directory.Exists(ReportsDirectory)) return null;
+        if (!IsPhysicalPath(ReportsDirectory))
+            throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
         string path = PathFor(id);
-        lock (_gate) return TryReadFile(path, id);
+        lock (_gate) return TryReadFile(path, id, throwOnIoError: true);
     }
 
     public IReadOnlyList<BugReport> ListRecent(int limit = 20)
@@ -302,24 +305,20 @@ public sealed partial class BugReportStore : IBugReportStore
     List<(string FileName, BugReport Report)> LoadAllLocked(string? requiredSuffix = null)
     {
         var result = new List<(string, BugReport)>();
-        if (!Directory.Exists(ReportsDirectory) || !IsPhysicalPath(ReportsDirectory)) return result;
-        try
+        if (!Directory.Exists(ReportsDirectory)) return result;
+        if (!IsPhysicalPath(ReportsDirectory))
+            throw new IOException("Bug reports directory cannot be a symlink or reparse point.");
+
+        foreach (string file in Directory.EnumerateFiles(ReportsDirectory, "br-*.json"))
         {
-            foreach (string file in Directory.EnumerateFiles(ReportsDirectory, "br-*.json"))
-            {
-                string fileName = Path.GetFileName(file);
-                if (requiredSuffix is not null
-                    && !fileName.EndsWith(requiredSuffix, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                string id = Path.GetFileNameWithoutExtension(fileName);
-                if (!IsValidId(id)) continue;
-                if (TryReadFile(file, id) is { } report)
-                    result.Add((fileName, report));
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return result;
+            string fileName = Path.GetFileName(file);
+            if (requiredSuffix is not null
+                && !fileName.EndsWith(requiredSuffix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            string id = Path.GetFileNameWithoutExtension(fileName);
+            if (!IsValidId(id)) continue;
+            if (TryReadFile(file, id) is { } report)
+                result.Add((fileName, report));
         }
         return result;
     }
@@ -330,9 +329,15 @@ public sealed partial class BugReportStore : IBugReportStore
         return timeCmp != 0 ? timeCmp : string.CompareOrdinal(b.FileName, a.FileName);
     }
 
-    static BugReport? TryReadFile(string path, string expectedId)
+    static BugReport? TryReadFile(string path, string expectedId, bool throwOnIoError = false)
     {
-        if (!File.Exists(path) || !IsPhysicalPath(path)) return null;
+        if (!File.Exists(path)) return null;
+        if (!IsPhysicalPath(path))
+        {
+            if (throwOnIoError)
+                throw new IOException("Bug report file cannot be a symlink or reparse point.");
+            return null;
+        }
         try
         {
             var info = new FileInfo(path);
@@ -350,8 +355,16 @@ public sealed partial class BugReportStore : IBugReportStore
                 return null;
             return report;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-            or JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (throwOnIoError) throw;
+            return null;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             return null;
         }
