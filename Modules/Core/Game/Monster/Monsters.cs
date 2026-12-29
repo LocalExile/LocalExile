@@ -995,9 +995,10 @@ public static partial class Game
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false, bulk: bulk,
             unrisen: unrisen,
             mods: affixes, extraMods: extraMods, revivedFrom: original, ownedCurrent: current,
-            ownedAdmission: () => (current is null || current()) && (corpse is null
+            ownedAdmission: () => (current is null || current()) && ReferenceEquals(player.Area, area)
+                && (corpse is null
                 || corpse is { Dead: true, CorpseConsumed: false } && !corpse.Ailments.Shattered
-                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse)),
+                && ReferenceEquals(area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse)),
             owned: (_, monster) => MonsterBrains.SetAggro(monster, true),
             onAdmission: (id, monster) =>
             {

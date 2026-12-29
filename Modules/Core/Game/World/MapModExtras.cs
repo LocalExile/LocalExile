@@ -103,7 +103,8 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Paused
             || MapModsOf(player) is not { } mods) return;
-        var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
+        var area = player.Area;
+        var state = MapExtras.GetValue(area, _ => new MapExtrasState());
         double now = AreaTime(player);
         if (state.Curses.Count > 0)
         {
@@ -148,6 +149,8 @@ public static partial class Game
                 }
                 foreach (var r in due)
                 {
+                    // A player who has moved on since would raise the rest in the new area.
+                    if (!ReferenceEquals(player.Area, area)) break;
                     uint revived = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
                         r.Rewards ? null : (_, risen) => risen.NoRewards = true, r.Corpse);
                     if (revived != 0 && r.Corpse is { } corpse)
@@ -160,6 +163,7 @@ public static partial class Game
                 lock (state.Allies) { allies = [.. state.Allies]; state.Allies.Clear(); }
                 foreach (var ally in allies)
                 {
+                    if (!ReferenceEquals(player.Area, area)) break;
                     // Already risen: MakeMonsterAlly does not reach one that waits buried.
                     uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where,
                         ally.Mods, MonsterModSet.None,

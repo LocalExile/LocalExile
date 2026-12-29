@@ -42,6 +42,9 @@ public static partial class Game
         if (!HybridWidows.TryGetValue(area, out var widows) || !IsMonsterRunner(player)) return;
         foreach (var (id, next) in widows)
         {
+            // The cast before is awaited: the player may have left or stopped running monsters, or the module unloaded.
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+                || !IsMonsterRunner(player)) break;
             if (!area.Monsters.TryGetValue(id, out var boss) || boss.Asleep || !boss.Aggro || !boss.Hostile) continue;
             if (boss.Dead || boss.Life == 0) { widows.TryRemove(id, out _); continue; }
             double now = AreaTime(player);
@@ -89,9 +92,9 @@ public static partial class Game
             $"[map-content] hybrid-widow boss 0x{id:x} casts CoverInSpiders on {targets.Length} player(s)");
         foreach (var target in targets)
         {
-            // The boss may have died or left the area while the application before was awaited.
-            if (boss.Dead || boss.Life == 0 || !boss.Hostile || !area.Monsters.TryGetValue(id, out var current)
-                || !ReferenceEquals(current, boss)) break;
+            // While the application before was awaited, the module may have unloaded, or the boss died or left.
+            if (!CurrentGameWork || boss.Dead || boss.Life == 0 || !boss.Hostile
+                || !area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, boss)) break;
             if (!Covers(target)) continue;
             try { await AddPlayerDebuff(target, CoveredInSpidersDebuffRow, id, stats, seconds); }
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(target, ex))

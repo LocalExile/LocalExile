@@ -437,8 +437,11 @@ regenerated 3% per second; a kept rare came back with its name, mods and life. T
 only by the tests (the player was never evaded).
 
 **Hybrid Widow** (Arachnid Tomb's boss; `Monster/Mods/HybridWidow.cs`). Its daemon mod casts Covered in Spiders every
-20 s on the players in its arena: for 10 s faster movement and less damage, attack and cast speed (headless checks
-only). Their totems' hits, ailments, attack speed and cast speed are not reduced. Corpse explosions on a totem's kill
+20 s on the players in its arena: for 10 s faster movement and less damage, attack and cast speed.
+Seen in the 3.29.3d client, with the boss spawned by a dev command in a Strand map: the Covered in Spiders icon and
+tooltip, the cast again about every 20 s and the movement speed stat going from 19 to 119. Server side only (headless
+checks): the arena targeting, the less damage and the less attack and cast speed, none of them measured in the client.
+The players' totems' hits, ailments, attack speed and cast speed are not reduced. Corpse explosions on a totem's kill
 are reduced: they roll with the owner's stats (`ExplodeOnKill`). The arena's bonfires do not remove it yet.
 The less damage reaches damage scaled by the player's skill damage context or hit rolls, corpse explosions included.
 It does not reach brand death explosions, Darktongue's Kiss's chaos over time, Legacy of Fury burns, Faminebind,
