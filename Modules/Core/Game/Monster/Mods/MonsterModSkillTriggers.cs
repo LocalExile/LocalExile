@@ -127,6 +127,9 @@ public static partial class Game
             return;
 
         await TickArcaneNovas(player);
+        // The runner may have gone during the nova's sends: leave the queues for whoever runs the instance next.
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance))
+            return;
         if (MartyrBlasts.TryGetValue(instance, out var blasts) && blasts.Pending.Count > 0)
         {
             MartyrBlast[] due = [.. blasts.Pending];
