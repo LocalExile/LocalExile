@@ -886,7 +886,11 @@ public static partial class Game
                         payForAnimatedSource: payForAnimatedSource);
                     if (summoned == 0) continue;
                     released = true;
-                    if (!triggered && walkTo is { } dest && definition.Family == "RagingSpirit")
+                    if (!triggered && walkTo is { } dest && definition.Family == "RagingSpirit"
+                        && CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && current()
+                        && player.Area == castArea && player.PendingTransfer is null
+                        && !player.Closed && !player.LeavingArea
+                        && player.PlayerLife > 0 && !player.Paused)
                     {
                         double now = AreaTime(player);
                         using (ProjectileMutation(player, advance: false))
@@ -895,7 +899,7 @@ public static partial class Game
                             if (CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && current()
                                 && player.Area == castArea && player.PendingTransfer is null
                                 && !player.Closed && !player.LeavingArea
-                                && player.PlayerLife > 0
+                                && player.PlayerLife > 0 && !player.Paused
                                 && player.Summons.Fighters.TryGetValue(summoned, out var fighter)
                                 && ReferenceEquals(castArea.Monsters.GetValueOrDefault(summoned), fighter.Monster)
                                 && !fighter.Monster.Dead && fighter.Monster.Life > 0
@@ -904,8 +908,6 @@ public static partial class Game
                                 && now >= fighter.Monster.FlinchUntil)
                             {
                                 GolemMoveLocked(player, fighter, dest, now);
-                                // The walk does not hold off the next AI step: an enemy in range takes over at once.
-                                fighter.NextMove = 0;
                             }
                         }
                     }
