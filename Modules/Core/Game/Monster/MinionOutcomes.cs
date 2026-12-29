@@ -399,7 +399,7 @@ public static partial class Game
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now, player);
-        // Also for a destroyed corpse: ExecuteDeathSkills then leaves only the caustic cloud.
+        // Also for a destroyed corpse: ExecuteDeathSkills then leaves only the caustic cloud and the tar.
         ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
         var killer = PlayerOf(player);
         // An admitted player kill retains its mod notification and charge event; owned kills do not acquire either.

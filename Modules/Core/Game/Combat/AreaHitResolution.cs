@@ -214,13 +214,17 @@ public static partial class Game
             && RandomRolls.Chance(chance, 100, AreaRng(player));
         bool captureHandHits = offInputs is not null && primaryChills != secondChills;
 
+        // A mirage's area hit takes no SkillDamageContext, unlike its projectiles and target-dependent hits.
+        double mirageMore = state.MirageProxy
+            ? CoveredInSpidersMore(playerStats.GetValueOrDefault(global::Stat.CoveredInSpidersDamagePlusPctFinal)) : 1;
+
         DamagePacket Hit(long increased, out SweepHandHits? handHits, bool? burning = null)
         {
             SweepHandHits? capturedHands = null;
             DamagePacket HandHit(SupportedHitInputs inputs) => SupportedHitFrom(
                 burning is bool active ? inputs with
                 { BurningWeaponMeleeBonus = active ? inputs.BurningWeaponMeleeModifier : 0 } : inputs,
-                suppress: !state.MirageProxy, additionalIncreased: increased);
+                suppress: !state.MirageProxy, additionalIncreased: increased).Scale(mirageMore);
             var hit = shield is not null ? HandHit(capturedInputs)
                 : SupportedSwingHit(player, skillId, state.Hand, w =>
                 {

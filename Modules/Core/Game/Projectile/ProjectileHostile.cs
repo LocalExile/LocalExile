@@ -910,6 +910,8 @@ public static partial class Game
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
                 Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? walkerImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage, CausticTrail = mercenaryTrail, TravelDebuff = travelDebuff,
+                        OnStop = rocMarker
+                            ? stop => RocMortarMarker.Land(player, projectileArea, id, m, stop, origin) : null,
                         LightningArrowTargets = IsMercenaryLightningArrow(nativeEffect)
                             ? SkillStat(Stat.LightningArrowMaximumNumberOfExtraTargets) : 0,
                         LightningArrowRadius = IsMercenaryLightningArrow(nativeEffect)
@@ -932,7 +934,7 @@ public static partial class Game
                             : scoutSnipe ? at => ScoutQuicksand.Land(player, projectileArea, id, m, at,
                                 ((int)Math.Round(target.X), (int)Math.Round(target.Y)))
                             : expeditionSnipe ? at => LandExpeditionSnipe(player, projectileArea, id, m, at)
-                            : rocMarker ? at => RocMortarMarker.Land(player, projectileArea, id, m, at)
+                            : rocMarker ? null
                             : pitSpear ? at => ReferenceEquals(player.Area, projectileArea)
                                 ? StrikePitStriderBolt(player, id, m, at) : Task.CompletedTask
                             : pipeSpark ? at => session.Active && MonsterPresent(player, id, m)
@@ -1455,6 +1457,40 @@ public static partial class Game
         return Can(target) ? target : Array.Find(players, Can);
     }
 
+    static bool BurstBarred(Player player, int x, int y) =>
+        player.ProjectileWalls.Contains((x, y)) || player.SightBarrier.Contains((x, y));
+
+    // The cell the flight's wall trace (ProjectileGeometry.TraceGrid) has a point in: a half goes up.
+    static (int X, int Y) FlightCell(ProjectileVector at) =>
+        ((int)Math.Floor(at.X + .5), (int)Math.Floor(at.Y + .5));
+
+    // An emitted child's FlightDistance also counts its parent's flight; it has flown only from where it was emitted.
+    static double OwnFlight(ProjectileEntity flight, ProjectileVector stop) =>
+        Math.Min(flight.FlightDistance, (stop - flight.Use.Origin).Length);
+
+    // The cell a stopped lobbed shot bursts from. The flight ends on a wall cell's edge, so step back along the flown
+    // path to the first open cell. A shot that stops as it starts has no path to step along: take an open cell
+    // that its stop touches. With no open cell found, use the cell the shot was launched from.
+    internal static (int X, int Y) LobbedBurstFrom(Player player, ProjectileVector stop, ProjectileVector direction,
+        double flown)
+    {
+        bool Open(ProjectileVector at, out (int X, int Y) cell)
+        {
+            cell = FlightCell(at);
+            return MeleeArcSight(player, cell, cell) && !BurstBarred(player, cell.X, cell.Y);
+        }
+        for (double back = .1; back <= Math.Min(2.1, flown); back += .5)
+            if (Open(stop - direction * back, out var passed)) return passed;
+        if (flown < .1)
+            foreach (var step in (ReadOnlySpan<(double X, double Y)>)[(-.1, 0), (.1, 0), (0, -.1), (0, .1)])
+                if (Open(stop + new ProjectileVector(step.X, step.Y), out var touched)) return touched;
+        return FlightCell(stop - direction * flown);
+    }
+
+    internal static bool LobbedBurstReaches(Player player, (int X, int Y) from, (int X, int Y) target) =>
+        MeleeArcSight(player, from, target)
+        && !ClientPathfinder.LineBelow(from, target, (x, y) => BurstBarred(player, x, y) ? 0 : 1, 1);
+
     // Called under the XP -> Monsters lock by the runtime. Only the player takes a monster's projectile; a friendly monster in
     // its way is passed through. The monster's damage pipeline (CommitMonsterHitLocked) owns evasion, block, armour,
     // ailments, recovery and the hit packet; the presentation follows through the session's ordered outbox.
@@ -1481,6 +1517,14 @@ public static partial class Game
             && (player.Paused || player.Immune
                 || !SpiralShot(shot.Attack) && !StagedSourcePresent(player, shot))) return ProjectileHitResult.Miss;
         if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
+        // A wall stops this server's lobbed shots too, and the burst on its face stays on the side the shot came from.
+        // A fall from above (Firestorm) has no flight for a wall to stop.
+        if (contact.IsArea && contact.Projectile.Profile.Lobbed && !shot.FromAbove
+            && session.Actor(contact.Target, contact.At)?.Position(contact.At) is { } struck
+            && !LobbedBurstReaches(player, LobbedBurstFrom(player, contact.Position,
+                    contact.Projectile.Direction, OwnFlight(contact.Projectile, contact.Position)),
+                FlightCell(struck)))
+            return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
@@ -1809,6 +1853,7 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
 {
     public uint? ExcludedReceiver { get; init; }
     public uint? ExcludedTargetId { get; init; }
+    public bool FromAbove { get; init; }
     public DamagePacket? AreaDamage { get; init; }
     public MonsterGroundSpec? CausticTrail { get; init; }
     public MonsterDebuffSpec? TravelDebuff { get; init; }
@@ -1854,6 +1899,8 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     /// <summary>End callback that also receives the projectile's termination reason (only for callers that distinguish
     /// a landing from a hit, wall, lifetime or distance stop).</summary>
     public Func<(int X, int Y), ProjectileEndReason, Task>? OnEndReason { get; init; }
+    /// <summary>End callback that receives the unrounded stop position, in addition to the callbacks above.</summary>
+    public Func<ProjectileVector, Task>? OnStop { get; init; }
 }
 
 /// <summary>A shot of a server object that is no monster (a Trial of Ascendancy's dart trap). Its own rule commits a

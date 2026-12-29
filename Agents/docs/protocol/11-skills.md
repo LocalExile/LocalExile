@@ -1184,6 +1184,16 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
     unmodified Normal spawns, and expose module-agnostic `MonsterKitHooks` (`AddEffectFilter`, `AddComboBindings`,
     `AddClipEventObserver`, `AddActionLifecycleObserver`, `AddStateTransitions`).
 
+**Revive Undead (5147):** the server stands an ordinary undead corpse up with no rewards, already risen
+(a buried kind does not wait again). A corpse a player's Desecrate or Unearth placed is left alone. When the risen
+monster dies,
+its body bursts after the skill's effect duration (`base_skill_effect_duration`) for
+`revenant_revive_explode_damage_%` of its maximum life. Reading the percentage as a share of life, the physical
+secondary damage,
+the 15-cell radius and one corpse a cast are the server's choice. The pending burst is not saved: after a module reload
+or a saved area's restore the risen monster's body does not burst. The record of which bodies revivals took or raised is
+lost too, so restless dead can stand a risen monster's body up again; its no-reward mark stays.
+
 ### Monster skills cast on a consumed corpse
 
 A skill with `cast_on_corpse_consume` is no move of its own: no monster or spectre kit picks it, except Droolmaw's
