@@ -407,7 +407,8 @@ public static partial class Game
             if (TryRollJewelRound5PunishmentOnKill(player, PlayerStatValues(player), now, AreaRng(player), out var punishment))
                 ProjectilesFor(player).EnqueueLater(() => AddPlayerDebuff(player, punishment.Buff, player.Id, punishment.Stats, punishment.BaseSeconds, endsOnDeath: true));
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
-                ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
+                ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player,
+                    "death from life lost on kill", deathEpoch, cause: DeathCause.LifeLostOnKill));
             else if (killEvent is not null && player.PlayerLife > 0)
                 GainAfterKillRecovery(player, killEvent);
             SelfBuffsOnKill(player);

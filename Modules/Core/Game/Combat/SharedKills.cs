@@ -169,7 +169,8 @@ public static partial class Game
         if (onslaught) await SendKillOnslaught(recipient);
         if (wardBreak) await SendWardBreak(recipient);
         await ApplyJewelRound5PunishmentOnKillLocked(recipient, CharacterPlayerStats(recipient), now);
-        if (deathEpoch is int died) await PlayerDiedAtEpoch(recipient, "death from life lost on kill", died);
+        if (deathEpoch is int died)
+            await PlayerDiedAtEpoch(recipient, "death from life lost on kill", died, cause: DeathCause.LifeLostOnKill);
         if (corpseConsumed)
             await SendWorldRemoval(recipient, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) consumed on kill");
         await ExplodeOnKill(recipient, id, monster, position);

@@ -371,7 +371,8 @@ public static partial class Game
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
             var killEvent = ChargesOnKillEvent(player, monster, killSkill);
             if (RecoverOnKill(player, monster, tinctureKill) is int deathEpoch)
-                session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
+                session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch,
+                    cause: DeathCause.LifeLostOnKill));
             else if (player.PlayerLife > 0)
             {
                 if (killEvent is not null) GainAfterKillRecovery(player, killEvent);

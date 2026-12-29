@@ -431,7 +431,7 @@ public static class UniqueMapFloors
             p.EnergyShield.Empty();
             await SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)");
             await SendPlayerEnergyShield(p);
-            await PlayerDied(p, "consumed by Oba's corruption");
+            await PlayerDied(p, "consumed by Oba's corruption", cause: DeathCause.ObaCorruption);
         }
     }
 

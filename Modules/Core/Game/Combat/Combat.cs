@@ -6231,7 +6231,8 @@ public static partial class Game
             await ApplyJewelRound5PunishmentOnKillLocked(player, CharacterPlayerStats(player), killNow);
             var killEvent = ChargesOnKillEvent(player, m, skillStats);
             if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
-                await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);
+                await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch,
+                    cause: DeathCause.LifeLostOnKill);
             else if (player.PlayerLife > 0)
             {
                 if (killEvent is not null) GainAfterKillRecovery(player, killEvent);
