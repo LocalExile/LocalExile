@@ -73,6 +73,9 @@ public sealed partial class BetrayalEncounter
         public readonly SyndicateBanner Banners = new();
         public List<AmbushPoint>? Ambushes;
         public double NextAmbushCheck;
+        public float[]? ResearchHp;
+        public double ResearchLastTick;
+        public double ResearchLastBroadcast;
         public bool Reinforcement;
         public Saved? Snapshot;
     }
@@ -738,7 +741,7 @@ public sealed partial class BetrayalEncounter
         {
             bool fighting = all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight);
             double now = AreaTime(player);
-            if (fighting && await ResearchFailed(player, primary.Run, now)) await Retreat(player, all);
+            if (fighting && await ResearchFailed(player, primary, now)) await Retreat(player, all);
             else if (await AdvanceBeams(player, primary, now, fighting) || primary.Run.Research != lab)
                 Persist(player, primary);
         }
@@ -977,6 +980,7 @@ public sealed partial class BetrayalEncounter
         {
             if (plan.Job == Job.Research) await StartResearch(player, live);
             if (plan.Job == Job.Transportation) await StartCarts(player, run);
+            if (plan.Job == Job.Intervention) await SpawnInterventionTaserNet(player, run, cell);
             var rng = new Random(AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed) ^ 0x5245494e);
             if (Reinforcements(MapModsOf(player)?.Get(Stat.MapBetrayalSecondaryTargetAmountPlusPct) ?? 0, rng))
             {
@@ -1164,7 +1168,7 @@ public sealed partial class BetrayalEncounter
         bool cleared = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated);
         if (cleared && plan.Job == Job.Fortification) await ClearFort(player);
         if (cleared && plan.Raid == null && plan.Job == Job.Research && all[0].Run.Research != null)
-            await ClearResearchHud(player);
+            await ClearResearchHud(player, run, live.ResearchHp);
         if (cleared && !instance.ContentState.ContainsKey(FailedKey))
         {
             if (Owner(player) is { } owner)

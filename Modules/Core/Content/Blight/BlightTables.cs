@@ -323,7 +323,8 @@ public static class BlightTables
         foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
         {
             string id = r.Text("Id") ?? "";
-            if (!id.StartsWith("BlightBuilder", StringComparison.Ordinal)) continue;
+            if (!id.StartsWith("BlightBuilder", StringComparison.Ordinal)
+                && !id.StartsWith("CassiaNewLane", StringComparison.Ordinal)) continue;
             if (r.Index < 0 || r.Index > ushort.MaxValue) continue;
             if (!voices.TryGetValue(id, out var list)) voices[id] = list = [];
             list.Add((ushort)r.Index);

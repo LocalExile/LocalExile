@@ -9,8 +9,11 @@ public sealed partial class BetrayalEncounter
 {
     const string EvidenceMarker = "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalEvidenceMarker";
     const string Scientist = "Metadata/Monsters/LeagueBetrayal/LaboratoryScientist";
+    const string PulseTotem = "Metadata/Monsters/LeagueBetrayal/LaboratoryScientistPulseTotem";
     const string ResearchPortalKey = "Betrayal.researchExit";
     const string ResearchPortalArt = "Metadata/Effects/Spells/portal/portal.ao";
+    const double ResearchDrainSeconds = 40.0;
+    const double ResearchHpIntervalSeconds = 1.0 / 30.0;
 
     static (int X, int Y)? ResearchParentCell(Player player) =>
         player.Layout.Level?.Exits
@@ -120,6 +123,8 @@ public sealed partial class BetrayalEncounter
         var rng = AreaRng(player);
         var targets = new List<BetrayalRun.Evidence>();
         var conduits = new List<(uint Id, PlacedTileObject Point)>();
+        var totemRooms = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var pulseTotem = Monsters.Find(PulseTotem) is { Supported: true } pt ? pt : null;
         var positions = level.RoomObjects.Where(o => o.Type is Scientist + "1" or Scientist + "2").ToList();
         foreach (var marker in level.RoomObjects.Where(o => o.Type is EvidenceMarker or EvidenceMarker + "High"))
         {
@@ -143,19 +148,50 @@ public sealed partial class BetrayalEncounter
             positions.Remove(point);
             uint agent = await SpawnMonster(player, scientist, run.Level, MonsterRarity.Normal, point.X, point.Y,
                 rotation: point.Rotation, placement: MonsterPlacement.Established);
+            if (agent != 0 && pulseTotem is not null && marker.SourceRoom is { } room && totemRooms.Add(room))
+            {
+                var totemAt = player.Layout.Near((point.X + 4, point.Y));
+                await SpawnMonster(player, pulseTotem, run.Level, MonsterRarity.Normal, totemAt.X, totemAt.Y,
+                    scripted: true, nonBlocking: true, placement: MonsterPlacement.Established, log: false,
+                    owned: (_, body) => { body.ExcludedFromRemaining = true; body.NoRewards = true; });
+            }
             targets.Add(new(id, agent, (kind - 1) % 6));
             if (agent != 0 && scientist.GrantedEffects?.Contains(ReflectionSkill) == true) conduits.Add((agent, point));
         }
         if (targets.Count == 0) return;
         if (conduits.Count > 0) live.Beams = await PlaceReflectors(player, conduits, level.RoomObjects);
-        run.Research = new(AreaTime(player), [.. targets], 0);
+        double now = AreaTime(player);
+        run.Research = new(now, [.. targets], 0);
+        live.ResearchHp = new float[targets.Count];
+        Array.Fill(live.ResearchHp, 1f);
+        live.ResearchLastTick = now;
+        live.ResearchLastBroadcast = now;
         await SyncResearchHud(player, run);
-        Console.WriteLine($"[betrayal] Research: {targets.Count} evidence caches, {live.Beams?.Paths.Length ?? 0} reflection paths");
+        await Broadcast(player, InstanceBetrayal.ResearchEvidenceHp(false, live.ResearchHp),
+            $"0x024d Research evidence HP ({live.ResearchHp.Length} targets)");
+        Console.WriteLine(
+            $"[betrayal] Research: {targets.Count} evidence caches, {totemRooms.Count} pulse totems, "
+            + $"{live.Beams?.Paths.Length ?? 0} reflection paths");
+    }
+
+    static float[] EvidenceFractions(Player player, BetrayalRun.Laboratory lab, float[]? liveHp)
+    {
+        var values = new float[lab.Targets.Length];
+        for (int i = 0; i < lab.Targets.Length; i++)
+        {
+            if (player.Area.Monsters.TryGetValue(lab.Targets[i].Id, out var body) && !body.Dead && body.Life > 0)
+                values[i] = liveHp is not null && i < liveHp.Length
+                    ? Math.Clamp(liveHp[i], 0f, 1f)
+                    : body.MaxLife > 0 ? Math.Clamp((float)body.Life / body.MaxLife, 0f, 1f) : 1f;
+            else
+                values[i] = 0f;
+        }
+        return values;
     }
 
     // 0x024e drives the Research evidence HUD (0x14038f8b0 / 0x140390540): primary is the minimum surviving
     // caches required (1), and values are 0..5 LabEvidence icon indices; an empty list clears the slots.
-    static Task SyncResearchHud(Player player, BetrayalRun run, Player? only = null)
+    static async Task SyncResearchHud(Player player, BetrayalRun run, Player? only = null, float[]? liveHp = null)
     {
         uint[] icons = run.Research is { } lab && !run.Failed
             ? [.. lab.Targets
@@ -164,27 +200,61 @@ public sealed partial class BetrayalEncounter
             : [];
         byte[] packet = InstanceBetrayal.StateList(icons.Length > 0 ? 1u : 0u, icons);
         string log = $"0x024e Research evidence HUD ({icons.Length} surviving)";
-        return only is not null ? Send(only, packet, log) : Broadcast(player, packet, log);
+        if (only is not null) await Send(only, packet, log);
+        else await Broadcast(player, packet, log);
+        if (run.Research is { } activeLab && !run.Failed && icons.Length > 0)
+        {
+            byte[] hpPacket = InstanceBetrayal.ResearchEvidenceHp(false, EvidenceFractions(player, activeLab, liveHp));
+            if (only is not null) await Send(only, hpPacket, null);
+            else await Broadcast(player, hpPacket, "");
+        }
     }
 
-    static Task ClearResearchHud(Player player) =>
-        Broadcast(player, InstanceBetrayal.StateList(0, []), "0x024e Research evidence HUD cleared");
-
-    // BetrayalEvidence.ot has four damaged effects before destruction. Each scientist
-    // destroys its assigned evidence over five pulses, unless killed. The interval and
-    // one-survivor threshold are estimates. No marker means no invisible failure timer.
-    static async Task<bool> ResearchFailed(Player player, BetrayalRun run, double now)
+    static async Task ClearResearchHud(Player player, BetrayalRun? run = null, float[]? liveHp = null)
     {
-        if (run.Research is not { Damage: < 5 } lab) return false;
-        int damage = Math.Min(5, (int)((now - lab.Start) / 8));
-        if (damage <= lab.Damage) return false;
-        run.Research = lab with { Damage = damage };
-        int lost = 0;
-        foreach (var (id, agent, _) in lab.Targets)
+        if (run?.Research is { } lab)
         {
-            if (player.Area.Monsters.GetValueOrDefault(agent) is not { Dead: false, Life: > 0, Hostile: true }
-                || player.Area.Monsters.GetValueOrDefault(id) is not { Variety: { } variety } body) continue;
-            if (damage == 5)
+            await Broadcast(player, InstanceBetrayal.ResearchEvidenceHp(true, EvidenceFractions(player, lab, liveHp)),
+                "0x024d Research evidence HP done");
+        }
+        await Broadcast(player, InstanceBetrayal.StateList(0, []), "0x024e Research evidence HUD cleared");
+    }
+
+    // BetrayalEvidence.ot has four damaged effects before destruction. Each scientist drains its assigned
+    // evidence continuously over ResearchDrainSeconds (40s) while alive and hostile, streaming S→C 0x024d
+    // at ~30 Hz (matching retail Map 1's 589-packet 6-float stream).
+    static async Task<bool> ResearchFailed(Player player, Live live, double now)
+    {
+        var run = live.Run;
+        if (run.Research is not { Damage: < 5 } lab) return false;
+        if (live.ResearchHp is null || live.ResearchHp.Length != lab.Targets.Length)
+        {
+            live.ResearchHp = EvidenceFractions(player, lab, null);
+            live.ResearchLastTick = now;
+        }
+        double dt = Math.Max(0, now - live.ResearchLastTick);
+        live.ResearchLastTick = now;
+        if (dt <= 0) return false;
+
+        float drain = (float)(dt / ResearchDrainSeconds);
+        int destroyed = 0, aliveTotal = 0;
+        int maxDamageStage = lab.Damage;
+        for (int i = 0; i < lab.Targets.Length; i++)
+        {
+            var (id, agent, _) = lab.Targets[i];
+            if (player.Area.Monsters.GetValueOrDefault(id) is not { Dead: false, Life: > 0, Variety: { } variety } body)
+            {
+                live.ResearchHp[i] = 0f;
+                continue;
+            }
+            aliveTotal++;
+            if (player.Area.Monsters.GetValueOrDefault(agent) is not { Dead: false, Life: > 0, Hostile: true })
+                continue;
+
+            float prev = live.ResearchHp[i];
+            float next = Math.Max(0f, prev - drain);
+            live.ResearchHp[i] = next;
+            if (next <= 0f)
             {
                 using (ProjectileMutation(player))
                 {
@@ -195,23 +265,44 @@ public sealed partial class BetrayalEncounter
                     player.Instance.World.MonsterOrigins.TryRemove(id, out _);
                 }
                 await SendWorldRemoval(player, id, "Betrayal evidence destroyed");
-                lost++;
+                destroyed++;
+                aliveTotal--;
                 continue;
             }
-            body.Life = Math.Max(1u, (uint)((long)body.MaxLife * (5 - damage) / 5));
-            await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, body.Life), "Betrayal evidence life");
-            if ((body.States ?? variety.StateMachine) is { } states
+            int prevStage = Math.Clamp((int)((1f - prev) * 5f), 0, 4);
+            int nextStage = Math.Clamp((int)((1f - next) * 5f), 0, 4);
+            if (nextStage > maxDamageStage) maxDamageStage = nextStage;
+            uint newLife = Math.Max(1u, (uint)Math.Round(body.MaxLife * next));
+            if (newLife != body.Life)
+            {
+                body.Life = newLife;
+                if (nextStage != prevStage)
+                    await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, body.Life), null);
+            }
+            if (nextStage > prevStage && (body.States ?? variety.StateMachine) is { } states
                 && variety.StateMachineComponentIndex is int index and >= 0)
             {
-                body.States = states.Set("damaged", damage);
+                body.States = states.Set("damaged", nextStage);
                 if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                     player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = body.States } };
-                await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)index, body.States), "Betrayal damaged evidence");
+                await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)index, body.States),
+                    "Betrayal damaged evidence");
             }
         }
-        bool allLost = lost == lab.Targets.Length;
-        // When all evidence is lost, Retreat clears the Research HUD once.
-        if (lost > 0 && !allLost) await SyncResearchHud(player, run);
-        return allLost;
+
+        if (maxDamageStage != lab.Damage) run.Research = lab with { Damage = maxDamageStage };
+        bool allLost = aliveTotal == 0;
+        if (allLost)
+        {
+            run.Research = run.Research with { Damage = 5 };
+            return true;
+        }
+        if (destroyed > 0) await SyncResearchHud(player, run, liveHp: live.ResearchHp);
+        else if (now - live.ResearchLastBroadcast >= ResearchHpIntervalSeconds)
+        {
+            live.ResearchLastBroadcast = now;
+            await Broadcast(player, InstanceBetrayal.ResearchEvidenceHp(false, live.ResearchHp), "");
+        }
+        return false;
     }
 }

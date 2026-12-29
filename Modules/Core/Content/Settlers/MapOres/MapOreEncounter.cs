@@ -31,6 +31,9 @@ public sealed class MapOreEncounter
     const string BismuthEnvironmentKey = "settlers_bismuth";
     const float BismuthEnvironmentBlendSeconds = 1.5f;
     const double AmberAttackTickInterval = 1.0;
+    const uint AmberHealthVarHash = 0xaa4293e3u;
+    const byte PetrifiedWoodInteractionIndex = 4;
+    const int PreSpawnedFungalSpawners = 3;
 
     public enum NodeStage : byte { Ready, Channelling, Active, Claimed, Failed }
 
@@ -487,8 +490,28 @@ public sealed class MapOreEncounter
                     _ => MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
                         ("activated", 0), ("in_progress", 0), ("ore_empty", 0), ("am_dead", 0)),
                 };
-                var q = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents, node.Rotation, height, Blocked: false) { StateMachine = sm };
+                var q = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents,
+                    node.Rotation, height, Blocked: false)
+                {
+                    StateMachine = sm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.PetrifiedWoodObject, q.Blob(), $"Settlers Petrified Amber #{node.Index + 1}");
+                if (node.DecoObjects.Count == 0)
+                {
+                    int count = Math.Min(PreSpawnedFungalSpawners, MapOreTables.FungalSpawnerObjects.Length);
+                    for (int f = 0; f < count; f++)
+                    {
+                        double angle = f * Math.Tau / count;
+                        var pos = player.Layout.Near((
+                    node.X + (int)(22 * Math.Cos(angle)), node.Y + (int)(22 * Math.Sin(angle))));
+                        uint fid = player.Instance.World.TakeObjectId();
+                        var fq = new QuestObject(pos.X, pos.Y, MapOreTables.FungalSpawnerComponents,
+                            (float)angle, player.Layout.GroundHeight(pos.X, pos.Y));
+                        await CreateSharedObject(player, fid, MapOreTables.FungalSpawnerObjects[f], fq.Blob(), null);
+                        node.DecoObjects.Add((fid, MapOreTables.FungalSpawnerObjects[f], pos.X, pos.Y, (float)angle));
+                    }
+                }
                 break;
             }
             case MapOreSlotKind.Bismuth:
@@ -839,6 +862,20 @@ public sealed class MapOreEncounter
 
     // ---- 3. Petrified Amber ----
 
+    static Task SendAmberHealth(Player player, OreNodeState node)
+    {
+        int pct = node.TreeMaxLife > 0
+            ? Math.Clamp((int)Math.Round(100.0 * node.TreeLife / node.TreeMaxLife), 0, 100) : 0;
+        return Shared(player, member => SendWorldRecord(member, node.PrimaryId,
+            InstanceEntities.BaseDataUpdate(node.PrimaryId, [EntityVariable.Int(AmberHealthVarHash, pct)]),
+            $"0x02c1 PetrifiedWood 0x{AmberHealthVarHash:x8}={pct}"));
+    }
+
+    static Task ClearAmberInteraction(Player player, uint id) =>
+        Shared(player, member => SendWorldRecord(member, id,
+            InstanceEntities.ComponentUpdate(id, PetrifiedWoodInteractionIndex, [0]),
+            $"0x01ab PetrifiedWood 0x{id:x} InteractionAction 0"));
+
     async Task StartPetrifiedAmber(Player player, InstanceOres state, OreNodeState node)
     {
         node.Stage = NodeStage.Active;
@@ -850,29 +887,36 @@ public sealed class MapOreEncounter
         var sm = MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
             ("activated", 2), ("in_progress", 1), ("ore_empty", 0), ("am_dead", 0));
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
+        await ClearAmberInteraction(player, node.PrimaryId);
 
-        // Tree defense health scaled to area level (friendly target).
+        // Tree defense health scaled to area level, synced directly via 0x02c1 dynamic property 0xaa4293e3.
         node.TreeMaxLife = Math.Max(500, state.AreaLevel * 85);
         node.TreeLife = node.TreeMaxLife;
-        if (Monsters.Find(MapOreTables.AmberTreeTarget) is { Supported: true } treeVariety)
-        {
-            node.TreeMonsterId = await SpawnMonster(player, treeVariety, (byte)state.AreaLevel, MonsterRarity.Unique,
-                node.X, node.Y, name: "Petrified Amber Tree", friendly: true, log: false);
-        }
+        await SendAmberHealth(player, node);
 
-        // Spawn FungalSpawner1..4 around the tree and first wave of attackers.
+        // Reuse FungalSpawner1..3 pre-spawned on AOI entry (or create them if missing) and spawn wave 1.
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x303));
-        for (int f = 0; f < MapOreTables.FungalSpawnerObjects.Length; f++)
+        if (node.DecoObjects.Count == 0)
         {
-            double angle = f * Math.Tau / MapOreTables.FungalSpawnerObjects.Length;
-            var pos = player.Layout.Near((node.X + (int)(22 * Math.Cos(angle)), node.Y + (int)(22 * Math.Sin(angle))));
-            uint fid = player.Instance.World.TakeObjectId();
-            var fq = new QuestObject(pos.X, pos.Y, MapOreTables.FungalSpawnerComponents, (float)angle, player.Layout.GroundHeight(pos.X, pos.Y));
-            await CreateSharedObject(player, fid, MapOreTables.FungalSpawnerObjects[f], fq.Blob(), null);
-            node.DecoObjects.Add((fid, MapOreTables.FungalSpawnerObjects[f], pos.X, pos.Y, (float)angle));
-
-            if (f < 3)
-                await SpawnWavePack(player, state, node, MapOreTables.AmberAttackers, MapOreTables.AmberElites, pos, 3, rng);
+            int count = Math.Min(PreSpawnedFungalSpawners, MapOreTables.FungalSpawnerObjects.Length);
+            for (int f = 0; f < count; f++)
+            {
+                double angle = f * Math.Tau / count;
+                var pos = player.Layout.Near((
+                    node.X + (int)(22 * Math.Cos(angle)), node.Y + (int)(22 * Math.Sin(angle))));
+                uint fid = player.Instance.World.TakeObjectId();
+                var fq = new QuestObject(pos.X, pos.Y, MapOreTables.FungalSpawnerComponents,
+                    (float)angle, player.Layout.GroundHeight(pos.X, pos.Y));
+                await CreateSharedObject(player, fid, MapOreTables.FungalSpawnerObjects[f], fq.Blob(), null);
+                node.DecoObjects.Add((fid, MapOreTables.FungalSpawnerObjects[f], pos.X, pos.Y, (float)angle));
+            }
+        }
+        int spawnedFrom = 0;
+        foreach (var (_, _, fx, fy, _) in node.DecoObjects)
+        {
+            if (spawnedFrom++ >= 3) break;
+            await SpawnWavePack(player, state, node, MapOreTables.AmberAttackers,
+                MapOreTables.AmberElites, (fx, fy), 3, rng);
         }
     }
 
@@ -1303,17 +1347,7 @@ public sealed class MapOreEncounter
                             double dmgScale = Math.Max(0.1, (100.0 + state.Stats.AmberTreeDamageTakenPlusPct) / 100.0);
                             int dmg = Math.Max(1, (int)Math.Round(attackersNear * Math.Max(8, state.AreaLevel * 0.65) * dmgScale));
                             node.TreeLife = Math.Max(0, node.TreeLife - dmg);
-                            if (node.TreeMonsterId != 0 && player.Area.Monsters.TryGetValue(node.TreeMonsterId, out var treeMonster))
-                            {
-                                uint displayLife = treeMonster.MaxLife > 0 && node.TreeMaxLife > 0
-                                    ? (uint)Math.Clamp((long)Math.Round((double)node.TreeLife * treeMonster.MaxLife / node.TreeMaxLife), 0, treeMonster.MaxLife)
-                                    : (uint)node.TreeLife;
-                                if (node.TreeLife > 0 && displayLife == 0) displayLife = 1;
-                                treeMonster.Life = displayLife;
-                                await Shared(player, member => SendWorldRecord(member, node.TreeMonsterId,
-                                    InstanceProtocol.LifeUpdate(node.TreeMonsterId, displayLife),
-                                    $"0x01b1 Petrified Amber Tree life {displayLife}/{treeMonster.MaxLife}"));
-                            }
+                            await SendAmberHealth(player, node);
                             await SendWorldRecord(player, node.PrimaryId, InstanceEntities.CallFunction(node.PrimaryId, "im_hit"), "0x0285 PetrifiedWood im_hit");
                             if (node.TreeLife == 0)
                             {
@@ -1368,7 +1402,17 @@ public sealed class MapOreEncounter
         node.Stage = NodeStage.Failed;
         var sm = MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
             ("activated", 1), ("in_progress", 0), ("ore_empty", 1), ("am_dead", 1));
+        await ClearAmberInteraction(player, node.PrimaryId);
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
+        await SendAmberHealth(player, node);
+        var failedObj = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents,
+            node.Rotation, player.Layout.GroundHeight(node.X, node.Y), Blocked: false)
+        {
+            StateMachine = sm,
+            InteractionFlags = 0,
+        };
+        player.Area.Objects.ReplaceCreate(node.PrimaryId, InstanceEntities.CreateObject(node.PrimaryId,
+            InstanceEntities.ObjectTypeHash(MapOreTables.PetrifiedWoodObject), failedObj.Blob()));
 
         if (node.TreeMonsterId != 0)
         {
@@ -1430,9 +1474,19 @@ public sealed class MapOreEncounter
                 break;
             }
             case MapOreSlotKind.PetrifiedAmber:
-                await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex,
-                    MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
-                        ("activated", 1), ("in_progress", 0), ("ore_empty", 0), ("am_dead", 0)));
+            {
+                var claimedAmberSm = MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
+                    ("activated", 1), ("in_progress", 0), ("ore_empty", 0), ("am_dead", 0));
+                await ClearAmberInteraction(player, node.PrimaryId);
+                await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, claimedAmberSm);
+                var claimedAmberObj = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents,
+                    node.Rotation, player.Layout.GroundHeight(node.X, node.Y), Blocked: false)
+                {
+                    StateMachine = claimedAmberSm,
+                    InteractionFlags = 0,
+                };
+                player.Area.Objects.ReplaceCreate(node.PrimaryId, InstanceEntities.CreateObject(node.PrimaryId,
+                    InstanceEntities.ObjectTypeHash(MapOreTables.PetrifiedWoodObject), claimedAmberObj.Blob()));
                 if (node.TreeMonsterId != 0)
                 {
                     player.Area.Monsters.Remove(node.TreeMonsterId, out _);
@@ -1440,6 +1494,7 @@ public sealed class MapOreEncounter
                     node.TreeMonsterId = 0;
                 }
                 break;
+            }
             case MapOreSlotKind.Verisium:
                 await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex,
                     MapOreTables.MakeStates(MapOreTables.VerisiumStates,
