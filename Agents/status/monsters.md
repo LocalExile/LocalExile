@@ -290,8 +290,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hybrid Widows cast Covered in Spiders (3.29.3d: icon, tooltip, recast and movement speed seen; less damage and less
   attack and cast speed headless only; arena targeting not checked): [14](../docs/protocol/14-monster-packs.md) §5.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
-- Kaom: one skull at each of 10/13/16 spawners, the shut ones first; an archer and a fire add each wave. The
-  10-skull wave was seen in the client (3.29.3d); the 13 and 16 counts and the later waves were not run.
+- Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
+  and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client
+  (3.29.3d); the later waves were not run.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard

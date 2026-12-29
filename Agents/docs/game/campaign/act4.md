@@ -331,7 +331,7 @@ STEPS = [
 ```
 
 ### Risks
-- Kaom is spawned and his fight is `DaressoKaomEncounters`; of its waves only the 10-skull one has been seen in the
+- Kaom is spawned and his fight is `DaressoKaomEncounters`; of its waves only the first has been seen in the
   3.29.3d client ([monsters status](../../../status/monsters.md)).
 - The Crystal Veins dream portals are room server objects in an unfitted room; without them neither Dream area is
   reachable except by `/goto`.
