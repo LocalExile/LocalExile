@@ -320,11 +320,6 @@ public static partial class Game
 
     internal static SweepStun CaptureSweepStun(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? own, int effect, bool melee, bool spell, string? weaponClass,
-        Func<uint, int> ownLookup)
-        => CaptureSweepStun(player, playerStats, own, effect, melee, spell, weaponClass, ownLookup, null);
-
-    internal static SweepStun CaptureSweepStun(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? own, int effect, bool melee, bool spell, string? weaponClass,
         Func<uint, int> ownLookup, IReadOnlyDictionary<uint, int>? localSources)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);

@@ -220,7 +220,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Dual wielding ([11](../docs/protocol/11-skills.md) §4): when the client calls the hand selector and its stage for
     Multistrike repeats and Barrage's projectiles (they keep the use's hand) and channels (Cyclone keeps the main hand);
     weapon-family modifiers for the off hand; a wand beside a melee weapon (the default
-    attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
+    attack keeps the main hand); both-hand skills' on-hit ailments and the non-stun locals from the off hand (the
+    stun locals are done on this branch); Varunastra's hand
     eligibility; a live check that the server's hand matches the client's swing.
   - Verify remaining passive and item pool formulas with overrides on and off, plus Atlas map rolls in co-op.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
