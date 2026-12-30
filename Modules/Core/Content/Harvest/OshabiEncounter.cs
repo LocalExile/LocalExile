@@ -24,6 +24,7 @@ public static class OshabiEncounter
     const string SpawnerType = "Metadata/Terrain/Leagues/Harvest/Objects/OshabiEncounterSpawner";
     const string VineEndType = "Metadata/Terrain/Leagues/Harvest/Objects/OshabiVinePathEndMarker";
     const string SaveKey = "Harvest/oshabi";
+    const string FlushedKey = SaveKey + "/flushed";
     public const int Orange = 1, Blue = 2, Green = 3, Red = 4;
     // Verified 3.29.3d Environments rows for Oshabi's Sacred Grove encounter.
     const string EnvKey = "oshabi";
@@ -76,7 +77,6 @@ public static class OshabiEncounter
         public bool Done { get; set; }
         public bool PostKillDone { get; set; }
         public List<uint> Adds { get; set; } = [];
-        public List<uint> PendingGroundIds { get; set; } = [];
     }
 
     sealed class Encounter
@@ -143,12 +143,16 @@ public static class OshabiEncounter
                         uint itemId = instance.Ground.Add(new WorldItemObject(at.X, at.Y, drop.Item));
                         if (itemId != 0) flushed.Add(itemId);
                     }
-                    if (flushed.Count > 0 && instance.ContentState.TryGetValue(SaveKey, out string? saved)
-                        && JsonSerializer.Deserialize<Saved>(saved, Json) is { } persist)
+                    if (flushed.Count > 0)
                     {
-                        persist.PendingGroundIds.AddRange(flushed);
-                        persist.PostKillDone = false;
-                        instance.ContentState[SaveKey] = JsonSerializer.Serialize(persist, Json);
+                        instance.ContentState.AddOrUpdate(FlushedKey,
+                            _ => JsonSerializer.Serialize(flushed, Json),
+                            (_, existing) =>
+                            {
+                                var ids = JsonSerializer.Deserialize<List<uint>>(existing, Json) ?? [];
+                                ids.AddRange(flushed);
+                                return JsonSerializer.Serialize(ids, Json);
+                            });
                     }
                 }
             }
@@ -161,6 +165,21 @@ public static class OshabiEncounter
 
     static Saved? Restored(Player player) =>
         player.Instance.ContentState.TryGetValue(SaveKey, out string? saved) ? JsonSerializer.Deserialize<Saved>(saved, Json) : null;
+
+    static bool HasFlushed(InstanceState instance) =>
+        instance.ContentState.TryGetValue(FlushedKey, out string? saved)
+        && JsonSerializer.Deserialize<List<uint>>(saved, Json) is { Count: > 0 };
+
+    static List<uint> LoadFlushed(InstanceState instance) =>
+        instance.ContentState.TryGetValue(FlushedKey, out string? saved)
+            ? JsonSerializer.Deserialize<List<uint>>(saved, Json) ?? []
+            : [];
+
+    static void SaveFlushed(InstanceState instance, List<uint> ids)
+    {
+        if (ids.Count == 0) instance.ContentState.TryRemove(FlushedKey, out _);
+        else instance.ContentState[FlushedKey] = JsonSerializer.Serialize(ids, Json);
+    }
 
     /// <summary>GameEvents.AreaGenerated: Oshabi's own grove (the Sacred Blossom's map device area). The tree stands at the
     /// arena's OshabiEncounterSpawner point [G: garden_boss.arm has no soul tree line], else at the level's centre.</summary>
@@ -204,7 +223,8 @@ public static class OshabiEncounter
         e.State = state;
         e.Area = player.Area;
         e.Layout = player.Layout;
-        e.Running = state.Started && !state.PostKillDone;
+        bool hasFlushed = HasFlushed(player.Instance);
+        e.Running = state.Started && (!state.PostKillDone || hasFlushed);
         if (state.Started && !state.PostKillDone)
         {
             int curColour = state.Colours.Count > 0
@@ -219,7 +239,7 @@ public static class OshabiEncounter
         if (e.Running && !state.Done && (!state.Emerged
             || player.Area.Monsters.TryGetValue(state.Boss, out var boss) && boss.LifePhases is { Active: true }))
             e.AddsAt = AreaTime(player);
-        if (state.Done && !state.PostKillDone)
+        if ((state.Done && !state.PostKillDone) || hasFlushed)
             e.PostKillAt = AreaTime(player);
         return true;
     }
@@ -540,7 +560,8 @@ public static class OshabiEncounter
 
     static async Task StepPostKill(Player player, Encounter e, Saved state, double now)
     {
-        if (state.PostKillDone) { e.Running = false; return; }
+        var flushed = LoadFlushed(player.Instance);
+        if (state.PostKillDone && flushed.Count == 0) { e.Running = false; return; }
         if (!e.Running || double.IsNaN(e.PostKillAt) || now < e.PostKillAt) return;
         if (!e.PostKillEnvFaded)
         {
@@ -552,20 +573,40 @@ public static class OshabiEncounter
             e.NextLootAt = now;
         }
         if (!e.Running) return;
-        var dropper = SacredGrove.Members(player).FirstOrDefault();
-        if (state.PendingGroundIds.Count > 0)
+        while (flushed.Count > 0)
         {
-            if (dropper is null) return;
-            while (state.PendingGroundIds.Count > 0)
+            if (!e.Running) return;
+            var current = SacredGrove.Members(player).FirstOrDefault();
+            if (current is null) return;
+            uint itemId = flushed[0];
+            bool goneOrShown;
+            if (current.Instance.Ground.Get(itemId) is not { } ground || current.Area.Objects.Has(itemId))
             {
-                if (!e.Running) return;
-                uint itemId = state.PendingGroundIds[0];
-                if (dropper.Instance.Ground.Get(itemId) is { } ground && !dropper.Area.Objects.Has(itemId))
-                    await SendGroundItem(dropper, itemId, ground, "Oshabi reloaded drop", justDropped: true);
-                state.PendingGroundIds.RemoveAt(0);
-                Keep(player, state);
+                goneOrShown = true;
             }
+            else
+            {
+                bool sent;
+                try
+                {
+                    sent = await SendWorldCreate(current, itemId,
+                        () => GroundItemPresentation(current, itemId, justDropped: true, ground, includeWake: false),
+                        "Oshabi reloaded drop", wake: true);
+                }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(current, ex))
+                {
+                    return;
+                }
+                if (!e.Running) return;
+                goneOrShown = sent
+                    || current.Instance.Ground.Get(itemId) is null
+                    || current.Area.Objects.Has(itemId);
+            }
+            if (!goneOrShown) return;
+            flushed.RemoveAt(0);
+            SaveFlushed(player.Instance, flushed);
         }
+        var dropper = SacredGrove.Members(player).FirstOrDefault();
         ItemDrops.Drop? next = null;
         int remaining;
         lock (e.PendingLoot)
@@ -591,7 +632,7 @@ public static class OshabiEncounter
                 await SendGroundItem(dropper, itemId, ground, $"Oshabi {next.Type.Name}", justDropped: true);
             return;
         }
-        if (remaining > 0 || state.PendingGroundIds.Count > 0 || !e.Running) return;
+        if (remaining > 0 || flushed.Count > 0 || !e.Running) return;
         state.PostKillDone = true;
         e.Running = false;
         Keep(player, state);
@@ -746,6 +787,7 @@ public static class OshabiEncounter
             player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, id));
         }
+        if (!e.Running) return;
         Keep(player, state);
     }
 
