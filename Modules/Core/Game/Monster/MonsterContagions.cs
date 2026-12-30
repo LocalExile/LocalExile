@@ -1,5 +1,4 @@
 using System.Net.Sockets;
-using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -180,7 +179,7 @@ static partial class Game
 
     // The Contagion skins' cast circles (MiscAnimated ContagionCast<Skin>), by the word in the skin's MtxTypes Id. No art
     // variation table links these skins to their art (SkillArtVariations has no contagion row), so the name picks it.
-    // Skins with no MiscAnimated row (Delirium, King in the Mists) keep the default.
+    // Skins with no MiscAnimated/game-file art (Delirium 4868, Chaosborn 5606, Breachflame 5638) safely fall back.
     static readonly (string Skin, string Ao)[] ContagionSkinArt =
     [
         ("Arcane", "Metadata/Effects/Microtransactions/Spells/arcane_contagion/arcane_contagion_main.ao"),
@@ -193,14 +192,10 @@ static partial class Game
     // MtxTypes Ids in row order (an owned record's Id is its row + 1).
     static string[] MtxTypeIds = default!;
 
-    static string[] LoadMtxTypeIds()
-    {
-        string path = Path.Combine("data", "tables", "MtxTypes.json");
-        if (!File.Exists(path)) return [];
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
-        return [.. doc.RootElement.EnumerateArray()
-            .Select(r => r.TryGetProperty("Id", out var id) ? id.GetString() ?? "" : "")];
-    }
+    static string[] LoadMtxTypeIds() =>
+        GameServer.Core.ClientTables.TableOrNull("MtxTypes") is { } rows
+            ? [.. rows.Select(r => r.TextOrNull("Id") ?? "")]
+            : [];
 
     /// <summary>The spread art of the Contagion skin worn on the gem (its Cosmetics tab slot), or null for none or a skin
     /// without art of its own.</summary>
