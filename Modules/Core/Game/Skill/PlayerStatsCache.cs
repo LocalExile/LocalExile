@@ -57,8 +57,38 @@ public static partial class Game
     }
 
     // Stat rules and off-frame reads always build from current inputs.
-    internal static IReadOnlyDictionary<uint, int> RawStatSourceValues(Player player, bool forGems = false) =>
-        CurrentFrameStatSources(player, forGems) ?? CharacterStatSources(player).Stats;
+    internal static IReadOnlyDictionary<uint, int> RawStatSourceValues(Player player, bool forGems = false)
+    {
+        if (CurrentFrameStatSources(player, forGems) is { } frameSources) return frameSources;
+        if (!StatGraph.InRule && (!forGems || !IndependentGemSources) && BuildScopeOf(player) is { } scope)
+        {
+            var items = ItemsOfUnread(player);
+            long inputRev = PlayerSourceInputRevision(player);
+            long flaskUses = FrameStatsOf.TryGetValue(player, out var frame) ? Volatile.Read(ref frame.Outputs.FlaskUses) : 0;
+            long outsideRuns = GameEventOwners.OutsideRuns;
+            int thread = Environment.CurrentManagedThreadId;
+            if (scope.RawSources is { } cached && ReferenceEquals(scope.RawSourcesItems, items)
+                && scope.RawSourcesItemChanges == items.Changes && scope.RawSourcesGemContent == items.GemContent
+                && scope.RawSourcesRevision == inputRev && scope.RawSourcesFlaskUses == flaskUses
+                && scope.RawSourcesLevel == player.Pools.Level
+                && ReferenceEquals(scope.RawSourcesClusters, player.Character.ClusterPassives)
+                && (!forGems || (scope.RawSourcesOutsideRuns == outsideRuns && scope.RawSourcesThread == thread)))
+                return cached;
+            var built = CharacterStatSources(player).Stats;
+            scope.RawSources = built;
+            scope.RawSourcesItems = items;
+            scope.RawSourcesItemChanges = items.Changes;
+            scope.RawSourcesGemContent = items.GemContent;
+            scope.RawSourcesRevision = inputRev;
+            scope.RawSourcesFlaskUses = flaskUses;
+            scope.RawSourcesLevel = player.Pools.Level;
+            scope.RawSourcesClusters = player.Character.ClusterPassives;
+            scope.RawSourcesOutsideRuns = outsideRuns;
+            scope.RawSourcesThread = thread;
+            return built;
+        }
+        return CharacterStatSources(player).Stats;
+    }
 
     // The revisions a Sources step output depends on beyond the conditions the stat graph marks itself.
     internal static long PlayerSourceInputRevision(Player player) =>

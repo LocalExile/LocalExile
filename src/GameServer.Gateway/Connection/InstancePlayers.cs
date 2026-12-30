@@ -124,6 +124,8 @@ public sealed class InstancePresence
         {
             area.ReleaseEntity(departed);
             area.Buffs.ReleasePlayer(departed);
+            area.Delta.ReleasePlayer(departed);
+            area.Objects.ReleasePlayer(departed);
         }
     }
     // Registration takes the buff lock to detach. Readers under that lock must not acquire _snapshotGate.

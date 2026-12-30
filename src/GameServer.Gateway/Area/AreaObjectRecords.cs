@@ -626,6 +626,85 @@ public sealed class AreaObjectRecords(GameArea area)
             if (writing.GetValueOrDefault((owner, id))?.Started == started) writing.Remove((owner, id));
     }
 
+    internal void ReleasePlayer(Player owner)
+    {
+        lock (objects)
+        {
+            if (writing.Count != 0)
+            {
+                List<(Player Owner, uint Id)>? stale = null;
+                foreach (var key in writing.Keys)
+                    if (ReferenceEquals(key.Owner, owner)) (stale ??= []).Add(key);
+                if (stale is not null)
+                    for (int i = 0; i < stale.Count; i++) writing.Remove(stale[i]);
+            }
+            entering.Remove(owner);
+            entrySnapshots.Remove(owner);
+            if (ownedBy.Count != 0)
+            {
+                List<uint>? ownedIds = null;
+                foreach (var (id, primary) in ownedBy)
+                    if (ReferenceEquals(primary, owner)) (ownedIds ??= []).Add(id);
+                if (ownedIds is not null)
+                {
+                    for (int i = 0; i < ownedIds.Count; i++)
+                    {
+                        uint id = ownedIds[i];
+                        if (coOwners is not null && coOwners.TryGetValue(id, out var others))
+                        {
+                            for (int j = others.Count - 1; j >= 0; j--)
+                                if (ReferenceEquals(others[j], owner)) others.RemoveAt(j);
+                            if (others.Count > 0)
+                            {
+                                int last = others.Count - 1;
+                                ownedBy[id] = others[last];
+                                others.RemoveAt(last);
+                                if (others.Count == 0) coOwners.Remove(id);
+                                continue;
+                            }
+                            coOwners.Remove(id);
+                        }
+                        ownedBy.Remove(id);
+                    }
+                }
+            }
+            if (coOwners is not null)
+            {
+                List<uint>? emptyCo = null;
+                foreach (var (id, others) in coOwners)
+                {
+                    for (int i = others.Count - 1; i >= 0; i--)
+                        if (ReferenceEquals(others[i], owner)) others.RemoveAt(i);
+                    if (others.Count == 0) (emptyCo ??= []).Add(id);
+                }
+                if (emptyCo is not null)
+                    for (int i = 0; i < emptyCo.Count; i++) coOwners.Remove(emptyCo[i]);
+                if (coOwners.Count == 0) coOwners = null;
+            }
+            if (directRecipients.Count != 0)
+            {
+                List<uint>? emptyDirect = null;
+                foreach (var (id, set) in directRecipients)
+                    if (set.Remove(owner) && set.Count == 0) (emptyDirect ??= []).Add(id);
+                if (emptyDirect is not null)
+                    for (int i = 0; i < emptyDirect.Count; i++) directRecipients.Remove(emptyDirect[i]);
+            }
+        }
+    }
+
+    internal void TrimIdle()
+    {
+        lock (objects)
+        {
+            if (writing.Count != 0) writing.Clear();
+            if (entering.Count != 0) entering.Clear();
+            if (entrySnapshots.Count != 0) entrySnapshots.Clear();
+            if (ownedBy.Count != 0) { ownedBy.Clear(); ownedBy.TrimExcess(); }
+            if (coOwners is not null) { coOwners.Clear(); coOwners = null; }
+            if (directRecipients.Count != 0) { directRecipients.Clear(); directRecipients.TrimExcess(); }
+        }
+    }
+
     // Instance monsters are reconstructed from the roster, outside object replay.
     // Only the producer that evicted the body may request this removal. Keep the
     // original cutoff even if another create reaches a viewer before the frame.

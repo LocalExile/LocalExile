@@ -94,7 +94,7 @@ public static partial class Game
                     IsHerald: IsHeraldAura(effectId),
                     ArtVariation: artVariation, HideVisual: hideVisual, SourceVisual: sourceVisual, BuffVisual: buffVisual)
                     { FixedManaReservation = reservation.FixedMana, FixedLifeReservation = reservation.FixedLife };
-                candidate = WithCasterAuraStamps(player, candidate, CharacterStatSources(player).Stats);
+                candidate = WithCasterAuraStamps(player, candidate, RawStatSourceValues(player));
                 candidates.Add(stanceSource ? candidate with { StanceOwner = new object() } : candidate);
             }
         }
@@ -102,7 +102,7 @@ public static partial class Game
             ? StanceCatalog.RuntimeEffectId(id, restoredStance) : id).ToArray();
         var admitted = AuraCatalog.Restore(savedAdmissions, candidates, player.Pools, InTown(player));
         var restored = new List<AuraCatalog.Aura>();
-        bool heraldOfDoom = CharacterStatSources(player).Stats.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0;
+        bool heraldOfDoom = RawStatSourceValues(player).GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0;
         foreach (var aura in admitted.OrderByDescending(EternalBlessingAura))
         {
             if (EternalBlessingDisables(player, aura.SkillId)

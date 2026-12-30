@@ -50,6 +50,7 @@ public static partial class Game
         public bool RestoredFromSave;
         public bool Reconciling;
         public volatile int SolarisRadius;
+        public volatile int ActiveCount;
     }
 
     sealed class SolarisExposureState
@@ -117,9 +118,12 @@ public static partial class Game
         }
     }
 
-    static void SyncSolarisRadiusLocked(CraftedAspectBundle bundle) =>
+    static void SyncSolarisRadiusLocked(CraftedAspectBundle bundle)
+    {
+        bundle.ActiveCount = bundle.Active.Count;
         bundle.SolarisRadius = bundle.Active.TryGetValue(AspectOfSolarisEffect, out var slot) && slot.Active
             ? Math.Max(10, slot.Radius) : 0;
+    }
 
     static int SolarisExposureRadius(Player player)
     {
@@ -141,7 +145,7 @@ public static partial class Game
 
     static bool HasCraftedAspectReservations(Player player)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return false;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return false;
         lock (bundle) return bundle.Active.Count > 0;
     }
 
@@ -153,7 +157,7 @@ public static partial class Game
 
     static bool RepriceCraftedAspectReservations(Player player, IReadOnlyDictionary<uint, int> stats)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return false;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return false;
         bool changed = false;
         lock (bundle)
         {
@@ -196,7 +200,7 @@ public static partial class Game
 
     static int CraftedAspectsReservedMana(Player player, CharacterStats.Pools pools)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return 0;
         long total = 0;
         lock (bundle)
         {
@@ -211,7 +215,7 @@ public static partial class Game
 
     static int CraftedAspectsReservedLife(Player player)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return 0;
         long total = 0;
         lock (bundle)
         {
@@ -360,6 +364,7 @@ public static partial class Game
             bundle.RestoredFromSave = true;
             foreach (var (effectId, slot) in remembered)
                 if (!bundle.Active.ContainsKey(effectId)) bundle.Active[effectId] = slot;
+            bundle.ActiveCount = bundle.Active.Count;
             return;
         }
         if (bundle.RestoredFromSave) return;
@@ -367,6 +372,7 @@ public static partial class Game
         foreach (string effectId in CharacterSaves.RememberedCraftedAspects(CharacterName(player)))
             if (IsCraftedAspectEffect(effectId) && !bundle.Active.ContainsKey(effectId))
                 bundle.Active[effectId] = new CraftedAspectSlot();
+        bundle.ActiveCount = bundle.Active.Count;
     }
 
     static void ReconcileCraftedAspectsLocked(Player player)
@@ -390,7 +396,7 @@ public static partial class Game
 
     static void PresentCraftedAspectsLocked(Player player)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.ActiveCount == 0) return;
         lock (bundle)
         {
             foreach (var (effectId, slot) in bundle.Active)
@@ -451,6 +457,7 @@ public static partial class Game
             foreach (var (effectId, slot) in bundle.Active)
                 DeactivateCraftedAspectLocked(player, effectId, slot);
             bundle.Active.Clear();
+            bundle.ActiveCount = 0;
             bundle.SolarisRadius = 0;
         }
     }
@@ -617,7 +624,11 @@ public static partial class Game
                 if (bundle.Active.Count == 0) return;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
                 {
-                    if (!ReconcileCraftedAspectLocked(player, bundle, effectId, slot, refreshReservation: false)) bundle.Active.Remove(effectId);
+                    if (!ReconcileCraftedAspectLocked(player, bundle, effectId, slot, refreshReservation: false))
+                    {
+                        bundle.Active.Remove(effectId);
+                        bundle.ActiveCount = bundle.Active.Count;
+                    }
                     if (!slot.Active) continue;
                     if (effectId == AspectOfTheBrineKingEffect)
                     {
@@ -753,7 +764,11 @@ public static partial class Game
                 if (bundle.Active.Count == 0) return null;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
                 {
-                    if (!ReconcileCraftedAspectLocked(player, bundle, effectId, slot, refreshReservation: true)) bundle.Active.Remove(effectId);
+                    if (!ReconcileCraftedAspectLocked(player, bundle, effectId, slot, refreshReservation: true))
+                    {
+                        bundle.Active.Remove(effectId);
+                        bundle.ActiveCount = bundle.Active.Count;
+                    }
                     if (!slot.Active || !CurrentGameWork) continue;
                     player.Area.Buffs.Keep(player.Id, new(CraftedAspectBuffRow(effectId), player.Id, slot.SkillId));
                     if (effectId == AspectOfSolarisEffect && !InGracePeriod(player) && now >= slot.NextPulseAt)

@@ -750,6 +750,10 @@ public sealed class GameArea(ulong seed) : IHasComponents
         deadSyncedVersion = -1;
         deadSyncedLivingCount = -1;
         Output.Clear();
+        Delta.TrimIdle();
+        Objects.TrimIdle();
+        pendingRemovals.Clear();
+        takenRemovals.Clear();
     }
 
     /// <summary>Releases heavy area collections once the owning instance has been evicted and closed.</summary>

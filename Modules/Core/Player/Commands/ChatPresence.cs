@@ -135,13 +135,15 @@ static class ChatPresence
             Table.TryRemove(name, out _);
             return;
         }
-        _ = ClearIfNotReturned(player, name);
+        if (ExecutionContext.IsFlowSuppressed()) _ = ClearIfNotReturned(new WeakReference<Player>(player), name);
+        else using (ExecutionContext.SuppressFlow()) _ = ClearIfNotReturned(new WeakReference<Player>(player), name);
     }
 
-    static async Task ClearIfNotReturned(Player leaving, string name)
+    static async Task ClearIfNotReturned(WeakReference<Player> leavingRef, string name)
     {
         await Task.Delay(TransferGrace);
-        if (!leaving.Closed || InGame.Keys.Any(p => !ReferenceEquals(p, leaving) && !p.Closed
+        if (leavingRef.TryGetTarget(out var leaving) && !leaving.Closed) return;
+        if (InGame.Keys.Any(p => !ReferenceEquals(p, leaving) && !p.Closed
             && string.Equals(CharacterName(p), name, StringComparison.OrdinalIgnoreCase)))
             return;
         Table.TryRemove(name, out _);

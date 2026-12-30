@@ -223,6 +223,45 @@ public sealed class AreaDelta(GameArea area)
         }
     }
 
+    internal void ReleasePlayer(Player player)
+    {
+        if (Volatile.Read(ref viewerCount) == 0) return;
+        lock (viewers)
+        {
+            if (viewers.Count == 0) return;
+            List<uint>? empty = null;
+            foreach (var (id, those) in viewers)
+            {
+                if (those.Remove(player) && those.Count == 0)
+                    (empty ??= []).Add(id);
+            }
+            if (empty is null) return;
+            for (int i = 0; i < empty.Count; i++)
+            {
+                uint id = empty[i];
+                viewers.Remove(id);
+                RetirePrivateComponentsLocked(id);
+            }
+            Volatile.Write(ref viewerCount, viewers.Count);
+        }
+    }
+
+    internal void TrimIdle()
+    {
+        if (Volatile.Read(ref viewerCount) != 0)
+        {
+            lock (viewers)
+            {
+                if (viewers.Count != 0)
+                {
+                    foreach (uint id in viewers.Keys) RetirePrivateComponentsLocked(id);
+                    viewers.Clear();
+                    Volatile.Write(ref viewerCount, 0);
+                }
+            }
+        }
+    }
+
     internal bool CanReplay(uint entity, Player player, out long sequence)
     {
         // A replacement marks its old components retired under the replay lock.

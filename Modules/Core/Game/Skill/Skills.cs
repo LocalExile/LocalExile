@@ -455,6 +455,11 @@ public static partial class Game
         internal SkillSourceSnapshot? SkillSources;
         internal IReadOnlyDictionary<uint, int>? GemSources;
         internal long GemSourcesAt;
+        internal IReadOnlyDictionary<uint, int>? RawSources;
+        internal PlayerInventories? RawSourcesItems;
+        internal long RawSourcesItemChanges, RawSourcesGemContent, RawSourcesRevision, RawSourcesFlaskUses, RawSourcesOutsideRuns;
+        internal int RawSourcesLevel, RawSourcesThread;
+        internal HashSet<ushort>? RawSourcesClusters;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
         internal GemSkillInfo[]? GemInfos;
@@ -481,6 +486,7 @@ public static partial class Game
             {
                 Gems = null;
                 GemSources = null;
+                RawSources = null;
                 SkillSources = null;
                 Supported.Clear();
                 ScopedHitHexes.Remove(this);
