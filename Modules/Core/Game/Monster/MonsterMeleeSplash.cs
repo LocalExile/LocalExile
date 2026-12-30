@@ -40,7 +40,7 @@ public static partial class Game
         {
             bool minionHit = false;
             void Struck(uint target, (int X, int Y) at) => minionHit |= target != peer.Id;
-            if (ReferenceEquals(peer, player))
+            if (ReferenceEquals(peer, player) && !player.Closed && !player.LeavingArea)
                 await MonsterDetachedAreaHit(player, id, m, attack, centre, radius, sequence, Still,
                     pathFrom: null, reaveFrom: null, hitOnce: [struck], covers: Covers, onTargetHit: Struck);
             else
