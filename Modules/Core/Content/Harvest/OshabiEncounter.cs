@@ -104,8 +104,11 @@ public static class OshabiEncounter
         public double NextLootAt = double.NaN;
         public (int X, int Y) LootOrigin;
         public readonly List<ItemDrops.Drop> PendingLoot = [];
+        public bool LootClosed;
         InstanceState? stoppedInstance;
         int cleaned;
+
+        public bool IsStopped => Volatile.Read(ref stoppedInstance) is not null;
 
         // A hot reload stops the encounter without blocking ModHost._gate: at once when the gate is free, else when
         // the active gate holder calls Exit().
@@ -156,6 +159,7 @@ public static class OshabiEncounter
             ItemDrops.Drop[] pending;
             lock (PendingLoot)
             {
+                LootClosed = true;
                 pending = [.. PendingLoot];
                 PendingLoot.Clear();
             }
@@ -335,6 +339,7 @@ public static class OshabiEncounter
         await e.Gate.WaitAsync();
         try
         {
+            if (e.IsStopped) return false;
             if (e.State is null && !Load(player, e, () => Build(player, tree, level, options))) return false;
         }
         finally { e.Exit(); }
@@ -421,7 +426,7 @@ public static class OshabiEncounter
         await e.Gate.WaitAsync();
         try
         {
-            if (e.State is not { } state) return;
+            if (e.IsStopped || e.State is not { } state) return;
             objects = [.. Objects(state).Select(o => new SacredGrove.GroveObject
                 { Id = o.Id, Type = o.Type, X = o.X, Y = o.Y, Rotation = o.Rotation, States = new(o.States) })];
             log = state.Log;
@@ -522,7 +527,7 @@ public static class OshabiEncounter
         await e.Gate.WaitAsync();
         try
         {
-            if (state.Started || !PlayerActionCurrent(player, action) || player.PlayerLife == 0
+            if (e.IsStopped || state.Started || !PlayerActionCurrent(player, action) || player.PlayerLife == 0
                 || !PlayerWalk.InWalkUpRange(stop, (target.X, target.Y), reach)) return true;
             await Start(player, e, state);
         }
@@ -537,6 +542,7 @@ public static class OshabiEncounter
     // Under the gate: the tree wakes and Oshabi emerges from it.
     static async Task Start(Player player, Encounter e, Saved state)
     {
+        if (e.IsStopped) return;
         if (Monsters.Find(BossRow.ToString()) is not { Supported: true } variety)
         {
             Console.WriteLine($"[harvest] {state.Log}: {BossId} cannot be written; no fight");
@@ -546,6 +552,25 @@ public static class OshabiEncounter
         uint id = await SpawnMonster(player, variety, (byte)state.Level, MonsterRarity.Unique, tree.X, tree.Y,
             unrisen: false);
         if (id == 0) return;
+        if (e.IsStopped)
+        {
+            void Retire(GameArea current)
+            {
+                if (current.Monsters.Remove(id, out var m))
+                {
+                    CampaignBossHelpers.ClearInvulnerableOnUnload(current, id, m);
+                    m.Dead = true;
+                    m.Life = 0;
+                    m.ActionGeneration++;
+                }
+            }
+            var area = player.Area;
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
+            player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+            await global::Game.SendToAreaMembers(SacredGrove.Members(player), member => SendWorldRemoval(member, id));
+            return;
+        }
         double now = AreaTime(player);
         if (!player.Area.Monsters.TryGetValue(id, out var boss)) return;
         boss.LifePhases = new(Thresholds);
@@ -596,16 +621,17 @@ public static class OshabiEncounter
             await e.Gate.WaitAsync();
             try
             {
+                if (e.IsStopped) return;
                 if (e.State is null && Load(player, e, () => null))
                     foreach (var member in SacredGrove.Members(player))
                         Presented.GetOrCreateValue(member).UnionWith(Objects(e.State!).Select(o => o.Id));
             }
             finally { e.Exit(); }
         }
-        if (!e.Running || player.Closed || player.LeavingArea || !e.Gate.Wait(0)) return;
+        if (e.IsStopped || !e.Running || player.Closed || player.LeavingArea || !e.Gate.Wait(0)) return;
         try
         {
-            if (e.Running && e.State is { } state) await Step(player, e, state, AreaTime(player));
+            if (!e.IsStopped && e.Running && e.State is { } state) await Step(player, e, state, AreaTime(player));
         }
         finally { e.Exit(); }
     }
@@ -1017,6 +1043,7 @@ public static class OshabiEncounter
             if (drops.Count == 0) return;
             lock (e.PendingLoot)
             {
+                if (e.LootClosed || !e.Running) return;
                 e.LootOrigin = origin;
                 e.PendingLoot.AddRange(drops);
             }
