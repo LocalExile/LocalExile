@@ -46,9 +46,10 @@ static class BreachMassFlicker
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, boss, action, blink)))
                 return;
             var center = (X: 0, Y: 0);
-            bool landed = true;
+            bool landed = true, built = false;
             byte[]? Blink()
             {
+                built = true;
                 double now = AreaTime(player);
                 var targets = (player.Instance?.PlayersExcept(player.Id).Prepend(player) ?? [player])
                     .Where(peer => ReferenceEquals(peer.Area, player.Area) && !peer.Closed && !peer.LeavingArea
@@ -72,11 +73,18 @@ static class BreachMassFlicker
                 boss.Walk.Teleport(landing.X, landing.Y, now);
                 return MonsterPositionCorrection(id, boss, landing);
             }
-            while (!await SendMonsterAction(player, id, boss, action, Blink) && landed)
+            while (true)
             {
+                try
+                {
+                    if (await SendMonsterAction(player, id, boss, action, Blink) || !landed) break;
+                }
+                // Leaving cancels a wait that comes before the send; a blink already built is never built again.
+                catch (OperationCanceledException) when (!built
+                    && AreaUpdateContext.Value?.Stop.IsCancellationRequested == true) { }
                 // Unsent because the runner dropped out after the wait: send it through another one.
                 var gone = player;
-                if (!ContinueMonsterAction(ref player,
+                if (built || !ContinueMonsterAction(ref player,
                         await WaitSharedMonsterAction(player, id, boss, action, blink))
                     || ReferenceEquals(gone, player)) return;
             }
@@ -84,8 +92,14 @@ static class BreachMassFlicker
             if (!landed) continue;
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, boss, action,
                     start + segment * (strike + .75)))) return;
-            await MonsterAreaHit(player, id, boss, attack, action, center,
-                attack.AreaRadius * boss.Effects.AreaScaleFactor, sequence);
+            try
+            {
+                await MonsterAreaHit(player, id, boss, attack, action, center,
+                    attack.AreaRadius * boss.Effects.AreaScaleFactor, sequence);
+            }
+            // Leaving cancels a wait inside the contact. It is not sent again (no second damage): the next strike's
+            // wait hands the rest on.
+            catch (OperationCanceledException) when (AreaUpdateContext.Value?.Stop.IsCancellationRequested == true) { }
         }
     }
 }
