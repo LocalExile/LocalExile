@@ -57,7 +57,7 @@ public static partial class Game
             catch (Exception ex) when (ex is IOException or ObjectDisposedException
                 or InvalidOperationException or OperationCanceledException) { }
             catch (Exception ex) { Console.WriteLine($"[gateway] {peer.Connection.Remote} monster splash hit failed: "
-                + ServerLog.Describe(ex)); }
+                + GameServer.Core.Diagnostics.ServerLog.Describe(ex)); }
         }
     }
 }
