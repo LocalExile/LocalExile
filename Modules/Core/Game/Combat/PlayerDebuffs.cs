@@ -678,8 +678,8 @@ public static partial class Game
         }
         if (row != 0)
             Console.WriteLine($"[gateway] the player gets {(toAdd > 1 ? $"{toAdd}x " : "")}" +
-    $"{info?.Id ?? row.ToString()} from 0x{caster:x}" +
-    (double.IsFinite(seconds) ? $" for {seconds:0.#} s" : " while in it"));
+                $"{info?.Id ?? row.ToString()} from 0x{caster:x}" +
+                (double.IsFinite(seconds) ? $" for {seconds:0.#} s" : " while in it"));
         await RefreshDebuffedPlayer(player);
         return true;
     }
