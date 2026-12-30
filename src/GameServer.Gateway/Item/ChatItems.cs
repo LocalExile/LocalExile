@@ -18,7 +18,8 @@ public static class ChatItems
         try
         {
             if (JsonSerializer.Deserialize<CharacterSaves.SavedItem>(written, Options) is not { } saved || !Possible(saved, socketable: true)) return null;
-            return CharacterSaves.FromSaved(Known(saved, catalog), catalog).Wire();
+            // A link from an older gateway must show the sender's jewel, even inside a socket.
+            return CharacterSaves.FromSaved(Known(saved, catalog), catalog, recoverEmptyEyes: false).Wire();
         }
         catch (Exception e) when (e is JsonException or IOException or ArgumentException or InvalidOperationException or OverflowException) { return null; }
     }
