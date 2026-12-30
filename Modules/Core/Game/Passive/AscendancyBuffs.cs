@@ -288,7 +288,7 @@ public static partial class Game
         long alsoGrantRev = ClusterJewelStats.AlsoGrantHookRevision;
         long specialSkillsRev = ClusterJewelStats.SpecialSkillsRevision;
         long itemExtraModsRev = GameEvents.ItemExtraMods.Revision;
-        long itemModsRev = ItemsFor(player).Mods.Revision;
+        long itemModsRev = Program.Items.Mods.Revision;
         long markerStatRev = AtlasClusterPassives.MarkerStatRevision;
         bool hardMode = LeagueFor(player).HardMode;
         long dataRev = GameData.Current.Revision;
