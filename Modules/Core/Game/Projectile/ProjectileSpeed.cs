@@ -14,10 +14,10 @@ public static class ProjectileSpeed
     /// Apply the skill and support speed multipliers independently. A finite positive override is in cells/s.
     /// </summary>
     public static float CellsPerSecond(int worldUnitsPerSecond, Func<uint, int> playerFinal,
-        Func<uint, int> skillRaw, string? testOverride = null)
+        Func<uint, int> skillRaw, string? testOverride = null, bool firesArrows = false)
     {
         if (SpeedOverride(testOverride) is float forced) return forced;
-        return (float)Scale(BaseCellsPerSecond(worldUnitsPerSecond), playerFinal, skillRaw);
+        return (float)Scale(BaseCellsPerSecond(worldUnitsPerSecond), playerFinal, skillRaw, firesArrows);
     }
 
     internal static double BaseCellsPerSecond(int worldUnitsPerSecond) =>
@@ -32,9 +32,14 @@ public static class ProjectileSpeed
             * Math.Max(0, 1 + ((long)playerFinal(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)
                 + skillRaw(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)) / 100d);
 
-    internal static double Scale(double speed, Func<uint, int> playerFinal, Func<uint, int> skillRaw)
+    internal static double Scale(double speed, Func<uint, int> playerFinal, Func<uint, int> skillRaw, bool firesArrows = false)
     {
-        long increased = (long)playerFinal(Stat.ProjectileSpeedPlusPct) + skillRaw(Stat.BaseProjectileSpeedPlusPct);
+        // PanelStats projects ArrowSpeedPlusPct from player BaseArrowSpeedPlusPct + BaseProjectileSpeedPlusPct.
+        // Add only the skill's raw base arrow/projectile inputs here so player bonuses are counted once.
+        long increased = firesArrows
+            ? (long)playerFinal(Stat.ArrowSpeedPlusPct) + skillRaw(Stat.BaseArrowSpeedPlusPct)
+                + skillRaw(Stat.BaseProjectileSpeedPlusPct)
+            : (long)playerFinal(Stat.ProjectileSpeedPlusPct) + skillRaw(Stat.BaseProjectileSpeedPlusPct);
         double more = MoreMultiplier(playerFinal, skillRaw);
         double code = speed * Math.Max(0, 1 + increased / 100.0) * more;
         return !Quantities.HasOverrides ? code

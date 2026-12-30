@@ -1770,6 +1770,11 @@ public static partial class Game
             stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
         else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
             stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
+        else if (FiresArrows(effect, playerStats.GetValueOrDefault(Stat.MainHandWeaponType), own.GetValueOrDefault(Stat.SkillCanFireArrows)))
+            // Client 0x141bb35f0 reads arrow_speed_+% for bow arrow skills; include support more/less multipliers once.
+            stats[Stat.ArrowSpeedPlusPct] = (int)Math.Clamp(
+                Math.Floor(ProjectileSpeed.Scale(100, playerStats.GetValueOrDefault, OwnPanel, firesArrows: true) + .5) - 100,
+                -99, int.MaxValue);
         // The next bow attack's arrows (The Gluttonous Tide, Spinehail): the client draws its volley from this record. A totem,
         // a trap and a mine do not fire them, a triggered skill only those of a sacrificed minion.
         if (own.GetValueOrDefault(Stat.SkillCanFireArrows) != 0

@@ -746,13 +746,14 @@ public static partial class Game
         int frostBladesSpeed = IsFrostBlades(gem.Effect) ? Get(Stat.FrostBladesProjectileSpeedPlusPct) : 0;
         int ProjectileSkillSpeed(uint key) => key == Stat.BaseProjectileSpeedPlusPct
             ? ActorScale.Saturate((long)Own(key) + frostBladesSpeed) : Own(key);
+        bool firesArrows = FiresArrows(gem.Effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows));
         double speed = effect == "BallLightningAltX"
             ? ProjectileSpeed.SpeedOverride(speedOverride)
                 ?? baseSpeed * .092f * (1 + .01f * OrbitingBallLightningSpeedPercent(Player, Own))
             : GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
             ? ProjectileSpeed.SpeedOverride(speedOverride)
                 ?? baseSpeed * .092f * (1 + .01f * SpectralThrowSpeedPercent(Player, Own))
-            : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, ProjectileSkillSpeed, speedOverride);
+            : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, ProjectileSkillSpeed, speedOverride, firesArrows);
         bool forbiddenRite = GatewayProjectileSkillProfiles.IsForbiddenRite(SkillsFor(player).EffectId(gem.Effect));
         if (forbiddenRite) speed *= Math.Max(.01, 1 + Get(Stat.ForbiddenRiteProjectileSpeedPlusPct) / 100d);
         bool frostbolt = effect is "FrostBolt" or "FrostBoltAltX" or "FrostBoltAltY" or "FrostBoltRoyale";
@@ -761,7 +762,6 @@ public static partial class Game
             speed *= ProjectileSpeed.FrostboltFinalMultiplier(frostboltSpeedFinal);
         if (!double.IsFinite(speed) || speed <= 0)
             throw new InvalidOperationException("Projectile release requires a finite positive speed.");
-        bool firesArrows = FiresArrows(gem.Effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows));
         var profile = definition.Parameters.Resolve(Get, speed, firesArrows);
         var concoction = IsConcoction(effect) && totem is null && from is null && !fromMirage
             ? SpendConcoctionFlasks(session, effect!, profile.Count, Get)
