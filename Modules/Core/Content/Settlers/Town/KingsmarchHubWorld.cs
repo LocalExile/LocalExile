@@ -217,6 +217,7 @@ public static class KingsmarchHubWorld
         var visuals = AreaVisuals.GetOrCreateValue(player.Area);
         var townState = VillageTownService.GetState(player);
         SpawnedRecord[] toPresent = [];
+        TownScope? ownerScope = null;
         bool changed;
 
         lock (townState.Gate)
@@ -257,6 +258,7 @@ public static class KingsmarchHubWorld
                     }
                 }
 
+                ownerScope = visuals.OwnerScope;
                 visuals.PresentedPlayers.Add(player);
                 changed = SetDecoBarriersLocked(player, visuals, entering: true);
             }
@@ -289,7 +291,10 @@ public static class KingsmarchHubWorld
             }
             finally { Program.ViewOf.Value = previousView; }
         }
-        await SendMapButtonsForViewerAsync(player, visuals, townState);
+        var visualTownState = ownerScope is { } owner && owner != townState.Scope
+            ? VillageTownService.GetState(owner.Account, owner.League)
+            : townState;
+        await SendMapButtonsForViewerAsync(player, visuals, visualTownState);
     }
 
     // ---- ObjectUse: clicking Kingsmarch interactables opens exact 0x007b windows ------------------------------------

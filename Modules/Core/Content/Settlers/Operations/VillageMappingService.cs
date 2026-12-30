@@ -582,7 +582,7 @@ public sealed class VillageMappingService(IOperationsHost host)
                 mapName,
                 prevSummary.CompletionPercents,
                 clearPause ? false : prevSummary.PauseAfterCurrent,
-                false,
+                prevSummary.FailedAckPending,
                 tier,
                 mapIIQ,
                 minPct,
@@ -781,7 +781,7 @@ public sealed class VillageMappingService(IOperationsHost host)
                 allocatedRunId = nextRunId;
                 var nextCompletions = s.CompletionPercents.Append((byte)100).TakeLast(12).ToArray();
                 var nextRunIds = AlignAndAppendRunId(s.CompletedRunIds, s.CompletionPercents.Length, nextRunId);
-                var next = s with { CurrentMapName = "", CompletionPercents = nextCompletions, CompletedRunIds = nextRunIds, ElapsedProgress = 0, ProgressTarget = 0, FailedAckPending = false };
+                var next = s with { CurrentMapName = "", CompletionPercents = nextCompletions, CompletedRunIds = nextRunIds, ElapsedProgress = 0, ProgressTarget = 0 };
                 var devices = snap.MapDevices.Where(d => d.DeviceIndex != devIdx).ToList();
                 devices.Add(cur with
                 {
