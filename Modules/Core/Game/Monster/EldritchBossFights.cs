@@ -925,6 +925,7 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     const string FlameWallArt = Art + "flame_wall.ao";
     const string LanternExplodeArt = Art + "lantern_explode.ao";
     internal const string SnakeRuneArt = Art + "snake_rune.ao";
+    const string MeteorBallArt = Art + "bug_proj_01.ao";
     const string MeteorImpactArt = Art + "bug_impact.ao";
     const string ArenaGlowArt = Art + "arena_glow.ao";
     const string TeleportArt = Art + "teleport.ao";
@@ -957,26 +958,15 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         public HashSet<Player> Contacts { get; } = [];
     }
 
-    // Rolling Meteor (ball) phase: each intermission releases the lines of its CleansingFireWall row.
+    // Rolling Meteor (ball) phase with navigable lanes.
     bool meteorPhase;
-    int wallLines, wallProjectiles, wallDestroyed, linesReleased;
-    double lineDelay, moveDelay, nextLineAt;
+    int meteorWave;
+    double nextWaveAt, nextBallStep;
     readonly List<RollingBall> balls = [];
-    // A meteor is the client's own projectile of the CleansingFireWall row, which the client flies at the row's speed.
-    const double MeteorSpan = 64, MeteorReach = 5.5;
-    static readonly double MeteorSpeed =
-        ProjectileSpeed.CellsPerSecond(AtlasBosses.ExarchFireWallShot.Speed, _ => 0, _ => 0);
-    // Meteors of one line share Struck: projectiles of one cast do not shotgun.
-    sealed class RollingBall(uint orb, double x, double y, double vx, double vy, double starts, HashSet<Player> struck)
+    sealed class RollingBall(uint fx, double x, double y, double vx, double vy, double ends)
     {
-        public readonly uint Id = orb;
-        public readonly double FromX = x, FromY = y;
-        public double X = x, Y = y, Vx = vx, Vy = vy, Starts = starts;
-        public (int X, int Y) End => ((int)Math.Round(FromX + Vx * MeteorSpan / MeteorSpeed),
-            (int)Math.Round(FromY + Vy * MeteorSpan / MeteorSpeed));
-        // When the move left for the clients: their flight and the hit test run from the same instant.
-        public double? MovedAt;
-        public HashSet<Player> Struck = struck;
+        public uint Fx = fx;
+        public double X = x, Y = y, Vx = vx, Vy = vy, Ends = ends;
     }
 
     protected override async Task Ticks(Player player, double now)
@@ -1030,102 +1020,37 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             await StepFlameWall(player, wall, now);
 
         // Step active Rolling Meteors across the arena.
-        if (balls.Count > 0) await StepMeteors(player, now);
-    }
-
-    async Task StepMeteors(Player player, double now)
-    {
-        var watchers = Watchers();
-        foreach (var ball in balls.ToArray())
+        if (balls.Count > 0 && now >= nextBallStep)
         {
-            double lastX = ball.X, lastY = ball.Y;
-            bool arrived = false;
-            if (ball.MovedAt is double moved)
+            nextBallStep = now + 0.35;
+            var meteorAttack = Attack(player, AtlasBosses.ExarchBugMortarEffect);
+            var hitAttack = meteorAttack with { Damage = meteorAttack.Damage.Scale(1.45) };
+            foreach (var ball in balls.ToArray())
             {
-                double flown = Math.Min(now - moved, MeteorSpan / MeteorSpeed);
-                ball.X = ball.FromX + ball.Vx * flown;
-                ball.Y = ball.FromY + ball.Vy * flown;
-                arrived = now - moved >= MeteorSpan / MeteorSpeed;
+                if (now >= ball.Ends)
+                {
+                    balls.Remove(ball);
+                    await RemoveEffect(ball.Fx);
+                    continue;
+                }
+                ball.X += ball.Vx * 0.35;
+                ball.Y += ball.Vy * 0.35;
+                var cell = ((int)Math.Round(ball.X), (int)Math.Round(ball.Y));
+                await RemoveEffect(ball.Fx);
+                ball.Fx = await Effect(player, cell, MeteorBallArt, 0.7, 1.35f);
+                foreach (var peer in Watchers())
+                {
+                    if (Distance(peer.Walk.Position(now), cell) <= 5.5)
+                    {
+                        balls.Remove(ball);
+                        await RemoveEffect(ball.Fx);
+                        await Effect(player, cell, MeteorImpactArt, 1.4, 1.4f);
+                        await Hit(peer, hitAttack, cell);
+                        break;
+                    }
+                }
             }
-            else if (now >= ball.Starts)
-            {
-                ball.MovedAt = now;
-                var move = ProjectileHeight.Terrain.MoveTo(ball.Id, ball.End.X, ball.End.Y,
-                    (float)(MeteorSpan / MeteorSpeed));
-                await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, ball.Id, move, null));
-            }
-            foreach (var peer in watchers)
-            {
-                var at = peer.Walk.Position(now);
-                // The whole stretch flown since the last step: a step can be longer than the meteor is wide.
-                var (miss, x, y) = MeteorPass(at, lastX, lastY, ball.X, ball.Y);
-                // One who cannot be hit neither takes the meteor nor counts as struck: it flies on to those behind.
-                // An earlier meteor of this step can have killed one of the watchers, or a send outlasted them.
-                if (miss > MeteorReach || peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || peer.Paused
-                    || peer.Immune || InGracePeriod(peer) || !ball.Struck.Add(peer)) continue;
-                balls.Remove(ball);
-                await RemoveEffect(ball.Id);
-                var cell = ((int)Math.Round(x), (int)Math.Round(y));
-                await Effect(player, cell, MeteorImpactArt, 1.4, 1.4f);
-                if (GameServer.Core.Diagnostics.ServerTrace.Combat)
-                    Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor 0x{ball.Id:x} hit at {cell} "
-                        + $"after {now - ball.MovedAt ?? 0:0.00}s of flight");
-                var attack = Attack(player, AtlasBosses.ExarchBugMortarEffect);
-                await Hit(peer, attack with { Damage = attack.Damage.Scale(1.45) }, cell);
-                break;
-            }
-            if (arrived && balls.Remove(ball)) await RemoveEffect(ball.Id);
         }
-    }
-
-    // How close a meteor flying from one point to the other passed, and where on that stretch.
-    internal static (double Miss, double X, double Y) MeteorPass((int X, int Y) at, double fromX, double fromY,
-        double toX, double toY)
-    {
-        double dx = toX - fromX, dy = toY - fromY, length = dx * dx + dy * dy;
-        double share = length > 0 ? Math.Clamp(((at.X - fromX) * dx + (at.Y - fromY) * dy) / length, 0, 1) : 0;
-        double x = fromX + dx * share, y = fromY + dy * share;
-        return (Math.Sqrt((at.X - x) * (at.X - x) + (at.Y - y) * (at.Y - y)), x, y);
-    }
-
-    // A meteor's object is one of the fight's effects, so a stop (a module reload) retires it with the others.
-    async Task ClearMeteors()
-    {
-        foreach (var ball in balls.ToArray()) await RemoveEffect(ball.Id);
-        balls.Clear();
-    }
-
-    // Nothing steps an arena without players: the meteors in it go with its last one, so none sweeps the rest of its
-    // flight at once over whoever comes back.
-    protected override void OnUnbound(Player player)
-    {
-        if (players.Count > 0 || balls.Count == 0) return;
-        uint[] orbs = [.. balls.Select(ball => ball.Id)];
-        balls.Clear();
-        effects.RemoveAll(effect => orbs.Contains(effect.Id));
-        ArenaHazards.RetireObjects(area, orbs);
-    }
-
-    // The join replay is the create and the move from the launch point, so a client that arrives during a flight is
-    // put where the meteor is now and given what is left of it.
-    protected override Task OnBound(Player player)
-    {
-        player.Frames.AfterFirstFrame(player, () =>
-        {
-            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)) return;
-            double now = AreaTime(player);
-            foreach (var ball in balls)
-            {
-                if (ball.MovedAt is not double moved) continue;
-                double flown = Math.Min(now - moved, MeteorSpan / MeteorSpeed);
-                var stop = ProjectileHeight.Terrain.StopAt(ball.Id, (int)Math.Round(ball.FromX + ball.Vx * flown),
-                    (int)Math.Round(ball.FromY + ball.Vy * flown));
-                area.Delta.Add(ball.Id, stop, null, only: player);
-                area.Delta.Add(ball.Id, ProjectileHeight.Terrain.MoveTo(ball.Id, ball.End.X, ball.End.Y,
-                    (float)Math.Max(.05, MeteorSpan / MeteorSpeed - flown)), null, only: player);
-            }
-        });
-        return Task.CompletedTask;
     }
 
     protected override async Task Act(Player player, double now)
@@ -1285,81 +1210,63 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (!meteorPhase)
         {
             meteorPhase = true;
-            linesReleased = 0;
-            // Normal: 12177 / 12178 / 12179 for the three intermissions, uber: 12179 / 12180 / 12181. The uber is
-            // the run (as for the Annihilation slam), not the monster's own level.
-            bool uber = MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4185 };
-            int row = AtlasBosses.ExarchFireWallEffect + (boss.LifePhases?.Completed ?? 0) + (uber ? 2 : 0);
-            var stats = GolemData.Skill(Game.SkillsFor(player), row, boss.Level).Stats;
-            // Bounded past the rows' own values (8-18 lines of 20, 6-10 destroyed, 0.8-2.5 s apart, 2 s to move):
-            // a line needs two places for its spacing and one meteor left.
-            wallLines = Math.Clamp(stats.GetValueOrDefault(Stat.BaseSpellRepeatCount), 0, 40);
-            wallProjectiles = Math.Clamp(stats.GetValueOrDefault(Stat.NumberOfProjectilesOverride), 2, 64);
-            wallDestroyed = Math.Clamp(stats.GetValueOrDefault(Stat.CleansingFireMavenProjectilesToDestroy), 0,
-                wallProjectiles - 1);
-            lineDelay = Math.Clamp(stats.GetValueOrDefault(Stat.CleansingFireDelayBetweenSpawnsMs), 0, 10_000) / 1000.0;
-            moveDelay = Math.Clamp(stats.GetValueOrDefault(Stat.CleansingFireProjectileMoveDelayMs), 0, 10_000)
-                / 1000.0;
+            meteorWave = 0;
             await Shield(player, true);
             await Teleport(player, Stage(player), now);
             await Announce("CLEANSING FIRE! Dodge through the safe lanes between the Rolling Meteors!");
             Swing(player, AtlasBosses.ExarchBugBarrageCastEffect);
-            nextLineAt = now + 1.2;
+            nextWaveAt = now + 1.2;
             busyUntil = now + 1.5;
             return;
         }
 
-        if (now < nextLineAt) return;
-        if (linesReleased < wallLines)
+        if (now < nextWaveAt) return;
+        if (meteorWave >= 4 && balls.Count == 0)
         {
-            await SpawnMeteorLine(player, now);
-            // Late ticks do not add up over the lines, and lines missed while the fight was not stepped (an empty
-            // arena, /ai off) do not come out together.
-            nextLineAt = (now - nextLineAt < lineDelay ? nextLineAt : now) + lineDelay;
+            meteorPhase = false;
+            await Shield(player, false);
+            EndIntermission();
+            nextIncinerate = now + 3;
+            busyUntil = now + 1.2;
             return;
         }
-        if (balls.Count > 0) return;
-        meteorPhase = false;
-        await Shield(player, false);
-        EndIntermission();
-        nextIncinerate = now + 3;
-        busyUntil = now + 1.2;
+
+        if (meteorWave < 4)
+        {
+            meteorWave++;
+            await SpawnMeteorWave(player, now, horizontal: meteorWave % 2 == 1);
+            nextWaveAt = now + 3.0;
+            busyUntil = now + 2.5;
+        }
     }
 
-    // The destroyed meteors are adjacent: the first one left out, every place that keeps the gap inside the line.
-    internal static int MeteorGap(Random rng, int meteors, int destroyed) => rng.Next(meteors - destroyed + 1);
-
-    async Task SpawnMeteorLine(Player player, double now)
+    async Task SpawnMeteorWave(Player player, double now, bool horizontal)
     {
         var centre = Stage(player);
-        bool horizontal = ++linesReleased % 2 == 1;
-        // The destroyed meteors are adjacent, one gap, drawn anew for each line.
-        int gap = MeteorGap(AreaRng(player), wallProjectiles, wallDestroyed);
-        var struck = new HashSet<Player>();
-        for (int i = 0; i < wallProjectiles; i++)
+        // 7 lanes spaced 9 cells apart; leave 2 guaranteed navigable safe lanes so the player always has clear paths!
+        const int lanes = 7;
+        int gap1 = AreaRng(player).Next(lanes);
+        int gap2 = (gap1 + 2 + AreaRng(player).Next(lanes - 3)) % lanes;
+        double speed = 15.0; // cells per second across the 64-cell span
+        for (int i = 0; i < lanes; i++)
         {
-            if (i >= gap && i < gap + wallDestroyed) continue;
-            double offset = -MeteorSpan / 2 + i * MeteorSpan / (wallProjectiles - 1);
-            double sx = horizontal ? centre.X - MeteorSpan / 2 : centre.X + offset;
-            double sy = horizontal ? centre.Y + offset : centre.Y - MeteorSpan / 2;
-            double vx = horizontal ? MeteorSpeed : 0, vy = horizontal ? 0 : MeteorSpeed;
-            uint orb = player.TakeObjectId();
-            var create = CreateProjectileObject(orb, new ProjectileObject(AtlasBosses.ExarchFireWallShot.Metadata,
-                (int)Math.Round(sx), (int)Math.Round(sy), (float)Math.Atan2(vx, -vy), Team: 1));
-            balls.Add(new RollingBall(orb, sx, sy, vx, vy, now + moveDelay, struck));
-            effects.Add((orb, double.MaxValue));
-            await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, orb, () => create,
-                still: () => balls.Any(ball => ball.Id == orb), awaitBirth: false));
+            if (i == gap1 || i == gap2) continue;
+            int offset = (i - lanes / 2) * 9;
+            double sx = horizontal ? centre.X - 32 : centre.X + offset;
+            double sy = horizontal ? centre.Y + offset : centre.Y - 32;
+            double vx = horizontal ? speed : 0;
+            double vy = horizontal ? 0 : speed;
+            uint fx = await Effect(player, ((int)sx, (int)sy), MeteorBallArt, 1.0, 1.35f);
+            balls.Add(new RollingBall(fx, sx, sy, vx, vy, now + 4.4));
         }
-        if (GameServer.Core.Diagnostics.ServerTrace.Combat)
-            Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor line {linesReleased} of {wallLines}: "
-                + $"gap {gap}+{wallDestroyed} of {wallProjectiles}");
     }
 
     protected override async Task OnIntermissionAborted(Player player)
     {
         meteorPhase = false;
-        await ClearMeteors();
+        meteorWave = 0;
+        foreach (var ball in balls.ToArray()) await RemoveEffect(ball.Fx);
+        balls.Clear();
     }
 
     protected override async Task OnCleanup(Player player)
@@ -1372,7 +1279,8 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         foreach (var rune in runes.ToArray()) await RemoveEffect(rune.Fx);
         runes.Clear();
         runeExposure.Clear();
-        await ClearMeteors();
+        foreach (var ball in balls.ToArray()) await RemoveEffect(ball.Fx);
+        balls.Clear();
         foreach (var peer in Present())
         {
             var st = AtlasBosses.EffectsOf(peer);

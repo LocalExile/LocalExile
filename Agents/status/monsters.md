@@ -482,10 +482,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nucleus and Ruleset 112 memory game), The Infinite Hunger (drown swamp), The Black Star (astral polarity), The Eater
   of Worlds (energising orbs), The Searing Exarch (ball phase), and the Zana Memory Incarnations of Neglect, Fear, and
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
-  The Exarch's Rolling Meteor lines, gap and timing come from its CleansingFireWall rows (normal 8 / 12 / 16 lines,
-  uber 16 / 17 / 18). The meteors are the client's CleansingFireWall projectile at its table speed (400);
-  arena span, hit radius (5.5 cells) and damage are provisional. A player who cannot be hit (dead, leaving, immune,
-  Grace Period, pause) does not use one up. The Rolling Meteor walls are not checked with the client.
   In Seething Chyme, both Infinite Hunger intermissions use the side room and its exit. A 3.29.3d client
   returned on the 14-second timer and by reaching the exit. The server applies damage and slow without
   the Drowning visual that crashed the client during submersion.
