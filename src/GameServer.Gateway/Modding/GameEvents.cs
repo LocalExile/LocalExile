@@ -1743,7 +1743,8 @@ public static class GameEvents
     public static readonly GameEvent<Action<Player, System.Text.Json.Nodes.JsonObject>> StateBuilding = new();
     public static readonly GameEvent<Func<Player, Dictionary<uint, int>, Dictionary<uint, int>>> PlayerStatSources = new();
     /// <summary>Modifiers a player holds that count like an allocated passive's: a subscriber adds them while the
-    /// equipment and passive stats are summed, so conditional ids are resolved and the conditions read from stats
+    /// equipment and passive stats are summed (after the attributes and equipment checks, which they cannot change),
+    /// so conditional ids are resolved and the conditions read from stats
     /// (Elusive) see them, which <see cref="PlayerStatSources"/> is too late for. The sum is cached: when a
     /// subscriber's answer changes, it bumps <see cref="SourceRevisionClock"/> and invalidates the player's stat
     /// sources.</summary>
