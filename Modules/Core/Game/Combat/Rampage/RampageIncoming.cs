@@ -105,7 +105,8 @@ public static partial class Game
             {
                 var conversions = new Dictionary<uint, int>();
                 AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
-                packet = packet.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+                packet = MonsterModEffects.ConvertHit(packet,
+                    DamageStats.Conversion(conversions, Stats, attack: true));
             }
             var (damage, _) = MonsterDamage(weapon, packet, critical, true, default);
             weapon.Life = (uint)Math.Max(0, (long)weapon.Life - damage);

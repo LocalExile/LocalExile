@@ -6747,7 +6747,8 @@ public static partial class Game
         if (PoisonedPhysicalToChaosPct(m, now) is > 0 and var poisonConversion)
             (outgoingConversion ??= new()).AddGlobal(DamageType.Physical, DamageType.Chaos, poisonConversion);
         if (outgoingConversion is not null)
-            (rolled, baseHit) = (rolled.Convert(outgoingConversion), baseHit.Convert(outgoingConversion));
+            (rolled, baseHit) = (MonsterModEffects.ConvertHit(rolled, outgoingConversion),
+                MonsterModEffects.ConvertHit(baseHit, outgoingConversion));
         rolled = LimitMonsterHitTypes(rolled, a, m.Effects);
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)

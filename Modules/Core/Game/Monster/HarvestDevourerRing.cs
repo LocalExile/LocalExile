@@ -48,8 +48,10 @@ internal static class HarvestDevourerRing
         int radius = ClientTables.TableOrNull("GeometryAttack")?.Row(453)?.Int("__col6") ?? 15;
         blast = blast with
         {
-            Damage = blast.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
-                GolemData.Skill(skills, Detonation, monster.Level).Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToChaos))).Round(),
+            Damage = MonsterModEffects.ConvertHit(blast.Damage, new DamageConversion()
+                .AddSkill(DamageType.Physical, DamageType.Chaos,
+                GolemData.Skill(skills, Detonation, monster.Level).Stats
+                    .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToChaos))).Round(),
         };
         double opens = start + seconds + underground;
         bool Present(Player viewer) => ReferenceEquals(viewer.Instance, instance) && MonsterPresent(viewer, id, monster);

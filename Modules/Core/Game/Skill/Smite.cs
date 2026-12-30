@@ -65,22 +65,28 @@ public static partial class Game
             }
             return direct?.HitPacket;
         });
-        if (sent && direct is not null)
+        try
         {
-            await PresentMonsterHit(player, id, direct);
-            MapEssences.MiseryOnAttack(player, source, player);
-        }
-        if (centre is { } at && targets is not null)
-        {
-            var struck = new HashSet<uint>();
-            if (direct is not null) struck.Add(player.Id);
-            foreach (var peer in peers)
-                await MonsterPeerAreaHit(peer, area, id, source, lightning, at, radius, sequence, hitOnce: struck,
+            if (sent && direct is not null)
+            {
+                await PresentMonsterHit(player, id, direct);
+                MapEssences.MiseryOnAttack(player, source, player);
+            }
+            if (centre is { } at && targets is not null)
+            {
+                var struck = new HashSet<uint>();
+                if (direct is not null) struck.Add(player.Id);
+                foreach (var peer in peers)
+                    await MonsterPeerAreaHit(peer, area, id, source, lightning, at, radius, sequence, hitOnce: struck,
                     current: () => MonsterAreaAlive(area, id, source) && !MonsterDamageSuppressed(source, AreaTime(peer)),
-                    targets: targets);
+                        targets: targets);
+            }
         }
-        // After the lightning: thorns answering the splash can kill the attacker, which would drop the lightning.
-        if (sent) await MonsterMeleeSplash(player, splash);
+        finally
+        {
+            // After the lightning: thorns answering the splash can kill the attacker, which would drop the lightning.
+            if (sent) await MonsterMeleeSplash(player, splash);
+        }
         if (hitLanded) StartMercenarySmiteAuraLocked(player, id, source);
     }
 

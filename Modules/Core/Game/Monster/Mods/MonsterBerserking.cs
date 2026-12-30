@@ -82,15 +82,17 @@ public static partial class Game
 
     // Union of Souls writes the same client stat, with its growth added. A Soul Eater keeps its soul size: Berserking
     // must not shrink it back to the soulless size.
-    static int BerserkingScale(SpawnedMonster m, MonsterModEffects effects) =>
+    static int BerserkingScale(GameArea area, SpawnedMonster m, MonsterModEffects effects) =>
         MonsterSoulEaterSize(m) is { } size ? size
-            : m.TemporaryStats.ContainsKey(UnionOfSoulsKey) ? UnionOfSoulsScale(effects, stacks: 0)
+            : m.TemporaryStats.ContainsKey(UnionOfSoulsKey)
+                && UnionOfSoulsAreas.TryGetValue(area, out var packs)
+                && packs.TryGetValue(m.PackId, out var pack) ? UnionOfSoulsScale(effects, pack.Deaths)
                 : effects.ActorScalePct;
 
     static void SetMonsterBerserkingLocked(GameArea area, AreaFrames? frames, uint id, SpawnedMonster m,
         Dictionary<uint, int> stats)
     {
-        int movement = m.Effects.MovementPct, scale = BerserkingScale(m, m.Effects);
+        int movement = m.Effects.MovementPct, scale = BerserkingScale(area, m, m.Effects);
         if (stats.Count == 0) m.RemoveTemporaryStats(MonsterBerserkingStatsKey);
         else m.SetTemporaryStats(MonsterBerserkingStatsKey, stats);
         m.AfterStatsRebuild((_, after) =>
@@ -98,7 +100,7 @@ public static partial class Game
             if (m.Dead || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
             // The walk and swing follow the new speeds; the client takes the size from its stats.
             SyncMonsterStatEffectsChange(area, frames, id, m, movement, after);
-            if (BerserkingScale(m, after) is var size && size != scale)
+            if (BerserkingScale(area, m, after) is var size && size != scale)
                 area.Stats.Set(id, Stat.ActorScalePlusPct, size);
         });
     }

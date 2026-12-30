@@ -1060,7 +1060,8 @@ public static partial class Game
             {
                 var conversions = new Dictionary<uint, int>();
                 AddAilmentConversions(conversions, fire, cold, lightning);
-                rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+                rolled = MonsterModEffects.ConvertHit(rolled,
+                    DamageStats.Conversion(conversions, Stats, attack: true));
             }
         }
         if (!reflectedPhysical) rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);

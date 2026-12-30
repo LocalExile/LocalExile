@@ -1714,7 +1714,8 @@ public static class DaressoKaomEncounters
                 atk = atk with
                 {
                     Effect = reaveEffect,
-                    Damage = atk.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold, physicalToCold)),
+                    Damage = MonsterModEffects.ConvertHit(atk.Damage, new DamageConversion()
+                        .AddSkill(DamageType.Physical, DamageType.Cold, physicalToCold)),
                 };
                 foreach (var p in players)
                     await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, aim) <= 14, () => !stopped && Alive(boss));
