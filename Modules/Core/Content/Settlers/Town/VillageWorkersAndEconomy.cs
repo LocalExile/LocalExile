@@ -511,67 +511,13 @@ public static class VillageWorkersAndEconomy
         double farmingSpeedMult = Math.Max(0.0, settings.FarmingSpeedMultiplier);
         double cropYieldMult = Math.Max(0.0, settings.CropYieldMultiplier);
 
-        // 1. Mining (VillageProduction rows 0..4) and Smelting (rows 5..9).
-        var prods = VillageData.Productions;
-        for (int i = 0; i < prods.Count; i++)
-        {
-            var prod = prods[i];
-            if (prod.Row >= VillageData.ProductionCount) continue;
-            if (prod.JobRow is not byte jobRow) continue; // Farming handled in step 2
-
-            byte jobType = jobRow < VillageData.Jobs.Count ? VillageData.Jobs[jobRow].JobType : VillageData.JobTypeIdling;
-            double speedMult = jobType == VillageData.JobTypeMining ? miningMult
-                : jobType == VillageData.JobTypeSmelting ? smeltingMult
-                : 1.0;
-            if (speedMult <= 0.0) continue;
-
-            if (prod.InputResource is int inRes && state.Resources[inRes] == 0)
-                continue;
-
-            long baseSpeed = JobSpeedLocked(state, jobRow, jobType);
-            if (baseSpeed <= 0) continue;
-
-            long effectiveSpeed = (long)Math.Round(baseSpeed * speedMult);
-            if (effectiveSpeed <= 0) continue;
-
-            long costPerItem = (long)prod.BaseProductionTime * 100L;
-            if (costPerItem <= 0) continue;
-
-            decimal totalWorkDec = (decimal)effectiveSpeed * (decimal)dtSeconds + state.ProductionProgress[prod.Row];
-            long totalWork = totalWorkDec >= long.MaxValue ? long.MaxValue : (long)Math.Floor(totalWorkDec);
-            // The event selected this row's exact input boundary. Its quotient may round down in double/decimal
-            // conversion; finish only the stock present before the step, excluding newly mined feedstock.
-            if (prod.Row == depletedRow) totalWork = Math.Max(totalWork, (long)depletedStock * costPerItem);
-            long produced = totalWork / costPerItem;
-            uint newProgress = (uint)(totalWork % costPerItem);
-
-            if (prod.InputResource is int inputRes)
-            {
-                uint stock = state.Resources[inputRes];
-                if (produced >= stock)
-                {
-                    produced = stock;
-                    newProgress = 0; // Input depleted: reset remainder cleanly.
-                }
-                if (produced > 0)
-                {
-                    state.Resources[inputRes] -= (uint)produced;
-                    state.Resources[prod.OutputResource] = SaturatingAdd(state.Resources[prod.OutputResource], produced);
-                    changed = true;
-                }
-            }
-            else if (produced > 0)
-            {
-                state.Resources[prod.OutputResource] = SaturatingAdd(state.Resources[prod.OutputResource], produced);
-                changed = true;
-            }
-
-            if (state.ProductionProgress[prod.Row] != newProgress)
-            {
-                state.ProductionProgress[prod.Row] = newProgress;
-                changed = true;
-            }
-        }
+        // 1. Smelting (rows 5..9) before Mining (rows 0..4), two-pass per JobType (FUN_1424c5250).
+        // Running smelting first keeps pre-step raw-ore availability aligned with EarliestInputDepletionSecondsLocked
+        // so newly mined ore never invalidates pre-step spillover depletion predictions within the same step.
+        changed |= SimulateSpilloverGroupLocked(
+            state, dtSeconds, VillageData.JobTypeSmelting, smeltingMult, depletedRow, depletedStock);
+        changed |= SimulateSpilloverGroupLocked(
+            state, dtSeconds, VillageData.JobTypeMining, miningMult, depletedRow, depletedStock);
 
         // 2. Farming (VillageProduction rows 10..14 -> Crops Wheat..Blue Zanthimum, driven by 6 plots with VillageFarmAdjacency).
         if (farmingSpeedMult > 0.0 && cropYieldMult > 0.0)
@@ -618,6 +564,7 @@ public static class VillageWorkersAndEconomy
                 cropSpeed[cropIdx] += adjusted;
             }
 
+            var prods = VillageData.Productions;
             for (int cropIdx = 0; cropIdx < 5; cropIdx++)
             {
                 if (cropSpeed[cropIdx] <= 0) continue;
@@ -638,7 +585,8 @@ public static class VillageWorkersAndEconomy
 
                 if (produced > 0)
                 {
-                    state.Resources[prod.OutputResource] = SaturatingAdd(state.Resources[prod.OutputResource], produced);
+                    state.Resources[prod.OutputResource] =
+                        SaturatingAdd(state.Resources[prod.OutputResource], produced);
                     changed = true;
                 }
                 if (state.ProductionProgress[prodRow] != newProgress)
@@ -646,6 +594,174 @@ public static class VillageWorkersAndEconomy
                     state.ProductionProgress[prodRow] = newProgress;
                     changed = true;
                 }
+            }
+        }
+
+        return changed;
+    }
+
+    static bool SimulateSpilloverGroupLocked(
+        VillageTownState state,
+        double dtSeconds,
+        byte jobType,
+        double speedMult,
+        int depletedRow,
+        uint depletedStock)
+    {
+        if (speedMult <= 0.0) return false;
+        bool changed = false;
+        decimal spillover = 0m;
+        var prods = VillageData.Productions;
+
+        int firstNonDepletedRow = -1;
+        bool hasSpilloverSource = false;
+        long depletedRemaining = -1;
+        for (int i = 0; i < prods.Count; i++)
+        {
+            var prod = prods[i];
+            if (prod.Row >= VillageData.ProductionCount || prod.JobRow is not byte jobRow) continue;
+            if (jobRow >= VillageData.Jobs.Count || VillageData.Jobs[jobRow].JobType != jobType) continue;
+            if (prod.Row == depletedRow) depletedRemaining = depletedStock;
+            if (prod.InputResource is int inRes)
+            {
+                if (state.Resources[inRes] == 0)
+                {
+                    if ((long)Math.Round(JobSpeedLocked(state, jobRow, jobType) * speedMult) > 0)
+                        hasSpilloverSource = true;
+                }
+                else if (firstNonDepletedRow < 0)
+                {
+                    firstNonDepletedRow = prod.Row;
+                }
+            }
+        }
+
+        // Pass 1: run each row with its assigned workers and pool unused work from depleted rows.
+        for (int i = 0; i < prods.Count; i++)
+        {
+            var prod = prods[i];
+            if (prod.Row >= VillageData.ProductionCount || prod.JobRow is not byte jobRow) continue;
+            if (jobRow >= VillageData.Jobs.Count || VillageData.Jobs[jobRow].JobType != jobType) continue;
+
+            long baseSpeed = JobSpeedLocked(state, jobRow, jobType);
+            if (baseSpeed <= 0) continue;
+
+            long effectiveSpeed = (long)Math.Round(baseSpeed * speedMult);
+            if (effectiveSpeed <= 0) continue;
+
+            long costPerItem = (long)prod.BaseProductionTime * 100L;
+            if (costPerItem <= 0) continue;
+
+            decimal rowWork = (decimal)effectiveSpeed * (decimal)dtSeconds;
+            if (prod.InputResource is int inRes && state.Resources[inRes] == 0)
+            {
+                spillover += rowWork;
+                continue;
+            }
+
+            uint prevProg = state.ProductionProgress[prod.Row];
+            decimal totalWorkDec = rowWork + prevProg;
+            long totalWork = totalWorkDec >= long.MaxValue ? long.MaxValue : (long)Math.Floor(totalWorkDec);
+            // Bridge only sub-unit float64 rounding loss in Pass 1 when no spillover feeds this row.
+            bool floorDeferredToPass2 = prod.Row == firstNonDepletedRow && hasSpilloverSource;
+            if (prod.Row == depletedRow && depletedRemaining > 0 && !floorDeferredToPass2)
+            {
+                long deficit = depletedRemaining * costPerItem - totalWork;
+                if (deficit > 0 && deficit < costPerItem)
+                    totalWork = depletedRemaining * costPerItem;
+            }
+
+            long produced = totalWork / costPerItem;
+            uint newProgress = (uint)(totalWork % costPerItem);
+
+            if (prod.InputResource is int inputRes)
+            {
+                uint stock = state.Resources[inputRes];
+                if (produced >= stock)
+                {
+                    produced = stock;
+                    decimal usedWork = Math.Max(0m, (decimal)produced * costPerItem - prevProg);
+                    spillover += Math.Max(0m, rowWork - usedWork);
+                    newProgress = 0; // Input depleted: reset remainder cleanly.
+                }
+                if (prod.Row == depletedRow && depletedRemaining >= 0)
+                    depletedRemaining = Math.Max(0L, depletedRemaining - produced);
+                if (produced > 0)
+                {
+                    state.Resources[inputRes] -= (uint)produced;
+                    state.Resources[prod.OutputResource] =
+                        SaturatingAdd(state.Resources[prod.OutputResource], produced);
+                    changed = true;
+                }
+            }
+            else if (produced > 0)
+            {
+                state.Resources[prod.OutputResource] = SaturatingAdd(state.Resources[prod.OutputResource], produced);
+                changed = true;
+            }
+
+            if (prevProg != newProgress)
+            {
+                state.ProductionProgress[prod.Row] = newProgress;
+                changed = true;
+            }
+        }
+
+        // Pass 2: distribute pooled spillover across remaining non-depleted rows in table order.
+        // Also runs if depletedRow still needs its rounding floor applied after Pass 1.
+        for (int i = 0; i < prods.Count && (spillover > 0m || depletedRemaining > 0); i++)
+        {
+            var prod = prods[i];
+            if (prod.Row >= VillageData.ProductionCount || prod.JobRow is not byte jobRow) continue;
+            if (jobRow >= VillageData.Jobs.Count || VillageData.Jobs[jobRow].JobType != jobType) continue;
+            if (prod.InputResource is not int inputRes) continue;
+            if (spillover <= 0m && prod.Row != depletedRow) continue;
+
+            uint stock = state.Resources[inputRes];
+            if (stock == 0) continue;
+
+            long costPerItem = (long)prod.BaseProductionTime * 100L;
+            if (costPerItem <= 0) continue;
+
+            uint prevProg = state.ProductionProgress[prod.Row];
+            decimal totalWorkDec = spillover + prevProg;
+            long totalWork = totalWorkDec >= long.MaxValue ? long.MaxValue : (long)Math.Floor(totalWorkDec);
+            if (prod.Row == depletedRow && depletedRemaining > 0)
+            {
+                long deficit = depletedRemaining * costPerItem - totalWork;
+                if (deficit > 0 && deficit < costPerItem)
+                    totalWork = depletedRemaining * costPerItem;
+            }
+
+            long produced = totalWork / costPerItem;
+            uint newProgress;
+            if (produced >= stock)
+            {
+                produced = stock;
+                decimal usedWork = Math.Max(0m, (decimal)produced * costPerItem - prevProg);
+                spillover = Math.Max(0m, spillover - usedWork);
+                newProgress = 0;
+            }
+            else
+            {
+                spillover = 0m;
+                newProgress = (uint)(totalWork % costPerItem);
+            }
+
+            if (prod.Row == depletedRow && depletedRemaining >= 0)
+                depletedRemaining = Math.Max(0L, depletedRemaining - produced);
+
+            if (produced > 0)
+            {
+                state.Resources[inputRes] -= (uint)produced;
+                state.Resources[prod.OutputResource] = SaturatingAdd(state.Resources[prod.OutputResource], produced);
+                changed = true;
+            }
+
+            if (prevProg != newProgress)
+            {
+                state.ProductionProgress[prod.Row] = newProgress;
+                changed = true;
             }
         }
 
