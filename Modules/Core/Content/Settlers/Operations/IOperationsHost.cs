@@ -859,8 +859,12 @@ public static class OperationsSubsystem
 
         // SyncFullAsync already cleared the previous area's reward notice.
         if (IsVillageArea(player))
+        {
+            Mapping.ReconcilePortalGuards(player);
+            Shipping.ReconcilePortalGuards(player);
             await Send(player, InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility),
                 "0x001e village check_reward_icon_visibility");
+        }
     }
 
     /// <summary>Advances Shipping, Mapping, and Disenchanting on the authoritative funded clock (online tick or offline catch-up).</summary>

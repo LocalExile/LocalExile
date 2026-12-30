@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -304,6 +305,38 @@ public sealed class VillageMappingService(IOperationsHost host)
         return null;
     }
 
+    readonly ConcurrentDictionary<(string Account, string League, int DeviceIndex), WeakReference<InstanceState>> _banditPortalInstances = new();
+
+    public static string BanditPortalKey(int devIdx) => $"settlers.bandit.portal.{devIdx}";
+
+    void ClearBanditPortalGuard(Player player, string account, string league, int devIdx)
+    {
+        string portalKey = BanditPortalKey(devIdx);
+        player.Instance?.ContentState.TryRemove(portalKey, out _);
+        if (_banditPortalInstances.TryRemove((account, league, devIdx), out var hubRef)
+            && hubRef.TryGetTarget(out var hubInstance))
+            hubInstance.ContentState.TryRemove(portalKey, out _);
+    }
+
+    /// <summary>Clears any stale bandit rescue portal guards on a Kingsmarch hub instance whose device is no longer kidnapped.</summary>
+    public void ReconcilePortalGuards(Player player)
+    {
+        if (player.Instance is not { } inst) return;
+        var (account, league) = VillageStore.ScopeOf(player);
+        var snap = host.ReadSnapshot(account, league);
+        for (int i = 0; i < OperationsData.MapDeviceCount; i++)
+        {
+            bool kidnapped = snap?.MapDevices.Any(d => d.DeviceIndex == i && d.BossAmbushPending && d.State == DeviceStateKidnapped) == true;
+            if (!kidnapped)
+            {
+                inst.ContentState.TryRemove(BanditPortalKey(i), out _);
+                if (_banditPortalInstances.TryGetValue((account, league, i), out var hubRef)
+                    && (!hubRef.TryGetTarget(out var hub) || ReferenceEquals(hub, inst)))
+                    _banditPortalInstances.TryRemove((account, league, i), out _);
+            }
+        }
+    }
+
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x0f</c>: RescueKidnappedMappers (opens Abandoned Port portal to Sasan).</summary>
     public async Task<bool> HandleRescueMappersAsync(Player player)
     {
@@ -311,10 +344,13 @@ public sealed class VillageMappingService(IOperationsHost host)
         int devIdx = FindKidnappedDevice(account, league);
         if (devIdx < 0) return true;
         // Guard against spawning multiple rescue portals for the same kidnapping in one Kingsmarch instance.
-        string portalKey = $"settlers.bandit.portal.{devIdx}";
+        string portalKey = BanditPortalKey(devIdx);
         if (player.Instance?.ContentState.ContainsKey(portalKey) == true) return true;
         if (await host.OpenBanditBossPortalAsync(player, devIdx) && player.Instance is not null)
+        {
             player.Instance.ContentState[portalKey] = "open";
+            _banditPortalInstances[(account, league, devIdx)] = new WeakReference<InstanceState>(player.Instance);
+        }
         return true;
     }
 
@@ -371,6 +407,7 @@ public sealed class VillageMappingService(IOperationsHost host)
             return (snap with { MapDevices = devices }, true);
         }, persistNow: true);
 
+        ClearBanditPortalGuard(player, account, league, devIdx);
         await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)devIdx, ""),
             $"0x02c9 village MapDeviceCurrentMapName(device={devIdx}, '')");
         await host.SyncFullVillageStateAsync(player);
@@ -739,7 +776,7 @@ public sealed class VillageMappingService(IOperationsHost host)
         if (goldSpentAfter is uint left) onPlayerGoldSpent?.Invoke(left);
         if (summary is not null)
         {
-            player.Instance?.ContentState.TryRemove($"settlers.bandit.portal.{devIdx}", out _);
+            ClearBanditPortalGuard(player, account, league, devIdx);
             if (rescueBonus)
                 await Send(player, InstanceVillage.ToastNotificationB((byte)InstanceVillage.ToastKind.RescuedAtlasRunners, (byte)devIdx, 0),
                     "0x02c9 village ToastNotificationB(RescuedAtlasRunners)");
@@ -752,6 +789,18 @@ public sealed class VillageMappingService(IOperationsHost host)
                     $"0x02c9 village MapDeviceCurrentMapName(device={devIdx}, '')");
             await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
             await host.SyncFullVillageStateAsync(player);
+        }
+        else if (summary is not null)
+        {
+            await host.SyncFullVillageStateAsync(player);
+            foreach (var peer in VillageTownService.OnlinePlayersInScope(TownScope.Of(account, league)))
+            {
+                if (ReferenceEquals(peer, player) || !OperationsSubsystem.IsVillageArea(peer)) continue;
+                await Send(peer, InstanceVillage.MapDeviceCurrentMapName((byte)devIdx, ""),
+                    $"0x02c9 village MapDeviceCurrentMapName(device={devIdx}, '')");
+                await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(peer);
+                await host.SyncFullVillageStateAsync(peer);
+            }
         }
         return summary is not null;
     }

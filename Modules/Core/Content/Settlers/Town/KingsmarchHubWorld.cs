@@ -158,7 +158,7 @@ public static class KingsmarchHubWorld
                     case "Metadata/NPC/League/Kalguur/VillageRog":
                     case "Metadata/NPC/League/Kalguur/VillageTujen":
                     {
-                        var sm = new StateMachineData([1, 1], 1).SetTimer(0, 45f);
+                        var sm = ServerSm([1, 1], 1, null).SetTimer(0, 45f);
                         try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 6, sm), $"0x02bc {npcId.Split('/')[^1]} visible+idle_talking"); }
                         catch { }
                         break;
@@ -166,7 +166,7 @@ public static class KingsmarchHubWorld
                     // StateMachine component index 6: shared states [can_talk, disable_proximity_trigger, visible], 0 shared timers
                     case "Metadata/NPC/League/Kalguur/VillageRecruiter":
                     {
-                        var sm = new StateMachineData([1, 0, 1], 0);
+                        var sm = ServerSm([1, 0, 1], 0, null);
                         try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 6, sm), "0x02bc VillageRecruiter visible"); }
                         catch { }
                         break;
@@ -237,7 +237,8 @@ public static class KingsmarchHubWorld
                             if (obj.IntParams.TryGetValue("upgrade_type", out int upgType) && upgType > 8)
                                 continue;
 
-                            StateMachineData sm = BuildInitialStateMachineLocked(obj, spec.DefaultStates, townState, ref tempWorkerOrdinal, activeWorkerBudget);
+                            StateMachineData sm = BuildInitialStateMachineLocked(obj, spec.DefaultStates, townState, ref tempWorkerOrdinal, activeWorkerBudget,
+                                player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfMappingTalkIsla));
                             var intVars = BuildEntityIntVariables(obj);
                             uint id = player.TakeObjectId();
                             var rec = new SpawnedRecord(id, obj, spec, intVars, sm);
@@ -759,6 +760,7 @@ public static class KingsmarchHubWorld
         }
 
         var updates = new List<(uint Id, byte SmIdx, StateMachineData Sm, string Log)>();
+        int mapButtonVisible = player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfMappingTalkIsla) ? 1 : 0;
 
         lock (townState.Gate)
         {
@@ -778,7 +780,7 @@ public static class KingsmarchHubWorld
                 // 1. WorkerController (SM idx 2, 8 shared states)
                 if (visuals.WorkerController is { } wc)
                 {
-                    var next = new StateMachineData(
+                    var next = ServerSm(
                         [outOfGold ? 1 : 0, idleWorkers, disenchantWorkers, miningWorkers, smeltingWorkers,
                          haveDisenchantItems ? 1 : 0, isMining ? 1 : 0, isSmelting ? 1 : 0],
                         wc.LastSent.SharedTimers, wc.LastSent.Names);
@@ -796,7 +798,7 @@ public static class KingsmarchHubWorld
                     int sIdx = Math.Clamp(tracked.Index, 0, VillageData.ShipCount - 1);
                     var ship = townState.Ships[sIdx];
                     int crew = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobShippingFirst + sIdx));
-                    var next = new StateMachineData([1, 0, 0, ship.IsAtSea ? 1 : 0, crew > 0 ? 1 : 0],
+                    var next = ServerSm([1, 0, 0, ship.IsAtSea ? 1 : 0, crew > 0 ? 1 : 0],
                         tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
@@ -812,7 +814,7 @@ public static class KingsmarchHubWorld
                     int pIdx = Math.Clamp(tracked.Index, 0, VillageData.FarmPlotCount - 1);
                     int plant = CropToPlantState(townState.FarmPlotCropResource[pIdx]);
                     int farmers = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobFarmingFirst + pIdx));
-                    var next = new StateMachineData([plant, farmers, outOfGold ? 1 : 0],
+                    var next = ServerSm([plant, farmers, outOfGold ? 1 : 0],
                         tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
@@ -827,7 +829,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.FarmButtons[i];
                     int pIdx = Math.Clamp(tracked.Index, 0, VillageData.FarmPlotCount - 1);
                     int farmers = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobFarmingFirst + pIdx));
-                    var next = new StateMachineData([1, 0, 0, farmers, outOfGold ? 1 : 0],
+                    var next = ServerSm([1, 0, 0, farmers, outOfGold ? 1 : 0],
                         tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
@@ -842,7 +844,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.MapDevices[i];
                     int dIdx = Math.Clamp(tracked.Index, 0, VillageData.MapDeviceCount - 1);
                     int active = MapDeviceActiveState(townState.MapDevices[dIdx]);
-                    var next = new StateMachineData([1, 0, 0, active], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([1, 0, 0, active], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.MapDevices[i] = tracked with { LastSent = next };
@@ -850,14 +852,14 @@ public static class KingsmarchHubWorld
                     }
                 }
 
-                // 6. MapDeviceButtons (visible=1, blocking=0, epk=0, active, num_workers)
+                // 6. MapDeviceButtons (visible gated by LqfMappingTalkIsla, blocking=0, epk=0, active, num_workers)
                 for (int i = 0; i < visuals.MapButtons.Count; i++)
                 {
                     var tracked = visuals.MapButtons[i];
                     int dIdx = Math.Clamp(tracked.Index, 0, VillageData.MapDeviceCount - 1);
                     int active = MapDeviceActiveState(townState.MapDevices[dIdx]);
                     int runners = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobMappingFirst + dIdx));
-                    var next = new StateMachineData([1, 0, 0, active, runners], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([mapButtonVisible, 0, 0, active, runners], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.MapButtons[i] = tracked with { LastSent = next };
@@ -871,7 +873,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.MapPortals[i];
                     int dIdx = Math.Clamp(tracked.Index, 0, VillageData.MapDeviceCount - 1);
                     int portalActive = townState.MapDevices[dIdx].IsRunning ? 1 : 0;
-                    var next = new StateMachineData([portalActive], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([portalActive], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.MapPortals[i] = tracked with { LastSent = next };
@@ -885,7 +887,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.DisenchantWorkers[i];
                     int vis = disenchantWorkers > i ? 1 : 0;
                     int work = vis == 1 && isDisenchanting ? 1 : 0;
-                    var next = new StateMachineData([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.DisenchantWorkers[i] = tracked with { LastSent = next };
@@ -897,7 +899,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.DisenchantItems[i];
                     int vis = haveDisenchantItems ? 1 : 0;
                     int work = isDisenchanting ? 1 : 0;
-                    var next = new StateMachineData([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.DisenchantItems[i] = tracked with { LastSent = next };
@@ -911,7 +913,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.TempWorkers[i];
                     int vis = i < activeBudget ? 1 : 0;
                     int work = vis == 1 && !outOfGold ? 1 : 0;
-                    var next = new StateMachineData([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.TempWorkers[i] = tracked with { LastSent = next };
@@ -955,12 +957,25 @@ public static class KingsmarchHubWorld
 
     // ---- Initial StateMachine & variable builders -------------------------------------------------------------------
 
+    // Mark all server-driven states Overridden (0x02) so FUN_141e42a90 keeps them instead of resetting meta_flags==1 states to type defaults.
+    static readonly IReadOnlySet<int>[] OverriddenCache =
+        Enumerable.Range(0, 12).Select(n => (IReadOnlySet<int>)Enumerable.Range(0, n).ToHashSet()).ToArray();
+
+    static StateMachineData ServerSm(int[] states, int sharedTimers, IReadOnlyList<string>? names) =>
+        new(states, sharedTimers, names)
+        {
+            Overridden = (uint)states.Length < (uint)OverriddenCache.Length
+                ? OverriddenCache[states.Length]
+                : Enumerable.Range(0, states.Length).ToHashSet(),
+        };
+
     static StateMachineData BuildInitialStateMachineLocked(
         ArmObject obj,
         StateMachineData defaults,
         VillageTownState state,
         ref int tempWorkerOrdinal,
-        int activeWorkerBudget)
+        int activeWorkerBudget,
+        bool mappingUnlocked)
     {
         bool outOfGold = state.TreasuryGold == 0;
         int timers = defaults.SharedTimers;
@@ -973,38 +988,38 @@ public static class KingsmarchHubWorld
                 int sIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.ShipCount - 1);
                 var ship = state.Ships[sIdx];
                 int crew = CountWorkersOnJobLocked(state, (byte)(VillageData.JobShippingFirst + sIdx));
-                return new([1, 0, 0, ship.IsAtSea ? 1 : 0, crew > 0 ? 1 : 0], timers, names);
+                return ServerSm([1, 0, 0, ship.IsAtSea ? 1 : 0, crew > 0 ? 1 : 0], timers, names);
             }
             case TypeFarmingPlot:
             {
                 int pIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.FarmPlotCount - 1);
                 int plant = CropToPlantState(state.FarmPlotCropResource[pIdx]);
                 int farmers = CountWorkersOnJobLocked(state, (byte)(VillageData.JobFarmingFirst + pIdx));
-                return new([plant, farmers, outOfGold ? 1 : 0], timers, names);
+                return ServerSm([plant, farmers, outOfGold ? 1 : 0], timers, names);
             }
             case TypeFarmingInteractable:
             {
                 int pIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.FarmPlotCount - 1);
                 int farmers = CountWorkersOnJobLocked(state, (byte)(VillageData.JobFarmingFirst + pIdx));
-                return new([1, 0, 0, farmers, outOfGold ? 1 : 0], timers, names);
+                return ServerSm([1, 0, 0, farmers, outOfGold ? 1 : 0], timers, names);
             }
             case TypeMapDevice:
             {
                 int dIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.MapDeviceCount - 1);
                 int active = MapDeviceActiveState(state.MapDevices[dIdx]);
-                return new([1, 0, 0, active], timers, names);
+                return ServerSm([1, 0, 0, active], timers, names);
             }
             case TypeMapDeviceButton:
             {
                 int dIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.MapDeviceCount - 1);
                 int active = MapDeviceActiveState(state.MapDevices[dIdx]);
                 int runners = CountWorkersOnJobLocked(state, (byte)(VillageData.JobMappingFirst + dIdx));
-                return new([1, 0, 0, active, runners], timers, names);
+                return ServerSm([mappingUnlocked ? 1 : 0, 0, 0, active, runners], timers, names);
             }
             case TypeMapDevicePortal:
             {
                 int dIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.MapDeviceCount - 1);
-                return new([state.MapDevices[dIdx].IsRunning ? 1 : 0], timers, names);
+                return ServerSm([state.MapDevices[dIdx].IsRunning ? 1 : 0], timers, names);
             }
             case TypeDisenchantingWorker:
             {
@@ -1012,19 +1027,19 @@ public static class KingsmarchHubWorld
                 bool haveItems = state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0;
                 int idx = Math.Max(0, obj.AssociatedIndex);
                 int vis = dis > idx ? 1 : 0;
-                return new([vis, vis == 1 && haveItems && !outOfGold ? 1 : 0], timers, names);
+                return ServerSm([vis, vis == 1 && haveItems && !outOfGold ? 1 : 0], timers, names);
             }
             case TypeDisenchantingItem:
             {
                 int dis = CountWorkersByJobTypeLocked(state, VillageData.JobTypeDisenchanting);
                 bool haveItems = state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0;
-                return new([haveItems ? 1 : 0, dis > 0 && haveItems && !outOfGold ? 1 : 0], timers, names);
+                return ServerSm([haveItems ? 1 : 0, dis > 0 && haveItems && !outOfGold ? 1 : 0], timers, names);
             }
             case TypeTempWorker:
             {
                 int ord = tempWorkerOrdinal++;
                 int vis = ord < activeWorkerBudget ? 1 : 0;
-                return new([vis, vis == 1 && !outOfGold ? 1 : 0], timers, names);
+                return ServerSm([vis, vis == 1 && !outOfGold ? 1 : 0], timers, names);
             }
             case TypeWorkerController:
             {
@@ -1035,7 +1050,7 @@ public static class KingsmarchHubWorld
                 bool haveDis = state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0;
                 bool isMin = mine > 0 && HasAnyPendingOreLocked(state) && !outOfGold;
                 bool isSme = smelt > 0 && HasAnyRawOreLocked(state) && !outOfGold;
-                return new([outOfGold ? 1 : 0, idle, dis, mine, smelt, haveDis ? 1 : 0, isMin ? 1 : 0, isSme ? 1 : 0], timers, names);
+                return ServerSm([outOfGold ? 1 : 0, idle, dis, mine, smelt, haveDis ? 1 : 0, isMin ? 1 : 0, isSme ? 1 : 0], timers, names);
             }
             default:
             {
@@ -1043,7 +1058,7 @@ public static class KingsmarchHubWorld
                 int[] values = [.. defaults.SharedStates];
                 if (values.Length > 0) values[0] = 1; // visible = 1
                 if (values.Length > 1) values[1] = obj.Barrier is null ? 0 : 1;
-                return new(values, timers, names);
+                return ServerSm(values, timers, names);
             }
         }
     }
@@ -1208,7 +1223,8 @@ public static class KingsmarchHubWorld
             usedArm[armIdx] = true;
             var obj = _armObjects[armIdx];
             var spec = _specs[obj.Type];
-            StateMachineData sm = BuildInitialStateMachineLocked(obj, spec.DefaultStates, townState, ref tempWorkerOrdinal, activeWorkerBudget);
+            StateMachineData sm = BuildInitialStateMachineLocked(obj, spec.DefaultStates, townState, ref tempWorkerOrdinal, activeWorkerBudget,
+                player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfMappingTalkIsla));
             var intVars = BuildEntityIntVariables(obj);
             var rec = new SpawnedRecord(id, obj, spec, intVars, sm);
             visuals.RecordIndexById[id] = visuals.AllObjects.Count;
@@ -1297,6 +1313,9 @@ public static class KingsmarchHubWorld
         if (a.SharedStates.Count != b.SharedStates.Count) return false;
         for (int i = 0; i < a.SharedStates.Count; i++)
             if (a.SharedStates[i] != b.SharedStates[i]) return false;
+        if (a.Overridden.Count != b.Overridden.Count) return false;
+        for (int i = 0; i < a.SharedStates.Count; i++)
+            if (a.Overridden.Contains(i) != b.Overridden.Contains(i)) return false;
         return true;
     }
 
