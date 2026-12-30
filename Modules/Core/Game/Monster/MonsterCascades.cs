@@ -113,9 +113,9 @@ public static partial class Game
     // Ralakesh's Greust, Oak and Alira archers: the cascade rains arrows once per spike, ms_between_spikes apart, the
     // first one such interval after the contact of its clip, as the client places its spikes. In a kit that builds the
     // cascade the rain is its child and never a cast of its own; a summoned or raised archer (BossKits.SummonKit) still
-    // casts the rain directly, without the cascade. The client's rain action lands its arrows 0.8 / (1 +
-    // arrow_rain_fall_speed_+% / 100) seconds after the trigger (0x1419ff850). These rains are sent no fall speed, so
-    // the server hits 0.8 s after each trigger.
+    // casts the rain directly, without the cascade. These rains are sent no fall speed. The client's rain action lands
+    // its arrows 0.8 / (1 + arrow_rain_fall_speed_+% / 100) seconds after the trigger (0x1419ff850): Oak's and Alira's
+    // hit 0.8 s after. Greust's is a BlastRain (ActionTypes 404) and lands at BlastRainFirstImpact (BlastRain.cs).
     const double ArcherRainFallSeconds = .8;
     internal static async Task RunArcherCascade(Player player, uint id, SpawnedMonster monster, int cascade,
         int action, ushort seq, double contact, (int X, int Y) aim, MonsterAttack rain)
@@ -133,6 +133,8 @@ public static partial class Game
         int perSpike = (int)Math.Clamp(1 + extra, 1, 256);
         double scatter = extra > 0 && ActionClasses.OfEffect(rain.Effect ?? -1)?.BaseRadius is int baseRadius and > 0
             ? scaled.AreaRadius / (double)baseRadius : 0;
+        double fall = rain.Effect == MonsterCandidateCues.GreustRain
+            ? BlastRainFirstImpact(0, rain.Seconds) : ArcherRainFallSeconds;
         for (int i = 0; i < cells.Count; i++)
         {
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
@@ -167,7 +169,7 @@ public static partial class Game
                 if (instance is null ? !ReferenceEquals(player.Area, area)
                     : !ContinueAsLivingViewer(ref player, instance, area)) return;
                 await PlaceMonsterMarker(player, id, monster, scaled,
-                    new(ArcherRainFallSeconds, null, null, 0, false), cell, sequence: seq);
+                    new(fall, null, null, 0, false), cell, sequence: seq);
             }
         }
     }

@@ -292,7 +292,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Greust's archers rain 10 pairs of arrows through their cascade (10 spikes and one additional arrow in the client
   tables, and each spike also gets the monster's own additional projectiles); Alira's cascade needs no sight (not
   checked with the client).
-- The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill (not checked with the client).
+- The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill. On 3.29.3d its shots
+  left ground that chilled the player; a trail along a shot's flight was not checked.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
@@ -320,9 +321,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions;
   several summon none yet (headless check). Xixic's offering glow on its minions was seen on 3.29.3d.
 - Chayula's mass Flicker Strike strikes five times (the client tables' count), blinking beside a player for each; a
-  strike with no player to strike or a blocked landing is left out (not checked on screen).
+  strike with no player to strike or a blocked landing is left out (not checked). On 3.29.3d the boss changed sides of
+  a walking player and the log showed five hits a series.
 - Wb characters place a Rejuvenation Totem that heals monsters on its side near it, no longer the caster from
-  spawn (not checked with the client).
+  spawn. On 3.29.3d the totem stood by the monsters with its own bar; the life regained was seen in the log only.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -673,8 +675,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Wild Hellions leave five seconds of burning ground on death.
   Neither the living monster nor its spectre casts the ground skill as an attack.
 - A rare with Caustic Orb on Death leaves three Toxic Volatiles (`SSMArchnemesisToxicVolatile`'s count) that chase
-  at a constant speed, burst and leave caustic ground; the Sanctum version does not roll (not checked with the
-  client).
+  at a constant speed, burst and leave caustic ground (seen on 3.29.3d after a short chase; the 10 s fuse not
+  checked); the Sanctum version does not roll.
 - The Breach Hellion's Empowering Howl (effects 6261, and its spectre version 6262) carries
   `empowering_cry_physical_damage_added_as_fire_damage_%` per gem level on the use's own stats.
   `MonsterSkills.UseOf` adds it to the use's `PhysicalDamagePctToAddAsFire`, so the howler's hits

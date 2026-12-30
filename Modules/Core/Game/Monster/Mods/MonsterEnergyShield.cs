@@ -432,7 +432,9 @@ public static partial class Game
             perMinute += PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
         // A Rejuvenation Totem's life regeneration is no stat of the monster: what of it reaches Energy Shield
         // (Zealot's Oath, a share of life regeneration, Pious Path) is added here, under the same rules as its own.
-        perMinute += PanelStats.FlatLifeRegeneration(Get, MonsterRejuvenationPerMinute(m, now), 1).EnergyShield;
+        // An allied companion takes none of it, as on the Life side.
+        if (!m.IsAlliedCompanion)
+            perMinute += PanelStats.FlatLifeRegeneration(Get, MonsterRejuvenationPerMinute(m, now), 1).EnergyShield;
         double regeneration = state.RegenerationCarry;
         if (perMinute > 0)
             regeneration += perMinute * Math.Max(0, seconds - EnervationOverlap(m, from, now)) / 60d;
