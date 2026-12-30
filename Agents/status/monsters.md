@@ -292,8 +292,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   tables, and each spike also gets the monster's own additional projectiles); Alira's cascade needs no sight (not
   checked with the client).
 - The Primal Viper's (Harvest devourer snake) spit trails chilled ground along its flight and leaves it where it
-  ends, at an assumed 10% chill ([11](../docs/protocol/11-skills.md) §6). On 3.29.3d the ground where a shot ended
-  chilled the player; the trail along a shot's flight was not checked in the client.
+  ends, at an assumed 10% chill. On 3.29.3d the ground where a shot ended chilled the player; the trail along a
+  shot's flight was not checked in the client.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
