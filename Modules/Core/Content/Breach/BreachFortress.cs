@@ -36,8 +36,6 @@ public sealed class BreachFortress
     const int PacksPerSpawn = 3, OpeningPacks = 8, MaxAlive = 90;
     /// <summary>Retail Hive Fortress barrier radius (cells), matching Map 2 capture (100f).</summary>
     const float FortressBarrierRadius = 100f;
-    /// <summary>The escape's time: no source gives it; finding the one open way takes a while. ESTIMATED.</summary>
-    const uint EscapeSeconds = 75;
     /// <summary>A raised hand's footprint on the server's walk (cells), as the doorway it fills. ESTIMATED.</summary>
     const int HandBlockSize = 5;
     /// <summary>Clearance around a hand when checking whether a gate intersects the chosen escape path.</summary>
@@ -182,7 +180,6 @@ public sealed class BreachFortress
         public double WaveStartedAt { get; set; }
         public double NextSpawnAt { get; set; }
         public double NextHitAt { get; set; }
-        public double EscapeEndsAt { get; set; }
         public bool EnvironmentOn { get; set; }
         public List<FortressWall> Walls { get; set; } = [];
         public List<FortressHand> Hands { get; set; } = [];
@@ -1252,7 +1249,6 @@ public sealed class BreachFortress
         await BreachHive.ClearFlameWalls(runner, state.FlameWalls);
         double now = AreaTime(runner);
         state.Phase = PhaseEscaping;
-        state.EscapeEndsAt = now + EscapeSeconds;
         state.EscaperReachedExit = false;
         state.EscapingInside.Clear();
         state.LastInside.Clear();
@@ -1292,7 +1288,11 @@ public sealed class BreachFortress
                 state.CoreX, state.CoreY, alone: false, friendly: true, scripted: true,
                 placement: MonsterPlacement.Established, log: false,
                 owned: (_, m) => { m.DamageImmune = true; m.ExcludedFromRemaining = true; m.NoRewards = true; });
-            if (eid != 0) state.AllMonsterIds.TryAdd(eid, 0);
+            if (eid != 0)
+            {
+                state.Monsters.Add(eid);
+                state.AllMonsterIds.TryAdd(eid, 0);
+            }
         }
         await EmitAilithVoiceAsync(members, state.AilithNpcByPlayer,
             AilithFortressEscapeVoices.Length > 0 ? AilithFortressEscapeVoices : AilithExplodeSuccessVoices,
@@ -1314,7 +1314,7 @@ public sealed class BreachFortress
 
         foreach (var m in members)
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
-        Console.WriteLine($"[breach] Hive Fortress core destroyed; escape sequence started ({EscapeSeconds}s)");
+        Console.WriteLine("[breach] Hive Fortress core destroyed; escape sequence started");
     }
 
     /// <summary>One pack of the current wave; false when no pack could be placed (the next tick tries again).

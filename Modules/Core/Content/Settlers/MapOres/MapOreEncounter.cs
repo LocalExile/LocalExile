@@ -401,9 +401,11 @@ public sealed class MapOreEncounter
                     {
                         n.AliveMonsters.Clear();
                         n.AlivePods.Clear();
+                        n.DecoObjects.Clear();
                         n.ChannellingPlayerId = 0;
                         n.WavesSpawned = 0;
                         n.Stage = NodeStage.Ready;
+                        if (n.TreeMaxLife > 0) n.TreeLife = n.TreeMaxLife;
                     }
                 }
             }
@@ -901,7 +903,7 @@ public sealed class MapOreEncounter
     static Task ClearAmberInteraction(Player player, uint id) =>
         Shared(player, member => SendWorldRecord(member, id,
             InstanceEntities.ComponentUpdate(id, PetrifiedWoodInteractionIndex, [0]),
-            $"0x01ab PetrifiedWood 0x{id:x} InteractionAction 0"));
+            $"0x02bc PetrifiedWood 0x{id:x} InteractionAction 0"));
 
     async Task StartPetrifiedAmber(Player player, InstanceOres state, OreNodeState node)
     {
@@ -921,6 +923,15 @@ public sealed class MapOreEncounter
         node.TreeMaxLife = Math.Max(100, MapOreTables.BaseOreAmount(state.AreaLevel));
         node.TreeLife = node.TreeMaxLife;
         await SendAmberHealth(player, node, includeMax: true);
+        var activeObj = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents,
+            node.Rotation, player.Layout.GroundHeight(node.X, node.Y), Blocked: false)
+        {
+            StateMachine = sm,
+            InteractionFlags = 0,
+            Variables = AmberHealthVariables(node),
+        };
+        player.Area.Objects.ReplaceCreate(node.PrimaryId, InstanceEntities.CreateObject(node.PrimaryId,
+            InstanceEntities.ObjectTypeHash(MapOreTables.PetrifiedWoodObject), activeObj.Blob()));
 
         // Reuse FungalSpawner1..3 pre-spawned on AOI entry (or create them if missing) and spawn wave 1.
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x303));

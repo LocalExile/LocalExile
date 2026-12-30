@@ -133,6 +133,9 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     internal bool ShowLegacyMarkersOnEnter;
     /// <summary>Minimap icons of the lane portals and pathway beams laid with the plan at <see cref="Start"/>.</summary>
     public readonly List<LanePortalVisual> LanePortals = [];
+    /// <summary>Persistent HUD lane ID (first portal object ID) per lane, retained after
+    /// <see cref="BlightEncounter.RemoveLaneMarkers"/>.</summary>
+    public readonly Dictionary<int, uint> LaneHudIds = [];
     public readonly List<PathSegmentVisual> PathSegments = [];
     internal readonly HashSet<int> ActiveLanes = [];
     internal readonly HashSet<int> DoneLanes = [];
@@ -227,6 +230,7 @@ public sealed class SavedDefence
     public List<uint> Resolved = [];
     public List<BlightChestState> Chests = [];
     public List<LanePortalVisual> LanePortals = [];
+    public Dictionary<int, uint> LaneHudIds = [];
     public List<PathSegmentVisual> PathSegments = [];
     public List<TowerVisual> TowerVisuals = [];
     public Dictionary<uint, TowerRing> TowerRings = [];
@@ -843,10 +847,16 @@ public sealed class BlightEncounter
             d.Resolved.UnionWith(s.Resolved);
             foreach (uint id in d.Monsters.Keys) if (!d.Resolved.Contains(id)) d.ActiveMonsters.Add(id);
             foreach (var c in s.Chests) d.Chests[c.Id] = c;
-            foreach (var p in s.LanePortals) d.LanePortals.Add(new LanePortalVisual
+            foreach (var (lane, id) in s.LaneHudIds) d.LaneHudIds[lane] = id;
+            foreach (var p in s.LanePortals)
             {
-                Lane = p.Lane, X = p.X, Y = p.Y, PortalType = p.PortalType, Id = p.Id, Appeared = p.Appeared, Visual = p.Visual,
-            });
+                d.LanePortals.Add(new LanePortalVisual
+                {
+                    Lane = p.Lane, X = p.X, Y = p.Y, PortalType = p.PortalType, Id = p.Id,
+                    Appeared = p.Appeared, Visual = p.Visual,
+                });
+                if (p.Id != 0) d.LaneHudIds.TryAdd(p.Lane, p.Id);
+            }
             foreach (var seg in s.PathSegments) d.PathSegments.Add(new PathSegmentVisual
             {
                 Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
@@ -878,6 +888,7 @@ public sealed class BlightEncounter
                     var shown = d.LanePortals.Where(p => p.Lane >= 0 && p.Lane < restoredPlan.Lanes.Count && p.Appeared)
                         .Select(p => p.Lane).ToHashSet();
                     d.LanePortals.Clear();
+                    d.LaneHudIds.Clear();
                     d.PathSegments.Clear();
                     AddLaneMarkersLocked(restoredInstance, d, restoredPlan, appeared: false,
                         pending: BlightObjectState.PathwayPendingHidden);
@@ -953,6 +964,7 @@ public sealed class BlightEncounter
                         {
                             Lane = p.Lane, X = p.X, Y = p.Y, PortalType = p.PortalType, Id = p.Id, Appeared = p.Appeared, Visual = p.Visual,
                         })],
+                        LaneHudIds = new(d.LaneHudIds),
                         PathSegments = [.. d.PathSegments.Select(seg => new PathSegmentVisual
                         {
                             Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
@@ -1188,16 +1200,18 @@ public sealed class BlightEncounter
         for (int lane = 0; lane < plan.Lanes.Count; lane++)
         {
             var end = plan.Lanes[lane].End;
+            uint portalId = instance.World.TakeObjectId();
             d.LanePortals.Add(new LanePortalVisual
             {
                 Lane = lane,
                 X = end.X,
                 Y = end.Y,
                 PortalType = PortalTypeFor(d.LaneEncounterTypes.GetValueOrDefault(lane, -1)),
-                Id = instance.World.TakeObjectId(),
+                Id = portalId,
                 Appeared = appeared,
                 Visual = BlightObjectState.PortalOpen,
             });
+            d.LaneHudIds.TryAdd(lane, portalId);
             foreach (var (from, to) in SplitLanePath(plan.Lanes[lane].Path, junctions))
             {
                 var key = OrderedEdge(from, to);
@@ -1307,7 +1321,7 @@ public sealed class BlightEncounter
     /// portal opens and any pathway pieces not yet shown switch pending 1 → 2 (the .ot appear animation and minimap
     /// icon). Shared trunk pieces and the foundations along them appear with the first lane that uses them. The lane's
     /// waves still start at <c>StartedAt + BuildFrames + lane.Delay</c>.</summary>
-    async Task UpdateLaneRoots(Player player, Defence d, double now)
+    async Task UpdateLaneRoots(Player player, Defence d, double now, bool broadcastHud = true)
     {
         if (d.Plan is not { } plan) return;
         List<LanePortalVisual> portals = [];
@@ -1372,7 +1386,7 @@ public sealed class BlightEncounter
                     laneUpdates.Add(BuildLaneHudLocked(d, portal.Lane, now));
                 }
             }
-            if (laneUpdates.Count > 0) await BroadcastLaneUpdates(player, laneUpdates);
+            if (broadcastHud && laneUpdates.Count > 0) await BroadcastLaneUpdates(player, laneUpdates);
             if (newStaggeredLane) await BlightCassia.Say(player, BlightCassia.NewLaneVoice, Members);
         }
     }
@@ -1495,7 +1509,7 @@ public sealed class BlightEncounter
 
     static InstanceBlight.BlightLaneHud BuildLaneHudLocked(Defence d, int lane, double now)
     {
-        uint laneId = (uint)lane;
+        uint laneId = d.LaneHudIds.TryGetValue(lane, out uint savedId) && savedId != 0 ? savedId : (uint)lane;
         int portalCount = 0;
         bool appeared = false;
         foreach (var p in d.LanePortals)
@@ -1765,7 +1779,6 @@ public sealed class BlightEncounter
                 d.FirstWaveMonstersPerLane = d.MonstersPerLane;
                 d.MonstersPerLane += d.FirstWaveMonstersPerLane;
             }
-            d.Resource = StartResourceFor(d, plan);
 
             var laneRng = new Random(d.PlanSeed ^ 0x517cc1b7);
             int bossOnlyCount = Math.Max(0, stats.GetValueOrDefault(Stat.MapBlightHasXBossLanes));
@@ -1800,10 +1813,11 @@ public sealed class BlightEncounter
         try
         {
             await CreateLaneMarkers(player, d);
+            lock (d) if (d.Plan is { } activePlan) d.Resource = StartResourceFor(d, activePlan);
             await SendPumpStates(player, d, "activated");
             await Update(player, d.Pump, () => InstanceEntities.ComponentUpdate(d.Pump, PumpInteraction, [0]),
                 $"Blight pump 0x{d.Pump:x} InteractionAction 0");
-            await UpdateLaneRoots(player, d, now);
+            await UpdateLaneRoots(player, d, now, broadcastHud: false);
         }
         finally
         {

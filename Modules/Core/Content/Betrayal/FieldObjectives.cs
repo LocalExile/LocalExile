@@ -133,11 +133,12 @@ public sealed partial class BetrayalEncounter
 
     const string InterventionTaserNetId = "Metadata/Monsters/LeagueBetrayal/BetrayalTaserNet";
 
-    static async Task SpawnInterventionTaserNet(Player player, BetrayalRun run, (int X, int Y) cell)
+    static async Task SpawnInterventionTaserNet(Player player, Live live, (int X, int Y) cell)
     {
         if (Monsters.Find(InterventionTaserNetId) is not { Supported: true } variety) return;
+        var run = live.Run;
         var at = player.Layout.Near((cell.X + 5, cell.Y - 4));
-        await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
+        uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
             scripted: true, nonBlocking: true, placement: MonsterPlacement.Established, log: false,
             owned: (_, m) =>
             {
@@ -146,5 +147,6 @@ public sealed partial class BetrayalEncounter
                 m.ExcludedFromRemaining = true;
                 m.Aggro = true;
             });
+        if (id != 0) live.InterventionTaserNetId = id;
     }
 }

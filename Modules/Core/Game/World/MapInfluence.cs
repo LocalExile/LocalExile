@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -53,7 +54,7 @@ public static class MapInfluence
     {
         public readonly object Gate = new();
         public int Stage; // 0 = waiting, 1 = freezing, 2 = done
-        public GameArea? Area;
+        public WeakReference<GameArea>? Area;
         public uint BossId;
         public int BossX, BossY;
         public byte BossLevel;
@@ -62,7 +63,8 @@ public static class MapInfluence
     }
 
     static readonly RuleTable<InstanceState, ShaperBossState> BossStates = new();
-    static readonly List<ShaperBossState> ActiveFreezes = [];
+    static readonly ConditionalWeakTable<InstanceState, ShaperBossState> ActiveFreezes = new();
+    static readonly object FreezeLifecycleGate = new();
     static ushort TimeStopEnvRow = DefaultTimeStopEnvRow;
     static ushort ShaperNpcRow = DefaultShaperNpcRow;
     static ushort[] ShaperTimeStopVoiceRows = [];
@@ -145,20 +147,49 @@ public static class MapInfluence
     {
         public void Dispose()
         {
-            unloading = true;
-            ShaperBossState[] snapshot;
-            lock (ActiveFreezes) { snapshot = [.. ActiveFreezes]; ActiveFreezes.Clear(); }
-            foreach (var state in snapshot)
+            KeyValuePair<InstanceState, ShaperBossState>[] snapshot;
+            lock (FreezeLifecycleGate)
             {
+                unloading = true;
+                snapshot = [.. ActiveFreezes];
+                ActiveFreezes.Clear();
+            }
+            foreach (var (instance, state) in snapshot)
+            {
+                bool restored = false;
                 lock (state.Gate)
                 {
                     if (state.Stage != 1) continue;
                     state.Stage = 2;
-                    if (state.Area is { } area && area.Monsters.TryGetValue(state.BossId, out var boss))
+                    restored = true;
+                    if (state.Area is { } areaRef && areaRef.TryGetTarget(out var area)
+                        && area.Monsters.TryGetValue(state.BossId, out var boss))
                         boss.DamageImmune = state.PrevDamageImmune;
+                }
+                if (restored)
+                {
+                    instance.SetState(ShaperTimeStopDone);
+                    _ = AreaEnvironments.Clear(instance, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
+                        "0x00df Shaper TimeStop unload clear", [TimeStopEnvRow]);
                 }
             }
         }
+    }
+
+    static Player? ActiveRunner(Player preferred, InstanceState instance, GameArea area)
+    {
+        if (unloading) return null;
+        if (!preferred.Closed && !preferred.LeavingArea
+            && ReferenceEquals(preferred.Instance, instance) && ReferenceEquals(preferred.Area, area))
+            return preferred;
+        foreach (var p in instance.PlayersExcept(preferred.Id))
+            if (!p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, area))
+                return p;
+        foreach (var p in Program.InGame.Keys)
+            if (p.HasClient && !p.Closed && !p.LeavingArea
+                && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, area))
+                return p;
+        return null;
     }
 
     /// <summary>GameEvents.AreaTick: triggers the 5.083s Shaper TimeStop freeze and spawns the apparition +
@@ -206,8 +237,13 @@ public static class MapInfluence
                     }
                 }
                 if (engaged is null) return;
+                lock (FreezeLifecycleGate)
+                {
+                    if (unloading) return;
+                    ActiveFreezes.AddOrUpdate(instance, state);
+                }
                 state.Stage = 1;
-                state.Area = area;
+                state.Area = new WeakReference<GameArea>(area);
                 state.BossId = engagedId;
                 state.BossX = engagedPos.X;
                 state.BossY = engagedPos.Y;
@@ -235,15 +271,16 @@ public static class MapInfluence
 
         if (startFreeze)
         {
-            lock (ActiveFreezes) ActiveFreezes.Add(state);
-            await AreaEnvironments.Set(player, ShaperTimeStopEnvKey, TimeStopEnvRow, ShaperTimeStopFade,
+            if (ActiveRunner(player, instance, area) is not { } startRunner) return;
+            await AreaEnvironments.Set(startRunner, ShaperTimeStopEnvKey, TimeStopEnvRow, ShaperTimeStopFade,
                 "0x00df Shaper TimeStop start");
-            if (ShaperTimeStopVoiceRows.Length > 0)
+            if (ShaperTimeStopVoiceRows.Length > 0 && ActiveRunner(startRunner, instance, area) is { } voRunner)
             {
                 ushort voiceRow = ShaperTimeStopVoiceRows[Random.Shared.Next(ShaperTimeStopVoiceRows.Length)];
-                foreach (var peer in CampaignBossHelpers.ActivePlayers(player))
+                foreach (var peer in CampaignBossHelpers.ActivePlayers(voRunner))
                 {
-                    if (unloading || peer.Closed || peer.LeavingArea) continue;
+                    if (unloading || peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance))
+                        continue;
                     try
                     {
                         var vo = InstanceNpcs.TextAudio(0, ShaperNpcRow, voiceRow, ShaperTimeStopVoiceDelayMs);
@@ -251,45 +288,44 @@ public static class MapInfluence
                             $"0x01c7 Shaper TimeStop VO (NPCs {ShaperNpcRow}, NPCTextAudio {voiceRow})");
                     }
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                        or System.Net.Sockets.SocketException) { }
+                        or System.Net.Sockets.SocketException or OperationCanceledException) { }
                 }
             }
             return;
         }
 
         if (!finishFreeze) return;
-        lock (ActiveFreezes) ActiveFreezes.Remove(state);
+        lock (FreezeLifecycleGate) ActiveFreezes.Remove(instance);
         instance.SetState(ShaperTimeStopDone);
         if (area.Monsters.TryGetValue(bossId, out var boss))
             boss.DamageImmune = prevImmune;
 
-        bool SameArea() => !unloading && !player.Closed && !player.LeavingArea
-            && ReferenceEquals(player.Instance, instance) && ReferenceEquals(player.Area, area);
+        bool SameAreaFor(Player p) => !unloading && !p.Closed && !p.LeavingArea
+            && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, area);
 
         try
         {
-            if (SameArea())
+            byte level = bossLevel > 0 ? bossLevel : (byte)68;
+            if (ActiveRunner(player, instance, area) is { } appRunner
+                && Game.Monsters.Find(ShaperApparitionId) is { Supported: true } apparition)
             {
-                byte level = bossLevel > 0 ? bossLevel : (byte)68;
-                if (Game.Monsters.Find(ShaperApparitionId) is { Supported: true } apparition)
-                {
-                    var at = player.Layout.Near((bossX + 6, bossY));
-                    await Game.SpawnMonster(player, apparition, level, MonsterRarity.Unique, at.X, at.Y,
-                        placement: Game.MonsterPlacement.Established, log: false, ownedCurrent: SameArea,
-                        ownedAdmission: SameArea);
-                }
-                if (SameArea() && Game.Monsters.Find(ShaperAnomalyDaemonId) is { Supported: true } anomaly)
-                {
-                    var at = player.Layout.Near((bossX, bossY));
-                    await Game.SpawnMonster(player, anomaly, level, MonsterRarity.Normal, at.X, at.Y,
-                        placement: Game.MonsterPlacement.Established, log: false, ownedCurrent: SameArea,
-                        ownedAdmission: SameArea);
-                }
+                var at = appRunner.Layout.Near((bossX + 6, bossY));
+                await Game.SpawnMonster(appRunner, apparition, level, MonsterRarity.Unique, at.X, at.Y,
+                    placement: Game.MonsterPlacement.Established, log: false,
+                    ownedCurrent: () => SameAreaFor(appRunner), ownedAdmission: () => SameAreaFor(appRunner));
+            }
+            if (ActiveRunner(player, instance, area) is { } anomRunner
+                && Game.Monsters.Find(ShaperAnomalyDaemonId) is { Supported: true } anomaly)
+            {
+                var at = anomRunner.Layout.Near((bossX, bossY));
+                await Game.SpawnMonster(anomRunner, anomaly, level, MonsterRarity.Normal, at.X, at.Y,
+                    placement: Game.MonsterPlacement.Established, log: false,
+                    ownedCurrent: () => SameAreaFor(anomRunner), ownedAdmission: () => SameAreaFor(anomRunner));
             }
         }
         finally
         {
-            await AreaEnvironments.Clear(player, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
+            await AreaEnvironments.Clear(instance, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
                 "0x00df Shaper TimeStop end", [TimeStopEnvRow]);
         }
     }

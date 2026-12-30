@@ -166,25 +166,32 @@ public sealed partial class BetrayalEncounter
         Array.Fill(live.ResearchHp, 1f);
         live.ResearchLastTick = now;
         live.ResearchLastBroadcast = now;
-        await SyncResearchHud(player, run);
-        await Broadcast(player, InstanceBetrayal.ResearchEvidenceHp(false, live.ResearchHp),
-            $"0x024d Research evidence HP ({live.ResearchHp.Length} targets)");
+        await SyncResearchHud(player, run, liveHp: live.ResearchHp);
         Console.WriteLine(
             $"[betrayal] Research: {targets.Count} evidence caches, {totemRooms.Count} pulse totems, "
             + $"{live.Beams?.Paths.Length ?? 0} reflection paths");
     }
 
-    static float[] EvidenceFractions(Player player, BetrayalRun.Laboratory lab, float[]? liveHp)
+    static float[] SurvivingEvidenceFractions(Player player, BetrayalRun.Laboratory lab, float[]? liveHp)
+    {
+        var values = new List<float>(lab.Targets.Length);
+        for (int i = 0; i < lab.Targets.Length; i++)
+        {
+            if (player.Area.Monsters.TryGetValue(lab.Targets[i].Id, out var body) && !body.Dead && body.Life > 0)
+                values.Add(liveHp is not null && i < liveHp.Length
+                    ? Math.Clamp(liveHp[i], 0f, 1f)
+                    : body.MaxLife > 0 ? Math.Clamp((float)body.Life / body.MaxLife, 0f, 1f) : 1f);
+        }
+        return [.. values];
+    }
+
+    static float[] AllEvidenceFractions(Player player, BetrayalRun.Laboratory lab)
     {
         var values = new float[lab.Targets.Length];
         for (int i = 0; i < lab.Targets.Length; i++)
         {
             if (player.Area.Monsters.TryGetValue(lab.Targets[i].Id, out var body) && !body.Dead && body.Life > 0)
-                values[i] = liveHp is not null && i < liveHp.Length
-                    ? Math.Clamp(liveHp[i], 0f, 1f)
-                    : body.MaxLife > 0 ? Math.Clamp((float)body.Life / body.MaxLife, 0f, 1f) : 1f;
-            else
-                values[i] = 0f;
+                values[i] = body.MaxLife > 0 ? Math.Clamp((float)body.Life / body.MaxLife, 0f, 1f) : 1f;
         }
         return values;
     }
@@ -204,9 +211,11 @@ public sealed partial class BetrayalEncounter
         else await Broadcast(player, packet, log);
         if (run.Research is { } activeLab && !run.Failed && icons.Length > 0)
         {
-            byte[] hpPacket = InstanceBetrayal.ResearchEvidenceHp(false, EvidenceFractions(player, activeLab, liveHp));
-            if (only is not null) await Send(only, hpPacket, null);
-            else await Broadcast(player, hpPacket, "");
+            float[] fractions = SurvivingEvidenceFractions(player, activeLab, liveHp);
+            byte[] hpPacket = InstanceBetrayal.ResearchEvidenceHp(false, fractions);
+            string hpLog = $"0x024d Research evidence HP ({fractions.Length} targets)";
+            if (only is not null) await Send(only, hpPacket, hpLog);
+            else await Broadcast(player, hpPacket, hpLog);
         }
     }
 
@@ -214,7 +223,8 @@ public sealed partial class BetrayalEncounter
     {
         if (run?.Research is { } lab)
         {
-            await Broadcast(player, InstanceBetrayal.ResearchEvidenceHp(true, EvidenceFractions(player, lab, liveHp)),
+            await Broadcast(player,
+                InstanceBetrayal.ResearchEvidenceHp(true, SurvivingEvidenceFractions(player, lab, liveHp)),
                 "0x024d Research evidence HP done");
         }
         await Broadcast(player, InstanceBetrayal.StateList(0, []), "0x024e Research evidence HUD cleared");
@@ -229,7 +239,7 @@ public sealed partial class BetrayalEncounter
         if (run.Research is not { Damage: < 5 } lab) return false;
         if (live.ResearchHp is null || live.ResearchHp.Length != lab.Targets.Length)
         {
-            live.ResearchHp = EvidenceFractions(player, lab, null);
+            live.ResearchHp = AllEvidenceFractions(player, lab);
             live.ResearchLastTick = now;
         }
         double dt = Math.Max(0, now - live.ResearchLastTick);
@@ -301,7 +311,9 @@ public sealed partial class BetrayalEncounter
         else if (now - live.ResearchLastBroadcast >= ResearchHpIntervalSeconds)
         {
             live.ResearchLastBroadcast = now;
-            await Broadcast(player, InstanceBetrayal.ResearchEvidenceHp(false, live.ResearchHp), "");
+            await Broadcast(player,
+                InstanceBetrayal.ResearchEvidenceHp(false, SurvivingEvidenceFractions(player, lab, live.ResearchHp)),
+                "");
         }
         return false;
     }
