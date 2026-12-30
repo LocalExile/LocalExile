@@ -92,7 +92,8 @@ public static partial class Game
             ? playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct) : 0;
 
     static HitRollModifiers WithAddedDoubleDamage(HitRollModifiers rolls, int chance) =>
-        chance == 0 ? rolls : rolls with { DoubleDamageChance = ActorScale.Saturate((long)rolls.DoubleDamageChance + chance) };
+        chance == 0 ? rolls : rolls with { DoubleDamageChance = ActorScale.Saturate(
+            (long)rolls.DoubleDamageChance + chance) };
 
     static AreaSweepSnapshot? BuildSweepOffensiveSnapshotLocked(AreaHitExecutionState state, SpawnedMonster firstVictim,
         bool forceArea = false)
