@@ -1778,12 +1778,28 @@ public sealed class MapOreEncounter
         return list;
     }
 
-    static bool Framed(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
-
     static async Task Shared(Player player, Func<Player, Task> send)
     {
-        if (Framed(player)) { await send(player); return; }
-        foreach (var member in InstanceMembers(player)) await send(member);
+        bool framedSent = false;
+        bool scoped = Program.ViewOf.Value is not null;
+        foreach (var member in InstanceMembers(player))
+        {
+            if (member.Closed || member.LeavingArea) continue;
+            bool framed = !scoped && InAreaFrame(member);
+            if (framed && framedSent) continue;
+            try
+            {
+                var delivery = send(member);
+                if (delivery is Task<bool> admitted)
+                {
+                    if (!await admitted) continue;
+                }
+                else
+                    await delivery;
+            }
+            catch (Exception ex) when (IsOutputFailure(member, ex)) { continue; }
+            if (framed) framedSent = true;
+        }
     }
 
     static Task CreateSharedObject(Player player, uint id, string type, byte[] blob, string? log)

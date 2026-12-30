@@ -650,12 +650,18 @@ public sealed class BlightEncounter
     static Task Update(Player player, uint id, Func<byte[]> make, string log) => Shared(player, member => SendWorldRecord(member, id, make(), log));
     static Task Remove(Player player, uint id, string log) => Shared(player, member => SendWorldRemoval(member, id, log));
 
+    static bool IsOutputFailure(Player member, Exception e) =>
+        e is IOException or SocketException or ObjectDisposedException
+        || ((e is OperationCanceledException or InvalidOperationException)
+            && (member.LeavingArea || Program.OutputEnded(member)
+                || member.Connection.Ended?.Task.IsCompleted == true));
+
     static async Task Tell(Player player, Func<byte[]> make, string log)
     {
         foreach (var member in Members(player))
         {
             try { await Send(member, make(), log); }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+            catch (Exception e) when (IsOutputFailure(member, e)) { }
         }
     }
 
