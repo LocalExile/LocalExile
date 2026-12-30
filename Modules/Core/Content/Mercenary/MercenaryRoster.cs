@@ -963,6 +963,7 @@ public sealed partial class MercenaryModule
             (int Endurance, int Frenzy, int Power) charges = default;
             IReadOnlySet<string> recent = new HashSet<string>();
             var wearer = MercenaryEquipment.Wearer.None;
+            Func<ushort, bool>? activeBuffRow = null;
             using (ProjectileMutation(player))
                 if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key)
                 {
@@ -971,6 +972,13 @@ public sealed partial class MercenaryModule
                     recent = reached.HitRecovery.Recent.Snapshot(AreaTime(player));
                     wearer = ReadCompanionWearer(player, reached, AreaTime(player));
                     esRecharging = reached.ShieldPool.Recharging;
+                    if (reached.ActiveSelfBuffs.Count > 0)
+                    {
+                        var buffRows = new HashSet<ushort>(reached.ActiveSelfBuffs.Count);
+                        foreach (var b in reached.ActiveSelfBuffs)
+                            if (b.BuffRow != 0) buffRows.Add(b.BuffRow);
+                        if (buffRows.Count > 0) activeBuffRow = buffRows.Contains;
+                    }
                     var watched = equipmentChanged
                         ? MercenaryEquipment.Presence.Unique | MercenaryEquipment.Presence.Pinnacle
                         : reached.Computed.Watched;
@@ -981,7 +989,7 @@ public sealed partial class MercenaryModule
                     }
                 }
             var computed = MercenaryEquipment.ComputeInCombat(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
-                merc.Skills, received, esRecharging, nearby, charges, recent, wearer);
+                merc.Skills, received, esRecharging, nearby, charges, recent, wearer, activeBuffRow);
 
             uint entityId = 0;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;
@@ -1045,6 +1053,8 @@ public sealed partial class MercenaryModule
                         }
                     if (rebuiltOnslaught)
                         RebuildCompanionBuffStatsLocked(activeComp);
+                    GameEvents.SyncCompanionBuffEffects(player, entityId, computed.StatValues,
+                        row => HasCompanionShrineBuffRow(activeComp, row));
                     activeComp.Avatar.Reconcile(null, 0, computed.AvatarHosts, AreaTime(player));
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);

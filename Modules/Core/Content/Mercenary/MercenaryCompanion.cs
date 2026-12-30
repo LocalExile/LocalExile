@@ -2242,6 +2242,16 @@ public sealed partial class MercenaryModule
 
     // ---- Companion Tick (AI, Follow/Teleport, Regen/Recoup/ES, Auras, Skills, Strikes, Traps, Grounds, Summons) ---------------
 
+    static readonly IReadOnlyDictionary<uint, int> EmptyCompanionStats = new Dictionary<uint, int>();
+
+    static bool HasCompanionShrineBuffRow(CompanionRuntime comp, ushort buffRow)
+    {
+        if (comp.Computed.Mods.ShrineBuffRows?.Contains(buffRow) == true) return true;
+        for (int i = 0; i < comp.ActiveSelfBuffs.Count; i++)
+            if (comp.ActiveSelfBuffs[i].BuffRow == buffRow) return true;
+        return false;
+    }
+
     async Task TickCompanion(Player player, double now)
     {
         if (player.Closed || player.LeavingArea || player.Paused) return;
@@ -2268,6 +2278,7 @@ public sealed partial class MercenaryModule
                 ClearCompanionTauntsLocked(player, comp.EntityId);
                 ClearCompanionSelfBuffs(player, comp);
                 ClearCompanionAllyBuffsLocked(player, comp, ref allyStatRefresh);
+                GameEvents.SyncCompanionBuffEffects(player, comp.EntityId, EmptyCompanionStats);
                 goto FlushAsync;
             }
 
@@ -2277,6 +2288,8 @@ public sealed partial class MercenaryModule
 
             // 1. Expire self-buffs, ally target buffs (Prismplate, etc.) & guard shield
             if (ExpireCompanionSelfBuffsLocked(player, comp, now)) auraRefreshKey = comp.Mercenary.Key;
+            GameEvents.SyncCompanionBuffEffects(player, comp.EntityId, comp.Computed.StatValues,
+                row => HasCompanionShrineBuffRow(comp, row));
             if (StepCompanionStolenModsLocked(player, comp, now)) RebuildCompanionBuffStatsLocked(comp);
             ExpireCompanionAllyBuffsLocked(player, comp, now, ref allyStatRefresh);
             if (player.Companion is { } activeCompanion && activeCompanion.EntityId == comp.EntityId)

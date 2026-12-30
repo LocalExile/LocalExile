@@ -845,6 +845,11 @@ public static class MercenaryEquipment
         var conditions = new Dictionary<string, bool>
         {
             ["_while_no_life_is_reserved"] = true,
+            // Mercenaries cannot use flasks and never inherit their owner's flask state.
+            ["_if_affected_by_no_flasks"] = true,
+            ["_while_using_flask"] = false,
+            ["_during_flask_effect"] = false,
+            [StatConditions.DuringAnyFlaskEffect] = false,
             [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
             [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
         };
@@ -1176,7 +1181,7 @@ public static class MercenaryEquipment
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
         bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges,
-        IReadOnlySet<string> recent, Wearer wearer = Wearer.None)
+        IReadOnlySet<string> recent, Wearer wearer = Wearer.None, Func<ushort, bool>? hasExistingBuff = null)
     {
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
@@ -1413,6 +1418,14 @@ public static class MercenaryEquipment
         foreach (var (key, value) in shrine.Effects.Ids)
             stats[key] = key == Stat.HasShrineEffect ? Math.Max(stats.GetValueOrDefault(key), value)
                 : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
+        // Combine with module-owned companion gear effects (e.g. Screams of the Desiccated, Blunderbore, The Gull)
+        // without duplicating encounter or active timed shrine buff rows.
+        Func<ushort, bool>? existingShrine = shrine.ShrineBuffRows is { Count: > 0 } encounterRows
+            ? hasExistingBuff is not null
+                ? row => encounterRows.Contains(row) || hasExistingBuff(row)
+                : encounterRows.Contains
+            : hasExistingBuff;
+        stats = GameEvents.ApplyCompanionStatSources(player, stats, affectedByFlasks: false, hasExistingBuff: existingShrine);
 
         // Compute effective Life, Mana, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);
