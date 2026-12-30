@@ -180,6 +180,9 @@ public sealed class BreachFortress
         public double WaveStartedAt { get; set; }
         public double NextSpawnAt { get; set; }
         public double NextHitAt { get; set; }
+        [Obsolete("Hive Fortress escape no longer uses a fixed timer.")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double EscapeEndsAt { get; set; }
         public bool EnvironmentOn { get; set; }
         public List<FortressWall> Walls { get; set; } = [];
         public List<FortressHand> Hands { get; set; } = [];

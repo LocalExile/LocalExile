@@ -766,8 +766,8 @@ public sealed class MapOreEncounter
     };
 
     static Task ClearCopperInteraction(Player player, uint id) =>
-        Shared(player, member => SendWorldRecord(member, id,
-            InstanceEntities.ComponentUpdate(id, MapOreTables.CopperInteractionIndex, [0]), null));
+        SendSharedRecord(player, id,
+            InstanceEntities.ComponentUpdate(id, MapOreTables.CopperInteractionIndex, [0]), null);
 
     static Task CreateMiningIntro(Player player, OreNodeState node)
     {
@@ -895,15 +895,15 @@ public sealed class MapOreEncounter
         EntityVariable[] vars = includeMax
             ? AmberHealthVariables(node)
             : [EntityVariable.Int(AmberHealthVarHash, AmberHealthVarFlags, life)];
-        return Shared(player, member => SendWorldRecord(member, node.PrimaryId,
+        return SendSharedRecord(player, node.PrimaryId,
             InstanceEntities.BaseDataUpdate(node.PrimaryId, vars),
-            $"0x02c1 PetrifiedWood 0x{AmberHealthVarHash:x8}={life}/{maxLife}"));
+            $"0x02c1 PetrifiedWood 0x{AmberHealthVarHash:x8}={life}/{maxLife}");
     }
 
     static Task ClearAmberInteraction(Player player, uint id) =>
-        Shared(player, member => SendWorldRecord(member, id,
+        SendSharedRecord(player, id,
             InstanceEntities.ComponentUpdate(id, PetrifiedWoodInteractionIndex, [0]),
-            $"0x02bc PetrifiedWood 0x{id:x} InteractionAction 0"));
+            $"0x02bc PetrifiedWood 0x{id:x} InteractionAction 0");
 
     async Task StartPetrifiedAmber(Player player, InstanceOres state, OreNodeState node)
     {
@@ -1778,41 +1778,72 @@ public sealed class MapOreEncounter
         return list;
     }
 
-    static async Task Shared(Player player, Func<Player, Task> send)
+    static Task Shared(Player player, Func<Player, Task> send) => TryShared(player, async member =>
     {
-        bool framedSent = false;
+        var delivery = send(member);
+        if (delivery is Task<bool> admitted) return await admitted;
+        await delivery;
+        return true;
+    });
+
+    /// <summary>Publish once through a live framed viewer, then to each viewer still on direct output.
+    /// A rejected frame write leaves the next framed viewer free to try.</summary>
+    static async Task<bool> TryShared(Player player, Func<Player, Task<bool>> send)
+    {
+        if (player.Instance is not { } instance) return false;
+        var peers = instance.PlayersSnapshot;
         bool scoped = Program.ViewOf.Value is not null;
-        foreach (var member in InstanceMembers(player))
+        bool accepted = false, framedAccepted = false;
+        HashSet<Player>? rejected = null;
+        // AreaDelta.Add installs the shared create before the frame flushes. RecordDirect can then reuse it.
+        for (int pass = 0; pass < 2; pass++)
+        for (int i = -1; i < peers.Length; i++)
         {
-            if (member.Closed || member.LeavingArea) continue;
+            var member = i < 0 ? player : peers[i];
+            if (i >= 0 && member == player || member.Instance != instance || !Current(member)
+                || !member.CanPublishToArea || member.Connection.WorldOutput.Closed) continue;
             bool framed = !scoped && InAreaFrame(member);
-            if (framed && framedSent) continue;
+            if (pass == 0 && !framed) continue;
+            if (framed && (framedAccepted || rejected?.Contains(member) == true)) continue;
+            // A viewer can join frames during a direct write, before that write is available for replay.
+            // Once a direct send succeeds, catch up each such viewer on the existing object sequence.
+            // A new broadcast create would replace it and forget the viewers who already got their copy.
+            bool catchUp = framed && accepted;
+            bool delivered;
             try
             {
-                var delivery = send(member);
-                if (delivery is Task<bool> admitted)
-                {
-                    if (!await admitted) continue;
-                }
-                else
-                    await delivery;
+                if (catchUp) Program.ViewOf.Value = member;
+                delivered = await send(member);
             }
-            catch (Exception ex) when (IsOutputFailure(member, ex)) { continue; }
-            if (framed) framedSent = true;
+            catch (Exception ex) when (IsOutputFailure(member, ex)) { delivered = false; }
+            finally { if (catchUp) Program.ViewOf.Value = null; }
+            if (!delivered)
+            {
+                if (pass == 0) (rejected ??= []).Add(member);
+                continue;
+            }
+            accepted = true;
+            if (framed && !catchUp) framedAccepted = true;
+            if (pass == 0) break;
         }
+        return accepted;
     }
+
+    static Task<bool> SendSharedRecord(Player player, uint id, byte[] bytes, string? log) =>
+        TryShared(player, member => SendWorldRecordsResult(member, id, () => [bytes], log));
 
     static Task CreateSharedObject(Player player, uint id, string type, byte[] blob, string? log)
     {
         uint typeHash = InstanceEntities.ObjectTypeHash(type);
-        return Shared(player, member => SendWorldCreate(member, id, () => InstanceEntities.CreateObject(id, typeHash, blob), log, wake: true, awaitBirth: false));
+        return TryShared(player, member => SendWorldCreate(member, id,
+            () => InstanceEntities.CreateObject(id, typeHash, blob), log, wake: true, awaitBirth: false));
     }
 
     static Task RemoveSharedObject(Player player, uint id, string? log) =>
-        Shared(player, member => SendWorldRemoval(member, id, log));
+        TryShared(player, member => TrySendWorldRemoval(member, id, log));
 
     static Task UpdateStateMachine(Player player, uint id, byte smIndex, StateMachineData sm) =>
-        Shared(player, member => SendWorldRecord(member, id, InstanceEntities.StateMachineUpdate(id, smIndex, sm), null));
+        SendSharedRecord(player, id, InstanceEntities.StateMachineUpdate(id, smIndex, sm), null);
 
     static float NormalizeRotation(float r) => r < 0 ? r + MathF.Tau : r;
 
