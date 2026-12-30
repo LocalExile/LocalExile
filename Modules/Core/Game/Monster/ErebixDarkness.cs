@@ -14,7 +14,11 @@ using static Game;
 /// <c>StatSnapshotCache</c> derives <c>virtual_light_radius_+%</c> from <c>light_radius_+%</c>, shrinking the
 /// player's light bubble during the fight and snapping it back open when the buff clears.</item>
 /// <item>On Erebix death, the buff is cleared from every player in the area (removing the darkness and expanding
-/// the light ring) and environment row 504 (<c>EndGameCemeteryIndoorsSilent</c>, <c>no_music.env</c>) is set.</item>
+/// the light ring) and environment row 504 (<c>EndGameCemeteryIndoorsSilent</c>, <c>no_music.env</c>) is set on
+/// slot 1 (<c>EndGameCemeteryIndoors</c> boss cavern sector in 3.29.3d <c>mapcemetary/master.tsi</c>, which defines
+/// 2 layers: slot 0 <c>EndGameCemetery</c> and slot 1 <c>EndGameCemeteryIndoors</c> for <c>Boss_DespairBear</c>;
+/// unlike 3.30.0e, slot 2 indexes out of bounds in 3.29.3d and crashes with <c>0xC0000005</c>) so the outdoor
+/// graveyard environment on slot 0 stays intact.</item>
 /// </list>
 /// </summary>
 public static class ErebixDarkness
@@ -23,6 +27,7 @@ public static class ErebixDarkness
     public const string VarietyId = "Metadata/Monsters/DespairBear/DespairBearMap";
     public const ushort DespairBuffRow = 868;          // despair_bear_buff (0x0364)
     public const ushort SilentEnvironmentRow = 504;    // EndGameCemeteryIndoorsSilent (0x01f8, no_music.env)
+    public const byte SilentEnvironmentSlot = 1;       // EndGameCemeteryIndoors sector (3.29.3d master.tsi)
     public const string EnvironmentKey = "erebix_arena";
 
     public const int MaxStacks = 9;
@@ -300,7 +305,7 @@ public static class ErebixDarkness
             ? player
             : peers.FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
         if (envTarget is not null)
-            await AreaEnvironments.Set(envTarget, EnvironmentKey, SilentEnvironmentRow, 0f,
+            await AreaEnvironments.Set(envTarget, EnvironmentKey, SilentEnvironmentRow, SilentEnvironmentSlot, 0f,
                 "0x00df Erebix defeated silence");
     }
 
