@@ -99,6 +99,41 @@ public static partial class Game
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, EnergyBladeIntentSlot>
         EnergyBladeIntentSlots = new(StringComparer.Ordinal);
+    static int energyBladeIntentsRetired;
+
+    internal static void ResetEnergyBladeIntentsOnLoad() =>
+        Volatile.Write(ref energyBladeIntentsRetired, 0);
+
+    internal static void FlushEnergyBladeIntentsOnUnload()
+    {
+        Volatile.Write(ref energyBladeIntentsRetired, 1);
+        foreach (var (character, slot) in EnergyBladeIntentSlots.ToArray())
+        {
+            lock (slot.WriteGate)
+            {
+                string? next = null;
+                bool hasDesired;
+                lock (slot.Gate)
+                {
+                    hasDesired = slot.HasDesired;
+                    if (hasDesired)
+                    {
+                        next = slot.Desired;
+                        slot.HasDesired = false;
+                    }
+                }
+                if (hasDesired)
+                    WriteEnergyBladeIntent(character, next);
+                lock (slot.Gate)
+                {
+                    slot.Draining = false;
+                    slot.Removed = true;
+                    EnergyBladeIntentSlots.TryRemove(
+                        new KeyValuePair<string, EnergyBladeIntentSlot>(character, slot));
+                }
+            }
+        }
+    }
 
     static string? ReadEnergyBladeIntent(string character)
     {
@@ -112,6 +147,7 @@ public static partial class Game
 
     static void QueueEnergyBladeIntent(Player player, (ushort Skill, GemSkillIds.Gem Key)? intent)
     {
+        if (Volatile.Read(ref energyBladeIntentsRetired) != 0) return;
         string character = CharacterName(player);
         if (string.IsNullOrEmpty(character)) return;
         string? encoded = intent is { } active ? FormatEnergyBladeIntent(active.Skill, active.Key) : null;
@@ -121,15 +157,34 @@ public static partial class Game
             bool start;
             lock (slot.Gate)
             {
+                if (Volatile.Read(ref energyBladeIntentsRetired) != 0)
+                {
+                    slot.Removed = true;
+                    EnergyBladeIntentSlots.TryRemove(
+                        new KeyValuePair<string, EnergyBladeIntentSlot>(character, slot));
+                    return;
+                }
                 if (slot.Removed) continue;
                 slot.Desired = encoded;
                 slot.HasDesired = true;
                 start = !slot.Draining;
                 if (start) slot.Draining = true;
             }
-            if (start) _ = Task.Run(() => DrainEnergyBladeIntent(character, slot));
+            if (start && Volatile.Read(ref energyBladeIntentsRetired) == 0)
+                StartEnergyBladeIntentDrain(character, slot);
             return;
         }
+    }
+
+    static void StartEnergyBladeIntentDrain(string character, EnergyBladeIntentSlot slot)
+    {
+        if (!ExecutionContext.IsFlowSuppressed())
+        {
+            using var flow = ExecutionContext.SuppressFlow();
+            _ = Task.Run(() => DrainEnergyBladeIntent(character, slot));
+            return;
+        }
+        _ = Task.Run(() => DrainEnergyBladeIntent(character, slot));
     }
 
     static void DrainEnergyBladeIntent(string character, EnergyBladeIntentSlot slot)
@@ -141,6 +196,8 @@ public static partial class Game
                 string? next;
                 lock (slot.Gate)
                 {
+                    if (Volatile.Read(ref energyBladeIntentsRetired) != 0)
+                        return;
                     if (!slot.HasDesired)
                     {
                         slot.Draining = false;
@@ -152,19 +209,24 @@ public static partial class Game
                     next = slot.Desired;
                     slot.HasDesired = false;
                 }
-                try
-                {
-                    if (next is null)
-                        CharacterSaves.RemoveModuleData(character, EnergyBladeModuleDataKey);
-                    else
-                        CharacterSaves.ChangeModuleData(character, EnergyBladeModuleDataKey,
-                            existing => existing == next ? null : next);
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[skills] Energy Blade save failed for {character}: {ex.Message}");
-                }
+                WriteEnergyBladeIntent(character, next);
             }
+        }
+    }
+
+    static void WriteEnergyBladeIntent(string character, string? next)
+    {
+        try
+        {
+            if (next is null)
+                CharacterSaves.RemoveModuleData(character, EnergyBladeModuleDataKey);
+            else
+                CharacterSaves.ChangeModuleData(character, EnergyBladeModuleDataKey,
+                    existing => existing == next ? null : next);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[skills] Energy Blade save failed for {character}: {ex.Message}");
         }
     }
 

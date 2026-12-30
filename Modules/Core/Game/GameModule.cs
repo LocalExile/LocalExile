@@ -86,6 +86,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
         global::Game.ClearAllLockstepPreFramesOnUnload();
+        global::Game.FlushEnergyBladeIntentsOnUnload();
         global::MapStrongboxes.RetireWaves();
         Rules.ReleaseUnshownSwingsOnUnload();
         global::Game.BugReports.RegisterHandlers(null, null);
@@ -97,6 +98,7 @@ public sealed class GameModule : IModule, IDisposable
     public static void LoadData()
     {
         global::Game.ResetLockstepPreFramesOnLoad();
+        global::Game.ResetEnergyBladeIntentsOnLoad();
         Rules.ResetMonsterPartsOnLoad();
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
