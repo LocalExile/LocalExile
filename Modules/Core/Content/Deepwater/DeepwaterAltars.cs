@@ -208,8 +208,9 @@ internal static class DeepwaterAltars
                 if (worn.Icon[i] == 0) continue;
                 try
                 {
+                    ushort shown = worn.Icon[i];
                     if (await global::Game.SendWorldRecord(player, player.Id,
-                        InstanceEntities.RemoveBuff(player.Id, worn.Icon[i]),
+                        () => InstanceEntities.RemoveBuff(player.Id, shown),
                         $"0x01c2 Blessing of the Deep ends ({why})"))
                         worn.Icon[i] = 0;
                 }
@@ -304,8 +305,9 @@ internal static class DeepwaterAltars
             {
                 // The record keeps the old icon until it is gone: a right-click still ends it, and a failed send keeps
                 // it.
+                ushort old = worn.Icon[i];
                 if (!await global::Game.SendWorldRecord(player, player.Id,
-                    InstanceEntities.RemoveBuff(player.Id, worn.Icon[i]),
+                    () => InstanceEntities.RemoveBuff(player.Id, old),
                     "0x01c2 Blessing of the Deep replaced"))
                     return false;
                 worn.Icon[i] = 0;
@@ -319,7 +321,7 @@ internal static class DeepwaterAltars
             try
             {
                 sent = await global::Game.SendWorldRecord(player, player.Id,
-                    InstanceEntities.AddBuff(player.Id, icon, blessing.Row,
+                    () => InstanceEntities.AddBuff(player.Id, icon, blessing.Row,
                         values: BuffRows.WireValues(BuffRows.Of(blessing.Row),
                         [.. blessing.Stats.Select(s => unchecked((uint)s.Value))])),
                     $"0x01c1 Blessing of the Deep {Offerings[i].Buff}");
@@ -383,7 +385,8 @@ internal static class DeepwaterAltars
                 if (worn.Icon[i] == buff)
                 {
                     if (await global::Game.SendWorldRecord(player, player.Id,
-                        InstanceEntities.RemoveBuff(player.Id, buff), "0x01c2 Blessing of the Deep ends (cancelled)"))
+                        () => InstanceEntities.RemoveBuff(player.Id, buff),
+                        "0x01c2 Blessing of the Deep ends (cancelled)"))
                         worn.Icon[i] = 0;
                 }
             }
