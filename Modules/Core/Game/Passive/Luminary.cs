@@ -712,7 +712,14 @@ public static partial class Game
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true,
-        bool projectileContact = false, ushort sequence = MonsterActionSequence, Action? onBlocked = null) =>
+        bool projectileContact = false, ushort sequence = MonsterActionSequence) =>
+        CompanionTakeEnemyHitLocked(player, comp, attacker, source, attack, now, area, actorSource, projectileContact,
+            sequence, out _, null);
+
+    // A caller that needs to know a blocked hit takes the callback as a required parameter.
+    internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
+        SpawnedMonster source, MonsterAttack attack, double now, Action? onBlocked, bool area = false,
+        bool actorSource = true, bool projectileContact = false, ushort sequence = MonsterActionSequence) =>
         CompanionTakeEnemyHitLocked(player, comp, attacker, source, attack, now, area, actorSource, projectileContact,
             sequence, out _, onBlocked);
 
