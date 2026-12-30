@@ -8,6 +8,39 @@ public static class AbyssJewels
     public static bool CanRollAffixes(ItemCatalog.BaseType type) =>
         type.Class == "AbyssJewel" && !type.Tags.Contains("abyss_jewel_special");
 
+    // Before #2740 ordinary rewards could use the historic-only base. A stash tab may be read
+    // repeatedly before its next write, so the same saved jewel must always give the same roll.
+    static readonly string[] EyeFamilies = ["Melee", "Ranged", "Caster", "Summoner"];
+
+    internal static Item RecoverEmptyEye(Item item, ItemCatalog catalog)
+    {
+        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || item.Mods.Count != 0
+            || item.ItemLevel == 0 || item.StackSize != 1 || item.FracturedCount != 0) return item;
+
+        uint seed = item.TypeHash ^ ((uint)item.ItemLevel << 8) ^ (uint)item.Rarity;
+        foreach (uint word in item.NameWords) seed = unchecked(seed * 16777619u ^ word);
+        var random = new Random(unchecked((int)seed));
+        int start = random.Next(EyeFamilies.Length);
+        for (int i = 0; i < EyeFamilies.Length; i++)
+        {
+            string family = EyeFamilies[(start + i) % EyeFamilies.Length];
+            if (catalog.ById("Metadata/Items/Jewels/JewelAbyss" + family) is not { Supported: true } type
+                || !CanRollAffixes(type) || type.DropLevel > item.ItemLevel) continue;
+
+            var eye = item with
+            {
+                TypeHash = type.Hash, Components = type.Components, VisualIdentity = type.VisualIdentity,
+            };
+            var rolled = catalog.RecoveryRolls.Roll(eye, item.Rarity, random);
+            if (rolled.Mods.Any(m => m.Section == ModSection.Explicit))
+                return eye with
+                {
+                    Mods = rolled.Mods, NameWords = item.NameWords.Count > 0 ? item.NameWords : rolled.NameWords,
+                };
+        }
+        return item;
+    }
+
     public static bool Is(Item jewel, ItemCatalog catalog) => catalog.ByHash(jewel.TypeHash)?.Class == "AbyssJewel";
 
     public static Item StygianSockets(Item item, IReadOnlyDictionary<uint, int> local)

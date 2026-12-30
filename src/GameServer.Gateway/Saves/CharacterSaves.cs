@@ -1119,6 +1119,8 @@ public static class CharacterSaves
             if (local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) > 0 && !local.ContainsKey(Stat.LocalHasNoSockets))
                 item = AbyssJewels.EquipmentSockets(item, t, catalog, local, new Random(item.TypeHash.GetHashCode()));
         }
+        if (t.Id == "Metadata/Items/Jewels/JewelAbyssConglomerate")
+            item = AbyssJewels.RecoverEmptyEye(item, catalog);
         item = ImpossibleEscapeCatalogue.Migrate(item, catalog.Mods);
         return RadiusJewelCatalogue.Migrate(item, catalog.Mods);
     }
