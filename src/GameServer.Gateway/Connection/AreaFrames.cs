@@ -1073,28 +1073,36 @@ public sealed class AreaFrames
 
     async Task EndPausedFrames(List<Member> pausedMembers)
     {
-        List<Member>? lockstep = null;
+        if (pausedMembers.Count == 0) return;
+        if (pausedMembers.Count == 1)
+        {
+            var single = pausedMembers[0];
+            var (singleDelta, singleMonsters) = TakePausedDelta([single.Player]);
+            await Pumping(Guard(single, async () =>
+            {
+                if (single.Player.Connection.LockstepClient)
+                    await Program.EndPausedFrame(single.Player, singleDelta, singleMonsters);
+                else
+                    await Program.SendPausedDelta(single.Player, singleDelta, singleMonsters);
+                return true;
+            }));
+            return;
+        }
+        var pausedPlayers = new Player[pausedMembers.Count];
+        for (int i = 0; i < pausedMembers.Count; i++) pausedPlayers[i] = pausedMembers[i].Player;
+        var (delta, monsterCreates) = TakePausedDelta(pausedPlayers);
+        var writes = new Task<bool>[pausedMembers.Count];
         for (int i = 0; i < pausedMembers.Count; i++)
         {
             var m = pausedMembers[i];
-            if (m.Player.Connection.LockstepClient) (lockstep ??= []).Add(m);
-        }
-        if (lockstep is null) return;
-        if (lockstep.Count == 1)
-        {
-            var single = lockstep[0];
-            var (singleDelta, singleMonsters) = TakePausedDelta([single.Player]);
-            await Pumping(Guard(single, async () => { await Program.EndPausedFrame(single.Player, singleDelta, singleMonsters); return true; }));
-            return;
-        }
-        var lockstepPlayers = new Player[lockstep.Count];
-        for (int i = 0; i < lockstep.Count; i++) lockstepPlayers[i] = lockstep[i].Player;
-        var (delta, monsterCreates) = TakePausedDelta(lockstepPlayers);
-        var writes = new Task<bool>[lockstep.Count];
-        for (int i = 0; i < lockstep.Count; i++)
-        {
-            var m = lockstep[i];
-            writes[i] = Guard(m, async () => { await Program.EndPausedFrame(m.Player, delta, monsterCreates); return true; });
+            writes[i] = Guard(m, async () =>
+            {
+                if (m.Player.Connection.LockstepClient)
+                    await Program.EndPausedFrame(m.Player, delta, monsterCreates);
+                else
+                    await Program.SendPausedDelta(m.Player, delta, monsterCreates);
+                return true;
+            });
         }
         await Pumping(Task.WhenAll(writes));
     }
