@@ -628,7 +628,10 @@ public static partial class Game
                 ? PlaceHostileGround(viewer, id, trail, stats, at, radius, trailMs / 1000d) : Task.CompletedTask);
         }
         // projectiles_drop_ground_effects_on_client: the client lays those patches itself; such shots are left alone.
-        if (SkillStat(Stat.ProjectilesDropGroundIce) != 0
+        // A patch is shared by the whole party, so a party's hidden copy of a shot lays none. hideVisual alone does not
+        // say that: a plain weapon shot's only projectile is hidden too.
+        if (!(hideVisual && a.SharedShot is ShotCopy)
+            && SkillStat(Stat.ProjectilesDropGroundIce) != 0
             && SkillStat(Stat.ProjectilesDropGroundEffectsOnClient) == 0
             && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var iceMs
             && GroundKindOf("Ice", SkillStat(Stat.GroundIceArtVariation)) is { ArtCells: > 0 } chilled)
