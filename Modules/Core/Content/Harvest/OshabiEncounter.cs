@@ -107,82 +107,101 @@ public static class OshabiEncounter
         public bool LootClosed;
         InstanceState? stoppedInstance;
         int cleaned;
+        int flushingClaimed;
 
         public bool IsStopped => Volatile.Read(ref stoppedInstance) is not null;
 
         // A hot reload stops the encounter without blocking ModHost._gate: at once when the gate is free, else when
-        // the active gate holder calls Exit().
+        // the active gate holder calls Exit(). Claim FlushingKey synchronously before Encounters.Clear() so a
+        // reloaded encounter sees HasFlushing == true until deferred Clean() finishes or hands off to area.Defer.
         public void Stop(InstanceState instance)
         {
             Running = false;
+            if (Interlocked.CompareExchange(ref flushingClaimed, 1, 0) == 0)
+                BeginFlushing(instance);
             Volatile.Write(ref stoppedInstance, instance);
-            TryClean();
+            TryClean(inDispose: true);
         }
 
         public void Exit()
         {
             Gate.Release();
-            TryClean();
+            TryClean(inDispose: false);
         }
 
-        void TryClean()
+        void ReleaseFlushing(InstanceState instance)
+        {
+            if (Interlocked.Exchange(ref flushingClaimed, 2) == 1)
+                EndFlushing(instance);
+        }
+
+        void TryClean(bool inDispose)
         {
             while (Volatile.Read(ref stoppedInstance) is { } instance
                 && Volatile.Read(ref cleaned) == 0 && Gate.Wait(0))
             {
                 try
                 {
-                    if (Interlocked.Exchange(ref cleaned, 1) == 0) Clean(instance);
+                    if (Interlocked.Exchange(ref cleaned, 1) == 0) Clean(instance, inDispose);
                 }
                 finally { Gate.Release(); }
             }
         }
 
-        void Clean(InstanceState instance)
+        void Clean(InstanceState instance, bool inDispose)
         {
-            Running = false;
-            bool clearCage = !double.IsNaN(CageEndsAt);
-            var area = Area;
-            uint bossId = State is { Boss: not 0 } st ? st.Boss : 0;
-            CageEndsAt = double.NaN;
-            CageWalls.Clear();
-            if (clearCage && area is not null && bossId != 0)
+            bool handoffToDefer = false;
+            try
             {
-                void ClearBoss(GameArea current)
+                Running = false;
+                bool clearCage = !double.IsNaN(CageEndsAt);
+                var area = Area;
+                uint bossId = State is { Boss: not 0 } st ? st.Boss : 0;
+                CageEndsAt = double.NaN;
+                CageWalls.Clear();
+                if (clearCage && area is not null && bossId != 0)
                 {
-                    if (current.Monsters.TryGetValue(bossId, out var boss))
-                        CampaignBossHelpers.ClearInvulnerableOnUnload(current, bossId, boss);
-                }
-                if (area.Driven && !area.Owned) area.Defer(ClearBoss);
-                else ClearBoss(area);
-            }
-            ItemDrops.Drop[] pending;
-            lock (PendingLoot)
-            {
-                LootClosed = true;
-                pending = [.. PendingLoot];
-                PendingLoot.Clear();
-            }
-            if (pending.Length > 0)
-            {
-                var origin = LootOrigin == default
-                    ? (State is { } s ? (s.Tree.X, s.Tree.Y) : default)
-                    : LootOrigin;
-                var layout = Layout;
-                if (area is { Driven: true, Owned: false })
-                {
-                    BeginFlushing(instance);
-                    area.Defer(_ =>
+                    void ClearBoss(GameArea current)
                     {
-                        try { FlushPendingLoot(instance, layout, origin, pending, attributeDropper: true); }
-                        finally { EndFlushing(instance); }
-                    });
+                        if (current.Monsters.TryGetValue(bossId, out var boss))
+                            CampaignBossHelpers.ClearInvulnerableOnUnload(current, bossId, boss);
+                    }
+                    if (area.Driven && !area.Owned) area.Defer(ClearBoss);
+                    else ClearBoss(area);
                 }
-                else
+                ItemDrops.Drop[] pending;
+                lock (PendingLoot)
                 {
-                    // Never invoke GameEvents ground-item hooks synchronously under ModHost._gate.
-                    FlushPendingLoot(instance, layout, origin, pending, attributeDropper: false);
+                    LootClosed = true;
+                    pending = [.. PendingLoot];
+                    PendingLoot.Clear();
                 }
+                if (pending.Length > 0)
+                {
+                    var origin = LootOrigin == default
+                        ? (State is { } s ? (s.Tree.X, s.Tree.Y) : default)
+                        : LootOrigin;
+                    var layout = Layout;
+                    if (area is { Driven: true, Owned: false })
+                    {
+                        area.Defer(_ =>
+                        {
+                            try { FlushPendingLoot(instance, layout, origin, pending, attributeDropper: true); }
+                            finally { ReleaseFlushing(instance); }
+                        });
+                        handoffToDefer = true;
+                    }
+                    else
+                    {
+                        // Never invoke GameEvents ground-item hooks synchronously under ModHost._gate.
+                        bool attributeDropper = !inDispose && area is { Owned: true };
+                        FlushPendingLoot(instance, layout, origin, pending, attributeDropper);
+                    }
+                }
+            }
+            finally
+            {
+                if (!handoffToDefer) ReleaseFlushing(instance);
             }
         }
     }
@@ -209,15 +228,15 @@ public static class OshabiEncounter
     static void FlushPendingLoot(InstanceState instance, AreaLayout? layout, (int X, int Y) origin,
         ItemDrops.Drop[] pending, bool attributeDropper)
     {
-        Player? dropper = attributeDropper
-            ? instance.PlayersExcept(0).FirstOrDefault(
-                p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance))
-            : null;
         List<uint> flushed = [];
         try
         {
             foreach (var drop in pending)
             {
+                Player? dropper = attributeDropper
+                    ? instance.PlayersExcept(0).FirstOrDefault(
+                        p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance))
+                    : null;
                 var raw = (
                     X: origin.X + Random.Shared.Next(-6, 7),
                     Y: origin.Y + Random.Shared.Next(-6, 7));
@@ -589,19 +608,26 @@ public static class OshabiEncounter
         Console.WriteLine($"[harvest] {CharacterName(player)} woke the soul tree: {state.Log} 0x{id:x} emerges (colour {first}"
             + (repeat ? ", repeat fight" : "") + ")");
         await AreaEnvironments.Set(player, EnvKey, EnvEmerge, EnvFade, "0x00df Oshabi emerge environment");
+        if (!e.Running || e.IsStopped) return;
         // soultree.ot: interactable 2 is the fight's start (camera and BossFightStart.ao), disable_interactables hides the
         // tree's marker, oshabi_emerge 1 plays its emerge clip.
         await SetStates(player, state, (tree, "interactable", 2), (tree, "disable_interactables", 1), (tree, "pre_emerge_effects", 1),
             (tree, "oshabi_emerge", 1), (tree, "current_colour", first), (tree, "next_colour", state.Colours[1]));
+        if (!e.Running || e.IsStopped) return;
         await BossStates(player, id, ("visible", 1), ("emerge", 1), ("minimap_icon", 1), ("current_colour", first), ("repeat_fight", repeat ? 1 : 0));
+        if (!e.Running || e.IsStopped) return;
         if (!repeat && HarvestTables.Current.OshabiBossIntroAudio is var (npcRow, audioRow))
             foreach (var member in SacredGrove.Members(player))
+            {
+                if (!e.Running || e.IsStopped) return;
                 try
                 {
                     await Send(member, InstanceNpcs.TextAudio(0, npcRow, audioRow),
                         $"0x01c7 Oshabi HarvestBossIntroOne (NPCs {npcRow}, NPCTextAudio {audioRow})");
                 }
                 catch (Exception ex) when (ErebixDarkness.IsOutputFailure(member, ex)) { }
+                if (!e.Running || e.IsStopped) return;
+            }
         // Her basic action (oshabiboss.ot Actor basic_action) plays the emerge.
         if (SkillsFor(player).ActionSkillId("Emerge") is { } emerge)
             await global::Game.SendToAreaMembers(SacredGrove.Members(player), member =>
@@ -748,13 +774,13 @@ public static class OshabiEncounter
                 ? state.Colours[Math.Clamp(state.Stage, 0, state.Colours.Count - 1)] : Orange;
             await AreaEnvironments.Clear(player, EnvKey, -EnvFade, "0x00df Oshabi post-kill fade-out",
                 [EnvFinalBoss, EnvEmerge, EnvForColour(curColour)]);
-            if (!e.Running) return;
+            if (!e.Running || !ReferenceEquals(player.Instance, instance)) return;
             e.NextLootAt = now;
         }
-        if (!e.Running) return;
+        if (!e.Running || !ReferenceEquals(player.Instance, instance)) return;
         while (flushed.Count > 0)
         {
-            if (!e.Running) return;
+            if (!e.Running || !ReferenceEquals(player.Instance, instance)) return;
             var current = SacredGrove.Members(player).FirstOrDefault();
             if (current is null) return;
             uint itemId = flushed[0];
@@ -776,15 +802,16 @@ public static class OshabiEncounter
                 {
                     return;
                 }
-                if (!e.Running) return;
+                if (!e.Running || !ReferenceEquals(player.Instance, instance)) return;
                 goneOrShown = sent
                     || current.Instance.Ground.Get(itemId) is null
                     || current.Area.Objects.Has(itemId);
             }
-            if (!goneOrShown || !e.Running) return;
+            if (!goneOrShown || !e.Running || !ReferenceEquals(player.Instance, instance)) return;
             flushed.RemoveAt(0);
             RemoveFlushed(instance, itemId);
         }
+        if (!e.Running || !ReferenceEquals(player.Instance, instance)) return;
         var dropper = SacredGrove.Members(player).FirstOrDefault();
         ItemDrops.Drop? next = null;
         int remaining;
