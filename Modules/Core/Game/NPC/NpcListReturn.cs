@@ -262,12 +262,20 @@ public static partial class Game
             walk.ClosedRevision = ++player.NpcDialogueRevision;
             return true;
         }
-        if (player.NpcListReturn is not { ListShown: false } pending) return false;
+        if (player.NpcListReturn is not { } pending) return false;
         if (!pending.WalkedOff && pending.Npc == player.TalkingTo
             && AreaTime(player) - pending.At < NpcListReturnExpirySeconds)
         {
-            pending.CloseRequested = true;
-            return true;
+            if (!pending.ListShown)
+            {
+                pending.CloseRequested = true;
+                return true;
+            }
+            if (pending.ExpectRewardClose)
+            {
+                pending.ExpectRewardClose = false;
+                return true;
+            }
         }
         player.NpcListReturn = null;
         return false;
@@ -407,7 +415,12 @@ public static partial class Game
                 player.NpcListReturn = null;
                 if (!dialogue.CanList()) return false;
                 if (!afterReward) return true;
-                shown = new(id, AreaTime(player), listShown: true) { WalkedOff = pending.WalkedOff };
+                shown = new(id, AreaTime(player), listShown: true)
+                {
+                    WalkedOff = pending.WalkedOff,
+                    // Swallow the single expected 0x0085 from closing reward inventory 0x600 if it has not arrived yet.
+                    ExpectRewardClose = !pending.CloseRequested,
+                };
                 player.NpcListReturn = shown;
             }
             ContinueAfterList(dialogue, shown);
