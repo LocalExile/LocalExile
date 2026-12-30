@@ -464,13 +464,15 @@ public static partial class Game
 
     // A trigger's own cooldown recovers with the player's cooldown recovery and what the trigger adds to it, then with
     // the map's and Ultimatum's modifiers, each once. A skill's stored uses read all of these in CooldownPlan instead.
-    internal static double TriggerRecoveryRate(Player player, IReadOnlyDictionary<uint, int> playerStats, long extraPct = 0) =>
+    internal static double TriggerRecoveryRate(Player player,
+        IReadOnlyDictionary<uint, int> playerStats, long extraPct = 0) =>
         Math.Max(0, 1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct) + extraPct) / 100.0)
             * AreaCooldownRateFactor(player, playerStats);
 
     // Puts those, and a skill's own final modifier, on a plan of stored uses. It starts from the plan's percent:
     // RecoveryRate already holds the cooldown_recovery_rate override, which would then apply again on the next read.
-    static SingleUseCooldown WithAreaCooldown(Player player, SingleUseCooldown plan, IReadOnlyDictionary<uint, int> playerStats,
+    static SingleUseCooldown WithAreaCooldown(Player player, SingleUseCooldown plan,
+        IReadOnlyDictionary<uint, int> playerStats,
         double more = 1)
     {
         double factor = AreaCooldownRateFactor(player, playerStats) * more;

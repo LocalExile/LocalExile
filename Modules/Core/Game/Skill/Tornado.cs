@@ -346,12 +346,12 @@ public static partial class Game
             return range > 0 ? Math.Clamp(flight.Distance / range, 0, 1) : 0;
         }
 
-        // A projectile's own hit on a skill object (Tornado, Hydrosphere). It takes the projectile's per-hit damage rolls
-        // and exerted damage multiplier. It is not the whole hit on an enemy: what that hit changes by the enemy's state
-        // is never applied here. Double and triple damage are already applied; the caller applies the strike damage
-        // modifiers and the returned critical multiplier.
-        DamagePacket SkillObjectHit(ProjectileDamage contact, ProjectileOffense shot, IReadOnlyDictionary<uint, int> stats,
-            out bool critical, out int criticalMultiplier)
+        // A projectile's own hit on a skill object (Tornado, Hydrosphere). It takes the projectile's
+        // per-hit damage rolls and exerted damage multiplier. It is not the whole hit on an enemy:
+        // what that hit changes by the enemy's state is never applied here. Double and triple damage are
+        // already applied; the caller applies the strike damage modifiers and the returned critical multiplier.
+        DamagePacket SkillObjectHit(ProjectileDamage contact, ProjectileOffense shot,
+            IReadOnlyDictionary<uint, int> stats, out bool critical, out int criticalMultiplier)
         {
             var rng = contact.Projectile.RandomSource;
 
@@ -397,7 +397,8 @@ public static partial class Game
                 return ProjectileHitResult.Miss;
 
             var rng = contact.Projectile.RandomSource;
-            // A Rampage shot rolls as its hit on an enemy does, with no player damage roll here, and ends with its streak.
+            // A Rampage shot rolls as its hit on an enemy does, with no player damage roll here,
+            // and ends with its streak.
             if (shot.RampageEpoch is long epoch)
             {
                 if (!RampageEffectCurrent(Player, epoch)) return ProjectileHitResult.Miss;

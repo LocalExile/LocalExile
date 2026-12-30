@@ -378,7 +378,8 @@ public static partial class Game
             TinctureThresholdReduction = Get(Stat.StunThresholdReductionPlusPctWithTincturedWeapons),
             LightningThresholdReduction = lightningReduction,
             // The swinging weapon's own "reduced Enemy Stun Threshold": an off-hand swing takes the off hand's.
-            LocalStunReduction = spell ? 0 : weaponLocal?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
+            LocalStunReduction = spell ? 0 : weaponLocal?.GetValueOrDefault(
+                Stat.LocalStunThresholdReductionPlusPct) ?? 0,
             DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
             LifeGainedOnStun = Get(Stat.GainXLifeOnStun),
             AggravateBleedChance = aggravate,

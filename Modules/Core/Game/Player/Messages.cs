@@ -25,7 +25,9 @@ public static partial class Game
                 ? granted.Id : null;
             SingleUseCooldown? plan = skillId is ushort sid ? CooldownForSkill(player, sid)
                 : effect >= 0 && SingleUseCooldown.ForSkill(skills, Stats, effect, 1, CharacterPlayerStats(player), new Dictionary<uint, int>()) is { } basePlan
-                    ? WithAreaCooldown(player, basePlan with { SharedGroup = MineDetonationCooldownGroup }, CharacterPlayerStats(player))
+                    ? WithAreaCooldown(player,
+                        basePlan with { SharedGroup = MineDetonationCooldownGroup },
+                        CharacterPlayerStats(player))
                     : null;
             int epoch = player.ProjectileEpoch;
             bool detonated = false;

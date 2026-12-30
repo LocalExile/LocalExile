@@ -626,7 +626,8 @@ public static partial class Game
                                     ? StartLacerate(player, skill, w.LinkedSkillId, here, picked.At,
                                         SelectAttackHand(player, w.LinkedSkillId, 0), now, radiusMore: 1)
                                     : null;
-                                w.ShieldCrush = SkillsFor(player).ActionHash(w.LinkedGem.Effect) == ShieldCrushWaves.Action
+                                w.ShieldCrush = SkillsFor(player)
+                                    .ActionHash(w.LinkedGem.Effect) == ShieldCrushWaves.Action
                                     ? StartMirageShieldCrush(player, skill, here, picked.At, now, attackSeconds)
                                     : null;
                                 if (w.ShieldCrush is { } shield)
@@ -969,7 +970,8 @@ public static partial class Game
                 admittedGem = selected;
             }
             // Reave of Refraction: each strike rolls its own conversion element, as the player's use does.
-            if (IsReave(SkillsFor(player).EffectId(gem.Effect))
+            if (IsReave(
+                SkillsFor(player).EffectId(gem.Effect))
                 && admittedGem.Stats.GetValueOrDefault(Stat.SkillConvertPctPhysicalDamageToRandomElement) is int conversion and > 0)
                 admittedGem = ReaveConversion(player, admittedGem, conversion);
             var skillStats = admittedGem.Stats;
@@ -1294,7 +1296,8 @@ public static partial class Game
                             victims.Add((id, m, mAt));
                     }
                     // A Strike's area can stop short of a large target the approach already started on.
-                    if (SkillsFor(player).IsStrike(gem.Effect) && victims.All(v => v.Id != w.TargetId)
+                    if (SkillsFor(player)
+                        .IsStrike(gem.Effect) && victims.All(v => v.Id != w.TargetId)
                         && player.Area.Monsters.TryGetValue(w.TargetId, out var approached) && MirageMeleeVictim(approached))
                     {
                         var approachedAt = approached.Walk.Position(now);
@@ -1582,7 +1585,8 @@ public static partial class Game
                                 (ailmentMore == 1 ? hitBleedSettings : RepeatAilment(hitBleedSettings, ailmentMore))
                                     with { KillCreditOnly = true },
                                 critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
-                                attackHit: true, impaleToken: impaleToken, spreadOwner: player) is { } bld)
+                                attackHit: true, impaleToken: impaleToken,
+                                spreadOwner: player) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

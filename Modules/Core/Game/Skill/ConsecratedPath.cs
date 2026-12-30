@@ -70,7 +70,9 @@ public static partial class Game
         if (duration <= 0) return Task.CompletedTask;
         int radius = (int)Math.Round(SkillArea.Radius(ConsecratedPathGroundRadius,
             key => key == Stat.ActiveSkillBaseRadiusPlus ? 0
-                : key == SkillArea.Increase ? stats.GetValueOrDefault(key) + source.Effects[key] : stats.GetValueOrDefault(key),
+                : key == SkillArea.Increase ?
+                    stats.GetValueOrDefault(key) + source.Effects[key] :
+                    stats.GetValueOrDefault(key),
             spell: false) * source.Effects.AreaScaleFactor);
         if (radius <= 0) return Task.CompletedTask;
 
@@ -93,7 +95,8 @@ public static partial class Game
         if (seconds <= 0) return;
 
         // The ground takes the skill's area of effect but not its added base radius, as Purifying Flame's does.
-        var areaStats = SkillAreaStats(player, skillStats, effect, stats);
+        var areaStats = SkillAreaStats(
+            player, skillStats, effect, stats);
         int radius = (int)Math.Round(SkillArea.Radius(ConsecratedPathGroundRadius,
             key => key == Stat.ActiveSkillBaseRadiusPlus ? 0 : areaStats.GetValueOrDefault(key), spell: false) * radiusMore);
         if (radius <= 0) return;

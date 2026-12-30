@@ -995,7 +995,8 @@ public static partial class Game
                 if (monsterBlocked)
                 {
                     blockedStun = OwnerStun(player, m, damage, mitigated, weapon.Melee, spell: false, critical, playerStats, ownPenetration,
-                        localStunReduction: weapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
+                        localStunReduction: weapon.LocalSources?.GetValueOrDefault(
+                            Stat.LocalStunThresholdReductionPlusPct) ?? 0,
                         weaponClass: weapon.ItemClass ?? "") with { Blocked = true };
                     if (MonsterBlockedDamagePct(m) is > 0 and var blockedPct)
                         ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
@@ -1046,7 +1047,8 @@ public static partial class Game
                 bool fortifiedThisHit = !fortified && (fortified = FortificationOnHitLocked(player, m, fortificationDamage,
                     weapon.Melee, playerStats, fortifySkill, random: null, movement: false, extraFortifyMs: overlordFortifyMs));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
-                stun = OwnerStun(player, m, damage, mitigated, weapon.Melee, spell: false, critical, playerStats, ownPenetration,
+                stun = OwnerStun(player, m, damage, mitigated, weapon.Melee,
+                    spell: false, critical, playerStats, ownPenetration,
                     localStunReduction: weapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
                     weaponClass: weapon.ItemClass ?? "")
                     with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };

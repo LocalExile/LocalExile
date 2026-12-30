@@ -163,8 +163,10 @@ public static partial class Game
         {
             int cdMs = skills.CooldownMs(grant.Effect, grant.Level);
             if (cdMs <= 0) cdMs = 1000;
-            player.SkillReadyAt[grant.Effect] = now + SingleUseCooldown.EffectiveSeconds(cdMs, TriggerRecoveryRate(player, playerStats,
-                (long)own.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct) + own.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)));
+            player.SkillReadyAt[grant.Effect] = now + SingleUseCooldown.EffectiveSeconds(cdMs,
+                TriggerRecoveryRate(player, playerStats,
+                    (long)own.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct) +
+                    own.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)));
         }
 
         var origins = grant.FromItem && HasActiveTriggerbots(player) ? TriggerbotPositions(player, now) : [];
@@ -750,7 +752,8 @@ public static partial class Game
                     if (wildStrikeFollowup is not null && wildStrikeContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
                         wildStrikeContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     if (frostBlades && frostContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
-                        frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
+                        frostContact = new(
+                            id, targetAt, session.ActorKey(id, m), 0);
                     // An area sweep hits neighbours too; only the struck target launches balls then, as for the player.
                     if (moltenStrike && direct && (!isArea || id == chieftain.TargetId || !targetSwept) && !m.Invulnerable)
                         moltenContacts.Add(ProjectileSession.Vector(targetAt));

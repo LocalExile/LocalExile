@@ -191,7 +191,8 @@ public static partial class Game
                 own = new Dictionary<uint, int>(own) { [Stat.BaseCooldownSpeedPlusPct] =
                     ActorScale.Saturate(scoped + own.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)) };
         }
-        int addedMilliseconds = skills.EffectId(effect) is "SummonSkeletons" or "SummonSkeletonsAltX" or "SummonSkeletonsAltY"
+        int addedMilliseconds = skills.EffectId(effect) is "SummonSkeletons" or "SummonSkeletonsAltX" or
+            "SummonSkeletonsAltY"
             ? ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs)
                 + own.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs))
             : focus ? ActorScale.Saturate(Bonus(Stat.FocusCooldownModifierMs))
