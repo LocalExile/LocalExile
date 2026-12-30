@@ -751,6 +751,11 @@ public sealed class ItemDrops
                 && row.SourceId.Equals("GlobalMaps", StringComparison.OrdinalIgnoreCase)))
                 sourceExclusive.Add(row.CardId);
         }
+        // Card areas use the display name, some area sources the Id: a source row must not hide a map's cards.
+        // (An Id key that already holds some of them gets them twice; MapAreaCards collects a set.)
+        foreach (var (key, list) in mapAreas)
+            if (_mapWorldAreaNames.TryGetValue(key, out string? name) && mapAreas.TryGetValue(name, out var named))
+                list.AddRange(named);
         _cardAreaIndex = current = new(snapshot, campaign, mapAreas, mapExclusive, bossExclusive, sourceExclusive, beyond);
         return current;
     }
