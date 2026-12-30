@@ -266,6 +266,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
   Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`); `VillageRules`
   (`0x9b`) attaches globally across all zones so live Kingsmarch town state and toasts work everywhere.
+  Toasts use `ToastKind` event IDs; hub states set `Overridden` and reconcile boss rescue portals on hub entry.
+  Mining/smelting spill unused capacity by `JobType` in table order; mapping rewards pop per `run_id`.
 - Act 11 Atlas endgame progression (verified live in 3.29.3d): unconditional endgame flag bypass removed (kept as
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
