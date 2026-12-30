@@ -201,6 +201,6 @@ public static class IncomingResourceDefences
             : Math.Max(0m, baseLife) * lifePercent / 100m
                 * Math.Max(0m, 100m + lifeIncreased + energyShieldIncreased) / 100m
                 * Math.Max(0m, lifeMoreFactor) * esMore;
-        return (uint)Math.Clamp(ordinary + decimal.Truncate(manaExtra + lifeExtra), 0m, int.MaxValue);
+        return (uint)Math.Clamp(ordinary + Math.Round(manaExtra + lifeExtra, MidpointRounding.AwayFromZero), 0m, int.MaxValue);
     }
 }
