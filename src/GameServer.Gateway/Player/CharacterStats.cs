@@ -125,6 +125,13 @@ public static class CharacterStats
         public long AccuracyBase { get; init; } = Accuracy;
         public uint? LifeBeforeChaosInoculation { get; init; }
         public uint LifeBasedHitThreshold => LifeBeforeChaosInoculation ?? Life;
+        public decimal BaseLife { get; init; }
+        public long BaseMana { get; init; }
+        public int LifePct { get; init; }
+        public int ManaPct { get; init; }
+        public decimal LifeMoreFactor { get; init; } = 1m;
+        public decimal ManaMoreFactor { get; init; } = 1m;
+        public bool NoMana { get; init; }
         public int AccuracyAreaMorePct { get; init; }
         public int AccuracyWeaponMorePct { get; init; }
         // Deadeye's Avidity: "5% more Accuracy Rating per Frenzy Charge" (Stats row 20753, PassiveSkills
@@ -665,6 +672,14 @@ public static class CharacterStats
                 LightningOvercapManaPct = b.LightningOvercapManaPct,
                 AttributesResolved = true, AccuracyBase = accuracyBase,
                 LifeBeforeChaosInoculation = b.ChaosInoculation ? ordinaryLife : null,
+                BaseLife = flatLife,
+                BaseMana = b.NoMana ? 0 : b.ManaPerFourStrength == 0 ? flatMana
+                    : Math.Max(0, flatMana + StrengthMana.Flat(str, b.ManaPerFourStrength)),
+                LifePct = b.LifePct,
+                ManaPct = manaPct,
+                LifeMoreFactor = lifeMore,
+                ManaMoreFactor = b.ManaMoreFactor,
+                NoMana = b.NoMana,
                 AttackSpeedIncreasedPct = attackSpeedIncreased, AttackSpeedMorePct = b.AttackSpeedMorePct,
                 ConvertSuppressionToSpellDodge = b.ConvertSuppressionToSpellDodge, BaseSpellDodgeChance = b.BaseSpellDodgeChance,
             };
