@@ -1514,10 +1514,11 @@ public static partial class Game
                         sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player), critical ? critImpale : impale, splashScale);
                     damage = impaleResult.Damage;
                     ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
+                    bool offOnlyStun = splitDualStrike && !mainHit && offHit && off is not null;
                     var stun = OwnerStun(player, gem.Effect, m, StunDamage(player, m, damage), mitigated,
                         melee: true, spell: false, critical, playerStats, skillStats,
-                        localStunReduction: local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
-                        weaponClass: weapon.ItemClass ?? "").NotThePlayers();
+                        localStunReduction: (offOnlyStun ? off!.LocalSources : local)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
+                        weaponClass: (offOnlyStun ? off!.ItemClass : weapon.ItemClass) ?? "").NotThePlayers();
                     var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local);
                     if (i == 0 && skillStats.GetValueOrDefault(Stat.GlacialHammerShatterFrozenEnemiesAt33PctLife) != 0)
                         cull = cull with { ShatterFrozen = true };

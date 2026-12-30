@@ -284,7 +284,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - An off-hand ordinary strike or Molten Strike takes the off hand's local stun reduction. An off-hand mirage warrior
   hit resolved by the mirage's own per-target loop takes the off hand's local stun reduction and weapon class (the
-  main hand's without an off-hand weapon); a both-hands one takes the main hand's. Skills that strike through the
+  main hand's without an off-hand weapon); a both-hands one takes the main hand's, unless the dual strike landed
+  only with the off hand, which takes the off hand's. Skills that strike through the
   shared area path take the swinging weapon's reduction (Boneshatter, Earthshatter, VolcanicFissureAltX,
   TrarthusChainHook, ShieldCharge, HolyHammers, TectonicFissures, GroundSlamWave, SunderWave, IceCrashUse,
   Perforate, Smite) -- for a dual-strike hit that lands only with the off hand, the off hand's; shield attacks take
