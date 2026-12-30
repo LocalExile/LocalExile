@@ -2232,7 +2232,8 @@ public static partial class MonsterSkills
         public void Dispose() => Finish(Binding.Area.Time);
     }
 
-    // ownPct is read at release time: Berserking can grow the speed between a stun ending the run and the write that restores it.
+    // ownPct is read at release time: Berserking can grow the speed between a stun ending the run
+    // and the write that restores it.
     sealed class ChargeMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames,
         double scale, double tail, Func<int> ownPct) : TravelMotion(monster, action, binding, frames)
     {
