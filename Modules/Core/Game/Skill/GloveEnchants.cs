@@ -307,9 +307,8 @@ public static partial class Game
                 leech, beforeHit: (cull, amount, mitigated, crit) =>
                 {
                     stun = OwnerStun(player, gem.Effect, monster, MonsterArcticInt(amount, arctic), mitigated,
-                        melee: false, spell: !isAttack, crit, playerStats, gem.Stats,
-                        localStunReduction: local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
-                        weaponClass: weapon?.ItemClass ?? "");
+                        melee: false, spell: !isAttack, crit, playerStats, gem.Stats, localStunReduction: 0,
+                        weaponClass: "");
                     return StunCullsLocked(ref stun, cull, monster, playerStats, gem.Stats, now, rng);
                 }) is not { } accepted)
                 continue;

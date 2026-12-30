@@ -284,7 +284,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   main hand's without an off-hand weapon); a both-hands one takes the main hand's, unless the dual strike landed
   only with the off hand, which takes the off hand's. Skills that strike through the
   shared area path take the swinging weapon's reduction (Boneshatter, Earthshatter, VolcanicFissureAltX,
-  TrarthusChainHook, ShieldCharge, HolyHammers, TectonicFissures, GroundSlamWave, SunderWave, IceCrashUse,
+  TrarthusChainHook, HolyHammers, TectonicFissures, GroundSlamWave, SunderWave, IceCrashUse,
   Perforate, Smite) -- for a dual-strike hit that lands only with the off hand, the off hand's; shield attacks take
   neither hand's. Not checked with a real client.
 
@@ -493,9 +493,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   element (attacks, skill, totem and mirage hits), not on kill explosions or warcries.
   Mace Mastery gives Culling Strike to the stunning hits of many skill paths, not all of them yet (some proxy,
   reservation and minion hits, for example).
-  Trap, mine, totem, corpse explosion, placed, glove-enchant, mirage and item-triggered hits that now stun by their
-  owner's rules use the player's stun chance, threshold and duration modifiers, with or without the mastery, and take
-  the weapon's local stun reduction and weapon family.
+  Trap, mine, totem, corpse explosion and item-triggered hits that now stun by their owner's rules use the player's
+  stun chance, threshold and duration modifiers, with or without the mastery. Placed and mirage hits additionally
+  take the weapon's local stun reduction and weapon family.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
 - Trap, mine, Flicker cuts, mirage, Fiery Impact, Tentacle Whip and Void Shot hits keep the weapon's chill, wither,
   blind and maim.

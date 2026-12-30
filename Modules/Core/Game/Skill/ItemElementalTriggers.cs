@@ -5,15 +5,13 @@ using HitSkill = (ushort Id, int Effect, string Name, int Level, int Quality, ui
 
 public static partial class Game
 {
-    /// <summary>The stun of a hit an item's skill makes: the owner's stun rules for that skill, with the weapon's
-    /// local threshold reduction and weapon family passed in. No owner is set, so the player gains nothing from
-    /// the stun (life, charges, rage, fortification); chill and bleed aggravation still apply.</summary>
+    /// <summary>The stun of a hit an item's skill makes: the owner's stun rules for that skill, without weapon-local
+    /// threshold reduction. No owner is set, so the player gains nothing from the stun (life, charges, rage,
+    /// fortification); chill and bleed aggravation still apply. Call before the hit is applied.</summary>
     static StunHit ItemSkillStun(Player player, SupportedGem gem, SpawnedMonster m, int damage, DamagePacket resisted,
-        bool attack, bool critical, IReadOnlyDictionary<uint, int> playerStats, DamagePacket? taken = null,
-        IReadOnlyDictionary<uint, int>? local = null, string? weaponClass = null) =>
+        bool attack, bool critical, IReadOnlyDictionary<uint, int> playerStats, DamagePacket? taken = null) =>
         OwnerStun(player, gem.Effect, m, StunDamage(player, m, damage), resisted, melee: false, spell: !attack, critical, playerStats, gem.Stats,
-            localStunReduction: local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
-            weaponClass: weaponClass, takenOverride: taken).WithoutOwner();
+            localStunReduction: 0, takenOverride: taken).WithoutOwner();
 
     // Direct item hits skip the regular skill contact pipeline. Keep one crit result for damage and on-hit effects.
     static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
@@ -907,8 +905,7 @@ public static partial class Game
                             out bool critical, out var resisted, out _, out _, leech, blockedPct: blockedPct,
                             beforeHit: (cull, amount, parts, crit) =>
                             {
-                                stun = ItemSkillStun(player, gem, bestMonster, amount, parts, true, crit, playerStats,
-                                    local: local, weaponClass: weapon.ItemClass);
+                                stun = ItemSkillStun(player, gem, bestMonster, amount, parts, true, crit, playerStats);
                                 return StunCullsLocked(ref stun, cull, bestMonster, playerStats, gem.Stats, now, rng);
                             }) is not { } accepted)
                             continue;

@@ -24,6 +24,8 @@ public static partial class Game
         global::Stat.IntimidateOnHitChanceWithAttacksWhileAtMaximumEnduranceChargesPct,
     ];
 
+    static readonly IReadOnlyDictionary<uint, int> EmptySweepLocal = new Dictionary<uint, int>();
+
     readonly record struct VictimHitOutcome(
         MonsterHit? Applied,
         byte HitCode,
@@ -485,11 +487,11 @@ public static partial class Game
             CritParams = CaptureSweepCritical(player, playerStats, skillStats, state.Spell, state.FinalSpellRepeat),
             CritRequiresShock = playerStats.GetValueOrDefault(global::Stat.CannotCritNonShockedEnemies) != 0,
             SweepStun = CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
-                sweepWeaponClass, skillGet, local ?? new Dictionary<uint, int>()),
+                sweepWeaponClass, skillGet, local ?? EmptySweepLocal),
             OffSweepStun = offInputs is not null
                 ? CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
                     !state.Spell ? (secondSweepWeaponClass ?? "") : null, skillGet,
-                    offHandLocal ?? new Dictionary<uint, int>())
+                    offHandLocal ?? EmptySweepLocal)
                 : null,
             HitCoreFast = CaptureSweepHitCoreFast(player, playerStats),
             WeaponAttack = weaponAttack,
