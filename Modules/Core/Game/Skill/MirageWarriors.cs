@@ -1304,7 +1304,7 @@ public static partial class Game
                     {
                         var approachedAt = approached.Walk.Position(now);
                         if (Dist(warriorPos, approachedAt) <=
-                            MirageWarriorReach(player, w, WeaponFor(player), approached))
+                            MirageWarriorReach(player, w, weapon, approached))
                             victims.Add((w.TargetId, approached, approachedAt));
                     }
                 }

@@ -271,8 +271,9 @@ public static partial class Game
                 || shot.RampageEpoch is not null)
                 return ProjectileHitResult.Miss;
             var stats = shot.ActualCaster ?? CharacterPlayerStats(Player);
-            var hit = SkillObjectHit(contact, shot, stats, out bool critical, out int multiplier)
-                .Scale(multiplier / 100d);
+            var hit = SkillObjectHit(contact, shot, stats, out bool critical, out int multiplier);
+            hit = HitRollModifiers.ApplyStrikeDamage(hit, critical, stats);
+            hit = hit.Scale(multiplier / 100d);
             bool ownHit = shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.FromTotem;
             ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, contact.Projectile.RandomSource,
                 ownHit: ownHit);
