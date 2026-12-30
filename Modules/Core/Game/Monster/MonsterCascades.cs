@@ -115,7 +115,8 @@ public static partial class Game
     // cascade the rain is its child and never a cast of its own; a summoned or raised archer (BossKits.SummonKit) still
     // casts the rain directly, without the cascade. These rains are sent no fall speed. The client's rain action lands
     // its arrows 0.8 / (1 + arrow_rain_fall_speed_+% / 100) seconds after the trigger (0x1419ff850): Oak's and Alira's
-    // hit 0.8 s after. Greust's is a BlastRain (ActionTypes 404) and lands at BlastRainFirstImpact (BlastRain.cs).
+    // hit 0.8 s after. Greust's is a BlastRain (ActionTypes 404): a spike's first arrow lands at BlastRainFirstImpact
+    // and each next one BlastRainInterval later (BlastRain.cs), as a monster's Blast Rain does.
     const double ArcherRainFallSeconds = .8;
     internal static async Task RunArcherCascade(Player player, uint id, SpawnedMonster monster, int cascade,
         int action, ushort seq, double contact, (int X, int Y) aim, MonsterAttack rain)
@@ -133,8 +134,10 @@ public static partial class Game
         int perSpike = (int)Math.Clamp(1 + extra, 1, 256);
         double scatter = extra > 0 && ActionClasses.OfEffect(rain.Effect ?? -1)?.BaseRadius is int baseRadius and > 0
             ? scaled.AreaRadius / (double)baseRadius : 0;
-        double fall = rain.Effect == MonsterCandidateCues.GreustRain
-            ? BlastRainFirstImpact(0, rain.Seconds) : ArcherRainFallSeconds;
+        bool greust = rain.Effect == MonsterCandidateCues.GreustRain;
+        double fall = greust ? BlastRainFirstImpact(0, rain.Seconds) : ArcherRainFallSeconds;
+        double spacing = greust
+            ? BlastRainInterval(NativeMonsterStat(rainStats, Stat.BlastRainArrowDelayMs)) : 0;
         for (int i = 0; i < cells.Count; i++)
         {
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
@@ -161,15 +164,15 @@ public static partial class Game
                 : !ContinueAsLivingViewer(ref player, instance, area)) return;
             // The arrows are in the air from here: a delayed strike, so a later action does not take it back.
             var arrows = scatter > 0
-                ? BlastRainCells(player, cells[i], perSpike, scatter, seq, id).Select(a => a.Cell).ToList()
-                : [cells[i]];
-            foreach (var cell in arrows)
+                ? BlastRainCells(player, cells[i], perSpike, scatter, seq, id).ToList()
+                : [(cells[i], 0)];
+            foreach (var (cell, step) in arrows)
             {
                 // A send can outlast its player: the next arrow needs one that is still there.
                 if (instance is null ? !ReferenceEquals(player.Area, area)
                     : !ContinueAsLivingViewer(ref player, instance, area)) return;
                 await PlaceMonsterMarker(player, id, monster, scaled,
-                    new(fall, null, null, 0, false), cell, sequence: seq);
+                    new(fall + step * spacing, null, null, 0, false), cell, sequence: seq);
             }
         }
     }
