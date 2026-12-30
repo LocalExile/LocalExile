@@ -600,7 +600,6 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     readonly List<DrownOrb> drownOrbs = [];
     // Provisional timing and distances. The chasing_orb end clip lasts 625 ms.
     const double DrownLifetime = 30, DrownFade = 0.625;
-    const double RepelRadius = 12, RepelDistance = 32, RepelDuration = 1;
     sealed class DrownOrb(uint fx, (int X, int Y) at, double expires)
     {
         public readonly uint Fx = fx;
@@ -629,6 +628,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     {
         public readonly (int X, int Y) At = at;
         public readonly uint Fx = fx, Ring = ring;
+        public uint Marker { get; init; }
         // ConsumeBossMavenOrbMarkers.ot renders the orb 50 units above the floor.
         // A standalone effect does not inherit that offset. Leave the ring on the floor.
         readonly (int I, float F) height =
@@ -655,7 +655,11 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         }
     }
 
-    const double FirstDoomCheck = 30, DoomInterval = 60;
+    const double FirstDoomCheck = 30;
+    readonly bool uberArena = IsUber(player);
+    int uberRounds;
+    // Measured from the end of one channel to the start of the next, before attack recovery.
+    double DoomInterval => uberArena ? 32.5 : 60;
     double? firstCheckAt, nextDoomAt;
     bool doomPhase;
 
@@ -687,11 +691,12 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     Player? doomTarget;
     uint doomBeamFx, doomCircleFx, doomPulseFx, doomImpactFx;
     double beamLoopAt, nextBeamFlash;
-    readonly Dictionary<Player, double> doomExpires = [];
+    readonly System.Collections.Concurrent.ConcurrentDictionary<Player, double> doomExpires = new();
     readonly List<DoomSphere> spheres = [];
 
     protected override async Task Ticks(Player player, double now)
     {
+        if (uberArena && await TickUber(player, now)) return;
         await TickAttacks(player, now);
         if (mavenIntro != MavenIntro.None)
         {
@@ -701,7 +706,11 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         }
         if (finale is not null) await TickFinale(player, now);
         var watchers = Watchers();
-        var bossAt = boss.Walk.Position(now);
+        if (uberArena)
+        {
+            if (!boss.EntranceGrace) await TickStalkers(player, now, watchers);
+            return;
+        }
         foreach (var orb in drownOrbs.ToArray())
         {
             if (watchers.Length == 0 || now >= orb.Expires)
@@ -717,23 +726,6 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
                     orb.Retiring = orb.Shrinking = true;
                     await ShrinkDrownOrb(orb, now);
                 }
-                continue;
-            }
-            if (orb.Retiring) continue;
-            // Hunger can cross an orb mid-step. Deflect from the visible position once,
-            // independently of the reversible retreat when a player looks at the orb.
-            var here = orb.Position(now);
-            if (IsUber(player) && Distance(here, bossAt) <= RepelRadius)
-            {
-                var direction = (here.X - bossAt.X, here.Y - bossAt.Y);
-                if (direction == (0, 0)) direction = (orb.From.X - here.X, orb.From.Y - here.Y);
-                if (direction == (0, 0)) direction = boss.Walk.Facing(now);
-                orb.Retiring = true;
-                orb.Expires = Math.Min(orb.Expires, now + RepelDuration + DrownFade);
-                // A late deflection shortens the path without speeding up the orb.
-                double travel = orb.Expires - DrownFade - now;
-                var end = ArenaHazards.DodgeCell(here, direction, 2, RepelDistance * travel / RepelDuration);
-                await MoveDrownOrb(orb, here, DrownOrbs.ClipPath(player, here, end), now, travel);
                 continue;
             }
             if (now < orb.NextMove) continue;
@@ -800,12 +792,11 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     List<(int X, int Y)> SphereSites(Player player, (int X, int Y) centre)
     {
         // PrimordialBoss4's room places 29 possible Maven orb markers across the arena.
-        const string marker = "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossMavenOrbMarkers";
         var rng = AreaRng(player);
-        var markers = CampaignBossHelpers.AreaPlacements(player).Of(marker).ToArray();
+        var markers = CampaignBossHelpers.AreaPlacements(player).Of(MarkerType).ToArray();
         rng.Shuffle(markers.AsSpan());
-        // Provisional counts. Uber uses the maximum on every channel.
-        int count = IsUber(player) ? 8 : 6;
+        // Three rounds were observed on Uber. Keep the last count for later rounds.
+        int count = !uberArena || uberRounds == 0 ? 6 : uberRounds == 1 ? 7 : 9;
         List<(int X, int Y)> sites = [];
         void Attempt((int X, int Y) at)
         {
@@ -835,8 +826,13 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
 
     protected override void OnUnbound(Player player)
     {
+        if (uberArena)
+        {
+            fallen.Remove(player);
+            if (!boss.EntranceGrace && Watchers().Length == 0) pausedAt ??= lastActive;
+        }
         drowning.Forget(player);
-        doomExpires.Remove(player);
+        doomExpires.TryRemove(player, out _);
         if (doomTarget == player) doomTarget = null;
     }
 
@@ -872,20 +868,26 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
                 var light = sphere.Orb(SphereCore, 1);
                 sphere.GlowFx = await Effect(player, light with { Scale = 0.61f }, life);
                 sphere.CoreFx = await Effect(player, light with { Scale = 0.53f, Rotation = MathF.PI / 2 }, life);
-                await Effect(player, sphere.At, Art + "maven_orb_radius.ao", 0.5, animation: 0);
+                if (sphere.Marker == 0)
+                    await Effect(player, sphere.At, Art + "maven_orb_radius.ao", 0.5, animation: 0);
             }
             else continue;
 
-            await SendVisual(Present(), peer => SendWorldRecord(peer, sphere.Fx,
-                InstanceProtocol.AnimationUpdate(sphere.Fx, 0, sphere.Clip), null));
-            // Joining clients receive the latest orb state from the shared area, without a second create.
-            player.Area.Objects.ReplaceCreate(sphere.Fx, sphere.Create());
+            await UpdateSphere(sphere);
         }
+    }
+
+    async Task UpdateSphere(DoomSphere sphere)
+    {
+        if (sphere.Marker != 0) await SetMarker(sphere, true);
+        area.Objects.ReplaceCreate(sphere.Fx, sphere.Create());
+        await SendVisual(Present(), peer => SendWorldRecord(peer, sphere.Fx,
+            InstanceProtocol.AnimationUpdate(sphere.Fx, 0, sphere.Clip), null));
     }
 
     async Task ClearDoom(Player peer)
     {
-        doomExpires.Remove(peer);
+        if (!doomExpires.TryRemove(peer, out _)) return;
         AtlasBosses.EffectsOf(peer).InescapableDoomStacks = 0;
         peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterLaserRow, id);
         await RefreshPlayerStats(peer);
@@ -899,29 +901,32 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         foreach (var peer in watchers)
         {
             if (InGracePeriod(peer) || Distance(peer.Walk.Position(now), doomAim) > doomRadius) continue;
-            var state = AtlasBosses.EffectsOf(peer);
-            int stacks = Math.Min(10, state.InescapableDoomStacks + 1);
-            doomExpires[peer] = now + LaserDebuffDuration;
-            peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.EaterLaserRow, id,
-                Stacks: (ushort)stacks, U68: Buff.Seconds(LaserDebuffDuration)));
-            if (stacks != state.InescapableDoomStacks)
+            bool changed;
+            lock (players)
             {
+                if (!players.Contains(peer) || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) continue;
+                doomExpires[peer] = now + LaserDebuffDuration;
+                var state = AtlasBosses.EffectsOf(peer);
+                int stacks = Math.Min(10, state.InescapableDoomStacks + 1);
+                area.Buffs.Set(peer.Id, new(AtlasBosses.EaterLaserRow, id,
+                    Stacks: (ushort)stacks, U68: Buff.Seconds(LaserDebuffDuration)));
+                changed = stacks != state.InescapableDoomStacks;
                 state.InescapableDoomStacks = stacks;
-                await RefreshPlayerStats(peer);
             }
+            if (changed) await RefreshPlayerStats(peer);
             await Hit(peer, attack, doomAim);
         }
 
         // Resolve the visible circle before moving it. A running player can outrun the growing field.
         var from = doomAim;
         doomFrom = from;
-        if (doomTarget is null || !watchers.Contains(doomTarget)
-            || doomTarget.PlayerLife == 0 || InGracePeriod(doomTarget))
-            doomTarget = watchers.Where(p => p.PlayerLife > 0 && !InGracePeriod(p))
+        var target = doomTarget;
+        if (target is null || !watchers.Contains(target) || !DrownOrbs.CanTarget(target))
+            doomTarget = target = watchers.Where(DrownOrbs.CanTarget)
                 .MinBy(p => Distance(doomAim, p.Walk.Position(now)));
-        if (doomTarget is not null)
+        if (target is not null)
         {
-            var aim = doomTarget.Walk.Position(now);
+            var aim = target.Walk.Position(now);
             double step = Math.Min(1, 6 / Math.Max(1, Distance(aim, doomAim)));
             doomAim = (doomAim.X + (int)Math.Round((aim.X - doomAim.X) * step),
                 doomAim.Y + (int)Math.Round((aim.Y - doomAim.Y) * step));
@@ -997,7 +1002,9 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { return; }
             finally { Program.ViewOf.Value = previous; }
         }
-        if (doomPhase && doomCircleFx != 0 && now < doomDetonateAt)
+        bool paused;
+        lock (players) paused = pausedAt.HasValue;
+        if (!paused && doomPhase && doomCircleFx != 0 && now < doomDetonateAt)
             await GrowDoomCircle(viewer, DoomElapsed(now));
     }
 
@@ -1201,6 +1208,11 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
             Retire(sphere.GlowFx);
             Retire(sphere.CoreFx);
         }
+        if (uberArena)
+        {
+            spentMarkers = show.Orbs.Where(s => s.Marker != 0).ToArray();
+            markersOffAt = until;
+        }
         finale = show;
         if (mavenFx == 0) return;
         await PlayMavenClip(MavenCast, 1.4f);
@@ -1232,8 +1244,11 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
 
     async Task ClearDoomPhase(Player player, bool keepLinks = false)
     {
-        if (doomPhase && double.IsPositiveInfinity(orbAt) && !boss.Dead)
-            await SetBeamState(player, 3);
+        if (doomPhase && !boss.Dead)
+        {
+            if (double.IsPositiveInfinity(orbAt)) await SetBeamState(player, 3);
+            if (uberArena) await DoomStance(player, false);
+        }
         doomPhase = false;
         doomTarget = null;
         await StopAttacks();
@@ -1257,6 +1272,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
             await RemoveEffect(sphere.GlintFx);
             if (!keepLinks)
             {
+                if (sphere.Marker != 0) await SetMarker(sphere, false);
                 await RemoveEffect(sphere.Fx);
                 await RemoveEffect(sphere.GlowFx);
                 await RemoveEffect(sphere.CoreFx);
@@ -1267,6 +1283,15 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
 
     async Task BeginDoom(Player player, double now)
     {
+        var centre = Stage(player);
+        var sites = SphereSites(player, centre);
+        if (sites.Count == 0)
+        {
+            // An unauthored arena can lack even a single walkable fallback cell.
+            // Leave the boss vulnerable and retry on the next round.
+            nextDoomAt = now + DoomInterval;
+            return;
+        }
         // All contacts have resolved. Let the last frames of the arm effects
         // expire naturally instead of cutting them off at the transition.
         telegraphs.Clear();
@@ -1277,13 +1302,12 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         mavenCueAt = now + 3.6;
         consumeCueAt = now + 10;
         doomStarWave = 0;
-        var centre = Stage(player);
-        var sites = SphereSites(player, centre);
         ExecutorFor(area).CancelOwned(boss);
         boss.ActionGeneration++;
         await Teleport(player, centre, now);
         await Shield(player, true);
-        await Voice(13095, EaterSpeaker, fromBoss: true); // Inescapable doom!
+        if (uberArena) await DoomStance(player, true);
+        else await Voice(13095, EaterSpeaker, fromBoss: true); // Inescapable doom!
         await PlayBossClip(StartClip);
         doomFrom = doomAim = centre;
         doomFacing = null;
@@ -1291,9 +1315,12 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         await ShowMaven(player, (centre.X - 30, centre.Y + 25), centre, DoomDuration + LinkLifetime);
         foreach (var at in sites)
         {
-            var ring = await Effect(player, at, Art + "maven_orb_radius.ao", DoomDuration);
-            var sphere = new DoomSphere(at, player.TakeObjectId(), ring, player.SurfaceSteps(at.X, at.Y) ?? 0);
-            if (ring == 0 || !await PublishEffect(sphere.Fx, sphere.Create, doomDetonateAt + LinkLifetime))
+            int height = player.SurfaceSteps(at.X, at.Y) ?? 0;
+            uint marker = markers.GetValueOrDefault(at);
+            uint ring = marker != 0 ? 0 : await Effect(player, at, Art + "maven_orb_radius.ao", DoomDuration);
+            var sphere = new DoomSphere(at, player.TakeObjectId(), ring, height) { Marker = marker };
+            if ((marker == 0 && ring == 0)
+                || !await PublishEffect(sphere.Fx, sphere.Create, doomDetonateAt + LinkLifetime))
             {
                 await RemoveEffect(ring);
                 await Shield(player, false);
@@ -1301,7 +1328,9 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
                 return;
             }
             spheres.Add(sphere);
+            if (marker != 0) await SetMarker(sphere, true);
         }
+        if (uberArena) uberRounds++;
         Console.WriteLine($"[gateway] {Name} 0x{id:x} Doom at {centre}, sphere sites {string.Join(" ", sites)}");
         await Announce("Stand in each purple circle until its sphere glows. "
             + $"Energise all {sites.Count} spheres in {DoomDuration} seconds!");
@@ -1421,7 +1450,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         if (now >= consumeCueAt)
         {
             consumeCueAt = double.PositiveInfinity;
-            await Voice(13061, EaterSpeaker, fromBoss: true); // Consume!
+            await EaterVoice(13061); // Consume!
         }
         if (now >= nextDoomPulse) await DoomPulse(player, watchers, now);
         await FaceDoom(Stage(player), now);
@@ -1448,6 +1477,11 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     protected override void OnStop()
     {
         // Unloading the area bypasses the asynchronous end of a live channel.
+        if (uberArena)
+        {
+            StopStalkers();
+            lock (players) fallen.Clear();
+        }
         finale = null;
         doomPhase = false;
         doomTarget = null;
@@ -1460,6 +1494,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     {
         await drowning.Clear(id);
         await ClearDoomPhase(player);
+        if (uberArena) await ClearStalkers();
         foreach (var orb in drownOrbs.ToArray()) await RemoveEffect(orb.Fx);
         drownOrbs.Clear();
     }

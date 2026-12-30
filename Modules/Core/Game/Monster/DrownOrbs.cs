@@ -52,16 +52,27 @@ internal static class DrownOrbs
     {
         readonly Dictionary<Player, double> deadlines = [];
 
-        // AtlasEncounters.Leaving clears the player's stat and buff before unbinding the viewer.
-        public void Forget(Player peer) => deadlines.Remove(peer);
+        // AtlasEncounters.Leaving clears the player's stat and buff after unbinding the viewer.
+        public void Forget(Player peer)
+        {
+            lock (deadlines) deadlines.Remove(peer);
+        }
 
-        public Task Clear(uint source) => Task.WhenAll(deadlines.Keys.ToArray().Select(peer => End(peer, source)));
+        public Task Clear(uint source)
+        {
+            Player[] peers;
+            lock (deadlines) peers = [.. deadlines.Keys];
+            return Task.WhenAll(peers.Select(peer => End(peer, source)));
+        }
 
         async Task End(Player peer, uint source)
         {
-            if (!deadlines.Remove(peer)) return;
-            AtlasBosses.EffectsOf(peer).EaterDrowningSlow = 0;
-            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterDrowningRow, source);
+            lock (deadlines)
+            {
+                if (!deadlines.Remove(peer)) return;
+                AtlasBosses.EffectsOf(peer).EaterDrowningSlow = 0;
+                peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterDrowningRow, source);
+            }
             await Refresh(peer);
         }
 
@@ -69,24 +80,36 @@ internal static class DrownOrbs
         {
             if (!touching || !CanTarget(peer) || peer.Immune)
             {
-                if (deadlines.Count > 0) await End(peer, source);
+                await End(peer, source);
                 return;
             }
-            if (!deadlines.TryGetValue(peer, out double due))
+            // Forget runs off the area tick. Decide the transition under the same
+            // lock, then release it before refreshing stats or sending packets.
+            int? lethalEpoch = null;
+            lock (deadlines)
             {
-                deadlines.Add(peer, now + DrownAfter);
-                AtlasBosses.EffectsOf(peer).EaterDrowningSlow = Slow;
-                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.EaterDrowningRow, source,
-                    Values: [Slow], U68: Buff.Seconds(DrownAfter)));
+                if (!CanTarget(peer) || peer.Immune) return;
+                if (!deadlines.TryGetValue(peer, out double due))
+                {
+                    deadlines.Add(peer, now + DrownAfter);
+                    AtlasBosses.EffectsOf(peer).EaterDrowningSlow = Slow;
+                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.EaterDrowningRow, source,
+                        Values: [Slow], U68: Buff.Seconds(DrownAfter)));
+                }
+                else
+                {
+                    if (now < due) return;
+                    lethalEpoch = peer.IncomingHitEpoch;
+                    peer.PlayerLife = 0;
+                    peer.EnergyShield.Empty();
+                }
+            }
+            if (lethalEpoch is not int epoch)
+            {
                 await Refresh(peer);
                 return;
             }
-            if (now < due) return;
 
-            // Drowning is an execution. Clear life and ES once and use the ordinary player death path.
-            int epoch = peer.IncomingHitEpoch;
-            peer.PlayerLife = 0;
-            peer.EnergyShield.Empty();
             try
             {
                 await End(peer, source);

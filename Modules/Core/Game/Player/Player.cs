@@ -343,12 +343,20 @@ public static partial class Game
         string label, int? expectedEpoch = null, byte deathKind = InstanceProtocol.DeathKindNormal) =>
         PlayerDiedAtEpoch(player, label, expectedEpoch, DeathCause.Unspecified, deathKind);
 
-    public static async Task PlayerDiedAtEpoch(Player player,
-        string label, int? expectedEpoch, DeathCause cause, byte deathKind = InstanceProtocol.DeathKindNormal)
+    public static Task PlayerDiedAtEpoch(Player player,
+        string label, int? expectedEpoch, DeathCause cause, byte deathKind = InstanceProtocol.DeathKindNormal) =>
+        PlayerDiedAtEpoch(player, label, expectedEpoch, cause, deathKind, null);
+
+    internal static async Task PlayerDiedAtEpoch(Player player, string label, int? expectedEpoch,
+        DeathCause cause, byte deathKind, GameArea? committedArea)
     {
         int deathEpoch;
         if (ProjectileOutputGuard.Value is { } guard && !guard()) return;
-        if (player.Closed || player.LeavingArea || player.PlayerLife != 0
+        // An admitted lethal hit can close the connection during its own write. Only the
+        // caller holding that hit's area and epoch can complete it after a disconnect.
+        if (committedArea is null ? player.Closed
+            : expectedEpoch is null || !CurrentGameWork || !ReferenceEquals(player.Area, committedArea)) return;
+        if (player.LeavingArea || player.PlayerLife != 0
             || expectedEpoch is int expected && expected != player.IncomingHitEpoch
             || player.DeathNotificationEpoch == player.IncomingHitEpoch) return;
         DetonateMonsterFusesOnPlayerDeath(player);
@@ -451,11 +459,22 @@ public static partial class Game
             Note($"boss 0x{id:x} recovers to {life} life after player death");
         if (ProjectileOutputGuard.Value is { } current && !current()) return;
         PersistVitals(player, bestEffort: true);
-        await ResolveMercenaryAbyssalCryDeath(player);
-        await SendVaalSouls(player);
-        await SendRage(player);
-        await ClearDeathDebuffs(player);
-        await EndAurasOnDeath(player);
+        // Keep the caller's output-failure policy, but finish this death's cleanup, XP
+        // and notifications before reporting the first broken write.
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? outputFailure = null;
+        async Task Finish(Func<Task> step)
+        {
+            try { await step(); }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex))
+            {
+                outputFailure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+            }
+        }
+        await Finish(() => ResolveMercenaryAbyssalCryDeath(player));
+        await Finish(() => SendVaalSouls(player));
+        await Finish(() => SendRage(player));
+        await Finish(() => ClearDeathDebuffs(player));
+        await Finish(() => EndAurasOnDeath(player));
         int nominalPenalty = DeathExperiencePenaltyPercent(player);
         uint experience = player.Character.Experience;
         int deathLevel = GameServer.Core.World.Progression.LevelFor(experience, CharacterStats.LevelStarts);
@@ -465,19 +484,20 @@ public static partial class Game
         var (xpPenaltyPct, xpBefore, xpAfter) = ApplyDeathExperiencePenalty(player, xpPenalty);
         ClearLinkTargetDeathXpWaiver(player);
         if (xpAfter != xpBefore)
-            await SendOwnWorldRecord(player, InstanceEntities.PlayerExperienceUpdate(player.Id, xpAfter),
-                $"0x02bc death XP penalty -{xpPenaltyPct}% ({xpBefore} -> {xpAfter})");
+            await Finish(() => SendOwnWorldRecord(player, InstanceEntities.PlayerExperienceUpdate(player.Id, xpAfter),
+                $"0x02bc death XP penalty -{xpPenaltyPct}% ({xpBefore} -> {xpAfter})"));
         if (xpPenaltyPct > 0)
-            await Send(player, InstanceChat.ChatLine($"You have lost {xpPenaltyPct}% experience."),
-                $"0x0017 death XP penalty chat ({xpPenaltyPct}%)");
+            await Finish(() => Send(player, InstanceChat.ChatLine($"You have lost {xpPenaltyPct}% experience."),
+                $"0x0017 death XP penalty chat ({xpPenaltyPct}%)"));
         int deaths = player.PlayerDeaths;
-        await SendPlayerDeathPresentation(player, label, deathEpoch, deaths, deathKind);
-        if (bladeEnded) await PublishEnergyBlade(player);
+        await Finish(() => SendPlayerDeathPresentation(player, label, deathEpoch, deaths, deathKind));
+        if (bladeEnded) await Finish(() => PublishEnergyBlade(player));
         ReleaseDeathTriggers(player);
-        await GameEvents.RunPlayerDied(player, xpBefore - xpAfter);
-        await GameEvents.RunPlayerDeath(
+        await Finish(() => GameEvents.RunPlayerDied(player, xpBefore - xpAfter));
+        await Finish(() => GameEvents.RunPlayerDeath(
             new PlayerDiedContext(player, deathKind, deaths, player.Character.Hardcore, xpBefore - xpAfter)
-                { Cause = cause });
+                { Cause = cause }));
+        outputFailure?.Throw();
     }
 
     public static Task SendPlayerDeathPresentation(Player player, string label, int deathEpoch, int deaths, byte deathKind = InstanceProtocol.DeathKindNormal) => SendWorldBatch(player, [], admission =>

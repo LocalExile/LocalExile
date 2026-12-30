@@ -102,11 +102,14 @@ internal sealed partial class EaterOfWorldsFight
         return boss.Effects.AreaScaleFactor * (1 + final / 100d);
     }
 
+    Task EaterVoice(ushort line, bool includeDead = false) =>
+        Voice(line, EaterSpeaker, fromBoss: true, includeDead: includeDead, mode: uberArena ? (byte)2 : (byte)1);
+
     Task AttackVoice(ushort line, double now)
     {
         if (now < nextVoice) return Task.CompletedTask;
         nextVoice = now + 3;
-        return Voice(line, EaterSpeaker, fromBoss: true);
+        return EaterVoice(line);
     }
 
     // The client plays the caster's animation. Contact belongs to the telegraphed area, never to the
@@ -166,7 +169,7 @@ internal sealed partial class EaterOfWorldsFight
         double laser = ready && inBeamRange ? nextBeam : double.PositiveInfinity;
         double slam = ready && inBeamRange && now >= nextVoice ? nextDashSlam : double.PositiveInfinity;
         double tentacles = ready ? nextTentacles : double.PositiveInfinity;
-        double summon = drownOrbs.Count < 2 ? nextDrownOrb : double.PositiveInfinity;
+        double summon = !uberArena && drownOrbs.Count < 2 ? nextDrownOrb : double.PositiveInfinity;
         double due = Math.Min(Math.Min(melee, laser), Math.Min(summon, Math.Min(slam, tentacles)));
         if (now >= due && melee == due)
         {
@@ -179,9 +182,7 @@ internal sealed partial class EaterOfWorldsFight
         {
             nextBeam = now + 11;
             bool uber = IsUber(player);
-            // Pick one Perish! or Succumb! for the entire Uber volley.
-            ushort callout = uber ? (ushort)AreaRng(player).Next(13028, 13041) : (ushort)13028;
-            await AttackVoice(callout, now);
+            await AttackVoice(13028, now); // Perish!
             int effect = uber ? AtlasBosses.EaterBeamTriggeredEffect : AtlasBosses.EaterDisintegrateBeamEffect;
             if (at == pos) at = (pos.X, pos.Y - 1);
             // beam_uber_01 is a view of beam_01 (rig clip 2, 2733 ms).
@@ -237,7 +238,7 @@ internal sealed partial class EaterOfWorldsFight
 
     async Task WindUpSlam(Player target, (int X, int Y) from, double now)
     {
-        await AttackVoice(13046, now); // Hunger! One callout for every AI-selected cast.
+        await AttackVoice(uberArena ? (ushort)13041 : (ushort)13046, now); // Hunger!
         boss.Walk.Teleport(from.X, from.Y, now);
         var aim = target.Walk.Position(now);
         if (aim != from) await PlayAimedClip(4, from, aim); // dash_slam_01
@@ -502,7 +503,8 @@ internal sealed partial class EaterOfWorldsFight
         double scale = TentacleScale(!small && IsUber(player));
         if (small)
         {
-            await Telegraph(player, root, TentacleArt, 1.34, rotation: angle, animation: 0);
+            if (!uberArena || !await SpawnTentacle(player, root, angle, true, 0, start))
+                await Telegraph(player, root, TentacleArt, 1.34, rotation: angle, animation: 0);
             pending.Add((start + 0.681, root, tip, 6 * scale, Attack(player, AtlasBosses.EaterSmallTentacleEffect)));
             return;
         }
@@ -525,7 +527,8 @@ internal sealed partial class EaterOfWorldsFight
                     InstanceProtocol.AnimationUpdate(fx, 2, speed: (float)offset), null));
         }
         await Cue(Art + "on_act_tentacleslam.ao", (float)scale, 0);
-        await Cue(TentacleArt, 2.25f, 2);
+        if (!uberArena || !await SpawnTentacle(player, root, angle, false, offset, start))
+            await Cue(TentacleArt, 2.25f, 2);
         double origin = start - offset;
         double halfWidth = TentacleWidth * scale * 0.5;
         pending.Add((origin + FloorHit, root, tip, halfWidth, Attack(player, AtlasBosses.EaterTentacleSlamEffect)));

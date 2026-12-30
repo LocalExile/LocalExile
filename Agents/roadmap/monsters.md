@@ -69,12 +69,12 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables.
   Check Maven returns mid-memory and mid-beam, Hunter party kill credit and gate cleanup, and Colosseum swap timing.
-  Verify Eater's sphere selection across the 29 markers, counts (six normal, eight Uber),
-  charge time and laser growth against retail.
-  Check the 30-second life checks, 60-second repeat and five-second attack spacing in longer fights.
-  Check the Uber wall spacing and star angle against another full fight. Verify the Drowning
-  orb limit, lifetime and whether simultaneous retreats follow boss proximity or a shared timer.
-  Verify a party member rejoining the arena sees the moving orbs at their current positions.
+  Check Eater's sphere selection across the 29 markers, laser growth and five-second attack spacing.
+  Check normal Doom's 60-second repeat. Capture a fourth Uber Doom to verify the sphere count
+  after 6, 7 and 9 and the interval after a failed round. Verify the Uber wall spacing and star angle.
+  Time the first Uber stalker wave and check whether any new orbs appear after the first 18.
+  Check observer re-entry after integration with #2780. Compare the 3.30 actor skill list with
+  3.29.3d before changing the Doom laser slot to 0x4011.
   Check both clients during a disconnect at the last charge and after simultaneous Drowning deaths.
   Compare Doom queued during Hunger and the Uber beam's turns after a blink behind the boss with retail.
   Verify the post-boss Envoy pose and dialogue for a party member. Check the three beam origins
@@ -87,7 +87,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check Writhing Mass clearance at melee range and which arms appear when only their tips cross the edge.
   Verify the entrance trigger distance and Doom pulse visuals. Check Hunger's landing timing at
   maximum beam range on both difficulties.
-  Check late entrants see the current ring size, then verify Uber patterns and Drowning retreat distance.
+  Check late entrants see the current ring size and the positions of all active stalkers.
   Check the Infinite Hunger's pre-submerge visual and mire timing against retail. Verify party exits and late joins.
   Neglect's Sky Fall and dodges and Dread's tendrils and beam lanes have live coverage.
   Check the remaining encounters and tune Neglect's beam width and lock delay against a reference.

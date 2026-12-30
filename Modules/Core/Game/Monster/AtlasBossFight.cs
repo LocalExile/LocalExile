@@ -24,7 +24,8 @@ abstract class AtlasBossFight
     readonly HashSet<Player> bound = [];
     protected readonly List<(uint Id, double Ends)> effects = [];
     protected double busyUntil;
-    bool stopped, cleaned, shielding;
+    volatile bool stopped;
+    bool cleaned, shielding;
     // Viewers bound while the boss slept: Bind's bar went nowhere for them, so it waits for the wake.
     readonly HashSet<Player> barOwed = [];
     protected bool Running => !stopped && !cleaned && CurrentGameWork;
@@ -307,8 +308,10 @@ abstract class AtlasBossFight
         return await PublishEffect(effect, () => create, AreaTime(player) + life) ? effect : 0;
     }
 
-    bool CanSend(Player peer) =>
-        !stopped && !peer.LeavingArea && !Program.OutputEnded(peer) && ReferenceEquals(peer.Area, area);
+    bool InFightArea(Player peer) =>
+        !peer.LeavingArea && !Program.OutputEnded(peer) && ReferenceEquals(peer.Area, area);
+
+    bool CanSend(Player peer) => !stopped && InFightArea(peer);
 
     // A shared frame needs one successful admission. A rejection or a broken connection
     // leaves the next framed viewer eligible. Direct connections each need their own send.
@@ -338,19 +341,40 @@ abstract class AtlasBossFight
         });
 
     protected async Task<bool> PublishEffect(uint effect, Func<byte[]> create, double ends,
-        Func<bool>? current = null)
+        Func<bool>? current = null, Func<Player, Task<bool>>? prepare = null)
     {
         bool admitted = false;
+        List<Player>? direct = null;
         await SendToViews(Present(), async peer =>
         {
+            if (prepare is not null && !await prepare(peer)) return false;
             bool StillHere() => CanSend(peer) && (current is null || current());
+            bool framed = InAreaFrame(peer);
             if (!await SendWorldCreate(peer, effect, create, still: StillHere, wake: true, awaitBirth: false))
                 return false;
-            if (!admitted && !stopped) effects.Add((effect, ends));
-            admitted = true;
-            return true;
+            if (!framed) (direct ??= []).Add(peer);
+            lock (players)
+            {
+                if (!stopped)
+                {
+                    if (!admitted) effects.Add((effect, ends));
+                    admitted = true;
+                    return true;
+                }
+            }
+            // A create may have committed its replay after Stop drained the fight.
+            ArenaHazards.RetireObjects(area, [effect]);
+            return false;
         });
-        return admitted && !stopped;
+        if (!stopped) return admitted;
+        // A shared removal cannot reach direct viewers, including earlier successful sends.
+        if (direct is not null)
+            foreach (var peer in direct)
+            {
+                try { await TrySendWorldRemoval(peer, effect, still: () => InFightArea(peer)); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
+            }
+        return false;
     }
 
     protected async Task RemoveEffect(uint effect)
@@ -370,14 +394,15 @@ abstract class AtlasBossFight
         foreach (var effect in effects.Where(e => e.Ends <= now).ToArray()) await RemoveEffect(effect.Id);
     }
 
-    protected async Task Voice(ushort line, ushort speaker, bool fromBoss = false)
+    protected async Task Voice(ushort line, ushort speaker, bool fromBoss = false, bool includeDead = false,
+        byte mode = 1)
     {
         // The Eater's callouts show subtitles but play silently without a source object.
-        foreach (var peer in Watchers())
+        foreach (var peer in includeDead ? Present() : Watchers())
         {
             // Direct connections encrypt their own buffer in place.
             var packet = fromBoss
-                ? InstanceNpcs.TextAudio(id, speaker, line, delayMs: 0, mode: 1)
+                ? InstanceNpcs.TextAudio(id, speaker, line, delayMs: 0, mode: mode)
                 : InstanceNpcs.TextAudio(0, speaker, line);
             await SendCue(peer, packet, $"{Name} NPCTextAudio {line}");
         }
@@ -413,9 +438,10 @@ abstract class AtlasBossFight
     protected async Task Hit(Player player, MonsterAttack attack, (int X, int Y) from)
     {
         if (!CanSend(player)) return;
+        Game.MonsterHitOutcome? outcome = null;
+        int hitEpoch = 0;
         try
         {
-            Game.MonsterHitOutcome? outcome = null;
             await Send(player, [], null, atGate: () =>
             {
                 if (!CurrentGameWork || !CanSend(player) || player.Paused || player.PlayerLife == 0 ||
@@ -423,11 +449,27 @@ abstract class AtlasBossFight
                 double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
                 outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), from, false,
                     player.NextActionSequence(), areaHit: true);
+                hitEpoch = player.IncomingHitEpoch;
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(player, id, outcome);
         }
-        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex)) { }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex))
+        {
+            if (outcome is not { Life: 0 } || !CurrentGameWork || !ReferenceEquals(player.Area, area)) return;
+            // The hit committed before the wire write. PresentMonsterHit may already have
+            // started death processing, so only finish the life that took this hit.
+            try
+            {
+                await PlayerDiedAtEpoch(player, $"death from {Name}", hitEpoch,
+                    DeathCause.Unspecified, InstanceProtocol.DeathKindNormal, area);
+            }
+            catch (Exception failure) when (ErebixDarkness.IsOutputFailure(player, failure)) { }
+            // PlayerDied advances the epoch before its own sends. A broken death screen
+            // still owes this death's idempotent boss-area hook.
+            try { await CampaignBossHelpers.OnPlayerDiedInBossArea(player, area, unchecked(hitEpoch + 1)); }
+            catch (Exception failure) when (ErebixDarkness.IsOutputFailure(player, failure)) { }
+        }
     }
 
     protected Task DamageOverTime(Player player, ArenaHazards.Exposure exposure, DamagePacket damagePerSecond,
@@ -523,8 +565,11 @@ abstract class AtlasBossFight
 
     internal void Stop()
     {
-        if (stopped) return;
-        stopped = true;
+        lock (players)
+        {
+            if (stopped) return;
+            stopped = true;
+        }
         boss.ActionGeneration++;
         if (shielding || Phases is { DamageTakenPercent: 0 })
             CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, shielding ? ImmunityRow : null);
