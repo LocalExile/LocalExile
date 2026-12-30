@@ -380,7 +380,7 @@ public static class OshabiEncounter
         e.State = state;
         e.Area = player.Area;
         e.Layout = player.Layout;
-        bool hasFlushed = HasFlushed(player.Instance) || HasFlushing(player.Instance);
+        bool hasFlushed = HasFlushing(player.Instance) || HasFlushed(player.Instance);
         e.PostKillEnvFaded = state.PostKillEnvFaded;
         e.Running = state.Started && (!state.PostKillDone || hasFlushed);
         if (state.Started && !state.PostKillDone && !state.PostKillEnvFaded)
@@ -762,8 +762,9 @@ public static class OshabiEncounter
     static async Task StepPostKill(Player player, Encounter e, Saved state, double now)
     {
         var instance = player.Instance;
+        bool flushing = HasFlushing(instance);
         var flushed = LoadFlushed(instance);
-        if (state.PostKillDone && flushed.Count == 0 && !HasFlushing(instance)) { e.Running = false; return; }
+        if (state.PostKillDone && !flushing && flushed.Count == 0) { e.Running = false; return; }
         if (!e.Running || double.IsNaN(e.PostKillAt) || now < e.PostKillAt) return;
         if (!e.PostKillEnvFaded)
         {
@@ -844,7 +845,7 @@ public static class OshabiEncounter
             }
             return;
         }
-        if (remaining > 0 || HasFlushed(instance) || HasFlushing(instance) || !e.Running) return;
+        if (remaining > 0 || HasFlushing(instance) || HasFlushed(instance) || !e.Running) return;
         state.PostKillDone = true;
         e.Running = false;
         Keep(player, state);
