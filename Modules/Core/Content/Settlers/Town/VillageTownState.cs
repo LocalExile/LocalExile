@@ -730,7 +730,10 @@ public sealed class VillageTownState
     sealed record WorkerSkillsBlob(uint FirstWord, uint LastWord, List<SkillBlob> Skills);
     sealed record SkillBlob(byte J, byte R);
     sealed record ShipCargoBlob(uint[] Exports, uint Elapsed, uint Total, double? ElapsedSec = null);
-    sealed record MapSummaryBlob(uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents, string CurrentMapName, string? Extra, double? PendingSec = null, long[]? CompletedRunIds = null);
+    sealed record MapSummaryBlob(
+        uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents,
+        string CurrentMapName, string? Extra,
+        double? PendingSec = null, long[]? CompletedRunIds = null);
     sealed record TownExtraState(
         uint GoldBurnRemainder,
         uint[] ProductionProgress,

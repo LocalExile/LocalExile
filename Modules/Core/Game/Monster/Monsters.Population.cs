@@ -337,7 +337,8 @@ public static partial class Game
                 if (hasGenericPackPoint) continue;
                 bool isMultiRoomGauntlet = rec.Rooms.Count > 1 || Math.Max(rec.W, rec.H) >= 5;
                 if (isMultiRoomGauntlet && requiredPackGrounds.Count > 0 && tileGrounds is not null
-                    && SubgraphHasWalkableGround(tileGrounds, walkable, x0, y0, x1, y1, layout.GridW, layout.GridH, requiredPackGrounds))
+                    && SubgraphHasWalkableGround(
+                        tileGrounds, walkable, x0, y0, x1, y1, layout.GridW, layout.GridH, requiredPackGrounds))
                     continue;
                 bossOnlySubgraphs.Add((x0, y0, x1, y1));
             }
@@ -648,7 +649,8 @@ public static partial class Game
         int gridW, int gridH,
         HashSet<string> requiredGrounds)
     {
-        if (grounds.TileWidth <= 0 || grounds.TileHeight <= 0 || grounds.Palette.Length == 0 || gridW <= 0 || gridH <= 0)
+        if (grounds.TileWidth <= 0 || grounds.TileHeight <= 0
+            || grounds.Palette.Length == 0 || gridW <= 0 || gridH <= 0)
             return false;
         int cx0 = Math.Clamp(x0, 0, gridW - 1);
         int cy0 = Math.Clamp(y0, 0, gridH - 1);

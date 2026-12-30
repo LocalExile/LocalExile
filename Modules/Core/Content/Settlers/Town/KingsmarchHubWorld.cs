@@ -267,7 +267,7 @@ public static class KingsmarchHubWorld
         if (changed) player.UpdateBarrier();
         if (toPresent.Length > 0)
         {
-            // Send all creates cleanly with ViewOf = null so AreaObjectRecords records every object for later joiners AND hot-reload recovery.
+            // Send creates with ViewOf = null so AreaObjectRecords records them for joiners and hot-reload.
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = null;
             try
@@ -284,8 +284,10 @@ public static class KingsmarchHubWorld
                         StateMachine = rec.CurrentStates,
                         IntVariables = rec.IntVariables,
                     };
-                    byte[] create = InstanceEntities.CreateObject(rec.EntityId, InstanceEntities.ObjectTypeHash(obj.Type), qObj.Blob());
-                    string log = $"0x02bb kingsmarch {obj.Type.Split('/')[^1]} 0x{rec.EntityId:x} at ({obj.X}, {obj.Y})";
+                    byte[] create = InstanceEntities.CreateObject(
+                        rec.EntityId, InstanceEntities.ObjectTypeHash(obj.Type), qObj.Blob());
+                    string tail = obj.Type.Split('/')[^1];
+                    string log = $"0x02bb kingsmarch {tail} 0x{rec.EntityId:x} at ({obj.X}, {obj.Y})";
                     await G.SendWorldCreate(player, rec.EntityId, () => create, log, wake: true, awaitBirth: false);
                 }
             }
@@ -760,15 +762,22 @@ public static class KingsmarchHubWorld
         if (!IsKingsmarch(player) || !TryGetOrRebuildVisuals(player, out var visuals))
             return;
 
+        TownScope? ownerScope;
         lock (visuals.Gate)
         {
             visuals.PresentedPlayers.Add(player);
-            if (visuals.OwnerScope is { } owner && owner != townState.Scope)
-                return;
+            ownerScope = visuals.OwnerScope;
+        }
+        if (ownerScope is { } owner && owner != townState.Scope)
+        {
+            var ownerTownState = VillageTownService.GetState(owner.Account, owner.League);
+            await SendMapButtonsForViewerAsync(player, visuals, ownerTownState);
+            return;
         }
 
         var updates = new List<(uint Id, byte SmIdx, StateMachineData Sm, string Log)>();
-        var mapButtonSnapshots = new List<(uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)>();
+        var mapButtonSnapshots = new List<(
+            uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)>();
 
         lock (townState.Gate)
         {
@@ -947,8 +956,15 @@ public static class KingsmarchHubWorld
             {
                 foreach (var (id, smIdx, sm, log) in updates)
                 {
-                    try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}"); }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+                    try
+                    {
+                        await G.SendWorldRecord(
+                            player, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}");
+                    }
+                    catch (Exception ex) when (ex is IOException
+                        or ObjectDisposedException or InvalidOperationException)
+                    {
+                    }
                 }
             }
             else
@@ -957,8 +973,15 @@ public static class KingsmarchHubWorld
                 {
                     foreach (var (id, smIdx, sm, log) in updates)
                     {
-                        try { await G.SendWorldRecord(recipient, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}"); }
-                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+                        try
+                        {
+                            await G.SendWorldRecord(
+                                recipient, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}");
+                        }
+                        catch (Exception ex) when (ex is IOException
+                            or ObjectDisposedException or InvalidOperationException)
+                        {
+                        }
                     }
                 }
             }
@@ -972,7 +995,8 @@ public static class KingsmarchHubWorld
 
     static Task SendMapButtonsForViewerAsync(Player player, InstanceVisuals visuals, VillageTownState townState)
     {
-        var snapshots = new List<(uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)>();
+        var snapshots = new List<(
+            uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)>();
         lock (townState.Gate)
         {
             lock (visuals.Gate)
@@ -993,7 +1017,8 @@ public static class KingsmarchHubWorld
 
     static async Task SendMapButtonSnapshotsForViewerAsync(
         Player recipient,
-        List<(uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)> snapshots)
+        List<(uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers,
+            IReadOnlyList<string>? Names)> snapshots)
     {
         if (recipient.Closed || recipient.LeavingArea) return;
         int visible = recipient.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfMappingTalkIsla) ? 1 : 0;
@@ -1005,7 +1030,6 @@ public static class KingsmarchHubWorld
             {
                 var next = ServerSm([visible, 0, 0, active, runners], timers, names);
                 if (cache.TryGetValue(id, out var prev) && StateEquals(prev, next)) continue;
-                cache[id] = next;
                 toSend.Add((id, smIdx, dIdx, next));
             }
         }
@@ -1017,12 +1041,17 @@ public static class KingsmarchHubWorld
         {
             foreach (var (id, smIdx, dIdx, sm) in toSend)
             {
+                if (recipient.Closed || recipient.LeavingArea) break;
                 try
                 {
                     await G.SendWorldRecord(recipient, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm),
                         $"0x02bc kingsmarch map button {dIdx} (visible={visible})");
+                    if (!recipient.Closed && !recipient.LeavingArea)
+                        lock (cache) cache[id] = sm;
                 }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+                {
+                }
             }
         }
         finally { Program.ViewOf.Value = previousView; }
@@ -1030,7 +1059,7 @@ public static class KingsmarchHubWorld
 
     // ---- Initial StateMachine & variable builders -------------------------------------------------------------------
 
-    // Mark all server-driven states Overridden (0x02) so FUN_141e42a90 keeps them instead of resetting meta_flags==1 states to type defaults.
+    // Mark all server-driven states Overridden (0x02) so FUN_141e42a90 keeps them instead of resetting defaults.
     static readonly IReadOnlySet<int>[] OverriddenCache =
         Enumerable.Range(0, 12).Select(n => (IReadOnlySet<int>)Enumerable.Range(0, n).ToHashSet()).ToArray();
 
@@ -1086,7 +1115,7 @@ public static class KingsmarchHubWorld
                 int dIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.MapDeviceCount - 1);
                 int active = MapDeviceActiveState(state.MapDevices[dIdx]);
                 int runners = CountWorkersOnJobLocked(state, (byte)(VillageData.JobMappingFirst + dIdx));
-                // Shared AreaObjectRecords stays at safe default visible=0 (with Overridden); per-viewer SendMapButtonsForViewerAsync sends each player's unlock state.
+                // Shared AreaObjectRecords stays at visible=0 (Overridden); per-viewer updates send unlock state.
                 return ServerSm([0, 0, 0, active, runners], timers, names);
             }
             case TypeMapDevicePortal:
@@ -1123,7 +1152,9 @@ public static class KingsmarchHubWorld
                 bool haveDis = state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0;
                 bool isMin = mine > 0 && HasAnyPendingOreLocked(state) && !outOfGold;
                 bool isSme = smelt > 0 && HasAnyRawOreLocked(state) && !outOfGold;
-                return ServerSm([outOfGold ? 1 : 0, idle, dis, mine, smelt, haveDis ? 1 : 0, isMin ? 1 : 0, isSme ? 1 : 0], timers, names);
+                return ServerSm(
+                    [outOfGold ? 1 : 0, idle, dis, mine, smelt, haveDis ? 1 : 0, isMin ? 1 : 0, isSme ? 1 : 0],
+                    timers, names);
             }
             default:
             {

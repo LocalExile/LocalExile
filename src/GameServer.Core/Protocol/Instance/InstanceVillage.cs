@@ -92,8 +92,9 @@ public static class InstanceVillage
         MapDeviceCurrentMapName = 0x0d,
     }
 
-    /// <summary>Event byte <c>a</c> shared by S→C <c>0x02c9</c> subtags <c>0x0b</c> (<see cref="ServerOp.ToastNotificationA"/>)
-    /// and <c>0x0c</c> (<see cref="ServerOp.ToastNotificationB"/>) (<c>FUN_141767f60</c>, <c>FUN_1404fc300</c>).</summary>
+    /// <summary>Event byte <c>a</c> shared by S→C <c>0x02c9</c> subtags <c>0x0b</c>
+    /// (<see cref="ServerOp.ToastNotificationA"/>) and <c>0x0c</c> (<see cref="ServerOp.ToastNotificationB"/>)
+    /// (<c>FUN_141767f60</c>, <c>FUN_1404fc300</c>).</summary>
     public enum ToastKind : byte
     {
         NoGold = 0,

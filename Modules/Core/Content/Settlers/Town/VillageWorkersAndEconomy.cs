@@ -511,12 +511,13 @@ public static class VillageWorkersAndEconomy
         double farmingSpeedMult = Math.Max(0.0, settings.FarmingSpeedMultiplier);
         double cropYieldMult = Math.Max(0.0, settings.CropYieldMultiplier);
 
-        // 1. Mining (VillageProduction rows 0..4) and Smelting (rows 5..9), two-pass per JobType (FUN_1424c5250).
-        // Pass 1 runs rows with assigned workers and pools unused capacity from depleted rows by JobType.
-        // Pass 2 distributes that spillover across remaining non-depleted rows of the same JobType in table order
-        // (Verisium -> Bismuth -> Amber -> Orichalcum -> Crimson).
-        changed |= SimulateSpilloverGroupLocked(state, dtSeconds, VillageData.JobTypeMining, miningMult, depletedRow, depletedStock);
-        changed |= SimulateSpilloverGroupLocked(state, dtSeconds, VillageData.JobTypeSmelting, smeltingMult, depletedRow, depletedStock);
+        // 1. Smelting (rows 5..9) before Mining (rows 0..4), two-pass per JobType (FUN_1424c5250).
+        // Running smelting first keeps pre-step raw-ore availability aligned with EarliestInputDepletionSecondsLocked
+        // so newly mined ore never invalidates pre-step spillover depletion predictions within the same step.
+        changed |= SimulateSpilloverGroupLocked(
+            state, dtSeconds, VillageData.JobTypeSmelting, smeltingMult, depletedRow, depletedStock);
+        changed |= SimulateSpilloverGroupLocked(
+            state, dtSeconds, VillageData.JobTypeMining, miningMult, depletedRow, depletedStock);
 
         // 2. Farming (VillageProduction rows 10..14 -> Crops Wheat..Blue Zanthimum, driven by 6 plots with VillageFarmAdjacency).
         if (farmingSpeedMult > 0.0 && cropYieldMult > 0.0)
@@ -584,7 +585,8 @@ public static class VillageWorkersAndEconomy
 
                 if (produced > 0)
                 {
-                    state.Resources[prod.OutputResource] = SaturatingAdd(state.Resources[prod.OutputResource], produced);
+                    state.Resources[prod.OutputResource] =
+                        SaturatingAdd(state.Resources[prod.OutputResource], produced);
                     changed = true;
                 }
                 if (state.ProductionProgress[prodRow] != newProgress)
@@ -660,11 +662,14 @@ public static class VillageWorkersAndEconomy
             uint prevProg = state.ProductionProgress[prod.Row];
             decimal totalWorkDec = rowWork + prevProg;
             long totalWork = totalWorkDec >= long.MaxValue ? long.MaxValue : (long)Math.Floor(totalWorkDec);
-            // Apply the event's rounding floor in Pass 1 only when no spillover feeds this row; otherwise Pass 2
-            // applies it after combining Pass 1 work with spillover so excess work is never double-counted.
+            // Bridge only sub-unit float64 rounding loss in Pass 1 when no spillover feeds this row.
             bool floorDeferredToPass2 = prod.Row == firstNonDepletedRow && hasSpilloverSource;
             if (prod.Row == depletedRow && depletedRemaining > 0 && !floorDeferredToPass2)
-                totalWork = Math.Max(totalWork, depletedRemaining * costPerItem);
+            {
+                long deficit = depletedRemaining * costPerItem - totalWork;
+                if (deficit > 0 && deficit < costPerItem)
+                    totalWork = depletedRemaining * costPerItem;
+            }
 
             long produced = totalWork / costPerItem;
             uint newProgress = (uint)(totalWork % costPerItem);
@@ -684,7 +689,8 @@ public static class VillageWorkersAndEconomy
                 if (produced > 0)
                 {
                     state.Resources[inputRes] -= (uint)produced;
-                    state.Resources[prod.OutputResource] = SaturatingAdd(state.Resources[prod.OutputResource], produced);
+                    state.Resources[prod.OutputResource] =
+                        SaturatingAdd(state.Resources[prod.OutputResource], produced);
                     changed = true;
                 }
             }
@@ -721,7 +727,11 @@ public static class VillageWorkersAndEconomy
             decimal totalWorkDec = spillover + prevProg;
             long totalWork = totalWorkDec >= long.MaxValue ? long.MaxValue : (long)Math.Floor(totalWorkDec);
             if (prod.Row == depletedRow && depletedRemaining > 0)
-                totalWork = Math.Max(totalWork, depletedRemaining * costPerItem);
+            {
+                long deficit = depletedRemaining * costPerItem - totalWork;
+                if (deficit > 0 && deficit < costPerItem)
+                    totalWork = depletedRemaining * costPerItem;
+            }
 
             long produced = totalWork / costPerItem;
             uint newProgress;

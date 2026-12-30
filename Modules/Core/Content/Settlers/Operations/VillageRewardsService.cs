@@ -63,8 +63,16 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
     public void ClearSession(Player player) => _sessions.TryRemove(player, out _);
 
-    /// <summary>Appends newly generated reward items to <c>village_reward_items</c> via <see cref="IOperationsHost"/>.</summary>
-    public int AddRewards(string account, string league, byte sourceKind, int sourceIndex, IReadOnlyList<Item> items, ModCatalog? mods, long runId = 0)
+    /// <summary>Appends newly generated reward items to <c>village_reward_items</c>.</summary>
+    public int AddRewards(
+        string account, string league, byte sourceKind, int sourceIndex,
+        IReadOnlyList<Item> items, ModCatalog? mods) =>
+        AddRewards(account, league, sourceKind, sourceIndex, items, mods, 0);
+
+    /// <summary>Appends newly generated reward items to <c>village_reward_items</c> for a run.</summary>
+    public int AddRewards(
+        string account, string league, byte sourceKind, int sourceIndex,
+        IReadOnlyList<Item> items, ModCatalog? mods, long runId)
     {
         if (items.Count == 0) return 0;
         return host.MutateSnapshot(account, league, snap =>
@@ -85,7 +93,12 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }, persistNow: true);
     }
 
-    public bool HasAnyRewards(string account, string league, byte? sourceKind = null, int? sourceIndex = null, long? runId = null)
+    public bool HasAnyRewards(
+        string account, string league, byte? sourceKind = null, int? sourceIndex = null) =>
+        HasAnyRewards(account, league, sourceKind, sourceIndex, null);
+
+    public bool HasAnyRewards(
+        string account, string league, byte? sourceKind, int? sourceIndex, long? runId)
     {
         var snap = host.ReadSnapshot(account, league);
         if (snap is null) return false;

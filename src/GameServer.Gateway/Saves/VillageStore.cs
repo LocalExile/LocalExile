@@ -187,7 +187,8 @@ public static class VillageStore
             r.NextResult();
             var rewards = new List<RewardItemRow>();
             while (r.Read())
-                rewards.Add(new(r.GetInt64(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetString(5))
+                rewards.Add(new(
+                    r.GetInt64(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetString(5))
                 {
                     RunId = r.GetInt64(6),
                 });
@@ -396,7 +397,8 @@ public static class VillageStore
         foreach (var row in rows)
         {
             using var c = db.Command(
-                "INSERT INTO village_reward_items (account, league, source_kind, source_index, slot_x, slot_y, item_json, run_id) " +
+                "INSERT INTO village_reward_items " +
+                "(account, league, source_kind, source_index, slot_x, slot_y, item_json, run_id) " +
                 "VALUES ($a, $l, $sk, $si, $x, $y, $ij, $rid)",
                 ("$a", account), ("$l", league), ("$sk", row.SourceKind), ("$si", row.SourceIndex),
                 ("$x", row.SlotX), ("$y", row.SlotY), ("$ij", row.ItemJson), ("$rid", row.RunId));

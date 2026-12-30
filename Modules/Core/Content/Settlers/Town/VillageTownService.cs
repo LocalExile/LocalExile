@@ -407,7 +407,8 @@ public static class VillageTownService
 
         CheckSpilloverDepletionLocked(state, VillageData.JobTypeMining, Math.Max(0.0, settings.MiningSpeedMultiplier),
             ref earliest, ref productionRow, ref inputStock);
-        CheckSpilloverDepletionLocked(state, VillageData.JobTypeSmelting, Math.Max(0.0, settings.SmeltingSpeedMultiplier),
+        CheckSpilloverDepletionLocked(
+            state, VillageData.JobTypeSmelting, Math.Max(0.0, settings.SmeltingSpeedMultiplier),
             ref earliest, ref productionRow, ref inputStock);
         return earliest;
     }
@@ -429,7 +430,10 @@ public static class VillageTownService
         for (int i = 0; i < prods.Count; i++)
         {
             var prod = prods[i];
-            if (prod.Row >= VillageData.ProductionCount || prod.InputResource is not int inRes || prod.JobRow is not byte jobRow) continue;
+            if (prod.Row >= VillageData.ProductionCount
+                || prod.InputResource is not int inRes
+                || prod.JobRow is not byte jobRow)
+                continue;
             if (jobRow >= VillageData.Jobs.Count || VillageData.Jobs[jobRow].JobType != jobType) continue;
 
             uint stock = state.Resources[inRes];
@@ -446,7 +450,10 @@ public static class VillageTownService
         for (int i = 0; i < prods.Count; i++)
         {
             var prod = prods[i];
-            if (prod.Row >= VillageData.ProductionCount || prod.InputResource is not int inRes || prod.JobRow is not byte jobRow) continue;
+            if (prod.Row >= VillageData.ProductionCount
+                || prod.InputResource is not int inRes
+                || prod.JobRow is not byte jobRow)
+                continue;
             if (jobRow >= VillageData.Jobs.Count || VillageData.Jobs[jobRow].JobType != jobType) continue;
 
             uint stock = state.Resources[inRes];
@@ -495,7 +502,8 @@ public static class VillageTownService
         var info = VillageData.Jobs[job];
         return info.JobType switch
         {
-            VillageData.JobTypeMining => info.SubIndex < 5 && HasAnyResourceLocked(state, VillageData.ResPendingIron, 5),
+            VillageData.JobTypeMining =>
+                info.SubIndex < 5 && HasAnyResourceLocked(state, VillageData.ResPendingIron, 5),
             VillageData.JobTypeSmelting => info.SubIndex < 5 && HasAnyResourceLocked(state, VillageData.ResIronOre, 5),
             VillageData.JobTypeFarming => info.SubIndex < VillageData.FarmPlotCount
                 && state.FarmPlotCropResource[info.SubIndex] is >= VillageData.ResWheat and <= VillageData.ResOrbisfera,
