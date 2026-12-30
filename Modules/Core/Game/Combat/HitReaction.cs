@@ -292,7 +292,8 @@ public static partial class Game
         // A monster that cannot be stunned now is not stunned by this hit later either, so the pre-roll and the stun agree.
         // A stun the caller passes in as won (Rampage's tiers) is applied without this check, so its cull is too.
         if (!stun.PreRolledWon && (!HitReaction.CanStun(m, now, stun.Blocked)
-            || random.NextDouble() * 100 >= HitReaction.EffectiveChance(stun, HitReaction.Threshold(m), hasEnergyShield)))
+            || random.NextDouble() * 100 >= HitReaction.EffectiveChance(stun, HitReaction.Threshold(m),
+                hasEnergyShield)))
         {
             stun = stun with { Failed = true };
             return cull;
