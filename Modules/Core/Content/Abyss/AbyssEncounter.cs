@@ -1405,7 +1405,8 @@ public sealed partial class AbyssEncounter
             var at = RewardCell(layout, aim, state.PitCell, player.Walk.Position(AreaTime(player)));
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
             placed.Add((player.Instance.Ground.Add(ground, player), ground,
-                $"Abyss chest drops {drops[i].Type.Name} (item level {drops[i].Item.ItemLevel}) at ({at.X}, {at.Y})"));
+                $"Abyss chest drops {ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drops[i].Type.Name} " +
+                    $"(item level {drops[i].Item.ItemLevel}) at ({at.X}, {at.Y})"));
         }
         // The items are on the ground now. Retail (a 3.30 capture, 4 chests) shows the first 10 frames after the lid's
         // 0x1bd, while the open clip (666 ms) still plays, and then one per frame.

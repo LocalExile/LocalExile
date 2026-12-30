@@ -860,7 +860,8 @@ static partial class LegionMonolith
             var at = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * ring), box.Y + (int)Math.Round(Math.Sin(angle) * ring)));
             var ground = new WorldItemObject(at.X, at.Y, items[i].Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            placed.Add((id, ground, $"Legion chest 0x{box.Id:x} drops {items[i].Name} x{items[i].Item.StackSize}"));
+            string name = global::Game.ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? items[i].Name;
+            placed.Add((id, ground, $"Legion chest 0x{box.Id:x} drops {name} x{ground.Item.StackSize}"));
         }
         return placed;
     }

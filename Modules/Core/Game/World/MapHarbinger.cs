@@ -895,7 +895,8 @@ public static partial class MapHarbinger
             var ground = new WorldItemObject(cell.X, cell.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
             await SendGroundItem(player, id, ground,
-                $"harbinger: {label} drops {drop.Item.StackSize}x {drop.Type.Name}", justDropped: true);
+                $"harbinger: {label} drops {ground.Item.StackSize}x " +
+                    $"{ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name}", justDropped: true);
         }
     }
 

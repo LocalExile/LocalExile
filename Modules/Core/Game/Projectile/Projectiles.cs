@@ -3206,7 +3206,7 @@ public static partial class Game
     }
 
     // A newly created session starts at zero, even when the encounter is already in progress.
-    static ProjectileSession EncounterProjectiles(Player player)
+    internal static ProjectileSession EncounterProjectiles(Player player)
     {
         if (player.ProjectileRuntime is { Active: true } current) return current;
         var session = ProjectilesFor(player);

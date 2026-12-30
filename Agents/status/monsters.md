@@ -484,6 +484,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The home arena uses native skill IDs from 0x4000 for the body and both apparition forms.
   Corridor walls, meteor mazes, rotating beams and clone volleys run on the area clock.
   Storm radii, projection timing and AI weights remain provisional.
+  Uber Sirus's Thread of Hope has the Massive ring; Sirus's rolls one of the four smaller ones (not checked live).
   See [Sirus](../docs/game/sirus.md) and [client actions](../docs/game/sirus-client.md).
 - Daresso's Dream pit waves release Rotten Gladiators with their wave and count them toward gate clearance.
 - Maven arena re-entry, Al-Hezmin's Citadel and Colosseum Daresso's model swaps verified live in 3.29.3d.

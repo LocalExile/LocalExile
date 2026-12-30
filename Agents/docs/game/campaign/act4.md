@@ -35,8 +35,8 @@ before the act was built. What differs from them:
   the Resonator (from the server's own rooms: `ascent_summit_01.arm` is not in room-points) are created.
 - `a4q1-KillGuardians` is not set (log rows 5–12): no data sets or clears it and the "complete" rows need it missing.
 - The dream portals (Crystal Veins ↔ Kaom's and Daresso's Dreams) and the Oriath Portal (`a5q1-UsedResonator`) are
-  room-line exits of the generated layouts; the whole act is played through exits and waypoints. Not created: the beast
-  wall and the arena machinery (cosmetic).
+  room-line exits of the generated layouts; the whole act is played through exits and waypoints. Not created: the arena
+  machinery other than what `DaressoKaomEncounters` creates or gates (cosmetic).
 - `/quest_preset Act3Complete` now completes the preset's quests, which brings `a3q10-KilledDominus` (the gate of
   every Act 4 area).
 
@@ -44,7 +44,7 @@ before the act was built. What differs from them:
 
 Bosses are listed with MonsterVarieties Id and row. "NPC" means MonsterCatalog does not support the NPC component.
 "pt" is the room point the boss uses in its room's `.arm`. The server places a unique boss only at a point named
-exactly `mapboss`.
+exactly `mapboss`; `DaressoKaomEncounters` reads the Colosseum's `mapboss1..4` points from the generated level.
 
 | WorldAreas Id | Name | Lvl | WP | Gateway | EndQuestFlags | Unique bosses (MV Id, spawnable?) | Quest objects / NPCs (type, tile/room) |
 |---|---|---|---|---|---|---|---|
@@ -68,7 +68,7 @@ Room-points coverage (`data/room-points.json`): `hub_1.arm`, `town.arm`, `boss_e
 `core_entrance_1.arm` are fitted. These rooms are not fitted, so their objects and boss points have no position today:
 `rapture_1.arm`, `deshret_quest.arm`, the Dried Lake `boss_N.arm` (only the `%area%-vollpack` points were kept), the
 Colosseum `boss_1.arm`/`gladiators.arm`, the Harvest `organ_1..3.arm`/`boss_1.arm`/`boss_2.arm` and
-`ascent_summit_01.arm`.
+`ascent_summit_01.arm`. The Colosseum points are read from the generated level instead (see above).
 
 ## a4q1 "The Eternal Nightmare" (Quest row 34, main)
 **Start:** entering The Aqueduct (`Visited-4_1`, QS Order 28 "Talk to Dialla").

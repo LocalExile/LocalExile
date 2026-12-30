@@ -1018,7 +1018,8 @@ public static class CampaignChests
                 at = DropPosition(player, (chest.X, chest.Y), rolled);
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            placed.Add((id, ground, $"campaign chest {def.Name} drops {drop.Type.Name}"));
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            placed.Add((id, ground, $"campaign chest {def.Name} drops {name}"));
         }
         return placed;
     }

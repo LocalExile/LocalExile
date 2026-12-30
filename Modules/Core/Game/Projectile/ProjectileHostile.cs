@@ -1580,6 +1580,8 @@ public static partial class Game
             && (player.Paused || player.Immune
                 || !SpiralShot(shot.Attack) && !StagedSourcePresent(player, shot))) return ProjectileHitResult.Miss;
         if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
+        if (contact.IsArea && shot.AreaSight is { } sees && (session.Actor(contact.Target, contact.At) is not { } seen
+            || !sees(contact, seen.Position(contact.At)))) return ProjectileHitResult.Miss;
         // A wall stops this server's lobbed shots too, and the burst on its face stays on the side the shot came from.
         // A fall from above (Firestorm) has no flight for a wall to stop.
         if (contact.IsArea && contact.Projectile.Profile.Lobbed && !shot.FromAbove
@@ -1794,12 +1796,21 @@ public static partial class Game
     internal static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
         MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
         ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null,
-        bool logRelease = true)
+        bool logRelease = true) =>
+        ReleaseMercenaryProjectiles(player, peers, id, source, attack, projectile, primary, at, direction, sequence,
+            configure, 10, logRelease);
+
+    /// <summary>As above, for a volley aimed <paramref name="aimCells"/> cells from its release.</summary>
+    internal static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
+        MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
+        ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure,
+        double aimCells, bool logRelease)
     {
         var area = player.Area;
         int action = source.ActionGeneration;
         var origin = ProjectileSession.Vector(at);
-        var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
+        var aim = ((int)Math.Round(origin.X + direction.X * aimCells),
+            (int)Math.Round(origin.Y + direction.Y * aimCells));
         var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
         int? steelSpent = null;
         ProjectileOffense.LancingSteelHitSeries? steelHits = null;
@@ -1960,6 +1971,8 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public uint? ExcludedTargetId { get; init; }
     public bool FromAbove { get; init; }
     public DamagePacket? AreaDamage { get; init; }
+    /// <summary>Whether the shot's blast reaches a target at a position (walls). Null: it ignores terrain.</summary>
+    internal Func<ProjectileDamage, ProjectileVector, bool>? AreaSight { get; init; }
     public MonsterGroundSpec? CausticTrail { get; init; }
     public MonsterDebuffSpec? TravelDebuff { get; init; }
     /// <summary>A hit window the shots of one cast share. Null: each shot hits by its own rule.</summary>

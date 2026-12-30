@@ -998,3 +998,18 @@ A Unique Relic's lines are read from its catalog definition while the run lasts 
 "The Herald of the Scourge deals / takes % more or less Damage" are final factors on her from her spawn. The First
 Crest converts the run's Aureus, with what her own room gave, when she dies: 30,000 Experience for each of the first
 10,000, before the level penalty (wiki). Its Relic and Tainted Currency variants are not in the catalog.
+
+## Allflame: Blessings of the Deep
+
+Allflame runs scatter the five Offerings to the Brine King and the Altar of the Deep (`DeepwaterAltars`).
+
+- A Blessing goes to every player in the area; the same one a second time empowers it.
+- A right-click on its icon ends it; a same-instance reload keeps it, a new login does not.
+- While held, currency a holder's drop roll makes can turn rarer (10%, 20% empowered; none in Ruthless).
+  The owner of the drop roll decides, not the recipient.
+- Their `BuffDefinitions` rows have `CancelOnDeath` 0: death and a checkpoint resurrection keep them.
+- The Altar of the Deep picks uniformly among the Blessings the clicker does not yet hold empowered, or among all
+  five when they hold them all so.
+- Guesses: the free click, placement, weights, the Altar of the Deep's uniform pick and its narrowing, one roll per
+  dropped stack, and that leaving the area ends the Blessings.
+- Not built: the wiki's "certain combinations" that also empower, and the mercenaries' Blessing rows.

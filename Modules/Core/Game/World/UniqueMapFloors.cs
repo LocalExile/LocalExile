@@ -18,7 +18,8 @@ using static Program;
 /// </list>
 /// The floors come from the area's forward local transitions in X order: a floor ends halfway between its exit and the
 /// next floor's arrival (both maps lay their floors out left to right). Spiders do not hold Oba's rooms shut (poewiki).
-/// Not modelled: the area level's +1 a floor, the Doomed debuff's skull, the stairs' and doors' own animations.
+/// Not modelled: the stairs' and doors' own animations. The area level's +1 a floor is
+/// modelled for both unique maps: the Coward's Trial's waves and its boss use FloorLevel, Oba's rooms use LevelAt.
 /// </summary>
 public static class UniqueMapFloors
 {
@@ -29,6 +30,7 @@ public static class UniqueMapFloors
         ObaKillPlayer = 158, Oba75 = 159, Oba50 = 160, Oba25 = 161, CowardsNextWave = 162, CowardsRoomClear = 163,
         CowardsLevelClear = 164, ObaCompleted = 277;
 
+    const ushort ObaDoomedBuffRow = 270; // BuffDefinitions: oba_death_buff, "Doomed"
     const int WavesPerFloor = 6;
     const double WaveSeconds = 40, ObaSoloSeconds = 540, ObaPartySeconds = 360;
     const string SpawnerPrefix = "Metadata/Monsters/Skeletons/CowardsTrial/", SpawnerObject = "Metadata/Terrain/EndGame/MapCowardsTrial/Objects/Spawner";
@@ -81,6 +83,8 @@ public static class UniqueMapFloors
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public Floor[] Floors = [];
+        // The floors' bounds for LevelAt, which is asked before the first tick lays Floors out.
+        public Floor[]? Bounds;
         public bool Done;
         // Oba's timer.
         public double TimerStart = -1, TimerLength;
@@ -201,8 +205,18 @@ public static class UniqueMapFloors
                 {
                     run.Done = true;
                     player.Instance.SetState(DoneFlag);
-                    await Tell(player, ObaCompleted);
-                    await CompleteMap(player, "Oba's fifth room");
+                    // Taken now: the player ticking may leave the trove during the sends below.
+                    var doomed = CampaignBossHelpers.ActivePlayers(player);
+                    try
+                    {
+                        await Tell(player, ObaCompleted);
+                        await CompleteMap(player, "Oba's fifth room");
+                    }
+                    finally
+                    {
+                        foreach (var p in doomed.Union(CampaignBossHelpers.ActivePlayers(player)))
+                            await Isolated("Doomed removal", () => RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow));
+                    }
                 }
                 else await Tell(player, ObaDoorUnlocked);
             }
@@ -214,8 +228,8 @@ public static class UniqueMapFloors
     const string ObaTreasureKey = "UniqueMapFloors.ObaTreasure";
 
     // Oba's treasure room (poewiki): two rare Ornate Strongboxes on the room's own spots and his three unique boxes on
-    // the room's ObaChest1-3 points (falling back to between the Ornate boxes if absent), at the room's area level (+5).
-    // Once per instance, kept in its content state.
+    // the room's ObaChest1-3 points (falling back to between the Ornate boxes if absent). The Ornate boxes roll their
+    // mods at area level +5; contents and guards are area level. Once per instance, kept in its content state.
     static async Task PlaceObaTreasure(Player player, Run run)
     {
         if (player.Instance.ContentState.ContainsKey(ObaTreasureKey) || run.Floors.Length == 0) return;
@@ -259,7 +273,7 @@ public static class UniqueMapFloors
     static async Task RefreshGates(Player runner)
     {
         foreach (var p in CampaignBossHelpers.ActivePlayers(runner))
-            await UpdateShownTransitions(p, "unique map floor cleared");
+            await Isolated("Floor gate update", () => UpdateShownTransitions(p, "unique map floor cleared"));
     }
 
     // The floor's hostile monsters still standing (or not yet created on a client), spiders aside in Oba's rooms.
@@ -294,6 +308,17 @@ public static class UniqueMapFloors
 
     static byte FloorLevel(Player player, Floor floor) =>
         (byte)Math.Clamp((MapRunOf(player)?.Area.Level ?? 68) + Math.Max(0, floor.Index - 1), 1, 100);
+
+    /// <summary>The level a monster placed at x plays at: Oba's trove raises it one per room after the first
+    /// (poewiki), every other area keeps the given level.</summary>
+    public static byte LevelAt(Player player, byte level, double x)
+    {
+        if (player.Layout.Id != ObasTrove) return level;
+        // Asked for every spawn: the bounds are worked out once an instance.
+        var run = Runs.GetValue(player.Instance, _ => new Run());
+        var floor = (run.Bounds ??= FloorsOf(player)).FirstOrDefault(f => f.Contains(x));
+        return floor is null ? level : (byte)Math.Clamp(level + Math.Max(0, floor.Index - 1), 1, 100);
+    }
 
     static async Task SpawnTrialBoss(Player player, Floor floor, PlacedTileObject spot)
     {
@@ -359,6 +384,7 @@ public static class UniqueMapFloors
         return id != 0;
     }
 
+    // A 4-part save holds no next step time: a countdown already begun takes its next step at once.
     static void RestoreObaTimer(Player player, Run run)
     {
         if (player.Layout.Id != ObasTrove || !player.Instance.ContentState.TryGetValue(ObaTimerKey, out var saved)) return;
@@ -374,11 +400,14 @@ public static class UniqueMapFloors
             run.TimerStage = stage;
             run.Countdown = countdown;
         }
+        if (parts.Length >= 5
+            && double.TryParse(parts[4], System.Globalization.CultureInfo.InvariantCulture, out double next))
+            run.NextCountdownAt = next;
     }
 
     static void SaveObaTimer(Player player, Run run) =>
         player.Instance.ContentState[ObaTimerKey] = string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"{run.TimerStart:R},{run.TimerLength:R},{run.TimerStage},{run.Countdown}");
+            $"{run.TimerStart:R},{run.TimerLength:R},{run.TimerStage},{run.Countdown},{run.NextCountdownAt:R}");
 
     // Oba's "Area becomes fatal after some time": 9 minutes alone, 6 in a party, his lines at each quarter, then his count.
     static async Task ObaTimer(Player player, Run run, double now)
@@ -386,7 +415,7 @@ public static class UniqueMapFloors
         if (MapModsOf(player)?.Get(Stat.DisplayMapHasOxygen) is not > 0) return;
         var players = CampaignBossHelpers.ActivePlayers(player);
         foreach (var p in players)
-            if (run.Greeted.Add(p) && !run.Done) await TellOne(p, ObaPlayerJoined);
+            if (run.Greeted.Add(p) && !run.Done) await Isolated("Oba greeting", () => TellOne(p, ObaPlayerJoined));
         if (run.Done || !IsMonsterRunner(player)) return;
         bool timerChanged = false;
         if (run.TimerStart < 0)
@@ -413,6 +442,16 @@ public static class UniqueMapFloors
         run.NextCountdownAt = now + 1;
         if (--run.Countdown > 0)
         {
+            // Doomed until the countdown ends: the seconds are multiplied by the player's effect-time rate, which
+            // ApplyPlayerDebuff divides them by, so that rate does not shorten it. Each count waits for a tick a second
+            // after the last, so the skull can still go out a fraction of a second before the kill. An immune player
+            // is not killed (below) and gets none; ApplyPlayerDebuff refuses one in the Grace Period.
+            foreach (var p in players)
+                if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !p.Paused && !p.Immune
+                    && !HasPlayerDebuff(p, ObaDoomedBuffRow))
+                    await Isolated("Doomed apply", () => AddPlayerDebuff(p, ObaDoomedBuffRow, 0,
+                        new Dictionary<uint, int>(),
+                        run.Countdown * RecipientEffectTime.Rate(2, PlayerStatValues(p).GetValueOrDefault), true));
             SaveObaTimer(player, run);
             await Tell(player, ObaFinalCountdown, run.Countdown.ToString());
             return;
@@ -426,18 +465,33 @@ public static class UniqueMapFloors
         run.Countdown = 0;
         foreach (var p in players)
         {
-            if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || p.Immune) continue;
+            // One in the Grace Period is left until it ends, as by the areas' other hazards.
+            if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || p.Paused || p.Immune || InGracePeriod(p)) continue;
             p.PlayerLife = 0;
             p.EnergyShield.Empty();
-            await SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)");
-            await SendPlayerEnergyShield(p);
-            await PlayerDied(p, "consumed by Oba's corruption", cause: DeathCause.ObaCorruption);
+            // The life is already 0, so no later tick retries this player: a failed send must not skip the death.
+            await Isolated("Oba kill send",
+                () => SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)"));
+            await Isolated("Oba shield send", () => SendPlayerEnergyShield(p));
+            await Isolated("Oba kill",
+                () => PlayerDied(p, "consumed by Oba's corruption", cause: DeathCause.ObaCorruption));
         }
     }
 
     static async Task Tell(Player runner, ushort id, string? arg = null)
     {
-        foreach (var p in CampaignBossHelpers.ActivePlayers(runner)) await TellOne(p, id, arg);
+        foreach (var p in CampaignBossHelpers.ActivePlayers(runner))
+            await Isolated("Floor message", () => TellOne(p, id, arg));
+    }
+
+    // One player's failed send must not cost the other players theirs. Only the module's unload stops the loop: any
+    // other cancellation is that player's failure.
+    static async Task Isolated(string what, Func<Task> act)
+    {
+        try { await act(); }
+        catch (Exception ex) when (ex is not OperationCanceledException
+            || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
+            { Console.WriteLine($"[gateway] {what} failed: {ex.Message}"); }
     }
 
     static Task TellOne(Player player, ushort id, string? arg = null) =>

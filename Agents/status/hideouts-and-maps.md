@@ -206,6 +206,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   reach effects that accept kills by the player's proxies.
 
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
+- Allflame: the Lost Ruins rooms place seven corrupted Vaal Vessels each ([03](../docs/protocol/03-area-and-world.md)).
 - The Faridun map stats (3.29 data, used by 3.30's Mirage) act where an area has them: Afarud Shrines, Opalescent
   Strongboxes, Afarud packs guarding strongboxes and an Astral-touched map boss (the mod and its Astrally Empowered
   buff). Live 2026-12-16 (robot, 3.29.3d): all four show and act, and so do the boss's nova and astral mines
@@ -419,6 +420,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Coward's Trial fights its floors as waves at the rooms' spawners: 6 a floor and one per extra-wave mod.
   A wave has 5 monsters and one more each wave, and a floor's last wave brings a rare Necromancer (our sizes).
   Oba's Cursed Trove fights its five rooms under Oba's timer, and its fifth room completes the map.
+  The rooms' planned monsters and essence monsters rise one level per room after the first (essence not checked live).
+  The treasure room's two Ornate boxes roll their mods at area level +5 (not checked live).
+  Strongbox contents and guards, and Tormented Spirits, keep area level (not checked live).
+  Doomed is removed after the fifth room completes the map, and the countdown is kept over a reload (`UniqueMapFloors`;
+  seen live over a same-map reload).
   Each floor's way on opens once it is clear (`UniqueMapFloors`).
   Oba's treasure room has its two rare Ornate and three unique strongboxes.
   `MapModExtras`: map ground patches, restless dead, boss experience, flask charges every 3 s, random ailment immunity.
@@ -801,6 +807,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Modules/Core/Content/Deepwater`, with its guesses marked G there ([03](../docs/protocol/03-area-and-world.md) §8,
   [12](../docs/protocol/12-quests.md) §5).
   In co-op, a lantern dropped in darkness moves near a light when possible. Chat explains how to take control.
+  Blessings of the Deep from the five Offerings and the Altar of the Deep
+  ([league encounters](../docs/game/league-encounters.md)).
   Verified live (3.29.3d, 2026-11-19): a Chart's six lanterns, its collapse and ride up, a Voyage's Bathysphere called
   from a capsule and its three-stage descent, the haul on the deck and in the inventory on The Sovereign after a relog,
   the corpses without a GEAL error.

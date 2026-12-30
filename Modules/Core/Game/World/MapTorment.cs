@@ -881,7 +881,8 @@ public static partial class MapTorment
             var cell = player.Layout.Near((at.X + Random.Shared.Next(-4, 5), at.Y + Random.Shared.Next(-4, 5)));
             var ground = new WorldItemObject(cell.X, cell.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"torment: {label} drops {drop.Type.Name}", justDropped: true);
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            await SendGroundItem(player, id, ground, $"torment: {label} drops {name}", justDropped: true);
         }
     }
 
