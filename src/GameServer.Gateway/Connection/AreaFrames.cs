@@ -112,10 +112,12 @@ public sealed class AreaFrames
     }
 
     readonly FrameContext context;
+    readonly Action? onIdle;
 
-    public AreaFrames(Func<Stopwatch> clock)
+    public AreaFrames(Func<Stopwatch> clock, Action? onIdle = null)
     {
         this.clock = clock;
+        this.onIdle = onIdle;
         context = new(this);
     }
 
@@ -443,6 +445,7 @@ public sealed class AreaFrames
 
     void FinishOffFrame(OffFrameScope? previous)
     {
+        bool becameIdle = false;
         try
         {
             while (true)
@@ -474,9 +477,12 @@ public sealed class AreaFrames
                     if (nextWork is null)
                     {
                         offFrameRunning--;
-                        if (offFrameRunning == 0 && restartPending && !running && !stopping)
-                            LaunchDriverLocked();
-                        return;
+                        if (offFrameRunning == 0 && !running && !stopping)
+                        {
+                            if (restartPending) LaunchDriverLocked();
+                            else if (members.Count == 0 && offFramePending is not { Count: > 0 }) becameIdle = true;
+                        }
+                        break;
                     }
                 }
                 try
@@ -493,6 +499,7 @@ public sealed class AreaFrames
         {
             offFrameScope = previous;
         }
+        if (becameIdle) onIdle?.Invoke();
     }
 
     void RunOffFrameFallback(SendOrPostCallback callback, object? state)
@@ -1367,6 +1374,7 @@ public sealed class AreaFrames
             Array.Clear(active);
             activeTotal = 0;
         }
+        bool becameIdle = false;
         try
         {
             foreach (var w in all) { w.Cancel.Dispose(); w.TrySetResult(); }
@@ -1395,12 +1403,13 @@ public sealed class AreaFrames
                             if (offFrameRunning == 0) LaunchDriverLocked();
                             else restartPending = true;
                         }
-                        else if (Area is { } area)
+                        else
                         {
-                            area.Driven = false;
+                            if (Area is { } area) area.Driven = false;
+                            becameIdle = offFrameRunning == 0 && offFramePending is not { Count: > 0 };
                         }
                     }
-                    return;
+                    break;
                 }
             }
         }
@@ -1416,13 +1425,15 @@ public sealed class AreaFrames
                         if (offFrameRunning == 0) LaunchDriverLocked();
                         else restartPending = true;
                     }
-                    else if (Area is { } area)
+                    else
                     {
-                        area.Driven = false;
+                        if (Area is { } area) area.Driven = false;
+                        becameIdle = offFrameRunning == 0 && offFramePending is not { Count: > 0 };
                     }
                 }
             }
         }
+        if (becameIdle) onIdle?.Invoke();
     }
 
     /// <summary>Begins the frame at <paramref name="time"/> (its number and Now) and takes the waits due in it, in role
@@ -1604,12 +1615,13 @@ public sealed class AreaFrames
 
     /// <summary>Releases transient frame-budget and member-snapshot caches while the area has no active
     /// connections.</summary>
-    internal void TrimIdle(InstanceWorld? world = null)
+    internal void TrimIdle(InstanceWorld? world = null, Func<bool>? canTrim = null)
     {
         lock (gate)
         {
             if (running || stopping || restartPending || offFrameRunning > 0
                 || offFramePending is { Count: > 0 } || members.Count > 0) return;
+            if (canTrim is not null && !canTrim()) return;
             cachedSnapshot = [];
             cachedSnapshotVersion = -1;
             cachedPlayers = [];
@@ -1624,7 +1636,7 @@ public sealed class AreaFrames
     }
 
     /// <summary>Releases all transient caches and heavy area state once the owning instance has been closed.</summary>
-    internal void ReleaseOnClose()
+    internal void ReleaseOnClose(Action? onAreaClose = null)
     {
         GameArea? areaToClose;
         lock (gate)
@@ -1640,7 +1652,13 @@ public sealed class AreaFrames
             areaToClose = Area;
         }
         if (areaToClose is not null)
-            RunOrDefer(areaToClose, static a => a.ReleaseOnClose());
+            RunOrDefer(areaToClose, a =>
+            {
+                onAreaClose?.Invoke();
+                a.ReleaseOnClose();
+            });
+        else
+            onAreaClose?.Invoke();
     }
 
     /// <summary>The frame budgets kept since <see cref="BeginBudgetRecording"/>, oldest first.</summary>

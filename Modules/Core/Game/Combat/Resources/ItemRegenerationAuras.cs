@@ -12,7 +12,7 @@ public static partial class Game
         for (int i = 0; i < peers.Length; i++)
         {
             var peer = peers[i];
-            if (peer.Id == player.Id) continue;
+            if (peer.Id == player.Id || !InstancePresence.IsInGame(peer)) continue;
             Apply(peer, self: false);
             if (playerReceiver && !player.Pools.ImmuneToAllyBuffAuras) ApplyCompanion(peer);
         }

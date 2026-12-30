@@ -398,7 +398,11 @@ public sealed partial class InstanceState : IHasComponents
     public Components Components { get; } = new();
 
     public InstanceState() : this(null) { }
-    public InstanceState(InstancePresence? presence) => Presence = presence ?? new();
+    public InstanceState(InstancePresence? presence)
+    {
+        Presence = presence ?? new();
+        World = new InstanceWorld(() => Volatile.Read(ref Connections) == 0);
+    }
 
     public InstancePresence Presence { get; }
     public void AddPlayer(Player player) => Presence.AddPlayer(player);

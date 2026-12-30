@@ -1305,7 +1305,6 @@ public partial class Program
         catch { if (committed) FailWorldOutput(player); throw; }
         finally
         {
-            player.Connection.FramePacketsScratch?.Clear();
             player.Connection.FrameSharedScratch?.Clear();
             gate.Release();
         }
@@ -1365,8 +1364,6 @@ public partial class Program
         catch { if (committed) FailWorldOutput(player); throw; }
         finally
         {
-            player.Connection.FramePacketsScratch?.Clear();
-            player.Connection.FrameSharedScratch?.Clear();
             gate.Release();
         }
     }
