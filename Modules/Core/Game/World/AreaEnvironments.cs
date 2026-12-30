@@ -16,7 +16,7 @@ public static class AreaEnvironments
     }
 
     static readonly RuleTable<InstanceState, EnvironmentStack> Stacks = new();
-    static readonly RuleTable<Player, ushort[]> EntryOverrideRows = new();
+    static readonly RuleTable<Player, (ushort Row, byte Slot)[]> EntryOverrideRows = new();
 
     static (ushort Row, byte Slot, float Seconds)[] WithSlotZero(IReadOnlyList<(ushort Row, float Seconds)> entries)
     {
@@ -86,19 +86,41 @@ public static class AreaEnvironments
         return Broadcast(player, packet, log ?? $"0x00df area environments ({key})");
     }
 
-    /// <summary>Removes <paramref name="key"/> from the instance's active environment stack and broadcasts the remaining
-    /// active layers (optionally including a one-shot <paramref name="fadeOutSeconds"/> transition for the removed rows,
-    /// falling back to <paramref name="fallbackRows"/> if the stack was reset across a module reload).</summary>
+    /// <summary>Removes <paramref name="key"/> from the instance's active environment stack and broadcasts the
+    /// remaining active layers (optionally including a one-shot <paramref name="fadeOutSeconds"/> transition for the
+    /// removed rows, falling back to <paramref name="fallbackRows"/> on slot 0 after a module reload).</summary>
     public static Task Clear(Player player, string key, float? fadeOutSeconds = null, string? log = null,
         IReadOnlyList<ushort>? fallbackRows = null) =>
         player.Instance is { } instance
             ? Clear(instance, key, fadeOutSeconds, log, fallbackRows, preferred: player)
             : Task.CompletedTask;
 
+    /// <summary>Removes <paramref name="key"/> from the instance's active environment stack and broadcasts the
+    /// remaining active layers (using slot-tagged <paramref name="fallbackEntries"/> after a reload).</summary>
+    public static Task Clear(Player player, string key, float? fadeOutSeconds, string? log,
+        IReadOnlyList<(ushort Row, byte Slot)>? fallbackEntries) =>
+        player.Instance is { } instance
+            ? Clear(instance, key, fadeOutSeconds, log, fallbackEntries, preferred: player)
+            : Task.CompletedTask;
+
     /// <summary>Removes <paramref name="key"/> from <paramref name="instance"/>'s active environment stack and
     /// broadcasts to live players still in <paramref name="instance"/> (safe after caller leaves).</summary>
     public static Task Clear(InstanceState instance, string key, float? fadeOutSeconds = null, string? log = null,
         IReadOnlyList<ushort>? fallbackRows = null, Player? preferred = null)
+    {
+        (ushort Row, byte Slot)[]? entries = null;
+        if (fallbackRows is { Count: > 0 })
+        {
+            entries = new (ushort Row, byte Slot)[fallbackRows.Count];
+            for (int i = 0; i < fallbackRows.Count; i++) entries[i] = (fallbackRows[i], 0);
+        }
+        return Clear(instance, key, fadeOutSeconds, log, entries, preferred);
+    }
+
+    /// <summary>Removes <paramref name="key"/> from <paramref name="instance"/>'s active environment stack and
+    /// broadcasts to live players in <paramref name="instance"/>, preserving explicit slots on fallback.</summary>
+    public static Task Clear(InstanceState instance, string key, float? fadeOutSeconds, string? log,
+        IReadOnlyList<(ushort Row, byte Slot)>? fallbackEntries, Player? preferred = null)
     {
         byte[]? packet = null;
         var stack = Stacks.GetOrCreateValue(instance);
@@ -117,8 +139,8 @@ public static class AreaEnvironments
             {
                 if (removed is { Length: > 0 })
                     fade = removed.Select(e => (e.Row, e.Slot, fadeSecs)).ToArray();
-                else if (fallbackRows is { Count: > 0 })
-                    fade = fallbackRows.Where(r => r != 0).Select(r => (r, (byte)0, fadeSecs)).ToArray();
+                else if (fallbackEntries is { Count: > 0 })
+                    fade = fallbackEntries.Where(e => e.Row != 0).Select(e => (e.Row, e.Slot, fadeSecs)).ToArray();
                 if (fade is not { Length: > 0 }) return Task.CompletedTask;
             }
             packet = BuildPacketLocked(stack, fade);
@@ -145,28 +167,51 @@ public static class AreaEnvironments
     }
 
     /// <summary>Sends one atomic <c>0x00df</c> packet to a single entering player combining all currently active layers
-    /// with <paramref name="fadeOutSeconds"/> clears for any row in <paramref name="fadeOutRows"/> that was embedded
-    /// into this player's <c>0x001d</c> snapshot before being cleared from the instance.</summary>
+    /// with <paramref name="fadeOutSeconds"/> clears for any row in <paramref name="fadeOutRows"/> embedded in this
+    /// player's <c>0x001d</c> snapshot before being cleared from the instance (preserving each entry's slot).</summary>
     public static Task SyncWithFadeOut(Player player, IReadOnlyList<ushort> fadeOutRows, float fadeOutSeconds,
         string? log = null)
     {
+        List<(ushort Row, byte Slot)>? entries = null;
+        if (fadeOutRows is { Count: > 0 }
+            && EntryOverrideRows.TryGetValue(player, out var entryPairs) && entryPairs.Length > 0)
+        {
+            for (int i = 0; i < fadeOutRows.Count; i++)
+            {
+                ushort row = fadeOutRows[i];
+                if (row == 0) continue;
+                for (int j = 0; j < entryPairs.Length; j++)
+                    if (entryPairs[j].Row == row)
+                        (entries ??= []).Add(entryPairs[j]);
+            }
+        }
+        return SyncWithFadeOut(player, (IReadOnlyList<(ushort Row, byte Slot)>)(entries ?? []), fadeOutSeconds, log);
+    }
+
+    /// <summary>Sends one atomic <c>0x00df</c> packet to a single entering player combining all currently active layers
+    /// with <paramref name="fadeOutSeconds"/> clears for any <c>(Row, Slot)</c> in <paramref name="fadeOutEntries"/>
+    /// that was embedded into this player's <c>0x001d</c> snapshot before being cleared from the instance.</summary>
+    public static Task SyncWithFadeOut(Player player, IReadOnlyList<(ushort Row, byte Slot)> fadeOutEntries,
+        float fadeOutSeconds, string? log = null)
+    {
         if (player.Instance is not { } instance) return Task.CompletedTask;
-        EntryOverrideRows.TryGetValue(player, out var entryRows);
+        EntryOverrideRows.TryGetValue(player, out var entryPairs);
         bool hasStack = Stacks.TryGetValue(instance, out var stack);
-        if (entryRows is not { Length: > 0 } && !hasStack) return Task.CompletedTask;
+        if (entryPairs is not { Length: > 0 } && !hasStack) return Task.CompletedTask;
         byte[]? packet = null;
         if (hasStack)
         {
             lock (stack!.Gate)
             {
                 List<(ushort Row, byte Slot, float Seconds)>? stale = null;
-                if (entryRows is { Length: > 0 } && fadeOutRows is { Count: > 0 })
+                if (entryPairs is { Length: > 0 } && fadeOutEntries is { Count: > 0 })
                 {
-                    for (int i = 0; i < fadeOutRows.Count; i++)
+                    for (int i = 0; i < fadeOutEntries.Count; i++)
                     {
-                        ushort row = fadeOutRows[i];
-                        if (row == 0 || Array.IndexOf(entryRows, row) < 0 || HasActiveRowLocked(stack, row)) continue;
-                        (stale ??= []).Add((row, 0, fadeOutSeconds));
+                        var (row, slot) = fadeOutEntries[i];
+                        if (row == 0 || Array.IndexOf(entryPairs, (row, slot)) < 0
+                            || HasActiveEntryLocked(stack, row, slot)) continue;
+                        (stale ??= []).Add((row, slot, fadeOutSeconds));
                     }
                 }
                 if (stale is { Count: > 0 })
@@ -175,19 +220,19 @@ public static class AreaEnvironments
                     packet = BuildPacketLocked(stack, null);
             }
         }
-        else if (fadeOutRows is { Count: > 0 })
+        else if (entryPairs is { Length: > 0 } && fadeOutEntries is { Count: > 0 })
         {
-            List<(ushort Row, double Seconds)>? stale = null;
-            HashSet<ushort>? seen = null;
-            for (int i = 0; i < fadeOutRows.Count; i++)
+            List<(ushort Row, byte Slot, double Seconds)>? stale = null;
+            HashSet<(ushort Row, byte Slot)>? seen = null;
+            for (int i = 0; i < fadeOutEntries.Count; i++)
             {
-                ushort row = fadeOutRows[i];
-                if (row == 0 || Array.IndexOf(entryRows!, row) < 0 || !(seen ??= []).Add(row)) continue;
-                (stale ??= []).Add((row, fadeOutSeconds));
+                var pair = fadeOutEntries[i];
+                if (pair.Row == 0 || Array.IndexOf(entryPairs, pair) < 0 || !(seen ??= []).Add(pair)) continue;
+                (stale ??= []).Add((pair.Row, pair.Slot, fadeOutSeconds));
                 if (stale.Count == byte.MaxValue) break;
             }
             if (stale is { Count: > 0 })
-                packet = InstanceEnvironments.Data([.. stale]);
+                packet = InstanceEnvironments.Data(stale);
         }
         if (packet is null) return Task.CompletedTask;
         EntryOverrideRows.Remove(player);
@@ -212,19 +257,17 @@ public static class AreaEnvironments
             }
             var result = new List<(ushort Row, byte Slot, float Seconds)>();
             var activeKeys = new HashSet<(ushort Row, byte Slot)>();
-            var activeRows = new HashSet<ushort>();
             for (int i = 0; i < stack.Layers.Count; i++)
             {
                 foreach (var (row, slot, seconds) in stack.Layers[i].Entries)
                 {
                     if (row == 0 || !activeKeys.Add((row, slot))) continue;
-                    activeRows.Add(row);
                     result.Add((row, slot, seconds));
                     if (result.Count == byte.MaxValue) break;
                 }
                 if (result.Count == byte.MaxValue) break;
             }
-            if (result.Count > 0) EntryOverrideRows.AddOrUpdate(player, [.. activeRows]);
+            if (result.Count > 0) EntryOverrideRows.AddOrUpdate(player, result.Select(e => (e.Row, e.Slot)).ToArray());
             else EntryOverrideRows.Remove(player);
             return result;
         }
@@ -245,11 +288,11 @@ public static class AreaEnvironments
         return false;
     }
 
-    static bool HasActiveRowLocked(EnvironmentStack stack, ushort row)
+    static bool HasActiveEntryLocked(EnvironmentStack stack, ushort row, byte slot)
     {
         for (int i = 0; i < stack.Layers.Count; i++)
             foreach (var entry in stack.Layers[i].Entries)
-                if (entry.Row == row) return true;
+                if (entry.Row == row && entry.Slot == slot) return true;
         return false;
     }
 

@@ -31,7 +31,13 @@ static partial class Sirus
     {
         public void Dispose()
         {
-            foreach (var f in Fights) f.Value.Stop();
+            foreach (var f in Fights)
+            {
+                f.Value.RequestStop();
+                f.Value.Gate.Wait();
+                try { f.Value.Stop(); }
+                finally { f.Value.Gate.Release(); }
+            }
             foreach (var e in Exposures) ClearExposure(e.Key);
         }
     }
@@ -45,6 +51,9 @@ static partial class Sirus
         SpawnedMonster? body;
         uint id, throne, apparition, apparitionDaemon;
         bool initialized, stopped, hazardsCleared, zanaPostFightSpawned;
+        volatile bool stopping;
+        bool IsStopped => stopped || stopping;
+        internal void RequestStop() => stopping = true;
         int stage, introBeat, rotation, envStage, zanaEmergeStage;
         double deadline, ready, nextApparition, introAt, kiracWoundedAt, deathAt, outsideSince, stormPulseAt;
         /// <summary>Where the throne phase began, where the throne is drifting to, and when he ascended.</summary>
@@ -201,13 +210,18 @@ static partial class Sirus
         async Task SpawnOriathCivilians(Player c)
         {
             if (c.Instance.HasState(Flag("Civilians"))) return;
-            c.Instance.SetState(Flag("Civilians"));
             var points = AreaPopulation.LoadPoints(Area, c.Seed, [])
                 .Where(p => p.Name.Contains("OriathCivilian", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
+            bool allSpawned = true;
             for (int i = 0; i < OriathCivilians.Length; i++)
             {
-                if (Monsters.Find(OriathCivilians[i]) is not { Supported: true } civ) continue;
+                if (IsStopped || c.Closed || c.LeavingArea) return;
+                string civId = OriathCivilians[i];
+                if (area.Monsters.Values.Any(
+                    m => !m.Dead && string.Equals(m.Variety?.Id, civId, StringComparison.Ordinal)))
+                    continue;
+                if (Monsters.Find(civId) is not { Supported: true } civ) continue;
                 (int X, int Y) at;
                 if (i < points.Length)
                     at = c.Layout.Near((points[i].X, points[i].Y));
@@ -223,7 +237,11 @@ static partial class Sirus
                     owned: (_, m) => { m.NoRewards = true; m.EntranceGrace = true; });
                 if (key != 0 && c.MinionOrigins.TryRemove(key, out var origin))
                     c.Instance.World.MonsterOrigins[key] = origin;
+                if (key == 0) allSpawned = false;
+                if (IsStopped || c.Closed || c.LeavingArea) return;
             }
+            if (allSpawned && !IsStopped && !c.Closed && !c.LeavingArea)
+                c.Instance.SetState(Flag("Civilians"));
         }
         async Task EnsureApparitionDaemon(Player c, (int X, int Y) at)
         {
@@ -250,7 +268,7 @@ static partial class Sirus
         }
         public async Task Bind(Player c)
         {
-            if (stopped || c.Closed || c.LeavingArea) return;
+            if (IsStopped || c.Closed || c.LeavingArea) return;
             for (int i = players.Count - 1; i >= 0; i--)
                 if (players[i].Closed || players[i].LeavingArea) Unbind(players[i]);
             if (!players.Contains(c))
@@ -286,7 +304,7 @@ static partial class Sirus
         {
             await SendToAreaMembers(Present.Where(p => !awake || Awake(p, actor)).ToArray(), p =>
                 SendWorldRecords(p, actor, () => records.Select(r => r.ToArray()).ToArray(), null,
-                    still: () => CurrentGameWork && !stopped && !p.Closed && !p.LeavingArea));
+                    still: () => CurrentGameWork && !IsStopped && !p.Closed && !p.LeavingArea));
         }
         Task Remove(uint actor) => SendToAreaMembers(Present.ToArray(), p => SendWorldRemoval(p, actor));
         async Task Voice(ushort line, ushort speaker = 407)
@@ -392,7 +410,7 @@ static partial class Sirus
         }
         public async Task Step(Player c, double now)
         {
-            if (stopped || !CurrentGameWork || c.Paused) return;
+            if (IsStopped || !CurrentGameWork || c.Paused) return;
             if (!initialized) await Initialize(c, now);
             if (zanaEmergeStage == 1 && now >= deathAt + 14.45)
             {

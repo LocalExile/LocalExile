@@ -16,14 +16,26 @@ static partial class Sirus
         readonly Dictionary<Player, uint> introEscapeNpcs = [];
         async Task EnsureIntroEscapeNpc(Player p)
         {
-            if (p.Closed || p.LeavingArea || introEscapeNpcs.ContainsKey(p)
+            if (IsStopped || stage != 1 || p.Closed || p.LeavingArea || introEscapeNpcs.ContainsKey(p)
                 || scene.Trigger is not { } trigger
                 || Npcs.Find(PortalEscapeNpc) is not { Supported: true } escapeNpc)
                 return;
             try
             {
                 uint npcId = await SpawnNpc(p, escapeNpc, trigger.X + 15, trigger.Y, -MathF.PI / 2);
-                if (npcId != 0) introEscapeNpcs[p] = npcId;
+                if (npcId == 0) return;
+                if (IsStopped || stage != 1 || p.Closed || p.LeavingArea || !players.Contains(p))
+                {
+                    p.RemoveBlocker(npcId);
+                    lock (p.Npcs) p.Npcs.Remove(npcId);
+                    if (!p.Closed && !p.LeavingArea)
+                    {
+                        try { await SendWorldRemoval(p, npcId); }
+                        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+                    }
+                    return;
+                }
+                introEscapeNpcs[p] = npcId;
             }
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
         }
