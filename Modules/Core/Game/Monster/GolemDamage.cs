@@ -216,16 +216,29 @@ public static partial class Game
     // The monsters given an UnshownSwing, whose delegate is this module's code on a server object.
     static readonly RuleTable<SpawnedMonster, object> UnshownSwingHolders = new();
 
+    // A hot reload unloads on its own thread while area ticks still run this module's code: the gate keeps a tick from
+    // writing a delegate after the release went past its monster.
+    static readonly object UnshownSwingGate = new();
+    static bool unshownSwingsUnloaded;
+
     static void SetUnshownSwing(SpawnedMonster monster, Func<bool> holds)
     {
-        UnshownSwingHolders.AddOrUpdate(monster, monster);
-        monster.UnshownSwing = holds;
+        lock (UnshownSwingGate)
+        {
+            if (unshownSwingsUnloaded) return;
+            UnshownSwingHolders.AddOrUpdate(monster, monster);
+            monster.UnshownSwing = holds;
+        }
     }
 
     internal static void ReleaseUnshownSwingsOnUnload()
     {
-        foreach (var (monster, _) in UnshownSwingHolders) monster.UnshownSwing = null;
-        UnshownSwingHolders.Clear();
+        lock (UnshownSwingGate)
+        {
+            unshownSwingsUnloaded = true;
+            foreach (var (monster, _) in UnshownSwingHolders) monster.UnshownSwing = null;
+            UnshownSwingHolders.Clear();
+        }
     }
 
     // A method of its own so that the order path allocates a closure only when it orders a swing.
