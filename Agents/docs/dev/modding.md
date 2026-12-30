@@ -324,6 +324,14 @@ Use `Action<List<ItemDrops.Drop>, Random>` to forward the roll's stream to the o
 The other `GameEvents` entries (kills, damage, skills, items, travel, …) are the game module's hand-overs to the other
 modules; a mod subscribes to them the same way.
 
+`GameEvents.PlayerModifiers` (`Action<Player, Dictionary<uint, int>>`) adds modifiers that count like an allocated
+passive's, while the equipment and passive stats are summed. The sum is cached: when a subscriber's answer changes, call
+`SourceRevisionClock.Bump()` and `Game.InvalidatePlayerStatSources(player)`. `GameEvents.AddPlayerModifiers(player, sum)`
+runs the subscribers on a sum being built; one that throws is reported and skipped.
+
+`ItemDrops.CardIdsAllowedIn(areaId, mapTier, secondaryArea)` returns the ids of the unscoped card pool and of the cards
+that area lists, without boss-only cards. It does not check drop levels; the caller does.
+
 These hooks are static properties with one holder and no league scope. A mod sets its own when it loads and, when it
 unloads, sets null if the property still holds it:
 
