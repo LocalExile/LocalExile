@@ -120,6 +120,7 @@ internal static class ArchitectProjectiles
             .Where(p => Current(p) && InWakeZone(from, p.Walk.Position(AreaTime(p)))).ToArray();
         ProjectileSession? visible = null;
         ObjectProjectileOffense[]? paths = null;
+        var party = new PartyShot();
         foreach (var peer in peers)
         {
             var session = ProjectilesFor(peer);
@@ -127,7 +128,8 @@ internal static class ArchitectProjectiles
             session.Schedule(session.Runtime.Now, () => Current(peer), () =>
             {
                 if (visible?.Active != true) visible = session;
-                var use = MonsterProjectileUse(session, id, monster, attack, shot, action, orderedAim: aim,
+                var use = MonsterProjectileUse(session, id, monster, party.For(attack, peer), shot, action,
+                    orderedAim: aim,
                     sequence: sequence, releasedFrom: origin, hideVisual: visible != session);
                 if (shape is not null) use = shape(use);
                 if (peers.Length == 1 || use.Profile is not { Pierce: 0, Split: 0, Chain: 0, Fork: 0 }
@@ -184,7 +186,7 @@ internal static class ArchitectProjectiles
                 DiscardCopy(contact);
                 return;
             }
-            if (HostileHit(session, contact, shot) == ProjectileHitResult.Miss) return;
+            if (HostileHit(session, contact, CopyFor(shot, session.Player)) == ProjectileHitResult.Miss) return;
             if (contact.Target.Id != session.Player.Id) struck.Add(contact.Target.Id);
             taken = true;
             DiscardCopy(contact);
@@ -194,7 +196,7 @@ internal static class ArchitectProjectiles
             var player = session.Player;
             // A piercing shot keeps each copy's own flight; once one copy has taken the victim the rest miss.
             if (contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true)
-                return taken ? ProjectileHitResult.Miss : HostileHit(session, contact, shot);
+                return taken ? ProjectileHitResult.Miss : HostileHit(session, contact, CopyFor(shot, session.Player));
             if (contact.Target.Id == player.Id)
             {
                 // A paused or immune player is passed through, not counted as the flight's one victim.
@@ -203,7 +205,7 @@ internal static class ArchitectProjectiles
             // FlightIntercepts (a Game partial in DelayedSparks) tests the four interceptors HostileHit uses:
             // OwnedFighter golems, the live Companion, DarkEffigyBodies and the player's Totems.
             else if (!FlightIntercepts(player, contact.Target.Id))
-                return HostileHit(session, contact, shot);
+                return HostileHit(session, contact, CopyFor(shot, session.Player));
             // A candidate met after the victim is taken flies on instead of blocking the copy.
             if (taken) return ProjectileHitResult.Miss;
             contacts.Add((session, contact));

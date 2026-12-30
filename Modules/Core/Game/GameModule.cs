@@ -87,6 +87,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MtxStatisticTracking.Unload();
         global::Game.ClearAllLockstepPreFramesOnUnload();
         global::MapStrongboxes.RetireWaves();
+        Rules.ReleaseUnshownSwingsOnUnload();
         global::Game.BugReports.RegisterHandlers(null, null);
         RuleTables.Empty();
     }

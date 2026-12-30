@@ -582,7 +582,7 @@ public sealed partial class UltimatumModule
         foreach (uint id in live.Run.Living)
         {
             if (!p.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0 || m.EntranceGrace
-                || m.Attack is null || now < m.BusyUntil || now < m.FlinchUntil || MonsterActionFactor(m, now) <= 0
+                || m.Attack is null || m.Busy(now) || now < m.FlinchUntil || MonsterActionFactor(m, now) <= 0
                 || live.Contacts.ContainsKey(id)) continue;
             var here = m.Walk.Position(now);
             var target = m.TauntedUntil > now ? players.FirstOrDefault(peer => peer.Id == m.TauntingPlayerId) : null;

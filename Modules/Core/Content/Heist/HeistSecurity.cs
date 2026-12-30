@@ -313,7 +313,7 @@ static class HeistSecurity
         foreach (var (id, m) in area.Nets)
         {
             var skill = m.Kit[0];
-            if (now >= m.BusyUntil || m.Dead)
+            if (!m.Busy(now) || m.Dead)
             {
                 if (!m.Dead && !m.Asleep && !double.IsPositiveInfinity(m.KitReadyAt[skill.Effect])
                     && SkillsFor(p).MonsterContactPool(m.Variety!.Id, "Emerge2") is [{ LengthMs: > 0 } clip, ..]

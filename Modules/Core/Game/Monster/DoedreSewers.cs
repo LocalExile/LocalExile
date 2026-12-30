@@ -412,7 +412,7 @@ public static class DoedreSewers
             }
             await Hazards(c, now);
             await Contacts(c, now);
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
             var pos = boss.Walk.Position(now);
             var target = Present.Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && Awake(p)).MinBy(p => Distance(pos, p.Walk.Position(now)));
             if (target is null) return;
@@ -458,6 +458,7 @@ public static class DoedreSewers
             {
                 var projectile = new SkillCatalog.MonsterProjectileInfo(effect == Wand ? "Metadata/Projectiles/DoedreBloodBall" : "Metadata/Projectiles/DoedreWandStrike", 750, false, 2)
                     { Count = effect == Wand ? 3 : 1, SpreadRadians = Math.PI / 9 };
+                var party = new PartyShot();
                 foreach (var p in Present.Where(Awake))
                 {
                     var session = ProjectilesFor(p);
@@ -465,7 +466,9 @@ public static class DoedreSewers
                     session.Schedule(ProjectileRuntime.Time(now + attack.Seconds * (effect == Wand ? .4 : .5)),
                         () => !stopped && !draining && MonsterActionCurrent(p, id, boss, generation), () =>
                     {
-                        var use = MonsterProjectileUse(session, id, boss, attack with { Projectile = projectile }, projectile, generation, orderedAim: aim);
+                        var use = MonsterProjectileUse(session, id, boss,
+                            party.For(attack, p) with { Projectile = projectile }, projectile, generation,
+                            orderedAim: aim);
                         return use with { Profile = use.Profile with { Pierce = int.MaxValue,
                             ContactArea = effect == Burst ? new ProjectileAreaRecipe("Doedre bubble burst", 7, 5, 8) : null } };
                     });

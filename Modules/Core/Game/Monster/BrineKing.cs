@@ -712,7 +712,7 @@ public static class BrineKing
             if (Phases.Active && double.IsNaN(floodAt))
             {
                 // A move issued during the preceding swing can be ignored by the client.
-                if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
+                if (boss.Busy(now) || now < boss.FlinchUntil) return;
                 expandUntil = 0;
                 await ClearHits();
                 boss.Walk.SetSpeed(speed, now);
@@ -798,7 +798,7 @@ public static class BrineKing
                 foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
                     await HitArea(peer, pos, 24, pulse);
             }
-            if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil) return;
             if (!hasTarget) return;
             if (rushUntil <= now && Phases.Completed < 3 && now >= nextRush)
             {

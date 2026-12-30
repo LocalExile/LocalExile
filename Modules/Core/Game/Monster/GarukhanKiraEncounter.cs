@@ -361,7 +361,7 @@ internal sealed class GarukhanKiraEncounter : IEncounter
                 await SpawnSandWave(runner, bossId, boss.Level, 2);
             }
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);

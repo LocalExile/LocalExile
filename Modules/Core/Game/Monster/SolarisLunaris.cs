@@ -275,7 +275,7 @@ public static class SolarisLunaris
         }
         async Task StepCorporeal(Player c, uint id, SpawnedMonster body, bool solo, double now)
         {
-            if (now < nextCorporeal || now < body.BusyUntil || now < body.FlinchUntil || MonsterActionFactor(body, now) == 0)
+            if (now < nextCorporeal || body.Busy(now) || now < body.FlinchUntil || MonsterActionFactor(body, now) == 0)
                 return;
             var actor = CampaignBossHelpers.ActionActor(c);
             var pos = body.Walk.Position(now);
@@ -465,7 +465,7 @@ public static class SolarisLunaris
             if (!hpPhaseTriggered && !soloHandoff && now < nextSwap) return;
             // Stop admitting new AI orders while the current action finishes, or continuous attacks can starve the handoff.
             activeBody.EntranceGrace = true;
-            if (now < activeBody.BusyUntil) return;
+            if (activeBody.Busy(now)) return;
             Hold(c, activeId, activeBody, true, now); await State(c, active, 3);
             var at = activeBody.Walk.Position(now);
             if (Present.FirstOrDefault(p => p.PlayerLife > 0 && MonsterShown(p, activeId) && !MonsterAsleep(p, activeId)) is { } p)

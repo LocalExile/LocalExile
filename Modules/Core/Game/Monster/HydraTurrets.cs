@@ -118,6 +118,7 @@ public static partial class Game
                 turret.Aim.X, turret.Aim.Y, HydraTurretSkill, sequence, player.MonsterOrderFlags),
                 "[Hydra] wall turret ice bolt", () => Current() && !boss.Asleep)) continue;
 
+            var party = new PartyShot();
             foreach (var peer in peers)
             {
                 bool hideVisual = !ReferenceEquals(peer, visualPeer);
@@ -128,7 +129,8 @@ public static partial class Game
                         && MonsterPresent(peer, guardian.Key, boss) && !boss.Asleep,
                     () =>
                     {
-                        var use = MonsterProjectileUse(session, id, source, attack, projectile, source.ActionGeneration,
+                        var use = MonsterProjectileUse(session, id, source, party.For(attack, peer), projectile,
+                            source.ActionGeneration,
                             orderedAim: turret.Aim, sequence: sequence, releasedFrom: turret.From, hideVisual: hideVisual);
                         return use with { Profile = use.Profile with { Range = HydraLaneLength - 4 } };
                     });

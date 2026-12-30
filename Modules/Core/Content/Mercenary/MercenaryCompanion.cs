@@ -2426,7 +2426,7 @@ public sealed partial class MercenaryModule
                 if (now < comp.VaalIceShell.Until) goto FlushAsync;
                 ClearCompanionIceShell(player, comp);
             }
-            if (now < m.BusyUntil || now < m.FlinchUntil) goto FlushAsync;
+            if (m.Busy(now) || now < m.FlinchUntil) goto FlushAsync;
             double actionRate = MonsterActionFactor(m, now);
             if (actionRate <= 0) goto FlushAsync;
 

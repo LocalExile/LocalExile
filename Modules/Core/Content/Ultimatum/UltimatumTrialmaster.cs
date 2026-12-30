@@ -244,7 +244,7 @@ public sealed partial class UltimatumModule
             }
             return;
         }
-        if (now < state.Next || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) <= 0) return;
+        if (now < state.Next || boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) <= 0) return;
         // The order and pursuit range are estimates. Cast lengths and contacts follow the selected stance.
         string name = BossRotation[state.Turn % BossRotation.Length];
         var here = boss.Walk.Position(now); var aim = target.Walk.Position(now);

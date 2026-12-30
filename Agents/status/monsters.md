@@ -144,7 +144,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Their life, hit, attack time, walk (sent as movement_velocity_+%, the client walks at the same speed), resistances,
   physical reduction, block, evasion, critical strikes and regeneration act on the server (each checked live); the
   instance keeps them.
-  Only the 97 supported mods roll; the other 14 are listed in [14](../docs/protocol/14-monster-packs.md)
+  Only the 98 supported mods roll; the other 13 are listed in [14](../docs/protocol/14-monster-packs.md)
   §5. Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
   the DefaultMonsterStats Armour column), ES/evasion/accuracy/crit/ailment thresholds, pack aggro and leash also apply.
   Code: `MonsterMods.cs`, `Modules/Core/Game/Monster/Mods/MonsterMods.cs`, `MagicProperties.cs`.
@@ -250,7 +250,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
 - Yorishi raises blocking ice walls on hit, Neglect's beams track then lock, and Palace totem links slow on contact.
-- The Primal Viper's spit leaves chilled ground where it ends ([11](../docs/protocol/11-skills.md) §6).
 
 ## Partly working
 
@@ -289,6 +288,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   A pending burst is lost on a module reload or saved-area restore.
 - Hybrid Widows cast Covered in Spiders (3.29.3d: icon, tooltip, recast and movement speed seen; less damage and less
   attack and cast speed headless only; arena targeting not checked): [14](../docs/protocol/14-monster-packs.md) §5.
+- Greust's archers rain 10 pairs of arrows through their cascade (10 spikes and one additional arrow in the client
+  tables, and each spike also gets the monster's own additional projectiles); Alira's cascade needs no sight (not
+  checked with the client).
+- The Primal Viper's (Harvest devourer snake) spit trails chilled ground along its flight and leaves it where it
+  ends, at an assumed 10% chill. On 3.29.3d the ground where a shot ended chilled the player; the trail along a
+  shot's flight was not checked in the client.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
@@ -315,6 +320,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Splash damage (hit damage verified live). The splash onto nearby targets is not dealt.
 - Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions;
   several summon none yet (headless check). Xixic's offering glow on its minions was seen on 3.29.3d.
+- Chayula's mass Flicker Strike strikes five times (the client tables' count), blinking beside a player for each; a
+  strike with no player to strike or a blocked landing is left out (not checked). On 3.29.3d the boss changed sides of
+  a walking player and the log showed five hits a series.
+- Wb characters place a Rejuvenation Totem that heals monsters on its side near it, no longer the caster from
+  spawn. On 3.29.3d the totem stood by the monsters with its own bar; the life regained was seen in the log only.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -330,6 +340,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   bosses and strongboxes and change their drops (extra jewels; fully linked, fractured, corrupted, duplicated items).
   Rewards follow retained world ids across players and reentry; Anarchy scarab counts and strongbox guards seen live.
   All 71 exile varieties played headless; other map modifiers and boss guards not yet seen live.
+  Baracus Phraxisanct converts 99% of life to Energy Shield (`ExileMaximumLifeConvertedToEnergyShield` in the client
+  tables), which his chill, freeze and stun thresholds read (not checked with the client).
   Left out: Flameblast and Toxic Rain (no radius found), Desecrate's corpses, the tether's break by distance, the
   alternate-minion skills (Raise Zombie, Summon Raging Spirit, Ice Golem), Cremation's and Volatile Dead's flights;
   possessed exiles (Torment) and the special and exceptional rewards' contents are guesses or missing; the active Atlas
@@ -662,6 +674,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [04](../docs/protocol/04-player-entity.md#44-life-0x141e72890-55-bytes).
 - Wild Hellions leave five seconds of burning ground on death.
   Neither the living monster nor its spectre casts the ground skill as an attack.
+- A rare with Caustic Orb on Death leaves three Toxic Volatiles (`SSMArchnemesisToxicVolatile`'s count) that chase
+  at a constant speed, burst and leave caustic ground (seen on 3.29.3d after a short chase; the 10 s fuse not
+  checked); the Sanctum version does not roll.
 - The Breach Hellion's Empowering Howl (effects 6261, and its spectre version 6262) carries
   `empowering_cry_physical_damage_added_as_fire_damage_%` per gem level on the use's own stats.
   `MonsterSkills.UseOf` adds it to the use's `PhysicalDamagePctToAddAsFire`, so the howler's hits
@@ -741,6 +756,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29.3d; the immunity not tried there).
 - A Marceus statue (The Marketplace's or a map's), the Emperor Radiant statue or a Perandus guard under Tempest Shield
   lashes back with lightning on a block (headless only).
+- A shared monster shot hits a Dark Effigy or observed ally as in solo play on the launch paths that share a party's
+  shot; other party launches may still hit them once per player (not checked with the client).
 
 ## Not working yet
 
@@ -750,7 +767,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;
-  14 monster mods are not supported and do not roll ([14](../docs/protocol/14-monster-packs.md) §5);
+  13 monster mods are not supported and do not roll ([14](../docs/protocol/14-monster-packs.md) §5);
   Drowned ignore their ground types; how near the player must come before an emerge monster rises is our choice;
   a layout that gives an area no boss room point stands its unique boss at the walk map's deepest cell from the
   entrance, so a new (area, seed) has its boss; the room points themselves are still what `-Walkmaps` captures

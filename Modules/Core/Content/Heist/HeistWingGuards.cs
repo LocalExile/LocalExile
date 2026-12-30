@@ -1089,7 +1089,7 @@ static partial class HeistWingGuards
         {
             if (p.Closed || p.LeavingArea || instance != p.Instance || duty.Waves is not null) return;
             if (!post.Patrol || !p.Area.Monsters.TryGetValue(id, out var m) || m.Dead) continue;
-            bool Idle() => m.Hostile && !m.Aggro && !m.Asleep && !m.Dead && m.BusyUntil <= now
+            bool Idle() => m.Hostile && !m.Aggro && !m.Asleep && !m.Dead && !m.Busy(now)
                 && m.Target is null && !m.Walk.Moving(now);
             if (!Idle()) continue;
             var from = m.Walk.Position(now);
