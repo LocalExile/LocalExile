@@ -291,8 +291,7 @@ public static partial class Game
             && m.Effects[Stat.KeystoneEldritchBattery] == 0;
         // A monster that cannot be stunned now is not stunned by this hit later either, so the pre-roll and the stun agree.
         if (!HitReaction.CanStun(m, now, stun.Blocked)
-            || (!stun.PreRolledWon && random.NextDouble() * 100 >= HitReaction.EffectiveChance(stun, HitReaction.Threshold(m),
-                hasEnergyShield)))
+            || (!stun.PreRolledWon && random.NextDouble() * 100 >= HitReaction.EffectiveChance(stun, HitReaction.Threshold(m), hasEnergyShield)))
         {
             stun = stun with { Failed = true };
             return cull;
