@@ -1298,10 +1298,12 @@ public static partial class Game
                     // A Strike's area can stop short of a large target the approach already started on.
                     if (SkillsFor(player)
                         .IsStrike(gem.Effect) && victims.All(v => v.Id != w.TargetId)
-                        && player.Area.Monsters.TryGetValue(w.TargetId, out var approached) && MirageMeleeVictim(approached))
+                        && player.Area.Monsters.TryGetValue(w.TargetId, out var approached) && 
+                        MirageMeleeVictim(approached))
                     {
                         var approachedAt = approached.Walk.Position(now);
-                        if (Dist(warriorPos, approachedAt) <= MirageWarriorReach(player, w, WeaponFor(player), approached))
+                        if (Dist(warriorPos, approachedAt) <= 
+                            MirageWarriorReach(player, w, WeaponFor(player), approached))
                             victims.Add((w.TargetId, approached, approachedAt));
                     }
                 }
@@ -1590,7 +1592,8 @@ public static partial class Game
                             dotPackets.AddRange(bld);
                     }
                     if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
-                    // A sweep's order says nothing of the target; only the struck target launches balls, as for the player.
+                    // A sweep's order says nothing of the target; only the struck target launches balls,
+                    // as for the player.
                     if (moltenStrike && (isArea ? id == targetId || !targetSwept : i == 0) && !m.Invulnerable)
                         moltenContacts.Add(ProjectileSession.Vector(targetAt));
                     if (i == 0 && frostBlades && !m.Invulnerable)
