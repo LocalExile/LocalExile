@@ -55,8 +55,8 @@ socket itself is excluded. The allocation bypass may target any ordinary passive
 keystones included, but not jewel sockets, starts, ascendancy, masteries, proxy/expansion or cluster nodes (poewiki
 "Jewel", "Intuitive Leap", "Thread of Hope", "Impossible Escape": no Passage jewel enables a jewel socket). A passive
 conquered by a timeless jewel cannot be modified by another jewel, so the radius layer's changes skip it as Path of
-Building's radius functions do. Allocating it is not a modification: a conquered passive is still a bypass node (poewiki version
-3.7.3; Path of Building's `AllocNode`). Anoint-only passives
+Building's radius functions do. Allocating it is not a modification: a conquered passive is still a bypass node
+(poewiki version 3.7.3; Path of Building's `AllocNode`). Anoint-only passives
 (`PassiveSkills.IsAnointmentOnly`: Blight's 29 special notables and Worship the Blightheart) sit in a hidden graph
 group inside the tree's area but are not on the drawn tree; no radius counts them (poewiki "Jewel"), so
 `PassiveTree` gives them no position and no radius query or bypass returns them. A save that allocated one through a
