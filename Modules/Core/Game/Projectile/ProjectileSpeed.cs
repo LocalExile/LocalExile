@@ -14,7 +14,11 @@ public static class ProjectileSpeed
     /// Apply the skill and support speed multipliers independently. A finite positive override is in cells/s.
     /// </summary>
     public static float CellsPerSecond(int worldUnitsPerSecond, Func<uint, int> playerFinal,
-        Func<uint, int> skillRaw, string? testOverride = null, bool firesArrows = false)
+        Func<uint, int> skillRaw, string? testOverride = null) =>
+        CellsPerSecond(worldUnitsPerSecond, playerFinal, skillRaw, testOverride, firesArrows: false);
+
+    internal static float CellsPerSecond(int worldUnitsPerSecond, Func<uint, int> playerFinal,
+        Func<uint, int> skillRaw, string? testOverride, bool firesArrows)
     {
         if (SpeedOverride(testOverride) is float forced) return forced;
         return (float)Scale(BaseCellsPerSecond(worldUnitsPerSecond), playerFinal, skillRaw, firesArrows);
