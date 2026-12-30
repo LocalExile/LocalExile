@@ -175,8 +175,12 @@ public static partial class Game
             if (hit.Damage > 0)
             {
                 var stats = CharacterPlayerStats(player);
+                // A source skips the ally redirect, so keep the boss only when no bearer takes the ailments;
+                // otherwise leave it null so ApplyPlayerAilmentsLocked redirects them.
+                uint? source = AilmentBearerLocked(player, player.Id, player.Walk.Position(AreaTime(player))) is null
+                    ? bossId : null;
                 ApplyPlayerAilmentsLocked(player, DamagePacket.Of(DamageType.Physical, amount, amount), hit.Taken,
-                    false, hit.Blocked, AreaTime(player), stats, source: bossId);
+                    false, hit.Blocked, AreaTime(player), stats, source: source);
             }
             if (chains > 0 && player.PlayerLife > 0)
                 using (ProjectileMutation(player, advance: false))
