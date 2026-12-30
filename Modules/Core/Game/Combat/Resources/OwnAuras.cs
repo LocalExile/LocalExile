@@ -610,19 +610,9 @@ public static partial class Game
         ClampReservedResources(player);
         // The player's own aura buffs are its auras now (both buffs of each, Generosity's too: its received one only has
         // its icon suppressed); the Buffs component writes what changed.
-        IReadOnlyDictionary<uint, int>? auraStats = null;
-        if (player.Auras.Count > 0)
-        {
-            auraStats = CurrentFrameStatSources(player);
-            if (auraStats is null)
-            {
-                if (!mutated && !replay && !player.AuraStatsDirty
-                    && FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
-                    auraStats = graph.Values;
-                else
-                    auraStats = StatSourceValues(player);
-            }
-        }
+        IReadOnlyDictionary<uint, int>? auraStats = player.Auras.Count > 0
+            ? CurrentFrameStatSources(player) ?? StatSourceValues(player)
+            : null;
         int auraAreaPct = auraStats?.GetValueOrDefault(Stat.BaseAuraAreaOfEffectPlusPct) ?? 0;
         // Flesh and Stone's own area stat widens its proximity radius (FleshAndStoneRadius), and so its ring.
         int fleshAreaPct = auraStats?.GetValueOrDefault(Stat.FleshAndStoneAreaOfEffectPlusPct) ?? 0;

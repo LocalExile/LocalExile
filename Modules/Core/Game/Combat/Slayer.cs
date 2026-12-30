@@ -244,7 +244,8 @@ public static class Slayer
             ? NearbyEffectsChanged(state.Nearby, nearby, critPerEnemy, currentStats) : state.Nearby != 0;
         changed = nearbyChanged || (Kills(killed), movement, attackSpeed, close)
             != (Kills(state.Killed), state.Movement, state.AttackSpeed, state.Close);
-        Present(player, ref state.MovementBuff, ref state.MovementShown, MovementBuffRow, movement != 0, state.MovementUntil, now);
+        Present(player, ref state.MovementBuff, ref state.MovementShown, MovementBuffRow, movement != 0,
+            state.MovementUntil, now);
         Present(player, ref state.AttackSpeedBuff, ref state.AttackSpeedShown, AttackSpeedBuffRow, attackSpeed != 0,
             state.AttackSpeedUntil, now);
         if (changed)

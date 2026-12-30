@@ -64,7 +64,8 @@ public static partial class Game
         {
             var items = ItemsOfUnread(player);
             long inputRev = PlayerSourceInputRevision(player);
-            long flaskUses = FrameStatsOf.TryGetValue(player, out var frame) ? Volatile.Read(ref frame.Outputs.FlaskUses) : 0;
+            long flaskUses = FrameStatsOf.TryGetValue(player, out var frame)
+                ? Volatile.Read(ref frame.Outputs.FlaskUses) : 0;
             long outsideRuns = GameEventOwners.OutsideRuns;
             int thread = Environment.CurrentManagedThreadId;
             if (scope.RawSources is { } cached && ReferenceEquals(scope.RawSourcesItems, items)
@@ -100,7 +101,8 @@ public static partial class Game
         + PassiveTree.StatsHookRevision + PassiveTree.MasteryStatsHookRevision + ClusterJewelStats.AlsoGrantHookRevision
         + StatCaps.HookRevision + GameHooks.SkillHooksRevision + EffectRules.Revision
         + GameData.Current.Revision + GameData.OverlayRevision + Quantities.Version
-        + StatConditions.TableRevision + ChargeEffects.TableRevision + player.Character.TattooRevision;
+        + StatConditions.TableRevision + ChargeEffects.TableRevision
+        + player.Character.TattooRevision + player.PassiveRevision;
 
     /// <summary>The raw passive and item stats. Uses the current frame's sources when available, otherwise rebuilds them.
     /// Stat rules can read their in-scope <see cref="StatMap"/> for inputs tracked by <see cref="StatGraph"/>.</summary>
@@ -142,8 +144,9 @@ public static partial class Game
         out double baselineEnergyShieldFromLifePerSecond) =>
         CachedPlayerStats(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond, out _);
 
-    internal static IReadOnlyDictionary<uint, int> CachedPlayerStatsReadOnly(Player player, out double baselineLifePerSecond,
-        out double baselineEnergyShieldFromLifePerSecond, out (long Flat, long Percent) timedLifeRegeneration)
+    internal static IReadOnlyDictionary<uint, int> CachedPlayerStatsReadOnly(Player player,
+        out double baselineLifePerSecond, out double baselineEnergyShieldFromLifePerSecond,
+        out (long Flat, long Percent) timedLifeRegeneration)
     {
         if (FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
         {
@@ -152,8 +155,8 @@ public static partial class Game
             timedLifeRegeneration = frame.Outputs.TimedLifeRegeneration;
             return graph.Values;
         }
-        return CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond,
-            out _, out timedLifeRegeneration);
+        return CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond,
+            out baselineEnergyShieldFromLifePerSecond, out _, out timedLifeRegeneration);
     }
 
     static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond,

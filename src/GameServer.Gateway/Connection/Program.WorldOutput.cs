@@ -923,7 +923,8 @@ public partial class Program
             // The frame's records and its end in one write. Prepend S→C 0x0023 for any unseen non-monster object types
             // introduced mid-instance (matching retail's preload-before-create and accumulating them for re-entry v1).
             var records = FrameRecords(player, ref frame, delta);
-            var packets = player.Connection.FramePacketsScratch ??= new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 2);
+            var packets = player.Connection.FramePacketsScratch
+                ??= new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 2);
             packets.Clear();
             if (packets.Capacity < records.Count + 2) packets.Capacity = records.Count + 2;
             AppendUnseenObjectPreloads(player, records, packets, ref bytes, monsterCreates);
@@ -1243,7 +1244,8 @@ public partial class Program
                 return;
             }
             committed = true;
-            var packets = player.Connection.FramePacketsScratch ??= new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 5);
+            var packets = player.Connection.FramePacketsScratch
+                ??= new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 5);
             packets.Clear();
             if (packets.Capacity < records.Count + 5) packets.Capacity = records.Count + 5;
             int pausedPreloadBytes = 0;

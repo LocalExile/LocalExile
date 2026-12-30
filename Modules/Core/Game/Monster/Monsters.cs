@@ -795,7 +795,8 @@ public static partial class Game
     public static async Task RevealHeldBack(Player player)
     {
         var held = player.Instance.World.HeldBackMonsters;
-        if (held.Count == 0 || !CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        if (held.Count == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
+            || !player.Connection.PlayerSent) return;
         var due = CollectHeldBackReveals(player, held);
         if (due is null) return;
         // By identity: two planned monsters of one kind on one cell are equal records.

@@ -236,6 +236,8 @@ public static partial class Game
         public PlayerInventories? Items;
         public long ItemChanges = -1;
         public long AlsoGrantRevision = -1;
+        public long SpecialSkillsRevision = -1;
+        public bool HardMode;
         public long DataRevision = -1;
         public long OverlayRevision = -1;
         public IReadOnlyList<ushort> Result = [];
@@ -255,8 +257,8 @@ public static partial class Game
         public IReadOnlyList<PassiveBuffAuras.Aura> Result = [];
     }
 
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, ClusterNotableCache> ClusterNotableCaches = new();
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, PassiveBuffAuraCache> PassiveBuffAuraCaches = new();
+    static readonly RuleTable<Player, ClusterNotableCache> ClusterNotableCaches = new();
+    static readonly RuleTable<Player, PassiveBuffAuraCache> PassiveBuffAuraCaches = new();
 
     static bool SetMatches(HashSet<ushort> set, ushort[] snapshot)
     {
@@ -281,6 +283,8 @@ public static partial class Game
         var items = ItemsOf(player);
         long itemChanges = items.Changes;
         long alsoGrantRev = ClusterJewelStats.AlsoGrantHookRevision;
+        long specialSkillsRev = ClusterJewelStats.SpecialSkillsRevision;
+        bool hardMode = LeagueFor(player).HardMode;
         long dataRev = GameData.Current.Revision;
         long overlayRev = GameData.OverlayRevision;
         var cache = ClusterNotableCaches.GetOrCreateValue(player);
@@ -288,6 +292,7 @@ public static partial class Game
         {
             if (ReferenceEquals(cache.Items, items) && cache.ItemChanges == itemChanges
                 && cache.AlsoGrantRevision == alsoGrantRev
+                && cache.SpecialSkillsRevision == specialSkillsRev && cache.HardMode == hardMode
                 && cache.DataRevision == dataRev && cache.OverlayRevision == overlayRev
                 && ReferenceEquals(cache.ClusterSet, clusterPassives)
                 && SetMatches(clusterPassives, cache.ClusterSnapshot))
@@ -303,6 +308,8 @@ public static partial class Game
             cache.Items = items;
             cache.ItemChanges = itemChanges;
             cache.AlsoGrantRevision = alsoGrantRev;
+            cache.SpecialSkillsRevision = specialSkillsRev;
+            cache.HardMode = hardMode;
             cache.DataRevision = dataRev;
             cache.OverlayRevision = overlayRev;
             cache.Result = result;

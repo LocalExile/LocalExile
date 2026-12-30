@@ -403,6 +403,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
     internal void ReleaseEntity(Player player, bool transferEnded = false)
     {
         if (!transferEnded && player.LeavingArea && !player.Closed) return;
+        Delta.ReleasePlayer(player);
+        Objects.ReleasePlayer(player);
         lock (PlayerEntityGate)
         {
             var id = new EntityId(player.Id);
@@ -732,8 +734,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
         if (Driven && !Owned) throw new InvalidOperationException("Area state was changed outside the area's frame.");
     }
 
-    /// <summary>Releases purely transient caches while the area has no active connections, without losing any
-    /// gameplay state needed for re-entry (monsters, dormant roster, object replay records, zones, components).</summary>
+    /// <summary>Releases purely transient caches while the area has no active connections, without losing
+    /// gameplay state needed for re-entry (monsters, dormant roster, object replay, zones, components).</summary>
     internal void TrimIdle()
     {
         livingMonsters.Clear();
@@ -752,8 +754,11 @@ public sealed class GameArea(ulong seed) : IHasComponents
         Output.Clear();
         Delta.TrimIdle();
         Objects.TrimIdle();
-        pendingRemovals.Clear();
-        takenRemovals.Clear();
+        lock (deferred)
+        {
+            pendingRemovals.Clear();
+            takenRemovals.Clear();
+        }
     }
 
     /// <summary>Releases heavy area collections once the owning instance has been evicted and closed.</summary>

@@ -494,17 +494,21 @@ public static class AuraCatalog
             {
                 case "Determination":
                     hasDet = true;
-                    detArmour = Math.Max(detArmour, Value(skills, stats, candidate, Stat.BasePhysicalDamageReductionRating, eff));
-                    detArmourMore = Math.Max(detArmourMore, Value(skills, stats, candidate, Stat.DeterminationAuraArmourPlusPctFinal, eff));
+                    detArmour = Math.Max(detArmour,
+                        Value(skills, stats, candidate, Stat.BasePhysicalDamageReductionRating, eff));
+                    detArmourMore = Math.Max(detArmourMore,
+                        Value(skills, stats, candidate, Stat.DeterminationAuraArmourPlusPctFinal, eff));
                     break;
                 case "Grace":
                     hasGrace = true;
                     graceEvasion = Math.Max(graceEvasion, Value(skills, stats, candidate, Stat.BaseEvasionRating, eff));
-                    graceEvasionMore = Math.Max(graceEvasionMore, Value(skills, stats, candidate, Stat.GraceAuraEvasionRatingPlusPctFinal, eff));
+                    graceEvasionMore = Math.Max(graceEvasionMore,
+                        Value(skills, stats, candidate, Stat.GraceAuraEvasionRatingPlusPctFinal, eff));
                     break;
                 case "Zealotry":
                     hasZeal = true;
-                    zealCrit = Math.Max(zealCrit, Value(skills, stats, candidate, Stat.SpellCriticalStrikeChancePlusPct, eff));
+                    zealCrit = Math.Max(zealCrit,
+                        Value(skills, stats, candidate, Stat.SpellCriticalStrikeChancePlusPct, eff));
                     break;
                 case "Discipline":
                     hasDisc = true;
@@ -517,27 +521,34 @@ public static class AuraCatalog
                 case "PurityOfFire":
                     hasPoF = true;
                     pofRes = Math.Max(pofRes, Value(skills, stats, candidate, Stat.BaseFireDamageResistancePct, eff));
-                    pofMax = Math.Max(pofMax, Value(skills, stats, candidate, Stat.BaseMaximumFireDamageResistancePct, eff));
+                    pofMax = Math.Max(pofMax,
+                        Value(skills, stats, candidate, Stat.BaseMaximumFireDamageResistancePct, eff));
                     break;
                 case "PurityOfIce":
                     hasPoI = true;
                     poiRes = Math.Max(poiRes, Value(skills, stats, candidate, Stat.BaseColdDamageResistancePct, eff));
-                    poiMax = Math.Max(poiMax, Value(skills, stats, candidate, Stat.BaseMaximumColdDamageResistancePct, eff));
+                    poiMax = Math.Max(poiMax,
+                        Value(skills, stats, candidate, Stat.BaseMaximumColdDamageResistancePct, eff));
                     break;
                 case "PurityOfLightning":
                     hasPoL = true;
-                    polRes = Math.Max(polRes, Value(skills, stats, candidate, Stat.BaseLightningDamageResistancePct, eff));
-                    polMax = Math.Max(polMax, Value(skills, stats, candidate, Stat.BaseMaximumLightningDamageResistancePct, eff));
+                    polRes = Math.Max(polRes,
+                        Value(skills, stats, candidate, Stat.BaseLightningDamageResistancePct, eff));
+                    polMax = Math.Max(polMax,
+                        Value(skills, stats, candidate, Stat.BaseMaximumLightningDamageResistancePct, eff));
                     break;
                 case "Precision":
                     hasPrec = true;
                     precAcc = Math.Max(precAcc, Value(skills, stats, candidate, Stat.AccuracyRating, eff));
-                    precCrit = Math.Max(precCrit, Value(skills, stats, candidate, Stat.SkillBuffGrantsCriticalStrikeChancePlusPct, eff));
+                    precCrit = Math.Max(precCrit,
+                        Value(skills, stats, candidate, Stat.SkillBuffGrantsCriticalStrikeChancePlusPct, eff));
                     break;
                 case "Haste":
                     hasHaste = true;
-                    hasteAtk = Math.Max(hasteAtk, Value(skills, stats, candidate, Stat.AttackSpeedPlusPctGrantedFromSkill, eff));
-                    hasteMove = Math.Max(hasteMove, Value(skills, stats, candidate, Stat.BaseMovementVelocityPlusPct, eff));
+                    hasteAtk = Math.Max(hasteAtk,
+                        Value(skills, stats, candidate, Stat.AttackSpeedPlusPctGrantedFromSkill, eff));
+                    hasteMove = Math.Max(hasteMove,
+                        Value(skills, stats, candidate, Stat.BaseMovementVelocityPlusPct, eff));
                     break;
             }
         }

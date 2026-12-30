@@ -457,7 +457,8 @@ public static partial class Game
         internal long GemSourcesAt;
         internal IReadOnlyDictionary<uint, int>? RawSources;
         internal PlayerInventories? RawSourcesItems;
-        internal long RawSourcesItemChanges, RawSourcesGemContent, RawSourcesRevision, RawSourcesFlaskUses, RawSourcesOutsideRuns;
+        internal long RawSourcesItemChanges, RawSourcesGemContent, RawSourcesRevision;
+        internal long RawSourcesFlaskUses, RawSourcesOutsideRuns;
         internal int RawSourcesLevel, RawSourcesThread;
         internal HashSet<ushort>? RawSourcesClusters;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>

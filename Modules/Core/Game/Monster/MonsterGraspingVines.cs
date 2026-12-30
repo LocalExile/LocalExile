@@ -48,7 +48,8 @@ public static partial class Game
         if (player.PlayerLife <= 0 || player.Closed || player.LeavingArea || InTown(player)
             || ItemsOf(player).Items(PlayerInventories.Boots) is not [var boots, ..] || IsInactive(player, boots.Id)
             || (!StatsPublishedByFrame(player) && boots.Item.Rarity != ItemRarity.Unique
-                && PlainItemSum(boots.Item, ItemsFor(player).Mods).GetValueOrDefault(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) <= 0)
+                && PlainItemSum(boots.Item, ItemsFor(player).Mods).GetValueOrDefault(
+                    Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) <= 0)
             || PlayerStat(player, Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) <= 0)
         {
             InextricableFatePulses.Remove(player);

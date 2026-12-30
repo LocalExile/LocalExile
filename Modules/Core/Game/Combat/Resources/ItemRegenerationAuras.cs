@@ -37,12 +37,15 @@ public static partial class Game
             if (!self && Dist(at, caster.Walk.Position(now)) > AuraCatalog.BaseRadius) return;
             if (!self)
             {
-                seedLife = Math.Max(seedLife, SourceStat(caster, Stat.ShapersSeedUniqueAuraLifeRegenerationRatePerMinutePct));
-                seedMana = Math.Max(seedMana, SourceStat(caster, Stat.ShapersSeedUniqueAuraManaRegenerationRatePlusPct));
+                seedLife = Math.Max(seedLife,
+                    SourceStat(caster, Stat.ShapersSeedUniqueAuraLifeRegenerationRatePerMinutePct));
+                seedMana = Math.Max(seedMana,
+                    SourceStat(caster, Stat.ShapersSeedUniqueAuraManaRegenerationRatePlusPct));
             }
             if (caster.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
             {
-                int corpse = SourceStat(caster, Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfCorpseConsumedRecently);
+                int corpse = SourceStat(caster,
+                    Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfCorpseConsumedRecently);
                 if (corpse > 0) soulwrestLife = Math.Max(soulwrestLife, corpse);
             }
             if (!self && caster.RecentEvents.Happened(StatConditions.Blocked, now))

@@ -34,7 +34,8 @@ static partial class UniquebeltsRules
             {
                 if (wanted is not null && wanted.TryGetValue(id, out var still) && still.Slot == shown.Slot) continue;
                 player.Area.Buffs.Clear(player.Id, shown.Row, player.Id, tag: shown.Buff);
-                if (shown.Extra is ushort extra) player.Area.Buffs.Clear(player.Id, shown.ExtraRow, player.Id, tag: extra);
+                if (shown.Extra is ushort extra)
+                    player.Area.Buffs.Clear(player.Id, shown.ExtraRow, player.Id, tag: extra);
                 player.MagebloodBuffs.Remove(id);
             }
         if (wanted is not null)
@@ -44,8 +45,10 @@ static partial class UniquebeltsRules
                 ushort buff = player.NextBuff++;
                 ushort? extra = utility.Extra is null ? null : player.NextBuff++;
                 player.MagebloodBuffs[id] = (slot, buff, extra, utility.BuffRow, utility.Extra?.BuffRow ?? 0);
-                player.Area.Buffs.Set(player.Id, Flasks.Buff(player.Id, buff, utility.BuffRow, slot, seconds: null, values: null, visual: FlaskEffectVisual(player, slot)));
-                if (utility.Extra is { } x && extra is ushort second) player.Area.Buffs.Set(player.Id, new(x.BuffRow, player.Id, Tag: second));
+                player.Area.Buffs.Set(player.Id, Flasks.Buff(player.Id, buff, utility.BuffRow, slot,
+                    seconds: null, values: null, visual: FlaskEffectVisual(player, slot)));
+                if (utility.Extra is { } x && extra is ushort second)
+                    player.Area.Buffs.Set(player.Id, new(x.BuffRow, player.Id, Tag: second));
             }
         return EmptyMagebloodPackets;
     }

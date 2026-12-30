@@ -255,14 +255,20 @@ public static partial class Game
     static bool EnemyOnConsecratedGround(Player player, uint id)
     {
         if (!player.Area.Monsters.ContainsKey(id)) return false;
+        if (HasEnemyConsecratedGround(player, id)) return true;
         if (player.Instance is { } instance)
         {
             var players = instance.PlayersSnapshot;
             for (int i = 0; i < players.Length; i++)
-                if (HasEnemyConsecratedGround(players[i], id)) return true;
-            return false;
+            {
+                var peer = players[i];
+                if (ReferenceEquals(peer, player) || !ReferenceEquals(peer.Area, player.Area)
+                    || !peer.Connection.PlayerSent)
+                    continue;
+                if (HasEnemyConsecratedGround(peer, id)) return true;
+            }
         }
-        return HasEnemyConsecratedGround(player, id);
+        return false;
     }
 
     static bool HasEnemyConsecratedGround(Player owner, uint id)
@@ -271,7 +277,8 @@ public static partial class Game
         double now = AreaTime(owner);
         foreach (var ground in owner.FlaskGrounds.Grounds)
             if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends
-                && (ground.SourceAlive?.Invoke(now) ?? true) && InZone(owner, owner.Id, FlaskGroundZones, ground.Id, id))
+                && (ground.SourceAlive?.Invoke(now) ?? true)
+                && InZone(owner, owner.Id, FlaskGroundZones, ground.Id, id))
                 return true;
         return false;
     }
@@ -279,16 +286,20 @@ public static partial class Game
     static int ConsecratedEnemyDamageTaken(Player player, uint id, Player? excluding = null)
     {
         if (!player.Area.Monsters.ContainsKey(id)) return 0;
-        int best = 0;
+        int best = player == excluding ? 0 : MaxEnemyConsecratedDamageTaken(player, id);
         if (player.Instance is { } instance)
         {
             var players = instance.PlayersSnapshot;
             for (int i = 0; i < players.Length; i++)
-                if (players[i] != excluding)
-                    best = Math.Max(best, MaxEnemyConsecratedDamageTaken(players[i], id));
-            return best;
+            {
+                var peer = players[i];
+                if (ReferenceEquals(peer, player) || peer == excluding
+                    || !ReferenceEquals(peer.Area, player.Area) || !peer.Connection.PlayerSent)
+                    continue;
+                best = Math.Max(best, MaxEnemyConsecratedDamageTaken(peer, id));
+            }
         }
-        return player == excluding ? 0 : MaxEnemyConsecratedDamageTaken(player, id);
+        return best;
     }
 
     static int MaxEnemyConsecratedDamageTaken(Player owner, uint id)
@@ -298,7 +309,8 @@ public static partial class Game
         int best = 0;
         foreach (var ground in owner.FlaskGrounds.Grounds)
             if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends
-                && (ground.SourceAlive?.Invoke(now) ?? true) && InZone(owner, owner.Id, FlaskGroundZones, ground.Id, id))
+                && (ground.SourceAlive?.Invoke(now) ?? true)
+                && InZone(owner, owner.Id, FlaskGroundZones, ground.Id, id))
                 best = Math.Max(best, Math.Max(0, ground.EnemyDamageTakenPct));
         return best;
     }

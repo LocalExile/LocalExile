@@ -85,8 +85,10 @@ public sealed class InstanceWorld
     /// lazily creating <see cref="AreaFrames"/> or discarding any state needed for clean re-entry.</summary>
     internal void TrimIdle()
     {
-        AreaBodies = null;
-        Volatile.Read(ref frames)?.TrimIdle();
+        if (Volatile.Read(ref frames) is { } current)
+            current.TrimIdle(this);
+        else
+            AreaBodies = null;
     }
 
     /// <summary>Releases heavy world state once the owning instance has been evicted and closed.</summary>

@@ -106,7 +106,7 @@ public sealed class InstancePresence
     void DiscardTransfer(Player player)
     {
         if (_transferring.TryRemove(new KeyValuePair<uint, Player>(player.Id, player)))
-            player.Frames.Area?.ReleaseEntity(player);
+            player.Frames.Area?.ReleaseEntity(player, transferEnded: true);
     }
 
     // Teardown may run after removal. It can still clean up the old id until a new owner takes it.
@@ -124,8 +124,6 @@ public sealed class InstancePresence
         {
             area.ReleaseEntity(departed);
             area.Buffs.ReleasePlayer(departed);
-            area.Delta.ReleasePlayer(departed);
-            area.Objects.ReleasePlayer(departed);
         }
     }
     // Registration takes the buff lock to detach. Readers under that lock must not acquire _snapshotGate.

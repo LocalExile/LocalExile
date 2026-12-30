@@ -1896,7 +1896,8 @@ public static partial class Game
                 {
                     using var statScope = new PlayerStatScope(player);
                     rates.Stale = false; ratesRead = true;
-                    recoveryStats = CachedPlayerStatsReadOnly(player, out lifeRate, out esFromLifeRate, out timedLifeRegeneration);
+                    recoveryStats = CachedPlayerStatsReadOnly(player, out lifeRate, out esFromLifeRate,
+                        out timedLifeRegeneration);
                     recoverySampleMoving = player.Walk.Moving(AreaTime(player));
                     manaRate = PanelStats.ManaPerMinute(
                         PanelStats.WhileMoving(RecoveryStat, recoverySampleMoving), player.Pools.Mana) / 60;

@@ -19,7 +19,8 @@ public static partial class Game
         public void Dispose() { if (Player.StatsChanged == mark) Player.StatsChanged = null; }
     }
 
-    static readonly RuleTable<GameArea, System.Collections.Concurrent.ConcurrentDictionary<Player, byte>> ActiveServerDrivenUpdaters = new();
+    static readonly RuleTable<GameArea, System.Collections.Concurrent.ConcurrentDictionary<Player, byte>>
+        ActiveServerDrivenUpdaters = new();
 
     internal static GameArea? RegisterServerDrivenUpdater(Player player)
     {
@@ -79,7 +80,8 @@ public static partial class Game
                 {
                     if (weak.TryGetTarget(out var previous) && Array.IndexOf(framed, previous) < 0)
                     {
-                        if ((ReferenceEquals(instance.Player(id), previous) || IsActiveServerDrivenUpdater(previous, area))
+                        if ((ReferenceEquals(instance.Player(id), previous)
+                                || IsActiveServerDrivenUpdater(previous, area))
                             && !previous.Connection.WorldOutput.Closed && ReferenceEquals(previous.Frames.Area, area))
                             continue;
                         area.Buffs.StopObservingRows(id, previous);

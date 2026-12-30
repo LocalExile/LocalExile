@@ -1602,13 +1602,13 @@ public sealed class AreaFrames
         lock (gate) return keptBudgets is { Count: > 0 } kept && kept[^1].Frame >= frame;
     }
 
-    /// <summary>Releases transient frame-budget and member-snapshot caches while the area has no active connections.</summary>
-    internal void TrimIdle()
+    /// <summary>Releases transient frame-budget and member-snapshot caches while the area has no active
+    /// connections.</summary>
+    internal void TrimIdle(InstanceWorld? world = null)
     {
-        GameArea? areaToTrim = null;
         lock (gate)
         {
-            if (running || members.Count > 0) return;
+            if (running || stopping || restartPending || members.Count > 0) return;
             cachedSnapshot = [];
             cachedSnapshotVersion = -1;
             cachedPlayers = [];
@@ -1617,9 +1617,9 @@ public sealed class AreaFrames
             keptBudgets = null;
             Array.Clear(ring);
             ringCount = 0;
-            areaToTrim = Area;
+            if (world is not null) world.AreaBodies = null;
+            Area?.TrimIdle();
         }
-        areaToTrim?.TrimIdle();
     }
 
     /// <summary>Releases all transient caches and heavy area state once the owning instance has been closed.</summary>
