@@ -134,11 +134,11 @@ who spawn in no area yet. The other 170, matched to each unique's poewiki page (
 
 The 2026-12-23 drop-pool audit took encounter-only uniques off the random-unique cards, the last enabled world.db source
 of 48 names. 27 of them are drop-disabled in 3.29 (the nine Demigod's, nine Replicas, Talisman of the Victor, That Which
-Was Taken, ...), and 11 are made by module code (the Warband uniques, Hyperboreus, Vivinsect, Pearl of Tsoatha, ...). The
-3.29 source of the other 10 is not built:
+Was Taken, ...), and 12 are made by module code (the Warband uniques, Hyperboreus, Vivinsect, Pearl of Tsoatha, The
+Retch's vendor recipe, ...). The 3.29 source of the other 9 is not built:
 - Blightwell, Natural Hierarchy and Night's Hold: Spirit Beasts, The Black Mórrigan's beastcraft.
 - Rotblood Promise, The Hateful Accuser, The Queller of Minds and The Selfish Shepherd: tier 3 Ritual rewards.
-- Screams of the Desiccated: Saresh. The Retch: a vendor recipe.
+- Screams of the Desiccated: Saresh.
 - Angler's Plait: rare monsters with a corrupted Slitherpinch equipped, Baited Expectations at an unpublished rate.
 
 Boss rows: a `drop_boss_items` unique with no chance rolls only for a boss without `drop_boss_pools` uniques

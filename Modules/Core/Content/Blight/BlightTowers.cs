@@ -311,8 +311,12 @@ public static class BlightTowers
         return Math.Max(10.0, tower.Radius * Math.Max(0.25, 1.0 + (genericPct + specificPct) / 100.0) * empowerRadius);
     }
 
-    /// <summary>Exact 3.29.3c base cast/cooldown interval in seconds (with _buff1..3 cooldown reductions on Glacial Cage,
-    /// Stone Gaze, and Lightning Storm).</summary>
+    /// <summary>Base cast/cooldown interval in seconds: the 3.29.3c client's (with _buff1..3 cooldown
+    /// reductions on Glacial Cage and Stone Gaze), except Chilling and Seismic, which pace on the server's
+    /// own intervals, and Flamethrower, whose 0.35 s is the server's own tick (the client gives it a 1970 ms
+    /// CastTime and no cooldown). The Scout and Sentinel towers pace on their summon cooldown (8 s / 10 s).
+    /// Cast speed (the Empowering aura and the tower's anoints) only shortens a cast, so it never shortens the
+    /// cooldown of a cooldown-gated tower; cooldown recovery does.</summary>
     public static double BaseInterval(string towerId, int empower, IReadOnlyDictionary<uint, int> ringStats)
     {
         if (towerId == "LightningStormTower") return 10.0;
@@ -331,18 +335,43 @@ public static class BlightTowers
             "FlameTower1" or "FlameTower2" or "FlameTower3" => 3.00,
             "FlamethrowerTower" => 0.35,
             "MeteorTower" => 3.00,
-            "MinionTower1" or "MinionTower2" or "MinionTower3" or "FlyingMinionTower" or "TankyMinionTower" => 3.00,
+            "MinionTower1" or "MinionTower2" or "MinionTower3" => 3.00,
+            // The Scout and Sentinel towers pace on their summon cooldown, not on a cast
+            // (GrantedEffectsPerLevel: AirSupport 8000 ms, Tank 10000 ms).
+            "FlyingMinionTower" => 8.00,
+            "TankyMinionTower" => 10.00,
             _ => 1.00,
+        };
+        // Chilling Beams and the Seismic waves have a client cooldown too (4 s). The server paces them on its own pulse
+        // and cascade intervals, which cast speed leaves alone.
+        if (towerId is "ChillingTower1" or "ChillingTower2" or "ChillingTower3"
+            or "StunningTower1" or "StunningTower2" or "StunningTower3")
+            return interval;
+        // Cooldown-gated towers, with their GrantedEffects CastTime in seconds. Freezebolt's cooldown is on its
+        // EmptyAction skill, and is as long as its cast.
+        double? gatedCast = towerId switch
+        {
+            "IcePrisonTower" => 0.35,
+            "PetrificationTower" or "FreezingTower" => 1.50,
+            "MinionTower1" or "MinionTower2" or "MinionTower3" or "FlyingMinionTower" or "TankyMinionTower" => 1.50,
+            _ => null,
         };
         int speedPct = EmpoweringCastSpeedPct(empower, ringStats) + towerId switch
         {
-            "IcePrisonTower" => ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerCooldownRecoveryPlusPct),
-            "PetrificationTower" => ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerCooldownRecoveryPlusPct),
             "FlameTower1" or "FlameTower2" or "FlameTower3" => ringStats.GetValueOrDefault(Stat.BlightFireballTowerCastSpeedPlusPct),
             "FlamethrowerTower" => ringStats.GetValueOrDefault(Stat.BlightFlamethrowerTowerCastSpeedPlusPct),
             _ => 0,
         };
-        return Math.Max(0.10, interval / Math.Max(0.25, 1.0 + speedPct / 100.0));
+        if (gatedCast is not { } cast)
+            return Math.Max(0.10, interval / Math.Max(0.25, 1.0 + speedPct / 100.0));
+        int recoveryPct = towerId switch
+        {
+            "IcePrisonTower" => ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerCooldownRecoveryPlusPct),
+            "PetrificationTower" => ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerCooldownRecoveryPlusPct),
+            _ => 0,
+        };
+        return Math.Max(0.10, Math.Max(interval / Math.Max(0.25, 1.0 + recoveryPct / 100.0),
+            cast / Math.Max(0.25, 1.0 + speedPct / 100.0)));
     }
 
     static double TowerDamageBonusPct(string towerId, IReadOnlyDictionary<uint, int> ringStats) => towerId switch
