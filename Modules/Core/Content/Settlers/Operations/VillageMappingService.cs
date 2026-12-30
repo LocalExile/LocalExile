@@ -36,8 +36,8 @@ public sealed class VillageMappingService(IOperationsHost host)
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    // Exact match to town-idle's VillageTownState.MapSummaryBlob.
-    sealed record MapSummaryBlob(uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents, string CurrentMapName, string? Extra, double? PendingSec = null);
+    // Exact match to town-idle's VillageTownState.MapSummaryBlob (optional CompletedRunIds tracks per-slot reward run_id).
+    sealed record MapSummaryBlob(uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents, string CurrentMapName, string? Extra, double? PendingSec = null, long[]? CompletedRunIds = null);
 
     // Extra run simulation parameters stored cleanly inside MapSummaryBlob.Extra.
     sealed record MapRunExtra(
@@ -62,7 +62,8 @@ public sealed class VillageMappingService(IOperationsHost host)
         uint ProgressTarget,
         double ElapsedProgress,
         double ProgressPerSecond,
-        double PendingFundedSeconds = 0.0);
+        double PendingFundedSeconds = 0.0,
+        long[]? CompletedRunIds = null);
 
     /// <summary>Exact map difficulty % (<c>0x1424c7140</c>).</summary>
     public static int ComputeDifficultyPercent(Item mapItem, int tier, ItemCatalog catalog)
@@ -671,42 +672,60 @@ public sealed class VillageMappingService(IOperationsHost host)
         }
 
         var loot = GenerateMapRunLoot(player, summary.MapTier, summary.MapIIQ, completionPct, rng);
-        OperationsSubsystem.Rewards.AddRewards(account, league, VillageRewardsService.SourceMapping, deviceIdx, loot, ItemsFor(player).Mods);
+        int completedCount = 0;
 
-        var nextCompletions = summary.CompletionPercents.Append(completionPct).TakeLast(12).ToArray();
-        bool pauseAfter = summary.PauseAfterCurrent;
-
-        host.MutateSnapshot(account, league, snap =>
+        host.WithTownTransaction(account, league, () =>
         {
-            var nextSummary = summary with
+            long runId = host.MutateSnapshot(account, league, snap =>
             {
-                CurrentMapName = "",
-                CompletionPercents = nextCompletions,
-                FailedAckPending = summary.FailedAckPending || lostMapper,
-                ElapsedProgress = 0,
-                ProgressTarget = 0,
-            };
-            var devices = snap.MapDevices.Where(d => d.DeviceIndex != deviceIdx).ToList();
-            devices.Add(dev with
-            {
-                State = DeviceStateIdle,
-                ActiveMapSlot = -1,
-                MapStartedUtc = 0,
-                MapDurationSeconds = 0,
-                CompletionPercent = completionPct,
-                SummaryJson = SerializeSummary(nextSummary, running: false),
-            });
-            devices.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
-            return (snap with { MapDevices = devices }, true);
-        }, persistNow: true);
+                var cur = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == deviceIdx) ?? dev;
+                var curSummary = ParseSummary(cur.SummaryJson);
+                long maxExistingRunId = 0;
+                foreach (var r in snap.RewardItems)
+                    if (r.SourceKind == VillageRewardsService.SourceMapping && r.SourceIndex == deviceIdx && r.RunId > maxExistingRunId)
+                        maxExistingRunId = r.RunId;
+                long nextRunId = Math.Max(1, Math.Max(snap.Town.NextMapRunId + 1, maxExistingRunId + 1));
+                var nextCompletions = curSummary.CompletionPercents.Append(completionPct).TakeLast(12).ToArray();
+                var nextRunIds = AlignAndAppendRunId(curSummary.CompletedRunIds, curSummary.CompletionPercents.Length, nextRunId);
+                completedCount = nextCompletions.Length;
+                var nextSummary = curSummary with
+                {
+                    CurrentMapName = "",
+                    CompletionPercents = nextCompletions,
+                    CompletedRunIds = nextRunIds,
+                    FailedAckPending = curSummary.FailedAckPending || lostMapper,
+                    ElapsedProgress = 0,
+                    ProgressTarget = 0,
+                };
+                var devices = snap.MapDevices.Where(d => d.DeviceIndex != deviceIdx).ToList();
+                devices.Add(cur with
+                {
+                    State = DeviceStateIdle,
+                    ActiveMapSlot = -1,
+                    MapStartedUtc = 0,
+                    MapDurationSeconds = 0,
+                    CompletionPercent = completionPct,
+                    SummaryJson = SerializeSummary(nextSummary, running: false),
+                });
+                devices.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
+                return (snap with
+                {
+                    Town = snap.Town with { NextMapRunId = nextRunId },
+                    MapDevices = devices,
+                }, nextRunId);
+            }, persistNow: true);
 
+            OperationsSubsystem.Rewards.AddRewards(account, league, VillageRewardsService.SourceMapping, deviceIdx, loot, ItemsFor(player).Mods, runId);
+        });
+
+        bool pauseAfter = summary.PauseAfterCurrent;
         var mapToastKind = lostMapper
             ? InstanceVillage.ToastKind.MapFailed
             : completionPct == 100
                 ? InstanceVillage.ToastKind.MapCompleted
                 : InstanceVillage.ToastKind.MapPartiallyCompleted;
         await Send(player, InstanceVillage.ToastNotificationB((byte)mapToastKind,
-            (byte)deviceIdx, (byte)(nextCompletions.Length - 1)), $"0x02c9 village map {deviceIdx} completed {completionPct}%{(lostMapper ? " (mapper lost)" : "")}");
+            (byte)deviceIdx, (byte)Math.Max(0, completedCount - 1)), $"0x02c9 village map {deviceIdx} completed {completionPct}%{(lostMapper ? " (mapper lost)" : "")}");
         if (OperationsSubsystem.IsVillageArea(player))
         {
             await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)deviceIdx, ""),
@@ -744,13 +763,21 @@ public sealed class VillageMappingService(IOperationsHost host)
                 return;
             }
 
+            long allocatedRunId = 0;
             summary = host.MutateSnapshot<DeviceSummary?>(account, league, snap =>
             {
                 var cur = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == devIdx && d.BossAmbushPending && d.State == DeviceStateKidnapped);
                 if (cur is null) return (null, null);
                 var s = ParseSummary(cur.SummaryJson);
+                long maxExistingRunId = 0;
+                foreach (var r in snap.RewardItems)
+                    if (r.SourceKind == VillageRewardsService.SourceMapping && r.SourceIndex == devIdx && r.RunId > maxExistingRunId)
+                        maxExistingRunId = r.RunId;
+                long nextRunId = Math.Max(1, Math.Max(snap.Town.NextMapRunId + 1, maxExistingRunId + 1));
+                allocatedRunId = nextRunId;
                 var nextCompletions = s.CompletionPercents.Append((byte)100).TakeLast(12).ToArray();
-                var next = s with { CurrentMapName = "", CompletionPercents = nextCompletions, ElapsedProgress = 0, ProgressTarget = 0, FailedAckPending = false };
+                var nextRunIds = AlignAndAppendRunId(s.CompletedRunIds, s.CompletionPercents.Length, nextRunId);
+                var next = s with { CurrentMapName = "", CompletionPercents = nextCompletions, CompletedRunIds = nextRunIds, ElapsedProgress = 0, ProgressTarget = 0, FailedAckPending = false };
                 var devices = snap.MapDevices.Where(d => d.DeviceIndex != devIdx).ToList();
                 devices.Add(cur with
                 {
@@ -761,14 +788,18 @@ public sealed class VillageMappingService(IOperationsHost host)
                     SummaryJson = SerializeSummary(next, running: false),
                 });
                 devices.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
-                return (snap with { MapDevices = devices }, s);
+                return (snap with
+                {
+                    Town = snap.Town with { NextMapRunId = nextRunId },
+                    MapDevices = devices,
+                }, s);
             }, persistNow: true);
 
             if (summary is not null)
             {
                 int tier = Math.Clamp(summary.MapTier, 1, 17);
                 var loot = GenerateMapRunLoot(player, tier, summary.MapIIQ + (rescueBonus ? 60 : 0), 100, Random.Shared);
-                OperationsSubsystem.Rewards.AddRewards(account, league, VillageRewardsService.SourceMapping, devIdx, loot, ItemsFor(player).Mods);
+                OperationsSubsystem.Rewards.AddRewards(account, league, VillageRewardsService.SourceMapping, devIdx, loot, ItemsFor(player).Mods, allocatedRunId);
             }
         });
 
@@ -888,12 +919,47 @@ public sealed class VillageMappingService(IOperationsHost host)
         return -1;
     }
 
+    /// <summary>Returns the head (slot 0) completed map's <c>run_id</c> for <paramref name="deviceIdx"/>,
+    /// falling back to the lowest stored <c>run_id</c> for legacy saves or orphaned reward rows.</summary>
+    public long ResolveHeadRunId(int deviceIdx, VillageStore.TownSnapshot snap)
+    {
+        var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == deviceIdx);
+        if (dev is not null)
+        {
+            var summary = ParseSummary(dev.SummaryJson);
+            if (summary.CompletedRunIds is { Length: > 0 } runIds && summary.CompletionPercents.Length > 0)
+                return runIds[0];
+        }
+        long? minRunId = null;
+        foreach (var r in snap.RewardItems)
+        {
+            if (r.SourceKind != VillageRewardsService.SourceMapping || r.SourceIndex != deviceIdx) continue;
+            if (minRunId is null || r.RunId < minRunId.Value) minRunId = r.RunId;
+        }
+        return minRunId ?? 0;
+    }
+
+    static long[] AlignAndAppendRunId(long[]? existingRunIds, int existingPercentCount, long newRunId)
+    {
+        var aligned = new long[existingPercentCount + 1];
+        if (existingRunIds is { Length: > 0 })
+        {
+            int offset = existingPercentCount - existingRunIds.Length;
+            if (offset >= 0)
+                Array.Copy(existingRunIds, 0, aligned, offset, existingRunIds.Length);
+            else
+                Array.Copy(existingRunIds, -offset, aligned, 0, existingPercentCount);
+        }
+        aligned[existingPercentCount] = newRunId;
+        return aligned.Length > 12 ? aligned[^12..] : aligned;
+    }
+
     /// <summary>
-    /// Called when the last mapping reward item for <paramref name="deviceIdx"/> is claimed or discarded:
-    /// removes the <c>CompletionPercents.Length</c> completed map items from <c>KalguurMapping1</c> (row 88),
-    /// shifts remaining queued maps left, clears <c>CompletionPercents</c>, and syncs <c>0x00bf</c> + full village state.
+    /// Called when the head completed map's reward run for <paramref name="deviceIdx"/> is emptied or discarded:
+    /// removes only slot 0 (<c>CompletionPercents[0]</c>, <c>CompletedRunIds[0]</c>, and <c>KalguurMapping1</c> X==0),
+    /// shifts remaining queued maps left by 1, and syncs <c>0x00bf</c> + full village state.
     /// </summary>
-    public async Task OnRewardsEmptiedAsync(Player player, int deviceIdx)
+    public async Task OnRewardsEmptiedAsync(Player player, int deviceIdx, long? emptiedRunId = null)
     {
         if (deviceIdx < 0 || deviceIdx >= OperationsData.MapDeviceCount) return;
         VillageSharedInventories.EnsureMigrated(player, host);
@@ -902,20 +968,32 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         var removedIds = new List<uint>();
         var addedItems = new List<InventoryItem>();
-        int completedCount = 0;
+        bool popped = false;
 
         host.WithTownTransaction(account, league, () =>
         {
-            completedCount = host.MutateSnapshot(account, league, snap =>
+            popped = host.MutateSnapshot(account, league, snap =>
             {
                 var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == deviceIdx);
-                if (dev is null) return (null, 0);
+                if (dev is null) return (null, false);
                 var summary = ParseSummary(dev.SummaryJson);
-                int count = summary.CompletionPercents.Length;
-                if (count == 0) return (null, 0);
-                var nextSummary = summary with { CompletionPercents = [] };
-                int nextActiveSlot = dev.State == DeviceStateRunning && dev.ActiveMapSlot >= count
-                    ? dev.ActiveMapSlot - count
+                if (summary.CompletionPercents.Length == 0) return (null, false);
+                if (emptiedRunId is long rid && summary.CompletedRunIds is { Length: > 0 } ids && ids[0] != rid)
+                    return (null, false);
+
+                var nextPercents = summary.CompletionPercents.Length > 1 ? summary.CompletionPercents[1..] : [];
+                long[]? nextRunIds = null;
+                if (summary.CompletedRunIds is { Length: > 0 } runIds)
+                {
+                    if (runIds.Length == summary.CompletionPercents.Length)
+                        nextRunIds = runIds.Length > 1 ? runIds[1..] : [];
+                    else
+                        nextRunIds = null;
+                }
+
+                var nextSummary = summary with { CompletionPercents = nextPercents, CompletedRunIds = nextRunIds };
+                int nextActiveSlot = dev.State is DeviceStateRunning or DeviceStateKidnapped && dev.ActiveMapSlot >= 1
+                    ? dev.ActiveMapSlot - 1
                     : dev.ActiveMapSlot;
                 var devices = snap.MapDevices.Where(d => d.DeviceIndex != deviceIdx).ToList();
                 devices.Add(dev with
@@ -924,10 +1002,10 @@ public sealed class VillageMappingService(IOperationsHost host)
                     SummaryJson = SerializeSummary(nextSummary, running: dev.State == DeviceStateRunning),
                 });
                 devices.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
-                return (snap with { MapDevices = devices }, count);
+                return (snap with { MapDevices = devices }, true);
             }, persistNow: true);
 
-            if (completedCount <= 0) return;
+            if (!popped) return;
 
             host.MutateSharedInventory(account, league, PlayerInventories.KalguurMapping, catalog, (items, nextId) =>
             {
@@ -938,9 +1016,9 @@ public sealed class VillageMappingService(IOperationsHost host)
                 foreach (var it in rowItems)
                 {
                     removedIds.Add(it.Id);
-                    if (it.X >= completedCount)
+                    if (it.X >= 1)
                     {
-                        var shifted = new InventoryItem(nextId(), (byte)(it.X - completedCount), (byte)deviceIdx, it.Item);
+                        var shifted = new InventoryItem(nextId(), (byte)(it.X - 1), (byte)deviceIdx, it.Item);
                         items.Add(shifted);
                         addedItems.Add(shifted);
                     }
@@ -954,7 +1032,7 @@ public sealed class VillageMappingService(IOperationsHost host)
             await VillageSharedInventories.BroadcastRowChangeAsync(
                 player, account, league, PlayerInventories.KalguurMapping,
                 removedIds, addedItems,
-                $"0x00bf village mapping cleared {completedCount} completed map(s) on device {deviceIdx}");
+                $"0x00bf village mapping popped slot 0 on device {deviceIdx}");
         }
 
         if (OperationsSubsystem.IsVillageArea(player))
@@ -1018,7 +1096,8 @@ public sealed class VillageMappingService(IOperationsHost host)
             [.. s.CompletionPercents],
             s.CurrentMapName,
             JsonSerializer.Serialize(extra, JsonOpts),
-            s.PendingFundedSeconds > 0 ? s.PendingFundedSeconds : null);
+            s.PendingFundedSeconds > 0 ? s.PendingFundedSeconds : null,
+            s.CompletedRunIds is { Length: > 0 } ? s.CompletedRunIds : null);
         return JsonSerializer.Serialize(blob, JsonOpts);
     }
 
@@ -1053,7 +1132,8 @@ public sealed class VillageMappingService(IOperationsHost host)
                     blob.Total,
                     extra?.ElapsedProgress ?? blob.Elapsed,
                     extra?.ProgressPerSecond ?? 100.0,
-                    blob.PendingSec is > 0 ? blob.PendingSec.Value : 0.0);
+                    blob.PendingSec is > 0 ? blob.PendingSec.Value : 0.0,
+                    blob.CompletedRunIds);
             }
             return JsonSerializer.Deserialize<DeviceSummary>(json) ?? DefaultSummary();
         }
