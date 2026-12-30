@@ -121,7 +121,11 @@ abstract class AtlasBossFight
             {
                 var actor = Present().FirstOrDefault() ?? player;
                 if (shielding) await Shield(actor, false);
-                if (Phases is { Active: true }) EndIntermission();
+                if (Phases is { } phaseGate && phaseGate.Active)
+                {
+                    if (RestartIntermissionWhenAbandoned) phaseGate.Cancel();
+                    else EndIntermission();
+                }
                 await OnIntermissionAborted(actor);
             }
             return;
@@ -154,6 +158,9 @@ abstract class AtlasBossFight
     protected virtual Task OnBound(Player player) => Task.CompletedTask;
     protected virtual void OnUnbound(Player player) { }
     protected virtual bool PauseOnWipe => false;
+    /// <summary>When everyone leaves/dies during an intermission, cancel the gate instead of finishing it so the
+    /// phase restarts when a player comes back (retail: logging out during Rolling Meteor restarts the phase).</summary>
+    protected virtual bool RestartIntermissionWhenAbandoned => false;
     protected virtual bool ShowBarOnBind => true;
     /// <summary>The bar comes with the fight's own reveal (a memory boss shows it as its fight starts), not with the
     /// boss's wake.</summary>
@@ -176,6 +183,14 @@ abstract class AtlasBossFight
     /// <summary>The same, for a skill whose numbers the controller adjusts (a slam that hits harder than the melee it is
     /// built from); <paramref name="effect"/> still names the clip.</summary>
     protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area = false, double radius = 0)
+        => SwingWith(player, attack, effect, area, radius, null);
+
+    protected void SwingWith(Player player, MonsterAttack attack, int effect,
+        Action<double, double, ushort, int>? actionStarted)
+        => SwingWith(player, attack, effect, false, 0, actionStarted);
+
+    protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area, double radius,
+        Action<double, double, ushort, int>? actionStarted)
     {
         double now = AreaTime(player);
         var at = boss.Walk.Position(now);
@@ -190,7 +205,7 @@ abstract class AtlasBossFight
             {
                 boss.ActionGeneration = action;
                 busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
-                return Run(player, action, attack, area, radius, effect);
+                return Run(player, action, attack, area, radius, effect, actionStarted);
             }) is null)
         {
             Console.WriteLine($"[gateway] {Name} 0x{id:x} skill {effect} rejected: another action owns the body");
@@ -198,11 +213,13 @@ abstract class AtlasBossFight
     }
 
     async Task Run(Player player,
-        int action, MonsterAttack attack, bool area, double radius, int effect)
+        int action, MonsterAttack attack, bool area, double radius, int effect,
+        Action<double, double, ushort, int>? actionStarted = null)
     {
         try
         {
-            bool sent = await MonsterSwingCore(player, id, boss, action, attack, area, radius);
+            bool sent = await MonsterSwingCore(player, id, boss, action, attack, area, radius,
+                null, null, null, actionStarted);
             // A clip-only action reports whether its order went out: a dropped one leaves the caller's timed parts
             // (a marker, a blast) playing without the boss's clip.
             if (attack.NoContact && !sent)
@@ -293,10 +310,24 @@ abstract class AtlasBossFight
         await RemoveEffect(old);
     }
 
-    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1, float rotation = 0)
+    protected Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1,
+        float rotation = 0)
+        => Effect(player, at, ao, life, scale, rotation, null);
+
+    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale,
+        float rotation, uint? animationId, float? height = null)
     {
         uint effect = player.TakeObjectId();
+        // A PermanentServerEffect does not start the .ao's default_animation by itself (protocol 25-gem-supports.md,
+        // Toxic Rain's pod live 2026-11-17): the art stays invisible until a clip is started (Animated bit 3 here,
+        // AnimationId 0 = the .ao's default clip) or later via 0x1b2. Verified with flame_wall.ao: Art without
+        // animationId drew nothing (live 2026-12-22 20:59).
         var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale, Rotation = rotation };
+        if (animationId is { } anim) obj = obj with { AnimatedFlags = 8, AnimationId = anim };
+        // Positioned flags0 0x04 fixed-height pair (world z, negative = above the ground): lifts a sky effect off the
+        // terrain (the Maven stand-in hovers over the arena centre).
+        if (height is { } z && float.IsFinite(z) && MonsterFlight.ToFixedHeight(z) is { } fixedHeight)
+            obj = obj with { Flags0 = 4, AnimationWord = (uint)fixedHeight.I, AnimationValue = fixedHeight.F };
         var create = InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob());
         effects.Add((effect, AreaTime(player) + life));
         await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, effect, () => create,
@@ -307,7 +338,11 @@ abstract class AtlasBossFight
     protected async Task RemoveEffect(uint effect)
     {
         if (effect == 0 || effects.RemoveAll(e => e.Id == effect) == 0) return;
-        await SendToAreaMembers(Present(), peer => SendWorldRemoval(peer, effect));
+        // An EffectObject is created awake in the viewer's wake zone. A bare 0x02bd RemoveObject is the quiet
+        // removal for a sleeping object: on an awake ServerEffect the client defers it (the looping .ao stayed on
+        // screen forever: flame wall, live 2026-12-22). Retail pairs mid-frame 0x01a8 DestroyObject (OnDestroy
+        // cleanup while awake) with end-of-frame 0x02bd RemoveObject, which SendWorldDestroy sends.
+        await SendToAreaMembers(Present(), peer => SendWorldDestroy(peer, effect));
     }
 
     protected async Task Expire(double now)
