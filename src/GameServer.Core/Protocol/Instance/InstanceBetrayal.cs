@@ -24,6 +24,8 @@ public static class InstanceBetrayal
     /// then count big-endian IEEE-754 f32 values in [0, 1].</summary>
     public static byte[] ResearchEvidenceHp(bool done, IReadOnlyList<float> fractions)
     {
+        ArgumentNullException.ThrowIfNull(fractions);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(fractions.Count, ushort.MaxValue);
         var w = new LoginWriter().U16(ResearchEvidenceHpId).U8(done ? (byte)1 : (byte)0).U16((ushort)fractions.Count);
         for (int i = 0; i < fractions.Count; i++) w.U32(BitConverter.SingleToUInt32Bits(fractions[i]));
         return w.ToArray();

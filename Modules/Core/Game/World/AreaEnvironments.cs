@@ -268,11 +268,16 @@ public static class AreaEnvironments
     {
         for (int i = 0; i < members.Count; i++)
         {
-            EntryOverrideRows.Remove(members[i]);
-            try { await Program.Send(members[i], (byte[])packet.Clone(), i == 0 ? log : null); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+            var peer = members[i];
+            EntryOverrideRows.Remove(peer);
+            try { await Program.Send(peer, (byte[])packet.Clone(), i == 0 ? log : null); }
+            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
         }
     }
+
+    static bool IsOutputFailure(Player peer, Exception ex) =>
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || ((ex is OperationCanceledException or InvalidOperationException) && Program.OutputEnded(peer));
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 

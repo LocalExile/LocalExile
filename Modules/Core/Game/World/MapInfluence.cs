@@ -169,12 +169,23 @@ public static class MapInfluence
                 if (restored)
                 {
                     instance.SetState(ShaperTimeStopDone);
-                    _ = AreaEnvironments.Clear(instance, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
-                        "0x00df Shaper TimeStop unload clear", [TimeStopEnvRow]);
+                    var inst = instance;
+                    ushort envRow = TimeStopEnvRow;
+                    Func<Task> clear = () => AreaEnvironments.Clear(inst, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
+                        "0x00df Shaper TimeStop unload clear", [envRow]);
+                    if (ExecutionContext.IsFlowSuppressed())
+                        _ = Task.Run(clear);
+                    else
+                        using (ExecutionContext.SuppressFlow())
+                            _ = Task.Run(clear);
                 }
             }
         }
     }
+
+    static bool IsOutputFailure(Player peer, Exception ex) =>
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || ((ex is OperationCanceledException or InvalidOperationException) && Program.OutputEnded(peer));
 
     static Player? ActiveRunner(Player preferred, InstanceState instance, GameArea area)
     {
@@ -274,6 +285,14 @@ public static class MapInfluence
             if (ActiveRunner(player, instance, area) is not { } startRunner) return;
             await AreaEnvironments.Set(startRunner, ShaperTimeStopEnvKey, TimeStopEnvRow, ShaperTimeStopFade,
                 "0x00df Shaper TimeStop start");
+            bool unloadedDuringStart;
+            lock (FreezeLifecycleGate) unloadedDuringStart = unloading;
+            if (unloadedDuringStart)
+            {
+                await AreaEnvironments.Clear(instance, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
+                    "0x00df Shaper TimeStop unload clear", [TimeStopEnvRow]);
+                return;
+            }
             if (ShaperTimeStopVoiceRows.Length > 0 && ActiveRunner(startRunner, instance, area) is { } voRunner)
             {
                 ushort voiceRow = ShaperTimeStopVoiceRows[Random.Shared.Next(ShaperTimeStopVoiceRows.Length)];
@@ -287,8 +306,7 @@ public static class MapInfluence
                         await Program.Send(peer, vo,
                             $"0x01c7 Shaper TimeStop VO (NPCs {ShaperNpcRow}, NPCTextAudio {voiceRow})");
                     }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                        or System.Net.Sockets.SocketException or OperationCanceledException) { }
+                    catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
                 }
             }
             return;
