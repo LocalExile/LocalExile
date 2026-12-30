@@ -78,7 +78,10 @@ public static class VillageStore
         string RunnerIdsJson,
         string SummaryJson);
 
-    public sealed record RewardItemRow(long Id, int SourceKind, int SourceIndex, int SlotX, int SlotY, string ItemJson, long RunId = 0);
+    public sealed record RewardItemRow(long Id, int SourceKind, int SourceIndex, int SlotX, int SlotY, string ItemJson)
+    {
+        public long RunId { get; init; }
+    }
 
     public sealed record DisenchantQueueRow(
         int SlotIndex,
@@ -184,7 +187,10 @@ public static class VillageStore
             r.NextResult();
             var rewards = new List<RewardItemRow>();
             while (r.Read())
-                rewards.Add(new(r.GetInt64(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetString(5), r.GetInt64(6)));
+                rewards.Add(new(r.GetInt64(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetString(5))
+                {
+                    RunId = r.GetInt64(6),
+                });
 
             r.NextResult();
             var disenchant = new List<DisenchantQueueRow>();

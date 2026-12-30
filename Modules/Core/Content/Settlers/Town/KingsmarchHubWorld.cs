@@ -114,6 +114,7 @@ public static class KingsmarchHubWorld
     }
 
     static readonly ConditionalWeakTable<GameArea, InstanceVisuals> AreaVisuals = new();
+    static readonly ConditionalWeakTable<Player, Dictionary<uint, StateMachineData>> LastMapButtonByPlayer = new();
 
     static IReadOnlyList<ArmObject> _armObjects = [];
     static IReadOnlyDictionary<string, TypeSpec> _specs = new Dictionary<string, TypeSpec>(StringComparer.Ordinal);
@@ -178,6 +179,7 @@ public static class KingsmarchHubWorld
     }
     public static void OnPlayerLeaving(Player player)
     {
+        LastMapButtonByPlayer.Remove(player);
         if (AreaVisuals.TryGetValue(player.Area, out var visuals))
         {
             bool changed;
@@ -237,8 +239,7 @@ public static class KingsmarchHubWorld
                             if (obj.IntParams.TryGetValue("upgrade_type", out int upgType) && upgType > 8)
                                 continue;
 
-                            StateMachineData sm = BuildInitialStateMachineLocked(obj, spec.DefaultStates, townState, ref tempWorkerOrdinal, activeWorkerBudget,
-                                player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfMappingTalkIsla));
+                            StateMachineData sm = BuildInitialStateMachineLocked(obj, spec.DefaultStates, townState, ref tempWorkerOrdinal, activeWorkerBudget);
                             var intVars = BuildEntityIntVariables(obj);
                             uint id = player.TakeObjectId();
                             var rec = new SpawnedRecord(id, obj, spec, intVars, sm);
@@ -262,31 +263,33 @@ public static class KingsmarchHubWorld
         }
 
         if (changed) player.UpdateBarrier();
-        if (toPresent.Length == 0) return;
-
-        // Send all creates cleanly with ViewOf = null so AreaObjectRecords records every object for later joiners AND hot-reload recovery.
-        var previousView = Program.ViewOf.Value;
-        Program.ViewOf.Value = null;
-        try
+        if (toPresent.Length > 0)
         {
-            foreach (var rec in toPresent)
+            // Send all creates cleanly with ViewOf = null so AreaObjectRecords records every object for later joiners AND hot-reload recovery.
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = null;
+            try
             {
-                var obj = rec.Arm;
-                bool blocked = obj.Barrier is not null;
-                var qObj = new QuestObject(obj.X, obj.Y, rec.Spec.WireComponents, Rotation: obj.Rotation,
-                    Height: obj.Z, Model: string.IsNullOrEmpty(obj.Model) ? null : obj.Model, Blocked: blocked)
+                foreach (var rec in toPresent)
                 {
-                    Scale = blocked ? obj.Scale : 1f,
-                    Flipped = blocked && obj.Flipped,
-                    StateMachine = rec.CurrentStates,
-                    IntVariables = rec.IntVariables,
-                };
-                byte[] create = InstanceEntities.CreateObject(rec.EntityId, InstanceEntities.ObjectTypeHash(obj.Type), qObj.Blob());
-                string log = $"0x02bb kingsmarch {obj.Type.Split('/')[^1]} 0x{rec.EntityId:x} at ({obj.X}, {obj.Y})";
-                await G.SendWorldCreate(player, rec.EntityId, () => create, log, wake: true, awaitBirth: false);
+                    var obj = rec.Arm;
+                    bool blocked = obj.Barrier is not null;
+                    var qObj = new QuestObject(obj.X, obj.Y, rec.Spec.WireComponents, Rotation: obj.Rotation,
+                        Height: obj.Z, Model: string.IsNullOrEmpty(obj.Model) ? null : obj.Model, Blocked: blocked)
+                    {
+                        Scale = blocked ? obj.Scale : 1f,
+                        Flipped = blocked && obj.Flipped,
+                        StateMachine = rec.CurrentStates,
+                        IntVariables = rec.IntVariables,
+                    };
+                    byte[] create = InstanceEntities.CreateObject(rec.EntityId, InstanceEntities.ObjectTypeHash(obj.Type), qObj.Blob());
+                    string log = $"0x02bb kingsmarch {obj.Type.Split('/')[^1]} 0x{rec.EntityId:x} at ({obj.X}, {obj.Y})";
+                    await G.SendWorldCreate(player, rec.EntityId, () => create, log, wake: true, awaitBirth: false);
+                }
             }
+            finally { Program.ViewOf.Value = previousView; }
         }
-        finally { Program.ViewOf.Value = previousView; }
+        await SendMapButtonsForViewerAsync(player, visuals, townState);
     }
 
     // ---- ObjectUse: clicking Kingsmarch interactables opens exact 0x007b windows ------------------------------------
@@ -760,7 +763,7 @@ public static class KingsmarchHubWorld
         }
 
         var updates = new List<(uint Id, byte SmIdx, StateMachineData Sm, string Log)>();
-        int mapButtonVisible = player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfMappingTalkIsla) ? 1 : 0;
+        var mapButtonSnapshots = new List<(uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)>();
 
         lock (townState.Gate)
         {
@@ -852,19 +855,16 @@ public static class KingsmarchHubWorld
                     }
                 }
 
-                // 6. MapDeviceButtons (visible gated by LqfMappingTalkIsla, blocking=0, epk=0, active, num_workers)
+                // 6. MapDeviceButtons are sent per viewer below with ViewOf = recipient so LqfMappingTalkIsla never
+                // overwrites another player's visibility on the shared AreaObjectRecords entity.
                 for (int i = 0; i < visuals.MapButtons.Count; i++)
                 {
                     var tracked = visuals.MapButtons[i];
                     int dIdx = Math.Clamp(tracked.Index, 0, VillageData.MapDeviceCount - 1);
                     int active = MapDeviceActiveState(townState.MapDevices[dIdx]);
                     int runners = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobMappingFirst + dIdx));
-                    var next = ServerSm([mapButtonVisible, 0, 0, active, runners], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
-                    if (!StateEquals(tracked.LastSent, next))
-                    {
-                        visuals.MapButtons[i] = tracked with { LastSent = next };
-                        updates.Add((tracked.EntityId, tracked.StateMachineIndex, next, $"kingsmarch map button {dIdx}"));
-                    }
+                    mapButtonSnapshots.Add((tracked.EntityId, tracked.StateMachineIndex, dIdx, active, runners,
+                        tracked.LastSent.SharedTimers, tracked.LastSent.Names));
                 }
 
                 // 7. MapDevicePortals (active)
@@ -934,25 +934,93 @@ public static class KingsmarchHubWorld
             recipients = [.. visuals.PresentedPlayers.Where(p => !p.Closed && !p.LeavingArea)];
         }
 
-        if (updates.Count == 0 || recipients.Length == 0) return;
-        bool framed = player.Area.Owned && player.Connection.WorldOutput.Started;
-        if (framed)
+        if (recipients.Length == 0) return;
+        if (updates.Count > 0)
         {
-            foreach (var (id, smIdx, sm, log) in updates)
+            bool framed = player.Area.Owned && player.Connection.WorldOutput.Started;
+            if (framed)
             {
-                try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}"); }
+                foreach (var (id, smIdx, sm, log) in updates)
+                {
+                    try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}"); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+                }
+            }
+            else
+            {
+                foreach (var recipient in recipients)
+                {
+                    foreach (var (id, smIdx, sm, log) in updates)
+                    {
+                        try { await G.SendWorldRecord(recipient, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}"); }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+                    }
+                }
+            }
+        }
+        if (mapButtonSnapshots.Count > 0)
+        {
+            foreach (var recipient in recipients)
+                await SendMapButtonSnapshotsForViewerAsync(recipient, mapButtonSnapshots);
+        }
+    }
+
+    static Task SendMapButtonsForViewerAsync(Player player, InstanceVisuals visuals, VillageTownState townState)
+    {
+        var snapshots = new List<(uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)>();
+        lock (townState.Gate)
+        {
+            lock (visuals.Gate)
+            {
+                for (int i = 0; i < visuals.MapButtons.Count; i++)
+                {
+                    var tracked = visuals.MapButtons[i];
+                    int dIdx = Math.Clamp(tracked.Index, 0, VillageData.MapDeviceCount - 1);
+                    int active = MapDeviceActiveState(townState.MapDevices[dIdx]);
+                    int runners = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobMappingFirst + dIdx));
+                    snapshots.Add((tracked.EntityId, tracked.StateMachineIndex, dIdx, active, runners,
+                        tracked.LastSent.SharedTimers, tracked.LastSent.Names));
+                }
+            }
+        }
+        return snapshots.Count == 0 ? Task.CompletedTask : SendMapButtonSnapshotsForViewerAsync(player, snapshots);
+    }
+
+    static async Task SendMapButtonSnapshotsForViewerAsync(
+        Player recipient,
+        List<(uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)> snapshots)
+    {
+        if (recipient.Closed || recipient.LeavingArea) return;
+        int visible = recipient.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfMappingTalkIsla) ? 1 : 0;
+        var cache = LastMapButtonByPlayer.GetOrCreateValue(recipient);
+        var toSend = new List<(uint Id, byte SmIdx, int DevIdx, StateMachineData Sm)>();
+        lock (cache)
+        {
+            foreach (var (id, smIdx, dIdx, active, runners, timers, names) in snapshots)
+            {
+                var next = ServerSm([visible, 0, 0, active, runners], timers, names);
+                if (cache.TryGetValue(id, out var prev) && StateEquals(prev, next)) continue;
+                cache[id] = next;
+                toSend.Add((id, smIdx, dIdx, next));
+            }
+        }
+        if (toSend.Count == 0) return;
+
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = recipient;
+        try
+        {
+            foreach (var (id, smIdx, dIdx, sm) in toSend)
+            {
+                try
+                {
+                    await G.SendWorldRecord(recipient, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm),
+                        $"0x02bc kingsmarch map button {dIdx} (visible={visible})");
+                }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             }
-            return;
         }
-        foreach (var recipient in recipients)
-        {
-            foreach (var (id, smIdx, sm, log) in updates)
-            {
-                try { await G.SendWorldRecord(recipient, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}"); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
-            }
-        }
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     // ---- Initial StateMachine & variable builders -------------------------------------------------------------------
@@ -974,8 +1042,7 @@ public static class KingsmarchHubWorld
         StateMachineData defaults,
         VillageTownState state,
         ref int tempWorkerOrdinal,
-        int activeWorkerBudget,
-        bool mappingUnlocked)
+        int activeWorkerBudget)
     {
         bool outOfGold = state.TreasuryGold == 0;
         int timers = defaults.SharedTimers;
@@ -1014,7 +1081,8 @@ public static class KingsmarchHubWorld
                 int dIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.MapDeviceCount - 1);
                 int active = MapDeviceActiveState(state.MapDevices[dIdx]);
                 int runners = CountWorkersOnJobLocked(state, (byte)(VillageData.JobMappingFirst + dIdx));
-                return ServerSm([mappingUnlocked ? 1 : 0, 0, 0, active, runners], timers, names);
+                // Shared AreaObjectRecords stays at safe default visible=0 (with Overridden); per-viewer SendMapButtonsForViewerAsync sends each player's unlock state.
+                return ServerSm([0, 0, 0, active, runners], timers, names);
             }
             case TypeMapDevicePortal:
             {
@@ -1223,8 +1291,7 @@ public static class KingsmarchHubWorld
             usedArm[armIdx] = true;
             var obj = _armObjects[armIdx];
             var spec = _specs[obj.Type];
-            StateMachineData sm = BuildInitialStateMachineLocked(obj, spec.DefaultStates, townState, ref tempWorkerOrdinal, activeWorkerBudget,
-                player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfMappingTalkIsla));
+            StateMachineData sm = BuildInitialStateMachineLocked(obj, spec.DefaultStates, townState, ref tempWorkerOrdinal, activeWorkerBudget);
             var intVars = BuildEntityIntVariables(obj);
             var rec = new SpawnedRecord(id, obj, spec, intVars, sm);
             visuals.RecordIndexById[id] = visuals.AllObjects.Count;

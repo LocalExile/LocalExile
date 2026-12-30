@@ -534,18 +534,19 @@ public sealed class VillageShippingService(IOperationsHost host)
 
     readonly ConcurrentDictionary<(string Account, string League, int ShipIndex), WeakReference<InstanceState>> _piratePortalInstances = new();
 
-    public static string PiratePortalKey(int shipIdx) => $"settlers.pirate.portal.{shipIdx}";
+    public static string PiratePortalKey(string account, string league, int shipIdx) =>
+        $"settlers.pirate.portal.{account}\0{league}\0{shipIdx}";
 
     void ClearPiratePortalGuard(Player player, string account, string league, int shipIdx)
     {
-        string portalKey = PiratePortalKey(shipIdx);
+        string portalKey = PiratePortalKey(account, league, shipIdx);
         player.Instance?.ContentState.TryRemove(portalKey, out _);
         if (_piratePortalInstances.TryRemove((account, league, shipIdx), out var hubRef)
             && hubRef.TryGetTarget(out var hubInstance))
             hubInstance.ContentState.TryRemove(portalKey, out _);
     }
 
-    /// <summary>Clears any stale pirate rescue portal guards on a Kingsmarch hub instance whose ship is no longer commandeered.</summary>
+    /// <summary>Clears any stale pirate rescue portal guards for this player's scope on a Kingsmarch hub instance.</summary>
     public void ReconcilePortalGuards(Player player)
     {
         if (player.Instance is not { } inst) return;
@@ -556,7 +557,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             bool commandeered = snap?.Ships.Any(s => s.ShipIndex == i && s.BossPending && s.State == ShipStateCommandeered) == true;
             if (!commandeered)
             {
-                inst.ContentState.TryRemove(PiratePortalKey(i), out _);
+                inst.ContentState.TryRemove(PiratePortalKey(account, league, i), out _);
                 if (_piratePortalInstances.TryGetValue((account, league, i), out var hubRef)
                     && (!hubRef.TryGetTarget(out var hub) || ReferenceEquals(hub, inst)))
                     _piratePortalInstances.TryRemove((account, league, i), out _);
@@ -571,7 +572,7 @@ public sealed class VillageShippingService(IOperationsHost host)
         int shipIdx = FindCommandeeredShip(account, league);
         if (shipIdx < 0) return true;
         // Guard against spawning multiple rescue portals for the same kidnapping in one Kingsmarch instance.
-        string portalKey = PiratePortalKey(shipIdx);
+        string portalKey = PiratePortalKey(account, league, shipIdx);
         if (player.Instance?.ContentState.ContainsKey(portalKey) == true) return true;
         if (await host.OpenPirateBossPortalAsync(player, shipIdx) && player.Instance is not null)
         {
@@ -766,12 +767,10 @@ public sealed class VillageShippingService(IOperationsHost host)
             }, persistNow: true);
 
             if (OperationsSubsystem.IsVillageArea(player))
-            {
                 await Send(player, InstanceVillage.ShipUpdate((byte)ship.ShipIndex, (byte)ship.PortId, 1, cargo),
                     $"0x02c9 village ShipUpdate(ship={ship.ShipIndex}, commandeered)");
-                await Send(player, InstanceVillage.ToastNotificationA((byte)InstanceVillage.ToastKind.ShipCommandeered, (byte)ship.ShipIndex, 1),
-                    "0x02c9 village ToastNotificationA(ShipCommandeered)");
-            }
+            await Send(player, InstanceVillage.ToastNotificationA((byte)InstanceVillage.ToastKind.ShipCommandeered, (byte)ship.ShipIndex, 1),
+                "0x02c9 village ToastNotificationA(ShipCommandeered)");
             return;
         }
 

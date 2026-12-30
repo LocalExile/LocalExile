@@ -75,7 +75,10 @@ public sealed class VillageRewardsService(IOperationsHost host)
             foreach (var item in items)
             {
                 string json = OperationsData.SerializeItem(item, mods);
-                existing.Add(new VillageStore.RewardItemRow(++rowId, sourceKind, sourceIndex, 0, 0, json, runId));
+                existing.Add(new VillageStore.RewardItemRow(++rowId, sourceKind, sourceIndex, 0, 0, json)
+                {
+                    RunId = runId,
+                });
                 added++;
             }
             return (snap with { RewardItems = existing }, added);

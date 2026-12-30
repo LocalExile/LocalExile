@@ -609,8 +609,30 @@ public static class VillageWorkersAndEconomy
         if (speedMult <= 0.0) return false;
         bool changed = false;
         decimal spillover = 0m;
-        long depletedRemaining = depletedRow >= 0 ? depletedStock : -1;
         var prods = VillageData.Productions;
+
+        int firstNonDepletedRow = -1;
+        bool hasSpilloverSource = false;
+        long depletedRemaining = -1;
+        for (int i = 0; i < prods.Count; i++)
+        {
+            var prod = prods[i];
+            if (prod.Row >= VillageData.ProductionCount || prod.JobRow is not byte jobRow) continue;
+            if (jobRow >= VillageData.Jobs.Count || VillageData.Jobs[jobRow].JobType != jobType) continue;
+            if (prod.Row == depletedRow) depletedRemaining = depletedStock;
+            if (prod.InputResource is int inRes)
+            {
+                if (state.Resources[inRes] == 0)
+                {
+                    if ((long)Math.Round(JobSpeedLocked(state, jobRow, jobType) * speedMult) > 0)
+                        hasSpilloverSource = true;
+                }
+                else if (firstNonDepletedRow < 0)
+                {
+                    firstNonDepletedRow = prod.Row;
+                }
+            }
+        }
 
         // Pass 1: run each row with its assigned workers and pool unused work from depleted rows.
         for (int i = 0; i < prods.Count; i++)
@@ -638,9 +660,10 @@ public static class VillageWorkersAndEconomy
             uint prevProg = state.ProductionProgress[prod.Row];
             decimal totalWorkDec = rowWork + prevProg;
             long totalWork = totalWorkDec >= long.MaxValue ? long.MaxValue : (long)Math.Floor(totalWorkDec);
-            // The event selected this row's exact input boundary. Its quotient may round down in double/decimal
-            // conversion; finish only the stock present before the step, excluding newly mined feedstock.
-            if (prod.Row == depletedRow && depletedRemaining > 0)
+            // Apply the event's rounding floor in Pass 1 only when no spillover feeds this row; otherwise Pass 2
+            // applies it after combining Pass 1 work with spillover so excess work is never double-counted.
+            bool floorDeferredToPass2 = prod.Row == firstNonDepletedRow && hasSpilloverSource;
+            if (prod.Row == depletedRow && depletedRemaining > 0 && !floorDeferredToPass2)
                 totalWork = Math.Max(totalWork, depletedRemaining * costPerItem);
 
             long produced = totalWork / costPerItem;
@@ -679,12 +702,14 @@ public static class VillageWorkersAndEconomy
         }
 
         // Pass 2: distribute pooled spillover across remaining non-depleted rows in table order.
-        for (int i = 0; i < prods.Count && spillover > 0m; i++)
+        // Also runs if depletedRow still needs its rounding floor applied after Pass 1.
+        for (int i = 0; i < prods.Count && (spillover > 0m || depletedRemaining > 0); i++)
         {
             var prod = prods[i];
             if (prod.Row >= VillageData.ProductionCount || prod.JobRow is not byte jobRow) continue;
             if (jobRow >= VillageData.Jobs.Count || VillageData.Jobs[jobRow].JobType != jobType) continue;
             if (prod.InputResource is not int inputRes) continue;
+            if (spillover <= 0m && prod.Row != depletedRow) continue;
 
             uint stock = state.Resources[inputRes];
             if (stock == 0) continue;

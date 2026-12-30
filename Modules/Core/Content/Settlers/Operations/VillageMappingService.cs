@@ -281,6 +281,9 @@ public sealed class VillageMappingService(IOperationsHost host)
             return (snap with { MapDevices = devices }, true);
         }, persistNow: true);
 
+        await host.LoseAllWorkersOnJobAsync(player, account, league,
+            (byte)(OperationsData.JobLostMappingFirst + cmd.MapDeviceIndex),
+            (byte)(OperationsData.JobLostMappingFirst + cmd.MapDeviceIndex));
         await host.SyncFullVillageStateAsync(player);
         return true;
     }
@@ -308,18 +311,19 @@ public sealed class VillageMappingService(IOperationsHost host)
 
     readonly ConcurrentDictionary<(string Account, string League, int DeviceIndex), WeakReference<InstanceState>> _banditPortalInstances = new();
 
-    public static string BanditPortalKey(int devIdx) => $"settlers.bandit.portal.{devIdx}";
+    public static string BanditPortalKey(string account, string league, int devIdx) =>
+        $"settlers.bandit.portal.{account}\0{league}\0{devIdx}";
 
     void ClearBanditPortalGuard(Player player, string account, string league, int devIdx)
     {
-        string portalKey = BanditPortalKey(devIdx);
+        string portalKey = BanditPortalKey(account, league, devIdx);
         player.Instance?.ContentState.TryRemove(portalKey, out _);
         if (_banditPortalInstances.TryRemove((account, league, devIdx), out var hubRef)
             && hubRef.TryGetTarget(out var hubInstance))
             hubInstance.ContentState.TryRemove(portalKey, out _);
     }
 
-    /// <summary>Clears any stale bandit rescue portal guards on a Kingsmarch hub instance whose device is no longer kidnapped.</summary>
+    /// <summary>Clears any stale bandit rescue portal guards for this player's scope on a Kingsmarch hub instance.</summary>
     public void ReconcilePortalGuards(Player player)
     {
         if (player.Instance is not { } inst) return;
@@ -330,7 +334,7 @@ public sealed class VillageMappingService(IOperationsHost host)
             bool kidnapped = snap?.MapDevices.Any(d => d.DeviceIndex == i && d.BossAmbushPending && d.State == DeviceStateKidnapped) == true;
             if (!kidnapped)
             {
-                inst.ContentState.TryRemove(BanditPortalKey(i), out _);
+                inst.ContentState.TryRemove(BanditPortalKey(account, league, i), out _);
                 if (_banditPortalInstances.TryGetValue((account, league, i), out var hubRef)
                     && (!hubRef.TryGetTarget(out var hub) || ReferenceEquals(hub, inst)))
                     _banditPortalInstances.TryRemove((account, league, i), out _);
@@ -345,7 +349,7 @@ public sealed class VillageMappingService(IOperationsHost host)
         int devIdx = FindKidnappedDevice(account, league);
         if (devIdx < 0) return true;
         // Guard against spawning multiple rescue portals for the same kidnapping in one Kingsmarch instance.
-        string portalKey = BanditPortalKey(devIdx);
+        string portalKey = BanditPortalKey(account, league, devIdx);
         if (player.Instance?.ContentState.ContainsKey(portalKey) == true) return true;
         if (await host.OpenBanditBossPortalAsync(player, devIdx) && player.Instance is not null)
         {
@@ -586,7 +590,8 @@ public sealed class VillageMappingService(IOperationsHost host)
                 deathPct,
                 progressTarget,
                 0.0,
-                progressPerSec);
+                progressPerSec,
+                CompletedRunIds: prevSummary.CompletedRunIds);
 
             var devices = snap.MapDevices.Where(d => d.DeviceIndex != deviceIdx).ToList();
             devices.Add(new VillageStore.MapDeviceRow(
@@ -649,9 +654,8 @@ public sealed class VillageMappingService(IOperationsHost host)
                 return (snap with { MapDevices = devices }, true);
             }, persistNow: true);
 
-            if (OperationsSubsystem.IsVillageArea(player))
-                await Send(player, InstanceVillage.ToastNotificationB((byte)InstanceVillage.ToastKind.MapRunnerLost, (byte)deviceIdx, 1),
-                    "0x02c9 village ToastNotificationB(MapRunnerLost)");
+            await Send(player, InstanceVillage.ToastNotificationB((byte)InstanceVillage.ToastKind.MapRunnerLost, (byte)deviceIdx, 1),
+                "0x02c9 village ToastNotificationB(MapRunnerLost)");
             return false;
         }
 
@@ -968,32 +972,49 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         var removedIds = new List<uint>();
         var addedItems = new List<InventoryItem>();
-        bool popped = false;
+        int popCount = 0;
 
         host.WithTownTransaction(account, league, () =>
         {
-            popped = host.MutateSnapshot(account, league, snap =>
+            popCount = host.MutateSnapshot(account, league, snap =>
             {
                 var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == deviceIdx);
-                if (dev is null) return (null, false);
+                if (dev is null) return (null, 0);
                 var summary = ParseSummary(dev.SummaryJson);
-                if (summary.CompletionPercents.Length == 0) return (null, false);
-                if (emptiedRunId is long rid && summary.CompletedRunIds is { Length: > 0 } ids && ids[0] != rid)
-                    return (null, false);
+                if (summary.CompletionPercents.Length == 0) return (null, 0);
 
-                var nextPercents = summary.CompletionPercents.Length > 1 ? summary.CompletionPercents[1..] : [];
+                int count = 1;
+                if (emptiedRunId == 0)
+                {
+                    if (summary.CompletedRunIds is { Length: > 0 } ids && ids.Length == summary.CompletionPercents.Length)
+                    {
+                        count = 0;
+                        while (count < ids.Length && ids[count] == 0) count++;
+                        if (count == 0) return (null, 0);
+                    }
+                    else
+                    {
+                        count = summary.CompletionPercents.Length;
+                    }
+                }
+                else if (emptiedRunId is long rid && summary.CompletedRunIds is { Length: > 0 } ids && ids[0] != rid)
+                {
+                    return (null, 0);
+                }
+
+                var nextPercents = summary.CompletionPercents.Length > count ? summary.CompletionPercents[count..] : [];
                 long[]? nextRunIds = null;
                 if (summary.CompletedRunIds is { Length: > 0 } runIds)
                 {
                     if (runIds.Length == summary.CompletionPercents.Length)
-                        nextRunIds = runIds.Length > 1 ? runIds[1..] : [];
+                        nextRunIds = runIds.Length > count ? runIds[count..] : [];
                     else
-                        nextRunIds = null;
+                        nextRunIds = count >= summary.CompletionPercents.Length ? [] : null;
                 }
 
                 var nextSummary = summary with { CompletionPercents = nextPercents, CompletedRunIds = nextRunIds };
-                int nextActiveSlot = dev.State is DeviceStateRunning or DeviceStateKidnapped && dev.ActiveMapSlot >= 1
-                    ? dev.ActiveMapSlot - 1
+                int nextActiveSlot = dev.State is DeviceStateRunning or DeviceStateKidnapped && dev.ActiveMapSlot >= count
+                    ? dev.ActiveMapSlot - count
                     : dev.ActiveMapSlot;
                 var devices = snap.MapDevices.Where(d => d.DeviceIndex != deviceIdx).ToList();
                 devices.Add(dev with
@@ -1002,10 +1023,10 @@ public sealed class VillageMappingService(IOperationsHost host)
                     SummaryJson = SerializeSummary(nextSummary, running: dev.State == DeviceStateRunning),
                 });
                 devices.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
-                return (snap with { MapDevices = devices }, true);
+                return (snap with { MapDevices = devices }, count);
             }, persistNow: true);
 
-            if (!popped) return;
+            if (popCount <= 0) return;
 
             host.MutateSharedInventory(account, league, PlayerInventories.KalguurMapping, catalog, (items, nextId) =>
             {
@@ -1016,9 +1037,9 @@ public sealed class VillageMappingService(IOperationsHost host)
                 foreach (var it in rowItems)
                 {
                     removedIds.Add(it.Id);
-                    if (it.X >= 1)
+                    if (it.X >= popCount)
                     {
-                        var shifted = new InventoryItem(nextId(), (byte)(it.X - 1), (byte)deviceIdx, it.Item);
+                        var shifted = new InventoryItem(nextId(), (byte)(it.X - popCount), (byte)deviceIdx, it.Item);
                         items.Add(shifted);
                         addedItems.Add(shifted);
                     }
@@ -1032,7 +1053,7 @@ public sealed class VillageMappingService(IOperationsHost host)
             await VillageSharedInventories.BroadcastRowChangeAsync(
                 player, account, league, PlayerInventories.KalguurMapping,
                 removedIds, addedItems,
-                $"0x00bf village mapping popped slot 0 on device {deviceIdx}");
+                $"0x00bf village mapping popped {popCount} completed slot(s) on device {deviceIdx}");
         }
 
         if (OperationsSubsystem.IsVillageArea(player))
