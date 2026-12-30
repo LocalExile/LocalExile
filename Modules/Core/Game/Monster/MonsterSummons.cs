@@ -332,7 +332,8 @@ public static partial class Game
                     viewer = null;
                 foreach (var (id, child) in world.Area.Monsters.Concat(world.Area.DormantRoster))
                     if (!child.Dead && (MonsterSummonParents.TryGetValue(child, out _)
-                        || IsEssenceExplosiveInsect(child.Variety?.Id) && child.SummonerId is not null))
+                        || (IsEssenceExplosiveInsect(child.Variety?.Id) || child.Variety?.Id == ToxicVolatile)
+                            && child.SummonerId is not null))
                         EndMonsterSummonLocked(viewer, id, child, world.Clock.Elapsed.TotalSeconds, world);
             }
         }

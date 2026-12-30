@@ -91,7 +91,7 @@ public static partial class Game
             if (player.AiEnabled && boss.Aggro)
             {
                 if (state.Next == 0) state.Next = now + 5;
-                if (now >= state.Next && now >= boss.BusyUntil && boss.ClientSwingAt is null)
+                if (now >= state.Next && !boss.Busy(now) && boss.ClientSwingAt is null)
                     await CreatePalaceBond(player, id, boss, state, now);
             }
             foreach (var link in state.Links.ToArray())

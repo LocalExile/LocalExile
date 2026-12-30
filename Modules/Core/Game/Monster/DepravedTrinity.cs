@@ -771,7 +771,7 @@ public static class DepravedTrinity
                 if (hit.Duration > 0) pools.Add(new(hit.Aim, hit.Radius, now + hit.Duration, hit.Colour));
             }
             released.RemoveWhere(g => !hits.Any(h => h.Generation == g));
-            if (now < ready || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < ready || boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
             var to = target.Walk.Position(now); boss.Target = target; boss.Aggro = true;
             double distance = Distance(boss.Walk.Position(now), to);
             if (distance > 35 && now < nextSpecial && now < nextSludge && now < nextBlood)
@@ -852,11 +852,13 @@ public static class DepravedTrinity
             else if (effect == 8878)
             {
                 var projectile = Game.SkillsFor(c).MonsterProjectile(effect) ?? new("Metadata/Projectiles/UnholyTrioBallLightning", 400, false, 2);
+                var party = new PartyShot();
                 foreach (var p in Present.Where(Awake))
                 { var s = ProjectilesFor(p); s.Advance();
                     s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + 1.5),
                         () => !IsStopped && MonsterActionCurrent(p, id, boss, generation),
-                        () => MonsterProjectileUse(s, id, boss, attack with { Projectile = projectile }, projectile, generation, orderedAim: aim)); }
+                        () => MonsterProjectileUse(s, id, boss, party.For(attack, p) with { Projectile = projectile },
+                            projectile, generation, orderedAim: aim)); }
             }
             else hits.Add(new(now + attack.Seconds * .6, effect, from, effect == 406 ? 12 : effect == 209 ? 25 : 30,
                 effect is 406 or 209 ? "" : Art + "Boss/slam_impact/slam_impact.ao", Generation: generation, Facing: effect == 209 ? aim : null));

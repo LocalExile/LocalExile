@@ -437,7 +437,7 @@ public static class AdmiralValeriusController
                 await SpawnTidalWaves(player, arena, count: 2, now, gauntlet: true);
             }
 
-            if (now < boss.BusyUntil) return;
+            if (boss.Busy(now)) return;
             await ActCombat(player, arena, boss, target, now);
         }
         finally { arena.Gate.Release(); }

@@ -91,12 +91,26 @@ public sealed partial class MercenaryModule
 
     /// <summary>Says <paramref name="evt"/> to the owner's party (the members in its instance) from <paramref name="objectId"/>,
     /// for a Mercenary with no object left to call a Function on (or one whose state the Function would refuse).</summary>
-    static async Task SayVoice(Player player, MercenaryTables.Class kind, MercenaryTables.Build build, string evt, string why,
-        uint objectId = 0)
+    static Task SayVoice(Player player, MercenaryTables.Class kind, MercenaryTables.Build build, string evt, string why,
+        uint objectId = 0) =>
+        SayVoice(player, kind, build, evt, why, objectId, still: null);
+
+    static async Task SayVoice(Player player, MercenaryTables.Class kind, MercenaryTables.Build build, string evt,
+        string why, uint objectId, Func<bool>? still)
     {
+        if (still is not null && !still()) return;
         if (VoicePacket(kind, build, evt, objectId) is not { } packet) return;
         foreach (var member in Members(player))
-            await Send(member, packet, $"0x01c7 mercenary {evt} line ({why})");
+        {
+            try
+            {
+                await Send(member, packet, $"0x01c7 mercenary {evt} line ({why})",
+                    still: () => !member.Closed && !member.LeavingArea
+                        && ReferenceEquals(member.Instance, player.Instance)
+                        && (still is null || still()));
+            }
+            catch (Exception ex) when (IsOutputFailure(member, ex)) { }
+        }
     }
 
     /// <summary>Says <paramref name="evt"/> for the roster Mercenary <paramref name="key"/>: through <paramref name="function"/>

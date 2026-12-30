@@ -185,7 +185,7 @@ static partial class HeistQuest
                     await pending.Dequeue()();
                 if (!Current || boss.Dead || boss.Asleep || !boss.Aggro || MonsterActionFactor(m, now) == 0) return;
                 if (props.Count == 0 && anchors.Count != 0 && row != Nashta) await Fixtures();
-                if (!Current || boss.Dead || m.BusyUntil > now || m.FlinchUntil > now) return;
+                if (!Current || boss.Dead || m.Busy(now) || m.FlinchUntil > now) return;
                 if (instance.SetState(key + ".engaged"))
                 {
                     await Engage();

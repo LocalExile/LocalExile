@@ -46,7 +46,7 @@ public static partial class Game
         public readonly uint Id = id;
         public readonly SpawnedMonster Body = ally;
         Action<uint, double>? callback = contact;
-        (uint Player, long Emission) lastShot;
+        readonly Dictionary<uint, long> lastShot = []; // by player: copies of one shot arrive interleaved
 
         public bool Current(Player player) =>
             Volatile.Read(ref callback) != null && ReferenceEquals(Owner.Instance, player.Instance)
@@ -54,16 +54,18 @@ public static partial class Game
             && !Body.Hostile && !Body.Dead && Body.Life > 0 && !Body.WorldHidden
             && player.Area.Monsters.GetValueOrDefault(Id) == Body;
 
-        public void Hit(uint attacker, double now) => Volatile.Read(ref callback)?.Invoke(attacker, now);
+        public void Hit(uint attacker, double now, MonsterAttack? attack = null)
+        {
+            if (attack is null || SharedContactDue(attack, Body)) Volatile.Read(ref callback)?.Invoke(attacker, now);
+        }
 
-        public void Projectile(uint player, uint attacker, ProjectileDamage contact)
+        public void Projectile(uint player, uint attacker, ProjectileDamage contact, MonsterAttack attack)
         {
             // Piercing the actor does not spend the runtime's enemy-hit allowance. Do not
             // also report a second direct or splash contact from the same emission.
-            var key = (player, contact.Projectile.EmissionId);
-            if (lastShot == key) return;
-            lastShot = key;
-            Hit(attacker, contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            if (lastShot.TryGetValue(player, out long emission) && emission == contact.Projectile.EmissionId) return;
+            lastShot[player] = contact.Projectile.EmissionId;
+            Hit(attacker, contact.At / (double)ProjectileRuntime.QuantaPerSecond, attack);
         }
 
         public bool Retire() => Interlocked.Exchange(ref callback, null) != null;
@@ -121,10 +123,7 @@ public static partial class Game
     // Even after disposal a queued action needs one last tick to release the attacker.
     static bool HasPendingAllyHits(Player player)
     {
-        if (CompanionIncomingHits.TryGetValue(player, out var pending))
-            foreach (var hit in pending)
-                if (hit.Target.Observer != null) return true;
-        return false;
+        return CompanionIncomingHits.TryGetValue(player, out var pending) && pending.Count > 0;
     }
 
     static void ObserveProjectileContact(ReadOnlySpan<WeakReference<AllyObserver>> observers,
@@ -134,6 +133,6 @@ public static partial class Game
             if (entry.TryGetTarget(out var ally) && ally.Id == contact.Target.Id && ally.Current(player)
                 && shot.Monster.Hostile && !InGracePeriod(ally.Owner) && shot.ContactMultiplier(contact) > 0
                 && !(contact.IsArea && shot.AreaDamage is { } area ? area : shot.Attack.Damage).IsZero)
-                ally.Projectile(player.Id, shot.MonsterId, contact);
+                ally.Projectile(player.Id, shot.MonsterId, contact, shot.Attack);
     }
 }

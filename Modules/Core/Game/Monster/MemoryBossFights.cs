@@ -1854,8 +1854,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                     var ring = new List<(double, double)>();
                     for (int k = 0; k < count; k++) if (!skipped.Contains(k)) ring.Add((0, k * Math.Tau / count));
                     int action = boss.ActionGeneration;
+                    var party = new PartyShot();
+                    ushort sequence = boss.NextSequence();
                     foreach (var peer in Watchers())
-                        LaunchMonsterProjectileSweep(peer, id, boss, nova with { Range = EyebeamLength }, shot, action, facing, boss.NextSequence(), ring);
+                        LaunchMonsterProjectileSweep(peer, id, boss, nova with { Range = EyebeamLength }, shot,
+                            action, facing, sequence, ring, party);
                 });
             }
             return;
@@ -2482,8 +2485,12 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                 if (generation != portalGeneration) return;
                 await SendWorldRecord(player, portal, InstanceEntities.CallFunction(portal, "pulse"), null);
                 if (triangleShot.Projectile is { } aimed)
+                {
+                    var party = new PartyShot();
                     foreach (var peer in Watchers())
-                        SpreadToWalls(peer, triangleShot, aimed, at, () => generation == portalGeneration && !boss.Dead);
+                        SpreadToWalls(peer, triangleShot, aimed, at,
+                            () => generation == portalGeneration && !boss.Dead, party);
+                }
             });
         }
         if (opened.Count == 0) return;
@@ -2600,9 +2607,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                     At(now + i * ChaosShotGap, (player, _) =>
                     {
                         if (generation != portalGeneration || boss.Dead) return Task.CompletedTask;
+                        var party = new PartyShot();
+                        ushort sequence = boss.NextSequence();
                         foreach (var peer in Watchers())
-                            LaunchMonsterProjectile(peer, id, boss, shot, projectile, boss.ActionGeneration,
-                                orderedAim: aim, sequence: boss.NextSequence(), releasedFrom: portal);
+                            LaunchPartyMonsterProjectile(peer, id, boss, shot, projectile, boss.ActionGeneration,
+                                orderedAim: aim, sequence: sequence, releasedFrom: portal, party: party);
                         return Task.CompletedTask;
                     });
         }
@@ -2961,7 +2970,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     /// <summary>A spread volley sent one shot at a time, each one's reach cut at the first wall on its way: the client
     /// knows none of the arena's barriers and drew a whole volley flying on past them (live
     /// 2026-12-10, twelve shots round each super portal).</summary>
-    void SpreadToWalls(Player peer, MonsterAttack shot, SkillCatalog.MonsterProjectileInfo info, (int X, int Y) from, Func<bool> still)
+    void SpreadToWalls(Player peer, MonsterAttack shot, SkillCatalog.MonsterProjectileInfo info, (int X, int Y) from,
+        Func<bool> still, PartyShot party)
     {
         var target = peer.Walk.Position(AreaTime(peer));
         double first = Math.Atan2(target.Y - from.Y, target.X - from.X);
@@ -2982,7 +2992,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             if (reach < 2) continue;
             var aim = ((int)Math.Round(from.X + Math.Cos(angle) * reach), (int)Math.Round(from.Y + Math.Sin(angle) * reach));
             LaunchDetachedMonsterProjectile(peer, id, boss, shot with { Range = reach, Projectile = single }, single, from,
-                still, boss.NextSequence(), 0, orderedAim: aim);
+                still, boss.NextSequence(), 0, aim, party);
         }
     }
 

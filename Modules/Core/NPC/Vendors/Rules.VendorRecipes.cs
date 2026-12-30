@@ -853,6 +853,12 @@ sealed partial class VendorRecipes
             && Award("Kingmaker", [axe, dagger]))
             spend("Orb of Fusing", 1);
 
+        while (has("Orb of Fusing", 1)
+            && FindNamed("Feastbind", allowCorrupted: false) is { } feast
+            && FindNamed("Faminebind", allowCorrupted: false) is { } famine
+            && Award("The Retch", [feast, famine]))
+            spend("Orb of Fusing", 1);
+
         while (FindNamed("Berek's Grip") is { } grip && FindNamed("Berek's Pass") is { } pass
             && FindNamed("Berek's Respite") is { } respite && Award("The Taming", [grip, pass, respite]))
         {

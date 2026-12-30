@@ -48,7 +48,7 @@ public static partial class Game
         foreach (var plan in player.RampageWorld.Actors.Values.Where(a => a.Weapon is not null).ToArray())
         {
             if (!RampageEffectCurrent(player, plan.Epoch) || plan.NextActionAt > now
-                || !player.Area.Monsters.TryGetValue(plan.Id, out var actor) || actor.Dead || now < actor.BusyUntil) continue;
+                || !player.Area.Monsters.TryGetValue(plan.Id, out var actor) || actor.Dead || actor.Busy(now)) continue;
             var from = actor.Walk.Position(now);
             var target = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.OwnerId is null
                     && (plan.Weapon == RampageCatalog.WeaponKind.Bow || MonsterFlight.IsMeleeReachable(p.Value)))

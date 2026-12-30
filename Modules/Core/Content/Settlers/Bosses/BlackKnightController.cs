@@ -511,7 +511,7 @@ public static class BlackKnightController
                 return;
             }
 
-            if (now < boss.BusyUntil || arena.ActiveLaser is not null) return;
+            if (boss.Busy(now) || arena.ActiveLaser is not null) return;
             await ActCombat(player, arena, boss, target, now);
         }
         finally { arena.Gate.Release(); }

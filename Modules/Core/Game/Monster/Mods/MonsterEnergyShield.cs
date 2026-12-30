@@ -22,6 +22,8 @@ public static partial class Game
         public double LeechCarry;
         public LeechRecoveryState? Leech;
         public bool Counted;
+        /// <summary>The maximum life a converted monster's shield was last read from.</summary>
+        public uint Life;
     }
 
     sealed class AreaMonsterEsCounter
@@ -75,22 +77,77 @@ public static partial class Game
     static double MonsterAilmentThresholdScaling => SystemSettings.Default.MonsterAilmentThresholdScaling;
 
     /// <summary>Computes a hostile monster's maximum Energy Shield from its variety's base ES and its current
-    /// <see cref="MonsterModEffects"/>. Returns 0 when <c>monster_es_enabled</c> is 0.</summary>
-    public static uint ComputeMonsterMaxEnergyShield(MonsterCatalog.Variety? variety, int level, long baseLife, uint maxLife, MonsterModEffects effects)
+    /// <see cref="MonsterModEffects"/>. Returns 0 when <c>monster_es_enabled</c> is 0, except for a converted monster:
+    /// for it the setting is read only as it becomes hostile.</summary>
+    public static uint ComputeMonsterMaxEnergyShield(MonsterCatalog.Variety? variety, int level, long baseLife,
+        uint maxLife, MonsterModEffects effects) =>
+        ComputeMonsterMaxEnergyShield(variety, level, baseLife, maxLife, effects, converted: false);
+
+    /// <summary>As above; <paramref name="converted"/> when <paramref name="maxLife"/> is what
+    /// <see cref="SpawnedMonster.LifeConvertedToShield"/>'s conversion left.</summary>
+    public static uint ComputeMonsterMaxEnergyShield(MonsterCatalog.Variety? variety, int level, long baseLife,
+        uint maxLife,
+        MonsterModEffects effects, bool converted)
     {
-        if (!MonsterEsEnabled) return 0;
+        if (!converted && !MonsterEsEnabled) return 0;
         int baseEs = (variety is not null ? Monsters.BaseEnergyShield(variety, level, baseLife) ?? 0 : 0)
             + Math.Max(0, effects[Stat.BaseMaximumEnergyShield]);
-        return effects.MaxEnergyShield(baseEs, maxLife);
+        int convertPct = converted ? effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] : 0;
+        if (convertPct > 0)
+        {
+            // maxLife is what the conversion left: scale the unconverted figure by any life change outside the effects.
+            uint raw = (uint)effects.MaxLife((int)Math.Clamp(baseLife, 1, int.MaxValue), level);
+            maxLife = (uint)Math.Min(uint.MaxValue,
+                Math.Round((double)raw * maxLife / effects.LifeAfterConversion(raw)));
+        }
+        return effects.MaxEnergyShield(baseEs, maxLife, convertPct);
+    }
+
+    // chill_and_freeze_duration_based_on_%_energy_shield: chill effect and freeze duration read the shield, not life.
+    // Kept as a share of the life the ailment threshold reads, so that threshold's scaling applies to it too.
+    static void SetMonsterColdThreshold(SpawnedMonster m, uint maxEs)
+    {
+        int pct = m.Effects[Stat.ChillAndFreezeDurationBasedOnPctEnergyShield];
+        if (pct > 0 && m.LifeConvertedToShield)
+            m.Ailments.ColdThresholdScale = SoloMonsterShield(m, maxEs) * pct / 100
+                / Math.Max(1u, m.MaxLifeWithoutParty ?? m.MaxLife);
+    }
+
+    /// <summary>The shield without the party's share, as life-based thresholds read MaxLifeWithoutParty.</summary>
+    internal static double SoloMonsterShield(SpawnedMonster m, uint shield)
+    {
+        if (m.MaxLifeWithoutParty is not uint solo) return shield;
+        long baseLife = m.Variety is { } variety ? Monsters.BaseLife(variety, m.Level) ?? (long)solo : solo;
+        return ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, solo, m.Effects, m.LifeConvertedToShield);
+    }
+
+    // A converted monster keeps 1% of its life, so the shield follows that life: after a maximum life change the pool
+    // keeps its fraction, and after a module reload emptied the state the shield comes back full.
+    static void FollowConvertedLifeLocked(GameArea area, uint id, SpawnedMonster m)
+    {
+        if (m.Dead || m.Life == 0) return;
+        if (!MonsterEsStates.TryGetValue(m, out var state))
+        {
+            long baseLife = m.Variety is { } variety
+                ? Monsters.BaseLife(variety, m.Level) ?? (long)m.MaxLife : m.MaxLife;
+            InitMonsterEnergyShield(area, m,
+                ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, m.MaxLife, m.Effects, converted: true));
+            if (id != 0 && MonsterEsStates.TryGetValue(m, out state))
+                area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
+            return;
+        }
+        if (state.Life != m.MaxLife) RefreshMonsterMaxEnergyShieldLocked(area, id, m);
     }
 
     public static void RefreshMonsterMaxEnergyShieldLocked(GameArea area, uint id, SpawnedMonster monster)
     {
         monster.RebuildStats();
-        if (!MonsterEsEnabled || monster.Dead || monster.Life == 0) return;
+        if ((!monster.LifeConvertedToShield && !MonsterEsEnabled) || monster.Dead || monster.Life == 0) return;
         long baseLife = monster.Variety is { } variety
             ? Monsters.BaseLife(variety, monster.Level) ?? (long)monster.MaxLife : monster.MaxLife;
-        uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, monster.Effects);
+        uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife,
+            monster.Effects,
+            monster.LifeConvertedToShield);
         SyncMonsterMaxEnergyShieldLocked(area, id, monster, maximum);
     }
 
@@ -109,6 +166,8 @@ public static partial class Game
             AreaMonsterEsCounts.GetValue(area, _ => new AreaMonsterEsCounter()).Count++;
         }
         state.Max = maxEs;
+        state.Life = m.MaxLife;
+        SetMonsterColdThreshold(m, maxEs);
         state.Current = InitialMonsterEnergyShield(m.Effects, maxEs);
         state.LastHitAt = double.NegativeInfinity;
         state.RechargeCarry = state.RegenerationCarry = state.LeechCarry = 0;
@@ -120,9 +179,12 @@ public static partial class Game
     /// and ES pool when it changes.</summary>
     public static void SyncMonsterMaxEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, uint newMax)
     {
-        if (!MonsterEsEnabled || m.Dead || m.Life == 0) return;
+        if ((!m.LifeConvertedToShield && !MonsterEsEnabled) || m.Dead || m.Life == 0) return;
         bool had = MonsterEsStates.TryGetValue(m, out var state);
         uint oldMax = had ? state!.Max : 0;
+        // A converted monster's shield is its life: when maximum life moved, the pool keeps its fraction.
+        bool keepFraction = m.LifeConvertedToShield && oldMax > 0 && state!.Life != m.MaxLife;
+        if (had) state!.Life = m.MaxLife;
         if (oldMax == newMax) return;
         if (!had && newMax == 0) return;
         AnyMonsterEsState = true;
@@ -138,7 +200,13 @@ public static partial class Game
             if (AreaMonsterEsCounts.TryGetValue(area, out var c) && c.Count > 0) c.Count--;
         }
         state.Max = newMax;
-        if (newMax > oldMax)
+        state.Life = m.MaxLife;
+        SetMonsterColdThreshold(m, newMax);
+        if (keepFraction)
+        {
+            state.Current = (uint)Math.Min(newMax, Math.Round((double)state.Current * newMax / oldMax));
+        }
+        else if (newMax > oldMax)
         {
             uint gained = newMax - oldMax;
             state.Current = (uint)Math.Min(newMax, (long)state.Current + gained);
@@ -220,6 +288,8 @@ public static partial class Game
     /// publishes the updated ES pool via S→C 0x1b1 (pool 2), and returns the remaining damage to apply to Life.</summary>
     public static int AbsorbMonsterEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, int chaosDamage, double now)
     {
+        if (damage > 0 && m.LifeConvertedToShield && !MonsterEsStates.TryGetValue(m, out _))
+            FollowConvertedLifeLocked(area, m.ObjectId, m);
         if (damage <= 0) return damage;
         chaosDamage = Math.Clamp(chaosDamage, 0, damage);
         if (chaosDamage > 0 && MonsterChaosImmune(m))
@@ -248,6 +318,7 @@ public static partial class Game
         if (absorbed > 0)
         {
             state.Current -= absorbed;
+            if (state.Current == 0) QueueArcaneNovaLocked(area, m);
             if (state.Current == 0 && KosisBeamOf(m) is { } beam && beam.Generation == m.ActionGeneration)
             {
                 m.ActionGeneration++;
@@ -330,6 +401,7 @@ public static partial class Game
     /// Recharge starts after its post-hit delay. Converted regeneration runs during that delay.</summary>
     public static void StepMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, double seconds, double now)
     {
+        if (m.LifeConvertedToShield) FollowConvertedLifeLocked(area, id, m);
         if (!HasAreaMonsterEs(area) || seconds <= 0 || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0) return;
         double from = now - seconds;
         m.ExistingCurses?.ForgetRechargeBlocksThrough(from);
@@ -359,6 +431,11 @@ public static partial class Game
         if (PanelStats.ZealotsOath(Get) || effects[Stat.XPctLifeRegenerationAppliesToEnergyShield] > 0
             || PanelStats.PiousPathActive(Get))
             perMinute += PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
+        // A Rejuvenation Totem's life regeneration is no stat of the monster: what of it reaches Energy Shield
+        // (Zealot's Oath, a share of life regeneration, Pious Path) is added here, under the same rules as its own.
+        // An allied companion takes none of it, as on the Life side.
+        if (!m.IsAlliedCompanion)
+            perMinute += PanelStats.FlatLifeRegeneration(Get, MonsterRejuvenationPerMinute(m, now), 1).EnergyShield;
         double regeneration = state.RegenerationCarry;
         if (perMinute > 0)
             regeneration += perMinute * Math.Max(0, seconds - EnervationOverlap(m, from, now)) / 60d;
