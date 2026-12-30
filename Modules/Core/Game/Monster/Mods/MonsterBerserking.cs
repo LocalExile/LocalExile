@@ -75,9 +75,11 @@ public static partial class Game
     // so the damage is held as the stat that only the landing and damage over time read.
     static uint BerserkingStat(uint stat) => stat == Stat.DamagePlusPct ? MonsterModEffects.FightDamagePlusPct : stat;
 
-    // Union of Souls writes the same client stat, with its growth added.
+    // Union of Souls writes the same client stat, with its growth added. A Soul Eater keeps its soul size: Berserking
+    // must not shrink it back to the soulless size.
     static int BerserkingScale(SpawnedMonster m, MonsterModEffects effects) =>
-        m.TemporaryStats.ContainsKey(UnionOfSoulsKey) ? UnionOfSoulsScale(effects, stacks: 0) : effects.ActorScalePct;
+        MonsterSoulEaterSize(m) is { } size ? size
+            : m.TemporaryStats.ContainsKey(UnionOfSoulsKey) ? UnionOfSoulsScale(effects, stacks: 0) : effects.ActorScalePct;
 
     static void SetMonsterBerserkingLocked(GameArea area, AreaFrames? frames, uint id, SpawnedMonster m,
         Dictionary<uint, int> stats)
