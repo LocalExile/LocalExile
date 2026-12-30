@@ -686,7 +686,8 @@ public sealed class AreaBuffs(GameArea area)
     public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true, bumpClearRevision: true);
 
     /// <summary>Removes every active or pending buff on <paramref name="entity"/> matching <paramref name="match"/>.
-    /// Uses the per-entity index and stages removals for a single <see cref="Publish"/> batch. Returns the count staged.</summary>
+    /// Uses the per-entity index and stages removals for a single <see cref="Publish"/> batch. Returns the staged
+    /// count.</summary>
     public int ClearWhere(uint entity, Predicate<Buff> match)
     {
         ArgumentNullException.ThrowIfNull(match);

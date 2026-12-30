@@ -998,6 +998,9 @@ public sealed partial class MercenaryModule
             uint life = 0, maxLife = 0;
             uint? updatedEs = null;
             MonsterCatalog.Variety? variety = null;
+            uint syncBuffsEntityId = 0;
+            HashSet<ushort>? syncBuffsExisting = null;
+            long buffEffectsRev = GameEvents.CompanionBuffEffects.Revision;
             using (ProjectileMutation(player))
             {
                 // Find spawned entity (either active companion in combat area, or town/hideout NPC)
@@ -1053,8 +1056,10 @@ public sealed partial class MercenaryModule
                         }
                     if (rebuiltOnslaught)
                         RebuildCompanionBuffStatsLocked(activeComp);
-                    GameEvents.SyncCompanionBuffEffects(player, entityId, computed.StatValues,
-                        row => HasCompanionShrineBuffRow(activeComp, row));
+                    activeComp.LastBuffEffectsRevision = buffEffectsRev;
+                    activeComp.LastBuffEffectsStats = computed.StatValues;
+                    syncBuffsEntityId = entityId;
+                    syncBuffsExisting = SnapshotCompanionShrineRowsLocked(activeComp);
                     activeComp.Avatar.Reconcile(null, 0, computed.AvatarHosts, AreaTime(player));
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
@@ -1089,6 +1094,8 @@ public sealed partial class MercenaryModule
                         .SequenceEqual(activeComp.Kit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count)));
                 }
             }
+            if (syncBuffsEntityId != 0)
+                SyncCompanionBuffEffectsOutsideLock(player, syncBuffsEntityId, computed.StatValues, syncBuffsExisting);
 
             // Diff against last sent snapshot so unchanged equipment/stats/life do not spam the wire
             EntitySyncSnapshot? prev = null;

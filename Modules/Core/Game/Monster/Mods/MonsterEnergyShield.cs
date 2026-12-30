@@ -536,7 +536,8 @@ public static partial class Game
         KillHostileFlameLinkCasterLocked(area, m);
         // Clear CancelOnDeath visuals (Wildwood wisps, rarity glows, shrine buffs, sentinel tags, astral empowerment)
         // in one per-entity sweep so dead corpses do not retain particle emitters or replay them on re-entry.
-        // Intentionally preserve CancelOnDeath == 0 buffs and leave non-lethal stasis targets (Legion, Mao Kun) untouched.
+        // Intentionally preserve CancelOnDeath == 0 buffs and leave non-lethal stasis targets (Legion, Mao Kun)
+        // untouched.
         if (id != 0 && m.OnNonLethalZero is null)
         {
             if (m.Mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0) MapWisps.Clear(area, id);

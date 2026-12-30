@@ -370,7 +370,8 @@ public static class MapWisps
         if (monster.Dead || monster.Life == 0 || monster.NoRewards) return;
         for (int i = 0; i < Kinds.Count; i++)
             if (monster.Mods.Effects[Kinds[i].Amount] > 0)
-                player.Area.Buffs.Set(id, new(Kinds[i].Row, id, Visual: Kinds[i].Visual, Tag: (ushort)(FirstWispTag + i)));
+                player.Area.Buffs.Set(
+                    id, new(Kinds[i].Row, id, Visual: Kinds[i].Visual, Tag: (ushort)(FirstWispTag + i)));
     }
 
     public static void Clear(GameArea area, uint monsterId) =>

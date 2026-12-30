@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using static Program;
 
@@ -10,7 +11,8 @@ namespace GameServer.Modules.Atlas;
 /// gives its killer petals, shown as the counted buff <c>zana_rose_petal_buff</c>. Its one stat,
 /// <c>found_items_zana_influence_equipment_item_chance_+%_final_divide_by_5</c>, makes each five petals 1% more chance of
 /// Memory Strands on found equipment (<see cref="OriginatorStrandDrops.ChancePct"/>). Petals belong only to the current
-/// Memory-Influenced map instance: exiting to a Hideout, Town, or non-Memory map never displays or carries the buff, while
+/// Memory-Influenced map instance (backed by <see cref="InstanceState.ContentState"/> so module hot-reloads preserve
+/// accumulated petals): exiting to a Hideout, Town, or non-Memory map never displays or carries the buff, while
 /// returning to the same Memory map instance retains that run's petals until death or a new instance.
 /// ESTIMATED: the petals of a kill, one for each Power of the monster (1 normal, 2 magic, 10 rare, 20 unique); retail publishes no
 /// number. A summoned monster that gives no items gives none. The Memory Altar lines that consume petals are
@@ -19,15 +21,22 @@ namespace GameServer.Modules.Atlas;
 internal static class OriginatorPetals
 {
     const string SavedKey = "atlas.rosePetals";
+    const string InstanceStateKey = "atlas.originatorPetals";
     const int PetalsPerPercent = 5;
     const int DefaultLimit = 10_000;
+
+    sealed class InstanceBucket
+    {
+        public readonly Lock SaveGate = new();
+        public readonly ConcurrentDictionary<string, Held> ByCharacter = new(StringComparer.Ordinal);
+    }
 
     sealed class Held
     {
         public int Count;
     }
 
-    static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<string, Held>> InstanceHolders = new();
+    static readonly ConditionalWeakTable<InstanceState, InstanceBucket> InstanceHolders = new();
 
     static ushort BuffRow => BuffRows.Find("zana_rose_petal_buff");
     internal static int Limit => BuffRows.Of(BuffRow)?.Limit is > 0 and var limit
@@ -40,19 +49,61 @@ internal static class OriginatorPetals
 
     static string CharacterKey(Player player) => PlayerOf(player).Character;
 
-    static Held? HeldFor(Player player, bool create)
+    static InstanceBucket HydrateBucket(InstanceState instance)
     {
+        var bucket = new InstanceBucket();
+        if (instance.ContentState.TryGetValue(InstanceStateKey, out var raw) && !string.IsNullOrEmpty(raw))
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<Dictionary<string, int>>(raw) is { Count: > 0 } saved)
+                    foreach (var (name, count) in saved)
+                        if (count > 0) bucket.ByCharacter[name] = new Held { Count = Math.Min(count, Limit) };
+            }
+            catch (JsonException) { }
+        }
+        return bucket;
+    }
+
+    static InstanceBucket? BucketFor(InstanceState instance, bool create)
+    {
+        if (InstanceHolders.TryGetValue(instance, out var existing)) return existing;
+        if (!create && !instance.ContentState.ContainsKey(InstanceStateKey)) return null;
+        return InstanceHolders.GetValue(instance, HydrateBucket);
+    }
+
+    static void PersistBucket(InstanceState instance, InstanceBucket bucket)
+    {
+        lock (bucket.SaveGate)
+        {
+            Dictionary<string, int>? snapshot = null;
+            foreach (var (name, held) in bucket.ByCharacter)
+            {
+                int count = Volatile.Read(ref held.Count);
+                if (count > 0) (snapshot ??= new(StringComparer.Ordinal))[name] = count;
+            }
+            if (snapshot is null)
+                instance.ContentState.TryRemove(InstanceStateKey, out _);
+            else
+                instance.ContentState[InstanceStateKey] = JsonSerializer.Serialize(snapshot);
+        }
+    }
+
+    static Held? HeldFor(Player player, bool create, out InstanceBucket? bucket)
+    {
+        bucket = null;
         if (!IsMemoryMap(player) || player.Instance is not { } instance) return null;
         string key = CharacterKey(player);
         if (string.IsNullOrEmpty(key)) return null;
+        bucket = BucketFor(instance, create);
+        if (bucket is null) return null;
         if (create)
-            return InstanceHolders.GetOrCreateValue(instance).GetOrAdd(key, static _ => new Held());
-        return InstanceHolders.TryGetValue(instance, out var byChar) && byChar.TryGetValue(key, out var held)
-            ? held : null;
+            return bucket.ByCharacter.GetOrAdd(key, static _ => new Held());
+        return bucket.ByCharacter.TryGetValue(key, out var held) ? held : null;
     }
 
     internal static int Of(Player player) =>
-        HeldFor(player, create: false) is { } held ? Volatile.Read(ref held.Count) : 0;
+        HeldFor(player, create: false, out _) is { } held ? Volatile.Read(ref held.Count) : 0;
 
     /// <summary>The factor the player's petals put on a chance of Memory Strands.</summary>
     internal static double MoreChance(Player player) => 1 + Of(player) / (100.0 * PetalsPerPercent);
@@ -82,7 +133,8 @@ internal static class OriginatorPetals
     internal static void Collect(Player player, int gained)
     {
         if (gained <= 0 || player.Closed || player.LeavingArea) return;
-        if (HeldFor(player, create: true) is not { } held) return;
+        if (HeldFor(player, create: true, out var bucket) is not { } held || bucket is null
+            || player.Instance is not { } instance) return;
         int limit = Limit;
         int before, after;
         do
@@ -91,14 +143,19 @@ internal static class OriginatorPetals
             after = (int)Math.Min(limit, (long)before + gained);
         }
         while (Interlocked.CompareExchange(ref held.Count, after, before) != before);
-        if (after != before) Show(player, held);
+        if (after != before)
+        {
+            PersistBucket(instance, bucket);
+            Show(player, held);
+        }
     }
 
     /// <summary>Takes petals from the player for an effect: all of them, or none when it carries fewer.</summary>
     internal static bool TrySpend(Player player, int petals)
     {
         if (petals <= 0 || player.Closed || player.LeavingArea) return false;
-        if (HeldFor(player, create: false) is not { } held) return false;
+        if (HeldFor(player, create: false, out var bucket) is not { } held || bucket is null
+            || player.Instance is not { } instance) return false;
         int before;
         do
         {
@@ -106,6 +163,7 @@ internal static class OriginatorPetals
             if (before < petals) return false;
         }
         while (Interlocked.CompareExchange(ref held.Count, before - petals, before) != before);
+        PersistBucket(instance, bucket);
         Show(player, held);
         return true;
     }
@@ -135,12 +193,12 @@ internal static class OriginatorPetals
     {
         if (!IsMemoryMap(player))
         {
-            // Clean up any legacy character-persisted Rose Petals count and ensure the buff is never shown outside a Memory map.
+            // Clean up any legacy character-persisted Rose Petals count and ensure no buff shows outside Memory maps.
             ClearLegacyCharacterData(player);
             ClearBuff(player);
             return Task.CompletedTask;
         }
-        if (HeldFor(player, create: false) is { } held && Volatile.Read(ref held.Count) > 0)
+        if (HeldFor(player, create: false, out _) is { } held && Volatile.Read(ref held.Count) > 0)
             Show(player, held);
         else
             ClearBuff(player);
@@ -149,7 +207,7 @@ internal static class OriginatorPetals
 
     internal static Task OnLeaving(Player player, string why)
     {
-        // Petals stay scoped to the Memory map instance in InstanceHolders (cleared when the instance closes);
+        // Petals stay scoped to the Memory map instance in InstanceState.ContentState (dropped when instance closes);
         // ensure no buff lingers on leaving and never write petals into CharacterData.
         ClearBuff(player);
         return Task.CompletedTask;
@@ -158,13 +216,18 @@ internal static class OriginatorPetals
     internal static Task OnDeath(PlayerDiedContext death)
     {
         var player = death.Player;
-        if (HeldFor(player, create: false) is { } held)
+        if (HeldFor(player, create: false, out var bucket) is { } held && bucket is not null
+            && player.Instance is { } instance)
+        {
             Volatile.Write(ref held.Count, 0);
+            PersistBucket(instance, bucket);
+        }
         ClearBuff(player);
         return Task.CompletedTask;
     }
 
-    /// <summary>Clears <c>zana_rose_petal_buff</c> from live players in tracked instances and drops holder state on unload.</summary>
+    /// <summary>Clears live <c>zana_rose_petal_buff</c> and drops the in-memory cache on unload while preserving
+    /// <see cref="InstanceState.ContentState"/> for hot-reload resumption.</summary>
     internal static IDisposable CleanupOnUnload() => new PetalCleanup();
 
     sealed class PetalCleanup : IDisposable
@@ -172,14 +235,14 @@ internal static class OriginatorPetals
         public void Dispose()
         {
             ushort row = BuffRow;
-            foreach (var (instance, byChar) in InstanceHolders.ToArray())
+            foreach (var (instance, bucket) in InstanceHolders.ToArray())
             {
                 if (row != 0)
                 {
                     foreach (var player in instance.InGamePlayers())
                         player.Area.Buffs.Clear(player.Id, row, player.Id);
                 }
-                byChar.Clear();
+                bucket.ByCharacter.Clear();
             }
             InstanceHolders.Clear();
         }

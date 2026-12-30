@@ -49,6 +49,8 @@ public sealed partial class MercenaryModule
         /// <summary>The player auras reaching it (its owner's and other players'), and their buff-bar icons.</summary>
         public Dictionary<uint, int>? AuraStats;
         public IReadOnlyDictionary<uint, int>? LinkedFlaskStats;
+        public long LastBuffEffectsRevision = -1;
+        public IReadOnlyDictionary<uint, int>? LastBuffEffectsStats;
         public List<(ushort Row, uint Source, ushort SkillId)> AuraIcons = [];
         public double LastAuraSync = double.NegativeInfinity;
         /// <summary>The enemy it fights, kept until it dies or gets out of reach.</summary>
@@ -623,6 +625,10 @@ public sealed partial class MercenaryModule
             NotifyCompanionAllyAurasChanged(player, hasKingmaker);
         if (runtime.SharedAuras.Length > 0)
             SyncCompanionSharedAuras(player, activeHandle, runtime.SharedAuras, AreaTime(player), scaleByLuminary: true);
+        runtime.LastBuffEffectsRevision = GameEvents.CompanionBuffEffects.Revision;
+        runtime.LastBuffEffectsStats = computed.StatValues;
+        SyncCompanionBuffEffectsOutsideLock(
+            player, id, computed.StatValues, SnapshotCompanionShrineRowsLocked(runtime));
 
         if (resume is not null)
         {
@@ -685,6 +691,7 @@ public sealed partial class MercenaryModule
             player.MinionOrigins.TryRemove(entityId, out _);
         }
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
+        GameEvents.SyncCompanionBuffEffects(player, entityId, EmptyCompanionStats);
         if (!player.Closed && !player.LeavingArea)
         {
             foreach (uint objId in cleanupIds)
@@ -723,10 +730,12 @@ public sealed partial class MercenaryModule
     void CloseCompanionTransient(Player player)
     {
         HashSet<Player>? allyRefresh = null;
+        uint clearedCompanionId = 0;
         using (ProjectileMutation(player))
         {
             if (companions.TryGetValue(player, out var comp))
             {
+                clearedCompanionId = comp.EntityId;
                 comp.Closed = true;
                 RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(player, comp));
                 ClearCompanionSharedAuras(player, comp.EntityId);
@@ -766,6 +775,8 @@ public sealed partial class MercenaryModule
             lastPlayerSnapshot.Remove(player);
         }
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
+        if (clearedCompanionId != 0)
+            GameEvents.SyncCompanionBuffEffects(player, clearedCompanionId, EmptyCompanionStats);
     }
 
     static List<uint> CollectAndClearCompanionObjects(Player player, CompanionRuntime comp)
@@ -893,7 +904,8 @@ public sealed partial class MercenaryModule
         comp.VaalVitalityAura = null;
         comp.VaalVitalityEnds = 0;
         comp.ActiveSelfBuffs.Clear();
-        GameEvents.SyncCompanionBuffEffects(player, comp.EntityId, EmptyCompanionStats);
+        comp.LastBuffEffectsRevision = -1;
+        comp.LastBuffEffectsStats = null;
         if (!bodyRemains)
         {
             comp.Stolen.Step(AreaTime(player), dead: true);
@@ -2253,6 +2265,24 @@ public sealed partial class MercenaryModule
         return false;
     }
 
+    static HashSet<ushort>? SnapshotCompanionShrineRowsLocked(CompanionRuntime comp)
+    {
+        HashSet<ushort>? rows = null;
+        if (comp.Computed.Mods.ShrineBuffRows is { Count: > 0 } encounterRows)
+            rows = [.. encounterRows];
+        for (int i = 0; i < comp.ActiveSelfBuffs.Count; i++)
+        {
+            ushort row = comp.ActiveSelfBuffs[i].BuffRow;
+            if (row != 0) (rows ??= []).Add(row);
+        }
+        return rows;
+    }
+
+    static void SyncCompanionBuffEffectsOutsideLock(Player player, uint entityId,
+        IReadOnlyDictionary<uint, int> stats, HashSet<ushort>? existingRows) =>
+        GameEvents.SyncCompanionBuffEffects(
+            player, entityId, stats, existingRows is not null ? existingRows.Contains : null, affectedByFlasks: false);
+
     async Task TickCompanion(Player player, double now)
     {
         if (player.Closed || player.LeavingArea || player.Paused) return;
@@ -2264,6 +2294,11 @@ public sealed partial class MercenaryModule
         HashSet<Player>? allyStatRefresh = null;
         bool launchedProjectile = false;
         byte? auraRefreshKey = null;
+        uint clearBuffsEntityId = 0;
+        uint syncBuffsEntityId = 0;
+        IReadOnlyDictionary<uint, int>? syncBuffsStats = null;
+        HashSet<ushort>? syncBuffsExisting = null;
+        long buffEffectsRev = GameEvents.CompanionBuffEffects.Revision;
 
         using (ProjectileMutation(player))
         {
@@ -2278,6 +2313,7 @@ public sealed partial class MercenaryModule
                 ClearCompanionBlasphemyAurasLocked(player, comp, now);
                 ClearCompanionTauntsLocked(player, comp.EntityId);
                 ClearCompanionSelfBuffs(player, comp);
+                clearBuffsEntityId = comp.EntityId;
                 ClearCompanionAllyBuffsLocked(player, comp, ref allyStatRefresh);
                 goto FlushAsync;
             }
@@ -2288,8 +2324,15 @@ public sealed partial class MercenaryModule
 
             // 1. Expire self-buffs, ally target buffs (Prismplate, etc.) & guard shield
             if (ExpireCompanionSelfBuffsLocked(player, comp, now)) auraRefreshKey = comp.Mercenary.Key;
-            GameEvents.SyncCompanionBuffEffects(player, comp.EntityId, comp.Computed.StatValues,
-                row => HasCompanionShrineBuffRow(comp, row));
+            if (comp.LastBuffEffectsRevision != buffEffectsRev
+                || !ReferenceEquals(comp.LastBuffEffectsStats, comp.Computed.StatValues))
+            {
+                comp.LastBuffEffectsRevision = buffEffectsRev;
+                comp.LastBuffEffectsStats = comp.Computed.StatValues;
+                syncBuffsEntityId = comp.EntityId;
+                syncBuffsStats = comp.Computed.StatValues;
+                syncBuffsExisting = SnapshotCompanionShrineRowsLocked(comp);
+            }
             if (StepCompanionStolenModsLocked(player, comp, now)) RebuildCompanionBuffStatsLocked(comp);
             ExpireCompanionAllyBuffsLocked(player, comp, now, ref allyStatRefresh);
             if (player.Companion is { } activeCompanion && activeCompanion.EntityId == comp.EntityId)
@@ -2512,6 +2555,10 @@ public sealed partial class MercenaryModule
         }
 
     FlushAsync:
+        if (clearBuffsEntityId != 0)
+            GameEvents.SyncCompanionBuffEffects(player, clearBuffsEntityId, EmptyCompanionStats);
+        else if (syncBuffsEntityId != 0 && syncBuffsStats is not null)
+            SyncCompanionBuffEffectsOutsideLock(player, syncBuffsEntityId, syncBuffsStats, syncBuffsExisting);
         if (spawns is { Count: > 0 } && !player.Closed && !player.LeavingArea)
         {
             foreach (var (objId, create, wake) in spawns)
@@ -7415,6 +7462,8 @@ public sealed partial class MercenaryModule
             esAfter = comp.ShieldPool.Current;
         }
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
+        if (diedHere)
+            GameEvents.SyncCompanionBuffEffects(player, comp.EntityId, EmptyCompanionStats);
         if (esAfter != esBefore && !diedHere && !comp.Monster.Dead)
         {
             await SendWorldRecord(player, comp.EntityId,
@@ -7455,6 +7504,11 @@ public sealed partial class MercenaryModule
         ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
         ClearCompanionTauntsLocked(player, comp.EntityId);
         ClearCompanionSelfBuffs(player, comp);
+        if (enqueuePackets)
+        {
+            uint deadEntityId = comp.EntityId;
+            player.Area.Defer(_ => GameEvents.SyncCompanionBuffEffects(player, deadEntityId, EmptyCompanionStats));
+        }
         ClearCompanionAllyBuffsLocked(player, comp, ref allyRefresh);
         if (enqueuePackets && allyRefresh is not null)
         {

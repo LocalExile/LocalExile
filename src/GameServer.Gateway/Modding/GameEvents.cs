@@ -1825,8 +1825,10 @@ public static class GameEvents
     public static readonly GameEvent<Action<CompanionRuleCheck>> CompanionRules = new();
     /// <summary>Allows modules or mods to inspect, waive unique checks for, or refuse a companion item equip.</summary>
     public static readonly GameEvent<Action<CompanionEquipCheck>> CompanionEquip = new();
-    /// <summary>Allows modules or mods to contribute derived stats (e.g. conditional gear effects) to a companion's stats.</summary>
-    public static readonly GameEvent<Func<CompanionStatContext, Dictionary<uint, int>, Dictionary<uint, int>>> CompanionStatSources = new();
+    /// <summary>Allows modules or mods to contribute derived stats (e.g. conditional gear effects) to a companion's
+    /// stats.</summary>
+    public static readonly GameEvent<
+        Func<CompanionStatContext, Dictionary<uint, int>, Dictionary<uint, int>>> CompanionStatSources = new();
     /// <summary>Allows modules or mods to sync derived visual/status buffs onto a live companion entity.</summary>
     public static readonly GameEvent<Action<CompanionBuffSync>> CompanionBuffEffects = new();
     /// <summary>Inspects the active mercenary encounter in <c>player</c>'s current instance (implemented by the Mercenary module).</summary>
@@ -2572,15 +2574,18 @@ public static class GameEvents
         if (!CompanionStatSources.Any) return stats;
         var context = new CompanionStatContext(owner, entityId, affectedByFlasks, hasExistingBuff);
         foreach (var (subscriber, run) in CompanionStatSources.Subscribers(owner))
-            GameEventOwners.Guard(subscriber, nameof(CompanionStatSources), () => stats = run(context, stats));
+            GameEventOwners.Guard(subscriber, nameof(CompanionStatSources), () =>
+            {
+                if (run(context, stats) is { } next) stats = next;
+            });
         return stats;
     }
 
     public static void SyncCompanionBuffEffects(Player owner, uint entityId, IReadOnlyDictionary<uint, int> stats,
-        Func<ushort, bool>? hasExistingBuff = null)
+        Func<ushort, bool>? hasExistingBuff = null, bool affectedByFlasks = false)
     {
         if (!CompanionBuffEffects.Any || entityId == 0) return;
-        var sync = new CompanionBuffSync(owner, entityId, stats, hasExistingBuff);
+        var sync = new CompanionBuffSync(owner, entityId, stats, affectedByFlasks, hasExistingBuff);
         foreach (var (subscriber, run) in CompanionBuffEffects.Subscribers(owner))
             GameEventOwners.Guard(subscriber, nameof(CompanionBuffEffects), () => run(sync));
     }

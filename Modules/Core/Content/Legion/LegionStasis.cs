@@ -707,7 +707,8 @@ static class LegionStasis
         return new ActorAction(ActionSkill, sequence) { Animation = new AnimationControllerState(AttackClip(player, variety, sequence)), Payload = w.ToArray() };
     }
 
-    /// <summary>Builds S->C 0x2c8 bytes for the member's action: payload <c>i8 state, u32 percent</c> (R11 section 2).</summary>
+    /// <summary>Builds S->C 0x2c8 bytes for the member's action: payload <c>i8 state, u32 percent</c>
+    /// (R11 section 2).</summary>
     public static byte[] StatePacket(uint id, ushort sequence, byte state, uint percent)
     {
         Span<byte> payload = stackalloc byte[5];

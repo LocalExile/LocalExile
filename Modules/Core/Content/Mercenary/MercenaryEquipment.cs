@@ -1181,7 +1181,16 @@ public static class MercenaryEquipment
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
         bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges,
-        IReadOnlySet<string> recent, Wearer wearer = Wearer.None, Func<ushort, bool>? hasExistingBuff = null)
+        IReadOnlySet<string> recent, Wearer wearer = Wearer.None) =>
+        ComputeInCombat(player, kind, build, mercLevel, areaLevel, items, isPermanent, skills, receivedAuras,
+            esRecharging, nearby, charges, recent, wearer, hasExistingBuff: null);
+
+    internal static ComputedStats ComputeInCombat(Player player, MercenaryTables.Class kind,
+        MercenaryTables.Build build, byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items,
+        bool isPermanent, IReadOnlyList<MercenaryTables.RolledSkill>? skills,
+        IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging, Presence nearby,
+        (int Endurance, int Frenzy, int Power) charges, IReadOnlySet<string> recent, Wearer wearer,
+        Func<ushort, bool>? hasExistingBuff)
     {
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
@@ -1285,7 +1294,8 @@ public static class MercenaryEquipment
                 ? row => encounterRows.Contains(row) || hasExistingBuff(row)
                 : encounterRows.Contains
             : hasExistingBuff;
-        stats = GameEvents.ApplyCompanionStatSources(player, stats, affectedByFlasks: false, hasExistingBuff: existingShrine);
+        stats = GameEvents.ApplyCompanionStatSources(
+            player, stats, affectedByFlasks: false, hasExistingBuff: existingShrine);
 
         if (stats.GetValueOrDefault(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
         {

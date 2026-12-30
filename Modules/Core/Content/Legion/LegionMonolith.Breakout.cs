@@ -41,9 +41,10 @@ static partial class LegionMonolith
         public readonly Encounter E = e;
         public LegionStasis.Member Member = member;
         public bool Broken;
-        /// <summary>True once <see cref="MarkBrokenShell"/> has already applied broken-shell stats to avoid duplicate rebuilds.</summary>
+        /// <summary>True once <see cref="MarkBrokenShell"/> has applied broken-shell stats to avoid duplicate
+        /// rebuilds.</summary>
         public bool ShellMarked;
-        /// <summary>True while queued for an Eternal Conflict re-freeze on <see cref="Encounter.RearmQueue"/>.</summary>
+        /// <summary>True while queued for Eternal Conflict re-freeze on <see cref="Encounter.RearmQueue"/>.</summary>
         public bool RearmPending;
         /// <summary>Set when the reveal (0x2c8 state 2) was sent; until then the member takes no hits (it is hidden and has no body).</summary>
         public bool Revealed;
@@ -264,14 +265,16 @@ static partial class LegionMonolith
 
     /// <summary>Breaks the monsters out: a 0x2c8 state 3 (the client plays the threshold shards, breaking_free, a general's shell break and the 3 s
     /// ramp itself, R10), crystal off (present=1, breakout=1) for everyone now and for players who enter later.
-    /// Under Eternal Conflict, non-chest monsters receive buff 2459 and enqueue into the monolith's coalesced re-freeze queue.</summary>
+    /// Under Eternal Conflict, non-chest monsters receive buff 2459 and enqueue into the coalesced re-freeze queue.
+    /// </summary>
     static async Task Free(IModuleContext module, Player player, Encounter e, List<(Hold Hold, SpawnedMonster Monster)> items,
         Func<Hold, uint>? source = null)
     {
         if (items.Count == 0) return;
         List<(Hold Hold, SpawnedMonster Monster)> live = new(items.Count);
         foreach (var item in items)
-            if (!item.Monster.Dead && player.Area.Monsters.ContainsKey(item.Hold.Member.Id)) live.Add(item);   // none that ReleaseArmy removed
+            if (!item.Monster.Dead && player.Area.Monsters.ContainsKey(item.Hold.Member.Id))
+                live.Add(item);   // none that ReleaseArmy removed
         if (live.Count == 0) return;
         items = live;
         var brokenIds = new HashSet<uint>(items.Count);
@@ -320,7 +323,8 @@ static partial class LegionMonolith
                     player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
             }
             int component = StateMachineComponentIndex(monster);
-            // breakout=1 stays: the client draws the crystal from the StateMachine (R10 says the action handles it; LIVE CHECK whether it is needed).
+            // breakout=1 stays: the client draws the crystal from the StateMachine (R10 says the action handles it;
+            // LIVE CHECK whether it is needed).
             if (states is not null && component >= 0)
                 batch.Add((id, InstanceEntities.StateMachineUpdate(id, (byte)component, states)));
             batch.Add((id, LegionStasis.StatePacket(id, hold.Member.Sequence, LegionStasis.BreakingOut, percent)));
@@ -357,7 +361,7 @@ static partial class LegionMonolith
             if (nextGeneralId != 0 && InArea(player, e.Id))
             {
                 // Face Off: another General still stands frozen — retarget monolith lightning onto it.
-                await LegionOutput.ToArea(members, p => global::Game.SendWorldRecord(PlayerOf(p), e.Id,
+                await LegionOutput.ToArea(player, p => global::Game.SendWorldRecord(PlayerOf(p), e.Id,
                     InstanceEntities.BaseDataUpdate(e.Id, [EntityVariable.Entity(GeneralPropertyKey, nextGeneralId)]),
                     $"0x02c1 Legion monolith 0x{e.Id:x} general=0x{nextGeneralId:x} (retarget)"));
             }
@@ -384,7 +388,7 @@ static partial class LegionMonolith
         return -1;
     }
 
-    /// <summary>Empties the Eternal Conflict re-freeze queue under <c>lock (e)</c> and clears each hold's pending flag.</summary>
+    /// <summary>Empties the Eternal Conflict re-freeze queue under <c>lock (e)</c> and clears pending flags.</summary>
     static void ClearRearmQueueLocked(Encounter e)
     {
         if (e.RearmQueue.Count == 0) return;
@@ -393,7 +397,8 @@ static partial class LegionMonolith
         e.RearmQueue.Clear();
     }
 
-    /// <summary>Processes all due Eternal Conflict re-freezes in one coalesced batch per Tick instead of per-monster timers.</summary>
+    /// <summary>Processes due Eternal Conflict re-freezes in one coalesced batch per Tick instead of per-monster
+    /// timers.</summary>
     static async Task DrainRearmQueue(IModuleContext module, Player player, Encounter e, double now)
     {
         List<(uint Id, Hold Hold, SpawnedMonster Monster, int Component)>? due = null;
@@ -460,12 +465,16 @@ static partial class LegionMonolith
             {
                 rearmMonster.States = reset;
                 if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-                    player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = reset } };
+                    player.Instance.World.MonsterOrigins[id] = origin with
+                    {
+                        Object = origin.Object with { StateMachine = reset },
+                    };
                 if (component >= 0) batch.Add((id, InstanceEntities.StateMachineUpdate(id, (byte)component, reset)));
             }
             LegionStasis.SetOriginState(player, id, LegionStasis.Revealed);
             batch.Add((id, LegionStasis.StatePacket(id, rearmHold.Member.Sequence, LegionStasis.Revealed, 100)));
-            LegionStasis.ScaleFrozen(player, id, rearmMonster, LegionScarabs.FrozenStats(e.FrozenDamageTakenPct, rearmHold.Member));
+            LegionStasis.ScaleFrozen(
+                player, id, rearmMonster, LegionScarabs.FrozenStats(e.FrozenDamageTakenPct, rearmHold.Member));
             ArmFloor(module, player, rearmHold, rearmMonster);
         }
         bool canSend;
@@ -512,7 +521,9 @@ static partial class LegionMonolith
             if (m.Chest || m.Tier > 2) continue;
             if (!player.Area.Monsters.TryGetValue(m.Id, out var monster)) continue;
             var (mx, my) = monster.Walk.Position(now);
-            var cell = ((int)Math.Floor((double)mx / Encounter.ArmyGridCell), (int)Math.Floor((double)my / Encounter.ArmyGridCell));
+            var cell = (
+                (int)Math.Floor((double)mx / Encounter.ArmyGridCell),
+                (int)Math.Floor((double)my / Encounter.ArmyGridCell));
             if (!grid.TryGetValue(cell, out var bucket)) grid[cell] = bucket = [];
             bucket.Add(i);
         }
@@ -573,9 +584,11 @@ static partial class LegionMonolith
                         {
                             var m = army[bucket[b]];
                             if (m.Chest || m.Tier > 2 || m.Broken) continue;
-                            if (!player.Area.Monsters.TryGetValue(m.Id, out var monster) || monster.Dead || !Holds.TryGetValue(monster, out var h)) continue;
+                            if (!player.Area.Monsters.TryGetValue(m.Id, out var monster) || monster.Dead
+                                || !Holds.TryGetValue(monster, out var h)) continue;
                             var (mx, my) = monster.Walk.Position(now);
-                            if (Math.Abs(mx - x) > radius || Math.Abs(my - y) > radius) continue;   // a square query (0x141c496f0)
+                            // Square query (0x141c496f0).
+                            if (Math.Abs(mx - x) > radius || Math.Abs(my - y) > radius) continue;
                             (candidates ??= []).Add((h, monster));
                         }
                     }

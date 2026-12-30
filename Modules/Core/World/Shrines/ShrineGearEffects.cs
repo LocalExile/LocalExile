@@ -29,14 +29,18 @@ public static class ShrineGearEffects
     ];
 
     static readonly ConditionalWeakTable<Player, Dictionary<ushort, string>> ActiveBuffs = new();
-    static readonly ConditionalWeakTable<Player, Dictionary<uint, Dictionary<ushort, string>>> ActiveCompanionBuffs = new();
+    static readonly ConditionalWeakTable<Player, Dictionary<uint, Dictionary<ushort, string>>>
+        ActiveCompanionBuffs = new();
 
     static bool IsFlagStat(uint key) => key is
         global::Stat.HasShrineEffect or global::Stat.AlwaysCrit or global::Stat.BaseCannotBeDamaged
         or global::Stat.GlobalKnockback or global::Stat.ExtraGore or global::Stat.SkillRepeatCount;
 
     public static IReadOnlyList<ShrineCatalog.ShrineDefinition> ActiveDefinitions(
-        IReadOnlyDictionary<uint, int> stats, bool affectedByFlasks = false)
+        IReadOnlyDictionary<uint, int> stats) => ActiveDefinitions(stats, affectedByFlasks: false);
+
+    public static IReadOnlyList<ShrineCatalog.ShrineDefinition> ActiveDefinitions(
+        IReadOnlyDictionary<uint, int> stats, bool affectedByFlasks)
     {
         HashSet<ushort>? seen = null;
         List<ShrineCatalog.ShrineDefinition>? list = null;
@@ -55,7 +59,8 @@ public static class ShrineGearEffects
     public static int EffectiveShrineEffectPct(Func<uint, int> stat, int reservedLifePct = 0,
         MapMods? mapMods = null, bool mapGranted = false) =>
         stat(global::Stat.ShrineBuffEffectOnSelfPlusPct)
-        + stat(global::Stat.ShrineBuffEffectOnSelfPlusPctPer5PctMaximumLifeReserved) * (Math.Clamp(reservedLifePct, 0, 100) / 5)
+        + stat(global::Stat.ShrineBuffEffectOnSelfPlusPctPer5PctMaximumLifeReserved)
+            * (Math.Clamp(reservedLifePct, 0, 100) / 5)
         + (mapGranted ? mapMods?.Get(global::Stat.MapShrineGrantedPlayerBuffEffectPlusPct) ?? 0 : 0)
         + (mapMods?.Get(global::Stat.MapPlayerShrineBuffEffectOnSelfPlusPct) ?? 0);
 
@@ -67,8 +72,9 @@ public static class ShrineGearEffects
         return EffectiveShrineEffectPct(stat, reservedLifePct, global::Game.MapModsOf(player), mapGranted);
     }
 
-    /// <summary>Shared evaluator for gear-granted shrine effects (<c>Blunderbore</c>, <c>Soulcord</c> / Screams of the Desiccated)
-    /// scaled by <paramref name="effectPercent"/> (<c>The Gull</c> / <c>shrine_buff_effect_on_self_+% </c>).</summary>
+    /// <summary>Shared evaluator for gear-granted shrine effects (<c>Blunderbore</c>, <c>Soulcord</c> / Screams of
+    /// the Desiccated) scaled by <paramref name="effectPercent"/> (<c>The Gull</c> /
+    /// <c>shrine_buff_effect_on_self_+% </c>).</summary>
     public static Dictionary<uint, int> AddStatsFor(Dictionary<uint, int> stats, int effectPercent,
         Func<ushort, bool>? skipBuffRow = null, bool affectedByFlasks = false)
     {
@@ -78,7 +84,7 @@ public static class ShrineGearEffects
         Dictionary<uint, int>? next = null;
         foreach (var def in defs)
         {
-            // Do not double-stack the same shrine row when a timed or encounter shrine buff of that row is already active.
+            // Do not double-stack the same shrine row when a timed or encounter shrine buff of that row is active.
             if (skipBuffRow?.Invoke(def.BuffRow) == true) continue;
             next ??= new Dictionary<uint, int>(stats);
             foreach (var (key, raw) in def.Stats)
@@ -91,8 +97,10 @@ public static class ShrineGearEffects
                 {
                     int scaled = effectPercent == 0
                         ? raw
-                        : (int)Math.Clamp((long)raw * Math.Max(0L, 100L + effectPercent) / 100, int.MinValue, int.MaxValue);
-                    next[key] = (int)Math.Clamp((long)next.GetValueOrDefault(key) + scaled, int.MinValue, int.MaxValue);
+                        : (int)Math.Clamp((long)raw * Math.Max(0L, 100L + effectPercent) / 100,
+                            int.MinValue, int.MaxValue);
+                    next[key] = (int)Math.Clamp((long)next.GetValueOrDefault(key) + scaled,
+                        int.MinValue, int.MaxValue);
                 }
             }
         }
@@ -109,39 +117,76 @@ public static class ShrineGearEffects
 
     public static Dictionary<uint, int> AddCompanionStats(CompanionStatContext context, Dictionary<uint, int> stats)
     {
-        // Companions do not inherit player-only map shrine modifiers; flask-gated Soulcord entries are skipped when affected by flasks.
+        // Companions do not inherit player-only map shrine modifiers; flask-gated Soulcord entries skip when
+        // affected by flasks.
         var defs = ActiveDefinitions(stats, context.AffectedByFlasks);
         if (defs.Count == 0) return stats;
         int effectPercent = EffectiveShrineEffectPct(key => stats.GetValueOrDefault(key));
         return AddStatsFor(stats, effectPercent, context.HasExistingBuff, context.AffectedByFlasks);
     }
 
-    static void SyncEntityBuffs(GameArea area, uint entityId, Dictionary<ushort, string> shown,
-        IReadOnlyList<ShrineCatalog.ShrineDefinition> desired, Func<ushort, bool>? hasExistingBuff)
+    static void SyncEntityBuffs(GameArea area, uint entityId, object syncLock,
+        Func<Dictionary<ushort, string>?> getShown, Func<Dictionary<ushort, string>> getOrCreateShown,
+        Action? pruneEmpty, IReadOnlyList<ShrineCatalog.ShrineDefinition> desired,
+        Func<ushort, bool>? hasExistingBuff)
     {
-        foreach (ushort row in shown.Keys.ToArray())
+        ushort[]? currentRows;
+        lock (syncLock)
+            currentRows = getShown() is { Count: > 0 } existing ? [.. existing.Keys] : null;
+        if (desired.Count == 0 && currentRows is null) return;
+
+        // Evaluate external buff-presence predicates completely outside our tracking lock.
+        HashSet<ushort>? blockedRows = null;
+        if (hasExistingBuff is not null)
         {
-            bool stillDesired = false;
+            if (currentRows is not null)
+                for (int i = 0; i < currentRows.Length; i++)
+                    if (hasExistingBuff(currentRows[i]))
+                        (blockedRows ??= []).Add(currentRows[i]);
             for (int i = 0; i < desired.Count; i++)
-                if (desired[i].BuffRow == row) { stillDesired = true; break; }
-            if (hasExistingBuff?.Invoke(row) == true)
-            {
-                // Yield ownership of the buff row to the timed/encounter shrine without clearing its wire icon.
-                shown.Remove(row);
-            }
-            else if (!stillDesired)
-            {
-                shown.Remove(row);
-                area.Buffs.Clear(entityId, row, entityId);
-            }
+                if (hasExistingBuff(desired[i].BuffRow))
+                    (blockedRows ??= []).Add(desired[i].BuffRow);
         }
-        for (int i = 0; i < desired.Count; i++)
+
+        List<ushort>? toClear = null;
+        List<ushort>? toSet = null;
+        lock (syncLock)
         {
-            var def = desired[i];
-            if (hasExistingBuff?.Invoke(def.BuffRow) == true || shown.ContainsKey(def.BuffRow)) continue;
-            shown[def.BuffRow] = def.Id;
-            area.Buffs.Set(entityId, new(def.BuffRow, entityId));
+            var shown = desired.Count > 0 ? getOrCreateShown() : getShown();
+            if (shown is null) return;
+            foreach (ushort row in shown.Keys.ToArray())
+            {
+                bool stillDesired = false;
+                for (int i = 0; i < desired.Count; i++)
+                    if (desired[i].BuffRow == row) { stillDesired = true; break; }
+                if (blockedRows?.Contains(row) == true)
+                {
+                    // Yield ownership of the buff row to the timed/encounter shrine without clearing its wire icon.
+                    shown.Remove(row);
+                }
+                else if (!stillDesired)
+                {
+                    shown.Remove(row);
+                    (toClear ??= []).Add(row);
+                }
+            }
+            for (int i = 0; i < desired.Count; i++)
+            {
+                var def = desired[i];
+                if (blockedRows?.Contains(def.BuffRow) == true || shown.ContainsKey(def.BuffRow)) continue;
+                shown[def.BuffRow] = def.Id;
+                (toSet ??= []).Add(def.BuffRow);
+            }
+            if (shown.Count == 0) pruneEmpty?.Invoke();
         }
+
+        // Apply wire buff mutations outside the tracking lock, symmetric with Cleanup.Dispose().
+        if (toClear is not null)
+            for (int i = 0; i < toClear.Count; i++)
+                area.Buffs.Clear(entityId, toClear[i], entityId);
+        if (toSet is not null)
+            for (int i = 0; i < toSet.Count; i++)
+                area.Buffs.Set(entityId, new(toSet[i], entityId));
     }
 
     public static Task Tick(Player player)
@@ -151,28 +196,22 @@ public static class ShrineGearEffects
         var desired = ActiveDefinitions(playerStats);
         if (desired.Count == 0 && !ActiveBuffs.TryGetValue(player, out _)) return Task.CompletedTask;
         var shown = ActiveBuffs.GetOrCreateValue(player);
-        lock (shown)
-        {
-            if (desired.Count == 0 && shown.Count == 0) return Task.CompletedTask;
-            SyncEntityBuffs(player.Area, player.Id, shown, desired, row => ShrineManager.HasBuff(player, row));
-        }
+        SyncEntityBuffs(player.Area, player.Id, shown, () => shown, () => shown, pruneEmpty: null, desired,
+            row => ShrineManager.HasBuff(player, row));
         return Task.CompletedTask;
     }
 
     public static void SyncCompanionBuffs(CompanionBuffSync sync)
     {
         if (sync.Owner.Closed || sync.Owner.LeavingArea || sync.EntityId == 0) return;
-        var desired = ActiveDefinitions(sync.Stats, affectedByFlasks: false);
+        var desired = ActiveDefinitions(sync.Stats, sync.AffectedByFlasks);
         if (desired.Count == 0 && !ActiveCompanionBuffs.TryGetValue(sync.Owner, out _)) return;
         var byEntity = ActiveCompanionBuffs.GetOrCreateValue(sync.Owner);
-        lock (byEntity)
-        {
-            if (desired.Count == 0 && !byEntity.ContainsKey(sync.EntityId)) return;
-            if (!byEntity.TryGetValue(sync.EntityId, out var shown))
-                byEntity[sync.EntityId] = shown = [];
-            SyncEntityBuffs(sync.Owner.Area, sync.EntityId, shown, desired, sync.HasExistingBuff);
-            if (shown.Count == 0) byEntity.Remove(sync.EntityId);
-        }
+        SyncEntityBuffs(sync.Owner.Area, sync.EntityId, byEntity,
+            () => byEntity.TryGetValue(sync.EntityId, out var s) ? s : null,
+            () => byEntity.TryGetValue(sync.EntityId, out var s) ? s : byEntity[sync.EntityId] = [],
+            () => byEntity.Remove(sync.EntityId),
+            desired, sync.HasExistingBuff);
     }
 
     public static void LeaveArea(Player player)
@@ -185,7 +224,7 @@ public static class ShrineGearEffects
         ActiveCompanionBuffs.Remove(player);
     }
 
-    /// <summary>Clears tracked wire shrine buffs from live players and companions on module unload/hot-reload.</summary>
+    /// <summary>Clears tracked wire shrine buffs from live players and companions on module unload.</summary>
     public static IDisposable Lifetime() => new Cleanup();
 
     sealed class Cleanup : IDisposable

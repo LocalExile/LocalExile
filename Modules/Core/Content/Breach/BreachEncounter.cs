@@ -1644,7 +1644,8 @@ public sealed class BreachEncounter
         var (inner, outer) = WaveBand(waveAge, waveReach);
         using (HoldMonstersRemaining(runner))
         {
-            while (!unloaded && Current(runner) && breach.Spawned < due && budget > 0 && failedPlacements < maxFailedPlacements)
+            while (!unloaded && Current(runner) && breach.Spawned < due
+                && budget > 0 && failedPlacements < maxFailedPlacements)
             {
                 var rng = new Random(unchecked((int)(runner.Seed * 0x9e3779b1u ^ (uint)(breach.Index * 7919) ^ (uint)(breach.Packs * 104729))));
                 breach.Packs++;

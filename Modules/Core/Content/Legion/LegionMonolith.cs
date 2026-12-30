@@ -85,7 +85,8 @@ static partial class LegionMonolith
         public int ArmyGridCount = -1;
         public const int ArmyGridCell = 32;
         /// <summary>Eternal Conflict: coalesced per-monolith re-freeze queue drained in one batch per Tick.</summary>
-        public readonly List<(uint Id, double RearmAt, Hold Hold, SpawnedMonster Monster, int Component)> RearmQueue = [];
+        public readonly List<(uint Id, double RearmAt, Hold Hold, SpawnedMonster Monster, int Component)>
+            RearmQueue = [];
         /// <summary>True while BeginArmy still spawns: the early end waits for the whole army (not saved).</summary>
         public bool Spawning;
         /// <summary>Remaining time-sliced hidden stasis spawns for this monolith during Charging (not saved).</summary>
