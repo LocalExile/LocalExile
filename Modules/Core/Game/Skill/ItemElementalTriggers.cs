@@ -830,7 +830,7 @@ public static partial class Game
                 var volley = GatewayProjectileDefaults.Resolve(effectId, Get, 1, attack: true);
                 int projCount = Math.Min(ItemNovaRayLimit, volley.Count);
                 int splits = ItemNovaSplitCount(volley);
-                bool converted = splits > 0 && Get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0;
+                bool converted = Get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0;
                 var hitSet = new HashSet<uint>();
                 for (int p = 0; p < projCount; p++)
                 {
@@ -881,7 +881,7 @@ public static partial class Game
                         if (bestMonster is null)
                         {
                             // The triggering hit can kill or remove the target before the nova runs.
-                            if (atCentre) SplitAt(origin);
+                            if (atCentre && splits > 0) SplitAt(origin);
                             break;
                         }
                         hitSet.Add(bestId);
@@ -892,7 +892,11 @@ public static partial class Game
                         {
                             QueueMonsterTempestShieldLocked(player, bestMonster, now);
                             blockedPct = MonsterBlockedDamagePct(bestMonster);
-                            if (blockedPct == 0) continue;
+                            if (blockedPct == 0)
+                            {
+                                if (primary && splits > 0 && SplitAt(contact)) break;
+                                continue;
+                            }
                         }
                         // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
                         StunHit stun = default;

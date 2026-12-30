@@ -130,6 +130,8 @@ public static partial class Game
     {
         hitRolled = false;
         if (!source.Hostile || !DarkEffigyCurrent(effigy, now)) return false;
+        // Another player's copy of this shot already made the contact: this one only stops here.
+        if (!SharedContactDue(attack, effigy.Body)) return true;
         var player = effigy.Owner;
         if (MercenaryChainHookContact(player, attacker, source, attack, effigy.Body.Walk.Position(now), now)) return false;
         var random = player.IncomingHitRandom;
@@ -183,7 +185,8 @@ public static partial class Game
                 if (player.PlayerLife == 0)
                 {
                     int epoch = player.IncomingHitEpoch;
-                    ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from Dark Effigy damage", epoch));
+                    ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player,
+                        "death from Dark Effigy damage", epoch, cause: DeathCause.DarkEffigy));
                 }
                 else effigy.Area.Life.Changed(player);
                 diverted = (int)Math.Min(damage, (long)lifeDamage * 100 / effigy.RedirectToOwner);

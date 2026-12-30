@@ -250,6 +250,8 @@ public sealed class MonsterFirstBlow(int more)
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
     public Action? AreaHitConfirmed { get; init; }
+    /// <summary>Set by the module when several releases stand for one attack; its receivers read it.</summary>
+    public object? SharedShot { get; init; }
     public double DamagingAilmentFactor { get; init; } = 1;
     public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
@@ -1076,6 +1078,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public readonly GameServer.Core.World.EvasionEntropy AttackEvasion = GameServer.Core.World.EvasionEntropy.ForMonster();
     // While a swing runs (Clock seconds) the monster neither chases nor swings again.
     public double BusyUntil;
+    // A swing ordered at an ally and not shown yet also holds it, while the orderer still has that hit: asked on every
+    // read, so a canceled or dropped hit needs no release. BusyUntil stays a plain deadline underneath.
+    public Func<bool>? UnshownSwing;
+    public bool HasUnshownSwing => UnshownSwing?.Invoke() == true;
+    public bool Busy(double now) => now < BusyUntil || HasUnshownSwing;
     // A script holds this monster with an infinite BusyUntil (a boss waiting for its fight, a phase controller, a kneeling
     // member): minions do not pick it. A lurking or winding-up monster is also busy forever but is not held; see Game.MinionMayTarget.
     public bool ScriptHeld;
@@ -1648,6 +1655,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; set; }
+    /// <summary>Set when its life was converted to Energy Shield as it became hostile; kept over module reloads and
+    /// with the instance (<see cref="SavedMonster.LifeConvertedToShield"/>).</summary>
+    public bool LifeConvertedToShield { get; set; }
     public uint CachedAilmentThreshold, CachedAilmentThresholdBase;
     public double CachedAilmentThresholdScale;
     public int CachedAilmentThresholdLevel;

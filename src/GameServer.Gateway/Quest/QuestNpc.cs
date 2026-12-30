@@ -22,6 +22,9 @@ public sealed class QuestNpc(NpcCatalog.Npc npc, int x, int y, float angle, stri
     public string? ShownBy { get; } = shownBy;
     public string? GoneWith { get; } = goneWith;
     public uint Id { get; set; }
+    /// <summary>A refresh is creating it right now, so another refresh leaves it alone. Set and cleared under the lock
+    /// on the player's QuestNpcs list, in one step with the <see cref="Id"/> check.</summary>
+    public bool Creating { get; set; }
 
     /// <summary>Whether it stands there for a character with these flags, by these tables: an NPC that appeared until its
     /// GoneWith (and while its type exists), a placed one by its placement gates, its area's NpcRules and its type's ExistsRules.</summary>

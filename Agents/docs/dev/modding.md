@@ -250,6 +250,7 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `PlayerHitAvoided` | a monster attack is evaded, dodged, suppressed or blocked (under the combat lock). `How` names it; `Incoming` is the damage suppression prevented, the hit as it would have landed for a block (per type after resistances, damage taken and suppression, before the block's reduction), and empty for evade/dodge (no damage is rolled) | |
 | `PlayerRecovered` | a player's life, mana or energy shield is recovered (`Pool` is `life`/`mana`/`energyShield`; `Amount` is what it gained, `Wasted` the part clamped off at the maximum; `Source` is the recovery scope: `regen`, `leech` (leeched, instant or over time), `recoup`, `onHit` (gain on hit, not leech), `onKill`, `onBlock`, `flask`, `esRecharge` (energy shield recharge only; its regeneration is `regen`), `skill`, else `other`; a tick's recovery is split by source, each source keeping its own rounding, and the amounts add up to the pool's change). Work that writes several pools (a resource tick, a flask use or tincture, an on-kill, on-block or on-hit recovery, leech) reports once its pool writes are done, so a handler may change any pool and its change is kept and sent; any other recovery (a skill's, a charge's, an energy shield gain) reports as soon as its pool is written. On every path a handler that leaves Life at 0 kills the player once, after the work that raised the report is done, whether or not it also calls `PlayerDied`. A resource tick and a flask use report after releasing their gate (the player's projectile gate, the flask-bar gate), so their handlers may also take that gate or change the flask bar. An on-kill recovery can report while its caller still holds the combat lock (the player's projectile gate, for a projectile's, minion's or party member's kill): its handlers must not wait on other work that takes that gate. Work whose scope was entered before the first subscriber reads `other`. Zero-and-zero reports are skipped | |
 | `SelfHitTaken` | a hit other than a monster's own lands on the player: reflected or thorns damage, a released impale, or the player's own self-damage. `Source` is the monster that dealt it back (`null` for self-damage), `Reflected` marks reflected damage, and `Incoming`, `Taken` and `Damage` are as in `MonsterHitTaken` | |
+| `PlayerDeath` | after the death screen. `Cause` identifies deaths such as an expired Death Offering, life lost on kill or drowning. Hits, damage over time and unknown causes report `Unspecified` | |
 | `PlayerDamageOverTime` | a typed damage tick reaches the player's resources. Amounts include mitigation and precede energy shield and life allocation | |
 | `MonsterHitDealt` | a hit is applied to a monster (under the combat lock). `Damage` is the post-mitigation hit total before life/ES clamping, `LifeLost`/`ShieldLost` are actual resources removed, `Physical`/`Fire`/`Cold`/`Lightning`/`Chaos` apportion `Damage` when typed, and `Critical`/`DirectPlayerHit`/`KillingBlow`/`Reflected` classify the hit. `Source` (a `DamageSource`: `Kind` and granting `Skill`; an init property, so the record's constructor and `Deconstruct` keep their original shape) says where it came from; a player skill's hits get the skill name, unset sources read `unknown`, a totem's, trap's, mine's or minion's hits keep that kind (inside that scope only; an indirect hit outside any scope is `unknown`), and a ground damage tick is reported once per placing skill (parts sum to the tick, the killing blow on the last) | |
 | `MonsterDamageOverTime` | a typed damage-over-time tick is applied to a monster (under the combat lock), with mitigated `Damage`, actual `LifeLost`/`ShieldLost`, `Type`, `KillingBlow`, and `Source` (`ignite`, `bleed` and `poison` ticks carry the skills of the applications that dealt them, one event per skill when several did, each rounded share carried across ticks; a part goes to the `Player` who applied it while they are in the instance, else to the player credited with the tick; a tick partly taken as chaos is reported per `Type`, chaos that bypasses energy shield counted against life; other ticks, burning and other ground effects included, are `dot` named for their effect, one event per placing skill). Work whose scope was entered before the first subscriber reads `unknown` | |
@@ -266,6 +267,7 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `Experience` | its experience, after the level penalty, before the character and gems gain it | `Experience` |
 | `GemLevelUpClicked` | after the server handled a click on a gem's level-up arrow (C→S 0x31), levelled or not | |
 | `Stats` | whenever the server rebuilds the character's stats | stats added by `Stats.dat` id, like the `gm-commands` mod's `/god`: life and mana pools are not rebuilt from them, and the panel shows them at its next refresh |
+| `CompanionStatSources`, `CompanionBuffEffects` | computing a companion's live stats (`CompanionStatContext`: `Owner`, `EntityId`, `AffectedByFlasks`, `HasExistingBuff`) and syncing a live companion's gear-driven wire buffs (`CompanionBuffSync`: `Owner`, `EntityId`, `Stats`, `AffectedByFlasks`, `HasExistingBuff`, invoked outside combat locks) | `CompanionStatSources` returns an updated stats dictionary (null return is ignored); `CompanionBuffEffects` updates or clears companion wire buffs |
 | `GemLevelStats` | `SkillCatalog.EffectStats` finishes resolving a gem skill's per-level stats (`effectId`, `level`, mutable stats dictionary), filtered by the active league | add, change, or remove per-level base stats for a gem skill |
 | `SpellRepeatCount` | resolving the repeat count of a player's spell cast (`player`, `skillId`, `effectId`, current repeats) | return a replacement repeat count (clamped `>= 0`), or `null` to keep it |
 | `RequirementLevel` | checking the character's level against a level requirement: gems (socketing, using, levelling) and equipping and wearing items (`player`, current level) | return a replacement level, or `null` to keep the character's own; the client checks levels itself too: gems by its own tables (a client half), items by the requirement sent (`Item.LevelRequirementOf`, which a mod can wrap) |
@@ -294,6 +296,20 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `EquipmentHandRules` | checking `PlayerInventories` hand-slot eligibility (`Offhand1`/`Offhand2`) and main/off-hand placement conflicts (plus `Progression` both-hands-slot weapon deactivation) | override `TwoHandedInOffHand` and/or `IgnoreHandConflict` via `EquipmentHandRules`; auto-released on mod unload |
 | `CharacterAtRest` | the character has left the game (a logout or a disconnect, not an area change) and its save is written; a login of it waits for the subscribers | the character's save, which nothing of the ended connection writes again |
 | `PlayerLeaving`, `HideoutReady`, `EnterMessages`, `BeforeEnterMessages`, `AreaHeader`, `NpcOption` | the connection closing, the hideout loaded, the messages sent on entering an area (after 0x21, or before it for what the client's UI reads as it attaches to the area), the area header, a picked NPC option | |
+
+**Showing reflected ailments.** Read these on the player's area frame using the same game time as the displayed
+values. They describe effects still present at `now`. Both strongest-effect queries choose the first application
+among active ties.
+
+- `player.IncomingAilments.BleedingReflected(now)` follows `BleedPerSecond(now)`, the highest raw bleed DPS.
+  Source modifiers, movement and damage conversion can change which bleed actually deals damage.
+- `player.IncomingAilments.ReflectedPoisonStacks(now)` counts the reflected subset of `PoisonStacks(now)`.
+- `player.ElementalAilments.Reflected(kind, now)` follows `Magnitude(kind, now)` for the specified kind.
+
+Bleeds and poisons test `From <= now + 1e-9 < Until` in seconds. Elemental effects test `From <= now < Until`.
+Without an active match the queries return `false` or zero. A final tick can reach `PlayerDamageOverTime` after
+its effect expired, and death can clear the lists before `PlayerDeath`. For a recap, save live observations while
+the player is alive. Passing an earlier time cannot recover removed effects or identify the source of a paid tick.
 
 When rebuilding a mod, replace `roll.AddTransform(delegate { … })` with `roll.AddTransform(_ => { … })`.
 Omitting the parameter list makes the call ambiguous between the one- and two-parameter overloads.
@@ -475,6 +491,11 @@ to every player in the player's area and removes it after `seconds` of the area'
 by then; a player who enters meanwhile sees it too. The `.ao` can be a game file or one a client mod ships. It plays the
 effect's first clip, which also fires the clip's sounds (`playClip: false` leaves it still), and returns the object's
 id. A Core module reload drops the pending removal: the effect then lasts until the area ends.
+
+Bug reporting: `Game.BugReports.CaptureAsync(player, new BugReportRequest(summary, description, category, submitNow))`
+captures a redacted local draft (and optionally submits it off-frame) under the same per-player cooldown, ownership,
+and relay rules as `/bug`; `Game.BugReports.SubmitAsync(player, reportIdOrShortId)` submits an owned draft by full ID
+or case-insensitive 4-character short code. See [bug-reporting.md](bug-reporting.md).
 
 The PR tests check compiled official mods against the proposed server. From the repository root, run
 `dotnet build GameServer.slnx -c Release`, then `dotnet run --project scripts/dev/mod-compat -c Release`.

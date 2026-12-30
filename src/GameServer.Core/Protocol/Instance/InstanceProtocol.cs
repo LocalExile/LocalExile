@@ -872,6 +872,7 @@ public static class InstanceProtocol
         public const ushort TradeAccepted = 224;
         public const ushort TradeCancelled = 225;
         public const ushort FullAtlasPassiveSkillRefund = 236;
+        public const ushort CantChangeToHideoutFromHere = 333;
         public const ushort IncursionRecipeUnlockRejected = 488;
         public const ushort ReceivedAtlasRespecPoint1 = 549;
         public const ushort ReceivedAtlasRespecPointN = 550;

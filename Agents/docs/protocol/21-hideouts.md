@@ -10,7 +10,8 @@ editing, logging in to the hideout, where the player arrives in a map.
 `/hideout` works only from a town, a hideout or a non-combat hub (such as The Rogue Harbour), as in retail. The client
 sends typed `/hideout <name>` as the same 0x16 command 45 (robot 2026-12-10), so it is refused too; inside a hub its
 argument resolves the target like 0x17a (an online character in the same league that the player may visit). Elsewhere
-the client shows ClientStrings `CommandMustBeUsedInTownOrHideout` (S→C 0x0018 ClientStrings, row + 1). The Gateway
+the client shows `BackendErrors` 333 (`0x014d`, `CantChangeToHideoutFromHere`, "You can't go to this area from here.",
+S→C 0x0018). The Gateway
 accepts 0x17a only while the area's waypoint object (0x2f00) is in walk-up range.
 
 ```mermaid
@@ -112,8 +113,11 @@ always use seed 1, also where other areas get random seeds (`WorldAreaHideouts`)
 
 | Message | Bytes | Meaning |
 |---|---|---|
-| C→S 0x16 command 45 | `0016 2D 0000` | `/hideout`: Commands.dat row 44 `WarpToHideout` + 1 (`SendsGenericCommandPacket`); the client never sends it as chat |
+| C→S 0x16 command 45 | `0016 2D 0000` | `/hideout`: Commands.dat row 44 `WarpToHideout` + 1 |
 | C→S 0x17a | `017A 0008 446576576974636800 002F00 00` | the World panel's Hideout button: u16 n + n bytes UTF-8 character name (whose hideout), u32 BE the waypoint object the panel was opened from, u8 (0) |
+
+Chat `/hideout [name]` shares the same handler (`SendsGenericCommandPacket`) and emits `BackendErrors 333` (`0x014d`)
+outside a non-combat hub or before town.
 
 Both change area to the character's hideout with the waypoint arrival (`PendingTransfer.AtWaypoint`): the player
 appears next to the hideout's waypoint. The hideout's waypoint opens the World panel as any other (16-waypoints.md).
@@ -1142,9 +1146,17 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
     HideoutDoodads row. Capped at 750 custom decorations per hideout. A pet (no HideoutDoodads row) is its Pet.dat object
     with PetAi owner 0, at its saved facing. A type the server cannot write gets a chat line instead.
   - `C→S 0x5c` (6 bytes, the generic u32 class `0x1431767e8`): the editor's Delete key (`0x140204210`, VK_DELETE) on
-    the selected object, u32 BE its object id. It and `C→S 0x5d` (6 bytes, u32 BE object id) reclaim a custom
-    decoration (core stations, NPCs, and occupied Item Display Cases are protected); on a map device variant or its
-    button they bring back the template's device.
+    the selected object, u32 BE its world object id. `C→S 0x5d` (6 bytes, `0x140916590` / `0x140915fe0`) carries the
+    owned MTX **record id** (u32 BE) instead of an object id. Both reclaim a custom decoration (core stations, NPCs,
+    and occupied Item Display Cases are protected); on a map device variant (or its button via `0x5c`) they bring back
+    the template's device.
+  - Variation updates, mirroring, and singleton stations (3.29.3c): `S→C 0x02bc` updates `HideoutDoodad` in place
+    (6 bytes: `u32 LE hash`, `u8 variation`, `u8 applyModel = 1`, slot 20 `0x1415dbbe0` → `0x1415dd7a0` →
+    `0x141e1fbb0`), which also applies the exported `"variation"` state without overwriting other live shared states;
+    `HideoutDoodads.__col10` (`+0x5c`) overrides the variation count when positive. `Positioned` mirroring uses
+    `flags0 & 1` on create (`0x141e323f0`) and in-place `S→C 0x01bf` (13 bytes, `0x141fe6e00` / `0x141e33fd0` case 7),
+    sent only for objects with `HideoutDoodad`. `FixedHideoutDoodadTypes` and `HideoutNPCs` singletons placed from the
+    Decorations menu reposition or replace the existing station/skin (respecting unlock flags) rather than duplicating.
   - `C→S 0x5e` (3 bytes, writer `0x140e27920`, sender `0x140213f10`): u8 mode (0 reclaims all custom decorations, 1 also
     resets saved station placements; refused while any Item Display Case holds a stored item).
   - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0` or `0xffff` = default);

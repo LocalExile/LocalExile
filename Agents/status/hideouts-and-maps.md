@@ -141,7 +141,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Legacy pre-PR saves backfill earned unlocks from saved progress evidence without pre-granting anything on fresh
   accounts.
   `/hideout` and `/hideout <name>` (C→S 0x16 command 45) work only from a town, a hideout or a non-combat hub, and are
-  refused elsewhere with ClientStrings `CommandMustBeUsedInTownOrHideout`; the World panel's Hideout button (C→S 0x17a,
+  refused elsewhere with S→C 0x0018 `BackendErrors` 333 (`0x014d`, `CantChangeToHideoutFromHere`,
+  "You can't go to this area from here."); the World panel's Hideout button (C→S 0x17a,
   accepted only while the area waypoint is in reach) and waypoints still travel from any waypoint. It takes the player
   to the hideout (its own instance, seed 1) next to its waypoint once unlocked; its Waypoint (with HideoutDoodad data),
   Stash and map device come from its
@@ -187,6 +188,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Olmec's Sanctum central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
   Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
+- Hideout editor supports in-place variations (`0x02bc`), mirroring (`0x01bf`), `0x5d` reclaim by record ID, and
+  singleton station/NPC placement and skin replacement (verified live in 3.29.3d, including cold re-entry).
 
 ## Partly working
 
@@ -264,6 +267,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
   Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`); `VillageRules`
   (`0x9b`) attaches globally across all zones so live Kingsmarch town state and toasts work everywhere.
+  Toasts use `ToastKind` event IDs; hub states set `Overridden` and reconcile boss rescue portals on hub entry.
+  Mining/smelting spill unused capacity by `JobType` in table order; mapping rewards pop per `run_id`.
 - Act 11 Atlas endgame progression (verified live in 3.29.3d): unconditional endgame flag bypass removed (kept as
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
@@ -277,7 +282,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   Eagon's Map Device holds the line's next map, to craft before activation, with scarabs beside it. A line of two maps
   and its final encounter ran live on 0.10.0-beta; an unidentified corrupted map is checked offline only.
-  A stage-four Memory Tear drops one weighted Memory Line currency once; petal and tear state persist across reloads.
+  A stage-four Memory Tear drops one weighted Memory Line currency once; tear state persists across reloads.
+  Rose Petals stay scoped to the Memory map instance, never showing in Hideouts, Towns or non-Memory maps.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
   Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112; the Brine King checked live,
   Varhesh and The Hollow Lady in a scripted client run; other bosses and claiming the reward not checked live),
@@ -600,19 +606,21 @@ Part of [Status](../Status.md); what to build next in this area is in
   seeds; Corpse-Grown (Faridun) seeds replace Tier 3 seeds wherever `map_harvest_%_chance_for_faridun_seed` is granted.
   Harvest monsters use staged attacks, including Namharim's traps and ambushes and Janaar's dash and screech.
   Tier 4 bosses in the Overgrown Grove also drop Crystallised Rancour (80% ESTIMATED; not checked in the client).
-  Tier 4 bosses drop the Sacred Blossom, which opens `HarvestLeagueBoss`: the soul tree starts Oshabi's four colour
-  phases (Sacred first) and their adds, the Root Wall cage held by the walls' bodies (sent unblocked); her death sets
+  Tier 4 bosses drop the Sacred Blossom, which opens `HarvestLeagueBoss`: the soul tree starts Oshabi's five colour
+  phases (Orange -> Blue -> Green -> Red -> Orange at 80/60/40/20% life) and their adds, the Root Wall cage held by
+  the walls' bodies (sent unblocked); her death sets
   `HarvestOshabiDefeated`, opens the Groveseed Altar (Oshabi Bloodline) and drops her world.db rewards. The 3.13 Heart of the Grove, which rarely puts her in a map's grove, is the mod `harvestheartofthegrove` in LocalExile-Mods.
   Live 2026-11-18 (tier 16 Cage): the gate labelled "The Sacred Grove" leads in and back; the grove needs the client's
   HarvestRules ruleset (listed in 0x1d), without which an Extractor crashes the client once targetable; a Collector shows its
   seed list, one click hatched 23 Vivid monsters and withered the pair, and their lifeforce reached the Horticrafting
   Station. The Sacred Blossom fight records Oshabi's Atlas node once per account and league.
-  Oshabi's fight ran in the client from the soul tree to the altar (four colours, adds, rewards, Bloodline
+  Oshabi's fight ran in the client from the soul tree to the altar (five colour phases, adds, rewards, Bloodline
   selector). Not compared with a retail capture: Oshabi's state sequence (soul tree progression, interactable, emerge, energy and colour stages, death; her emerge,
   travelling and repeat_fight states).
 
 - Legion (partial): the Timeless Monolith with its timer, two armies in stasis, break-out on damage, release wave and war chests;
-  broken-out stasis shells are inert (hidden bar/target stats, server-side exclusion; re-armed on Eternal Conflict);
+  broken-out stasis shells are inert (hidden bar/target stats, server-side exclusion; re-armed via a coalesced
+  per-monolith queue on Eternal Conflict, with widened formation spacing and spatially indexed chest breakouts);
   rewards (symbols, rolled drops, splinters, Astrolabe/Ruthless scaling), the scarabs and the Atlas passives.
   The Domain of Timeless Conflict
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
@@ -643,10 +651,18 @@ Part of [Status](../Status.md); what to build next in this area is in
   join (design choice). Lanes wind and side lanes are short; a Blighted map's lanes cross, are 200 cells or longer but
   where walls cut them short, and keep with their 60 foundations around the pump (shapes and distances ESTIMATED from
   footage). Foundations and towers go after the defence, Templar Ingenuity's tower chests stay.
+  A lane's reward chests appear at its portal as soon as it is beaten and stay after a defeat. Their type decides
+  what they hold (weights ESTIMATED), and the Blighted map uniques drop from the pump. A Blighted map's lanes send
+  monsters for the whole timer, and scarabs are refused beside it.
   Opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
   Towers deal their skills' damage at the area level, show their attacks, and resolve lane counters, timed control
   and shocked ground. Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.
+  Cast speed only shortens a cast: on the Glacial Cage, Stone Gaze, Freezebolt and minion Towers (client cooldowns)
+  it touches only the cast-time floor; it shortens Lightning Storm's cast, not its cooldown, and leaves alone the
+  Chilling and Seismic Towers (the server's own intervals). In the client (3.29.3d)
+  Scout and Sentinel Towers kept their pace beside an Empowering Tower; the other towers and the anoints were not
+  compared there.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.

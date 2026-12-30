@@ -371,7 +371,8 @@ public static partial class Game
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
             var killEvent = ChargesOnKillEvent(player, monster, killSkill);
             if (RecoverOnKill(player, monster, tinctureKill) is int deathEpoch)
-                session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
+                session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch,
+                    cause: DeathCause.LifeLostOnKill));
             else if (player.PlayerLife > 0)
             {
                 if (killEvent is not null) GainAfterKillRecovery(player, killEvent);
@@ -392,9 +393,11 @@ public static partial class Game
         MinionSoulEaterSoulLocked(player, monster, position, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, id, monster, now, player);
         session.EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, id, monster, position));
-        bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
+        bool firstBossKill = AnyFirstKill(player, variety.Id);
+        // Queued on the player as a minion kill's flags are: a session item would be lost if an area change started
+        // before it ran and then failed.
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
-            session.EnqueueLater(() => PublishQuestFlags(player, quest));
+            QueueKillQuestFlagsLocked(player, quest);
         var kill = new KillContext(player, monster, variety.Id, position)
         {
             PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind,
@@ -435,12 +438,15 @@ public static partial class Game
                 session.Enqueue(async () => { await SynchronizeAccountLevel(player); });
             }
         }
-        if (MonsterGrantsKillFlaskCharges(monster))
+        int speciesFlaskPct = SpeciesFlaskChargesPct(player, monster);
+        if (MonsterGrantsKillFlaskCharges(monster, speciesFlaskPct))
         {
             int flaskChargesPct = ActorScale.Saturate((long)(tinctureKill?.FlaskChargesPct ?? 0)
                 + BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true));
             double? killGain = null;
-            CommitProjectileFlaskGain(session, (_, _) => killGain ??= ScaledKillFlaskCharges(player, monster.Rarity, flaskChargesPct),
+            CommitProjectileFlaskGain(session,
+                (_, _) => killGain ??= ScaledKillFlaskCharges(player, monster.Rarity, flaskChargesPct,
+                null, speciesFlaskPct),
                 MarkedKillFlaskGain(player, monster));
         }
         // The map overlay's "X monsters remain" (S→C 0x1a0): coalesced once per batch instead of once per kill.

@@ -138,13 +138,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   one per family): magic one affix shared by the monsters of one name in an instance, rare two to four (poewiki
   "Rarity"), with a rare name from the Words.dat monster lists.
   Magic monsters glow blue and rare ones gold: the server puts the hidden champion buff on them
-  (`MonsterRarityBuffs`, BuffDefinitions 66 / 67; [14](../docs/protocol/14-monster-packs.md) §2), ended at death.
+  (`MonsterRarityBuffs`, BuffDefinitions 66 / 67; [14](../docs/protocol/14-monster-packs.md) §2), ended at death;
+  final death clears all `CancelOnDeath` buffs (Wildwood wisps, shrines, sentinel tags, astral empowerment).
   The client shows them on hover (verified live 2026-10-25: "Gorewalker" / "Extra Life", "Quick Hungry Corpse" /
   "Hasted").
   Their life, hit, attack time, walk (sent as movement_velocity_+%, the client walks at the same speed), resistances,
   physical reduction, block, evasion, critical strikes and regeneration act on the server (each checked live); the
   instance keeps them.
-  Only the 97 supported mods roll; the other 14 are listed in [14](../docs/protocol/14-monster-packs.md)
+  Only the 98 supported mods roll; the other 13 are listed in [14](../docs/protocol/14-monster-packs.md)
   §5. Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
   the DefaultMonsterStats Armour column), ES/evasion/accuracy/crit/ailment thresholds, pack aggro and leash also apply.
   Code: `MonsterMods.cs`, `Modules/Core/Game/Monster/Mods/MonsterMods.cs`, `MagicProperties.cs`.
@@ -250,7 +251,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
 - Yorishi raises blocking ice walls on hit, Neglect's beams track then lock, and Palace totem links slow on contact.
-- The Primal Viper's spit leaves chilled ground where it ends ([11](../docs/protocol/11-skills.md) §6).
 
 ## Partly working
 
@@ -264,6 +264,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([14](../docs/protocol/14-monster-packs.md)).
 - The Sanguine Siren's screech applies Temporal Chains on hit (its debuff icon seen on 3.29.3d).
 - The map's Consuming Phantasm chases, bursts and leaves shocking lightning ground (in-game: only the ground seen).
+- Monsters with `monster_ground_tar_on_death_base_area_of_effect_radius` (and its slow and duration stats) leave
+  Tarred Ground on death, even when the killing blow destroys the corpse; no-reward types do not.
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
@@ -282,7 +284,21 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Harbinger Storm Call and Upheaval repeat through their trigger cascades ([11](../docs/protocol/11-skills.md) §6).
 - A `spell_only_castable_on_death` spell casts at death even on a monster giving no rewards (headless check only).
 - Ordinary monsters' corpse skills cast consume-triggered summons ([11](../docs/protocol/11-skills.md) §6).
+- Revenants revive undead corpses, and a revived monster's body bursts shortly after it dies.
+  Docs: [11](../docs/protocol/11-skills.md) §6.
+  A pending burst is lost on a module reload or saved-area restore.
+- Hybrid Widows cast Covered in Spiders (3.29.3d: icon, tooltip, recast and movement speed seen; less damage and less
+  attack and cast speed headless only; arena targeting not checked): [14](../docs/protocol/14-monster-packs.md) §5.
+- Greust's archers rain 10 pairs of arrows through their cascade (10 spikes and one additional arrow in the client
+  tables, and each spike also gets the monster's own additional projectiles); Alira's cascade needs no sight (not
+  checked with the client).
+- The Primal Viper's (Harvest devourer snake) spit trails chilled ground along its flight and leaves it where it
+  ends, at an assumed 10% chill. On 3.29.3d the ground where a shot ended chilled the player; the trail along a
+  shot's flight was not checked in the client.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
+- Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
+  and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client
+  (3.29.3d); the later waves were not run.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard
@@ -301,12 +317,18 @@ Part of [Status](../Status.md); what to build next in this area is in
   need live verification.
 
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
+- A wall shields players from lobbed monster bursts, not Firestorm's fall; only `DominusBloodBall` checked (headless).
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
 - A monster whose native stats carry stat 1255 (the hostile animated two-hand sword) deals its skill's 20% less Melee
   Splash damage (hit damage verified live). The splash onto nearby targets is not dealt.
 - Bosses with Flesh or Spirit Offering and monsters with a Bone, Flesh or Spirit Offering cast it on their minions;
   several summon none yet (headless check). Xixic's offering glow on its minions was seen on 3.29.3d.
+- Chayula's mass Flicker Strike strikes five times (the client tables' count), blinking beside a player for each; a
+  strike with no player to strike or a blocked landing is left out (not checked). On 3.29.3d the boss changed sides of
+  a walking player and the log showed five hits a series.
+- Wb characters place a Rejuvenation Totem that heals monsters on its side near it, no longer the caster from
+  spawn. On 3.29.3d the totem stood by the monsters with its own bar; the life regained was seen in the log only.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -322,6 +344,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   bosses and strongboxes and change their drops (extra jewels; fully linked, fractured, corrupted, duplicated items).
   Rewards follow retained world ids across players and reentry; Anarchy scarab counts and strongbox guards seen live.
   All 71 exile varieties played headless; other map modifiers and boss guards not yet seen live.
+  Baracus Phraxisanct converts 99% of life to Energy Shield (`ExileMaximumLifeConvertedToEnergyShield` in the client
+  tables), which his chill, freeze and stun thresholds read (not checked with the client).
   Left out: Flameblast and Toxic Rain (no radius found), Desecrate's corpses, the tether's break by distance, the
   alternate-minion skills (Raise Zombie, Summon Raging Spirit, Ice Golem), Cremation's and Volatile Dead's flights;
   possessed exiles (Torment) and the special and exceptional rewards' contents are guesses or missing; the active Atlas
@@ -392,7 +416,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates and no `Is Minion` bit so
   they stay selectable for dialogue and loadout): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
-  decorations, which the editor moves and turns with their Mercenary in front.
+  decorations, which the editor moves and turns with their Mercenary in front. In a hideout, the alive invited
+  follower walks with its owner instead of waiting at its banner; dead, withdrawn, or reserved permanent Mercenaries
+  wait at their banners, while active followers are suppressed in town.
   Generated gear uses general-drop bases only (no Heist, Breach, Kalandra or Atlas), armour of its own attributes, its
   build's weapon types and items within 70% of their level. A hired Mercenary on screen gets its owner's buff shrines
   (not spell or lesser shrines) and every player aura reaching it (Defence panel included).
@@ -410,6 +436,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Garb of the Ephemeral, Crown of the Tyrant, influenced helmets (#2447), Enmity's Embrace, Marylene's Fallacy,
   Headhunter, Lioneye's Glare, Kaom's Binding, Timeclasp, Mask of the Tribunal, The Unblinking Eye, Crystallised
   Omniscience, Squirming Terror, Zahndethus' Cassock and Wake of Destruction (not checked live).
+  Gear shrine effects (Screams of the Desiccated, Blunderbore, The Gull) apply on mercenaries (no flasks).
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Mercenary ally-target buffs (Bastion Prismplate, Impenetrable Bastion, Steelskin Ally's guard) reach the owner and
   allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
@@ -464,6 +491,73 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nucleus and Ruleset 112 memory game), The Infinite Hunger (drown swamp), The Black Star (astral polarity), The Eater
   of Worlds (energising orbs), The Searing Exarch (ball phase), and the Zana Memory Incarnations of Neglect, Fear, and
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
+  The Eater waits under the arena's boss marker until a player approaches (70 cells, provisional).
+  Combat starts after a 2.8-second emergence. The Eater checks for life at or below 75% every
+  30 seconds until the first Doom. Damage can pass that threshold or kill him before the check.
+  Subsequent rounds come due 60 seconds after the previous round ends on normal and 32.5 seconds
+  later on Uber, regardless of life. The Uber interval and counts follow the 3.30.0f capture in PR #2782.
+  A due Doom waits for the current attack, including the last beam or tentacle return.
+  He can still take damage until the shield and 20-second timer start together.
+  Each round uses six of the arena's 29 markers on normal. Uber uses six, then seven, then nine.
+  Later Uber rounds keep nine pending a longer capture. Orb centres are more than
+  22 cells apart so the charging rings stay separate. Each orb floats 50 world units above the floor.
+  The Eater emerges facing Maven, who loops her flying idle above ArenaMiddle. She replies once
+  even if nobody attacks. The client picks one of three lines. Maven's reply starts six seconds
+  after emergence to allow for the longest English line. Her exit flash finishes on her last
+  syllable, 2.65 seconds into the reply. Doom waits for her to leave before she returns at the
+  upper left. Small tentacles can start once she is gone or as soon as the Eater first loses
+  life or energy shield. An early hit leaves the timing of the dialogue unchanged.
+  Uber places 29 ConsumeBossMavenOrbMarkers once and updates their ControlZone rings each round.
+  The 3.29.3d client needs the separate hovering shell to keep the orb visible. ChangeToStance3 plays
+  Inescapable doom! and player death triggers 13083. Positional Uber calls use mode 2.
+  After a wipe the fight pauses with the same life, stalkers, lit spheres and remaining time.
+  A partially charged sphere requires another continuous half second.
+  PR #2780 owns MavenBossObserver, its state transitions and its dialogue, including 12950.
+  Until integration the opening and interrupt still use this branch's Maven effects and cues.
+  The laser uses effect 12193 in the existing Eater kit (0x406a). The retail 0x4011 action is deferred
+  until the 3.30 actor registration is available. On 3.29.3d native slot 17 is DoLiterallyNothing.
+  Charged orbs lose their rings after a small burst. The white core stays about a fifth of the orb's
+  diameter between glints every 3.5 seconds. On success the shield drops at once.
+  Maven links to the orbs, which fire back at the Eater before the burst on his chest.
+  If one connection fails, the remaining party still sees the beams. A lethal Drowning tick still
+  counts once if the connection closes during the life update. Unloading the arena retires effects
+  and stalkers even if a spawn is still in progress.
+  The beam and its moving ring begin together 2.8 seconds into the 20-second Doom window.
+  The Eater faces the ring as its radius grows from 10 to 40 cells in the remaining 17.2 seconds (provisional).
+  Every third damage tick, a visual arc jumps from the point of contact to a random spot inside the ring.
+  The beam, pulse and ring clear on a Maven interrupt or Ultimate Slam.
+  The Eater resumes his idle loop in place between attacks.
+  After a beam, Writhing Mass, a Hunger sequence or Doom recovery,
+  he leaves five seconds for small tentacle attacks against targets within 50 cells.
+  Writhing Mass locks the target position 2.26 seconds after the call. The normal 3:2 rectangle
+  runs perpendicular to the line from the boss to that point. The first bank hits at 3.655 seconds.
+  The return hit follows the retracting tip. On Uber, the twelve small arms strike together.
+  Uber uses ConsumeBossTentacle and ConsumeBossTentacleObject. The boss owns the hit timing.
+  Writhing Mass places up to four arms per side. At close range the near edge stays about
+  10 cells in front of the Eater (provisional). Roots off the floor or on a barrier skip both hits.
+  The other roots stay put even if their tips swing past the edge.
+  On Uber the full band spans 110 cells (provisional). The arms land together and share
+  one hit and one return per player.
+  Only Uber Doom starts a six-arm star at 4, 9 and 14 seconds if the phase lasts that long.
+  The roots form a regular hexagon 80 cells from the arena centre. The arms reach 12 cells
+  past the centre. On both difficulties the Eater calls Consume! once, ten seconds after
+  Inescapable doom! if the party is still charging spheres.
+  The single beam locks its direction 0.30 seconds before firing. Its 13.5-cell half-width lets a player
+  with 30% increased movement speed cross the edge from the centreline. Only the single beam stops
+  tracking targets behind the opening direction. The Uber beam can turn toward targets on either side
+  at 165 degrees per second during wind-up and correct its aim by up to 15 degrees on the first shot.
+  Each of the two later shots can turn up to 15 degrees from the preceding shot.
+  Uber uses Perish! (13028) once per beam volley and Hunger! (13041) for each slam.
+  The first Hunger uses the beam's 110-cell targeting range and starts a 15-second cooldown.
+  The second cast and the third on Uber pick fresh targets without checking range again.
+  Each cast picks a target, calls out, locks the landing at lift-off and hits once. The native body
+  effect shows the charge without a ground ring. The level-85 slam keeps its 92-cell radius even
+  at point-blank range. A queued Doom allows the current Hunger to finish and skips any remaining casts.
+  The post-boss Envoy loops idle_01 on spawn. His pose and dialogue menu were checked after an Uber kill.
+  On normal up to two Drowning orbs pursue players for up to 30 seconds, including a harmless 625 ms fade.
+  Uber spawns three ConsumeBossStalkerOrb monsters 13.5 seconds into combat (provisional),
+  then adds four, five and six at 30-second intervals. All 18 can persist until the boss dies.
+  Facing an orb repels it. Three seconds of continuous exposure to tangle_drowning (2043) kills the player.
   In Seething Chyme, both Infinite Hunger intermissions use the side room and its exit. A 3.29.3d client
   returned on the 14-second timer and by reaching the exit. The server applies damage and slow without
   the Drowning visual that crashed the client during submersion.
@@ -546,6 +640,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Exact official AI weights remain unverified.
   Docs: [Act 9](../docs/game/campaign/act9.md).
 - Maligaro's soul casts his Bladefall cascade in the Rotting Core ([Act 9](../docs/game/campaign/act9.md)).
+  Ground-matched packs scatter in multi-room boss wings such as the Rotting Core's Unholy Trio corridors.
 - Act 10 Kitava: three hearts (first two sink), finale, manual Epilogue portal; allies stay visible to later observers.
   Kitava's Act 5 and Act 10 bodies stay at the terrain's exact boss point and keep its facing during combat.
   AI provisional ([Act 10](../docs/game/campaign/act10.md)).
@@ -596,8 +691,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mystic Fetishes as visible shrines, teleports next to them and channels its `0x400e` ritual into one (the fetish is
   immune through the whole ritual animation and becomes attackable at `call_end_01`; the King is immune throughout;
   live 2026-11-07: three rituals, no crash), then returns to the centre (Portent Vapors stacks), summons Plagued Rats
-  and an effigy. The fetish/shrine StateMachine `active` states are not sent yet; the central `RitualPillar2` shrine
-  is created but its `active_pillars` animation is not advanced.
+  and an effigy. The fetish StateMachine `active` state is not sent yet; the central `RitualPillar2` shrine's
+  `active_pillars` rises with each completed ritual (with `Game_KING_BASIC=0`; live 2026-12-24: 1, 2, 3).
   Fetish rituals are life-gated at 92/73/55% (one ritual per hit, immunity for the channel); the humanoid is
   phase-locked at 50%, slams its staff and teleports the player into the same-area hedge maze (wisps, exit portal and
   Branching Affliction). Surviving fetishes lose ritual immunity after the maze, even if a hit skipped their ritual.
@@ -609,7 +704,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The 2026-10-31 official 3.29.3b capture (docs, "Official 3.29.3b capture") showed the real fight differs. The
   fetish ritual is the client's `GSVoodooKingRitual` `0x400e` channel with server-side hazards (its crash was the
   record's missing `skill_behaviour_variation`, [king-in-the-mists](../docs/game/king-in-the-mists.md)). The fetishes are hostile and destructible (no experience or loot); the
-  central shrine object exists but its `active_pillars` animation is not advanced yet; the maze uses a room-graph route
+  central shrine's `active_pillars` rises with each completed ritual; the maze uses a room-graph route
   with real `GuidingLightDaemonMaze_` actors plus a werewolf and spider; the treant uses Meditation/Dance/Punishment;
   BugRend is the official `VoodooKingBugRend`/`BugRendSingle` + `BugSoulrend` with six projectiles; the emergence grace
   is 7 s and the morph waits for the full clip. Teleport and return actions move the object at departure and end before
@@ -654,6 +749,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [04](../docs/protocol/04-player-entity.md#44-life-0x141e72890-55-bytes).
 - Wild Hellions leave five seconds of burning ground on death.
   Neither the living monster nor its spectre casts the ground skill as an attack.
+- A rare with Caustic Orb on Death leaves three Toxic Volatiles (`SSMArchnemesisToxicVolatile`'s count) that chase
+  at a constant speed, burst and leave caustic ground (seen on 3.29.3d after a short chase; the 10 s fuse not
+  checked); the Sanctum version does not roll.
 - The Breach Hellion's Empowering Howl (effects 6261, and its spectre version 6262) carries
   `empowering_cry_physical_damage_added_as_fire_damage_%` per gem level on the use's own stats.
   `MonsterSkills.UseOf` adds it to the use's `PhysicalDamagePctToAddAsFire`, so the howler's hits
@@ -692,6 +790,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   tests check it; live, the player was never evaded.
   Code: `MonsterMods.cs`.
   Docs: [14](../docs/protocol/14-monster-packs.md) §5.
+- of Arcane Energy: a rare's emptied shield sets off its nova (damage, stun, knockback). Life loss and knockback
+  were seen in the client (3.29.3d); the stun, the nova's visual and the push from the nova's centre were not.
+  Code: `MonsterArcaneNova.cs`.
 - Monster summoning skills: a monster whose skill brings monsters (the stat set's `alternate_minion`, a
   SummonedSpecificMonsters row; the Labyrinth's Immolator) uses it within its aggro range, at the skill's cast time and
   cooldown, while fewer than five of its monsters live (our cap); at the action's contact its
@@ -710,7 +811,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Only the Gateway tests check it; the distance and the action the real server walks it with are not verified.
   Code: `MonsterFlee.cs`, `MonsterAilments.cs`, `Modules/Core/Game/Monster/Monsters.cs`.
   Docs: [11](../docs/protocol/11-skills.md) §6, [Surfcaster](../docs/game/surfcaster.md).
-
+- Esh's expanding Shock Nova releases one larger nova on each of five cast contacts; its base radius is assumed.
 
 - Boss and encounter presentation: the Brine King's and Doedre's/Trinity's player-stat debuffs publish at once; a
   player who joins a Grand Arena (or an Abberath, Garukhan/Kira, Vilenta, Adus/Basilisk or early-act arena) is sent
@@ -733,6 +834,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29.3d; the immunity not tried there).
 - A Marceus statue (The Marketplace's or a map's), the Emperor Radiant statue or a Perandus guard under Tempest Shield
   lashes back with lightning on a block (headless only).
+- A shared monster shot hits a Dark Effigy or observed ally as in solo play on the launch paths that share a party's
+  shot; other party launches may still hit them once per player (not checked with the client).
 
 ## Not working yet
 
@@ -742,7 +845,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;
-  14 monster mods are not supported and do not roll ([14](../docs/protocol/14-monster-packs.md) §5);
+  13 monster mods are not supported and do not roll ([14](../docs/protocol/14-monster-packs.md) §5);
   Drowned ignore their ground types; how near the player must come before an emerge monster rises is our choice;
   a layout that gives an area no boss room point stands its unique boss at the walk map's deepest cell from the
   entrance, so a new (area, seed) has its boss; the room points themselves are still what `-Walkmaps` captures

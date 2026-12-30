@@ -22,9 +22,12 @@ abstract class AtlasBossFight
     protected readonly GameArea area;
     protected readonly List<Player> players = [];
     readonly HashSet<Player> bound = [];
-    protected readonly List<(uint Id, double Ends)> effects = [];
+    // Stop can drain this list off the area tick. Keep all accesses under the players
+    // lock and release it before sending, retiring area objects or calling other modules.
+    readonly List<(uint Id, double Ends)> effects = [];
     protected double busyUntil;
-    bool stopped, cleaned, shielding;
+    volatile bool stopped;
+    bool cleaned, shielding;
     // Viewers bound while the boss slept: Bind's bar went nowhere for them, so it waits for the wake.
     readonly HashSet<Player> barOwed = [];
     protected bool Running => !stopped && !cleaned && CurrentGameWork;
@@ -46,8 +49,8 @@ abstract class AtlasBossFight
     // Log prefix: one line per action, the way the King and the Brine King log theirs.
     protected abstract string Name { get; }
     protected abstract ushort ImmunityRow { get; }
-    protected abstract string ShieldArt { get; }
-    protected abstract string ShieldOffArt { get; }
+    protected virtual string? ShieldArt => null;
+    protected virtual string? ShieldOffArt => null;
     protected bool IsShielding => shielding;
     /// <summary>Where a phase change puts him back: the arena's own middle marker when the area places one, else the
     /// cell he stood on when the fight began. Never the layout's spawn: that is the map entry, and the Shaper stands
@@ -79,7 +82,7 @@ abstract class AtlasBossFight
             if (!AtlasBosses.IsSirus(boss.Variety) || player.Layout.Id != Sirus.Area) boss.BossBarShown = true;
             // A boss asleep to this viewer builds no record (BossLifeBarRecord): the bar waits for the wake.
             if (boss.BossBarShown && !BarWaitsForReveal && MonsterAsleep(player, id))
-                lock (players) if (bound.Contains(player)) barOwed.Add(player);
+                DeferBar(player);
             await SendBar(player);
         }
         await OnBound(player);
@@ -105,12 +108,13 @@ abstract class AtlasBossFight
         if (boss.Dead || boss.Life == 0) { await Cleanup(player); return; }
         if (SuspendActions(now)) return;
         await Expire(now);
+        if (stopped) return;
         // Timed effects of a skill already cast (a degen's ticks, a slam's delayed contact) run whatever the boss is doing:
         // they belong to the clip that started them, not to the rotation.
         await Ticks(player, now);
         // /ai off is the dev command's monster pause, and a scripted fight is monsters too. Timed effects above still
         // finish: they belong to the clip that started them, not to the rotation.
-        if (!player.AiEnabled) return;
+        if (stopped || !player.AiEnabled) return;
         bool watched;
         lock (players) watched = players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0);
         if (!watched)
@@ -133,11 +137,7 @@ abstract class AtlasBossFight
             if (!players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && Awake(p))) return;
         if (await HoldIntro(player, now)) return;
         await ShowBarAfterWake();
-        if (Phases is { } gate)
-        {
-            if (!gate.Active && gate.Begin(boss.Life, boss.MaxLife)) { await Intermission(player, now); return; }
-            if (gate.Active) { await Intermission(player, now); return; }
-        }
+        if (IntermissionDue(now)) { await Intermission(player, now); return; }
         if (now < busyUntil) return;
         await Act(player, now);
     }
@@ -162,8 +162,9 @@ abstract class AtlasBossFight
 
     /// <summary>The rotation outside an intermission (the boss is free to act: <see cref="busyUntil"/> has passed).</summary>
     protected abstract Task Act(Player player, double now);
-    /// <summary>One step of an intermission, entered when a life threshold is crossed and left through
-    /// <see cref="EndIntermission"/>.</summary>
+    // A timed intermission can run without putting a floor on incoming damage.
+    protected virtual bool IntermissionDue(double now) =>
+        Phases is { } gate && (gate.Active || gate.Begin(boss.Life, boss.MaxLife));
     protected abstract Task Intermission(Player player, double now);
     // Kept for the classes below: an intermission that has played all of its waves closes its own gate.
     protected void EndIntermission() => Phases?.Finish();
@@ -268,7 +269,8 @@ abstract class AtlasBossFight
         if (on)
         {
             player.Area.Buffs.Set(id, new(ImmunityRow, id));
-            shieldEffect = await Effect(player, boss.Walk.Position(AreaTime(player)), ShieldArt, 600, 1);
+            if (ShieldArt is { } art)
+                shieldEffect = await Effect(player, boss.Walk.Position(AreaTime(player)), art, 600, 1);
         }
         else
         {
@@ -278,7 +280,8 @@ abstract class AtlasBossFight
             {
                 var gone = shieldEffect;
                 shieldEffect = 0;
-                await Effect(player, boss.Walk.Position(AreaTime(player)), ShieldOffArt, 1.5, 1);
+                if (ShieldOffArt is { } off)
+                    await Effect(player, boss.Walk.Position(AreaTime(player)), off, 1.5, 1);
                 await RemoveEffect(gone);
             }
         }
@@ -287,44 +290,177 @@ abstract class AtlasBossFight
     /// <summary>Redraws the intermission shield .ao at the boss's new spot after a blink (no shield-off art).</summary>
     protected async Task MoveShield(Player player, (int X, int Y) to)
     {
-        if (!shielding || shieldEffect == 0) return;
+        if (!shielding || shieldEffect == 0 || ShieldArt is not { } art) return;
         var old = shieldEffect;
-        shieldEffect = await Effect(player, to, ShieldArt, 600, 1);
+        shieldEffect = await Effect(player, to, art, 600, 1);
         await RemoveEffect(old);
     }
 
-    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1, float rotation = 0)
+    protected Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life,
+        float scale = 1, float rotation = 0, uint? animation = null)
+    {
+        var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale, Rotation = rotation };
+        if (animation is uint clip) obj = obj with { AnimatedFlags = 9, AnimationId = clip };
+        return Effect(player, obj, life);
+    }
+
+    protected async Task<uint> Effect(Player player, EffectObject obj, double life)
     {
         uint effect = player.TakeObjectId();
-        var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale, Rotation = rotation };
         var create = InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob());
-        effects.Add((effect, AreaTime(player) + life));
-        await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, effect, () => create,
-            still: () => !stopped, wake: true, awaitBirth: false));
-        return effect;
+        return await PublishEffect(effect, () => create, AreaTime(player) + life) ? effect : 0;
+    }
+
+    bool InFightArea(Player peer) =>
+        !peer.LeavingArea && !Program.OutputEnded(peer) && ReferenceEquals(peer.Area, area);
+
+    bool CanSend(Player peer) => !stopped && InFightArea(peer);
+
+    // A shared frame needs one successful admission. A rejection or a broken connection
+    // leaves the next framed viewer eligible. Direct connections each need their own send.
+    // Return whether the shared frame was written, independently of any direct sends.
+    async Task<bool> SendToViews(IEnumerable<Player> viewers, Func<Player, Task<bool>> send)
+    {
+        bool shared = false;
+        foreach (var peer in viewers)
+        {
+            if (!CanSend(peer)) continue;
+            bool framed = Program.ViewOf.Value is null && InAreaFrame(peer);
+            if (framed && shared) continue;
+            try
+            {
+                if (await send(peer) && framed) shared = true;
+            }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
+        }
+        return shared;
+    }
+
+    protected Task SendVisual(IEnumerable<Player> viewers, Func<Player, Task> send) =>
+        SendToViews(viewers, async peer =>
+        {
+            await send(peer);
+            return true;
+        });
+
+    protected async Task<bool> PublishEffect(uint effect, Func<byte[]> create, double ends,
+        Func<bool>? current = null, Func<Player, Task<bool>>? prepare = null)
+    {
+        bool admitted = false;
+        List<Player>? direct = null;
+        await SendToViews(Present(), async peer =>
+        {
+            if (prepare is not null && !await prepare(peer)) return false;
+            bool StillHere() => CanSend(peer) && (current is null || current());
+            bool framed = InAreaFrame(peer);
+            if (!await SendWorldCreate(peer, effect, create, still: StillHere, wake: true, awaitBirth: false))
+                return false;
+            if (!framed) (direct ??= []).Add(peer);
+            if (!stopped && (admitted || TrackEffect(effect, ends)))
+            {
+                admitted = true;
+                return true;
+            }
+            // A create may have committed its replay after Stop drained the fight.
+            ArenaHazards.RetireObjects(area, [effect]);
+            return false;
+        });
+        if (!stopped) return admitted;
+        // A shared removal cannot reach direct viewers, including earlier successful sends.
+        if (direct is not null)
+            foreach (var peer in direct)
+            {
+                try { await TrySendWorldRemoval(peer, effect, still: () => InFightArea(peer)); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
+            }
+        return false;
+    }
+
+    protected bool TrackEffect(uint effect, double ends)
+    {
+        lock (players)
+        {
+            if (stopped) return false;
+            effects.Add((effect, ends));
+            return true;
+        }
+    }
+
+    protected bool HasEffect(uint effect)
+    {
+        lock (players) return effects.Exists(e => e.Id == effect);
+    }
+
+    protected void EndEffectAt(uint effect, double until)
+    {
+        if (effect == 0) return;
+        lock (players)
+        {
+            int i = effects.FindIndex(e => e.Id == effect);
+            if (i >= 0) effects[i] = (effect, until);
+        }
+    }
+
+    protected void ShiftEffectDeadlines(double delay, double from = double.NegativeInfinity)
+    {
+        lock (players)
+        {
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var effect = effects[i];
+                if (effect.Ends >= from) effects[i] = (effect.Id, effect.Ends + delay);
+            }
+        }
     }
 
     protected async Task RemoveEffect(uint effect)
     {
-        if (effect == 0 || effects.RemoveAll(e => e.Id == effect) == 0) return;
-        await SendToAreaMembers(Present(), peer => SendWorldRemoval(peer, effect));
+        if (effect == 0 || !HasEffect(effect)) return;
+        bool shared = await SendToViews(Present(), peer =>
+            TrySendWorldRemoval(peer, effect, still: () => CanSend(peer)));
+        // The last viewer may leave mid-send. Retire the area's replay too, including a
+        // create still pending in this frame, before releasing the fight's tracking entry.
+        if (!shared && (area.Driven || area.Objects.Has(effect)))
+            ArenaHazards.RetireObjects(area, [effect]);
+        lock (players) effects.RemoveAll(e => e.Id == effect);
     }
 
     protected async Task Expire(double now)
     {
-        foreach (var effect in effects.Where(e => e.Ends <= now).ToArray()) await RemoveEffect(effect.Id);
+        uint[] due;
+        lock (players)
+        {
+            if (effects.Count == 0) return;
+            due = [.. effects.Where(e => e.Ends <= now).Select(e => e.Id)];
+        }
+        foreach (uint effect in due) await RemoveEffect(effect);
     }
 
-    protected async Task Voice(ushort line, ushort speaker)
+    protected async Task Voice(ushort line, ushort speaker, bool fromBoss = false, bool includeDead = false,
+        byte mode = 1)
     {
-        foreach (var peer in Watchers())
-            await Send(peer, InstanceNpcs.TextAudio(0, speaker, line), $"{Name} NPCTextAudio {line}");
+        // The Eater's callouts show subtitles but play silently without a source object.
+        foreach (var peer in includeDead ? Present() : Watchers())
+        {
+            // Direct connections encrypt their own buffer in place.
+            var packet = fromBoss
+                ? InstanceNpcs.TextAudio(id, speaker, line, delayMs: 0, mode: mode)
+                : InstanceNpcs.TextAudio(0, speaker, line);
+            await SendCue(peer, packet, $"{Name} NPCTextAudio {line}");
+        }
     }
 
     protected async Task Announce(string message)
     {
         foreach (var peer in Watchers())
-            await Send(peer, InstanceChat.ChatLine(message), $"{Name} notice");
+            await SendCue(peer, InstanceChat.ChatLine(message), $"{Name} notice");
+    }
+
+    async Task SendCue(Player peer, byte[] packet, string log)
+    {
+        if (!CanSend(peer)) return;
+        try { await Send(peer, packet, log, still: () => CanSend(peer)); }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
     }
 
     protected static async Task RefreshPlayerStats(Player player)
@@ -334,24 +470,38 @@ abstract class AtlasBossFight
         MarkPlayerStats(player, PlayerStatStep.Sources);
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
-        await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
+        if (Program.OutputEnded(player)) return;
+        try { await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null); }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex)) { }
     }
 
     /// <summary>A single hit from one of the boss's skills, such as a delayed slam. The contact of a swing goes
     /// through MonsterSwing.</summary>
     protected async Task Hit(Player player, MonsterAttack attack, (int X, int Y) from)
     {
+        if (!CanSend(player)) return;
         Game.MonsterHitOutcome? outcome = null;
-        await Send(player, [], null, atGate: () =>
+        int hitEpoch = 0;
+        try
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0 ||
-                InGracePeriod(player) || boss.Dead) return null;
-            double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
-            outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), from, false,
-                player.NextActionSequence(), areaHit: true);
-            return outcome?.HitPacket;
-        });
-        if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+            await Send(player, [], null, atGate: () =>
+            {
+                if (!CurrentGameWork || !CanSend(player) || player.Paused || player.PlayerLife == 0 ||
+                    InGracePeriod(player) || boss.Dead) return null;
+                double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
+                outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), from, false,
+                    player.NextActionSequence(), areaHit: true);
+                hitEpoch = player.IncomingHitEpoch;
+                return outcome?.HitPacket;
+            });
+            if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+        }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex))
+        {
+            if (outcome is not { Life: 0 } || !CurrentGameWork || !ReferenceEquals(player.Area, area)) return;
+            await CampaignBossHelpers.FinishCommittedDeath(player, area, hitEpoch,
+                $"death from {Name}", DeathCause.Unspecified);
+        }
     }
 
     protected Task DamageOverTime(Player player, ArenaHazards.Exposure exposure, DamagePacket damagePerSecond,
@@ -375,7 +525,7 @@ abstract class AtlasBossFight
     /// <summary>The players the boss can see now (in the instance, awake, alive).</summary>
     protected Player[] Watchers()
     {
-        lock (players) return [.. players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0)];
+        lock (players) return [.. players.Where(p => p.PlayerLife > 0 && CanSend(p))];
     }
 
     protected async Task All(byte[] bytes, bool monster = false)
@@ -402,6 +552,11 @@ abstract class AtlasBossFight
     // Loneliness, the Shaper in the middle of his realm), or asleep again when a viewer comes back after a death, is
     // bound while it sleeps: Bind's bar goes nowhere, and nothing sent it again, so the fight ran without one (live
     // 2026-12-16). Each viewer it is owed to gets it once the boss is awake to them and past its intro.
+    protected void DeferBar(Player player)
+    {
+        lock (players) if (bound.Contains(player)) barOwed.Add(player);
+    }
+
     async Task ShowBarAfterWake()
     {
         if (boss.Asleep || !boss.BossBarShown || !ShowBarOnBind) return;
@@ -434,7 +589,7 @@ abstract class AtlasBossFight
             if (shielding) await Shield(player, false);
             if (Phases is { Active: true }) EndIntermission();
             await OnCleanup(player);
-            foreach (var effect in effects.ToArray()) await RemoveEffect(effect.Id);
+            await Expire(double.PositiveInfinity);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         Stop();
@@ -442,8 +597,15 @@ abstract class AtlasBossFight
 
     internal void Stop()
     {
-        if (stopped) return;
-        stopped = true;
+        uint[] ids;
+        lock (players)
+        {
+            if (stopped) return;
+            stopped = true;
+            ids = [.. effects.Select(e => e.Id)];
+            effects.Clear();
+        }
+        ArenaHazards.RetireObjects(area, ids);
         boss.ActionGeneration++;
         if (shielding || Phases is { DamageTakenPercent: 0 })
             CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, shielding ? ImmunityRow : null);
@@ -453,12 +615,6 @@ abstract class AtlasBossFight
             if (shielding) gate.Cancel();
         }
         OnStop();
-        if (effects.Count > 0)
-        {
-            var ids = effects.Select(e => e.Id).ToArray();
-            effects.Clear();
-            ArenaHazards.RetireObjects(area, ids);
-        }
         Player? actor;
         lock (players)
         {

@@ -6,7 +6,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// this class frames the fixed 3.29 layouts.</summary>
 public static class InstanceBetrayal
 {
-    public const ushort BoardId = 0x024a, StateListId = 0x024e,
+    public const ushort BoardId = 0x024a, ResearchEvidenceHpId = 0x024d, StateListId = 0x024e,
         State250Id = 0x0250, State251Id = 0x0251, AvailabilityId = 0x0252;
 
     public const int BoardLength = 0xbb;
@@ -17,6 +17,18 @@ public static class InstanceBetrayal
     {
         if (data.Length != BoardLength) throw new ArgumentException($"board must be {BoardLength} bytes", nameof(data));
         return new LoginWriter().U16(BoardId).Bytes(data).ToArray();
+    }
+
+    /// <summary>S→C 0x024d (class 0x1435e79e0, read 0x1421bb690, write 0x1421bb510; 5 + 4n bytes):
+    /// Research evidence live HP fractions: u8 done (0 = active, 1 = finished), u16 BE count,
+    /// then count big-endian IEEE-754 f32 values in [0, 1].</summary>
+    public static byte[] ResearchEvidenceHp(bool done, IReadOnlyList<float> fractions)
+    {
+        ArgumentNullException.ThrowIfNull(fractions);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(fractions.Count, ushort.MaxValue);
+        var w = new LoginWriter().U16(ResearchEvidenceHpId).U8(done ? (byte)1 : (byte)0).U16((ushort)fractions.Count);
+        for (int i = 0; i < fractions.Count; i++) w.U32(BitConverter.SingleToUInt32Bits(fractions[i]));
+        return w.ToArray();
     }
 
     /// <summary>S→C 0x024e (class 0x1435e71e0, read 0x1421bb3c0, write 0x1421bb250; 10 + 4n bytes):

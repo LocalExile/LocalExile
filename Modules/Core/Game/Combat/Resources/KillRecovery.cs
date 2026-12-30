@@ -124,7 +124,8 @@ public static partial class Game
     public static void RecoverOnKill(Player player, SpawnedMonster m)
     {
         if (RecoverOnKill(player, m, null) is int deathEpoch)
-            _ = AreaFrames.Start(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
+            _ = AreaFrames.Start(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch,
+                cause: DeathCause.LifeLostOnKill));
     }
 
     static KillRecovery ResolveKillRecovery(KillRecovery recovery, SpawnedMonster m, double now, bool allowLife,

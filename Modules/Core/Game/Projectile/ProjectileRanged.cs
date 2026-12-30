@@ -275,7 +275,7 @@ public static partial class Game
     {
         var ranged = SkillsFor(player).Projectile(projectileId);
         double speed = ProjectileSpeed.CellsPerSecond(ranged?.Speed ?? 3260, get, _ => 0,
-            Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED"));
+            Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED"), firesArrows: bow);
         int Get(uint key) => key switch
         {
             Stat.SkillCanFireArrows when bow => 1,
@@ -344,7 +344,8 @@ public static partial class Game
             || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0
             || character.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) != 0
             || character.GetValueOrDefault(Stat.AttacksYouUseYourselfAttackSpeedPlusPctFinalFromLioneyeGlare) != 0
-            || character.GetValueOrDefault(Stat.EchoingShrineAttackSpeedPlusPctFinal) != 0)
+            || character.GetValueOrDefault(Stat.EchoingShrineAttackSpeedPlusPctFinal) != 0
+            || character.GetValueOrDefault(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) != 0)
         {
             var weapon = WeaponFor(player);
             int speed = weapon.IncreasedAttackSpeed(character);

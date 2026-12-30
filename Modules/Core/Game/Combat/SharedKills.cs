@@ -97,9 +97,11 @@ public static partial class Game
                         if (xp > 0) await GainExperience(other, xp, $"party kill: {m.Rarity} {m.Label} (by {CharacterName(host)})");
                     }
                     // Retail party parity: every living party member within kill range receives kill flask charges.
-                    if (MonsterGrantsKillFlaskCharges(m))
+                    int speciesFlaskPct = SpeciesFlaskChargesPct(other, m);
+                    if (MonsterGrantsKillFlaskCharges(m, speciesFlaskPct))
                         await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
-                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
+                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m),
+                            speciesFlaskPct);
                     if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0
                         && QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1
                         && level <= CharacterStats.LevelStarts.Count)
@@ -169,7 +171,8 @@ public static partial class Game
         if (onslaught) await SendKillOnslaught(recipient);
         if (wardBreak) await SendWardBreak(recipient);
         await ApplyJewelRound5PunishmentOnKillLocked(recipient, CharacterPlayerStats(recipient), now);
-        if (deathEpoch is int died) await PlayerDiedAtEpoch(recipient, "death from life lost on kill", died);
+        if (deathEpoch is int died)
+            await PlayerDiedAtEpoch(recipient, "death from life lost on kill", died, cause: DeathCause.LifeLostOnKill);
         if (corpseConsumed)
             await SendWorldRemoval(recipient, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) consumed on kill");
         await ExplodeOnKill(recipient, id, monster, position);

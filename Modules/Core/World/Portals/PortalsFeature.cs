@@ -155,33 +155,96 @@ static class PortalsFeature
             ? new(origin.Area, 0, false)
             : new(origin.Area, instanceGone ? 0 : origin.Instance, false, ArriveAt: (origin.X, origin.Y)) { InstanceOwner = instanceOwner };
 
+    const string SirusExitKey = "Portals.SirusExit";
+    sealed record Exit(uint Id, int X, int Y);
+
+    internal static void SirusKilled(KillContext kill)
+    {
+        var player = kill.Player;
+        if (player.Layout.Id != "AtlasExilesBoss5" || kill.VarietyId != "Metadata/Monsters/AtlasExiles/AtlasExile5"
+            || player.Instance is not { } instance || instance.ContentState.ContainsKey(SirusExitKey)) return;
+
+        var (x, y) = player.Layout.Near(kill.At);
+        var exit = new Exit(player.TakeObjectId(), x, y);
+        if (!instance.ContentState.TryAdd(SirusExitKey, System.Text.Json.JsonSerializer.Serialize(exit))) return;
+
+        // Allocate the deferred work only for the boss, never for ordinary kills.
+        PublishExit(kill, instance);
+
+        static void PublishExit(KillContext death, InstanceState area) =>
+            death.Later(() => Task.WhenAll(area.PlayersExcept(0).Select(PublishTo)));
+
+        static async Task PublishTo(Player member)
+        {
+            // Failure of one private exit must not interrupt the rest of the kill.
+            try { await ShowSirusExit(member); }
+            catch (Exception ex) when (ex is OutputWriteFailedException or SocketException or ObjectDisposedException
+                || OutputEnded(member) && ex is OperationCanceledException or InvalidOperationException) { }
+        }
+    }
+
+    internal static async Task ShowSirusExit(Player player)
+    {
+        if (player.Layout.Id != "AtlasExilesBoss5" || player.Closed || player.LeavingArea
+            || !player.Connection.PlayerSent || player.Instance is not { } instance
+            || !instance.ContentState.TryGetValue(SirusExitKey, out var text)
+            || System.Text.Json.JsonSerializer.Deserialize<Exit>(text) is not { } exit) return;
+
+        // A shared exit uses the peer return path, including its walk and 0x8f relists.
+        // No character owns it, so replacing a scroll portal cannot retire it.
+        lock (player.PeerPortals)
+            if (!player.PeerPortals.TryAdd(exit.Id, ("", exit.X, exit.Y, 0))) return;
+        bool created = false;
+        try
+        {
+            await global::Game.Private(player, async () =>
+            {
+                created = await CreateMapReturn(player, MapReturnOrigin(player), exit.Id,
+                    (exit.X, exit.Y), "Sirus exit");
+            });
+        }
+        finally
+        {
+            if (!created)
+                lock (player.PeerPortals) player.PeerPortals.Remove(exit.Id);
+        }
+    }
+
     // In a map's area (one a map item opens): a portal back to the hideout next to the arrival point, listed in 0x8f without
     // a device once the world is active (21-hideouts.md §5). It is not used up.
     internal static async Task SpawnMapReturnPortal(Player player)
     {
         if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash)) return;
         var origin = MapReturnOrigin(player);
-        var hideout = HomeHideout(player);
-        ushort fallbackTown = player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch;
         // A recipe destination may also host a separate encounter with its own extraction portal.
         // RandomContentBlueprintWing shares HeistMansion9 with Adiyah's contracts, for example.
         if (origin is null && (!MapDevices.IsMapArea(player.Layout.Hash) || GameEvents.IsPortalBlocked(player))) return;
         // Another player's or own town portal in this map instance stands instead (SpawnTownPortals): don't place an extra one at start.
         if (ActiveMapPortal(player.Layout.Hash, player.InstanceNumber) is not null) return;
-        ushort destination = origin?.Area ?? hideout?.AreaHash16 ?? fallbackTown;
         // Returning from a side area changes the player's arrival point. The default
         // portal stays at the map entrance, clear of the gate back into the side area.
         var (x, y) = player.Layout.Near(player.Layout.Anchor);
         uint id = player.TakeObjectId();
-        ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
-        string? owner = ReturnOwner(player, origin);
-        await global::Game.ListStandingPortal(player, id, destination, "the return portal", owner, variation);
-        await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
-            new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians).Blob()),
-                $"0x02bb create the return portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);
+        if (!await CreateMapReturn(player, origin, id, (x, y), "the return portal")) return;
         player.ReturnPortal = (id, x, y);
         player.ReturnPortalTo = 0;
-        global::Game.ListPortal(player, id, destination, "the return portal", MapPortalEntryMs, owner: owner, variation: variation);
+    }
+
+    static async Task<bool> CreateMapReturn(Player player, MapDevice.Origin? origin, uint id, (int X, int Y) cell,
+        string label)
+    {
+        ushort fallbackTown = player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch;
+        ushort destination = origin?.Area ?? HomeHideout(player)?.AreaHash16 ?? fallbackTown;
+        var (x, y) = cell;
+        ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
+        string? owner = ReturnOwner(player, origin);
+        await global::Game.ListStandingPortal(player, id, destination, label, owner, variation);
+        if (!await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+            new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians).Blob()),
+            $"0x02bb create {label} 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) return false;
+        global::Game.ListPortal(player, id, destination, label, MapPortalEntryMs, owner: owner, variation: variation);
+        return true;
     }
 
     internal static async Task ExpireMapPortals(MapDevice.OpenMap run, bool onDeath = false)
@@ -917,6 +980,15 @@ static class PortalsFeature
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var items = ItemsOf(player);
+        // As a drag does.
+        if (items.Items(PlayerInventories.MainInventory).FirstOrDefault(i => i.Id == request.ItemId) is { } entering
+            && GameEvents.FirstInventoryRefusal(player, PlayerInventories.MapDevice, entering.Item) is { } refusal)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e8 Ctrl + click item {request.ItemId} "
+                + $"on the map device: refused ({refusal})");
+            await Send(player, InstanceChat.ChatLine(refusal), $"0x0017 chat line \"{refusal}\"");
+            return;
+        }
         if (ItemMoves.MoveToMapDevice(items, request.ItemId, ShapeOf, player) is not { } move)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e8 Ctrl + click item {request.ItemId} on the map device: refused (not there, wrong class or no room) ({request})");

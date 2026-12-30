@@ -175,7 +175,8 @@ public static partial class Game
             var supported = SupportedSkill(Player, skill);
             var device = placement?.Device;
             bool playerHit = device is null && !totem;
-            var caster = device?.Offense?.Caster ?? (playerHit ? owner : TotemCasterStats(owner));
+            var caster = device?.Offense?.Caster
+                ?? (playerHit ? owner : totem ? TotemCasterStats(owner) : PlacedCasterStats(owner));
             var own = device?.Own ?? supported.Stats;
             var combined = MergeSkillStats(caster, own);
             int Get(uint stat) => GolemStat(combined, stat);

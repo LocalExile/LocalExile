@@ -209,11 +209,11 @@ public static partial class Game
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + specificIncreased;
-        double more = Math.Max(0, 1 + Player(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d);
+        double more = Math.Max(0, 1 + Player(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d)
+            * CoveredInSpidersMore(Player(Stat.CoveredInSpidersDamagePlusPctFinal));
         foreach (uint stat in CorruptedBloodSupportMore)
             if (Own(stat) is int pct and not 0) more *= Math.Max(0, 1 + pct / 100d);
-        if (player.Lifetap.Until > now && Own(Lifetap.DamageStat) is int lifetap and not 0)
-            more *= Math.Max(0, 1 + lifetap / 100d);
+        more *= LifetapDamageOverTimeMore(player, now, Own);
         double dotMult = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
         return damagePerMinute / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMult
             * Game.SupportedDotMore(DamageType.Physical, Get, lifetap: false);

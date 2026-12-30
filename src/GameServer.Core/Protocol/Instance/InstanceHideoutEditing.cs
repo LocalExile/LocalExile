@@ -47,7 +47,9 @@ public static class InstanceHideoutEditing
             BitConverter.UInt32BitsToSingle(BinaryPrimitives.ReadUInt32BigEndian(m[11..])));
     }
 
-    /// <summary>C→S 0x5d (6 bytes): reclaim/remove a placed decoration by object id (u32 BE).</summary>
+    /// <summary>C→S 0x5d (6 bytes): reclaim a placed decoration by owned MTX <b>record ID</b> (u32 BE;
+    /// <c>FUN_140916590</c> / <c>FUN_140915fe0</c>), not a world object ID (<c>0x5c</c> carries the object
+    /// ID).</summary>
     public const ushort ReclaimId = 0x5d;
     public const int ReclaimLength = 6;
 
@@ -143,6 +145,19 @@ public static class InstanceHideoutEditing
     /// <summary>Positioned's update reader 0x141e33c50: little-endian mask bit 3, then f32 radians.</summary>
     public static byte[] Rotation(uint objectId, float radians) =>
         InstanceEntities.ComponentUpdate(objectId, 0, new BlobWriter().U16(8).F32(radians).ToArray());
+
+    /// <summary>S→C 0x02bc update for a <c>HideoutDoodad</c> component: always sets byte 5 (<c>applyModel</c>) to
+    /// <c>1</c> so client <c>ClientHideoutDoodad</c> slot 20 (<c>0x1415dbbe0</c> → <c>0x1415dd7a0</c> →
+    /// <c>0x141e1fbb0</c>) reloads the variation <c>.ao</c>, updates <c>+0xb0</c>, exported StateMachine state, and
+    /// hover label in-place without deselecting.</summary>
+    public static byte[] HideoutDoodadUpdate(uint objectId, byte componentIndex, HideoutDoodad doodad) =>
+        InstanceEntities.ComponentUpdate(objectId, componentIndex,
+            new BlobWriter().U32(doodad.Hash).U8(doodad.Variation).U8(1).ToArray());
+
+    /// <summary>S→C 0x01bf (<c>FUN_141fe6e00</c> / <c>FUN_141e33fd0</c> case 7): updates an object's Positioned mirror
+    /// state in-place.</summary>
+    public static byte[] PositionedMirror(uint objectId, bool mirrored) =>
+        new LoginWriter().U16(0x01bf).U32(objectId).U32(0).U16(0).Bool(mirrored).ToArray();
 
     /// <summary>S→C 0x161: world handler 0x14218ddf0 calls 0x14218be70 to restore the hideout's
     /// baseline walk grids and reapply all current model hulls. Its unused object header is zero.</summary>

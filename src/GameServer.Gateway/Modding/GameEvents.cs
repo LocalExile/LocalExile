@@ -834,8 +834,9 @@ public static class GameEvents
         return sum;
     }
 
-    /// <summary>Snapshot a specific encounter's recipients synchronously at death. Return null for
-    /// unrelated varieties. The first matching provider supplies both kill notifications.</summary>
+    /// <summary>Snapshot a specific encounter's recipients synchronously at death. Subscribers run while combat
+    /// holds the <c>Monsters</c> / <c>ProjectileMutation</c> locks, so they must be fast, non-blocking, and lock-free.
+    /// Return null for unrelated varieties. The first matching provider supplies both kill notifications.</summary>
     public static readonly GameEvent<Func<Player, string, IReadOnlyList<Player>?>> KillRecipients = new();
 
     // Distinguish an unrelated kill from a tracked encounter with no eligible recipients.
@@ -859,12 +860,13 @@ public static class GameEvents
         {
             try
             {
-                if (run(player, variety.Id) is { } recipients) return recipients;
+                if (run(player, variety.Id) is { } recipients)
+                    return recipients.Count == 0 ? [] : [.. recipients];
             }
             catch (Exception ex)
             {
                 GameEventOwners.Failed(owner, nameof(KillRecipients), ex);
-                return [];
+                continue;
             }
         }
         return null;
@@ -1823,6 +1825,12 @@ public static class GameEvents
     public static readonly GameEvent<Action<CompanionRuleCheck>> CompanionRules = new();
     /// <summary>Allows modules or mods to inspect, waive unique checks for, or refuse a companion item equip.</summary>
     public static readonly GameEvent<Action<CompanionEquipCheck>> CompanionEquip = new();
+    /// <summary>Allows modules or mods to contribute derived stats (e.g. conditional gear effects) to a companion's
+    /// stats.</summary>
+    public static readonly GameEvent<
+        Func<CompanionStatContext, Dictionary<uint, int>, Dictionary<uint, int>>> CompanionStatSources = new();
+    /// <summary>Allows modules or mods to sync derived visual/status buffs onto a live companion entity.</summary>
+    public static readonly GameEvent<Action<CompanionBuffSync>> CompanionBuffEffects = new();
     /// <summary>Inspects the active mercenary encounter in <c>player</c>'s current instance (implemented by the Mercenary module).</summary>
     public static readonly GameEvent<Func<Player, MercenaryEncounterInfo?>> MercenaryEncounterInspect = new();
     /// <summary>Requests a mercenary encounter duel choice (e.g. Hire or Custom such as Exile) with an authoritative typed result.</summary>
@@ -2600,6 +2608,28 @@ public static class GameEvents
         foreach (var (owner, run) in CompanionEquip.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(CompanionEquip), () => run(check));
         return check;
+    }
+
+    public static Dictionary<uint, int> ApplyCompanionStatSources(Player owner, Dictionary<uint, int> stats,
+        uint entityId = 0, bool affectedByFlasks = false, Func<ushort, bool>? hasExistingBuff = null)
+    {
+        if (!CompanionStatSources.Any) return stats;
+        var context = new CompanionStatContext(owner, entityId, affectedByFlasks, hasExistingBuff);
+        foreach (var (subscriber, run) in CompanionStatSources.Subscribers(owner))
+            GameEventOwners.Guard(subscriber, nameof(CompanionStatSources), () =>
+            {
+                if (run(context, stats) is { } next) stats = next;
+            });
+        return stats;
+    }
+
+    public static void SyncCompanionBuffEffects(Player owner, uint entityId, IReadOnlyDictionary<uint, int> stats,
+        Func<ushort, bool>? hasExistingBuff = null, bool affectedByFlasks = false)
+    {
+        if (!CompanionBuffEffects.Any || entityId == 0) return;
+        var sync = new CompanionBuffSync(owner, entityId, stats, affectedByFlasks, hasExistingBuff);
+        foreach (var (subscriber, run) in CompanionBuffEffects.Subscribers(owner))
+            GameEventOwners.Guard(subscriber, nameof(CompanionBuffEffects), () => run(sync));
     }
 
     public static MercenaryEncounterInfo? InspectMercenaryEncounter(Player player)

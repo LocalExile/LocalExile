@@ -29,6 +29,7 @@ public sealed class BlightModule : IModule
             BlightEncounter.ClearBlightreach();
             BlightSpores.ClearAll();
             BlightChests.ClearCache();
+            BlightedMapRules.Clear();
         }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         // The official header (0x1d) lists BlightRules on a map with a Blight encounter; the layout's pumps decide it.
@@ -61,6 +62,7 @@ public sealed class BlightModule : IModule
             {
                 if (mayDefend) await encounter.Step(player);
                 await BlightSpores.Tick(player, dt);
+                await BlightedMapRules.Tick(player);
             };
         }));
         module.Lifetime.Own(GameEvents.ObjectUse.Add(id, encounter.Use));
@@ -70,12 +72,22 @@ public sealed class BlightModule : IModule
         module.Lifetime.Own(GameEvents.Packet(InstanceBlight.AnointMoveId).Add(id, BlightAnointing.HandleQuickMove));
         module.Lifetime.Own(GameEvents.Packet(InstanceItems.UseItemOnId).Add(id, BlightAnointing.HandleOilExtractorPacket));
         module.Lifetime.Own(GameEvents.InventoryPlacementRefusal.Add(id, BlightAnointing.ValidateCraftingPlacement));
-        module.Lifetime.Own(GameEvents.InventoryChanged.Add(id, BlightChests.GiveDeviceMapsALayout));
-        module.Lifetime.Own(GameEvents.MapDeviceOpened.Add(id, player => BlightChests.GiveDeviceMapsALayout(player, PlayerInventories.MapDevice)));
+        module.Lifetime.Own(GameEvents.InventoryPlacementRefusal.Add(id, BlightedMapRules.PlacementRefusal));
+        module.Lifetime.Own(GameHooks.AreaStatsComposed.Add(id, BlightedMapRules.DropOtherContent));
+        module.Lifetime.Own(GameEvents.InventoryChanged.Add(id, async (player, row) =>
+        {
+            await BlightChests.GiveDeviceMapsALayout(player, row);
+            await BlightedMapRules.ShowRefusal(player, row);
+        }));
+        module.Lifetime.Own(GameEvents.MapDeviceOpened.Add(id, async player =>
+        {
+            await BlightChests.GiveDeviceMapsALayout(player, PlayerInventories.MapDevice);
+            await BlightedMapRules.ShowRefusal(player, PlayerInventories.MapDevice, opened: true);
+        }));
         module.Lifetime.Own(GameEvents.Kill.Add(id, kill =>
         {
             BlightSpores.OnKill(kill);
-            kill.Later(() => encounter.Killed(kill));
+            if (encounter.Credit(kill) is { } paid) kill.Later(() => BlightEncounter.SendResource(kill.Player, paid));
         }));
         module.Lifetime.Own(GameEvents.OutgoingDamage.Add(id, encounter.OnOutgoingDamage));
         module.Lifetime.Own(GameEvents.PlayerHitMonster.Add(id, encounter.OnPlayerHit));

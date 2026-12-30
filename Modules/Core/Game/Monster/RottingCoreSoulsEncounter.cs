@@ -326,7 +326,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
             boss.Aggro = true;
             boss.EntranceGrace = false;
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
 
@@ -470,7 +470,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
             boss.EntranceGrace = false;
 
             double factor = Formulas.ActionFactor(boss, now);
-            if (casting || now < boss.BusyUntil || now < boss.FlinchUntil || factor == 0) return;
+            if (casting || boss.Busy(now) || now < boss.FlinchUntil || factor == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
@@ -635,7 +635,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 await HitCircle(runner, bossId, boss, tAtk, tSpot, 10, () => !stopped && Alive(boss));
             }
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
 

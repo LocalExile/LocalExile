@@ -328,7 +328,7 @@ public static class Arakaali
                     await ShowBossLifeBar(id, boss, p);
             }
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
 
             bool second = phases.Completed > 0;
             var aim = target.Walk.Position(now);

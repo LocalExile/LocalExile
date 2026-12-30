@@ -15,13 +15,17 @@ public static partial class Game
     public const int MaxHideoutDecorations = 750;
     public sealed record SavedHideoutDecoration(string Key, uint Hash, int X, int Y, float Rotation,
         byte Variation = 0, bool Mirrored = false);
+    public sealed record SavedHideoutAppearance(byte Variation = 0, bool Mirrored = false);
     public sealed record AccountHideoutProfile(string Area, string Founder,
         Dictionary<string, Dictionary<string, HideoutPlacement>> Placements,
         Dictionary<string, List<CharacterSaves.SavedMonsterStatue>> Statues,
         Dictionary<string, List<SavedHideoutDecoration>>? Decorations = null,
         Dictionary<string, ushort>? Music = null,
         Dictionary<string, SavedHideoutDecoration>? MapDevices = null,
-        List<string>? UnlockedAreas = null);
+        List<string>? UnlockedAreas = null)
+    {
+        public Dictionary<string, Dictionary<string, SavedHideoutAppearance>>? StationAppearances { get; init; }
+    }
     public sealed class HideoutMigrationSettings
     {
         public string? LegacySourceCharacter { get; set; }
@@ -454,6 +458,27 @@ public static partial class Game
         SynchronizeHomeSelection(player.Character.Account, area);
     });
 
+    public static IReadOnlyDictionary<string, SavedHideoutAppearance>? SavedHideoutAppearances(Player player) =>
+        SharedHideout(player, instanceOwner: true)?.StationAppearances?.GetValueOrDefault(player.Layout.Id);
+
+    public static void SetAccountHideoutAppearance(Player player, string area, string key,
+        SavedHideoutAppearance appearance)
+    {
+        if (!IsGuildHideoutInstance(player) && player.Character.Account is null) return;
+        ChangeSharedHideout(player, p =>
+        {
+            var areas = p.StationAppearances is null
+                ? new Dictionary<string, Dictionary<string, SavedHideoutAppearance>>()
+                : new(p.StationAppearances);
+            var map = areas.TryGetValue(area, out var old)
+                ? new Dictionary<string, SavedHideoutAppearance>(old)
+                : [];
+            map[key] = appearance;
+            areas[area] = map;
+            return p with { StationAppearances = areas };
+        }, instanceOwner: true);
+    }
+
     public static void SetAccountHideoutPlacement(Player player, string area, string key, HideoutPlacement position)
     {
         if (!IsGuildHideoutInstance(player) && player.Character.Account is null)
@@ -511,6 +536,31 @@ public static partial class Game
         return added;
     }
 
+    /// <summary>Atomically removes <paramref name="replacedKeys"/> and adds <paramref name="decoration"/> while
+    /// enforcing <see cref="MaxHideoutDecorations"/> against the net count.</summary>
+    public static bool ReplaceAccountHideoutDecorations(Player player, string area,
+        IReadOnlyCollection<string> replacedKeys, SavedHideoutDecoration decoration)
+    {
+        if (!IsGuildHideoutInstance(player) && player.Character.Account is null) return false;
+        bool replaced = false;
+        ChangeSharedHideout(player, p =>
+        {
+            var areas = p.Decorations is null
+                ? new Dictionary<string, List<SavedHideoutDecoration>>()
+                : new(p.Decorations);
+            var old = areas.TryGetValue(area, out var existing) ? existing : [];
+            var list = replacedKeys.Count == 0
+                ? new List<SavedHideoutDecoration>(old)
+                : old.Where(d => !replacedKeys.Contains(d.Key)).ToList();
+            if (list.Count >= MaxHideoutDecorations) return p;
+            list.Add(decoration);
+            areas[area] = list;
+            replaced = true;
+            return p with { Decorations = areas };
+        }, instanceOwner: true);
+        return replaced;
+    }
+
     public static bool UpdateAccountHideoutDecoration(Player player, string area, string key, HideoutPlacement position,
         byte variation, bool mirrored)
     {
@@ -556,14 +606,23 @@ public static partial class Game
             decorations.Remove(area);
             var placements = p.Placements;
             var devices = p.MapDevices;
+            var appearances = p.StationAppearances;
             if (resetPlacements)
             {
                 placements = new Dictionary<string, Dictionary<string, HideoutPlacement>>(p.Placements);
                 placements.Remove(area);
                 devices = devices is null ? null : new(devices);
                 devices?.Remove(area);
+                appearances = appearances is null ? null : new(appearances);
+                appearances?.Remove(area);
             }
-            return p with { Placements = placements, Decorations = decorations, MapDevices = devices };
+            return p with
+            {
+                Placements = placements,
+                Decorations = decorations,
+                MapDevices = devices,
+                StationAppearances = appearances,
+            };
         }, instanceOwner: true);
         return true;
     }
@@ -573,6 +632,40 @@ public static partial class Game
     /// <summary>The map device variant placed in this hideout instead of its template's device, or null.</summary>
     public static SavedHideoutDecoration? AccountMapDevice(Player player) =>
         SharedHideout(player, instanceOwner: true)?.MapDevices?.GetValueOrDefault(player.Layout.Id);
+
+    /// <summary>Atomically updates the hideout map device's position and appearance (updating <c>MapDevices</c> when a
+    /// variant is placed, or <c>StationAppearances</c> for the template device).</summary>
+    public static void UpdateAccountMapDevice(Player player, HideoutPlacement position, byte variation, bool mirrored)
+    {
+        if (!IsGuildHideoutInstance(player) && player.Character.Account is null) return;
+        ChangeSharedHideout(player, p =>
+        {
+            string area = player.Layout.Id;
+            var placements = new Dictionary<string, Dictionary<string, HideoutPlacement>>(p.Placements);
+            placements[area] = new(placements.GetValueOrDefault(area) ?? []) { [MapDeviceKey] = position };
+            if (p.MapDevices is not null && p.MapDevices.TryGetValue(area, out var existing))
+            {
+                var devices = new Dictionary<string, SavedHideoutDecoration>(p.MapDevices)
+                {
+                    [area] = existing with
+                    {
+                        X = position.X, Y = position.Y, Rotation = position.Rotation,
+                        Variation = variation, Mirrored = mirrored,
+                    }
+                };
+                return p with { Placements = placements, MapDevices = devices };
+            }
+            var appearances = p.StationAppearances is null
+                ? new Dictionary<string, Dictionary<string, SavedHideoutAppearance>>()
+                : new(p.StationAppearances);
+            var areaApps = appearances.TryGetValue(area, out var oldApps)
+                ? new Dictionary<string, SavedHideoutAppearance>(oldApps)
+                : [];
+            areaApps[MapDeviceKey] = new(variation, mirrored);
+            appearances[area] = areaApps;
+            return p with { Placements = placements, StationAppearances = appearances };
+        }, instanceOwner: true);
+    }
 
     /// <summary>Saves the hideout's map device variant (null: back to the template's) and where the device stands.</summary>
     public static void SetAccountMapDevice(Player player, SavedHideoutDecoration? device, HideoutPlacement? at)
@@ -613,11 +706,17 @@ public static partial class Game
     public static bool ReplaceAccountHideoutLayout(Player player, string area,
         IReadOnlyDictionary<string, HideoutPlacement> placements,
         IReadOnlyList<SavedHideoutDecoration> decorations, ushort? musicRow) =>
-        ReplaceAccountHideoutLayout(player, area, placements, decorations, musicRow, null);
+        ReplaceAccountHideoutLayout(player, area, placements, decorations, musicRow, null, null);
 
     public static bool ReplaceAccountHideoutLayout(Player player, string area,
         IReadOnlyDictionary<string, HideoutPlacement> placements,
-        IReadOnlyList<SavedHideoutDecoration> decorations, ushort? musicRow, SavedHideoutDecoration? device) => Saves.Atomically(() =>
+        IReadOnlyList<SavedHideoutDecoration> decorations, ushort? musicRow, SavedHideoutDecoration? device) =>
+        ReplaceAccountHideoutLayout(player, area, placements, decorations, musicRow, device, null);
+
+    public static bool ReplaceAccountHideoutLayout(Player player, string area,
+        IReadOnlyDictionary<string, HideoutPlacement> placements,
+        IReadOnlyList<SavedHideoutDecoration> decorations, ushort? musicRow, SavedHideoutDecoration? device,
+        IReadOnlyDictionary<string, SavedHideoutAppearance>? appearances) => Saves.Atomically(() =>
     {
         if ((!IsGuildHideoutInstance(player) && player.Character.Account is null) || HideoutHasStoredDisplayCaseItems(player, area)) return false;
         if (decorations.Count > MaxHideoutDecorations) return false;
@@ -644,7 +743,32 @@ public static partial class Game
             var devices = p.MapDevices;
             if (device is not null)
                 devices = new Dictionary<string, SavedHideoutDecoration>(devices ?? []) { [area] = device };
-            return p with { Placements = nextPlacements, Decorations = nextDecorations, Music = nextMusic, MapDevices = devices };
+            else if (devices is not null && devices.ContainsKey(area))
+            {
+                devices = new Dictionary<string, SavedHideoutDecoration>(devices);
+                devices.Remove(area);
+            }
+            var nextAppearances = p.StationAppearances;
+            if (appearances is { Count: > 0 })
+            {
+                nextAppearances = nextAppearances is null
+                    ? new Dictionary<string, Dictionary<string, SavedHideoutAppearance>>()
+                    : new(nextAppearances);
+                nextAppearances[area] = new Dictionary<string, SavedHideoutAppearance>(appearances);
+            }
+            else if (nextAppearances is not null && nextAppearances.ContainsKey(area))
+            {
+                nextAppearances = new Dictionary<string, Dictionary<string, SavedHideoutAppearance>>(nextAppearances);
+                nextAppearances.Remove(area);
+            }
+            return p with
+            {
+                Placements = nextPlacements,
+                Decorations = nextDecorations,
+                Music = nextMusic,
+                MapDevices = devices,
+                StationAppearances = nextAppearances,
+            };
         }, instanceOwner: true);
         return true;
     });

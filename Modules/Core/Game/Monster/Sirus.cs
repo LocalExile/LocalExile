@@ -13,7 +13,7 @@ static partial class Sirus
         await f.Gate.WaitAsync();
         try { await f.Bind(c); if (IsMonsterRunner(c)) await f.Step(c, AreaTime(c)); }
         catch { f.Stop(); throw; }
-        finally { f.Gate.Release(); }
+        finally { f.Exit(); }
     }
     internal static async Task Leaving(Player c)
     {
@@ -22,7 +22,7 @@ static partial class Sirus
         {
             await fight.Gate.WaitAsync();
             try { fight.Unbind(c); }
-            finally { fight.Gate.Release(); }
+            finally { fight.Exit(); }
         }
         await RemoveExposure(c);
     }
@@ -31,7 +31,8 @@ static partial class Sirus
     {
         public void Dispose()
         {
-            foreach (var f in Fights) f.Value.Stop();
+            foreach (var f in Fights)
+                f.Value.Unload();
             foreach (var e in Exposures) ClearExposure(e.Key);
         }
     }
@@ -43,10 +44,36 @@ static partial class Sirus
         readonly Scene scene;
         readonly GameArea area;
         SpawnedMonster? body;
-        uint id, throne, apparition;
-        bool initialized, stopped;
-        int stage, introBeat, rotation;
-        double deadline, ready, nextApparition, introAt, outsideSince, stormPulseAt;
+        uint id, throne, apparition, apparitionDaemon;
+        bool initialized, stopped, hazardsCleared, zanaPostFightSpawned;
+        volatile bool stopping;
+        int cleaned;
+        bool IsStopped => stopped || stopping;
+        internal void RequestStop() => stopping = true;
+        // Stops without blocking ModHost._gate: runs Stop() at once when Gate is free, else when Exit() releases Gate.
+        internal void Unload()
+        {
+            RequestStop();
+            TryClean();
+        }
+        internal void Exit()
+        {
+            Gate.Release();
+            TryClean();
+        }
+        void TryClean()
+        {
+            while (stopping && Volatile.Read(ref cleaned) == 0 && Gate.Wait(0))
+            {
+                try
+                {
+                    if (Interlocked.Exchange(ref cleaned, 1) == 0) Stop();
+                }
+                finally { Gate.Release(); }
+            }
+        }
+        int stage, introBeat, rotation, envStage, zanaEmergeStage;
+        double deadline, ready, nextApparition, introAt, kiracWoundedAt, deathAt, outsideSince, stormPulseAt;
         /// <summary>Where the throne phase began, where the throne is drifting to, and when he ascended.</summary>
         (int X, int Y) throneDriftFrom, throneGoal;
         double throneAscendAt, throneStepAt;
@@ -115,6 +142,7 @@ static partial class Sirus
                 if (m.Variety?.Id == Body) { id = key; body = m; }
                 if (m.Variety?.Id == Throne) throne = key;
                 if (m.Variety?.Id is Apparition or Detached) apparition = key;
+                if (m.Variety?.Id == ApparitionDaemon) apparitionDaemon = key;
             }
             if (body?.LifePhases is { } phases)
                 for (int n = phases.Completed + 1; n <= 3 && c.Instance.HasState(Flag("Phase" + n)); n++)
@@ -123,24 +151,150 @@ static partial class Sirus
                 : body?.Dead == true ? 7
                 : body?.LifePhases?.Active == true || c.Instance.HasState(Flag("Intermission")) ? 6
                 : c.Instance.HasState(Flag("Started")) ? 4 : c.Instance.HasState(Flag("IntroDone")) ? 2 : 0;
+            envStage = c.Instance.HasState(Flag("Env5")) || stage == 8 ? 5
+                : c.Instance.HasState(Flag("Env4")) || Round >= 3 ? 4
+                : c.Instance.HasState(Flag("Env3")) || Round >= 2 ? 3
+                : c.Instance.HasState(Flag("Env2")) || Round >= 1 ? 2
+                : c.Instance.HasState(Flag("Env1")) || stage >= 1 ? 1 : 0;
+            zanaPostFightSpawned = c.Instance.HasState(Flag("ZanaPostFight"));
+            zanaEmergeStage = stage == 8 ? 2 : 0;
+        }
+        static (ushort Row, byte Slot, float Seconds)[] EnvStack(int level)
+        {
+            var list = new List<(ushort Row, byte Slot, float Seconds)>(5);
+            if (level >= 1) list.Add((EnvIntro, 6, 0.5f));
+            if (level >= 2) list.Add((EnvBurning1, 0, 0.0f));
+            if (level >= 3) list.Add((EnvBurning2, 0, 0.0f));
+            if (level >= 4) list.Add((EnvBurning3, 0, 0.0f));
+            if (level >= 5) list.Add((EnvCompleted, 0, 0.0f));
+            return [.. list];
+        }
+        async Task SetEnvStage(Player c, int next)
+        {
+            if (next <= envStage) return;
+            envStage = next;
+            c.Instance.SetState(Flag("Env" + next));
+            await AreaEnvironments.SetMany(c, EnvKey, EnvStack(envStage), $"0x00df Sirus env stage {envStage}");
+        }
+        async Task EnsurePostFightZana(Player p)
+        {
+            if (p.Closed || p.LeavingArea) return;
+            lock (p.Npcs)
+            {
+                if (p.Npcs.Values.Any(n => string.Equals(n.Npc.Id, ZanaPostFightNpc, StringComparison.Ordinal))) return;
+            }
+            if (Npcs.Find(ZanaPostFightNpc) is not { Supported: true } zanaNpc) return;
+            if (zanaEmergeStage >= 2 && zanaNpc.StateMachine is { } sm)
+                zanaNpc = zanaNpc with { StateMachine = sm.Set("emerge", 2).Set("visible", 1) };
+            var at = p.Layout.Near((scene.Centre.X - 10, scene.Centre.Y + 10));
+            try { await SpawnNpc(p, zanaNpc, at.X, at.Y, 0f); }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+        }
+        async Task SetPostFightZanaState(byte emerge, byte visible)
+        {
+            foreach (var p in Present.ToArray())
+            {
+                uint npcId = 0;
+                SpawnedNpc? spawned = null;
+                lock (p.Npcs)
+                {
+                    foreach (var (oid, n) in p.Npcs)
+                        if (string.Equals(n.Npc.Id, ZanaPostFightNpc, StringComparison.Ordinal))
+                        {
+                            npcId = oid;
+                            spawned = n;
+                            break;
+                        }
+                }
+                if (npcId == 0 || spawned?.Npc.Components is not { } comps || spawned.Npc.StateMachine is not { } sm)
+                    continue;
+                int smIdx = -1;
+                for (int i = 0; i < comps.Count; i++) if (comps[i] == "StateMachine") { smIdx = i; break; }
+                if (smIdx < 0) continue;
+                var updated = sm.Set("emerge", emerge).Set("visible", visible);
+                lock (p.Npcs)
+                {
+                    if (p.Npcs.TryGetValue(npcId, out var cur))
+                        p.Npcs[npcId] = cur with { Npc = cur.Npc with { StateMachine = updated } };
+                }
+                try
+                {
+                    await SendWorldRecord(p, npcId, InstanceEntities.StateMachineUpdate(npcId, (byte)smIdx, updated),
+                        $"0x02bc ZanaOrionPostFight emerge={emerge} visible={visible}");
+                }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+            }
+        }
+        async Task SpawnOriathCivilians(Player c)
+        {
+            if (c.Instance.HasState(Flag("Civilians"))) return;
+            var points = AreaPopulation.LoadPoints(Area, c.Seed, [])
+                .Where(p => p.Name.Contains("OriathCivilian", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            bool allSpawned = true;
+            for (int i = 0; i < OriathCivilians.Length; i++)
+            {
+                if (IsStopped || c.Closed || c.LeavingArea) return;
+                string civId = OriathCivilians[i];
+                if (area.Monsters.Values.Any(
+                    m => !m.Dead && string.Equals(m.Variety?.Id, civId, StringComparison.Ordinal)))
+                    continue;
+                if (Monsters.Find(civId) is not { Supported: true } civ) continue;
+                (int X, int Y) at;
+                if (i < points.Length)
+                    at = c.Layout.Near((points[i].X, points[i].Y));
+                else
+                {
+                    double angle = Math.Tau * i / OriathCivilians.Length + 0.35;
+                    double radius = 58 + (i % 2) * 16;
+                    at = c.Layout.Near((scene.Centre.X + (int)Math.Round(Math.Cos(angle) * radius),
+                        scene.Centre.Y + (int)Math.Round(Math.Sin(angle) * radius)));
+                }
+                uint key = await SpawnMonster(c, civ, (byte)LevelFor(c), MonsterRarity.Normal,
+                    at.X, at.Y, friendly: true, rotation: 0f, scripted: true,
+                    owned: (_, m) => { m.NoRewards = true; m.EntranceGrace = true; });
+                if (key != 0 && c.MinionOrigins.TryRemove(key, out var origin))
+                    c.Instance.World.MonsterOrigins[key] = origin;
+                if (key == 0) allSpawned = false;
+                if (IsStopped || c.Closed || c.LeavingArea) return;
+            }
+            if (allSpawned && !IsStopped && !c.Closed && !c.LeavingArea)
+                c.Instance.SetState(Flag("Civilians"));
+        }
+        async Task EnsureApparitionDaemon(Player c, (int X, int Y) at)
+        {
+            if (apparitionDaemon != 0
+                && c.Area.Monsters.TryGetValue(apparitionDaemon, out var existing) && !existing.Dead)
+                return;
+            if (Monsters.Find(ApparitionDaemon) is not { Supported: true } daemon) return;
+            apparitionDaemon = await SpawnMonster(c, daemon, (byte)LevelFor(c), MonsterRarity.Unique,
+                at.X, at.Y, rotation: 3 * MathF.PI / 2, scripted: true,
+                owned: (_, m) => { m.NoRewards = true; m.EntranceGrace = true; m.DamageImmune = true; });
         }
         public void Unbind(Player p)
         {
             if (!players.Remove(p)) return;
             bound.Remove(p);
+            if (introEscapeNpcs.Remove(p, out uint escapeId))
+            {
+                p.RemoveBlocker(escapeId);
+                lock (p.Npcs) p.Npcs.Remove(escapeId);
+            }
             if (cloneTarget == p) cloneTarget = null;
             foreach (var fx in visuals) DropVisual(p, fx);
             foreach (var key in carry.Keys.Where(k => k.Item1 == p).ToArray()) carry.Remove(key);
         }
         public async Task Bind(Player c)
         {
-            if (stopped || c.Closed || c.LeavingArea) return;
+            if (IsStopped || c.Closed || c.LeavingArea) return;
             for (int i = players.Count - 1; i >= 0; i--)
                 if (players[i].Closed || players[i].LeavingArea) Unbind(players[i]);
             if (!players.Contains(c))
             {
                 players.Add(c);
                 foreach (var fx in visuals) await CreateFx(c, fx);
+                if (stage == 1) await EnsureIntroEscapeNpc(c);
+                if (c.Instance.HasState(Flag("ZanaPostFight"))) await EnsurePostFightZana(c);
             }
             if (body is null || bound.Contains(c) || !Awake(c, id) || SkillsFor(c, body.Variety!, body.Level) is not { } skills) return;
             var previous = Program.ViewOf.Value;
@@ -168,7 +322,7 @@ static partial class Sirus
         {
             await SendToAreaMembers(Present.Where(p => !awake || Awake(p, actor)).ToArray(), p =>
                 SendWorldRecords(p, actor, () => records.Select(r => r.ToArray()).ToArray(), null,
-                    still: () => CurrentGameWork && !stopped && !p.Closed && !p.LeavingArea));
+                    still: () => CurrentGameWork && !IsStopped && !p.Closed && !p.LeavingArea));
         }
         Task Remove(uint actor) => SendToAreaMembers(Present.ToArray(), p => SendWorldRemoval(p, actor));
         async Task Voice(ushort line, ushort speaker = 407)
@@ -213,7 +367,17 @@ static partial class Sirus
         }
         async Task Initialize(Player c, double now)
         {
-            if (stage == 8) { initialized = true; return; }
+            if (envStage > 0)
+            {
+                AreaEnvironments.EnsureState(c, EnvKey, EnvStack(envStage));
+                await AreaEnvironments.Sync(c, "0x00df Sirus env sync");
+            }
+            if (stage == 8)
+            {
+                foreach (var p in Present.ToArray()) await EnsurePostFightZana(p);
+                initialized = true;
+                return;
+            }
             if (throne == 0) throne = await Actor(c, Throne, scene.Centre);
             if (apparition == 0 && Round < 3 && body?.Dead != true) apparition = await Actor(c, Apparition, scene.Centre);
             if (body is null)
@@ -234,6 +398,7 @@ static partial class Sirus
                 await State(c, id, ("norendering", 0), ("throne", 0));
                 await State(c, throne, ("human", 0), ("visible", 0), ("point_light", 0));
                 await Bar(c, true);
+                if (Round == 3 && !body.Dead) await EnsureApparitionDaemon(c, ringAt);
                 ready = now + 1;
                 nextApparition = now + 7;
             }
@@ -245,6 +410,7 @@ static partial class Sirus
             }
             if (stage == 0 && Distance(c.Walk.Position(now), scene.Centre) < 220)
             {
+                await SetEnvStage(c, 1);
                 c.Instance.SetState(Flag("IntroDone")); stage = 2;
                 foreach (var p in Present.ToArray()) await UpdateShownTransitions(p, "Sirus already in Oriath");
             }
@@ -257,25 +423,60 @@ static partial class Sirus
                 }
                 c.Instance.SetState(Flag("Storms"));
             }
+            await SpawnOriathCivilians(c);
             initialized = true;
         }
         public async Task Step(Player c, double now)
         {
-            if (stopped || !CurrentGameWork || c.Paused) return;
+            if (IsStopped || !CurrentGameWork || c.Paused) return;
             if (!initialized) await Initialize(c, now);
+            if (zanaEmergeStage == 1 && now >= deathAt + 14.45)
+            {
+                zanaEmergeStage = 2;
+                await SetPostFightZanaState(2, 1);
+            }
             if (stage == 8) return;
+            if (kiracWoundedAt > 0 && now >= kiracWoundedAt && !c.Instance.HasState(Flag("KiracWounded")))
+            {
+                c.Instance.SetState(Flag("KiracWounded"));
+                kiracWoundedAt = 0;
+                await Voice(5713, 415);
+            }
             if (body!.Dead || body.Life == 0)
             {
                 if (stage != 7)
                 {
-                    CancelCombat(); stage = 7; deadline = now + 6.5;
+                    CancelCombat(); stage = 7; deathAt = now; hazardsCleared = false; deadline = now + 12.43;
                     await ClearWalls(c);
-                    await Bar(c, false); await Voice(5698); await State(c, throne, ("human", 0), ("visible", 0), ("point_light", 0));
+                    await Bar(c, false); await Voice(5698);
+                    await State(c, throne, ("human", 0), ("visible", 0), ("point_light", 0));
                     await Retire(c, apparition); apparition = 0;
+                    if (apparitionDaemon != 0) { await Retire(c, apparitionDaemon); apparitionDaemon = 0; }
+                    await SetEnvStage(c, 5);
                     foreach (var p in Present.ToArray()) await RemoveExposure(p);
                     Console.WriteLine("[Sirus] defeated; native death sequence");
                 }
-                if (now >= deadline) { c.Instance.SetState(Flag("Won")); stage = 8; await ClearHazards(); }
+                if (!hazardsCleared && now >= deathAt + 6.5) { hazardsCleared = true; await ClearHazards(); }
+                if (!zanaPostFightSpawned && now >= deathAt + 9.43)
+                {
+                    zanaPostFightSpawned = true;
+                    c.Instance.SetState(Flag("ZanaPostFight"));
+                    foreach (var p in Present.ToArray()) await EnsurePostFightZana(p);
+                }
+                if (now >= deadline)
+                {
+                    c.Instance.SetState(Flag("ExitPortal"));
+                    c.Instance.SetState(Flag("Won"));
+                    stage = 8;
+                    if (!hazardsCleared) { hazardsCleared = true; await ClearHazards(); }
+                    if (zanaPostFightSpawned && zanaEmergeStage == 0)
+                    {
+                        zanaEmergeStage = 1;
+                        await SetPostFightZanaState(1, 1);
+                    }
+                    foreach (var p in Present.ToArray())
+                        await UpdateShownTransitions(p, "Sirus Oriath Docks escape portal");
+                }
                 return;
             }
             if (stage == 4 && body.LifePhases!.Begin(body.Life, body.MaxLife)) await Ascend(c, now);
@@ -306,6 +507,8 @@ static partial class Sirus
                         await State(c, id, ("apparition_merged", 1));
                         await Retire(c, apparition); apparition = 0;
                         await State(c, throne, ("visible", 0));
+                        await EnsureApparitionDaemon(c, ringAt == default ? scene.Centre : ringAt);
+                        await SetEnvStage(c, 4);
                     }
                 }
                 c.Instance.ClearState(Flag("Intermission"));
@@ -416,7 +619,9 @@ static partial class Sirus
             nextApparition = now + 4;
             await State(c, id, ("throne", 1)); await State(c, throne, ("human", 1), ("visible", 1), ("point_light", 1));
             await Basic(c, id, "Emerge2", now, 8); await Basic(c, throne, "Emerge2", now, 8);
-            await Voice((ushort)(5681 + Math.Min(2, Round)));
+            await Voice(5659);
+            if (body.LifePhases.Active)
+                await SetEnvStage(c, Round == 0 ? 2 : Round == 1 ? 3 : 4);
             for (int wave = 0; wave < 8; wave++)
             {
                 double when = now + 1.2 + wave;
@@ -434,9 +639,20 @@ static partial class Sirus
         public void Stop()
         {
             if (stopped) return;
-            stopped = true; CancelCombat(); actionEnds.Clear(); ClearAllExposure();
-            if (body is not null && body.DamageImmune)
-                CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, body);
+            stopped = true;
+            Volatile.Write(ref cleaned, 1);
+            CancelCombat(); actionEnds.Clear(); ClearAllExposure();
+            if (body is { } boss && id != 0)
+            {
+                uint bossId = id;
+                void ClearBoss(GameArea current)
+                {
+                    if (boss.DamageImmune)
+                        CampaignBossHelpers.ClearInvulnerableOnUnload(current, bossId, boss);
+                }
+                if (area.Driven && !area.Owned) area.Defer(ClearBoss);
+                else ClearBoss(area);
+            }
             foreach (var p in players)
                 foreach (var fx in visuals)
                 {
@@ -445,7 +661,16 @@ static partial class Sirus
                     if (!p.Closed && !p.LeavingArea)
                         p.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(fx.Id), null, WorldId: fx.Id, RemovesObject: true));
                 }
-            visuals.Clear(); patches.Clear(); quads.Clear(); carry.Clear(); bound.Clear(); players.Clear();
+            foreach (var (p, npcId) in introEscapeNpcs)
+            {
+                p.RemoveBlocker(npcId);
+                lock (p.Npcs) p.Npcs.Remove(npcId);
+                if (!p.Closed && !p.LeavingArea)
+                    p.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(npcId), null,
+                        WorldId: npcId, RemovesObject: true));
+            }
+            visuals.Clear(); patches.Clear(); quads.Clear(); carry.Clear();
+            bound.Clear(); introEscapeNpcs.Clear(); players.Clear();
         }
         void ClearAllExposure()
         {

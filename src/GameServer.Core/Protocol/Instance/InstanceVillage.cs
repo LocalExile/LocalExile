@@ -92,6 +92,22 @@ public static class InstanceVillage
         MapDeviceCurrentMapName = 0x0d,
     }
 
+    /// <summary>Event byte <c>a</c> shared by S→C <c>0x02c9</c> subtags <c>0x0b</c>
+    /// (<see cref="ServerOp.ToastNotificationA"/>) and <c>0x0c</c> (<see cref="ServerOp.ToastNotificationB"/>)
+    /// (<c>FUN_141767f60</c>, <c>FUN_1404fc300</c>).</summary>
+    public enum ToastKind : byte
+    {
+        NoGold = 0,
+        ShipReturned = 1,
+        ShipCommandeered = 2,
+        RescuedShip = 3,
+        MapCompleted = 4,
+        MapPartiallyCompleted = 5,
+        MapRunnerLost = 6,
+        MapFailed = 7,
+        RescuedAtlasRunners = 8,
+    }
+
     public readonly record struct WorkerSkill(byte JobTypeRow, byte Rank);
 
     /// <summary>Shared <c>WorkerCore</c> (<c>0x1424c7ca0</c>): <c>Words.dat</c> keys, hourly wage, and job skills.</summary>

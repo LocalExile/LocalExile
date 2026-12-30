@@ -124,18 +124,18 @@ static class AtlasBosses
     internal const int EaterDashEffect = 10554;
     internal const int EaterDashSlamCastEffect = 10555;
     internal const int EaterDisintegrateBeamEffect = 7381;
+    internal const int EaterBeamTriggeredEffect = 7382;
+    internal const int EaterUberBeamEffect = 8273;
     internal const int EaterOmegaTentaclesEffect = 8269;
-    internal const int EaterTentacleCrossEffect = 10259;
-    internal const int EaterTentacleCrossAlternateEffect = 10260;
-    internal const int EaterTentacleArcEffect = 10262;
-    internal const int EaterTentacleArcAlternateEffect = 10263;
-    internal const int EaterTentacleUberEffect = 10264;
     internal const int EaterBonkedEffect = 8257;
     internal const int EaterDashSlamEffect = 7383;
     internal const int EaterSlamEffect = 7392;
     internal const int EaterDoomLaserEffect = 12193;
     internal const int EaterTentacleSlamEffect = 7400;
+    internal const int EaterSmallTentacleEffect = 7401;
     internal const int EaterUltimateNukeEffect = 7402;
+    internal const int EaterTentacleRetractEffect = 7403;
+    internal const int EaterTentacleEmergeEffect = 7404;
 
     internal const int ExarchBugBarrageCastEffect = 8250;
     internal const int ExarchMurderLanternCastEffect = 8251;
@@ -450,7 +450,7 @@ static class AtlasBosses
         // The Incarnation of Fear fights without a shielded phase (poewiki's moves; two live videos): a 75/50/25 gate kept
         // it standing at the arena centre for most of a fast kill.
         // Dread: its rose phases at 75/50/25% life, the uber's at 90/60/30% (poewiki); DreadFight runs them.
-        IsFear(variety) ? null
+        IsFear(variety) || IsEaterOfWorlds(variety) ? null
         : variety.Id == Shaper && level < 85 ? new([50, 25])
         : ElderFight.UsesShaperEscort(areaId, variety) ? new([25])
         : IsDread(variety) ? new(IsDreadUber(variety) ? [90, 60, 30] : [75, 50, 25])
@@ -495,10 +495,11 @@ static class AtlasBosses
     internal static readonly int[] BlackStarEffects = [UniqueMeleeEffect, BlackStarSpawnCasterEffect, BlackStarSpawnMeleeEffect,
         BlackStarFireLeapEffect, BlackStarFireLeapImpactEffect, BlackStarColdCascadeEffect, BlackStarCometBarrageEffect,
         BlackStarCometImpactEffect, BlackStarLaserSpearsEffect];
+    // GeometryTrigger patterns place the tentacles. Only the caster and hit skills need actor slots.
     internal static readonly int[] EaterEffects = [UniqueMeleeEffect, EaterDashEffect, EaterDashSlamCastEffect,
-        EaterDisintegrateBeamEffect, EaterOmegaTentaclesEffect, EaterTentacleCrossEffect, EaterTentacleArcEffect, EaterBonkedEffect, EaterDashSlamEffect, EaterSlamEffect,
-        EaterDoomLaserEffect, EaterTentacleSlamEffect, EaterUltimateNukeEffect,
-        EaterTentacleCrossAlternateEffect, EaterTentacleArcAlternateEffect, EaterTentacleUberEffect];
+        EaterDisintegrateBeamEffect, EaterOmegaTentaclesEffect, EaterUberBeamEffect, EaterBeamTriggeredEffect,
+        EaterBonkedEffect, EaterDashSlamEffect, EaterSlamEffect, EaterDoomLaserEffect, EaterTentacleSlamEffect,
+        EaterUltimateNukeEffect, EaterSmallTentacleEffect, EaterTentacleRetractEffect, EaterTentacleEmergeEffect];
     internal static readonly int[] ExarchEffects = [FireUniqueMeleeEffect, ExarchBugBarrageCastEffect, ExarchMurderLanternCastEffect,
         ExarchDashSlashCastEffect, ExarchFireWallEffect, ExarchSummonFlameWallEffect, ExarchPushFlameWallEffect,
         ExarchBugMortarEffect, ExarchLanternExplosionEffect, ExarchDashSlashEffect, ExarchLanternExplosionUberEffect];
@@ -632,7 +633,8 @@ static class AtlasBosses
         return [.. effects.Select(effect =>
         {
             var use = Attack(player, variety, level, effect, attack);
-            int rank = IsShaper(variety) ? catalog.MonsterEffectLevel(effect, level) : level;
+            int rank = IsShaper(variety) || IsEaterOfWorlds(variety)
+                ? catalog.MonsterEffectLevel(effect, level) : level;
             return catalog.FindByRow(Skill(variety, effect), effect, rank,
                 effect == ShaperSummonFragmentEffect ? MonsterActionSkillStats(player, effect, level, use)
                     : WithBehaviourVariation(player, effect, use.SkillStats()));
@@ -710,7 +712,8 @@ static class AtlasBosses
         var catalog = Game.SkillsFor(player);
         var (min, max) = Monsters.BaseDamage(variety, (byte)Math.Clamp(level, 1, 100)) ?? (1, 1);
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
-        int rank = IsShaper(variety) || effect is 6094 or 6107 ? catalog.MonsterEffectLevel(effect, level) : level;
+        int rank = IsShaper(variety) || IsEaterOfWorlds(variety) || effect is 6094 or 6107
+            ? catalog.MonsterEffectLevel(effect, level) : level;
         var damage = catalog.HitDamage(effect, rank);
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
@@ -718,7 +721,11 @@ static class AtlasBosses
         // Dread's spells interpolate their base damage at the monster's level (StatInterpolations 3), and a skill with
         // one gem-level row hands its level-1 values through HitDamage (Ember Tendril 1, Eyebeam 8-12, live
         // 2026-12-10). GolemData computes them at the actor's level from the row's own effectiveness.
-        if (IsDread(variety) && !melee && InterpolatedSpellDamage(catalog, effect, level) is { } spell) damage = spell;
+        // The Eater's spells use actor level too. The dash slam gains a distinct second row at level 85.
+        if ((IsDread(variety) && !melee || effect is EaterUltimateNukeEffect or EaterDoomLaserEffect
+                or EaterDisintegrateBeamEffect or EaterBeamTriggeredEffect or EaterDashSlamEffect or EaterSlamEffect)
+            && InterpolatedSpellDamage(catalog, effect, level) is { } spell)
+            damage = spell;
         double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
         double reach = melee ? variety.AttackRange : 45;
         if (melee && swing is not null) return swing with { SkillId = Skill(variety, effect), Scripted = true };
@@ -744,6 +751,13 @@ static class AtlasBosses
             && catalog.MonsterContactPool(variety.Id, animation) is { Length: > 0 } pool)
             seconds = pool.Max(clip => clip.LengthMs) / 1000.0;
         var conversion = new DamageConversion();
+        if (effect is EaterTentacleSlamEffect or EaterSmallTentacleEffect
+            or EaterTentacleEmergeEffect or EaterTentacleRetractEffect)
+        {
+            damage = damage.Scale(catalog.DamageCoefficients(effect, rank).Base / 10000d);
+            conversion.AddSkill(DamageType.Physical, DamageType.Lightning,
+                Get(Stat.SkillPhysicalDamagePctToConvertToLightning));
+        }
         if (Get(Stat.BasePhysicalDamagePctToConvertToFire) is > 0 and var toFire)
             conversion.AddSkill(DamageType.Physical, DamageType.Fire, toFire);
         if (Get(Stat.BasePhysicalDamagePctToConvertToCold) is > 0 and var toCold)
@@ -755,6 +769,8 @@ static class AtlasBosses
             projectile = projectile with { Count = 1 + Get(Stat.NumberOfAdditionalProjectiles) };
         if (effect is BulletHellEffect or >= UberBulletHellFirst and <= UberBulletHellLast)
             projectile = BulletHellShot with { Count = 1 + Get(Stat.NumberOfAdditionalProjectiles) };
+        // GAConsumeBossTentacleSlam's level-85 AdditionalFlags are separate from EffectStats.
+        bool uberTentacle = effect == EaterTentacleSlamEffect && rank >= 2;
         return new MonsterAttack(Skill(variety, effect), seconds, reach, damage)
         {
             Effect = effect is AcceleratingProjectilesEffect or FragmentProjectilesEffect ? effect : null,
@@ -762,7 +778,9 @@ static class AtlasBosses
             Scripted = true,
             Ranged = projectile is not null,
             Projectile = projectile,
-            CannotBeBlockedDodgedOrSuppressed = Get(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
+            GuaranteedAccuracy = uberTentacle,
+            CannotBeBlockedDodgedOrSuppressed = uberTentacle || Get(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
+            CannotStun = IsEaterOfWorlds(variety) && Get(Stat.CannotStun) != 0,
             Ailments = IncomingAilmentSettings(Get),
             // voll_slam_damage_+%_final_at_centre (GABenevolenceTeleSlam 100): more damage in the area's inner third.
             DamageMoreAtAreaCentre = Get(Stat.VollSlamDamagePlusPctFinalAtCentre),
@@ -864,6 +882,7 @@ static class AtlasBosses
         public bool OnSearingRune;
         public double SearingRuneUntil;
         public bool EaterDrowning;
+        public int EaterDrowningSlow;
         /// <summary>In an Incarnation of Fear's orb: zangerboss_orb_degen's cannot_recover_life and no_energy_shield_recovery.</summary>
         public bool FearOrbFire;
         public int InescapableDoomStacks;
@@ -912,6 +931,9 @@ static class AtlasBosses
                 + 5 * state.InescapableDoomStacks;
         if (state.EaterDrowning)
             sources[Stat.MovementVelocityPlusPct] = sources.GetValueOrDefault(Stat.MovementVelocityPlusPct) - 35;
+        if (state.EaterDrowningSlow != 0)
+            sources[Stat.ActionSpeedMinusPct] = sources.GetValueOrDefault(Stat.ActionSpeedMinusPct)
+                + state.EaterDrowningSlow;
         if (state.FearOrbFire)
         {
             sources[Stat.CannotRecoverLife] = sources.GetValueOrDefault(Stat.CannotRecoverLife) + 1;
@@ -1011,7 +1033,8 @@ static class AtlasBosses
     internal static void ClearPlayerEffects(Player player)
     {
         if (!PlayerEffects.TryGetValue(player, out var state)) return;
-        if (state.ZanaBubble) MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (state.ZanaBubble || state.EaterDrowningSlow != 0 || state.InescapableDoomStacks != 0)
+            MarkPlayerStats(player, PlayerStatStep.Sources);
         state.ZanaBubble = false;
         state.HungerDrowningStacks = 0;
         state.SolarFlareStacks = 0;
@@ -1021,6 +1044,7 @@ static class AtlasBosses
         state.OnSearingRune = false;
         state.SearingRuneUntil = 0;
         state.EaterDrowning = false;
+        state.EaterDrowningSlow = 0;
         state.FearOrbFire = false;
         state.InescapableDoomStacks = 0;
         if (player.Closed) return;
@@ -1151,9 +1175,9 @@ internal sealed class AtlasEncounters : IEncounter
 
     public Task Leaving(Player player)
     {
-        AtlasBosses.ClearPlayerEffects(player);
-        // A later re-entry is a new stay: Bind must send its own bar again.
+        // Unbind first so an in-flight pulse cannot reapply a buff after it is cleared.
         foreach (var fight in fights.Values.ToArray()) fight.Unbind(player);
+        AtlasBosses.ClearPlayerEffects(player);
         return Task.CompletedTask;
     }
 

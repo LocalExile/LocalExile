@@ -543,375 +543,970 @@ sealed class BlackStarFight(uint id, SpawnedMonster boss, Player player) : Atlas
 }
 
 /// <summary>
-/// The Eater of Worlds (<c>ConsumeBoss</c> in <c>MapWorldsPrimordialBoss4</c>): Hunger beam, tentacle slams, chasing
-/// drown orbs, and the Inescapable Doom energized sphere phase (walk onto all spheres to disarm before detonation).
+/// The Eater of Worlds (<c>ConsumeBoss</c> in <c>MapWorldsPrimordialBoss4</c>): Hunger slam, beam, tentacles, chasing
+/// drown orbs, and the Inescapable Doom energized sphere phase (hold each circle to interrupt the slam).
 /// </summary>
-internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player player)
+    : AtlasBossFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/thetangle/ao/";
     const string BeamBlastArt = Art + "beam_blast.ao";
-    const string FocusBeamArt = Art + "focus_beam.ao";
-    const string FusionChargeArt = Art + "fusion_charge_beam.ao";
+    const string DoomCircleArt = Art + "focus_beam_AoE.ao";
+    const string DoomImpactArt = Art + "beam_hit_aoe.ao";
     const string FusionExplodeArt = Art + "fusion_beam_explode.ao";
-    const string EnergizedOrbArt = Art + "mega_beam_orb.ao";
     const string ChasingOrbArt = Art + "chasing_orb.ao";
     internal const string DrownArt = ChasingOrbArt;
     const string SlamArt = Art + "slam.ao";
-    const string TentacleHoleArt = Art + "tentacle_hole.ao";
-    const string TeleportInArt = Art + "teleport_in.ao";
-    const string TeleportOutArt = Art + "teleport_out.ao";
 
     protected override string Name => "[EaterOfWorlds]";
-    protected override ushort ImmunityRow => AtlasBosses.ElderImmunityRow;
-    protected override string ShieldArt => FusionChargeArt;
-    protected override string ShieldOffArt => TeleportInArt;
+    protected override bool ShowBarOnBind => !boss.EntranceGrace;
+    const double EntranceDuration = 2.8, EntranceRange = 70;
+    const uint EntranceIdle = 7, Entrance = 6, Idle = 10;
+    double? emergeAt;
+
+    // The authored mapboss marker is away from ArenaMiddle. Only Doom uses the middle.
+    protected override async Task<bool> HoldIntro(Player player, double now)
+    {
+        if (!boss.EntranceGrace) return false;
+        if (boss.Life == boss.MaxLife)
+        {
+            if (emergeAt is null)
+            {
+                var at = boss.Walk.Position(now);
+                if (!Watchers().Any(p => Awake(p) && DrownOrbs.CanTarget(p)
+                    && Distance(at, p.Walk.Position(now)) <= EntranceRange)) return true;
+                emergeAt = now;
+                await FaceDirection(Facing(at, Stage(player)));
+                await SetMonsterStateAsync(player, id, boss, "emerge", 1);
+                await PlayBossClip(Entrance);
+                await BeginMavenIntro(player, now);
+                return true;
+            }
+            if (now - emergeAt.Value < EntranceDuration) return true;
+        }
+        boss.EntranceGrace = false;
+        boss.BossBarShown = true;
+        await PlayBossClip(Idle);
+        return false;
+    }
+
+    // Invisible cannot_be_damaged. Elder's buff would cover the caster in a crystal shell.
+    protected override ushort ImmunityRow => 350;
 
     (int X, int Y)? stage;
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
-    double nextMelee, nextBeam, nextTentacles, nextDashSlam, nextDrownOrb, nextChase;
-    double nextDrownTick;
-    readonly List<(double At, (int X, int Y) Where, MonsterAttack Attack)> tentacleEmerges = [];
-    int tentaclePattern;
-    readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
-    // Chasing drown orbs.
-    readonly List<DrownOrb> drownOrbs = [];
-    sealed class DrownOrb(uint fx, (int X, int Y) at, double ends)
+    readonly DrownOrbs.Exposure drowning = new();
+    List<DrownOrb> drownOrbs = [];
+    // Provisional timing and distances. The chasing_orb end clip lasts 625 ms.
+    const double DrownLifetime = 30, DrownFade = 0.625;
+    sealed class DrownOrb(uint fx, (int X, int Y) at, double expires)
     {
-        public uint Fx = fx;
+        public readonly uint Fx = fx;
         public (int X, int Y) At = at;
-        public double Ends = ends;
-        public double NextMove;
+        public double NextMove, Expires = expires, Travel = DrownOrbs.ChaseInterval;
+        public bool Retiring, Shrinking;
+        public (int X, int Y) From = at;
+        public (int X, int Y) Position(double now)
+        {
+            double t = Math.Clamp((NextMove - now) / Travel, 0, 1);
+            return (At.X + (int)Math.Round((From.X - At.X) * t), At.Y + (int)Math.Round((From.Y - At.Y) * t));
+        }
     }
 
-    // Inescapable Doom energized sphere intermission.
+    // Inescapable Doom. ControlZone requires continuous occupancy, regardless of party size.
+    // At unit scale the inner edge of the Maven ring is 119.65 world units, or 11 cells.
+    const double DoomDuration = 20, ChargeTime = 0.5, SphereRadius = 11;
+    const double ChannelDelay = 2.8, ChannelDuration = DoomDuration - ChannelDelay;
+    const double InitialDoomRadius = 10, FinalDoomRadius = 40;
+    const double PulseInterval = 0.5, LaserDebuffDuration = 2.5;
+    const string MavenOrb = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Maven_orb/";
+    const string SphereCore = "Metadata/Effects/Spells/monsters_effects/monster_mods/light/glowhand_light.ao";
+    const double GlintInterval = 3.5, GlintDuration = 0.45;
+    const ushort EaterSpeaker = 539, MavenSpeaker = 493;
+    sealed class DoomSphere((int X, int Y) at, uint fx, uint ring, int surfaceSteps)
+    {
+        public readonly (int X, int Y) At = at;
+        public readonly uint Fx = fx, Ring = ring;
+        public uint Marker { get; init; }
+        // ConsumeBossMavenOrbMarkers.ot renders the orb 50 units above the floor.
+        // A standalone effect does not inherit that offset. Leave the ring on the floor.
+        readonly (int I, float F) height =
+            BlobWriter.FixedHeight((float)(-surfaceSteps * WorldUnits.PerHeightStep - 50));
+        public double? Since;
+        public bool Charged;
+        public uint GlowFx, CoreFx, GlintFx;
+        public double NextGlint;
+        // rig.ao appends idle_on_01 to the six rig.amd clips. It keeps the orb visible
+        // while drawing the inward sparks. The bare charging clip only plays the sound.
+        public uint Clip => Since.HasValue ? 6u : 4u;
+
+        public EffectObject Orb(string art, uint clip) => new(At.X, At.Y, art)
+        {
+            Scale = 0.5f, AnimatedFlags = 9, AnimationId = clip,
+            Flags0 = 4, AnimationWord = unchecked((uint)height.I), AnimationValue = height.F
+        };
+
+        public byte[] Create()
+        {
+            var orb = Orb(MavenOrb + "rig.ao", Clip);
+            return InstanceEntities.CreateObject(Fx, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                orb.Blob());
+        }
+    }
+
+    const double FirstDoomCheck = 30;
+    readonly bool uberArena = IsUber(player);
+    int uberRounds;
+    // Measured from the end of one channel to the start of the next, before attack recovery.
+    double DoomInterval => uberArena ? 32.5 : 60;
+    double? firstCheckAt, nextDoomAt;
     bool doomPhase;
-    double doomDetonateAt, nextDoomPulse;
-    (int X, int Y) doomOrigin;
+
+    protected override bool IntermissionDue(double now)
+    {
+        if (doomPhase) return true;
+        if (nextDoomAt is double due) return now >= due;
+
+        // Sample life on the combat clock (30, 60, 90 ... seconds from the reveal).
+        // Passing 75% between checks neither caps damage nor starts a shield.
+        double check = firstCheckAt ??= now + FirstDoomCheck;
+        if (now < check) return false;
+        if ((ulong)boss.Life * 4 <= (ulong)boss.MaxLife * 3)
+        {
+            // Latch this check. While queued, Step still ticks the current attack
+            // but cannot select another one, even if the Eater regains life.
+            nextDoomAt = now;
+            return true;
+        }
+        firstCheckAt = check + (Math.Floor((now - check) / FirstDoomCheck) + 1) * FirstDoomCheck;
+        return false;
+    }
+
+    double doomDetonateAt, nextDoomPulse, orbAt, channelAt, mavenCueAt, consumeCueAt;
+    int doomStarWave;
+    (int X, int Y) doomAim, doomFrom;
+    float? doomFacing;
+    double doomRadius;
     Player? doomTarget;
-    uint doomBeamFx;
-    readonly Dictionary<Player, int> doomStacks = [];
-    readonly List<(uint Fx, (int X, int Y) At)> spheres = [];
+    uint doomBeamFx, doomCircleFx, doomPulseFx, doomImpactFx;
+    double beamLoopAt, nextBeamFlash;
+    readonly System.Collections.Concurrent.ConcurrentDictionary<Player, double> doomExpires = new();
+    List<DoomSphere> spheres = [];
 
     protected override async Task Ticks(Player player, double now)
     {
-        foreach (var hit in pending.Where(p => p.At <= now).ToArray())
+        if (uberArena && await TickUber(player, now)) return;
+        await TickAttacks(player, now);
+        if (mavenIntro != MavenIntro.None)
         {
-            pending.Remove(hit);
-            await Effect(player, hit.Where, hit.ImpactArt, 1.5);
-            foreach (var peer in Watchers())
-                if (Distance(peer.Walk.Position(now), hit.Where) <= hit.Radius)
-                    await Hit(peer, hit.Attack, hit.Where);
+            // An early hit unlocks small tentacles even if the Eater recovers.
+            if (!openingHit && !boss.EntranceGrace) openingHit = TookOpeningDamage();
+            await TickMavenIntro(now);
         }
-
-        foreach (var tentacle in tentacleEmerges.Where(tentacle => tentacle.At <= now).ToArray())
+        if (finale is not null) await TickFinale(player, now);
+        var watchers = Watchers();
+        if (uberArena)
         {
-            tentacleEmerges.Remove(tentacle);
-            await Effect(player, tentacle.Where, TentacleHoleArt, 1.6);
-            pending.Add((now + 0.85, tentacle.Where, 6, tentacle.Attack, SlamArt));
+            if (!boss.EntranceGrace) await TickStalkers(player, now, watchers);
+            return;
         }
-
-        if (doomPhase && now >= nextDoomPulse && now < doomDetonateAt)
-            await DoomPulse(player, now);
-
-        // Advance chasing drown orbs and track Drowning debuff independently per player.
         foreach (var orb in drownOrbs.ToArray())
         {
-            if (orb.Ends <= now)
+            if (watchers.Length == 0 || now >= orb.Expires)
             {
                 drownOrbs.Remove(orb);
                 await RemoveEffect(orb.Fx);
                 continue;
             }
-            var target = Watchers().MinBy(p => Distance(orb.At, p.Walk.Position(now)));
-            if (target is null) continue;
-            if (now >= orb.NextMove)
+            if (now >= orb.Expires - DrownFade)
             {
-                orb.NextMove = now + DrownOrbs.ChaseInterval;
-                orb.At = DrownOrbs.Chase(player, orb.At, target.Walk.Position(now));
-                await RemoveEffect(orb.Fx);
-                orb.Fx = await Effect(player, orb.At, ChasingOrbArt, Math.Max(0.8, orb.Ends - now), DrownOrbs.Scale);
+                if (!orb.Shrinking)
+                {
+                    orb.Retiring = orb.Shrinking = true;
+                    await ShrinkDrownOrb(orb, now);
+                }
+                continue;
             }
+            if (now < orb.NextMove) continue;
+            var target = watchers.Where(DrownOrbs.CanTarget).MinBy(p => Distance(orb.At, p.Walk.Position(now)));
+            var to = target is null ? orb.At : DrownOrbs.Stalk(target, orb.At, now);
+            await MoveDrownOrb(orb, orb.At, to, now, DrownOrbs.ChaseInterval);
         }
-        MonsterAttack? drownTick = null;
-        // The drown hit ticks like the other ground degens (0.6 s), not every frame.
-        bool drownTickDue = now >= nextDrownTick;
         foreach (var peer in Present())
         {
-            var touching = peer.PlayerLife > 0
-                ? drownOrbs.FirstOrDefault(orb => DrownOrbs.Touches(peer.Walk.Position(now), orb.At))
-                : null;
-            if (touching is not null)
+            var here = peer.Walk.Position(now);
+            bool touching = drownOrbs.Any(o => !o.Retiring && DrownOrbs.InReach(here, o.Position(now)));
+            await drowning.Step(peer, id, now, touching);
+        }
+    }
+
+    async Task MoveDrownOrb(DrownOrb orb, (int X, int Y) from, (int X, int Y) to, double now, double travel)
+    {
+        orb.From = from;
+        orb.At = to;
+        orb.Travel = travel;
+        orb.NextMove = now + travel;
+        if (to == from) return;
+        await SendVisual(Present(), peer => SendWorldRecord(peer, orb.Fx,
+            InstanceProtocol.MoveTo(orb.Fx, to.X, to.Y, (float)travel, InstanceProtocol.FollowTerrain), null));
+        // Keep the latest endpoint for returning viewers.
+        area.Objects.ReplaceCreate(orb.Fx, InstanceEntities.CreateObject(orb.Fx,
+            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), DrownOrbEffect(to).Blob()));
+    }
+
+    async Task ShrinkDrownOrb(DrownOrb orb, double now)
+    {
+        var end = DrownOrbEffect(orb.At) with { AnimationId = 0 };
+        area.Objects.ReplaceCreate(orb.Fx, InstanceEntities.CreateObject(orb.Fx,
+            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), end.Blob()));
+        var data = ScaleOverTimeData(DrownOrbs.Scale, 0.01f,
+            (float)(now - (orb.Expires - DrownFade)), (float)DrownFade);
+        await SendVisual(Present(), async peer =>
+        {
+            await SendWorldRecord(peer, orb.Fx, InstanceProtocol.AnimationUpdate(orb.Fx, 0, 0), null);
+            await SendWorldRecord(peer, orb.Fx, InstanceEntities.AddTask(orb.Fx, ScaleOverTimeTaskId, data), null);
+        });
+    }
+
+    static EffectObject DrownOrbEffect((int X, int Y) at) => new(at.X, at.Y, DrownArt)
+    {
+        Scale = DrownOrbs.Scale, Flags0 = EffectObject.FixedRotation, AnimatedFlags = 9, AnimationId = 1
+    };
+
+    async Task SpawnDrownOrb(Player player, double now)
+    {
+        const string spawner = "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBossStalkerOrbSpawner";
+        var points = CampaignBossHelpers.AreaPlacements(player).Of(spawner)
+            .Where(p => player.Layout.WalkableFor(p.X, p.Y, 0) && !player.Barrier.Contains((p.X, p.Y)))
+            .Where(p => !drownOrbs.Any(orb => DrownOrbs.InReach((p.X, p.Y), orb.Position(now))))
+            .Select(p => (p.X, p.Y)).ToArray();
+        if (points.Length == 0) return;
+        var at = points[AreaRng(player).Next(points.Length)];
+        uint fx = await Effect(player, DrownOrbEffect(at), DrownLifetime);
+        lock (players)
+            if (fx != 0 && Running) drownOrbs.Add(new DrownOrb(fx, at, now + DrownLifetime));
+    }
+
+    static bool IsUber(Player player) => MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4184 };
+
+    List<(int X, int Y)> SphereSites(Player player, (int X, int Y) centre)
+    {
+        // PrimordialBoss4's room places 29 possible Maven orb markers across the arena.
+        var rng = AreaRng(player);
+        var markers = CampaignBossHelpers.AreaPlacements(player).Of(MarkerType).ToArray();
+        rng.Shuffle(markers.AsSpan());
+        // Three rounds were observed on Uber. Keep the last count for later rounds.
+        int count = !uberArena || uberRounds == 0 ? 6 : uberRounds == 1 ? 7 : 9;
+        List<(int X, int Y)> sites = [];
+        void Attempt((int X, int Y) at)
+        {
+            if (player.Layout.WalkableFor(at.X, at.Y, 0) && !player.Barrier.Contains(at)
+                && sites.All(p => Distance(at, p) > 2 * SphereRadius))
+                sites.Add(at);
+        }
+        foreach (var point in markers)
+        {
+            Attempt((point.X, point.Y));
+            if (sites.Count == count) return sites;
+        }
+        // A fight outside the authored arena can lack the marker layer.
+        for (int i = 0; i < 128 && sites.Count < count; i++)
+        {
+            var at = (centre.X + rng.Next(-65, 66), centre.Y + rng.Next(-65, 66));
+            if (Distance(at, centre) is >= 18 and <= 65) Attempt(at);
+        }
+        return sites;
+    }
+
+    // TangledBoss/rig.amd. The stagger is only an animation. Ordering Bonked as a spell in
+    // the default stance requests a missing SpellBuff clip and can land a second hit.
+    const uint SlamClip = 11, ChannelClip = 12, StartClip = 13, StaggerClip = 14;
+    Task PlayBossClip(uint clip) => SendVisual(Present().Where(Awake), peer =>
+        SendWorldRecord(peer, id, InstanceProtocol.AnimationUpdate(id, 0, clip), null));
+
+    protected override void OnUnbound(Player player)
+    {
+        if (uberArena)
+        {
+            fallen.Remove(player);
+            if (!boss.EntranceGrace && Watchers().Length == 0) pausedAt ??= lastActive;
+        }
+        drowning.Forget(player);
+        doomExpires.TryRemove(player, out _);
+        if (doomTarget == player) doomTarget = null;
+    }
+
+    async Task ChargeSpheres(Player player, Player[] watchers, double now)
+    {
+        foreach (var sphere in spheres)
+        {
+            if (sphere.Charged)
             {
-                await DrownOrbs.Touch(peer, id);
-                if (drownTickDue)
+                if (now >= sphere.NextGlint)
                 {
-                    drownTick ??= Attack(player, AtlasBosses.EaterSlamEffect) with { Damage = Attack(player, AtlasBosses.EaterSlamEffect).Damage.Scale(0.25) };
-                    await Hit(peer, drownTick, touching.At);
+                    sphere.NextGlint = now + GlintInterval;
+                    sphere.GlintFx = await Effect(player, sphere.Orb(MavenOrb + "rig.ao", 0) with { Scale = 0.12f },
+                        Math.Min(GlintDuration, doomDetonateAt - now));
                 }
+                continue;
             }
-            else await DrownOrbs.Release(peer);
-        }
-        if (drownTick is not null) nextDrownTick = now + DrownOrbs.HitInterval;
-    }
+            bool occupied = watchers.Any(p =>
+                Distance(p.Walk.Position(now), sphere.At) <= SphereRadius && !InGracePeriod(p));
+            if (!occupied && !sphere.Since.HasValue) continue;
+            if (!occupied) sphere.Since = null;
+            else if (!sphere.Since.HasValue) sphere.Since = now;
+            else if (now - sphere.Since.Value >= ChargeTime)
+            {
+                sphere.Charged = true;
+                sphere.Since = null;
+                await RemoveEffect(sphere.Ring);
+                // The charged loop strobes. Keep a separate white centre between short glints.
+                await Effect(player, sphere.Orb(MavenOrb + "charge_complete.ao", 2) with { Scale = 0.24f }, 0.65);
+                sphere.NextGlint = now + GlintInterval;
+                double life = doomDetonateAt - now + LinkLifetime;
+                // Offset the second light so the animated shell cannot dim the whole core at once.
+                var light = sphere.Orb(SphereCore, 1);
+                sphere.GlowFx = await Effect(player, light with { Scale = 0.61f }, life);
+                sphere.CoreFx = await Effect(player, light with { Scale = 0.53f, Rotation = MathF.PI / 2 }, life);
+                if (sphere.Marker == 0)
+                    await Effect(player, sphere.At, Art + "maven_orb_radius.ao", 0.5, animation: 0);
+            }
+            else continue;
 
-    protected override async Task Act(Player player, double now)
-    {
-        var watchers = Watchers();
-        if (watchers.Length == 0) return;
-        var pos = boss.Walk.Position(now);
-        var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
-        var playerAt = target.Walk.Position(now);
-        double distance = Distance(pos, playerAt);
-
-        if (distance <= Math.Min(18, Variety.AttackRange) && now >= nextMelee)
-        {
-            nextMelee = now + Variety.AttackMs / 1000.0 + 0.35;
-            Swing(player, AtlasBosses.UniqueMeleeEffect);
-            return;
-        }
-        if (now >= nextBeam && distance <= 65)
-        {
-            nextBeam = now + 11;
-            var beam = Attack(player, AtlasBosses.EaterDisintegrateBeamEffect);
-            Swing(player, AtlasBosses.EaterDisintegrateBeamEffect);
-            await Effect(player, pos, FocusBeamArt, 2.2, 1.5f);
-            await Effect(player, playerAt, BeamBlastArt, 2.2, 1.4f);
-            pending.Add((now + 1.1, playerAt, 10, beam with { Damage = beam.Damage.Scale(1.35) }, BeamBlastArt));
-            return;
-        }
-        if (now >= nextTentacles)
-        {
-            nextTentacles = now + 13;
-            QueueTentacleWaves(player, target, pos, playerAt, now);
-            return;
-        }
-        if (now >= nextDashSlam && distance is > 16 and < 65)
-        {
-            nextDashSlam = now + 15;
-            await Effect(player, pos, TeleportOutArt, 1.0);
-            Swing(player, AtlasBosses.EaterDashSlamCastEffect);
-            var to = player.Layout.Near(playerAt);
-            await Teleport(player, to, now);
-            await Effect(player, to, TeleportInArt, 1.0);
-            var dashSlam = Attack(player, AtlasBosses.EaterDashSlamEffect);
-            pending.Add((now + 0.85, to, 11, dashSlam with { Damage = dashSlam.Damage.Scale(1.3) }, SlamArt));
-            return;
-        }
-        if (now >= nextDrownOrb && drownOrbs.Count < 2)
-        {
-            nextDrownOrb = now + 16;
-            var orbAt = player.Layout.Near((pos.X + (playerAt.X - pos.X) / 2, pos.Y + (playerAt.Y - pos.Y) / 2));
-            uint fx = await Effect(player, orbAt, DrownArt, 10, 1.2f);
-            drownOrbs.Add(new DrownOrb(fx, orbAt, now + 10));
-            return;
-        }
-        if (distance > 18 && now >= nextChase)
-        {
-            nextChase = now + 0.75;
-            double fraction = Math.Clamp((distance - 15) / distance, 0, 1);
-            var chase = ((int)Math.Round(pos.X + (playerAt.X - pos.X) * fraction),
-                (int)Math.Round(pos.Y + (playerAt.Y - pos.Y) * fraction));
-            await Move(player, player.Layout.Near(chase), now);
+            await UpdateSphere(sphere);
         }
     }
 
-    void QueueTentacleWaves(Player player, Player target, (int X, int Y) from, (int X, int Y) at, double now)
+    async Task UpdateSphere(DoomSphere sphere)
     {
-        bool uber = MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4184 };
-        int effect = uber ? AtlasBosses.EaterTentacleUberEffect : (tentaclePattern++ % 4) switch
-        {
-            0 => AtlasBosses.EaterTentacleCrossEffect,
-            1 => AtlasBosses.EaterTentacleArcEffect,
-            2 => AtlasBosses.EaterTentacleCrossAlternateEffect,
-            _ => AtlasBosses.EaterTentacleArcAlternateEffect,
-        };
-        var windup = Attack(player, effect);
-        var slam = Attack(player, AtlasBosses.EaterTentacleSlamEffect);
-        SwingWith(target, windup with { NoContact = true }, effect);
-        double heading = Math.Atan2(at.Y - from.Y, at.X - from.X);
-        foreach (var (delay, x, y) in TentacleWaves(effect, heading))
-        {
-            var cell = (X: at.X + x, Y: at.Y + y);
-            var where = player.Layout.Walkable?.Invoke(cell.X, cell.Y) == false ? player.Layout.Near(cell) : cell;
-            tentacleEmerges.Add((now + windup.Seconds + delay, where, slam));
-        }
+        if (sphere.Marker != 0) await SetMarker(sphere, true);
+        area.Objects.ReplaceCreate(sphere.Fx, sphere.Create());
+        await SendVisual(Present(), peer => SendWorldRecord(peer, sphere.Fx,
+            InstanceProtocol.AnimationUpdate(sphere.Fx, 0, sphere.Clip), null));
     }
 
-    // GeometryTrigger 300/301 have two groups at 100 ms, 303/304 sweep opposite arcs in four groups
-    // at 300 ms, and 309 uses six separated pairs. The arena projects those patterns onto walkable cells.
-    internal static IEnumerable<(double Delay, int X, int Y)> TentacleWaves(int effect, double heading)
+    async Task ClearDoom(Player peer)
     {
-        bool arcs = effect is AtlasBosses.EaterTentacleArcEffect or AtlasBosses.EaterTentacleArcAlternateEffect;
-        bool uber = effect == AtlasBosses.EaterTentacleUberEffect;
-        bool reverse = effect is AtlasBosses.EaterTentacleCrossAlternateEffect or AtlasBosses.EaterTentacleArcAlternateEffect;
-        int waves = uber ? 6 : arcs ? 4 : 2;
-        int count = uber ? 2 : arcs ? 6 : 4;
-        double interval = uber ? 1 : arcs ? 0.3 : 0.1;
-        for (int wave = 0; wave < waves; wave++)
-        for (int index = 0; index < count; index++)
-        {
-            double angle = heading + (arcs
-                ? (reverse ? -1 : 1) * (Math.PI / 2 + wave * Math.Tau / 15) + index * Math.PI / count
-                : (reverse ? 1 - wave : wave) * Math.PI / 4 + index * Math.Tau / count);
-            double distance = arcs ? 16 + wave * 4 : 19;
-            double x = uber ? Math.Cos(heading) * (wave * 12 - 30) - Math.Sin(heading) * (index * 14 - 7)
-                : Math.Cos(angle) * distance;
-            double y = uber ? Math.Sin(heading) * (wave * 12 - 30) + Math.Cos(heading) * (index * 14 - 7)
-                : Math.Sin(angle) * distance;
-            yield return (wave * interval, (int)Math.Round(x), (int)Math.Round(y));
-        }
+        if (!doomExpires.TryRemove(peer, out _)) return;
+        AtlasBosses.EffectsOf(peer).InescapableDoomStacks = 0;
+        peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterLaserRow, id);
+        await RefreshPlayerStats(peer);
     }
 
-    async Task DoomPulse(Player player, double now)
+    async Task DoomPulse(Player player, Player[] watchers, double now)
     {
-        nextDoomPulse = now + 0.5;
-        var watchers = Watchers();
-        if (doomTarget is null || !watchers.Contains(doomTarget))
-            doomTarget = watchers.MinBy(peer => Distance(doomOrigin, peer.Walk.Position(now)));
-        if (doomTarget is null) return;
-        var aim = doomTarget.Walk.Position(now);
-        double dx = aim.X - doomOrigin.X, dy = aim.Y - doomOrigin.Y;
-        double length = Math.Sqrt(dx * dx + dy * dy);
-        if (length < 1) return;
-
-        if (doomBeamFx != 0) await RemoveEffect(doomBeamFx);
-        doomBeamFx = await Effect(player, aim, FocusBeamArt, 0.7);
+        // Use the same continuous radius the client displays at contact.
+        doomRadius = DoomRadius(now);
         var attack = Attack(player, AtlasBosses.EaterDoomLaserEffect);
         foreach (var peer in watchers)
         {
-            if (InGracePeriod(peer)) continue;
-            var at = peer.Walk.Position(now);
-            double x = at.X - doomOrigin.X, y = at.Y - doomOrigin.Y;
-            double along = (x * dx + y * dy) / length;
-            if (along < 0 || along > 65 || Math.Abs(x * dy - y * dx) / length > 4) continue;
-
-            int old = doomStacks.GetValueOrDefault(peer);
-            int stacks = Math.Min(10, old + 1);
-            if (stacks != old)
+            if (InGracePeriod(peer) || Distance(peer.Walk.Position(now), doomAim) > doomRadius) continue;
+            bool changed;
+            lock (players)
             {
-                doomStacks[peer] = stacks;
-                AtlasBosses.EffectsOf(peer).InescapableDoomStacks = stacks;
-                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.EaterLaserRow, id, Stacks: (ushort)stacks));
-                await RefreshPlayerStats(peer);
+                if (!players.Contains(peer) || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) continue;
+                doomExpires[peer] = now + LaserDebuffDuration;
+                var state = AtlasBosses.EffectsOf(peer);
+                int stacks = Math.Min(10, state.InescapableDoomStacks + 1);
+                area.Buffs.Set(peer.Id, new(AtlasBosses.EaterLaserRow, id,
+                    Stacks: (ushort)stacks, U68: Buff.Seconds(LaserDebuffDuration)));
+                changed = stacks != state.InescapableDoomStacks;
+                state.InescapableDoomStacks = stacks;
             }
-            await Hit(peer, attack, doomOrigin);
+            if (changed) await RefreshPlayerStats(peer);
+            await Hit(peer, attack, doomAim);
+        }
+
+        // Resolve the visible circle before moving it. A running player can outrun the growing field.
+        var from = doomAim;
+        doomFrom = from;
+        var target = doomTarget;
+        if (target is null || !watchers.Contains(target) || !DrownOrbs.CanTarget(target))
+            doomTarget = target = watchers.Where(DrownOrbs.CanTarget)
+                .MinBy(p => Distance(doomAim, p.Walk.Position(now)));
+        if (target is not null)
+        {
+            var aim = target.Walk.Position(now);
+            double step = Math.Min(1, 6 / Math.Max(1, Distance(aim, doomAim)));
+            doomAim = (doomAim.X + (int)Math.Round((aim.X - doomAim.X) * step),
+                doomAim.Y + (int)Math.Round((aim.Y - doomAim.Y) * step));
+        }
+        nextDoomPulse = now + PulseInterval;
+        if (doomBeamFx != 0 && now >= nextBeamFlash)
+        {
+            // The 1.25 s pulse has its own landing inside the moving ring. It is visual only.
+            nextBeamFlash = now + 3 * PulseInterval;
+            await SplashDoomBeam(player, now);
+        }
+        if (from != doomAim)
+            await SendVisual(Present(), peer => SendWorldRecord(peer, doomCircleFx,
+                InstanceProtocol.MoveTo(doomCircleFx, doomAim.X, doomAim.Y, (float)PulseInterval,
+                    InstanceProtocol.FollowTerrain), null));
+
+        // Retain the endpoint for late viewers. Existing viewers keep their animation and beam link.
+        area.Objects.ReplaceCreate(doomCircleFx, InstanceEntities.CreateObject(doomCircleFx,
+            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), DoomCircle(doomAim, doomRadius).Blob()));
+    }
+
+    double DoomElapsed(double now) => Math.Clamp(now - (doomDetonateAt - ChannelDuration), 0, ChannelDuration);
+    double DoomRadius(double now) =>
+        InitialDoomRadius + (FinalDoomRadius - InitialDoomRadius) * DoomElapsed(now) / ChannelDuration;
+
+    static EffectObject DoomCircle((int X, int Y) at, double radius) => new(at.X, at.Y, DoomCircleArt)
+    {
+        Scale = AreaArtScale(radius, DoomCircleArt), Flags0 = EffectObject.FixedRotation
+    };
+
+    // The ring is also the channel's endpoint. One native scale task keeps both effects alive
+    // while the Positioned component glides, without restarting the particles on each pulse.
+    async Task GrowDoomCircle(Player viewer, double elapsed)
+    {
+        if (viewer.LeavingArea || Program.OutputEnded(viewer) || !ReferenceEquals(viewer.Area, area)) return;
+        // A shared task is retained verbatim for entrants and would restart their growth at zero.
+        // Give each viewer just one task, starting at their own entry time.
+        var data = ScaleOverTimeData(AreaArtScale(InitialDoomRadius, DoomCircleArt),
+            AreaArtScale(FinalDoomRadius, DoomCircleArt), (float)elapsed, (float)ChannelDuration);
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = viewer;
+        try
+        {
+            await SendWorldRecord(viewer, doomCircleFx,
+                InstanceEntities.AddTask(doomCircleFx, ScaleOverTimeTaskId, data), null);
+            if (doomBeamFx != 0 && double.IsPositiveInfinity(beamLoopAt))
+                await SendWorldRecord(viewer, doomBeamFx, InstanceProtocol.AnimationUpdate(doomBeamFx, 0, 1), null);
+        }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { }
+        finally { Program.ViewOf.Value = previous; }
+    }
+
+    protected override async Task OnBound(Player viewer)
+    {
+        double now = AreaTime(viewer);
+        if (boss.EntranceGrace)
+        {
+            DeferBar(viewer);
+            if (!Awake(viewer)) return;
+            var previous = Program.ViewOf.Value;
+            Program.ViewOf.Value = viewer;
+            try
+            {
+                if (emergeAt.HasValue)
+                    await SendWorldRecord(viewer, id, InstanceProtocol.Orientation(id,
+                        Facing(boss.Walk.Position(now), Stage(viewer))), null);
+                await SendWorldRecord(viewer, id, InstanceProtocol.AnimationUpdate(id, 0,
+                    emergeAt.HasValue ? Entrance : EntranceIdle), null);
+                if (emergeAt is double start)
+                    await SendWorldRecord(viewer, id, InstanceProtocol.AnimationUpdate(id, 2,
+                        speed: (float)Math.Clamp(now - start, 0, EntranceDuration)), null);
+            }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { return; }
+            finally { Program.ViewOf.Value = previous; }
+        }
+        bool paused;
+        lock (players) paused = pausedAt.HasValue;
+        if (!paused && doomPhase && doomCircleFx != 0 && now < doomDetonateAt)
+            await GrowDoomCircle(viewer, DoomElapsed(now));
+    }
+
+    // MoveTo interpolates the ring over one pulse. Look at the visible endpoint,
+    // independent of where the player has moved since the last pulse.
+    async Task FaceDoom((int X, int Y) centre, double now)
+    {
+        double t = Math.Clamp(1 - (nextDoomPulse - now) / PulseInterval, 0, 1);
+        double dx = doomFrom.X - centre.X + (doomAim.X - doomFrom.X) * t;
+        double dy = doomFrom.Y - centre.Y + (doomAim.Y - doomFrom.Y) * t;
+        if (dx * dx + dy * dy < 0.01) return;
+        float angle = (float)Math.Atan2(dx, -dy);
+        if (doomFacing is float last && Math.Abs(Math.IEEERemainder(angle - last, Math.Tau)) < 0.002) return;
+        doomFacing = angle;
+        await FaceDirection(angle);
+    }
+
+    // Publish the state snapshot once per shared frame and once per direct connection.
+    Task SetBeamState(Player player, int state)
+    {
+        if (!MonsterStateMachine.TrySet(player, id, boss, "beam", state, out var packet) || packet is null)
+            return Task.CompletedTask;
+        return SendVisual(Present(), peer => SendWorldRecord(peer, id, [.. packet],
+            $"0x02bc monster 0x{id:x} state beam={state}"));
+    }
+
+    async Task<uint> PublishBeam(Player player, BeamEffectObject beam, double until, Func<bool> current)
+    {
+        uint fx = player.TakeObjectId();
+        byte[] Create() => InstanceEntities.CreateObject(fx,
+            InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob());
+        return await PublishEffect(fx, Create, until, current) ? fx : 0;
+    }
+
+    async Task SplashDoomBeam(Player player, double now)
+    {
+        // Pick once per flash for the whole party. Keep the local impact in bounds
+        // at both ends of this tick's glide, including when the ring changes direction.
+        var rng = AreaRng(player);
+        double size = doomRadius * 0.30;
+        double limit = doomRadius - size;
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            double angle = rng.NextDouble() * Math.Tau;
+            var at = Polar(doomFrom, angle, Math.Sqrt(rng.NextDouble()) * limit);
+            double reach = Distance(doomFrom, at);
+            if (reach < size || reach > limit || Distance(doomAim, at) > limit
+                || !player.Layout.WalkableFor(at.X, at.Y, 0) || player.Barrier.Contains(at)) continue;
+            var beam = new BeamEffectObject(doomFrom.X, doomFrom.Y, 0,
+                at.X * BeamEffectObject.WorldPerCell, at.Y * BeamEffectObject.WorldPerCell, 0, 510);
+            doomPulseFx = await PublishBeam(player, beam, now + 1.25, () => doomPhase);
+            if (doomPulseFx == 0) return;
+            doomImpactFx = await Effect(player, at, DoomImpactArt, PulseInterval,
+                AreaArtScale(size, DoomImpactArt), (float)angle);
+            return;
         }
     }
 
-    async Task EndDoomBeam()
+    async Task LinkDoomBeam(Player player)
     {
-        if (doomBeamFx != 0) await RemoveEffect(doomBeamFx);
-        doomBeamFx = 0;
-        doomTarget = null;
-        foreach (var peer in doomStacks.Keys)
+        var origin = Stage(player);
+        // SingleGroundLaser 10 uses the death_beam socket, not a standalone charge beam at the feet.
+        var beam = new BeamEffectObject(origin.X, origin.Y, id, doomAim.X * BeamEffectObject.WorldPerCell,
+            doomAim.Y * BeamEffectObject.WorldPerCell, doomCircleFx, 509, "death_beam");
+        doomBeamFx = await PublishBeam(player, beam, doomDetonateAt, () => doomPhase);
+    }
+
+    // The observer and the endpoints belong to the area, so every viewer sees
+    // the same connections, including players arriving partway through a channel.
+    const string ObserverArt = "Metadata/NPC/Epilogue/MavenInfluenceIntro.ao";
+    const double ReturnDelay = 0.10, ImpactDelay = 0.20, LinkLifetime = 0.70;
+    const ushort MavenZap = 508;
+    (int X, int Y) mavenAt;
+    uint mavenFx, mavenHalo;
+
+    const uint MavenFlash = 10, MavenIdle = 11, MavenCast = 12;
+    // The longest English opener ends around 5.94s before reverb. Maven has 0.26s
+    // of lead-in. Time the end of the flash to her last syllable, before the file ends.
+    const double EaterIntroVoice = 6.0, MavenReplyDuration = 2.65, ExitFlash = 0.67;
+    enum MavenIntro { None, Arriving, Waiting, Replying, Leaving }
+    MavenIntro mavenIntro;
+    bool openingHit;
+    double mavenExitAt;
+
+    async Task ShowMaven(Player player, (int X, int Y) at, (int X, int Y) facing, double life)
+    {
+        mavenAt = at;
+        // New viewers get the looping pose even if they missed the short flash.
+        // flying_idle_01 already lifts the rig above the floor. Keep the anchor and yaw fixed.
+        mavenFx = await Effect(player, at, ObserverArt, life, doomPhase ? 0.8f : 0.75f, Facing(at, facing), MavenIdle);
+        if (!doomPhase || mavenFx == 0) return;
+        mavenHalo = await Effect(player, new EffectObject(mavenAt.X, mavenAt.Y, Art + "maven_idle.ao")
         {
-            if (!Present().Contains(peer)) continue;
-            AtlasBosses.EffectsOf(peer).InescapableDoomStacks = 0;
-            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterLaserRow, id);
-            await RefreshPlayerStats(peer);
+            Parent = mavenFx, Bone = "hip_jntBnd", AttachKind = 4, Scale = 0.67f
+        }, life);
+    }
+
+    async Task HideMaven()
+    {
+        await RemoveEffect(mavenHalo);
+        await RemoveEffect(mavenFx);
+        mavenFx = mavenHalo = 0;
+    }
+
+    Task PlayMavenClip(uint clip, float offset = 0)
+    {
+        uint fx = mavenFx;
+        if (fx == 0) return Task.CompletedTask;
+        return SendVisual(Present(), async peer =>
+        {
+            await SendWorldRecord(peer, fx, InstanceProtocol.AnimationUpdate(fx, 0, clip), null);
+            if (offset > 0)
+                await SendWorldRecord(peer, fx, InstanceProtocol.AnimationUpdate(fx, 2, speed: offset), null);
+        });
+    }
+
+    async Task BeginMavenIntro(Player player, double now)
+    {
+        mavenIntro = MavenIntro.Arriving;
+        openingHit = false;
+        nextMajorAttack = nextVoice = now + EaterIntroVoice;
+        await ShowMaven(player, Stage(player), boss.Walk.Position(now), double.PositiveInfinity);
+        await PlayMavenClip(MavenFlash);
+    }
+
+    bool TookOpeningDamage()
+    {
+        // Reservation alone is not damage. Include hits absorbed entirely by ES.
+        long fullLife = Math.Max(1L, (long)boss.MaxLife * (100 - boss.LifeReservedPct) / 100);
+        var shield = MonsterEnergyShieldOf(boss);
+        return boss.Life < fullLife || shield.Current < shield.Max;
+    }
+
+    async Task TickMavenIntro(double now)
+    {
+        if (Watchers().Length == 0 || (mavenIntro is MavenIntro.Replying or MavenIntro.Leaving
+            && now >= mavenExitAt))
+        {
+            mavenIntro = MavenIntro.None;
+            await HideMaven();
+            return;
         }
-        doomStacks.Clear();
+        if (mavenIntro == MavenIntro.Arriving && now >= emergeAt + 1.50)
+        {
+            mavenIntro = MavenIntro.Waiting;
+            await PlayMavenClip(MavenIdle);
+        }
+        // Maven follows the Eater's opening line even when nobody attacks.
+        if (mavenIntro == MavenIntro.Waiting && now >= nextVoice && hungerRemaining == 0)
+        {
+            mavenIntro = MavenIntro.Replying;
+            mavenExitAt = now + MavenReplyDuration;
+            nextVoice = mavenExitAt;
+            nextMajorAttack = Math.Max(nextMajorAttack, nextVoice);
+            await Voice(12862, MavenSpeaker); // We will fight side by side!
+        }
+        double flashAt = mavenExitAt - ExitFlash;
+        if (mavenIntro == MavenIntro.Replying && now >= flashAt)
+        {
+            mavenIntro = MavenIntro.Leaving;
+            await PlayMavenClip(MavenFlash, (float)(now - flashAt));
+        }
+    }
+
+    sealed class DoomFinale(double start, DoomSphere[] orbs)
+    {
+        public readonly double Start = start;
+        public readonly DoomSphere[] Orbs = orbs;
+        public bool Returned;
+    }
+    DoomFinale? finale;
+
+    async Task Zap(Player player, uint source, (int X, int Y) from, string bone,
+        uint target, (int X, int Y) to, double until)
+    {
+        // Unlike the ground splash, a Maven link requires two live object endpoints.
+        if (source == 0 || target == 0) return;
+        var beam = new BeamEffectObject(from.X, from.Y, source, to.X * BeamEffectObject.WorldPerCell,
+            to.Y * BeamEffectObject.WorldPerCell, target, MavenZap, bone);
+        await PublishBeam(player, beam, until, () => Running);
+    }
+
+    async Task StartFinale(Player player, double now)
+    {
+        // Retire these visuals together even when the last charge was just before
+        // the deadline. The shield, damage and cooldown have no dependency on them.
+        double until = now + LinkLifetime;
+        DoomFinale show;
+        lock (players)
+        {
+            // The last charge can lose the fight during Maven's voice packet.
+            if (!Running || spheres.Count == 0) return;
+            // Set every deadline before the first send, even if a viewer disconnects mid-cast.
+            show = new DoomFinale(now, spheres.ToArray());
+            EndEffectAt(mavenFx, until);
+            EndEffectAt(mavenHalo, until);
+            foreach (var sphere in show.Orbs)
+            {
+                EndEffectAt(sphere.Fx, until);
+                EndEffectAt(sphere.GlowFx, until);
+                EndEffectAt(sphere.CoreFx, until);
+            }
+            if (uberArena)
+            {
+                spentMarkers = show.Orbs.Where(s => s.Marker != 0).ToArray();
+                markersOffAt = until;
+            }
+            finale = show;
+        }
+        if (mavenFx == 0) return;
+        await PlayMavenClip(MavenCast, 1.4f);
+        foreach (var sphere in show.Orbs)
+            await Zap(player, mavenFx, mavenAt, "hip_jntBnd", sphere.Fx, sphere.At, until);
+    }
+
+    async Task TickFinale(Player player, double now)
+    {
+        if (finale is not { } show || now < show.Start + ReturnDelay) return;
+        var centre = Stage(player);
+        if (!show.Returned && now < show.Start + LinkLifetime)
+        {
+            show.Returned = true;
+            foreach (var sphere in show.Orbs)
+            {
+                await Effect(player, sphere.Orb(Art + "beam_hit.ao", 0), 1);
+                await Zap(player, sphere.Fx, sphere.At, "aux_mid", id, centre, show.Start + LinkLifetime);
+            }
+        }
+        if (now < show.Start + ImpactDelay) return;
+        finale = null;
+        if (now < show.Start + ImpactDelay + 1)
+            await Effect(player, new EffectObject(centre.X, centre.Y, Art + "maven_boss_explode.ao")
+            {
+                Parent = id, Bone = "chest_jntBnd", AttachKind = 4, Scale = 0.55f, AnimatedFlags = 9, AnimationId = 0
+            }, 1);
+    }
+
+    async Task ClearDoomPhase(Player player, bool keepLinks = false)
+    {
+        if (doomPhase && !boss.Dead)
+        {
+            if (double.IsPositiveInfinity(orbAt)) await SetBeamState(player, 3);
+            if (uberArena) await DoomStance(player, false);
+        }
+        doomPhase = false;
+        doomTarget = null;
+        await StopAttacks();
+        var markers = spheres.ToArray();
+        spheres.Clear();
+        foreach (var peer in doomExpires.Keys.ToArray()) await ClearDoom(peer);
+        await RemoveEffect(doomPulseFx);
+        await RemoveEffect(doomImpactFx);
+        doomPulseFx = doomImpactFx = 0;
+        await RemoveEffect(doomBeamFx);
+        await RemoveEffect(doomCircleFx);
+        doomCircleFx = doomBeamFx = 0;
+        if (!keepLinks)
+        {
+            finale = null;
+            await HideMaven();
+        }
+        mavenFx = mavenHalo = 0;
+        foreach (var sphere in markers)
+        {
+            await RemoveEffect(sphere.GlintFx);
+            if (!keepLinks)
+            {
+                if (sphere.Marker != 0) await SetMarker(sphere, false);
+                await RemoveEffect(sphere.Fx);
+                await RemoveEffect(sphere.GlowFx);
+                await RemoveEffect(sphere.CoreFx);
+            }
+            await RemoveEffect(sphere.Ring);
+        }
+    }
+
+    async Task BeginDoom(Player player, double now)
+    {
+        var centre = Stage(player);
+        var sites = SphereSites(player, centre);
+        if (sites.Count == 0)
+        {
+            // An unauthored arena can lack even a single walkable fallback cell.
+            // Leave the boss vulnerable and retry on the next round.
+            nextDoomAt = now + DoomInterval;
+            return;
+        }
+        // All contacts have resolved. Let the last frames of the arm effects
+        // expire naturally instead of cutting them off at the transition.
+        telegraphs.Clear();
+        doomPhase = true;
+        doomDetonateAt = now + DoomDuration;
+        orbAt = now + 2.570; // pizza_spin_start_01 spawn_orb, then 233 ms of orb startup.
+        channelAt = now + ChannelDelay;
+        mavenCueAt = now + 3.6;
+        consumeCueAt = now + 10;
+        doomStarWave = 0;
+        ExecutorFor(area).CancelOwned(boss);
+        boss.ActionGeneration++;
+        await Teleport(player, centre, now);
+        if (!Running) return;
+        await Shield(player, true);
+        if (uberArena) await DoomStance(player, true);
+        else await Voice(13095, EaterSpeaker, fromBoss: true); // Inescapable doom!
+        await PlayBossClip(StartClip);
+        doomFrom = doomAim = centre;
+        doomFacing = null;
+        nextDoomPulse = channelAt + PulseInterval;
+        await ShowMaven(player, (centre.X - 30, centre.Y + 25), centre, DoomDuration + LinkLifetime);
+        foreach (var at in sites)
+        {
+            int height = player.SurfaceSteps(at.X, at.Y) ?? 0;
+            uint marker = markers.GetValueOrDefault(at);
+            uint ring = marker != 0 ? 0 : await Effect(player, at, Art + "maven_orb_radius.ao", DoomDuration);
+            var sphere = new DoomSphere(at, player.TakeObjectId(), ring, height) { Marker = marker };
+            if ((marker == 0 && ring == 0)
+                || !await PublishEffect(sphere.Fx, sphere.Create, doomDetonateAt + LinkLifetime))
+            {
+                await RemoveEffect(ring);
+                await Shield(player, false);
+                await OnIntermissionAborted(player);
+                return;
+            }
+            lock (players)
+            {
+                if (!Running) return;
+                spheres.Add(sphere);
+            }
+            if (marker != 0) await SetMarker(sphere, true);
+        }
+        if (uberArena) uberRounds++;
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} Doom at {centre}, sphere sites {string.Join(" ", sites)}");
+        await Announce("Stand in each purple circle until its sphere glows. "
+            + $"Energise all {sites.Count} spheres in {DoomDuration} seconds!");
+    }
+
+    async Task ResolveDoom(Player player, double now, bool charged)
+    {
+        bool keepLinks = false;
+        try
+        {
+            var centre = Stage(player);
+            await PlayBossClip(charged ? StaggerClip : SlamClip);
+            if (charged)
+            {
+                await Voice(12946, MavenSpeaker); // Begone!
+                await StartFinale(player, now);
+                keepLinks = true;
+                await Announce("All spheres energised! The Eater of Worlds is staggered!");
+            }
+            else
+            {
+                await Effect(player, centre, FusionExplodeArt, 3, 2.5f);
+                var attack = Attack(player, AtlasBosses.EaterUltimateNukeEffect);
+                foreach (var peer in Watchers()) await Hit(peer, attack, centre);
+            }
+            nextBeam = Math.Max(nextBeam, now + (charged ? 4 : 3));
+            busyUntil = now + (charged ? 2.5 : 2.133);
+            SpaceMajorAttacks(busyUntil);
+            // The slam animation plays the Eater's own line.
+            nextVoice = charged ? busyUntil : now + 4.7;
+        }
+        finally
+        {
+            nextDoomAt = now + DoomInterval;
+            try { await Shield(player, false); }
+            finally { await ClearDoomPhase(player, keepLinks); }
+        }
     }
 
     protected override async Task Intermission(Player player, double now)
     {
         if (!doomPhase)
         {
-            doomPhase = true;
-            spheres.Clear();
-            await Shield(player, true);
-            var centre = Stage(player);
-            await Teleport(player, centre, now);
-            await Announce("INESCAPABLE DOOM! Step into all 6 energized spheres to disarm them before detonation!");
-            var laser = Attack(player, AtlasBosses.EaterDoomLaserEffect);
-            SwingWith(player, laser with { NoContact = true }, AtlasBosses.EaterDoomLaserEffect);
-            doomOrigin = centre;
-            nextDoomPulse = now + laser.Seconds;
-            for (int i = 0; i < 6; i++)
+            // Finish this Hunger, not the rest of its AI sequence. The current
+            // cast owns its landing, damage and recovery until it is done.
+            hungerRemaining = 0;
+            if (now < busyUntil) return;
+            if (AttackInFlight || mavenIntro != MavenIntro.None)
             {
-                double angle = Math.Tau * i / 6;
-                var at = player.Layout.Near((centre.X + (int)(Math.Cos(angle) * 24), centre.Y + (int)(Math.Sin(angle) * 24)));
-                uint fx = await Effect(player, at, EnergizedOrbArt, 16, 1.4f);
-                spheres.Add((fx, at));
-            }
-            doomDetonateAt = now + 14;
-            busyUntil = now + 1.5;
-            return;
-        }
-
-        // Check if any player steps onto an energized sphere to disarm it.
-        foreach (var sphere in spheres.ToArray())
-        {
-            foreach (var peer in Watchers())
-            {
-                if (Distance(peer.Walk.Position(now), sphere.At) <= 7.5)
+                // Writhing Mass can still be retracting after the body clip ends.
+                if (returnToIdle)
                 {
-                    spheres.Remove(sphere);
-                    await RemoveEffect(sphere.Fx);
-                    peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.EaterLivewireRow, id, U68: Buff.Seconds(3)));
-                    break;
+                    returnToIdle = false;
+                    await PlayBossClip(Idle);
                 }
+                return;
             }
-        }
-
-        if (spheres.Count == 0)
-        {
-            // All spheres disarmed — interrupt Inescapable Doom!
-            doomPhase = false;
-            await EndDoomBeam();
-            await Shield(player, false);
-            Swing(player, AtlasBosses.EaterBonkedEffect);
-            EndIntermission();
-            nextBeam = now + 4;
-            busyUntil = now + 2.5;
-            await Announce("All energized spheres disarmed! The Eater of Worlds is staggered!");
+            await BeginDoom(player, now);
             return;
         }
 
+        foreach (var (peer, until) in doomExpires.ToArray())
+            if (now >= until || peer.PlayerLife == 0) await ClearDoom(peer);
+
+        // A late step must not let the final sphere cancel an already due slam.
         if (now >= doomDetonateAt)
         {
-            int remaining = spheres.Count;
-            foreach (var sphere in spheres.ToArray()) await RemoveEffect(sphere.Fx);
-            spheres.Clear();
-            doomPhase = false;
-            await Shield(player, false);
-            var centre = Stage(player);
-            await Effect(player, centre, FusionExplodeArt, 3.0, 2.5f);
-            Swing(player, AtlasBosses.EaterUltimateNukeEffect);
-            var nuke = Attack(player, AtlasBosses.EaterUltimateNukeEffect);
-            var scaled = nuke with { Damage = nuke.Damage.Scale(1.8 + remaining * 0.35) };
-            foreach (var peer in Watchers()) await Hit(peer, scaled, centre);
-            await EndDoomBeam();
-            EndIntermission();
-            nextBeam = now + 3;
-            busyUntil = now + 2.0;
+            await ResolveDoom(player, now, charged: false);
+            return;
+        }
+        var watchers = Watchers();
+        await ChargeSpheres(player, watchers, now);
+        var active = spheres;
+        if (!Running || active.Count == 0) return;
+        if (active.All(s => s.Charged))
+        {
+            await ResolveDoom(player, now, charged: true);
+            return;
+        }
+
+        if (now >= orbAt)
+        {
+            orbAt = double.PositiveInfinity;
+            await SetBeamState(player, 1);
+        }
+        if (now >= channelAt)
+        {
+            channelAt = double.PositiveInfinity;
+            await PlayBossClip(ChannelClip);
+            await SetBeamState(player, 2);
+            doomFacing = null;
+            // The ring is the beam's endpoint. Birth and grow them on the same tick.
+            doomRadius = DoomRadius(now);
+            doomCircleFx = await Effect(player, DoomCircle(doomAim, doomRadius), doomDetonateAt - now);
+            if (doomCircleFx == 0)
+            {
+                await Shield(player, false);
+                await OnIntermissionAborted(player);
+                return;
+            }
+            await LinkDoomBeam(player);
+            nextBeamFlash = beamLoopAt = now + 0.333;
+            foreach (var peer in Present()) await GrowDoomCircle(peer, DoomElapsed(now));
+        }
+        if (doomCircleFx == 0) return;
+        if (doomBeamFx != 0 && now >= beamLoopAt)
+        {
+            // focus_beam.ao opens with start. Its sustained lightning and core live in loop.
+            beamLoopAt = double.PositiveInfinity;
+            await SendVisual(Present(), peer => SendWorldRecord(peer, doomBeamFx,
+                InstanceProtocol.AnimationUpdate(doomBeamFx, 0, 1), null));
+        }
+        if (now >= mavenCueAt)
+        {
+            mavenCueAt = double.PositiveInfinity;
+            await Voice(12944, MavenSpeaker); // Energise the spheres!
+        }
+        // Both difficulties call out ten seconds into an unfinished Doom.
+        if (now >= consumeCueAt)
+        {
+            consumeCueAt = double.PositiveInfinity;
+            await EaterVoice(13061); // Consume!
+        }
+        if (now >= nextDoomPulse) await DoomPulse(player, watchers, now);
+        await FaceDoom(Stage(player), now);
+        // A star needs 3.655 seconds to hit. Start at 4, 9 and 14 seconds,
+        // skipping missed waves on late ticks.
+        double elapsed = now - (doomDetonateAt - DoomDuration);
+        int wave = elapsed >= 14 ? 3 : elapsed >= 9 ? 2 : elapsed >= 4 ? 1 : 0;
+        if (wave > doomStarWave && IsUber(player) && now + FloorHit < doomDetonateAt)
+        {
+            doomStarWave = wave;
+            // Only the laser follows its target. The six slams converge on
+            // the arena centre while the party energises the spheres.
+            QueueDoomStar(player, Stage(player), now);
         }
     }
 
     protected override async Task OnIntermissionAborted(Player player)
     {
-        doomPhase = false;
-        await EndDoomBeam();
-        foreach (var sphere in spheres.ToArray()) await RemoveEffect(sphere.Fx);
-        spheres.Clear();
+        nextDoomAt = AreaTime(player) + DoomInterval;
+        await ClearDoomPhase(player);
+        await PlayBossClip(StaggerClip);
+    }
+
+    protected override void OnStop()
+    {
+        if (uberArena) StopStalkers();
+        lock (players)
+        {
+            fallen.Clear();
+            finale = null;
+            spentMarkers = [];
+            doomPhase = false;
+            doomTarget = null;
+            doomExpires.Clear();
+            // A tick can still be enumerating these across a send. Detach the lists
+            // without invalidating its enumerators. Stop already retired their ids.
+            drownOrbs = [];
+            spheres = [];
+        }
     }
 
     protected override async Task OnCleanup(Player player)
     {
-        await EndDoomBeam();
-        foreach (var sphere in spheres.ToArray()) await RemoveEffect(sphere.Fx);
-        spheres.Clear();
+        await drowning.Clear(id);
+        await ClearDoomPhase(player);
+        if (uberArena) await ClearStalkers();
         foreach (var orb in drownOrbs.ToArray()) await RemoveEffect(orb.Fx);
         drownOrbs.Clear();
-        foreach (var peer in Present())
-        {
-            var st = AtlasBosses.EffectsOf(peer);
-            st.EaterDrowning = false;
-            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterDrowningRow);
-            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterLivewireRow);
-            await RefreshPlayerStats(peer);
-        }
     }
 }
 

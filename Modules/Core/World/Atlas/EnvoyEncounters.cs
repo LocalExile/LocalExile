@@ -186,15 +186,31 @@ public static class EnvoyEncounters
         var visibleNpc = baseNpc.StateMachine is { } sm
             ? baseNpc with { StateMachine = sm.Set("invisible", 0).Set("npc_mode", 1) }
             : baseNpc;
+        var area = player.Area;
         var at = player.Layout.Near((bossAt.X + 4, bossAt.Y));
         foreach (var peer in InstancePeers(player))
         {
+            bool Here() => !peer.LeavingArea && !OutputEnded(peer) && ReferenceEquals(peer.Area, area);
+            if (!Here()) continue;
             bool exists;
             lock (peer.Npcs)
                 exists = peer.Npcs.Values.Any(n => string.Equals(n.Npc.Id, envoyNpcId, StringComparison.Ordinal));
             if (exists) continue;
-            try { await global::Game.SpawnNpc(peer, visibleNpc, at.X, at.Y, 0f); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            // WatcherOfDecayMaven has no default animation. Start the rig's
+            // idle_01 loop after wake, in the same private view as this NPC.
+            var previous = ViewOf.Value;
+            ViewOf.Value = peer;
+            try
+            {
+                uint id = await global::Game.SpawnNpc(peer, visibleNpc, at.X, at.Y, 0f);
+                if (id == 0 || !Here()) continue;
+                await global::Game.SendWorldRecord(peer, id, InstanceProtocol.AnimationUpdate(id, 0, 1),
+                    $"0x{InstanceProtocol.AnimationUpdateId:x4} Envoy idle_01 0x{id:x}");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                or System.Net.Sockets.SocketException
+                || ((ex is OperationCanceledException or InvalidOperationException) && OutputEnded(peer))) { }
+            finally { ViewOf.Value = previous; }
         }
     }
 

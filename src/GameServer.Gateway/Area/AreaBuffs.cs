@@ -685,6 +685,46 @@ public sealed class AreaBuffs(GameArea area)
     /// again.</summary>
     public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true, bumpClearRevision: true);
 
+    /// <summary>Removes every active or pending buff on <paramref name="entity"/> matching <paramref name="match"/>.
+    /// Uses the per-entity index and stages removals for a single <see cref="Publish"/> batch. Returns the staged
+    /// count.</summary>
+    public int ClearWhere(uint entity, Predicate<Buff> match)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        List<(Key Key, Buff Snapshot)>? candidates = null;
+        lock (gate)
+        {
+            double now = area.Time;
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+                foreach (var key in wKeys)
+                    if (!pending.ContainsKey(key) && written[key].Ends > now)
+                        (candidates ??= []).Add((key, written[key].Entry.Snapshot));
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (Pending(key) is { } entry)
+                        (candidates ??= []).Add((key, entry.Snapshot));
+        }
+        if (candidates is null) return 0;
+
+        List<(Key Key, Buff Snapshot)>? toRemove = null;
+        foreach (var candidate in candidates)
+            if (match(candidate.Snapshot))
+                (toRemove ??= []).Add(candidate);
+        if (toRemove is null) return 0;
+
+        int removed = 0;
+        lock (gate)
+        {
+            foreach (var (key, snapshot) in toRemove)
+                if (Current(key) is { } current && ReferenceEquals(current.Snapshot, snapshot))
+                {
+                    StageValidated(key, null);
+                    removed++;
+                }
+        }
+        return removed;
+    }
+
     // A new player may already own a creation snapshot while its first frame is still pending.
     // Under the buff lock, use only lock-free roster reads. Registration takes this lock to detach.
     internal Lock PlayerRemovalGate => gate;

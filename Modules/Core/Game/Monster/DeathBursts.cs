@@ -32,6 +32,7 @@ public static partial class Game
     /// <summary>Queued on every kill, before the reward checks: a kill that gives nothing still plays the death.</summary>
     static void QueueDeathBurst(Player player, uint id, SpawnedMonster m, (int X, int Y) at)
     {
+        if (QueueReviveBurst(player, id, m, at)) return;
         if (m.Variety is not { } variety || !DeathBursts.Bursts(variety.Id)) return;
         var area = player.Area;
         var instance = player.Instance;
@@ -42,24 +43,33 @@ public static partial class Game
             // upgrade by bursting without a player when retained areas need it.
             bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
             if (DeathBursts.Actor(player, instance?.PlayersExcept(player.Id) ?? [], Here) is not { } actor) return;
-            bool removed = false;
-            using (ProjectileMutation(actor, advance: false))
-            {
-                // re-checked under the area's mutation scope: an actor that left in between would scope the wrong area
-                if (Here(actor) && DeathBursts.Removable(m.CorpseConsumed, ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)))
-                {
-                    m.CorpseConsumed = true;
-                    area.Monsters.Remove(id);
-                    actor.ReleaseCorpseBody(id, m);
-                    foreach (var peer in actor.Frames.Players()) peer.ReleaseCorpseBody(id, m);
-                    removed = true;
-                }
-            }
-            if (!removed) return;
-            instance?.World.MonsterOrigins.TryRemove(id, out _);
-            if (!Here(actor)) return;
-            await SendDestroyedCorpseArt(actor, at);
-            await SendWorldRemoval(actor, id, $"0x02bd corpse 0x{id:x} ({m.Label}) bursts at its death clip's contact");
+            await RemoveBurstCorpse(actor, area, instance, id, m, at);
         });
+    }
+
+    /// <summary>The body that burst leaves the area and every player in it.</summary>
+    static async Task RemoveBurstCorpse(Player actor, GameArea area, InstanceState? instance, uint id, SpawnedMonster m,
+        (int X, int Y) at)
+    {
+        bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
+        bool removed = false;
+        using (ProjectileMutation(actor, advance: false))
+        {
+            // re-checked under the area's mutation scope: an actor that left in between would scope the wrong area
+            if (Here(actor)
+                && DeathBursts.Removable(m.CorpseConsumed, ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)))
+            {
+                m.CorpseConsumed = true;
+                area.Monsters.Remove(id);
+                actor.ReleaseCorpseBody(id, m);
+                foreach (var peer in actor.Frames.Players()) peer.ReleaseCorpseBody(id, m);
+                removed = true;
+            }
+        }
+        if (!removed) return;
+        instance?.World.MonsterOrigins.TryRemove(id, out _);
+        if (!Here(actor)) return;
+        await SendDestroyedCorpseArt(actor, at);
+        await SendWorldRemoval(actor, id, $"0x02bd corpse 0x{id:x} ({m.Label}) bursts");
     }
 }

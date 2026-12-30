@@ -123,7 +123,7 @@ static class MonsterBrainObservation
         if (monster.Dead || monster.Life == 0) return MonsterState.Dead;
         if (monster.Fleeing) return MonsterState.Flee;
         if (monster.ReturningHome) return MonsterState.Return;
-        if (monster.BusyUntil > now) return MonsterState.Recover;
+        if (monster.Busy(now)) return MonsterState.Recover;
         if (monster.Aggro) return monster.LastTarget is not null ? MonsterState.Chase : MonsterState.Alert;
         return MonsterState.Idle;
     }

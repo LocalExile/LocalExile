@@ -418,14 +418,15 @@ public static partial class Game
         return ActorScale.Saturate(total);
     }
 
-    static Task GainKillCharges(Player player, MonsterRarity rarity, string why, int grantedPct, int killIncrease = 0)
+    static Task GainKillCharges(Player player, MonsterRarity rarity, string why, int grantedPct, int killIncrease = 0,
+        int speciesPct = 0)
     {
         if (FlaskCharges.FullShortcut) return GainFlaskCharges(player, int.MaxValue, why);
         double? killGain = null;
         return GainFlaskCharges(player, (_, _) =>
         {
             if (killGain is double computed) return computed;
-            double gain = ScaledKillFlaskCharges(player, rarity, grantedPct);
+            double gain = ScaledKillFlaskCharges(player, rarity, grantedPct, null, speciesPct);
             killGain = gain;
             return gain;
         }, why, killIncrease);

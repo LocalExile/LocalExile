@@ -44,6 +44,8 @@ public sealed record BreachAtlas
     public int MonsterQuantityPct { get; init; }
     public int NumberOfMagicPacksPct { get; init; }
     public int NumberOfRarePacksPct { get; init; }
+    public int MapNumberOfMagicPacksPct { get; init; }
+    public int MapNumberOfRarePacksPct { get; init; }
     public int AdditionalRareMonsters { get; init; }
     public int MonstersLifePct { get; init; }
     public int MonstersDamagePct { get; init; }
@@ -146,6 +148,8 @@ public sealed record BreachAtlas
             MonsterQuantityPct = S(Stat.MapBreachMonsterQuantityPlusPct),
             NumberOfMagicPacksPct = S(Stat.MapBreachNumberOfMagicPacksPlusPct),
             NumberOfRarePacksPct = S(Stat.MapBreachNumberOfRarePacksPlusPct),
+            MapNumberOfMagicPacksPct = S(Stat.MapNumberOfMagicPacksPlusPct),
+            MapNumberOfRarePacksPct = S(Stat.MapNumberOfRarePacksPlusPct),
             AdditionalRareMonsters = Math.Max(0, S(Stat.MapBreachXAdditionalRareMonsters)),
             MonstersLifePct = S(Stat.MapBreachMonstersLifePlusPct),
             MonstersDamagePct = S(Stat.MapBreachMonstersDamagePlusPct),
@@ -323,15 +327,18 @@ public sealed record BreachAtlas
         return BreachTables.MysteriousWombgift;
     }
 
-    /// <summary>Rolls pack rarity honoring <c>map_breach_number_of_magic_packs_+%</c> and <c>map_breach_number_of_rare_packs_+%</c>.</summary>
+    /// <summary>Rolls pack rarity honoring Breach and general map magic/rare pack mods
+    /// (<c>map_breach_number_of_*_packs_+%</c> and <c>map_number_of_*_packs_+%</c>).</summary>
     public MonsterRarity RollPackRarity(Random rng)
     {
         double baseRare = 1.0 - BreachTables.NormalShare - BreachTables.MagicShare;
-        double rareChance = Math.Clamp(baseRare * Math.Max(0.2, 1.0 + NumberOfRarePacksPct / 100.0), 0.01, 0.35);
+        double rarePct = NumberOfRarePacksPct + MapNumberOfRarePacksPct;
+        double magicPct = NumberOfMagicPacksPct + MapNumberOfMagicPacksPct;
+        double rareChance = Math.Clamp(baseRare * Math.Max(0.2, 1.0 + rarePct / 100.0), 0.01, 0.35);
         // The capture's magic share already included its character's tree boosts; 13.7% base with a 31% magic-pack
         // stat gives the ~18% magic share seen in official 3.29.3 maps, matched by white/blue/yellow Breach runs.
         const double baseMagic = 0.137;
-        double magicChance = Math.Clamp(baseMagic * Math.Max(0.2, 1.0 + NumberOfMagicPacksPct / 100.0), 0.05, 0.55);
+        double magicChance = Math.Clamp(baseMagic * Math.Max(0.2, 1.0 + magicPct / 100.0), 0.05, 0.55);
         double u = rng.NextDouble();
         if (u < rareChance) return MonsterRarity.Rare;
         if (u < rareChance + magicChance) return MonsterRarity.Magic;

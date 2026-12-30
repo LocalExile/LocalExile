@@ -36,7 +36,7 @@ public static partial class Game
     }
 
     static Func<(int X, int Y), Task> ChaoticBurst(Player player, GameArea area, uint id, SpawnedMonster monster,
-        MonsterCatalog.Variety variety, ushort skill, ushort sequence, int poisonChance)
+        MonsterCatalog.Variety variety, ushort skill, ushort sequence, int poisonChance, object? sharedShot = null)
     {
         var stats = GolemData.Skill(SkillsFor(player), MercenaryChaoticBurst, monster.Level).Stats;
         double radius = SkillArea.Radius(ChaoticBurstRadius.Value, stats.GetValueOrDefault, spell: false)
@@ -45,6 +45,7 @@ public static partial class Game
         attack = attack with
         {
             Effect = MercenaryChaoticBurst, AreaRadius = radius, Ranged = true, Projectile = null,
+            SharedShot = sharedShot,
             Damage = ChaoticShotDamage(attack.Damage, stats.GetValueOrDefault),
             PoisonChance = Math.Max(attack.PoisonChance, poisonChance),
         };

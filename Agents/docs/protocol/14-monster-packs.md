@@ -416,8 +416,8 @@ and `monster_caustic_cloud_on_death_%_max_damage_to_deal_per_minute` Caustic Gro
 Its damage per minute is that share of the monster's maximum attack damage; the mod gives the radius and the duration.
 No-reward types leave neither. A destroyed or consumed corpse still leaves the cloud, not the fire (`MonsterKits.cs`).
 
-**Unsupported mods do not roll.** 97 of the 111 count as supported. The other 14 have no stat the server applies and
-are not listed as implemented: of the Taskmaster, of the Undead, Ice Prison, Caustic Orb on Death (two rows), Cursing,
+**Unsupported mods do not roll.** 98 of the 111 count as supported. The other 13 have no stat the server applies and
+are not listed as implemented: of the Taskmaster, of the Undead, Ice Prison, Caustic Orb on Death (Sanctum), Cursing,
 of Clones, of Bombardment, of Detonation, Volatile, Storm Herald, Heralding, of Effigies and Spectral. Such a mod's name
 would promise something that does not happen, so the pool leaves them out and the others keep their weights against
 each other. `Game_MONSTER_MODS=all` rolls the whole pool (to see how the client shows them).
@@ -435,6 +435,20 @@ its 12 attacks with Stalwart (no hit message, "blocked" in the log); Blurred dou
 against (5 081 → 10 162: 45% → 29% to hit); of Deadliness crit on every hit and a normal monster never; of the Hydra
 regenerated 3% per second; a kept rare came back with its name, mods and life. The monsters' accuracy is checked
 only by the tests (the player was never evaded).
+
+**Hybrid Widow** (Arachnid Tomb's boss; `Monster/Mods/HybridWidow.cs`). Its daemon mod casts Covered in Spiders every
+20 s on the players in its arena: for 10 s faster movement and less damage, attack and cast speed.
+Seen in the 3.29.3d client, with the boss spawned by a dev command in a Strand map: the Covered in Spiders icon and
+tooltip, the cast again about every 20 s and the movement speed stat going from 19 to 119. Server side only (headless
+checks): the less damage and the less attack and cast speed, neither measured in the client. The arena targeting is not
+checked.
+The players' totems' hits, ailments, attack speed and cast speed are not reduced. The on-kill corpse explosion of a
+totem's kill is reduced: it rolls with the owner's stats (`ExplodeOnKill`). A totem's own Voltaxic Burst explosion is
+totem damage and is not. The arena's bonfires do not remove it yet.
+The less damage reaches damage scaled by the player's skill damage context or hit rolls, corpse explosions included.
+It does not reach brand death explosions, Darktongue's Kiss's chaos over time, Legacy of Fury burns, Faminebind,
+stolen retaliation bursts, stolen Corrupted Blood or reflected damage; other damage built from its own base, and
+triggered skills as a whole, are not all checked.
 
 **Open:** the variety's own mods (MonsterVarieties `ModsKeys`) are not sent or applied; monsters have no base
 resistance or armour yet (open PRs #225 / #226 add base resistance), the player no penetration, so the mods'

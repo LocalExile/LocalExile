@@ -27,6 +27,10 @@ public static partial class Game
             // An NPC no room line places takes another object's place (Quests.NpcRule.AtObject: Dialla on the tower top).
             string where = QuestsOf(player).Npcs(area).FirstOrDefault(r => r.NpcType == type && r.AtObject is not null)?.AtObject ?? type;
             var at = placed.Of(where);
+            // Or a named room point of the generated level (AtObject "mapboss": where the area's boss stands).
+            if (at.Count == 0 && where != type && player.Layout.Level?.Records is { Count: > 0 } records)
+                at = [.. AreaPopulation.LayoutRoomPoints(records).MonsterPoints.Where(p => p.Name == where)
+                    .Select(p => new GlyphQuest.Placement(where, "", p.X, p.Y, p.Angle, null, 0))];
             if (at.Count == 0)
             {
                 if (QuestsOf(player).Npcs(area).Any(r => r.NpcType == type)) Console.WriteLine($"[gateway] {player.Connection.Remote} {type}: no room places {(where == type ? "it" : where)}");
@@ -85,18 +89,21 @@ public static partial class Game
         bool Has(string f) => ClientHasQuestFlag(player, f);
         bool HasLeague(int f) => player.Character.HasLeagueQuestFlag(f);
         var quests = QuestsOf(player);
+        bool Wanted(QuestNpc c) => c.Present(quests, Has, HasLeague) && KitavaActTen.PreFightNpcShown(player, c.Npc.Id);
+        (bool, byte) TransitionOf(QuestNpc c)
+        {
+            lock (player.QuestNpcs)
+                return (quests.NpcTransitioned(area, c.Npc.Id, Has)
+                        || quests.NpcFreed(area, c.Npc.Id, player.Character.KilledVarieties),
+                    quests.Npcs(area).FirstOrDefault(r => r.NpcType == c.Npc.Id && r.TransitionedTo is not null
+                        && (r.TransitionedBy is { } flag && Has(flag)
+                            || r.FreedBy is { } boss && player.Character.KilledVarieties.Contains(boss)))
+                        ?.TransitionedTo ?? NpcTransitionStates(c.Npc));
+        }
         foreach (var c in candidates)
         {
-            bool want = c.Present(quests, Has, HasLeague) && KitavaActTen.PreFightNpcShown(player, c.Npc.Id);
-            bool transitioned;
-            byte transitionState;
-            lock (player.QuestNpcs)
-            {
-                transitioned = quests.NpcTransitioned(area, c.Npc.Id, Has) || quests.NpcFreed(area, c.Npc.Id, player.Character.KilledVarieties);
-                transitionState = quests.Npcs(area).FirstOrDefault(r => r.NpcType == c.Npc.Id && r.TransitionedTo is not null
-                    && (r.TransitionedBy is { } flag && Has(flag) || r.FreedBy is { } boss && player.Character.KilledVarieties.Contains(boss)))
-                    ?.TransitionedTo ?? NpcTransitionStates(c.Npc);
-            }
+            bool want = Wanted(c);
+            var (transitioned, transitionState) = TransitionOf(c);
             bool transitionable = c.Npc.Components?.Contains("Transitionable") == true;
             if (want && c.Id == 0)
             {
@@ -107,41 +114,67 @@ public static partial class Game
                     : replayEntrance ? c.Npc with { TransitionState = 1 }
                     : transitioned ? c.Npc with { TransitionState = transitionState }
                     : c.RoomState ? c.Npc with { TransitionState = 1 } : c.Npc;
-                c.Id = await SpawnNpc(player, npc, c.X, c.Y, c.Angle);
+                // Several runs of UpdateQuestNpcs can be under way at once (a kill's own publish, a peer's kill share,
+                // a minion kill), with no lock held across their awaits, so two may both see a candidate missing: the
+                // first claims it and the second skips it instead of creating it twice. The claim is on the candidate,
+                // which a module reload keeps, and is taken in one step with the id check. A run that finds it no
+                // longer wanted while it is created leaves it: the claiming run looks again once its id is set.
+                lock (player.QuestNpcs)
+                {
+                    if (c.Id != 0 || c.Creating) continue;
+                    c.Creating = true;
+                }
+                uint id;
+                try
+                {
+                    id = await SpawnNpc(player, npc, c.X, c.Y, c.Angle);
+                    lock (player.QuestNpcs) c.Id = id;
+                }
+                finally { lock (player.QuestNpcs) c.Creating = false; }
                 if (player.Closed || player.LeavingArea) return;
+                // Flags that took it away while it was created: their own refresh saw no id yet, or it removed it
+                // already.
+                if (!Wanted(c))
+                {
+                    await RemoveQuestNpc(player, c, why + " (gone while it was created)");
+                    continue;
+                }
                 if (c.Appears?.AdvanceOnAppearance == true || replayEntrance)
                 {
                     SpawnedNpc? spawned;
-                    lock (player.Npcs) spawned = player.Npcs.GetValueOrDefault(c.Id);
+                    lock (player.Npcs) spawned = player.Npcs.GetValueOrDefault(id);
                     if (spawned is not null)
-                        await StepNpcTransition(player, c.Id, spawned, "quest NPC entrance");
+                        await StepNpcTransition(player, id, spawned, "quest NPC entrance");
+                    if (player.Closed || player.LeavingArea) return;
+                    // Flags that took it away during the entrance step.
+                    if (!Wanted(c))
+                    {
+                        await RemoveQuestNpc(player, c, why + " (gone while it was created)");
+                        continue;
+                    }
                 }
                 Console.WriteLine($"[gateway] {player.Connection.Remote} quest npc {c.Npc.Name} ({c.Npc.Id}) appears at ({c.X}, {c.Y}): {why}");
+                // Flags that transitioned it while it was created: their own refresh skipped the claimed candidate, so
+                // it moves on here. Without such a flag it stays where its creation or its one entrance step put it.
+                var now = TransitionOf(c);
+                if (now == (transitioned, transitionState)) continue;
+                (transitioned, transitionState) = now;
             }
-            else if (!want && c.Id != 0)
+            else if (!want)
             {
-                uint id = c.Id;
-                c.Id = 0;
-                lock (player.Npcs) player.Npcs.Remove(id);
-                player.RemoveBlocker(id);
-                if (EndNpcTalk(player, id))
-                {
-                    await Send(player, InstanceNpcs.Talk(0), $"0x0084 close dialogue for despawning quest npc 0x{id:x} {c.Npc.Name}");
-                }
-                await Private(player, async () =>
-                {
-                    if (c.Npc.Components?.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
-                        await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
-                    await Game.SendWorldRemoval(player, id, $"0x02bd quest npc 0x{id:x} {c.Npc.Name} goes: {why}");
-                });
+                await RemoveQuestNpc(player, c, why);
+                continue;
             }
-            else if (want && transitioned && transitionable)
+            if (want && transitioned && transitionable)
             {
                 byte last = transitionState;
                 bool advance = false;
+                // The id as it is now: a removal that ran during an await above has cleared it (RemoveQuestNpc).
+                uint id;
+                lock (player.QuestNpcs) id = c.Id;
                 lock (player.Npcs)
                 {
-                    if (player.Npcs.GetValueOrDefault(c.Id) is { } spawned && spawned.State < last)
+                    if (id != 0 && player.Npcs.GetValueOrDefault(id) is { } spawned && spawned.State < last)
                     {
                         spawned.State = last;
                         advance = true;
@@ -150,11 +183,33 @@ public static partial class Game
                 if (advance)
                 {
                     int component = c.Npc.Components!.ToList().IndexOf("Transitionable");
-                    await Private(player, () => SendWorldRecord(player, c.Id, InstanceEntities.TransitionableUpdate(c.Id, (byte)component, last),
-                        $"0x02bc quest npc 0x{c.Id:x} {c.Npc.Name} transitions to state {last}: {why}"));
+                    await Private(player, () => SendWorldRecord(player, id,
+                        InstanceEntities.TransitionableUpdate(id, (byte)component, last),
+                        $"0x02bc quest npc 0x{id:x} {c.Npc.Name} transitions to state {last}: {why}"));
                 }
             }
         }
+    }
+
+    // Removes a quest NPC the player sees; the id is taken under the QuestNpcs lock, so two runs remove it once.
+    static async Task RemoveQuestNpc(Player player, QuestNpc c, string why)
+    {
+        uint id;
+        lock (player.QuestNpcs) { id = c.Id; c.Id = 0; }
+        if (id == 0) return;
+        lock (player.Npcs) player.Npcs.Remove(id);
+        player.RemoveBlocker(id);
+        if (EndNpcTalk(player, id))
+        {
+            await Send(player, InstanceNpcs.Talk(0),
+                $"0x0084 close dialogue for despawning quest npc 0x{id:x} {c.Npc.Name}");
+        }
+        await Private(player, async () =>
+        {
+            if (c.Npc.Components?.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+                await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
+            await Game.SendWorldRemoval(player, id, $"0x02bd quest npc 0x{id:x} {c.Npc.Name} goes: {why}");
+        });
     }
 
     // The boss turned into the NPC that appeared (Quests.AppearsRule.ReplacesBody: Piety, the Abomination): its body leaves

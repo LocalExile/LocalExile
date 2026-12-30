@@ -86,7 +86,11 @@ public sealed class GameModule : IModule, IDisposable
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
         global::Game.ClearAllLockstepPreFramesOnUnload();
+        global::Game.FlushEnergyBladeIntentsOnUnload();
         global::MapStrongboxes.RetireWaves();
+        global::Game.RemoveArcaneNovaEffectsOnUnload();
+        Rules.ReleaseUnshownSwingsOnUnload();
+        global::Game.BugReports.RegisterHandlers(null, null);
         RuleTables.Empty();
     }
 
@@ -95,6 +99,7 @@ public sealed class GameModule : IModule, IDisposable
     public static void LoadData()
     {
         global::Game.ResetLockstepPreFramesOnLoad();
+        global::Game.ResetEnergyBladeIntentsOnLoad();
         Rules.ResetMonsterPartsOnLoad();
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
@@ -221,6 +226,9 @@ public sealed class GameModule : IModule, IDisposable
     {
         GameData.Validating.Add(module.Manifest.Id, EffectRules.Validate);
         LoadData();
+        global::Game.BugReports.RegisterHandlers(
+            static (player, request, ct) => BugReportService.Default.CaptureAsync(player, request, ct),
+            static (player, id, ct) => BugReportService.Default.SubmitAsync(player, id, ct));
         global::MtxStatisticTracking.Register(module.Manifest.Id);
         module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
         module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
@@ -234,6 +242,7 @@ public sealed class GameModule : IModule, IDisposable
         GameHooks.AreaPackDensity.Add(module.Manifest.Id, CapturedPackDensity.Apply);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.ReportPassiveRecovery);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RestoreEnergyBlade);
         GameEvents.TransferFailed.Add(module.Manifest.Id, Rules.RefreshReturnedWeapon);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(global::Game.StepIntervalRulesTick));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetIntervalRules(player); return Task.CompletedTask; });
@@ -357,6 +366,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ResumeAstralDaemons);
         GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.RestartAstralDaemons);
+        GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.RestartHybridWidows);
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(Rules.TickHybridWidows));
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapMavenFollower.ForArea);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.MapMavenFollower.Leaving(player));
@@ -368,6 +379,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MapOpening.Add(module.Manifest.Id, MapAllflame.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapInfluence.Opening);
         GameEvents.Drops.Add(module.Manifest.Id, MapInfluence.Drops);
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapInfluence.BossTick);
+        module.Lifetime.Own(MapInfluence.CleanupOnUnload());
         GameEvents.Drops.Add(module.Manifest.Id, FracturedDrops.Drops);
         GameEvents.Drops.Add(module.Manifest.Id, MapScarabPacks.Drops);
         GameEvents.Drops.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnDrops);

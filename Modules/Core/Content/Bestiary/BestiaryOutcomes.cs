@@ -362,12 +362,9 @@ public static class BestiaryOutcomes
             if (slot.Rarity != ItemRarity.Unique || !slot.Synthesised || type is null
                 || ItemModStats.IsLockedByCorruption(slot, ctx.Catalog.Mods) || slot.Mirrored || !slot.Identified)
                 return Result.Refused("Place an identified, uncorrupted, unmirrored Synthesised unique item in the Blood Altar.", wrongBaseType: true);
-            var tags = ctx.Rolls.TagsWith(type, slot.Influences);
-            var pool = ctx.Catalog.Mods.All.Where(m => m.Id.StartsWith("SynthesisImplicit", StringComparison.Ordinal))
-                .Select(m => (m, m.WeightFor(tags))).Where(p => p.Item2 > 0).ToList();
-            if (pool.Count == 0)
-                pool = [.. UniqueCatalog.SynthesisImplicitsFor(ctx.Catalog.Mods, type.Class, Math.Max(slot.ItemLevel, (byte)1))
-                    .Select(m => (m, 1))];
+            var pool = UniqueCatalog.SynthesisImplicitsFor(
+                ctx.Catalog.Mods, type.Class, Math.Max(slot.ItemLevel, (byte)1))
+                .Select(m => (m, 1)).ToList();
             var implicits = slot.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Implicit).ToList();
             if (pool.Count == 0 || implicits.Count == 0) return Result.Refused("This item has no Synthesis implicit to reroll.");
             var (replaced, at) = implicits[ctx.Random.Next(implicits.Count)];

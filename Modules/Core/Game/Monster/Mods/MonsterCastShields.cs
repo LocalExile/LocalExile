@@ -122,6 +122,16 @@ public static partial class Game
             if (area.Driven && !area.Owned) area.Defer(Remove);
             else Remove(area);
         }
+        foreach (var (area, totems) in MonsterRejuvenationTotems)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (uint id in totems.Keys) ClearMonsterRejuvenationTotemAura(world, id);
+                totems.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
         foreach (var (monster, state) in MonsterAuraStates)
         {
             if (state.BannerArea is { } area)
