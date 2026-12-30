@@ -652,7 +652,8 @@ public static partial class MapTorment
             (Stat.ActorScalePlusPct, effects.ActorScalePct),
         };
         if (m.Attack is { } a) client.AddRange(a.Stats());
-        // A Soul Eater's size goes through the area's stats alone: the mark's record is sent apart from them and again to
+        // A Soul Eater's size goes through the area's stats alone: the mark's record is sent apart from them and
+        // again to
         // a later viewer, so a size in it would replace the one the souls gave.
         if (global::Game.MonsterSoulEaterSize(m) is int soulSize)
         {

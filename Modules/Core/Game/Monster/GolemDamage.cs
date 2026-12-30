@@ -428,7 +428,8 @@ public static partial class Game
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2) continue;
             if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
                 hit.Target.Monster.Walk.Position(now), now)) continue;
-            var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now),
+            var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack,
+                hit.Target.Monster.Walk.Position(now),
                 hit.Target.Id, sequence);
             bool blocked = false;
             bool landed = GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,

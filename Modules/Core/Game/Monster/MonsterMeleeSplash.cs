@@ -7,7 +7,8 @@ public static partial class Game
         (int X, int Y) Centre, uint Struck, ushort Sequence);
 
     // A monster's melee_splash (MonsterMeleeSplash1): its melee strike also hits what stands around the one it struck,
-    // at the Melee Splash radius (MeleeSplash, 14 units grown by the monster's area stats). Null without the stat, or for
+    // at the Melee Splash radius (MeleeSplash, 14 units grown by the monster's area stats). Null without the stat,
+    // or for
     // an attack that is not a single-target melee strike. Build it before the strike is committed: thorns or reflection
     // can kill the attacker there, and a landed strike still splashes.
     static MeleeSplashStrike? MonsterSplashStrike(Player player, uint id, SpawnedMonster m, MonsterAttack a,
@@ -18,7 +19,8 @@ public static partial class Game
             : new(player.Area, id, m, a with { Ground = null, Damage = a.Damage.Scale(splash.More) }, splash.Radius,
                 centre, struck, sequence);
 
-    // A strike on a minion, companion or Rampage weapon lands inside its locked transition; the splash is sent after it.
+    // A strike on a minion, companion or Rampage weapon lands inside its locked transition; the splash is sent
+    // after it.
     // As on a player, a blocked strike does not splash, a partly blocked one included.
     static void QueueMonsterMeleeSplash(Player player, MeleeSplashStrike? strike)
     {

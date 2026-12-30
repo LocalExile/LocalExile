@@ -146,7 +146,8 @@ public static partial class Game
             RolledAffixes = affixes,
         };
         if (affixes.Count == 0)
-            return baseMods.Count == 0 ? baseInherited : MonsterModRolls.CreateWithHeld(baseMods, [], MonsterRarity.Normal, level);
+            return baseMods.Count == 0 ? baseInherited : MonsterModRolls.CreateWithHeld(baseMods, [],
+                MonsterRarity.Normal, level);
         IReadOnlyList<ItemMod> combined = baseMods.Count == 0 ? affixes : [.. baseMods, .. affixes];
         return MonsterModRolls.CreateWithHeld(combined, [], MonsterRarity.Normal, level);
     }

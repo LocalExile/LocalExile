@@ -187,7 +187,8 @@ public static partial class Game
                     consumedCorpse: request.ConsumeCorpse ? request.Monster : null,
                     preparedEquipment: request.Weapon is { } weapon ? new(0, null, new() { [2] = weapon }) : null,
                     inheritedMods: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
-                        ? MonsterModRolls.CreateWithHeld(request.Monster.Mods.Affixes.ToArray(), request.Monster.Mods.NameWords,
+                        ? MonsterModRolls.CreateWithHeld(request.Monster.Mods.Affixes.ToArray(),
+                            request.Monster.Mods.NameWords,
                             request.Monster.Rarity, Math.Clamp(SkillsFor(player).PlayerLevelReq(gem.Effect, gem.Level), 1, 100)) : null,
                     rarity: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
                         ? request.Monster.Rarity : MonsterRarity.Normal);

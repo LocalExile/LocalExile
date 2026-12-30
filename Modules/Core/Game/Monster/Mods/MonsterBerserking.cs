@@ -5,7 +5,8 @@ public static partial class Game
     const string MonsterBerserkingStatsKey = "monster_berserking";
     public const string BerserkingModId = "MonsterModBerserker";
 
-    /// <summary>"Berserking" (MonsterModBerserker) enrages as Life is lost: each of the mod row's stats is the rolled value
+    /// <summary>"Berserking" (MonsterModBerserker) enrages as Life is lost: each of the mod row's stats is the
+    /// rolled value
     /// × the share of maximum Life missing, the whole value with none left (wiki "List of monster prefix mods"). The
     /// module holds these stats back from the spawn effects. Once every recovery tick (about 0.5 s).</summary>
     public static void StepMonsterBerserkingLocked(GameArea area, AreaFrames? frames,
@@ -22,7 +23,8 @@ public static partial class Game
     }
 
     // A slain monster has lost all its Life, however few hits that took: what it does on death takes the whole growth,
-    // though the step above skips the dead. Its death cleanup calls this, whether or not a corpse or death skills follow.
+    // though the step above skips the dead. Its death cleanup calls this, whether or not a corpse or death skills
+    // follow.
     internal static void GrowSlainMonsterBerserking(GameArea area, uint id, SpawnedMonster m)
     {
         if (!m.Dead || m.MaxLife == 0 || !m.Mods.HeldBack || MonsterModRolls.Mods.ById(BerserkingModId) is not { } mod)
@@ -61,17 +63,20 @@ public static partial class Game
         }
     }
 
-    /// <summary>What Berserking has added to <paramref name="stat"/> so far: the mods' own effects leave it out.</summary>
+    /// <summary>What Berserking has added to <paramref name="stat"/> so far: the mods' own effects leave it
+    /// out.</summary>
     public static int MonsterBerserkingStat(SpawnedMonster m, uint stat) =>
         m.TemporaryStats.GetValueOrDefault(MonsterBerserkingStatsKey)?.GetValueOrDefault(stat) ?? 0;
 
-    /// <summary>The mods' effects with what Berserking has grown so far in the walk speed and size, for writing them to a
+    /// <summary>The mods' effects with what Berserking has grown so far in the walk speed and size, for writing
+    /// them to a
     /// living monster again.</summary>
     public static MonsterModEffects WithBerserking(SpawnedMonster m, MonsterModEffects effects) => effects
         .Plus(Stat.BaseMovementVelocityPlusPct, MonsterBerserkingStat(m, Stat.BaseMovementVelocityPlusPct))
         .Plus(Stat.BaseActorScalePlusPct, MonsterBerserkingStat(m, Stat.BaseActorScalePlusPct));
 
-    // A skill's hit is built from the monster's stats when it is used and takes its temporary stats again when it lands,
+    // A skill's hit is built from the monster's stats when it is used and takes its temporary stats again when it
+    // lands,
     // so the damage is held as the stat that only the landing and damage over time read.
     static uint BerserkingStat(uint stat) => stat == Stat.DamagePlusPct ? MonsterModEffects.FightDamagePlusPct : stat;
 
@@ -92,7 +97,8 @@ public static partial class Game
             if (m.Dead || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
             // The walk and swing follow the new speeds; the client takes the size from its stats.
             SyncMonsterStatEffectsChange(area, frames, id, m, movement, after);
-            if (BerserkingScale(m, after) is var size && size != scale) area.Stats.Set(id, Stat.ActorScalePlusPct, size);
+            if (BerserkingScale(m, after) is var size && size != scale)
+                area.Stats.Set(id, Stat.ActorScalePlusPct, size);
         });
     }
 }

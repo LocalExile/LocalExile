@@ -2,7 +2,8 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 // The rare monster mod Soul Eater (MonsterModSoulEater, buff template MonsterArchnemesisSoulEater). The carrier eats a
-// soul when a hostile monster dies within the template's aura, each soul giving the mod's own grant_*_to_aura_owner_on_death
+// soul when a hostile monster dies within the template's aura, each soul giving the mod's own
+// grant_*_to_aura_owner_on_death
 // stats (souls cap at 45 and are lost as on every non-player: SoulEaterState), and while it is engaged its daemon
 // (GrantedEffects SSMArchnemesisSoulEaterPhantasm) brings one Shackled Phantasm each cooldown, up to the server's
 // MaxSummoned alive per carrier (the tables give the skill no limit).
@@ -66,7 +67,8 @@ public static partial class Game
         var at = dead.Walk.Position(now);
         foreach (var (id, m) in carriers)
         {
-            if (id == deadId || m.Dead || m.Life == 0 || !m.Hostile || Dist(at, m.Walk.Position(now)) > MonsterSoulEaterRadius
+            if (id == deadId || m.Dead || m.Life == 0 || !m.Hostile ||
+                Dist(at, m.Walk.Position(now)) > MonsterSoulEaterRadius
                 || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)
                 || !MonsterSoulEaters.TryGetValue(m, out var state)) continue;
             state.Souls.Soul(now);
@@ -75,7 +77,8 @@ public static partial class Game
     }
 
     // The area's recovery step: the aura, the souls lost since the last one, and the phantasm cooldown.
-    internal static void StepMonsterSoulEatersLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
+    internal static void StepMonsterSoulEatersLocked(GameArea area,
+        IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
         double now, Player[] players)
     {
         if (players.Length == 0 || Items?.Mods.ById(MonsterSoulEaterMod) is not { } mod) return;
@@ -106,7 +109,8 @@ public static partial class Game
         carriers.Add((id, m));
     }
 
-    static void ApplyMonsterSoulsLocked(GameArea area, uint id, SpawnedMonster m, MonsterSoulEaterState state, double now)
+    static void ApplyMonsterSoulsLocked(GameArea area, uint id, SpawnedMonster m, MonsterSoulEaterState state,
+        double now)
     {
         int stacks = state.Souls.Stacks(now);
         bool changed = stacks != state.Stacks;
@@ -135,7 +139,8 @@ public static partial class Game
                 area.Buffs.Set(id, new(MinionSoulEaterBuffRow, id, Stacks: (ushort)stacks));
             }
         }
-        // The client applies no size modifier of its own. Said again while souls are held: Union of Souls and a shrine aura
+        // The client applies no size modifier of its own. Said again while souls are held: Union of Souls and a
+        // shrine aura
         // write the size without them through the area's stats. An unchanged value sends nothing.
         area.Stats.Set(id, Stat.ActorScalePlusPct, MonsterSoulSize(m, stacks));
     }
@@ -148,7 +153,8 @@ public static partial class Game
             m.Effects[Stat.MetamorphosisBossActorScalePlusPctPermyriad], limit: m.Effects[Stat.ActorScalePlusPctLimit]);
     }
 
-    // The size of a monster with the mod, for a writer that sends its own stats record (MapTorment.Show): a size in such
+    // The size of a monster with the mod, for a writer that sends its own stats record (MapTorment.Show): a size
+    // in such
     // a record is not seen by the area's stats, which would then take the client to hold the size it last published.
     internal static int? MonsterSoulEaterSize(SpawnedMonster m) =>
         Items?.Mods.ById(MonsterSoulEaterMod) is { } mod && IsMonsterSoulEater(m, mod.Hash)
@@ -218,7 +224,8 @@ public static partial class Game
         for (int i = 0; i < summons.Count; i++)
         {
             var s = summons[i].Monster;
-            if (s.SummonerId == parentId && !s.Dead && s.Life > 0 && IsSummonedVariety(s, summon) && ++count >= MaxSummoned)
+            if (s.SummonerId == parentId && !s.Dead && s.Life > 0 && IsSummonedVariety(s, summon) &&
+                ++count >= MaxSummoned)
                 return false;
         }
         return true;

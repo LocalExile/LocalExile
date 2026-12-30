@@ -1086,7 +1086,8 @@ public static class MonsterKits
                 || m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is not (> 0 and var ms)
                 || GroundKindOf(type) is not { } ground || m.Attack is not { } baseAttack)
                 return;
-            int damagePerMinute = (int)Math.Clamp(Game.WithFightDamage(m, baseAttack.Damage).MaxTotal * rate / 100, 0, int.MaxValue);
+            int damagePerMinute = (int)Math.Clamp(Game.WithFightDamage(m, baseAttack.Damage).MaxTotal * rate / 100,
+                0, int.MaxValue);
             if (damagePerMinute > 0)
                 await PlaceHostileGround(player, id, ground,
                     new Dictionary<uint, int> { [takenStat] = damagePerMinute }, at, radius, ms / 1000d);

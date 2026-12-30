@@ -41,7 +41,8 @@ internal static class HarvestHatchlingBurrow
         var end = ArenaHazards.Landing(player, monster, origin, aim);
         using var submerged = StagedAttack.Submerge(player, id, monster);
         double opens = start + seconds + fuse;
-        monster.BusyUntil = Math.Max(monster.BusyUntil, opens + Game.MonsterBuffedSkillSeconds(monster, emerge, emerge.Seconds));
+        monster.BusyUntil = Math.Max(monster.BusyUntil, opens + Game.MonsterBuffedSkillSeconds(monster, emerge,
+            emerge.Seconds));
         var marker = new List<CampaignBossHelpers.TimedEffect>();
         using var cleanup = new StagedAttack(player.Area, area =>
             ArenaHazards.RetireObjects(area, [.. marker.Select(fx => fx.Id)]));

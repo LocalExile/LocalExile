@@ -23,8 +23,10 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
     /// <summary>Rule sources already evaluated for this retained roll, including evaluations that added no modifiers.</summary>
     public IReadOnlyList<string> AppliedSources { get; init; } = [];
 
-    /// <summary>True when <see cref="Effects"/> left out a handed-over mod's stats, so its module grants them during the
-    /// fight. False for a set that already holds them: MonsterModCatalog.CreateWithHeld, or a set built while the module
+    /// <summary>True when <see cref="Effects"/> left out a handed-over mod's stats, so its module grants them
+    /// during the
+    /// fight. False for a set that already holds them: MonsterModCatalog.CreateWithHeld, or a set built while
+    /// the module
     /// was being replaced.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HeldBack => Effects[MonsterModEffects.FightGrowthStat] != 0;
@@ -533,12 +535,14 @@ public sealed class MonsterModEffects : IHasComponents
             if (type != DamageType.Chaos) { minChaos += range.Min * chaos / 100.0; maxChaos += range.Max * chaos / 100.0; }
         var gained = new GameServer.Core.World.DamageRange(minChaos, maxChaos).Round();
         var physicalGain = fromPhysical.Scale(chaos / 100.0).Round();
-        return hit.Add(DamageType.Chaos, new GameServer.Core.World.DamageRange(gained.Min - physicalGain.Min, gained.Max - physicalGain.Max))
+        return hit.Add(DamageType.Chaos, new GameServer.Core.World.DamageRange(gained.Min - physicalGain.Min,
+            gained.Max - physicalGain.Max))
             .Add(DamageType.Chaos, physicalGain, physicalOrigin: true);
     }
 
     // Conversion and gain start from physical damage only, so what a type holds beyond its own base came from physical.
-    static DamagePacket MarkPhysicalOrigin(DamagePacket hit, DamagePacket before, out GameServer.Core.World.DamageRange fromPhysical)
+    static DamagePacket MarkPhysicalOrigin(DamagePacket hit, DamagePacket before,
+        out GameServer.Core.World.DamageRange fromPhysical)
     {
         var marked = DamagePacket.Empty;
         fromPhysical = hit[DamageType.Physical];
@@ -546,8 +550,10 @@ public sealed class MonsterModEffects : IHasComponents
         {
             if (type == DamageType.Physical) { marked = marked.Add(type, range); continue; }
             var own = before[type].Round();
-            var share = new GameServer.Core.World.DamageRange(range.Min - own.Min, range.Max - own.Max).Normalized.NonNegative;
-            marked = marked.Add(type, new GameServer.Core.World.DamageRange(range.Min - share.Min, range.Max - share.Max))
+            var share = new GameServer.Core.World.DamageRange(range.Min - own.Min, range.Max - own.Max)
+                .Normalized.NonNegative;
+            marked = marked.Add(type, new GameServer.Core.World.DamageRange(range.Min - share.Min,
+                range.Max - share.Max))
                 .Add(type, share, physicalOrigin: true);
             // The caller takes this part of the non-chaos damage it gains as chaos, so the chaos share stays out.
             if (type != DamageType.Chaos) fromPhysical = fromPhysical.Add(share);
@@ -618,7 +624,8 @@ public sealed class MonsterModEffects : IHasComponents
     }
 
     /// <summary>Converts a monster's hit after <see cref="Hit"/>, keeping which damage was physical before:
-    /// <see cref="DamagePacket.Convert"/> drops it, and damage gained during a fight needs it where the hit lands. All of
+    /// <see cref="DamagePacket.Convert"/> drops it, and damage gained during a fight needs it where the hit
+    /// lands. All of
     /// a monster's physical damage counts as from physical; the values are those of the plain conversion.</summary>
     public static DamagePacket ConvertHit(DamagePacket hit, DamageConversion conversion)
     {
@@ -634,7 +641,8 @@ public sealed class MonsterModEffects : IHasComponents
         {
             if (type == DamageType.Physical) { marked = marked.Add(type, range); continue; }
             var share = fromPhysical[type];
-            marked = marked.Add(type, new GameServer.Core.World.DamageRange(range.Min - share.Min, range.Max - share.Max))
+            marked = marked.Add(type, new GameServer.Core.World.DamageRange(range.Min - share.Min,
+                range.Max - share.Max))
                 .Add(type, share, physicalOrigin: true);
         }
         return marked;
@@ -1585,7 +1593,8 @@ public sealed class MonsterModCatalog
     static volatile string[] _held = [];
     static readonly object HeldLock = new();
 
-    /// <summary>A hand-over for modules: <see cref="Create"/> puts none of the stats of the mod <paramref name="id"/> on
+    /// <summary>A hand-over for modules: <see cref="Create"/> puts none of the stats of the mod
+    /// <paramref name="id"/> on
     /// a monster, because the module grants them itself during the fight. Disposing the result takes it back.</summary>
     public static IDisposable HandOverHeld(string id)
     {
@@ -1611,12 +1620,15 @@ public sealed class MonsterModCatalog
     /// <summary>A set from known mods (a kept monster, a test): its effects from the mods' values, plus the rarity
     /// table's life. Without the rarity's own mods (no Mods.dat) the life and damage of the rarity still apply
     /// (MonsterCatalog.RarityLifePct / RarityAttack).</summary>
-    public MonsterModSet Create(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity, int level) =>
+    public MonsterModSet Create(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity,
+        int level) =>
         Build(list, nameWords, rarity, level, grantHeld: false);
 
-    /// <summary><see cref="Create"/> with the handed-over mods' stats in full, for an actor that keeps a slain monster's
+    /// <summary><see cref="Create"/> with the handed-over mods' stats in full, for an actor that keeps a slain
+    /// monster's
     /// mods (a Dominating Blow sentinel): its damage and action times are read from these effects alone.</summary>
-    public MonsterModSet CreateWithHeld(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity,
+    public MonsterModSet CreateWithHeld(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords,
+        MonsterRarity rarity,
         int level) => Build(list, nameWords, rarity, level, grantHeld: true);
 
     MonsterModSet Build(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity, int level,

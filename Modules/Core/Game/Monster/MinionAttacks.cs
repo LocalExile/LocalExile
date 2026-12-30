@@ -412,7 +412,9 @@ public static partial class Game
         int Flat(string bound) => player.Minions.Owns(id) && Stats.Key($"non_golem_minion_global_{bound}_added_physical_damage") is uint key
             ? player.Golems.OwnerStats.GetValueOrDefault(key) : 0;
         if (supported is null && Flat("maximum") > 0) offense = offense.Add(GameServer.Core.World.DamageType.Physical,
-            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + ((double)m.Mods.Effects[Stat.DamagePlusPct] + m.Effects[MonsterModEffects.FightDamagePlusPct] + allyIncrease) / 100.0)));
+            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + (
+                (double)m.Mods.Effects[Stat.DamagePlusPct] + m.Effects[MonsterModEffects.FightDamagePlusPct] + allyIncrease)
+                / 100.0)));
         bool critical = false, controlledBlaze = false;
         int recentIgnites = 0;
         double ailmentFactor = 1;

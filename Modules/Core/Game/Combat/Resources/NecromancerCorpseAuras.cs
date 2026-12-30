@@ -235,7 +235,8 @@ public static partial class Game
         var effects = attacker.Effects;
         return hit.Select((type, range) =>
         {
-            double basis = 100d + effects[Stat.DamagePlusPct] + effects[MonsterModEffects.FightDamagePlusPct] + effects[type switch
+            double basis = 100d + effects[Stat.DamagePlusPct] + effects[MonsterModEffects.FightDamagePlusPct] +
+                effects[type switch
             {
                 DamageType.Physical => Stat.PhysicalDamagePlusPct,
                 DamageType.Fire => Stat.FireDamagePlusPct,

@@ -474,7 +474,8 @@ public static partial class Game
                 continue;
             if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
                 hit.Target.Monster.Walk.Position(now), now)) continue;
-            var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now),
+            var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack,
+                hit.Target.Monster.Walk.Position(now),
                 hit.Target.EntityId, hit.Sequence);
             if (hit.Target.Companion is { } companion)
             {

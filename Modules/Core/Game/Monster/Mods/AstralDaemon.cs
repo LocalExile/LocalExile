@@ -126,7 +126,8 @@ public static partial class Game
 
     // A cast outlives its delays, so it asks for a player still in the area after each (as a strongbox daemon's storm does):
     // the one who started it may have left.
-    static async Task AstralNova(Player runner, Func<Player?> current, uint bossId, SpawnedMonster boss, (int X, int Y) at, DamagePacket packet)
+    static async Task AstralNova(Player runner, Func<Player?> current, uint bossId, SpawnedMonster boss,
+        (int X, int Y) at, DamagePacket packet)
     {
         await AreaDelay(runner, AstralNovaCast);
         if (boss.Dead || boss.Life == 0 || current() is not { } member) return;
@@ -134,7 +135,8 @@ public static partial class Game
         await AstralHit(member, bossId, boss, at, AstralNovaRadius, packet, chains: 0);
     }
 
-    static async Task AstralMines(Player runner, Func<Player?> current, uint bossId, SpawnedMonster boss, (int X, int Y) at, (int X, int Y) target,
+    static async Task AstralMines(Player runner, Func<Player?> current, uint bossId, SpawnedMonster boss,
+        (int X, int Y) at, (int X, int Y) target,
         DamagePacket packet)
     {
         double length = Math.Max(1, AstralDistance(at, target));
@@ -148,7 +150,8 @@ public static partial class Game
         for (int i = 0; i < mines.Count; i++)
         {
             if (current() is not { } member) return;
-            if (!boss.Dead && boss.Life > 0) await AstralHit(member, bossId, boss, mines[i], AstralMineRadius, packet, AstralDaemonChains);
+            if (!boss.Dead && boss.Life > 0) await AstralHit(member, bossId, boss, mines[i], AstralMineRadius, packet,
+                AstralDaemonChains);
             if (i + 1 < mines.Count) await AreaDelay(member, AstralMineStep);
         }
     }
@@ -158,7 +161,8 @@ public static partial class Game
 
     /// <summary>A hit on every player within the radius through their own defences (as a strongbox daemon's), then the Astral
     /// Chains: Grasping Vines stacks, which slow movement and break by moving.</summary>
-    static async Task AstralHit(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) at, double radius, DamagePacket packet, int chains)
+    static async Task AstralHit(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) at, double radius,
+        DamagePacket packet, int chains)
     {
         var victims = runner.Frames.Players().Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, runner.Instance)
             && ReferenceEquals(p.Area, runner.Area) && p.Connection.PlayerSent && p.PlayerLife > 0

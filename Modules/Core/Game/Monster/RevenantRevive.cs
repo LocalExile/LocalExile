@@ -43,7 +43,8 @@ public static partial class MonsterSkills
             area.Buffs.Set(revived, global::BuffRows.Spec(row, id, null));
     }
 
-    /// <summary>Stands the body up again at full life and takes the corpse from the area: once for a body, and the risen
+    /// <summary>Stands the body up again at full life and takes the corpse from the area: once for a body, and the
+    /// risen
     /// one gives no rewards. 0 when it was not raised.</summary>
     static async Task<uint> RaiseCorpse(Player player, uint id, SpawnedMonster caster, int action, uint corpseId,
         SpawnedMonster corpse, Action<SpawnedMonster>? onRaised = null)

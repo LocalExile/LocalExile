@@ -315,11 +315,15 @@ public static partial class MapEssences
 
     // The area's monoliths as they are now; after a module reload they are only in the instance's state until Enter.
     static List<Monolith>? MonolithsOf(Player player, Area area) => area.Monoliths ??=
-        player.Instance.ContentState.TryGetValue(SaveKey, out string? saved) ? JsonSerializer.Deserialize<List<Monolith>>(saved) : null;
+        player.Instance.ContentState.TryGetValue(SaveKey, out string? saved) ?
+            JsonSerializer.Deserialize<List<Monolith>>(saved) : null;
 
-    /// <summary>The essence spells of a saved released monster, for its re-creation; null for any other monster.</summary>
-    internal static IReadOnlyList<MonsterKitSkill>? RestoredKit(Player player, MonsterCatalog.Variety variety, SavedMonster saved) =>
-        saved.ReleasedFromMonolith is { } index && MonolithsOf(player, Areas.GetValue(player.Instance, _ => new())) is { } monoliths
+    /// <summary>The essence spells of a saved released monster, for its re-creation; null for any other
+    /// monster.</summary>
+    internal static IReadOnlyList<MonsterKitSkill>? RestoredKit(Player player, MonsterCatalog.Variety variety,
+        SavedMonster saved) =>
+        saved.ReleasedFromMonolith is { } index && MonolithsOf(player, Areas.GetValue(player.Instance, _ => new()))
+            is { } monoliths
             && index >= 0 && index < monoliths.Count
             ? EssenceKit(player, variety, saved.Level, monoliths[index].Essences, saved.Mods) : null;
 

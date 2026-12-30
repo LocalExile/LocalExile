@@ -425,7 +425,14 @@ each other. `Game_MONSTER_MODS=all` rolls the whole pool (to see how the client 
 `SupportedSpecialMods` or `AdditionalSupportedMods` counts whatever its stats are, any other by the stats the server
 applies.
 
-**Berserking** (`MonsterModBerserker`) grows as the monster loses Life: each of its stats is the roll times the share of maximum Life lost.
+**Berserking** (`MonsterModBerserker`) grows as the monster loses Life: each of its stats is the roll times the share of
+maximum Life lost.
+
+**Soul Eater** (`MonsterModSoulEater`): rare Soul Eater monsters eat the souls of dying allies within the mod's aura and
+summon Shackled Phantasms (summons are headless checks only). A monster skill's summon removed by expiry or to make room
+for a newer one gives no soul. Catarina's Volatile Skeleton is not such a summon: it gives one both when it detonates and
+when it expires. Their size stops growing at 25 souls (+50%); speed and damage reduction go on to 45 souls (at most 90%
+less).
 
 **Dev:** `/mob_mods [id]` lists a monster's affixes and name; `/mob_mods [id] <mod …>` creates it again with those
 affixes (a Mods.dat Id, the Id without `MonsterMod`, or the name with `_` for spaces: `/mob_mods Quick of_Flames`);
