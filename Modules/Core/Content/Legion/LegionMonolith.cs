@@ -80,6 +80,12 @@ static partial class LegionMonolith
         public List<LegionStasis.Member>? Army = saved.Army is { } a ? [.. a] : null;
         /// <summary>O(1) lookup from frozen member object id to index in <see cref="Army"/>.</summary>
         public Dictionary<uint, int> ArmyIndex = BuildArmyIndex(saved.Army);
+        /// <summary>Spatial grid of stationary frozen member indices (built lazily for BreakChest queries).</summary>
+        public Dictionary<(int CellX, int CellY), List<int>>? ArmyGrid;
+        public int ArmyGridCount = -1;
+        public const int ArmyGridCell = 32;
+        /// <summary>Eternal Conflict: coalesced per-monolith re-freeze queue drained in one batch per Tick.</summary>
+        public readonly List<(uint Id, double RearmAt, Hold Hold, SpawnedMonster Monster, int Component)> RearmQueue = [];
         /// <summary>True while BeginArmy still spawns: the early end waits for the whole army (not saved).</summary>
         public bool Spawning;
         /// <summary>Remaining time-sliced hidden stasis spawns for this monolith during Charging (not saved).</summary>
@@ -118,6 +124,8 @@ static partial class LegionMonolith
             Army = army;
             ArmyIndex.Clear();
             for (int i = 0; i < army.Count; i++) ArmyIndex[army[i].Id] = i;
+            ArmyGrid = null;
+            ArmyGridCount = -1;
         }
         /// <summary>The chests the war chests became (kept in the save).</summary>
         public Box[]? Boxes = saved.Boxes;
@@ -739,14 +747,16 @@ static partial class LegionMonolith
         {
             int step = 0;
             uint pulse = 0, flashLight = 0;
-            bool battleOut = false, postOut = false, alertPending = false, hasPendingSpawn = false;
+            bool battleOut = false, postOut = false, alertPending = false, hasPendingSpawn = false, hasRearm = false;
+            double tickNow = global::Game.AreaTime(player);
             lock (e)
             {
                 if (e.AlertGaugeDirty) alertPending = true;
                 hasPendingSpawn = e.PendingSpawn is not null;
+                hasRearm = e.Phase == Phase.Running && e.RearmQueue.Count > 0;
                 if (e.Phase is not (Phase.Idle or Phase.Finished))
                 {
-                    double now = global::Game.AreaTime(player);
+                    double now = tickNow;
                     if (e.Dirty && now - e.LastFlushAt >= DirtyFlushSeconds) Keep(player, e, flush: true);
                     if (e.Phase == Phase.Charging && now >= e.ChargeEnd)
                     {
@@ -836,6 +846,8 @@ static partial class LegionMonolith
                 }
             }
             if (alertPending) await SendAlertGauge(player, e);
+            if (hasRearm && step == 0)
+                await DrainRearmQueue(module, player, e, tickNow);
             if (hasPendingSpawn && step == 0)
                 await ContinueArmySpawn(module, player, e);
             if (step == 1)
