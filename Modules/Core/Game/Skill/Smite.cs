@@ -78,7 +78,8 @@ public static partial class Game
                 if (direct is not null) struck.Add(player.Id);
                 foreach (var peer in peers)
                     await MonsterPeerAreaHit(peer, area, id, source, lightning, at, radius, sequence, hitOnce: struck,
-                    current: () => MonsterAreaAlive(area, id, source) && !MonsterDamageSuppressed(source, AreaTime(peer)),
+                    current: () => MonsterAreaAlive(area, id, source)
+                        && !MonsterDamageSuppressed(source, AreaTime(peer)),
                         targets: targets);
             }
         }
