@@ -94,9 +94,8 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
   only with the off hand takes the off hand's reduction and weapon class). Other melee swings, and the mirage skills
   that strike through the shared area path, take the swinging weapon's reduction; for a dual-strike that lands only
   with the off hand (or a splash victim the off hand alone hit), the off hand's. Shield swings take neither hand's.
-  A mirage Shield
-  Crush hit takes neither hand's. The player's own Shield Charge hits, glove enchant attack hits, item attack
-  novas and item-proc attack hits take none either.
+  A mirage Shield Crush hit takes neither hand's. The player's own Shield Charge hits, glove enchant attack
+  hits, item attack novas and item-proc attack hits take none either.
   The off hand's attack speed uses the main accuracy.
 - Prevented damage stays behind on an area change, as Life Recoup does.
 - The wiki names Kitava stun-immune; no gate exists unless the monster's mods say so.
