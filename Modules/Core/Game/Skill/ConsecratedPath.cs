@@ -98,7 +98,7 @@ public static partial class Game
         var areaStats = SkillAreaStats(
             player, skillStats, effect, stats);
         int radius = (int)Math.Round(SkillArea.Radius(ConsecratedPathGroundRadius,
-            key => key == Stat.ActiveSkillBaseRadiusPlus ? 0 : 
+            key => key == Stat.ActiveSkillBaseRadiusPlus ? 0 :
                 areaStats.GetValueOrDefault(key), spell: false) * radiusMore);
         if (radius <= 0) return;
 

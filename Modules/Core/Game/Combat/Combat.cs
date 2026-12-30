@@ -1049,7 +1049,8 @@ public static partial class Game
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 stun = OwnerStun(player, m, damage, mitigated, weapon.Melee,
                     spell: false, critical, playerStats, ownPenetration,
-                    localStunReduction: weapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
+                    localStunReduction: weapon.LocalSources?.GetValueOrDefault(
+                        Stat.LocalStunThresholdReductionPlusPct) ?? 0,
                     weaponClass: weapon.ItemClass ?? "")
                     with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                 {

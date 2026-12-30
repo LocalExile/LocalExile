@@ -755,7 +755,7 @@ public static partial class Game
                         frostContact = new(
                             id, targetAt, session.ActorKey(id, m), 0);
                     // An area sweep hits neighbours too; only the struck target launches balls then, as for the player.
-                    if (moltenStrike && direct && (!isArea || id == chieftain.TargetId || !targetSwept) && 
+                    if (moltenStrike && direct && (!isArea || id == chieftain.TargetId || !targetSwept) &&
                         !m.Invulnerable)
                         moltenContacts.Add(ProjectileSession.Vector(targetAt));
                     hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun, knockback));

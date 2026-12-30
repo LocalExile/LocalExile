@@ -1299,11 +1299,11 @@ public static partial class Game
                     // A Strike's area can stop short of a large target the approach already started on.
                     if (SkillsFor(player)
                         .IsStrike(gem.Effect) && victims.All(v => v.Id != w.TargetId)
-                        && player.Area.Monsters.TryGetValue(w.TargetId, out var approached) && 
+                        && player.Area.Monsters.TryGetValue(w.TargetId, out var approached) &&
                         MirageMeleeVictim(approached))
                     {
                         var approachedAt = approached.Walk.Position(now);
-                        if (Dist(warriorPos, approachedAt) <= 
+                        if (Dist(warriorPos, approachedAt) <=
                             MirageWarriorReach(player, w, WeaponFor(player), approached))
                             victims.Add((w.TargetId, approached, approachedAt));
                     }
