@@ -120,6 +120,8 @@ public static partial class Game
         List<MeleeSplashStrike>? splashes = null;
         try
         {
+            try
+            {
             var targets = new WorldObject[due.Count];
             for (int i = 0; i < due.Count; i++) targets[i] = player.Connection.WorldOutput.PublishedObject(due[i].Id);
             while (CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
@@ -162,13 +164,11 @@ public static partial class Game
                 await AreaWait(PlayerUpdateRole.MonsterAction, 16);
             }
         }
-        finally
-        {
-            for (int i = 0; i < due.Count; i++)
-                due[i].Cadence?.CompleteSwing(due[i].Monster, due[i].Action);
-        }
-        try
-        {
+            finally
+            {
+                for (int i = 0; i < due.Count; i++)
+                    due[i].Cadence?.CompleteSwing(due[i].Monster, due[i].Action);
+            }
             if (outcomes is { Count: > 0 })
                 await PresentMonsterHitsBatch(player, outcomes);
         }

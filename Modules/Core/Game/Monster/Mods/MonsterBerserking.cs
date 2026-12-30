@@ -86,7 +86,8 @@ public static partial class Game
         MonsterSoulEaterSize(m) is { } size ? size
             : m.TemporaryStats.ContainsKey(UnionOfSoulsKey)
                 && UnionOfSoulsAreas.TryGetValue(area, out var packs)
-                && packs.TryGetValue(m.PackId, out var pack) ? UnionOfSoulsScale(effects, pack.Deaths)
+                && packs.TryGetValue(m.PackId, out var pack) ? UnionOfSoulsScale(m.Mods.Effects.Plus(Stat.BaseActorScalePlusPct,
+                    MonsterBerserkingStat(m, Stat.BaseActorScalePlusPct)), pack.Deaths)
                 : effects.ActorScalePct;
 
     static void SetMonsterBerserkingLocked(GameArea area, AreaFrames? frames, uint id, SpawnedMonster m,
