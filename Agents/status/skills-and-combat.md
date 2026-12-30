@@ -304,15 +304,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mercenary's Vaal Lightning Trap ground. [11](../docs/protocol/11-skills.md)
 - Not checked on the client: area of effect widening Vaal Glacial Hammer's ice ring and Consecrated Path's ground,
   and Vaal Ice Shot's Mirage Sharpshooters standing in a half circle. [11](../docs/protocol/11-skills.md)
-- Vaal Power Siphon draws directly; only fragments show by trap or totem. [Doc](../docs/game/projectile-skills.md)
-- Vaal Power Siphon draws its beams directly and by trap or ballista totem; by mine it is unchecked. [Doc](../docs/game/projectile-skills.md)
-- Vaal Power Siphon draws its beams directly, by trap and by totem; mines unchecked. [Doc](../docs/game/projectile-skills.md)
-- Vaal Power Siphon beams draw directly, by trap and totem; mine unchecked. [Doc](../docs/game/projectile-skills.md)
+- Vaal Power Siphon draws its beams directly, by trap and by totem; mine unchecked.
+  [Doc](../docs/game/projectile-skills.md)
 - A totem releases its paid Vaal projectile volley once.
-- Vaal Power Siphon draws by trap and totem (mine unchecked); totems release Vaal volleys once. [Doc](../docs/game/projectile-skills.md)
-- Vaal Power Siphon draws by trap/totem (mine unchecked); totems fire Vaal volleys once. [Doc](../docs/game/projectile-skills.md)
-- Trap/totem Vaal Power Siphon draws (mine unchecked); totems fire once. [Doc](../docs/game/projectile-skills.md)
-- Vaal Power Siphon/Lightning Arrow totems fire once; Siphon mines unchecked. [Doc](../docs/game/projectile-skills.md)
 - Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
   have server timing, repath and deadzone tiers, buff refresh and beam chaining.
   Held aim reaches release skills before the next frame.
