@@ -2698,6 +2698,7 @@ public static partial class MonsterSkills
                 SyncSpiderWebPhasing(webArea, monster.ObjectId, monster);
         }
         MonsterBuffs.Clear();
+        LanternHeals.Clear();
         AnyMonsterBuffs = false;
     }
 

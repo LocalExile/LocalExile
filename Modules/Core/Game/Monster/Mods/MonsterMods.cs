@@ -1825,6 +1825,7 @@ public static partial class Game
                     * Integrate((first, last) => Math.Max(0, Math.Min(last, relic.Until) - Math.Max(first, relic.Since)));
             if (!zealot && lantern is { } heal)
                 recovery += (double)m.MaxLife * heal.PerMinute / 6000
+                    * Math.Max(0, 1 + effects[Stat.LifeRegenerationRatePlusPct] / 100d)
                     * Integrate((first, last) => Math.Max(0, Math.Min(last, heal.Until) - Math.Max(first, heal.Since)));
             if (m.PeriodicLifeRegenStarted is double start)
                 periodicRecovery = (double)m.MaxLife * periodic / 6000
