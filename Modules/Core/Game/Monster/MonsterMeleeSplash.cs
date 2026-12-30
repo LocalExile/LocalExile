@@ -42,14 +42,22 @@ public static partial class Game
         {
             bool minionHit = false;
             void Struck(uint target, (int X, int Y) at) => minionHit |= target != peer.Id;
-            if (ReferenceEquals(peer, player) && !player.Closed && !player.LeavingArea)
-                await MonsterDetachedAreaHit(player, id, m, attack, centre, radius, sequence, Still,
-                    pathFrom: null, reaveFrom: null, hitOnce: [struck], covers: Covers, onTargetHit: Struck);
-            else
-                await MonsterPeerAreaHit(peer, area, id, m, attack, centre, radius, sequence, hitOnce: [struck],
-                    covers: Covers, onTargetHit: Struck,
-                    current: () => CurrentGameWork && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m));
-            if (minionHit) await PublishMinionOutcomes(peer);
+            try
+            {
+                if (ReferenceEquals(peer, player) && !player.Closed && !player.LeavingArea)
+                    await MonsterDetachedAreaHit(player, id, m, attack, centre, radius, sequence,
+                        () => Still() && !player.Closed && !player.LeavingArea,
+                        pathFrom: null, reaveFrom: null, hitOnce: [struck], covers: Covers, onTargetHit: Struck);
+                else
+                    await MonsterPeerAreaHit(peer, area, id, m, attack, centre, radius, sequence, hitOnce: [struck],
+                        covers: Covers, onTargetHit: Struck,
+                        current: () => CurrentGameWork && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m));
+                if (minionHit) await PublishMinionOutcomes(peer);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                or InvalidOperationException or OperationCanceledException) { }
+            catch (Exception ex) { Console.WriteLine($"[gateway] {peer.Connection.Remote} monster splash hit failed: "
+                + ServerLog.Describe(ex)); }
         }
     }
 }

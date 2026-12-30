@@ -179,7 +179,6 @@ public static partial class Game
             DiesWithParent = true,
             DiesWhenParentDeleted = true,
         };
-        double now = AreaTime(player);
         // A co-op runner who has moved to another area leaves this area's requests to its next runner.
         bool Here() => SoulEaterRunnerServes(player) && ReferenceEquals(player.Area, area);
         // Taken one at a time, each with its own try: a spawn that throws costs only its own request.
@@ -188,7 +187,7 @@ public static partial class Game
             var (parentId, parent, asked) = queued[0];
             queued.RemoveAt(0);
             // A request no runner served before the area's next step (the runner was leaving) is dropped.
-            if (now - asked > MonsterRegeneration.IntervalSeconds) continue;
+            if (AreaTime(player) - asked > MonsterRegeneration.IntervalSeconds) continue;
             bool Current() => Here() && SoulEaterMaySummon(parent)
                 && MonsterSummonerCurrentLocked(player, parentId, parent);
             try
