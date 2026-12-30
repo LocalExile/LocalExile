@@ -80,6 +80,29 @@ public sealed class InstanceWorld
     /// <summary>The connection the monsters' walks were last built for: the area's view (AreaFrames.View), whose loops step
     /// them in the area's frame; before the frames start, the first one in.</summary>
     public Player? Runner;
+
+    /// <summary>Releases purely transient runtime caches while this instance has no active connections, without
+    /// lazily creating <see cref="AreaFrames"/> or discarding any state needed for clean re-entry.</summary>
+    internal void TrimIdle()
+    {
+        AreaBodies = null;
+        Volatile.Read(ref frames)?.TrimIdle();
+    }
+
+    /// <summary>Releases heavy world state once the owning instance has been evicted and closed.</summary>
+    internal void ReleaseOnClose()
+    {
+        Runner = null;
+        PausedBy = null;
+        Populating = null;
+        AreaBodies = null;
+        SceneObjects.Clear();
+        LaterFormPoints.Clear();
+        HeldBackMonsters.Clear();
+        HeldBackMonsters.TrimExcess();
+        MonsterOrigins.Clear();
+        Volatile.Read(ref frames)?.ReleaseOnClose();
+    }
 }
 
 /// <summary>Monsters lying in wait for a player to come near, besides the buried ones (DormantMonsters), and whether a

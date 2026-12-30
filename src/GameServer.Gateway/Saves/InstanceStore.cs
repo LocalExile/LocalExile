@@ -106,6 +106,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
         }
         if (removed is null) return false;
         InstanceEvents.RunInstanceClosing(removed);
+        removed.ReleaseForClose();
         return true;
     }
 
@@ -203,19 +204,26 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     static void NotifyClosing(List<InstanceState>? evicted)
     {
         if (evicted is null) return;
-        foreach (var state in evicted) InstanceEvents.RunInstanceClosing(state);
+        foreach (var state in evicted)
+        {
+            InstanceEvents.RunInstanceClosing(state);
+            state.ReleaseForClose();
+        }
     }
 
     /// <summary>A connection left the instance; the lifetime starts when the last one leaves.</summary>
     public void Leave(InstanceState state)
     {
+        bool becameEmpty = false;
         lock (_instances)
             if (--state.Connections == 0)
             {
                 state.EmptySince = clock.GetUtcNow();
                 // Release the ~11 MB layout pin while empty; ServerLevels.Generated provides the bounded 8-level LRU cache.
                 state.ReleasePreparedLayout();
+                becameEmpty = true;
             }
+        if (becameEmpty) state.World.TrimIdle();
     }
 
     sealed class EmptyDisposable : IDisposable
@@ -560,6 +568,14 @@ public sealed partial class InstanceState
             _preparedLayout = null;
             _preparedSeed = null;
         }
+    }
+
+    /// <summary>Releases retained layout, encounter snapshots and world collections after the instance closes.</summary>
+    internal void ReleaseForClose()
+    {
+        ClearPreparedLayout();
+        ContentState.Clear();
+        World.ReleaseOnClose();
     }
 
     /// <summary>The area stats the instance is played with, or null before its first connection composed them.</summary>

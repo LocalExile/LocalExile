@@ -112,6 +112,20 @@ public static partial class Game
         out double baselineEnergyShieldFromLifePerSecond) =>
         CachedPlayerStats(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond, out _);
 
+    internal static IReadOnlyDictionary<uint, int> CachedPlayerStatsReadOnly(Player player, out double baselineLifePerSecond,
+        out double baselineEnergyShieldFromLifePerSecond, out (long Flat, long Percent) timedLifeRegeneration)
+    {
+        if (FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph)
+        {
+            baselineLifePerSecond = frame.Outputs.BaselineLifePerSecond;
+            baselineEnergyShieldFromLifePerSecond = frame.Outputs.BaselineEnergyShieldFromLifePerSecond;
+            timedLifeRegeneration = frame.Outputs.TimedLifeRegeneration;
+            return graph.Values;
+        }
+        return CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond,
+            out _, out timedLifeRegeneration);
+    }
+
     static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond,
         out double baselineEnergyShieldFromLifePerSecond, out (long Flat, long Percent) timedLifeRegeneration)
     {

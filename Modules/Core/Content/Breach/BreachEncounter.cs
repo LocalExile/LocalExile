@@ -362,6 +362,7 @@ public sealed class BreachEncounter
         public int BreachesOpened { get; set; }
         public bool EnvironmentOn { get; set; }
         [JsonIgnore] internal readonly BreachCheckpoint<Encounter> Checkpoint = new();
+        [JsonIgnore] internal double LastSavedAt = double.NegativeInfinity;
         [JsonIgnore] internal SemaphoreSlim Gate => Checkpoint.Gate;
         /// <summary>The cells a Breach's wave may stand on: reachable from its cell. Not kept: learnt again after a reload.</summary>
         [JsonIgnore] internal Dictionary<byte, bool[]?> Reach { get; } = [];
@@ -769,6 +770,8 @@ public sealed class BreachEncounter
         finally { encounter.Gate.Release(); }
     }
 
+    const double DirtyFlushSeconds = 0.25;
+
     public async Task Step(Player runner)
     {
         if (runner.Instance is not { } instance || Of(instance) is not { } encounter || !Current(runner) || runner.Paused
@@ -780,7 +783,15 @@ public sealed class BreachEncounter
             bool changed = true;
             // A tick that throws still saves what it committed (e.g. Vruun's raise cleared before his spawn).
             try { changed = await Advance(runner, encounter); }
-            finally { if (changed || encounter.Checkpoint.Dirty) Save(instance, encounter); }
+            finally
+            {
+                double now = AreaTime(runner);
+                if (changed || (encounter.Checkpoint.Dirty && now - encounter.LastSavedAt >= DirtyFlushSeconds))
+                {
+                    Save(instance, encounter);
+                    encounter.LastSavedAt = now;
+                }
+            }
         }
         finally { encounter.Gate.Release(); }
     }
@@ -809,7 +820,7 @@ public sealed class BreachEncounter
             if (indirect) breach.IndirectKills++;
             var atlas = AtlasOf(actor, encounter);
             int experience = Monsters.Find(kill.Monster.VarietyId)?.ExperienceMultiplier ?? 100;
-            await CreditKill(actor, encounter, breach, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas);
+            await CreditKill(actor, encounter, breach, id, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas);
         }
         finally { encounter.Gate.Release(); }
     }
@@ -819,7 +830,7 @@ public sealed class BreachEncounter
     /// stabilisers (3.29 Unstable Breaches).</summary>
     const double StabiliserShare = 180.0 / 965 * (1 - KillStart);
 
-    async Task CreditKill(Player player, Encounter encounter, Breach breach, MonsterRarity rarity, int experience, (int X, int Y) at, BreachAtlas atlas)
+    async Task CreditKill(Player player, Encounter encounter, Breach breach, uint killId, MonsterRarity rarity, int experience, (int X, int Y) at, BreachAtlas atlas)
     {
         breach.Kills++;
         // The kill bar: the variety's experience and its rarity, of the max radius (BreachTables.KillStep).
@@ -827,12 +838,11 @@ public sealed class BreachEncounter
 
         var counts = (breach.Kills, breach.IndirectKills, breach.KillRadius);
         byte index = breach.Index;
-        var credited = new HashSet<uint>(breach.CreditedDeaths);
         encounter.Checkpoint.Publish(index, copy =>
         {
             if (copy.Breaches.Find(b => b.Index == index) is not { } target) return;
             (target.Kills, target.IndirectKills, target.KillRadius) = counts;
-            target.CreditedDeaths = credited;
+            (target.CreditedDeaths ??= []).Add(killId);
         });
 
         // Award Hiveblood on every Breach monster kill (scaled by rarity + Atlas). Wombgifts come from completing
@@ -1314,7 +1324,7 @@ public sealed class BreachEncounter
                 if (!m.Dead && m.Life > 0) continue;
                 breach.CreditedDeaths.Add(id);
                 changed = true;
-                await CreditKill(runner, encounter, breach, m.Rarity, m.Variety?.ExperienceMultiplier ?? 100, m.Walk.Position(AreaTime(runner)), atlas);
+                await CreditKill(runner, encounter, breach, id, m.Rarity, m.Variety?.ExperienceMultiplier ?? 100, m.Walk.Position(AreaTime(runner)), atlas);
             }
         }
         if (breach.Uncredited.Count > breach.Monsters.Count - breach.CreditedDeaths.Count)

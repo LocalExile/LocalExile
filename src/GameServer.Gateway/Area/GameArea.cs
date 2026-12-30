@@ -732,6 +732,47 @@ public sealed class GameArea(ulong seed) : IHasComponents
         if (Driven && !Owned) throw new InvalidOperationException("Area state was changed outside the area's frame.");
     }
 
+    /// <summary>Releases purely transient caches while the area has no active connections, without losing any
+    /// gameplay state needed for re-entry (monsters, dormant roster, object replay records, zones, components).</summary>
+    internal void TrimIdle()
+    {
+        livingMonsters.Clear();
+        livingMonsters.TrimExcess();
+        livingSummons.Clear();
+        livingSummons.TrimExcess();
+        deadMonsters.Clear();
+        deadMonsters.TrimExcess();
+        transitionalMonsters.Clear();
+        transitionalMonsters.TrimExcess();
+        livingSyncedCount = -1;
+        livingSyncedVersion = -1;
+        deadSyncedCount = -1;
+        deadSyncedVersion = -1;
+        deadSyncedLivingCount = -1;
+        Output.Clear();
+    }
+
+    /// <summary>Releases heavy area collections once the owning instance has been evicted and closed.</summary>
+    internal void ReleaseOnClose()
+    {
+        TrimIdle();
+        GeneratedBy = null;
+        Monsters.Clear();
+        DormantMonsters.Clear();
+        EmergeGround.Lurking.Clear();
+        MonsterTypes.Clear();
+        PreloadedObjectTypes.Clear();
+        RecentlyIgnitedMonsters.Clear();
+        ActiveIgniteMonsters.Clear();
+        ActiveBleedMonsters.Clear();
+        ActivePoisonMonsters.Clear();
+        ActiveLeechReflectionMonsters.Clear();
+        ActiveDecayMonsters.Clear();
+        ActiveHeraldBurnMonsters.Clear();
+        ActiveAilmentMonsters.Clear();
+        SlowedAttackers.Clear();
+    }
+
     /// <summary>Removes everything <paramref name="source"/> added: a module unloading, at a frame boundary.</summary>
     public void Drop(object source)
     {

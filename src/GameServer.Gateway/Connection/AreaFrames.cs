@@ -151,6 +151,7 @@ public sealed class AreaFrames
     readonly double[] roleMs = new double[Roles];
     readonly FrameBudget[] ring = new FrameBudget[BudgetFrames];
     List<FrameBudget>? keptBudgets;
+    Task<bool>[] writesScratch = [];
     int activeTotal, unsettled, joined;
     long order, ringCount, stepStarted, contentionAtStep;
     double stepMs, settleMs, writeMs, inputMs;
@@ -1008,13 +1009,17 @@ public sealed class AreaFrames
                         }
                         else
                         {
-                            var writes = new Task<bool>[dueMembers.Count];
+                            if (writesScratch.Length != dueMembers.Count)
+                                writesScratch = new Task<bool>[dueMembers.Count];
+                            var writes = writesScratch;
                             for (int i = 0; i < dueMembers.Count; i++)
                             {
                                 var m = dueMembers[i];
                                 writes[i] = Guard(m, () => Program.EndWorldFrame(m.Player, (boundary, boundary + frame), delta, monsterCreates));
                             }
-                            var results = await Pumping(Task.WhenAll(writes));
+                            bool[] results;
+                            try { results = await Pumping(Task.WhenAll(writes)); }
+                            finally { Array.Clear(writes); }
                             for (int i = 0; i < dueMembers.Count; i++)
                                 if (results[i]) CompleteFrameEnd(dueMembers[i], boundary);
                         }
@@ -1595,6 +1600,45 @@ public sealed class AreaFrames
     public bool BudgetRecordedThrough(long frame)
     {
         lock (gate) return keptBudgets is { Count: > 0 } kept && kept[^1].Frame >= frame;
+    }
+
+    /// <summary>Releases transient frame-budget and member-snapshot caches while the area has no active connections.</summary>
+    internal void TrimIdle()
+    {
+        GameArea? areaToTrim = null;
+        lock (gate)
+        {
+            if (running || members.Count > 0) return;
+            cachedSnapshot = [];
+            cachedSnapshotVersion = -1;
+            cachedPlayers = [];
+            cachedPlayersVersion = -1;
+            cachedPlayersHasExcluded = false;
+            keptBudgets = null;
+            Array.Clear(ring);
+            ringCount = 0;
+            areaToTrim = Area;
+        }
+        areaToTrim?.TrimIdle();
+    }
+
+    /// <summary>Releases all transient caches and heavy area state once the owning instance has been closed.</summary>
+    internal void ReleaseOnClose()
+    {
+        GameArea? areaToClose;
+        lock (gate)
+        {
+            cachedSnapshot = [];
+            cachedSnapshotVersion = -1;
+            cachedPlayers = [];
+            cachedPlayersVersion = -1;
+            cachedPlayersHasExcluded = false;
+            keptBudgets = null;
+            Array.Clear(ring);
+            ringCount = 0;
+            areaToClose = Area;
+        }
+        areaToClose?.ReleaseOnClose();
     }
 
     /// <summary>The frame budgets kept since <see cref="BeginBudgetRecording"/>, oldest first.</summary>

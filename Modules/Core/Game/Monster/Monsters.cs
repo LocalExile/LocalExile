@@ -741,37 +741,63 @@ public static partial class Game
     /// <summary>Creates the held-back monsters a player of the instance has come near: up to 6/frame prioritizing the
     /// 15×15-tile wake zone (created awake) and then the outer 21×21-tile relevance ring (created asleep, waking cleanly
     /// via StepAreaWake when approached).</summary>
-    public static async Task RevealHeldBack(Player player)
+    static List<SavedMonster>? CollectHeldBackReveals(Player player, List<SavedMonster> held)
     {
-        var held = player.Instance.World.HeldBackMonsters;
-        List<SavedMonster> due = [];
-        if (held.Count == 0 || !CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         double now = AreaTime(player);
-        (int X, int Y)[] players = [.. InGame.Keys.Where(c => ReferenceEquals(c.Instance, player.Instance)
-            && !c.Closed && !c.LeavingArea && c.Connection.PlayerSent).Select(c => c.Walk.Position(now))];
-        if (players.Length == 0) return;
-        List<(SavedMonster Held, double Distance)> near = [];
-        List<(SavedMonster Held, double Distance)> ring = [];
-        foreach (var h in held)
+        var snapshot = player.Instance.PlayersSnapshot;
+        Span<(int X, int Y)> playerPos = snapshot.Length <= 16
+            ? stackalloc (int X, int Y)[snapshot.Length]
+            : new (int X, int Y)[snapshot.Length];
+        int playerCount = 0;
+        for (int i = 0; i < snapshot.Length; i++)
         {
+            var c = snapshot[i];
+            if (!c.Closed && !c.LeavingArea && c.Connection.PlayerSent && InGame.ContainsKey(c))
+                playerPos[playerCount++] = c.Walk.Position(now);
+        }
+        if (playerCount == 0) return null;
+        List<(SavedMonster Held, double Distance)>? near = null;
+        List<(SavedMonster Held, double Distance)>? ring = null;
+        for (int i = 0; i < held.Count; i++)
+        {
+            var h = held[i];
             int tileDist = int.MaxValue;
             double d = double.MaxValue;
-            foreach (var playerAt in players)
+            for (int p = 0; p < playerCount; p++)
             {
+                var playerAt = playerPos[p];
                 int td = TileDistance((h.X, h.Y), playerAt);
                 if (td < tileDist) tileDist = td;
                 double cd = Dist((h.X, h.Y), playerAt);
                 if (cd < d) d = cd;
             }
-            if (tileDist <= WakeZoneTileRadius) near.Add((h, d));
-            else if (tileDist <= RelevanceTileRadius) ring.Add((h, d));
+            if (tileDist <= WakeZoneTileRadius) (near ??= []).Add((h, d));
+            else if (tileDist <= RelevanceTileRadius) (ring ??= []).Add((h, d));
         }
-        if (near.Count > 0)
-            due.AddRange(near.OrderBy(r => r.Distance).Take(PopulationRevealPerPass).Select(r => r.Held));
+        if (near is null && ring is null) return null;
+        var due = new List<SavedMonster>(PopulationRevealPerPass);
+        if (near is not null)
+        {
+            if (near.Count > 1) near.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
+            int take = Math.Min(near.Count, PopulationRevealPerPass);
+            for (int i = 0; i < take; i++) due.Add(near[i].Held);
+        }
         int ringBudget = Math.Min(PopulationShownPerPass, PopulationRevealPerPass - due.Count);
-        if (ringBudget > 0 && ring.Count > 0)
-            due.AddRange(ring.OrderBy(r => r.Distance).Take(ringBudget).Select(r => r.Held));
-        if (due.Count == 0) return;
+        if (ringBudget > 0 && ring is not null)
+        {
+            if (ring.Count > 1) ring.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
+            int take = Math.Min(ring.Count, ringBudget);
+            for (int i = 0; i < take; i++) due.Add(ring[i].Held);
+        }
+        return due.Count == 0 ? null : due;
+    }
+
+    public static async Task RevealHeldBack(Player player)
+    {
+        var held = player.Instance.World.HeldBackMonsters;
+        if (held.Count == 0 || !CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        var due = CollectHeldBackReveals(player, held);
+        if (due is null) return;
         // By identity: two planned monsters of one kind on one cell are equal records.
         var leaving = new HashSet<SavedMonster>(due, ReferenceEqualityComparer.Instance);
         held.RemoveAll(leaving.Contains);

@@ -1819,7 +1819,7 @@ public static partial class Game
         int masteryRecoveryDivisor = 0;
         double periodicLifePerSecond = 0, periodicEsPerSecond = 0, periodicShieldRegenPerEvasion = 0, piousScaledFactor = 0, piousWardBreakFactor = 0;
         double defenceRegenLifeFactor = 0, defenceRegenEsFactor = 0;
-        Dictionary<uint, int> recoveryStats = [];
+        IReadOnlyDictionary<uint, int> recoveryStats = System.Collections.Frozen.FrozenDictionary<uint, int>.Empty;
         Func<uint, int> RecoveryStat = key => recoveryStats.GetValueOrDefault(key);
         (long Flat, long Percent) timedLifeRegeneration = default;
         int MasteryBaselineStat(uint key) => key switch
@@ -1896,7 +1896,7 @@ public static partial class Game
                 {
                     using var statScope = new PlayerStatScope(player);
                     rates.Stale = false; ratesRead = true;
-                    recoveryStats = CachedPlayerStats(player, out lifeRate, out esFromLifeRate, out timedLifeRegeneration);
+                    recoveryStats = CachedPlayerStatsReadOnly(player, out lifeRate, out esFromLifeRate, out timedLifeRegeneration);
                     recoverySampleMoving = player.Walk.Moving(AreaTime(player));
                     manaRate = PanelStats.ManaPerMinute(
                         PanelStats.WhileMoving(RecoveryStat, recoverySampleMoving), player.Pools.Mana) / 60;
