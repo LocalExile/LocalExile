@@ -30,15 +30,45 @@ public static class ChatItems
     static bool Possible(CharacterSaves.SavedItem item, bool socketable, int depth = 1)
     {
         // Bound the whole item tree before Known and FromSaved walk the same children.
-        if (depth > MaxItemDepth || item.Mods?.Any(m => m is not { Id: not null, Values: not null }) == true) return false;
+        if (depth > MaxItemDepth) return false;
+        if (item.Mods?.Any(m => m is not { Id: not null, Values: not null }) == true) return false;
+        if (!CompleteComponents(item)) return false;
         var sockets = item.Sockets ?? [];
         if (sockets.Count > (socketable ? MaxSockets : 0)) return false;
         if (item.Links is { } links && (links.Contains((byte)0) || links.Sum(n => n) != sockets.Count)) return false;
         if (item.OriginalItem is { } original && !Possible(original, socketable, depth + 1)) return false;
         if (item.SkinTransferSource is { } donor
-            && (!socketable || donor.SkinTransferSource is not null || !Possible(donor, socketable: true, depth + 1))) return false;
+            && (!socketable || donor.SkinTransferSource is not null
+                || !Possible(donor, socketable: true, depth + 1))) return false;
         return sockets.All(s => s is not null && Enum.IsDefined(s.Colour)
             && (s.Gem is null || Possible(s.Gem, socketable: false, depth + 1)));
+    }
+
+    // A component may be absent, but its writer expects every required list and entry when present.
+    static bool CompleteComponents(CharacterSaves.SavedItem item)
+    {
+        if (item.IncursionTemple is { Rooms: null } || item.UltimatumTrial is { Modifiers: null }) return false;
+        if (item.RitualEncounter is { } ritual
+            && (ritual.Monsters is null || ritual.Monsters.Any(m => m is null))) return false;
+        if (item.ExpeditionSaga is { } saga)
+        {
+            if (saga.Areas is null) return false;
+            foreach (var area in saga.Areas)
+                if (area?.Implicits is null || area.Implicits.Any(m => m?.Values is null)) return false;
+        }
+        if (item.HeistBlueprint is { } blueprint)
+        {
+            if (blueprint.Wings is null) return false;
+            foreach (var wing in blueprint.Wings)
+            {
+                if (wing is not { Jobs: not null, Crew: not null, Rooms: not null }) return false;
+                if (wing.Jobs.Any(j => j is null) || wing.Rooms.Any(r => r is null)) return false;
+            }
+        }
+        if (item.MercenaryContract is { } contract
+            && (contract.Mercenary?.Skills is null || contract.Mercenary.Skills.Any(s => s?.SupportHashes16 is null)))
+            return false;
+        return true;
     }
 
     static CharacterSaves.SavedItem Known(CharacterSaves.SavedItem item, ItemCatalog catalog) => item with
