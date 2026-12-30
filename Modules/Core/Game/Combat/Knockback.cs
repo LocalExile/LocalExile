@@ -229,9 +229,8 @@ static partial class Game
     {
         bool reversed = attack.Effect == MonsterSkills.MercenaryCyclone;
         if (!reversed && attack.Effect != MercenaryShockwaveTotemEffect) return null;
-        if (player.Immune || stats.GetValueOrDefault(Stat.CannotBeKnockedBack) != 0
-            || ActiveSkillCannotBeKnockedBack(player, now)
-            || GameServer.Core.World.RandomRolls.Chance(stats.GetValueOrDefault(Stat.AvoidKnockbackPct), 100, player.IncomingHitRandom))
+        // The hit checked immunity before committing stun, while the defending skill was still active.
+        if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.AvoidKnockbackPct), 100, player.IncomingHitRandom))
             return null;
         if (!reversed)
         {

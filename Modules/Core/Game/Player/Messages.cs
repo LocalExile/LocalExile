@@ -842,6 +842,9 @@ public static partial class Game
                     && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
                 bool flameDash = landsAtAim && IsFlameDashEffect(moveEffect);
                 bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
+                bool projectileRuntime = cast && gem.Name is not null
+                    && (UsesProjectileRuntime(gem.Effect) || leapSkill || chargeBonus != 0);
+                LockstepMelee? meleeAtEcho = null;
                 (int X, int Y)? travelTo = null;
                 LeapSlam.Use? leap = null;
                 bool movedByCast = false;
@@ -874,9 +877,11 @@ public static partial class Game
                     (px, py) = inPlace ? player.Walk.Position(actionAt)
                         : !lockstep && actionName == "Move" ? player.Walk.Order(use.X, use.Y, actionAt, player.BlockersAt(actionAt))
                         : player.Walk.Order(use.X, use.Y, actionAt);
+                    if (attack && !walkedUp && !projectileRuntime && !landsAtAim)
+                        meleeAtEcho = PendingLockstepMelee(player, use.SkillId, gem.Effect, use.Flags, actionAt);
                     // A predictive moving channel (Cyclone) starts its own walk in SkillCastPipeline; a lockstep one stops
                     // the walk in progress first, and its own path starts a frame later (RepathLockstepCyclone).
-                    if (inPlace && chargeBonus == 0)
+                    if (inPlace && chargeBonus == 0 && meleeAtEcho is null)
                     {
                         // A default swing stops the walk at the frame that actually carries its start below.
                         if (lockstep && cast) player.Walk.Cancel(actionAt);
@@ -1008,7 +1013,6 @@ public static partial class Game
                     }
                 }
                 Mark("begin");
-                bool projectileRuntime = cast && gem.Name is not null && (UsesProjectileRuntime(gem.Effect) || leapSkill || chargeBonus != 0);
                 // Clamp predictive ground-attack swingAt to AreaTime so wall-clock ClockAt ahead of lagged area frames
                 // never schedules hits or NextAttackAt into the future (stalling follow-up attacks).
                 double? swingAt = attack || player.Connection.LockstepClient
@@ -1041,7 +1045,9 @@ public static partial class Game
                     string echoSuffix = cast
                         ? " (gem skill cast)"
                         : $", walk ends at {player.Walk.Destination} in {player.Walk.ArrivesAt - at:0.00} s";
-                    string echoLog = $"{echoPrefix} {use} at ({px}, {py}){echoSuffix} (t={at:0.000})";
+                    string echoLog = meleeAtEcho is not null
+                        ? $"{echoPrefix} {use} admitted at ({px}, {py}) ({gem.Name}, t={at:0.000})"
+                        : $"{echoPrefix} {use} at ({px}, {py}){echoSuffix} (t={at:0.000})";
                     bool EchoStill() => acknowledged = cast
                         ? SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
                             () => cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action))
@@ -1060,10 +1066,19 @@ public static partial class Game
                             return LeapSlamAcknowledgement(player, reply);
                         });
                     else
-                        await SendWorldRecords(player, player.Id, () =>
+                    {
+                        bool sent = await SendWorldRecordsResult(player, player.Id, () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                            if (player.Connection.LockstepClient && !cast && inPlace)
+                            if (meleeAtEcho is { } pending)
+                            {
+                                var swing = StopLockstepMeleeSkill(player, pending, (use.X, use.Y),
+                                    cooldownUse, EchoStill);
+                                if (swing is not { } placed) return null;
+                                (px, py) = placed.From;
+                                swingAt = placed.Start;
+                            }
+                            else if (player.Connection.LockstepClient && !cast && inPlace)
                             {
                                 if (StopLockstepDefaultAttack(player, action, delayActionAt) is not { } stop) return null;
                                 (px, py) = stop.From;
@@ -1082,7 +1097,9 @@ public static partial class Game
                                     InstanceProtocol.Teleport(player.Id, to.Landing.X, to.Landing.Y, worldZ: InstanceProtocol.FollowTerrainZ)];
                             }
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
-                        }, echoLog, still: EchoStill);
+                        }, echoLog, still: meleeAtEcho is null ? EchoStill : null);
+                        if (meleeAtEcho is not null && !sent) acknowledged = false;
+                    }
                     if (acknowledged) await SendNativeCooldownRefresh(player);
                     else
                     {
