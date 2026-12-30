@@ -467,26 +467,131 @@ public static partial class Game
         });
     }
 
+    sealed class ItemTriggerCooldownLedger
+    {
+        public GameArea? Area;
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<int, (GameArea Area, double ReadyAt, SingleUseCooldownState State, int UseVersion, int ResetVersion)> Entries = new();
+    }
+
+    static readonly RuleTable<Player, ItemTriggerCooldownLedger> ItemTriggerLastAdmitted = new();
+
     static bool TryItemTriggerCooldown(Player player, ushort skillId, SupportedGem gem, double now)
     {
         if (CooldownForSkill(player, skillId) is not { } cooldown) return true;
+        int cooldownKey = CooldownKey(player, gem.Effect, skillId);
+        double effectiveSeconds = cooldown.EffectiveSeconds();
+        // On lockstep clients the client ticks local cooldowns on discrete ~33 ms frames, so a triggered 0x01ce
+        // emitted right at EffectiveSeconds() can fail Action::CanExecute until the next frame completes.
+        bool enforceLockstepMargin = player.Connection.LockstepClient && cooldown.Uses == 1
+            && double.IsFinite(effectiveSeconds) && effectiveSeconds > 0;
+        var area = player.Area;
+        if (ItemTriggerLastAdmitted.TryGetValue(player, out var ledger))
+        {
+            if (!ReferenceEquals(Volatile.Read(ref ledger.Area), area))
+            {
+                lock (ledger)
+                {
+                    if (!ReferenceEquals(ledger.Area, area))
+                    {
+                        foreach (var entry in ledger.Entries)
+                            if (!ReferenceEquals(entry.Value.Area, area))
+                                ledger.Entries.TryRemove(entry.Key, out _);
+                        Volatile.Write(ref ledger.Area, area);
+                    }
+                }
+            }
+            if (player.Connection.LockstepClient && cooldown.Uses == 1 && ledger.Entries.TryGetValue(cooldownKey, out var last))
+            {
+                var currentState = SingleUseState(player, gem.Effect, skillId);
+                if (!ReferenceEquals(last.Area, area)
+                    || currentState is null
+                    || !ReferenceEquals(currentState, last.State)
+                    || currentState.UseVersion != last.UseVersion
+                    || currentState.ResetVersion != last.ResetVersion)
+                    ledger.Entries.TryRemove(cooldownKey, out _);
+                else if (currentState.FullyRecovered)
+                {
+                    double margin = FrameMs / 1000.0 - 1e-3;
+                    double recoveredDeadline = currentState.RecoveredAt is double recAt && double.IsFinite(recAt)
+                        ? recAt + margin
+                        : last.ReadyAt;
+                    if (now < recoveredDeadline) return false;
+                    ledger.Entries.TryRemove(cooldownKey, out _);
+                }
+                else
+                {
+                    double liveRate = currentState.PreviewRecoveryRate(cooldown.RecoveryRate);
+                    bool stateRateValid = double.IsFinite(currentState.Rate) && currentState.Rate > 0;
+                    bool liveRateValid = double.IsFinite(liveRate) && liveRate > 0;
+                    if (!double.IsFinite(currentState.RemainingSeconds) || !double.IsFinite(currentState.ReadyAt)
+                        || !stateRateValid || !liveRateValid)
+                    {
+                        if (!stateRateValid && liveRateValid && !currentState.RecoveryFrozen)
+                        {
+                            currentState.RefreshForPlan(now, cooldown.RecoveryRate);
+                            double margin = FrameMs / 1000.0 - 1e-3;
+                            if (currentState.FullyRecovered)
+                            {
+                                double recoveredDeadline = currentState.RecoveredAt is double recAt && double.IsFinite(recAt)
+                                    ? recAt + margin
+                                    : last.ReadyAt;
+                                if (now < recoveredDeadline) return false;
+                                ledger.Entries.TryRemove(cooldownKey, out _);
+                            }
+                            else if (!double.IsFinite(currentState.ReadyAt) || now < currentState.ReadyAt + margin)
+                                return false;
+                        }
+                        else if (currentState.RecoveryFrozen) return false;
+                        else
+                        {
+                            double margin = FrameMs / 1000.0 - 1e-3;
+                            double deadline = stateRateValid && double.IsFinite(currentState.ReadyAt)
+                                ? currentState.ReadyAt + margin
+                                : last.ReadyAt;
+                            if (now < deadline) return false;
+                        }
+                    }
+                    else
+                    {
+                        double trueReadyAt = currentState.ReadyAt <= now
+                            ? currentState.ReadyAt
+                            : now + (currentState.ReadyAt - now) * currentState.Rate / liveRate;
+                        if (!double.IsFinite(trueReadyAt) || now < trueReadyAt + FrameMs / 1000.0 - 1e-3)
+                            return false;
+                    }
+                }
+            }
+        }
         if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
                 null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
                 cooldownAt: now) || ticket?.TryExecute(player, gem.Effect) != true) return false;
-        CommitItemTrigger(player, skillId, ticket);
+        if (!CommitItemTrigger(player, skillId, ticket)) return false;
+        if (enforceLockstepMargin && !ticket.CooldownReset && ticket.State is { FullyRecovered: false } state)
+        {
+            double margin = FrameMs / 1000.0 - 1e-3;
+            double readyAt = double.IsFinite(state.ReadyAt) ? state.ReadyAt + margin : now + effectiveSeconds + margin;
+            var targetLedger = ItemTriggerLastAdmitted.GetOrCreateValue(player);
+            targetLedger.Entries[cooldownKey] =
+                (area, readyAt, state, state.UseVersion, state.ResetVersion);
+            if (Volatile.Read(ref targetLedger.Area) is null)
+                Interlocked.CompareExchange(ref targetLedger.Area, area, null);
+        }
+        else if (ItemTriggerLastAdmitted.TryGetValue(player, out var stale))
+            stale.Entries.TryRemove(cooldownKey, out _);
         return true;
     }
 
-    static void CommitItemTrigger(Player player, ushort skillId, CooldownUseTicket ticket)
+    static bool CommitItemTrigger(Player player, ushort skillId, CooldownUseTicket ticket)
     {
-        if (!ticket.CommitNativeUse(player, skillId, synchronizeProgress: true)) return;
-        if (!player.Connection.LockstepClient || !InAreaFrame(player)) return;
+        if (!ticket.CommitNativeUse(player, skillId, synchronizeProgress: true)) return false;
+        if (!player.Connection.LockstepClient || !InAreaFrame(player)) return true;
         // Other publishers (including stat deltas) must also wait for this action's delimiter.
         ticket.DeferNativeRefreshUntil(player.Connection.ServerFrame + 1);
         AfterSeconds(player, 0, () =>
         {
             if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
         });
+        return true;
     }
 
     static void PublishItemTrigger(Player player, ProjectileSession session, byte[] action, string log)
@@ -680,6 +785,11 @@ public static partial class Game
         return true;
     }
 
+    const int ItemNovaRayLimit = 24;
+
+    static int ItemNovaSplitCount(ProjectileProfile volley) =>
+        volley.CannotSplit ? 0 : Math.Min(volley.Split, ItemNovaRayLimit);
+
     static bool ExecuteItemAttackNovaLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
         uint originTargetId, (int X, int Y) centre, double now)
     {
@@ -697,9 +807,6 @@ public static partial class Game
             var attack = TriggeredAttackHit.Of(inputs with { Projectile = true });
             if (!attack.Hit.IsZero)
             {
-                int baseCount = effectId == TriggeredStarfallEffect
-                    ? Math.Max(1, gem.Stats.GetValueOrDefault(Stat.BaseNumberOfProjectiles)) : 1;
-                int projCount = Math.Clamp(baseCount + combined.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 24);
                 const double range = 55;
                 const double rayWidth = 6;
                 var rng = AreaRng(player);
@@ -719,31 +826,50 @@ public static partial class Game
                     projectileAttack: true, player: player);
                 var leech = HitLeechSources(playerStats, attack: true, gem.Stats, weapon.LocalSources);
 
-                var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
-                var pierce = GatewayProjectileModifiers.Resolve(new(effectId), Get, attack: true);
-                int hitsPerRay = pierce.CannotPierce ? 1 : pierce.Pierce < 0
-                    ? nearby.Length : (int)Math.Min(nearby.Length, 1L + pierce.Pierce);
+                var nearby = player.Area.MonstersNear(centre, range, now).ToArray();
+                var volley = GatewayProjectileDefaults.Resolve(effectId, Get, 1, attack: true);
+                int projCount = Math.Min(ItemNovaRayLimit, volley.Count);
+                int splits = ItemNovaSplitCount(volley);
+                bool converted = Get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0;
                 var hitSet = new HashSet<uint>();
                 for (int p = 0; p < projCount; p++)
                 {
                     double angle = Math.Tau * p / projCount;
-                    double rx = Math.Cos(angle), ry = Math.Sin(angle);
+                    FireRay(centre, Math.Cos(angle), Math.Sin(angle), nearby, primary: true);
+                }
+
+                bool Available(uint id, SpawnedMonster m) =>
+                    !hitSet.Contains(id) && m is { Hostile: true, Dead: false, Life: > 0,
+                        Invulnerable: false, Asleep: false, OwnerId: null }
+                    && !MonsterAsleep(player, id) && MonsterPresent(player, id, m);
+
+                void FireRay((int X, int Y) origin, double rx, double ry,
+                    KeyValuePair<uint, SpawnedMonster>[] candidates, bool primary)
+                {
+                    // A converted primary has one contact at the centre, not a flight direction after a block.
+                    bool atCentre = primary && converted;
+                    int hitsPerRay = atCentre || volley.CannotPierce ? 1 : volley.Pierce < 0
+                        ? candidates.Length : (int)Math.Min(candidates.Length, 1L + volley.Pierce);
                     for (int hit = 0; hit < hitsPerRay; hit++)
                     {
                         uint bestId = 0;
                         SpawnedMonster? bestMonster = null;
                         double bestDist = double.MaxValue;
-                        for (int i = 0; i < nearby.Length; i++)
+                        foreach (var (id, m) in candidates)
                         {
-                            var (id, m) = nearby[i];
-                            if (id == originTargetId || hitSet.Contains(id)
-                                || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
-                                || MonsterAsleep(player, id) || !MonsterPresent(player, id, m))
-                                continue;
+                            if (atCentre)
+                            {
+                                if (id != originTargetId || m.Dead || m.Life == 0) continue;
+                                if (!Available(id, m)) return;
+                                bestId = id;
+                                bestMonster = m;
+                                break;
+                            }
+                            if (id == originTargetId || !Available(id, m)) continue;
                             var pos = m.Walk.Position(now);
-                            double dx = pos.X - centre.X, dy = pos.Y - centre.Y;
+                            double dx = (double)pos.X - origin.X, dy = (double)pos.Y - origin.Y;
                             double along = dx * rx + dy * ry;
-                            if (along < 0 || along > range) continue;
+                            if (!(along >= 0 && along <= range)) continue;
                             double perp = Math.Abs(dx * ry - dy * rx);
                             if (perp <= rayWidth + 4 && along < bestDist)
                             {
@@ -752,15 +878,25 @@ public static partial class Game
                                 bestMonster = m;
                             }
                         }
-                        if (bestMonster is null) break;
+                        if (bestMonster is null)
+                        {
+                            // The triggering hit can kill or remove the target before the nova runs.
+                            if (atCentre && splits > 0) SplitAt(origin);
+                            break;
+                        }
                         hitSet.Add(bestId);
+                        var contact = primary && splits > 0 ? bestMonster.Walk.Position(now) : default;
                         int blockedPct = 0;
                         if (MonsterBlocks(bestMonster, rng, spell: false, now, gem.Stats, playerStats,
                             projectile: true, playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: local))
                         {
                             QueueMonsterTempestShieldLocked(player, bestMonster, now);
                             blockedPct = MonsterBlockedDamagePct(bestMonster);
-                            if (blockedPct == 0) continue;
+                            if (blockedPct == 0)
+                            {
+                                if (primary && splits > 0 && SplitAt(contact)) break;
+                                continue;
+                            }
                         }
                         // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
                         StunHit stun = default;
@@ -782,6 +918,39 @@ public static partial class Game
                         }
                         CommitAcceptedHitLocked(player, bestId, bestMonster, accepted, damage, now, effectId,
                             playerKill: true, skill: gem.Stats, stun: stun);
+                        if (primary && splits > 0 && SplitAt(contact)) break;
+                    }
+                }
+
+                // Match the runtime's nearest-target order. Split children may pierce but never split again.
+                bool SplitAt((int X, int Y) contact)
+                {
+                    double reach = Math.Min(range, volley.SplitRange ?? volley.ChainRange);
+                    var targets = player.Area.MonstersNear(contact, range, now).ToArray();
+                    Span<(double X, double Y)> directions = stackalloc (double, double)[ItemNovaRayLimit];
+                    int count = 0;
+                    var ordered = targets.OrderBy(pair => DistanceSquared(pair.Value)).ThenBy(pair => pair.Key);
+                    foreach (var (id, m) in ordered)
+                    {
+                        if (count == splits) break;
+                        if (id == originTargetId || !Available(id, m)) continue;
+                        double distance = Math.Sqrt(DistanceSquared(m));
+                        if (!(distance <= reach)) continue;
+                        var pos = m.Walk.Position(now);
+                        double x = distance > 0 ? ((double)pos.X - contact.X) / distance : 1;
+                        double y = distance > 0 ? ((double)pos.Y - contact.Y) / distance : 0;
+                        directions[count++] = (x, y);
+                    }
+                    // A piercing child can hit another selected target. Never refill that slot.
+                    foreach (var (x, y) in directions[..count])
+                        FireRay(contact, x, y, targets, primary: false);
+                    return count > 0;
+
+                    double DistanceSquared(SpawnedMonster m)
+                    {
+                        var pos = m.Walk.Position(now);
+                        double x = (double)pos.X - contact.X, y = (double)pos.Y - contact.Y;
+                        return x * x + y * y;
                     }
                 }
             }

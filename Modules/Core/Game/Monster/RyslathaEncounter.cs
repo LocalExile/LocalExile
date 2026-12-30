@@ -243,7 +243,8 @@ public sealed partial class RyslathaEncounter : IEncounter
                 if (await CastAction(runner, bossId, boss, 2069, aim, 1.1, now, "[Ryslatha] Parasite Spit") is { } gen)
                 {
                     hits.Add(new(now + 0.65, bossId, boss, aim, 9.5,
-                        ElementalSpellAttack(boss, DamageType.Chaos, 0.9, 9.5), gen, SpitArt, 1.0f));
+                        Infesting(runner, boss, 2069, ElementalSpellAttack(boss, DamageType.Chaos, 0.9, 9.5)),
+                        gen, SpitArt, 1.0f));
                     return;
                 }
             }
@@ -269,10 +270,17 @@ public sealed partial class RyslathaEncounter : IEncounter
                 await RetireMonsters(runner, [egg.Id]);
                 await SpawnTimedEffect(runner, effects, egg.At, EggExplodeArt, now + 1.2, scale: 1.2f);
                 pools.Add(new(egg.At, now + 5.5, 8.0));
-                var atk = ElementalSpellAttack(boss, DamageType.Chaos, 1.15, 11);
+                var atk = Infesting(runner, boss, 6894, ElementalSpellAttack(boss, DamageType.Chaos, 1.15, 11));
                 foreach (var p in players)
                     await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, egg.At) <= 11, () => !Stopped && Alive(boss));
             }
+        }
+
+        // The authored spit (2069) and egg burst (SpellNovaRyslathaEgg, 6894) keep their skills' Infested debuff.
+        static MonsterAttack Infesting(Player runner, SpawnedMonster boss, int effect, MonsterAttack attack)
+        {
+            var stats = Game.GolemData.Skill(Game.SkillsFor(runner), effect, boss.Level).Stats;
+            return attack with { HitDebuffs = Game.MonsterSkillHitDebuffs(stat => stats.GetValueOrDefault(stat)) };
         }
 
         async Task StepChaosGround(Player runner, SpawnedMonster boss, double now)

@@ -135,7 +135,7 @@ internal static class Cadiro
     {
         lock (player.Npcs)
             if (player.TalkingTo == 0 || player.Shop != null) return false;
-        if (player.ModuleWindow != null || player.StashOpen || player.BenchOpen
+        if (player.ModuleWindow != null || player.StashOpen || Volatile.Read(ref player.BenchOpen)
             || player.Instance is not { } instance || !instance.ContentState.TryGetValue(OpenKey(player), out var data)
             || JsonSerializer.Deserialize<Window>(data) is not { } window || player.TalkingTo != window.Npc) return false;
         int index = Array.IndexOf(window.Ids, id);

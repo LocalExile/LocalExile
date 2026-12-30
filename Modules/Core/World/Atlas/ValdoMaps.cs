@@ -360,7 +360,7 @@ public static class ValdoMaps
         await SendWorldRecord(player, player.Id, PlayerLifeUpdate(player),
             "0x02bc player life 0 (Valdo lethal timer)");
         await SendPlayerEnergyShield(player);
-        await PlayerDiedAtEpoch(player, "Valdo map became lethal", epoch);
+        await PlayerDiedAtEpoch(player, "Valdo map became lethal", epoch, cause: DeathCause.ValdoTimer);
     }
 
     // ---- Clearing the map -----------------------------------------------------------------------------------------------

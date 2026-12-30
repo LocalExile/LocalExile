@@ -318,8 +318,36 @@ public static partial class Game
     public static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch = null) =>
         CommitAcceptedKillLocked(player, victimId, monster, now, playerKill, chargeBatch, killerId: 0);
 
+    // Queues what a kill's quest flag change publishes on the player's minion state: the flag record and the room
+    // releases as outputs, the rest (PublishQuestFlagsAfterRecord, which also sends the stats a quest flag changes)
+    // for PublishMinionOutcomesFor to run under QuestGate once the record is sent. The queues live on the player, not
+    // in a module or a projectile session, so a module reload or an area change that starts and then fails does not
+    // lose them. Minion and projectile kills use it; a direct hit publishes at once (SetQuestFlags).
+    internal static void QueueKillQuestFlagsLocked(Player player, QuestFlagCommit quest)
+    {
+        foreach (string flag in quest.Changed)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: quest flag {flag} set");
+        if (player.Closed || !player.Connection.PlayerSent) return;
+        var state = player.Minions;
+        state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)",
+            Kind: PlayerMinions.OutputKind.QuestFlags));
+        foreach (uint id in quest.Removed)
+        {
+            // Pin the original create across deferred publication. Predictive creates may be unframed.
+            var target = player.Connection.WorldOutput.ActiveObject(id,
+                allowUntracked: !player.Connection.LockstepClient);
+            if (target is null) continue;
+            state.OutputQueue.Add(new PlayerMinions.QuestRoomRelease(id, quest.RemovedFlags?.GetValueOrDefault(id))
+            {
+                Incarnation = target,
+            });
+        }
+        state.PendingKillQuestFlags.Enqueue(([.. quest.Changed], [.. quest.Effective]));
+    }
+
     internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId, bool destroyCorpse = false, IReadOnlyDictionary<uint, int>? skill = null)
     {
+        var recipients = GameEvents.TakeKillRecipients(player, monster);
         playerKill = CountsAsPlayerKill(player, monster, playerKill);
         SetStats(player, victimId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         monster.RecordRitualTributeAtDeath(player, now);
@@ -359,7 +387,9 @@ public static partial class Game
                 foreach (var effect in effects) state.OutputQueue.Add(new(effect, null, WorldId: player.Id));
         }
         var partyShares = PartyExperienceShares(player, at);
-        ShareKill(player, victimId, monster, variety, at, partyShares, now, gravebindRecipient);
+        var modMonster = DescribeMonster(monster, at, recipients);
+        ShareKillCore(player, victimId, monster, variety, at, partyShares, now, gravebindRecipient,
+            player.Instance.World.MonsterOrigins.ContainsKey(victimId), modMonster);
         // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs). After ShareKill, which looks it up.
         if (ShatterCorpseLocked(player, victimId, monster))
         {
@@ -369,8 +399,9 @@ public static partial class Game
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now, player);
-        if (!corpseDestroyed) ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
-        var killer = PlayerOf(player); var modMonster = ModMonster(monster, at);
+        // Also for a destroyed corpse: ExecuteDeathSkills then leaves only the caustic cloud and the tar.
+        ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
+        var killer = PlayerOf(player);
         // An admitted player kill retains its mod notification and charge event; owned kills do not acquire either.
         if (playerKill) QueueMadnessExplosionLocked(player, victimId, monster);
         if (playerKill && gravebindRecipient is null)
@@ -403,7 +434,8 @@ public static partial class Game
             if (TryRollJewelRound5PunishmentOnKill(player, PlayerStatValues(player), now, AreaRng(player), out var punishment))
                 ProjectilesFor(player).EnqueueLater(() => AddPlayerDebuff(player, punishment.Buff, player.Id, punishment.Stats, punishment.BaseSeconds, endsOnDeath: true));
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
-                ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
+                ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player,
+                    "death from life lost on kill", deathEpoch, cause: DeathCause.LifeLostOnKill));
             else if (killEvent is not null && player.PlayerLife > 0)
                 GainAfterKillRecovery(player, killEvent);
             SelfBuffsOnKill(player);
@@ -416,36 +448,13 @@ public static partial class Game
             && PlayerStatValues(player).GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0)
             ProjectilesFor(player).EnqueueLater(async () => await ExplodeOnKill(player, victimId, monster, at, totemOnly: true));
         var packets = new List<(byte[] Packet, string? Log)>();
-        bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
+        bool firstBossKill = AnyFirstKill(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
-        {
-            if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
-            foreach (uint id in quest.Removed)
-            {
-                // Pin the original create across deferred publication. Predictive creates may be unframed.
-                var target = player.Connection.WorldOutput.ActiveObject(id,
-                    allowUntracked: !player.Connection.LockstepClient);
-                if (target is null) continue;
-                state.OutputQueue.Add(new PlayerMinions.QuestRoomRelease(id, quest.RemovedFlags?.GetValueOrDefault(id))
-                {
-                    Incarnation = target,
-                });
-            }
-            state.StatRevision++;
-            if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
-            {
-                string[] effectiveFlags = [.. quest.Effective];
-                MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
-                {
-                    if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-                    await SyncCampaignTransitionsForFlags(player, effectiveFlags);
-                    await UpdateShownTransitions(player, $"quest flags {string.Join(", ", effectiveFlags)}");
-                });
-            }
-        }
+            QueueKillQuestFlagsLocked(player, quest);
         var kill = new KillContext(player, monster, variety.Id, at)
         {
             PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind, CommittedOutput = packets,
+            RecipientsAtDeath = recipients,
         };
         if (gravebindRecipient is null)
             foreach (var run in GameEvents.Kill.For(player)) run(kill);
@@ -485,9 +494,11 @@ public static partial class Game
                 state.OutputQueue.Add(new([], "0x0033 current passive skill tree (accepted level)", Kind: PlayerMinions.OutputKind.Passives));
             }
         }
-        if (MonsterGrantsKillFlaskCharges(monster))
+        int speciesFlaskPct = SpeciesFlaskChargesPct(player, monster);
+        if (MonsterGrantsKillFlaskCharges(monster, speciesFlaskPct))
             state.FlaskRewards.Add(new(monster.Rarity)
             {
+                SpeciesPct = speciesFlaskPct,
                 KillChargesPct = BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true),
                 KillGainIncrease = MarkedKillFlaskGain(player, monster),
             });
@@ -822,7 +833,7 @@ public static partial class Game
             {
                 Task notification;
                 if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0
-                    || !ReferenceEquals(state.OutputQueue[0], output)) return;
+                    || !ReferenceEquals(state.OutputQueue[0], output)) break;
                 DrainOutputPrefix(state.OutputQueue, 1);
                 // Start exactly once while claimed by the current owner. No Game callback is stored in the receipt.
                 notification = GameEvents.RunMonsterKilled(new(player, output.Kill!));
@@ -920,10 +931,42 @@ public static partial class Game
             else await Send(player, [], output.Log, atGate: Project);
 
         }
-        while (Current() && !player.Closed && !player.LeavingArea
-            && MinionKillAfterwards.TryGetValue(player, out var afterwards)
-            && afterwards.TryDequeue(out var send))
-            await send();
+        // What committed kills left to do (the rest of their quest flags' publication, Game.Kill afterwards, animated
+        // drops) belongs to the kills, not to the worker that published them. A superseded worker's
+        // ProjectileOutputGuard would drop every send of an item it already took off the queue, so each item runs
+        // without that guard (as StagedAttack.After does); only other rules, or the player closing or leaving the
+        // area, stop the queue.
+        var outputGuard = Program.ProjectileOutputGuard.Value;
+        Program.ProjectileOutputGuard.Value = null;
+        try
+        {
+            // The flags first, under QuestGate as SetQuestFlags publishes (the QuestKill output above takes the gate
+            // too, so no caller of this method can hold it), and with an open row 534 talk's flags held back. A kill's
+            // flags leave the queue only under the gate and only for these rules, as an output leaves OutputQueue:
+            // after a module reload they wait for the first publish of the new rules. They also wait while a kill's
+            // flag record is still in OutputQueue (a kill committed during this drain, or a worker that stopped
+            // sending), so no kill's follow-up reaches the client before its record.
+            while (CurrentGameRules && ReferenceEquals(CombatLifetime, rules) && !player.Closed && !player.LeavingArea
+                && !state.PendingKillQuestFlags.IsEmpty)
+            {
+                await player.Character.QuestGate.WaitAsync();
+                try
+                {
+                    if (!CurrentGameRules || !ReferenceEquals(CombatLifetime, rules) || player.Closed
+                        || player.LeavingArea
+                        || state.OutputQueue.Exists(output => output.Kind == PlayerMinions.OutputKind.QuestFlags)
+                        || !state.PendingKillQuestFlags.TryDequeue(out var flags)) break;
+                    if (player.Connection.PlayerSent)
+                        await PublishQuestFlagsAfterRecord(player, flags.Changed, flags.Effective);
+                }
+                finally { player.Character.QuestGate.Release(); }
+            }
+            while (CurrentGameRules && ReferenceEquals(CombatLifetime, rules) && !player.Closed && !player.LeavingArea
+                && MinionKillAfterwards.TryGetValue(player, out var afterwards)
+                && afterwards.TryDequeue(out var send))
+                await send();
+        }
+        finally { Program.ProjectileOutputGuard.Value = outputGuard; }
         while (true)
         {
             PlayerMinions.FlaskReward reward;
@@ -946,7 +989,8 @@ public static partial class Game
                     var charges = FlaskCharges.Of(basis, local);
                     if (flask.Item.Charges >= charges.MaxCharges || !CanGainFlaskCharges(player, flask, local, playerStats)) continue;
                     double gain = reward.CritGains is { } gains ? gains.GetValueOrDefault(flask.Id)
-                        : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats);
+                        : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats,
+                            reward.SpeciesPct);
                     int whole = player.FlaskChargeCarry.Take(flask.Id,
                         gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
                     if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, item => Flasks.Gain(item, charges, whole)) is { } done) changed.Add(done);

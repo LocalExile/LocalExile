@@ -27,8 +27,19 @@ public static partial class Game
     const string HarvestSpitterSuicideEffect = "HarvestSpitterSuicideExplosion";
     const string BlightBanditSuicideEffect = "BlightBanditSuicideExplosion";
     const string BlightSpawnSuicideEffect = "BlightSpawnSuicideExplosion";
+    // The Consuming Phantasm's one skill plays its death clip (ConsumePhantasm.act: SpellAreaOfEffect = "@Death"), so
+    // the map variety chases the player and bursts, in the circle of its GeometryAttack row.
+    const string ConsumePhantasmEffect = "GSConsumePhantasmExplode";
+    const string ConsumePhantasmMap = "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasm";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const string ValdoVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreSupporter";
+    public const string ToxicVolatile = "Metadata/Monsters/LeagueArchnemesis/ToxicVolatile_";
+    public const string ToxicVolatilesMod = "MonsterModToxicVolatiles";
+    const string ToxicVolatileSummon = "SSMArchnemesisToxicVolatile";
+    const string ToxicVolatileEffect = "ArchnemesisToxicVolatileSuicideExplosion";
+    const string ToxicVolatileGround = "CGEArchnemesisCausticGround";
+    // "They also now explode after 10 seconds at their location" (poewiki, Version 3.18.0c).
+    public const double ToxicVolatileFuseSeconds = 10;
     const int UberVolatileExplosion = 2709;
     const int ValdoVolatileExplosion = 2707;
 
@@ -51,6 +62,7 @@ public static partial class Game
     {
         EssenceExplosiveInsect => EssenceInsectEffect,
         EssenceExplosiveCrawler => EssenceCrawlerEffect,
+        ToxicVolatile => ToxicVolatileEffect,
         "Metadata/Monsters/Spawn/SpawnKamikaze"
             or "Metadata/Monsters/Spawn/SpawnMervielSummonKamikaze"
             or "Metadata/Monsters/Spawn/SpawnMervielSummonKamikazeGauntlet"
@@ -63,6 +75,7 @@ public static partial class Game
             or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze" => BanditKamikazeEffect,
         "Metadata/Monsters/InsectMinion/InsectMinion"
             or "Metadata/Monsters/InsectMinion/InsectMinionSpawned" => InsectKamikazeEffect,
+        ConsumePhantasmMap => ConsumePhantasmEffect,
         _ => AddedChaserEffectFor(varietyId),
     };
     // The chasers that fought with their ordinary attack selection before they joined the list. An ally spawn of one
@@ -208,6 +221,18 @@ public static partial class Game
             : new EssenceDeathDefinition(bosses[random.Next(bosses.Length)], 1) { MapBossDuplicate = true };
     }
 
+    /// <summary>"Caustic Orb on Death" (Mods <c>MonsterModToxicVolatiles</c>): its daemon casts
+    /// <c>SSMArchnemesisToxicVolatile</c> once, whose stats name the volatile and how many.</summary>
+    static EssenceDeathDefinition? ToxicVolatilesOnDeath(Player player, SpawnedMonster source)
+    {
+        if ((MonsterModRolls?.Mods ?? Items?.Mods)?.ById(ToxicVolatilesMod)?.Hash is not { } hash
+            || !source.Mods.Mods.Any(mod => mod.Hash == hash)) return null;
+        var catalog = SkillsFor(player);
+        return catalog.MonsterSummon(catalog.EffectRow(ToxicVolatileSummon), source.Level) is { } summon
+            // The row's count is 3; bounded because the death queue spawns until the count is reached.
+            ? new(summon.Variety, Math.Min(summon.Count, 16)) : null;
+    }
+
     public static bool HasPendingMapBossDuplicate(InstanceState instance) =>
         EssenceDeathQueues.TryGetValue(instance, out var queue) && queue.Pending.Any(s => s.Definition.MapBossDuplicate);
 
@@ -227,6 +252,8 @@ public static partial class Game
         if (source.Effects[Stat.TormentedMutilatorSpawnMonsterOnDeathVariation] is > 0 and var mutilator
             && MutilatorDeathDefinitionFor(mutilator, AreaRng(player)) is { } weapon)
             (definitions ??= []).Add(weapon);
+        if (ToxicVolatilesOnDeath(player, source) is { } toxic)
+            (definitions ??= []).Add(toxic);
         var rewardedMap = !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
         var map = source.Rarity == MonsterRarity.Rare ? rewardedMap : null;
         int valdoVolatileChance = rewardedMap?.Get(Stat.MapSupporterVolatileOnDeathChancePct) ?? 0;
@@ -324,11 +351,16 @@ public static partial class Game
                     uint created = await SpawnMonster(player, variety, spawn.Level, rarity,
                         at.X, at.Y, alone: true, unrisen: false, extraKit: deathKit,
                         ownedAdmission: () => EssenceDeathSpawnCurrentLocked(player, spawn),
-                        owned: (_, child) =>
+                        owned: (childId, child) =>
                         {
+                            // At admission: after the await the runner can be in another area.
+                            if (variety.Id == ToxicVolatile)
+                                InsectContacts.GetOrCreateValue(spawn.Instance).Fuses.Add(
+                                    (childId, child, AreaTime(player) + ToxicVolatileFuseSeconds));
                             if (!mapBoss) child.SummonerId = spawn.Parent;
                             child.Aggro = true;
-                            if (fractured || MapVolatileExplosion(variety.Id) is not null) child.NoRewards = true;
+                            if (fractured || MapVolatileExplosion(variety.Id) is not null
+                                || variety.Id == ToxicVolatile) child.NoRewards = true;
                             if (spawn.Definition.NextStat is { } next && spawn.Definition.NextVariation > 0)
                                 child.EncounterStats = new Dictionary<uint, int> { [next] = spawn.Definition.NextVariation };
                             CompleteEssenceDeathSpawnLocked(player, spawn, true);
@@ -352,15 +384,13 @@ public static partial class Game
 
     // Some blasts (the insects' and the bandits' among them) carry their explosion damage under the secondary fire pair,
     // others under spell_minimum/maximum_base_{fire,cold,lightning} (client.db Stats rows 1476-1481). Pick the pair the
-    // effect actually has, at its own type, so the blast hurts.
-    static (DamageType Type, int Min, int Max) SuicideDamage(Dictionary<uint, int> stats)
-    {
-        var (type, _, _, min, max) = SuicideDamagePair(stats);
-        return (type, min, max);
-    }
+    // effect actually has, at its own type, so the blast hurts. The Toxic Volatile's has none of them, only spell chaos
+    // (SuicideBlastDamage).
+    static (DamageType Type, int Min, int Max) SuicideDamage(Dictionary<uint, int> stats) =>
+        SuicideDamagePair(stats) is { } pair ? (pair.Type, pair.Min, pair.Max) : (DamageType.Fire, 0, 0);
 
-    // The pair itself, so the client's stats of the blast carry the damage under the keys the effect has.
-    static (DamageType Type, uint MinKey, uint MaxKey, int Min, int Max) SuicideDamagePair(Dictionary<uint, int> stats)
+    // The pair itself (null without one), so the client's stats of the blast carry the damage under the effect's keys.
+    static (DamageType Type, uint MinKey, uint MaxKey, int Min, int Max)? SuicideDamagePair(Dictionary<uint, int> stats)
     {
         (DamageType Type, uint Min, uint Max)[] pairs =
         [
@@ -375,7 +405,7 @@ public static partial class Game
             int min = stats.GetValueOrDefault(minKey), max = stats.GetValueOrDefault(maxKey);
             if (max > 0) return (type, minKey, maxKey, min, max);
         }
-        return (DamageType.Fire, Stat.SecondaryMinimumBaseFireDamage, Stat.SecondaryMaximumBaseFireDamage, 0, 0);
+        return null;
     }
 
     // Every blast effect a chaser or a low-life suicide monster uses: the action's client stats are built from it
@@ -383,7 +413,8 @@ public static partial class Game
     public static bool IsSuicideExplosionEffect(string? effectId) => effectId is EssenceInsectEffect or EssenceCrawlerEffect
         or SpawnKamikazeEffect or BanditKamikazeEffect or InsectKamikazeEffect or BetrayalZombieSuicideEffect
         or PyroSuicideEffect or PyroBlightBossSuicideEffect or BlightZombieSuicideEffect or BlightCorpseWheelSuicideEffect
-        or HarvestSpitterSuicideEffect or BlightBanditSuicideEffect or BlightSpawnSuicideEffect;
+        or HarvestSpitterSuicideEffect or BlightBanditSuicideEffect or BlightSpawnSuicideEffect
+        or ToxicVolatileEffect;
 
     // The blast's damage before the monster's mods, for its attack and for the kit template an added chaser is rebuilt
     // from (Monsters.cs KitSource, TormentKits).
@@ -391,6 +422,9 @@ public static partial class Game
     {
         var (type, min, max) = SuicideDamage(stats);
         var damage = DamagePacket.Of(type, min, max);
+        // The Toxic Volatile's burst is spell chaos damage alone (GrantedEffects 2706).
+        damage = damage.Add(DamageType.Chaos, new(stats.GetValueOrDefault(Stat.SpellMinimumBaseChaosDamage),
+            stats.GetValueOrDefault(Stat.SpellMaximumBaseChaosDamage)));
         int more = stats.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal);
         return more == 0 ? damage : damage.Scale(Math.Max(0, 1 + more / 100d));
     }
@@ -400,14 +434,24 @@ public static partial class Game
     {
         var (effect, stats) = EssenceInsectStats(player, level, effectId);
         int Get(uint k) => stats.GetValueOrDefault(k);
+        // Its stat set names no plain spell damage (only per-power-charge lightning, and it holds no charges), so
+        // the burst hits as an ordinary monster spell without one does (G): not a secondary hit, so spell block,
+        // dodge, suppression and critical strikes apply.
+        if (effectId == ConsumePhantasmEffect && Monsters.Find(ConsumePhantasmMap) is { } phantasm)
+        {
+            var (min, max) = Monsters.BaseDamage(phantasm, level) ?? (1, 1);
+            return new(skillId, mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d), phantasm.AttackRange,
+                mods.Hit(MonsterSpellBaseDamage(stats, min, max))) { Effect = effect, Spell = true };
+        }
         var damage = SuicideBlastDamage(stats);
         double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d);
         double reach = 6 * Math.Max(0, 1 + Get(Stat.SpellMaximumActionDistancePlusPct) / 100d);
         // The skill's own ailments ride on the blast, as on a kit attack (BossKits): Stenly's ignites.
         // A blast that carries its damage under spell_* keys is an ordinary spell hit (spell block, suppression and dodge
         // apply, as they did on main for the wheel and the spitter); only the secondary-damage pair makes it Secondary.
-        uint pairKey = SuicideDamagePair(stats).MinKey;
-        bool secondaryPair = pairKey == Stat.SecondaryMinimumBaseFireDamage || pairKey == Stat.SecondaryMinimumBasePhysicalDamage;
+        // The Toxic Volatile's chaos-only blast has no pair, so it is an ordinary spell hit too.
+        bool secondaryPair = SuicideDamagePair(stats)?.MinKey is uint pairKey
+            && (pairKey == Stat.SecondaryMinimumBaseFireDamage || pairKey == Stat.SecondaryMinimumBasePhysicalDamage);
         return new(skillId, seconds, reach, mods.Hit(damage))
         {
             Effect = effect, Spell = true, Secondary = secondaryPair, Ailments = IncomingAilmentSettings(Get),
@@ -421,17 +465,30 @@ public static partial class Game
         var stats = new Dictionary<uint, int>(raw);
         int Get(uint k) => stats.GetValueOrDefault(k) + (effects?[k] ?? 0);
         stats[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(Get, spell: true);
-        var (type, minKey, maxKey, _, _) = SuicideDamagePair(raw);
-        stats[minKey] = (int)Math.Floor(attack.Damage[type].Min);
-        stats[maxKey] = (int)Math.Floor(attack.Damage[type].Max);
+        // The insects' burst is their secondary fire damage; the phantasm's is a spell hit with no such stats.
+        if (effectId != ConsumePhantasmEffect)
+        {
+            if (SuicideDamagePair(raw) is { } pair)
+            {
+                stats[pair.MinKey] = (int)Math.Floor(attack.Damage[pair.Type].Min);
+                stats[pair.MaxKey] = (int)Math.Floor(attack.Damage[pair.Type].Max);
+            }
+            if (attack.Damage[DamageType.Chaos] is { IsZero: false } chaos)
+            {
+                stats[Stat.SpellMinimumBaseChaosDamage] = (int)Math.Floor(chaos.Min);
+                stats[Stat.SpellMaximumBaseChaosDamage] = (int)Math.Floor(chaos.Max);
+            }
+        }
         foreach (var (key, value) in own) stats[key] = value;
         return [.. stats.Select(s => (s.Key, s.Value))];
     }
 
     public static int EssenceInsectRadius(Player player, MonsterModEffects? effects = null, string effectId = EssenceInsectEffect)
     {
-        var (_, stats) = EssenceInsectStats(player, 1, effectId);
-        return SkillArea.Radius(EssenceInsectBaseRadius,
+        var (effect, stats) = EssenceInsectStats(player, 1, effectId);
+        int baseRadius = effectId == ConsumePhantasmEffect
+            ? MonsterCombos.GuardSector(SkillsFor(player), effect).Int("__col6") : EssenceInsectBaseRadius;
+        return SkillArea.Radius(baseRadius,
             k => stats.GetValueOrDefault(k) + (effects?[k] ?? 0), spell: true);
     }
 
@@ -454,7 +511,13 @@ public static partial class Game
     public sealed record EssenceInsectBlast(InstanceState Instance, (int X, int Y) At, int Radius);
     sealed record EssenceInsectContact(uint Id, SpawnedMonster Monster, MonsterAttack Attack, int Action,
         Player Recipient, InstanceState RecipientInstance, uint KillerMinion);
-    sealed class EssenceInsectContacts { public readonly List<EssenceInsectContact> Pending = []; }
+    sealed class EssenceInsectContacts
+    {
+        public readonly List<EssenceInsectContact> Pending = [];
+        // A module reload or a saved-area restore needs no new fuse: the unload ends the volatiles
+        // (MonsterSummonCleanup, they carry a SummonerId) and summons are not saved.
+        public readonly List<(uint Id, SpawnedMonster Monster, double At)> Fuses = [];
+    }
     static readonly RuleTable<InstanceState, EssenceInsectContacts> InsectContacts = new();
 
     // killerMinion: the golem the monster ran at (its owner is the player), or 0 for the player itself.
@@ -469,8 +532,9 @@ public static partial class Game
     public static async Task TickEssenceInsectContacts(Player player)
     {
         if (player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)
-            || player.Instance is not { } instance || !InsectContacts.TryGetValue(instance, out var contacts)
-            || contacts.Pending.Count == 0) return;
+            || player.Instance is not { } instance || !InsectContacts.TryGetValue(instance, out var contacts)) return;
+        LightExpiredFusesLocked(player, contacts);
+        if (contacts.Pending.Count == 0) return;
         EssenceInsectContact[] pending = [.. contacts.Pending];
         contacts.Pending.Clear();
         foreach (var contact in pending)
@@ -494,8 +558,11 @@ public static partial class Game
             }
             finally
             {
-                if (!contact.Monster.Dead && contact.Monster.ActionGeneration == contact.Action
-                    && double.IsPositiveInfinity(contact.Monster.BusyUntil))
+                // A death or a departure during an earlier burst retires the later ones' actions: free them whatever
+                // their generation, or they are never due again.
+                if (!contact.Monster.Dead && !contact.Monster.ScriptHeld
+                    && double.IsPositiveInfinity(contact.Monster.BusyUntil)
+                    && !contacts.Pending.Exists(p => p.Monster == contact.Monster))
                 {
                     // AreaTime(player) is this area's time only while player is in it.
                     if (IsStillIn(player, instance)) contact.Monster.BusyUntil = AreaTime(player);
@@ -565,6 +632,24 @@ public static partial class Game
         await MonsterKilledBy(recipient, id, insect, playerKill: killerMinion == 0, byHit: false, killerId: killerMinion);
     }
 
+    // A volatile that reached nobody bursts where it is. Kept until it is dead: a frozen one bursts after the thaw.
+    static void LightExpiredFusesLocked(Player player, EssenceInsectContacts contacts)
+    {
+        if (contacts.Fuses.Count == 0) return;
+        double now = AreaTime(player);
+        // No lambda: one over player would allocate its closure on every tick, with or without a fuse.
+        for (int i = contacts.Fuses.Count - 1; i >= 0; i--)
+        {
+            var (id, monster, _) = contacts.Fuses[i];
+            if (monster.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), monster))
+                contacts.Fuses.RemoveAt(i);
+        }
+        foreach (var (id, monster, at) in contacts.Fuses)
+            if (now >= at && monster.Attack is { } attack && !double.IsPositiveInfinity(monster.BusyUntil)
+                && !monster.HasUnshownSwing)
+                QueueEssenceInsectContactLocked(player, id, monster, attack, monster.ActionGeneration);
+    }
+
     public static EssenceInsectBlast? CommitEssenceInsectExplosionLocked(Player player, uint id, SpawnedMonster insect, int action)
     {
         var varietyId = insect.Variety?.Id;
@@ -578,7 +663,9 @@ public static partial class Game
         insect.Dead = true;
         if (SpreadContagionLocked(player, id, insect, now) is { } contagion && player.Connection.PlayerSent)
             player.KillShares.Enqueue(_ => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
-        insect.DeathSkillsTriggered = true;
+        // The explosion is the death skill, except where the object script also leaves a daemon
+        // (the phantasm's ground).
+        insect.DeathSkillsTriggered = !MonsterKits.HasDeathDaemon(varietyId);
         // grant_kill_to_target_when_exploding_self on the suicide skill: the player the monster exploded on gets the
         // kill's rewards as on an ordinary hit kill; without the stat, self-destruction earns none.
         int suicideEffect = SkillsFor(player).EffectRow(EssenceInsectEffectFor(insect));
@@ -628,6 +715,26 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {member.Connection.Remote} suicide blast 0x{id:x} hit failed: "
                         + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
             }
+        // The death skills run in the player's current area, so through a player still in the blast's one. A failure in
+        // them does not stop the kill credit and the cleanup either; a cancellation is passed on after them.
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? cancelled = null;
+        if (StayInArea(ref player, accepted.Instance))
+            try
+            {
+                // The ground lies where the burst was, placed through whoever is still there.
+                if (insect.Variety?.Id == ToxicVolatile)
+                    await LeaveToxicCausticGround(player, id, insect, accepted.At);
+                await MonsterKits.ExecuteDeathSkills(player, id, insect, accepted.At);
+            }
+            catch (OperationCanceledException ex)
+            {
+                cancelled = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} suicide death skills 0x{id:x} failed: "
+                    + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
+            }
         // grant_kill_to_target_when_exploding_self: the player the monster exploded on (recipient) gets the kill (below).
         bool credited = !insect.NoRewards && IsStillIn(recipient, instance);
         // A peer credited with the kill is paid on its own connection (below); sender is paid here.
@@ -672,5 +779,23 @@ public static partial class Game
                 await SendRemainingMonstersIn(recipient, instance);
             });
         await SendRemainingMonstersIn(player, accepted.Instance!);
+        cancelled?.Throw();
+    }
+
+    static async Task LeaveToxicCausticGround(Player player, uint id, SpawnedMonster volatileCore, (int X, int Y) at)
+    {
+        var catalog = SkillsFor(player);
+        if (NativeMonsterSkillStats(catalog, catalog.EffectRow(ToxicVolatileGround), volatileCore.Level)
+            is not { } own) return;
+        int Get(uint key) => own.GetValueOrDefault(key);
+        if (GroundKindOf("CausticCloud", Get(Stat.GroundCausticArtVariation)) is not { } ground) return;
+        // The row has no radius stat: the art's size under the skill's own area modifier, as other monster grounds.
+        double radius = SkillArea.Radius((int)Math.Round(ground.ArtCells), Get, spell: true);
+        double seconds = Get(Stat.BaseSkillEffectDuration) / 1000d;
+        int damage = (int)Math.Round(
+            volatileCore.Mods.Effects.OverTime(Get(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos));
+        if (damage <= 0) return;
+        await PlaceHostileGround(player, id, ground,
+            new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = damage }, at, radius, seconds);
     }
 }

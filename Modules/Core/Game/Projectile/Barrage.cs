@@ -54,8 +54,7 @@ public static partial class Game
 
     static (double First, double Interval) BarrageReleaseTiming(Player player, double attackSeconds, int projectiles)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
-            ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         var weapon = AnimationWeaponProfileFor(player);
         string stance = weapon.Bow ? "bow" : weapon.Shield ? "wand_shield" : weapon.DualWield ? "wand_wand" : "wand";
         string loop = $"barrage_{stance}";

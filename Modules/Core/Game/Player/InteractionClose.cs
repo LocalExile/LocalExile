@@ -23,7 +23,7 @@ public static partial class Game
     /// <summary>Fast check for whether any NPC, stash, crafting bench, or module window interaction is open.</summary>
     public static bool HasOpenInteraction(Player player) =>
         player.TalkingTo != 0 || Volatile.Read(ref player.Sale) is not null || Volatile.Read(ref player.Shop) is not null
-        || player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || player.BenchOpen
+        || player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || Volatile.Read(ref player.BenchOpen)
         || player.ModuleWindow is not null;
 
     /// <summary>Closes any open NPC dialogue/shop/sale, stash, crafting bench, or module window state once the player
@@ -39,7 +39,8 @@ public static partial class Game
         try
         {
             var here = player.Walk.Position(at);
-            bool clearBench = false;
+            bool closeBench = false;
+            long benchOpenGen = 0;
             NpcDialogue? closed = null;
             PendingTalk534Reconcile? deferredTalk534 = null;
             lock (player.Npcs)
@@ -74,11 +75,12 @@ public static partial class Game
                     player.TradeStashOpen = false;
                     Console.WriteLine($"[gateway] {player.Connection.Remote} async-trade stash closed (moved out of range)");
                 }
-                if (player.BenchOpen
-                    && BeyondCloseRange(here, movingTo, player.CraftingBenchAt, player.StationaryInteractionSize(player.CraftingBenchObject)))
+                if (Volatile.Read(ref player.BenchOpen)
+                    && BeyondCloseRange(here, movingTo, player.CraftingBenchAt,
+                        player.StationaryInteractionSize(player.CraftingBenchObject)))
                 {
-                    player.BenchOpen = false;
-                    clearBench = true;
+                    closeBench = true;
+                    benchOpenGen = CurrentBenchOpenGeneration(player);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} crafting bench closed (moved out of range)");
                 }
                 if (player.ModuleWindow is { } openModule)
@@ -96,6 +98,7 @@ public static partial class Game
                     }
                 }
             }
+            long? benchCloseGen = closeBench ? await CloseBenchStateOnSendGateIf(player, benchOpenGen) : null;
             if (closed is not null)
             {
                 if (deferredTalk534 is not null)
@@ -103,8 +106,8 @@ public static partial class Game
                 await GameEvents.RunNpcDialogueClosing(player, closed.Current);
                 await closed.SendClose("0x0084 object 0: npc interaction closed (moved out of range)");
             }
-            if (clearBench)
-                await RefreshBenchBalance(player, clear: true, still: () => !player.BenchOpen);
+            if (benchCloseGen is { } closeGen)
+                await RefreshBenchBalance(player, clear: true, still: () => NoBenchOpenSince(player, closeGen));
         }
         finally
         {

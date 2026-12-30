@@ -513,8 +513,16 @@ public sealed class AreaObjectRecords(GameArea area)
         }
     }
 
-    static (ushort Message, byte Component) Kind(AreaDelta.Record record) => (BinaryPrimitives.ReadUInt16BigEndian(record.Bytes),
-        BinaryPrimitives.ReadUInt16BigEndian(record.Bytes) == InstanceEntities.ComponentUpdateId && record.Bytes.Length > 14 ? record.Bytes[14] : (byte)0);
+    // EnterWakeZone (0x01a9) and LeaveWakeZone (0x01aa) are opposite transitions of the same wake state;
+    // keep one replay slot so they mutually replace each other.
+    static (ushort Message, byte Component) Kind(AreaDelta.Record record)
+    {
+        ushort message = BinaryPrimitives.ReadUInt16BigEndian(record.Bytes);
+        if (message == InstanceProtocol.LeaveWakeZoneId)
+            return (InstanceProtocol.EnterWakeZoneId, 0);
+        return (message, message == InstanceEntities.ComponentUpdateId && record.Bytes.Length > 14
+            ? record.Bytes[14] : (byte)0);
+    }
 
     // Static scenery with Positioned first and no Sector prefix. Read the retained create only for
     // these known layouts, and only when no per-object script variables precede the components.
@@ -751,6 +759,9 @@ public sealed class AreaObjectRecords(GameArea area)
     }
 
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
+
+    /// <summary>Whether <paramref name="id"/> currently has a live shared or roster-backed create sequence.</summary>
+    public bool IsTracked(uint id) => CreationOf(id).HasValue;
 
     // A scoped reconstruction can have viewer-specific bytes. It does not
     // replace replay or acquire ownership of the body it reconstructs.

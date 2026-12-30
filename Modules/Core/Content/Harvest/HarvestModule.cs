@@ -9,6 +9,7 @@ namespace GameServer.Modules.Harvest;
 public sealed class HarvestModule : IModule, IDisposable
 {
     const string StationType = "Metadata/MiscellaneousObjects/Harvest/CraftingSilo_Hideout";
+    const string SkinStationType = "Metadata/MiscellaneousObjects/Harvest/Mtx/TreeHorticraftingStation";
     const string Window = "harvest";
     /// <summary>The client's HarvestCraftingItem inventory row.</summary>
     public const byte Slot = 43;
@@ -21,16 +22,41 @@ public sealed class HarvestModule : IModule, IDisposable
     uint? StationOf(Player player)
     {
         if (_states.TryGetValue(player.Area, out var state) && state.Station != 0)
-            return state.Station;
+        {
+            if (player.Area.Objects.Has(state.Station)) return state.Station;
+            state.Station = 0;
+        }
         foreach (var (id, entry) in player.HideoutEditor.All())
         {
-            if (entry.Key == "harvest")
+            if (entry.Key == "harvest" && player.Area.Objects.Has(id))
             {
                 _states.GetOrCreateValue(player.Area).Station = id;
                 return id;
             }
         }
         return null;
+    }
+
+    static bool IsHarvestDoodad(Player player, uint targetId)
+    {
+        bool matches;
+        lock (player.HideoutDoodads)
+            matches = player.HideoutDoodads.TryGetValue(targetId, out var doodad)
+                && (doodad.Type == StationType || doodad.Type == SkinStationType);
+        return matches && player.Area.Objects.Has(targetId);
+    }
+
+    static bool HasHarvestDoodad(Player player)
+    {
+        List<uint>? candidates = null;
+        lock (player.HideoutDoodads)
+            foreach (var (id, doodad) in player.HideoutDoodads)
+                if (doodad.Type == StationType || doodad.Type == SkinStationType)
+                    (candidates ??= []).Add(id);
+        if (candidates is null) return false;
+        foreach (uint id in candidates)
+            if (player.Area.Objects.Has(id)) return true;
+        return false;
     }
 
     public void Dispose()
@@ -97,10 +123,13 @@ public sealed class HarvestModule : IModule, IDisposable
         module.Lifetime.Own(MonsterModEffects.HandOverMore([SacredGrove.LevelMoreLife, SacredGrove.SextantMoreLife], []));
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, at) =>
         {
-            if (StationOf(player) is not uint station || use.TargetId != station)
+            bool isStation = StationOf(player) is uint station && use.TargetId == station
+                || IsHarvestDoodad(player, use.TargetId);
+            if (!isStation)
                 return await SacredGrove.Use(player, use, at) || await OshabiEncounter.Use(player, use, at);
             var world = WorldOf(player);
-            if (await world.WalkUpToStation(station, at))
+            if (await world.WalkUpToStation(use.TargetId, at)
+                && (StationOf(player) == use.TargetId || IsHarvestDoodad(player, use.TargetId)))
                 await world.OpenWindow(Window, InstanceWaypoints.HorticraftingUi, "0x007b open Horticrafting Station recipe browser");
             return true;
         });
@@ -192,7 +221,7 @@ public sealed class HarvestModule : IModule, IDisposable
     {
         var modPlayer = PlayerOf(player);
         var world = WorldOf(modPlayer);
-        if (world.OpenWindowOwner != Window || StationOf(player) is null)
+        if (world.OpenWindowOwner != Window || (StationOf(player) is null && !HasHarvestDoodad(player)))
         {
             await modPlayer.Send(InstanceHarvest.CraftResult(0), "0x0276 Harvest item event (early refusal)");
             return;

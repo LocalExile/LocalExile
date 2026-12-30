@@ -151,8 +151,11 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     public bool Held { get; private set; }
     int? deferredUseVersion;
     public bool RecoveryFrozen => Held || deferredUseVersion.HasValue && SpentUses == 1;
-    public double Rate { get; private set; } = rate;
+    static double ClampRate(double rate) => double.IsFinite(rate) && rate > 0 ? rate : 0;
+
+    public double Rate { get; private set; } = ClampRate(rate);
     public int UseVersion { get; private set; }
+    public int ResetVersion { get; private set; }
     public ushort NativeSkillId { get; private set; }
     double? nativeRate;
     bool nativeAcknowledged, nativeDirty;
@@ -168,6 +171,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     double lastAt = at;
     public int Uses { get; private set; } = 1;
     public int SpentUses { get; private set; } = remainingBaseMilliseconds > 0 ? 1 : 0;
+    public double? RecoveredAt { get; private set; }
     public bool FullyRecovered => SpentUses == 0;
 
     static double SingleUseBudgetMilliseconds(double baseMilliseconds, double rate, int uses)
@@ -252,8 +256,9 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         ClearSharedRate();
         Capacity(plan.Uses);
         SpentUses = Math.Min(Uses, source.SpentUses);
+        RecoveredAt = null;
         TotalBaseMilliseconds = plan.BaseMilliseconds;
-        double effectiveRate = useSourceRate ? source.Rate : plan.RecoveryRate;
+        double effectiveRate = ClampRate(useSourceRate ? source.Rate : plan.RecoveryRate);
         // Both full budgets include their tick padding. Rounding the remaining part again makes a
         // newly equipped copy finish later than its identical peer.
         double sourceBudget = source.TotalBaseMilliseconds + source.tickPaddingBaseMilliseconds;
@@ -272,7 +277,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
 
     public void Refresh(double now, double rate)
     {
-        double next = Math.Max(0, rate);
+        double next = ClampRate(rate);
         if (Held)
         {
             // The buff is running: the entry keeps its full remaining time and the bar shows it with a zero rate.
@@ -281,10 +286,12 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
             lastAt = Math.Max(lastAt, now);
             return;
         }
-        double recovered = Math.Max(0, now - lastAt) * 1000 * Rate;
+        double effectiveRate = ClampRate(Rate);
+        double recovered = Math.Max(0, now - lastAt) * 1000 * effectiveRate;
         // A deferred use is the last one in the queue. Earlier charges recover while the skill is held.
         int deferred = deferredUseVersion.HasValue ? 1 : 0;
         bool frozen = RecoveryFrozen;
+        int spentBefore = SpentUses;
         while (SpentUses > deferred && recovered + 1e-6 >= RemainingBaseMilliseconds)
         {
             recovered = Math.Max(0, recovered - RemainingBaseMilliseconds);
@@ -296,6 +303,13 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         if (RecoveryFrozen != frozen) nativeDirty = true;
         if (FullyRecovered)
         {
+            if (spentBefore > 0)
+            {
+                double baseNow = Math.Max(lastAt, now);
+                RecoveredAt = Rate > 0 && double.IsFinite(Rate) && double.IsFinite(recovered)
+                    ? Math.Clamp(baseNow - recovered / (1000.0 * Rate), lastAt, baseNow)
+                    : baseNow;
+            }
             tickPaddingBaseMilliseconds = 0;
             ClearSharedRate();
             DetachSharedRateFollowers();
@@ -325,6 +339,14 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         if (useRecoveryBonusPercent == 0 || !FullyRecovered) return;
         useRecoveryBonusPercent = 0;
         Refresh(now, rate);
+    }
+
+    /// <summary>Effective recovery rate <see cref="RefreshForPlan"/> would apply for <paramref name="baseRate"/> without mutating state.</summary>
+    public double PreviewRecoveryRate(double baseRate)
+    {
+        if (sharedRateOverride is double shared && !FullyRecovered)
+            return ClampRate(sharedRateSource is { FullyRecovered: false } source ? source.Rate : shared);
+        return ClampRate(baseRate + useRecoveryBonusPercent / 100.0);
     }
 
     /// <summary>Applies a conditional recovery bonus to the current single-use reservation.</summary>
@@ -370,6 +392,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     public double RemainingSeconds => Ready ? 0 : RecoveryFrozen || deferredUseVersion.HasValue && Uses <= 1 || Rate <= 0
         ? double.PositiveInfinity
         : (RemainingBaseMilliseconds + (SpentUses - Uses) * (double)TotalBaseMilliseconds) / (1000 * Rate);
+    public double ReadyAt => lastAt + RemainingSeconds;
 
     public bool TryUse(double now, SingleUseCooldown plan) => TryUse(now, plan, sharedRateSource: null);
 
@@ -384,18 +407,19 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         DetachSharedRateFollowers();
         if (sharedRateSource is not null)
         {
-            double sourceRate = Math.Max(0, sharedRateSource.Rate);
+            double sourceRate = ClampRate(sharedRateSource.Rate);
             this.sharedRateSource = sharedRateSource;
             sharedRateOverride = sourceRate;
             (sharedRateSource.sharedRateFollowers ??= []).Add(this);
             Rate = sourceRate;
         }
-        else Rate = Math.Max(0, planRate + useRecoveryBonusPercent / 100.0);
+        else Rate = ClampRate(planRate + useRecoveryBonusPercent / 100.0);
         // A newly accepted use ends any previous deferral on this skill.
         deferredUseVersion = null;
         reservationCompleted = false;
         if (FullyRecovered) SetTickRoundedBudget(plan.BaseMilliseconds, Rate);
         SpentUses++;
+        RecoveredAt = null;
         Held = false;
         TotalBaseMilliseconds = plan.BaseMilliseconds;
         spentRate = Rate;
@@ -440,6 +464,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         int change = count - 1;
         if (change > Math.Max(0, Uses - SpentUses)) return false;
         reservationCompleted = true;
+        int spentBefore = SpentUses;
         SpentUses = Math.Max(0, SpentUses + change);
         if (SpentUses == 0)
         {
@@ -449,8 +474,17 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
             deferredUseVersion = null;
             ClearSharedRate();
             DetachSharedRateFollowers();
+            if (spentBefore > 0 && change < 0)
+            {
+                RecoveredAt = null;
+                ResetVersion++;
+            }
         }
-        if (change > 0 && RemainingBaseMilliseconds == 0) RemainingBaseMilliseconds = TotalBaseMilliseconds;
+        if (change > 0)
+        {
+            RecoveredAt = null;
+            if (RemainingBaseMilliseconds == 0) RemainingBaseMilliseconds = TotalBaseMilliseconds;
+        }
         if (change != 0 && nativeAcknowledged) nativeDirty = true;
         return true;
     }

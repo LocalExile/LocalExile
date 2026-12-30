@@ -187,14 +187,14 @@ public static partial class Game
         (int X, int Y) aim, uint target, ushort sequence, int castMs, double acceptedAt, VaalUseReservation paid,
         Func<bool> current)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using (ProjectileMutation(player, advance: false))
         {
             var session = ProjectilesFor(player);
             var source = SupportedSkill(player, gem.Id);
             var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem);
             double castSeconds = castMs / 1000d;
-            double contact = acceptedAt + castSeconds
-                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            double contact = acceptedAt + castSeconds * spellAreaRelease;
             int repeats = SpellRepeats(player, gem.Id, gem.Effect);
             bool Current() => current() && PlayerStateAllowsAction(player)
                 && player.ActionInterruptionGeneration == paid.RecoveryGeneration
@@ -222,7 +222,7 @@ public static partial class Game
 
         var skill = SupportedSkill(player, skillId);
         var ownerStats = CharacterPlayerStats(player);
-        var caster = TotemCasterStats(ownerStats);
+        var caster = totem ? TotemCasterStats(ownerStats) : PlacedCasterStats(ownerStats);
         var blind = BlindHitInput.Capture(caster, skill.Stats);
         var stats = MergeSkillStats(caster, skill.Stats);
         int Get(uint name) => GolemStat(stats, name);

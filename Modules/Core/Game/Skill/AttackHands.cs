@@ -475,6 +475,8 @@ public static partial class Game
         int bonus = ActorScale.Saturate(
             (long)OffHandAttackSpeedBonus(weapons, get ?? stats.GetValueOrDefault) + accuracySpeedDelta);
         int speed = AttackSpeedWithDelta(pools, weapons, stats, mainHandSpeedPct, bonus);
+        if (stats.GetValueOrDefault(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) is int coveredMore and not 0)
+            speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + coveredMore / 100d));
         double factor = extraMore * SkillAttackTiming.SelfUsedAttackFactor(weapons.Melee, stats)
             * EchoingShrineAttackSpeedMultiplier(stats);
         return factor == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, factor);
@@ -528,20 +530,24 @@ public static partial class Game
             : (long)pools.AttackSpeedWithIncrease((long)claw + skillSpeed) - pools.AttackSpeedPct;
     }
 
-    // Keep the snapshot's timed speed. Claw increases join the pool before the inherent more multiplier, and a
-    // separate final multiplier scales the resulting unarmed melee speed.
+    // Keep the snapshot's timed speed. Claw increases join the pool first, so every final multiplier scales them
+    // too, and the unarmed melee ones scale the resulting speed.
     internal static int DefaultMainHandAttackSpeed(CharacterStats.Pools pools, SkillCatalog.Unarmed weapon,
         IReadOnlyDictionary<uint, int> stats, int speed)
     {
+        bool unarmed = weapon is { ItemClass: null, Melee: true };
+        if (unarmed)
+            speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         int handMore = stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPctFinal);
         if (handMore != 0) speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + handMore / 100d));
-        if (weapon is not { ItemClass: null, Melee: true })
+        if (stats.GetValueOrDefault(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) is int coveredMore and not 0)
+            speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + coveredMore / 100d));
+        if (!unarmed)
         {
             double factor = SkillAttackTiming.SelfUsedAttackFactor(weapon.Melee, stats)
                 * EchoingShrineAttackSpeedMultiplier(stats);
             return factor == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, factor);
         }
-        speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault)
             * SkillAttackTiming.SelfUsedAttackFactor(melee: true, stats)
             * EchoingShrineAttackSpeedMultiplier(stats);

@@ -623,11 +623,21 @@ public static partial class Game
 
     // All callbacks of one stat rebuild see the same before/after pair. Use the maximum
     // captured before the rebuild, never a maximum another callback has already scaled.
-    public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects)
+    public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects) =>
+        RebuiltMonsterMaximum(baseline, was, effects, converted: false);
+
+    /// <summary>As above; <paramref name="converted"/> for a <see cref="SpawnedMonster.LifeConvertedToShield"/>
+    /// monster.</summary>
+    public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects,
+        bool converted)
     {
         int before = Math.Max(1, was.MaxLife(100000)), after = effects.MaxLife(100000);
         long flat = (long)effects[Stat.BaseMaximumLife] - was[Stat.BaseMaximumLife];
         if (flat == 0) return (uint)Math.Clamp((long)baseline * after / before, 1, uint.MaxValue);
+        // A monster whose life was converted to Energy Shield keeps only its share of flat life too.
+        if (converted)
+            flat = flat
+                * (100 - Math.Clamp(effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield], 0, 100)) / 100;
         double own = baseline * 100000.0 / before;
         return (uint)Math.Clamp(Math.Round((own + flat) * after / 100000.0), 1, uint.MaxValue);
     }
@@ -684,7 +694,7 @@ public static partial class Game
             follows.Value = false;
             if (m.Dead && !removing || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
             uint oldLife = m.MaxLife;
-            uint maximum = RebuiltMonsterMaximum(baseline, was, effects);
+            uint maximum = RebuiltMonsterMaximum(baseline, was, effects, m.LifeConvertedToShield);
             if (maximum == oldLife) return;
             m.MaxLife = maximum;
             if (m.Life > 0) m.Life = (uint)Math.Clamp(Math.Ceiling(m.Life * (double)maximum / Math.Max(1, oldLife)), 1, maximum);

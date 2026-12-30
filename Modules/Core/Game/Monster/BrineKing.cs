@@ -23,8 +23,16 @@ public static class BrineKing
     const string Wave = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/tidal_wave/tidal_wave";
     const string Art = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/";
     const string PhaseKey = "BrineKing";
+    /// <summary>The arena's teleport pad back to the island's landing (boss_1.arm, at its "telepad" point): the arena
+    /// is an island no walkable cell joins, so this pad is the only way out on foot.</summary>
+    const string ArenaExitModel = "/BrineKingArena_area_transition.ao";
     const string IntroKey = "BrineKing.Nessa";
     const double DialogueSeconds = 20, RushSpeed = 0.59;
+    // Storm strikes (BrineKingFloodArena, 6361): three every two seconds (user's live tuning against retail,
+    // 2026-12-23: one per second was too few, two per second too many), each warned by buildup.ao for StrikeWarning
+    // seconds, so up to two warnings overlap. The skill has no radius stat, so StrikeRadius is the hit radius the
+    // fight has always used for the strike.
+    const double StrikeInterval = 2.0 / 3, StrikeWarning = 0.9, StrikeRadius = 5;
     static readonly int[] PhaseThresholds = [75, 50, 25];
     public const int MeleeEffect = 406;
     static readonly int[] Effects = [6354, 6359, 6670, 6668, 6361, MeleeEffect, 4365, 6759, 6761, 6360, 6355];
@@ -62,14 +70,45 @@ public static class BrineKing
     {
         if (!player.Closed) player.Area.Buffs.Clear(player.Id, row);
     }
+    /// <summary>The arena's pad refuses the player from the fight's start until the king dies (retail keeps the player
+    /// in the arena). The island's pad into the arena stays open, and resurrecting at the checkpoint does not use the
+    /// pad.</summary>
+    public static bool ArenaGateLocked(Player player, AreaTransitionObject transition) =>
+        player.Layout.Id == Area && IsArenaPad(transition)
+        && player.Instance is { } instance && CampaignBossHelpers.IsStarted(instance, PhaseKey)
+        && (Fights.TryGetValue(instance, out var fight) ? fight.Holds : LivingBossIn(player.Area));
+    // A module reload clears Fights while the instance keeps its start: until the next Tick binds a Fight again,
+    // the king himself tells whether the fight holds. Its callers (through Game.TransitionDisabled: the pad's use
+    // message in Travel, and every send of the pad's disabled state) are game code, which runs on the area's frame
+    // (AreaFrames): the only one that adds or removes a monster (MonsterTable), so the walk needs no lock.
+    static bool LivingBossIn(GameArea area) =>
+        area.Monsters.Any(p => IsBoss(p.Value.Variety) && !p.Value.Dead && p.Value.Life > 0);
+    static bool IsArenaPad(AreaTransitionObject transition) =>
+        transition.TeleportTo is not null
+            && transition.Model?.EndsWith(ArenaExitModel, StringComparison.OrdinalIgnoreCase) == true;
     public static Task Leaving(Player player)
     {
         if (Fights.TryGetValue(player.Instance, out var fight))
             fight.DropViewer(player);
         return TideAt(player, false, 0);
     }
+    // Tide, the boss's death cleanup and Leaving (an area change or a disconnect) all run on the area's frame
+    // (AreaFrames), and nothing below awaits before the final snapshot: once LeavingArea or Closed is set, no later
+    // call gives the tide, and a call already past the checks has set its state before Leaving can run and switch it
+    // off.
     static async Task TideAt(Player player, bool active, double rawDps)
     {
+        if (player.Closed)
+        {
+            // A closed connection cannot take the stat snapshot: only drop the tide's state.
+            DropTide(player);
+            return;
+        }
+        if (player.LeavingArea)
+        {
+            if (!Tides.TryGetValue(player, out _)) return;
+            active = false;
+        }
         var tide = Tides.GetValue(player, _ => new());
         bool changed;
         double dps = active ? rawDps * (1 - Math.Min(MaxResistance(player, DamageType.Cold), Resistance(player, DamageType.Cold)) / 100.0) : 0;
@@ -85,6 +124,11 @@ public static class BrineKing
         // The tide's action speed reaches stats through PlayerStatSources: without the mark a frame-built graph keeps the old values.
         MarkPlayerStats(player, PlayerStatStep.Sources);
         await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
+    }
+    static void DropTide(Player player)
+    {
+        if (Tides.TryGetValue(player, out var tide)) player.Degens[tide] = 0;
+        Tides.Remove(player);
     }
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;
 
@@ -226,8 +270,35 @@ public static class BrineKing
         GameArea area;
         double graceAt;
         readonly List<Player> players = [];
-        readonly HashSet<Player> bound = [];
-        readonly HashSet<Player> waveViews = [];
+        // What each viewer's client was sent, under lock (viewers). A record is made when a field is first set, never
+        // on a read; one with every field off reads as no record.
+        sealed class Viewer
+        {
+            // Bind sent it the king's skills and states.
+            public bool Bound;
+            // Bind or the wall's rise registered the tidal wall object for it.
+            public bool WaveShown;
+            // Outside the arena its client has the bar hidden (Hidden: disable_life_bar 1): retail shows it only near
+            // the fight.
+            public bool BarHidden;
+            // The stance its client was last sent (true = stance2), null before any. A stance change sent while the
+            // boss sleeps for a viewer (dead, out of the wake zone) never reaches it, and its client keeps the old
+            // stance after waking.
+            public bool? Stance;
+            // The arena pad's state its client was last sent (true = locked), null before any. A send skipped while
+            // it was leaving (an area change that then failed) leaves no record, so Bind sends it again.
+            public bool? PadLocked;
+            // Monotonic token for in-flight SyncPad writes so a failed older send cannot clear a newer latch.
+            public long PadGeneration;
+        }
+        readonly Dictionary<Player, Viewer> viewers = [];
+        // The record to write a field to. A closed or leaving player's is not kept: Leaving (DropViewer) runs outside
+        // the fight's Gate, so it can fall between a caller's check and its write. From then on sends to that player
+        // are dropped, and a kept record would stand for what the client never got if the area change then fails.
+        Viewer ViewerOf(Player player) =>
+            viewers.TryGetValue(player, out var viewer) ? viewer
+            : player.Closed || player.LeavingArea ? new() : viewers[player] = new();
+        bool stance2;
         readonly List<(uint Id, double Ends)> effects = [];
         readonly record struct Hit(double At, (int X, int Y) Position, double Radius, MonsterAttack Attack, int? Generation,
             WaterLeg? Water = null);
@@ -239,6 +310,9 @@ public static class BrineKing
         readonly (int X, int Y) center;
         readonly List<GlyphQuest.Placement> spawners;
         readonly double radius;
+        // Where the arena ends for the life bar and the tide: twice the minion spawners' mean distance from its
+        // middle (ours, not client data), which leaves a player at the checkpoint outside.
+        double ArenaBound => radius * 2;
         double speed;
         double floodAt = double.NaN, nextSlam, nextCharge, nextUpheaval, nextRush, rushUntil, nextChase, nextStorm, nextOrb, nextWaveHit, expandUntil;
         double dialogueUntil, emergeUntil = double.NaN;
@@ -246,11 +320,20 @@ public static class BrineKing
         bool rightClaw;
         readonly double wallDps;
         int floodStep;
+        // The active phase's flood is cast (Step sets floodStep 1 at the cast, 0 at Phases.Begin and at the flood's
+        // end). Before the cast floodAt is NaN while the swing ends, then a time the walk back may still pass: the
+        // water and the opening stay as they were until then.
+        bool FloodCast => Phases.Active && floodStep > 0;
+        // The water's stage: the floods completed, plus the one being cast.
+        int Stage => Phases.Completed + (FloodCast ? 1 : 0);
         uint waveId, middleId, rushRing;
         byte waveState;
         ushort? immunity;
         bool cleaned;
         bool stopped;
+        /// <summary>The fight is on: the king lives and the encounter still runs (see <see
+        /// cref="ArenaGateLocked"/>).</summary>
+        public bool Holds => !stopped && !cleaned && !boss.Dead && boss.Life > 0;
         LifePhaseGate Phases => boss.LifePhases!;
 
         public Fight(uint objectId, SpawnedMonster monster, Player player)
@@ -282,14 +365,48 @@ public static class BrineKing
             Console.WriteLine($"[gateway] Brine King controller: arena {center}, radius {radius:0.0}, {spawners.Count} minion markers, completed phases {Phases.Completed}");
         }
 
+        /// <summary>A locked arena pad shows disabled on the client (the model stays; no label, click or map icon), as
+        /// in retail; Game.TransitionDisabled. Sends a viewer the pad's state when it differs from the last one sent.
+        /// </summary>
+        async Task SyncPad(Player player, string why)
+        {
+            if (player.Closed || player.LeavingArea) return;
+            bool locked = Holds && player.Instance is { } instance && CampaignBossHelpers.IsStarted(instance, PhaseKey);
+            // Recorded before the send, from the same state the send reads (no await in between): a record written
+            // after it could hold a value older than a send that overtook it. If delivery fails or nothing was sent,
+            // clear this attempt's latch (unless a newer call or replacement viewer replaced it) so later calls retry.
+            Viewer viewer;
+            long gen;
+            lock (viewers)
+            {
+                viewer = ViewerOf(player);
+                if (viewer.PadLocked == locked) return;
+                viewer.PadLocked = locked;
+                gen = ++viewer.PadGeneration;
+            }
+            bool delivered = false;
+            try
+            {
+                delivered = await TryUpdateDisabledTransitions(player, IsArenaPad, why);
+            }
+            finally
+            {
+                if (!delivered)
+                    lock (viewers)
+                        if (viewers.TryGetValue(player, out var current)
+                            && ReferenceEquals(current, viewer)
+                            && current.PadGeneration == gen && current.PadLocked == locked)
+                            current.PadLocked = null;
+            }
+        }
+        async Task ArenaGateChanged(Player runner, string why)
+        {
+            foreach (var p in CampaignBossHelpers.ActivePlayers(runner)) await SyncPad(p, why);
+        }
 
         public void DropViewer(Player player)
         {
-            lock (bound)
-            {
-                bound.Remove(player);
-                waveViews.Remove(player);
-            }
+            lock (viewers) viewers.Remove(player);
         }
 
         public void SyncBossReference(uint nextId, SpawnedMonster nextBoss, Player player)
@@ -304,7 +421,11 @@ public static class BrineKing
                 emergeUntil = 0;
                 boss.States = boss.States?.Set("rock_mode", 1);
             }
-            lock (bound) bound.Clear();
+            // Every viewer binds the new object again; Bind marks the bar (MarkBar) before its sync. stance2 is the
+            // fight's phase, not the object's: Bind sends it to the new object, so it stays.
+            lock (viewers)
+                foreach (var viewer in viewers.Values)
+                    { viewer.Bound = false; viewer.Stance = null; viewer.BarHidden = false; }
         }
 
         public async Task Bind(Player player)
@@ -312,6 +433,10 @@ public static class BrineKing
             if (!ReferenceEquals(area, player.Area)) area = player.Area;
             players.RemoveAll(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
             if (!players.Contains(player)) players.Add(player);
+            // The pad's disabled flag in this client's create (SendPlayer) was read before PlayerSent: a fight that
+            // started in between sent its lock to everyone else (ArenaGateChanged), so send this client the pad's
+            // state.
+            await SyncPad(player, "joining the Brine King's area");
             // The client looks up ArenaMiddle during Upheaval even though its placement is server-only.
             if (middleId == 0 && !boss.Dead && Awake(player))
             {
@@ -321,11 +446,13 @@ public static class BrineKing
                     $"[Brine King] arena middle at {center}", wake: true, awaitBirth: false);
             }
             bool needSkillBind;
-            lock (bound)
+            lock (viewers)
             {
-                bound.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
-                waveViews.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
-                needSkillBind = !boss.Dead && boss.Life > 0 && Awake(player) && bound.Add(player);
+                foreach (var gone in viewers.Keys.Where(p => p.Closed || p.LeavingArea || p.Layout.Id != Area).ToList())
+                    viewers.Remove(gone);
+                needSkillBind = !boss.Dead && boss.Life > 0 && Awake(player)
+                    && !(viewers.TryGetValue(player, out var bound) && bound.Bound);
+                if (needSkillBind) ViewerOf(player).Bound = true;
             }
             // A joining client's first tick precedes SyncInstanceMonsters. Never update an Actor it has not
             // received yet, or one outside its wake zone; defer the rebind until that client can read it.
@@ -335,18 +462,37 @@ public static class BrineKing
                 var skills = SkillsFor(player, boss.Variety!, boss.Level,
                     boss.Attack ?? Attack(player, boss.Variety!, boss.Level, MeleeEffect))!;
                 if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-                    player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { Skills = skills, StateMachine = boss.States } };
+                    player.Instance.World.MonsterOrigins[id] = origin with
+                        { Object = origin.Object with { Skills = skills, StateMachine = OriginStates() } };
                 await Private(player, () => SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, skills, []),
                     "[Brine King] full actor skill list"));
                 if (boss.States is { } states && boss.Variety is { StateMachineComponentIndex: >= 0 and int smIdx }
                     && (boss.BossBarShown || !boss.EntranceGrace))
-                    await Private(player, () => SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)smIdx, states),
+                {
+                    if (boss.BossBarShown) MarkBar(player);
+                    await Private(player, () => SendWorldRecord(player, id,
+                        InstanceEntities.StateMachineUpdate(id, (byte)smIdx, ViewStates(player, states)),
                         "[Brine King] sync state machine"));
-                if (rushRing != 0 || Phases.Active && floodStep >= 2)
-                    await Basic(player, "ChangeToStance2", AreaTime(player), viewer: player);
+                }
+                bool known;
+                lock (viewers) known = viewers.TryGetValue(player, out var viewer) && viewer.Stance is not null;
+                if (!known)
+                {
+                    if (stance2) await Basic(player, "ChangeToStance2", AreaTime(player), viewer: player);
+                    else lock (viewers) ViewerOf(player).Stance = false;
+                }
             }
+            bool? seen = null;
+            if (!boss.Dead && Awake(player))
+                lock (viewers) seen = viewers.TryGetValue(player, out var viewer) ? viewer.Stance : null;
+            if (seen is { } shown && shown != stance2)
+                await Basic(player, stance2 ? "ChangeToStance2" : "ChangeToStance1", AreaTime(player), viewer: player);
             bool needWaveBind;
-            lock (bound) needWaveBind = waveId != 0 && waveViews.Add(player);
+            lock (viewers)
+            {
+                needWaveBind = waveId != 0 && !(viewers.TryGetValue(player, out var wave) && wave.WaveShown);
+                if (needWaveBind) ViewerOf(player).WaveShown = true;
+            }
             if (needWaveBind)
             {
                 bool exists;
@@ -356,8 +502,112 @@ public static class BrineKing
                     if (waveState != 1)
                         await Private(player, () => SendWorldRecord(player, waveId, InstanceEntities.TransitionableUpdate(waveId, 3, waveState), null));
                 }
-                else RegisterWaveObject(player);
+                else RegisterWaveObject(player, waveId);
             }
+            await SyncBar(player);
+        }
+
+        // Under the viewers lock: hiding makes the record, showing only clears an existing one.
+        void SetBarHidden(Player player, bool hidden)
+        {
+            if (hidden) ViewerOf(player).BarHidden = true;
+            else if (viewers.TryGetValue(player, out var viewer)) viewer.BarHidden = false;
+        }
+
+        StateMachineData ViewStates(Player player, StateMachineData states)
+        {
+            lock (viewers)
+                return viewers.TryGetValue(player, out var viewer) && viewer.BarHidden ? Hidden(states) : states;
+        }
+
+        // A joining client's create carries the bar hidden (SharedMonsters' create reads MonsterOrigins for every
+        // viewer alike); Bind's sync then shows it to a client within the bound.
+        StateMachineData? OriginStates() =>
+            boss.BossBarShown && boss.States is { } states ? Hidden(states) : boss.States;
+
+        // Where SyncBar would leave the bar for this player, without a send: the caller's own send carries ViewStates.
+        void MarkBar(Player player)
+        {
+            bool near = Distance(player.Walk.Position(AreaTime(player)), center) <= ArenaBound;
+            lock (viewers) SetBarHidden(player, !near);
+        }
+
+        // The fight's first bar, per viewer: ShowBossLifeBar's record goes to the whole area, so a client outside the
+        // bound would see it for a moment before SyncBar hides it.
+        async Task ShowBar()
+        {
+            if (boss.States is not { } states
+                || boss.Variety is not { StateMachineComponentIndex: >= 0 and int smIdx }) return;
+            boss.States = states = states.Set("boss_life_bar", 1).Set("aggro", 1);
+            foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
+            {
+                if (!Awake(p))
+                {
+                    // ShowBar sends nothing to a client where the king is asleep or not shown, so its bar stays off:
+                    // waking sends no create, and a later create carries the bar hidden (OriginStates). The mark keeps
+                    // it off in State's later records to a bound viewer (ViewStates). Bind skips the state sync for a
+                    // viewer already bound; the SyncBar at its end shows the bar once the player is near again.
+                    lock (viewers) ViewerOf(p).BarHidden = true;
+                    continue;
+                }
+                MarkBar(p);
+                await Private(p, () => SendWorldRecord(p, id,
+                    InstanceEntities.StateMachineUpdate(id, (byte)smIdx, ViewStates(p, states)),
+                    $"0x02bc monster 0x{id:x} ({boss.Label}) StateMachine: boss_life_bar 1, aggro 1"
+                    + $" for {p.Character.Name}"));
+            }
+        }
+
+        // The fight's first bar, once, if the king has one. ShowBar always runs, also from the watchdog without a
+        // target: it writes boss_life_bar 1 into boss.States, which SyncBar and a later Bind need to show the bar.
+        // Then the origin's states follow.
+        async Task FirstBar(Player player)
+        {
+            if (boss.BossBarShown || boss.Variety is not { BossHealthBar: true }
+                || !(boss.States?.IndexOf("boss_life_bar") >= 0)) return;
+            boss.BossBarShown = true;
+            await ShowBar();
+            SyncOriginStates(player);
+        }
+
+        // The fight's start, at the end of Emerge or from the watchdog: the instance's started flag, the arena pad's
+        // lock, Phase 1's skill timers and the first life bar.
+        async Task StartCombat(Player runner, Player player, double now)
+        {
+            graceAt = 0;
+            CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
+            await ArenaGateChanged(runner, "Brine King fight started: arena pad locked");
+            // Anchor Phase 1 skill timers to combat start rather than zone entry so TidalRush does not
+            // fire immediately on the emerge completion tick and lock out slams/upheaval/charge.
+            nextSlam = now + 1.2;
+            nextCleave = now + 4.5;
+            nextCharge = now + 6.5;
+            nextRush = now + 12.0;
+            await FirstBar(player);
+        }
+
+        // BossLifeBar.ot keeps the bar on boss_life_bar 0; only disable_life_bar 1 takes it down (Kitava, Sirus).
+        static StateMachineData Hidden(StateMachineData states) =>
+            states.Set("boss_life_bar", 0).Set("disable_life_bar", 1);
+
+        // The bar shows only while the player is within ArenaBound, where the tide ends too: a player resurrected
+        // at the checkpoint or walking away loses it, and gets it back with the current life on return.
+        async Task SyncBar(Player player)
+        {
+            if (!boss.BossBarShown || boss.Dead || boss.Life == 0 || boss.States is not { } states
+                || boss.Variety is not { StateMachineComponentIndex: >= 0 and int smIdx } || !Awake(player)) return;
+            double reach = Distance(player.Walk.Position(AreaTime(player)), center);
+            bool near = reach <= ArenaBound;
+            lock (viewers)
+            {
+                if (near != (viewers.TryGetValue(player, out var viewer) && viewer.BarHidden)) return;
+                SetBarHidden(player, !near);
+            }
+            await Private(player, () => SendWorldRecord(player, id,
+                InstanceEntities.StateMachineUpdate(id, (byte)smIdx,
+                    near ? states.Set("disable_life_bar", 0) : Hidden(states)),
+                $"[Brine King] boss bar {(near ? "shown" : "hidden")} for {player.Character.Name}, {reach:0} from the"
+                + $" arena (bound {ArenaBound:0}), disable_life_bar at {states.IndexOf("disable_life_bar")}"));
         }
 
         public async Task Step(Player runner, double now)
@@ -373,12 +623,17 @@ public static class BrineKing
                     if (middleId != 0) await All(middleId, [], remove: true);
                     if (rushRing != 0) await All(rushRing, [], remove: true);
                     await ClearHits();
-                    foreach (var participant in players) await TideAt(participant, false, 0);
+                    // A closed or leaving player's tide is Leaving's to drop (a closed connection cannot take the stat
+                    // snapshot).
+                    foreach (var participant in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
+                        await TideAt(participant, false, 0);
+                    await ArenaGateChanged(runner, "Brine King slain: arena pad open");
                 }
                 await Expire(now);
                 return;
             }
             await Expire(now);
+            await Tide(now);
             var pos = boss.Walk.Position(now);
             // The runner owns the update loop, not the fight's target. A party can keep fighting while its
             // first entrant waits at the entrance or lies dead; only a client with the boss awake gets actions.
@@ -404,19 +659,7 @@ public static class BrineKing
                         else boss.States = boss.States?.Set("rock_mode", 1);
                         boss.EntranceGrace = false;
                         CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, 350);
-                        CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
-                        nextSlam = now + 1.2; nextCleave = now + 4.5; nextCharge = now + 6.5; nextRush = now + 12.0;
-                        graceAt = 0;
-                        if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
-                        {
-                            boss.BossBarShown = true;
-                            if (hasTarget)
-                            {
-                                BossBars(player).Add(id);
-                                await ShowBossLifeBar(id, boss, player);
-                            }
-                            SyncOriginStates(player);
-                        }
+                        await StartCombat(runner, player, now);
                         Console.WriteLine("[gateway] Brine King: stale EntranceGrace cleared by watchdog");
                         return;
                     }
@@ -449,37 +692,14 @@ public static class BrineKing
                 if (now < emergeUntil) return;
                 await State(player, "rock_mode", 1);
                 boss.EntranceGrace = false;
-                graceAt = 0;
-                CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
-                // Anchor Phase 1 skill timers to combat start rather than zone entry so TidalRush does not
-                // fire immediately on the emerge completion tick and lock out slams/upheaval/charge.
-                nextSlam = now + 1.2;
-                nextCleave = now + 4.5;
-                nextCharge = now + 6.5;
-                nextRush = now + 12.0;
-                if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
-                {
-                    boss.BossBarShown = true; BossBars(player).Add(id);
-                    await ShowBossLifeBar(id, boss, player);
-                    SyncOriginStates(player);
-                }
+                await StartCombat(runner, player, now);
                 return;
             }
-            if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
-            {
-                boss.BossBarShown = true; BossBars(player).Add(id);
-                await ShowBossLifeBar(id, boss, player);
-                SyncOriginStates(player);
-            }
+            await FirstBar(player);
             if (Phases.Begin(boss.Life, boss.MaxLife))
                 CampaignBossHelpers.PublishBossBarProtection(area, id, boss, true);
             if (rushUntil > 0 && (now >= rushUntil || Phases.Active))
-            {
-                rushUntil = 0;
-                Phases.DamageTakenPercent = 100;
-                await RushStance(player, now, false);
-                rushExitUntil = now + 1;
-            }
+                await EndRush(player, now);
             if (rushExitUntil > 0)
             {
                 if (now < rushExitUntil)
@@ -492,7 +712,7 @@ public static class BrineKing
             if (Phases.Active && double.IsNaN(floodAt))
             {
                 // A move issued during the preceding swing can be ignored by the client.
-                if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
+                if (boss.Busy(now) || now < boss.FlinchUntil) return;
                 expandUntil = 0;
                 await ClearHits();
                 boss.Walk.SetSpeed(speed, now);
@@ -508,8 +728,10 @@ public static class BrineKing
                 {
                     boss.Walk.Slide(center.X, center.Y, seconds, now);
                     const uint run = 17; // BrineKingBody/rig.amd
-                    await All(id, [.. MonsterNativeCombatCues.StartRigClip(id, run, 1, pos, center),
-                        .. InstanceProtocol.MoveTo(id, center.X, center.Y, (float)seconds, InstanceProtocol.FollowTerrain)], monster: true);
+                    await All(id, [.. MonsterNativeCombatCues.StartRigClipRecords(id, run, 1, pos, center),
+                        InstanceProtocol.MoveTo(id, center.X, center.Y, (float)seconds,
+                            InstanceProtocol.FollowTerrain)],
+                        monster: true);
                 }
                 floodAt = now + seconds;
                 floodStep = 0;
@@ -521,6 +743,11 @@ public static class BrineKing
                 {
                     if (now < floodAt || now < boss.Walk.ArrivesAt) return;
                     floodAt = now;
+                    // The return to ArenaMiddle started the looping run clip. Replace it with siren_song before the
+                    // cast: 6361's own clip covers it when the client plays it, and the run never loops in place.
+                    const uint sirenSong = 18; // BrineKingBody/rig.amd
+                    await All(id, MonsterNativeCombatCues.StartRigClipRecords(id, sirenSong, 1, center, playerAt),
+                        monster: true);
                     await Cast(player, 6361, center, now);
                     await WaveState(runner, (byte)(2 + 4 * Phases.Completed));
                     // The siren_song clip has contact at 1.333s and an upheaval event at 4s.
@@ -549,6 +776,7 @@ public static class BrineKing
                     Phases.Finish();
                     CampaignBossHelpers.PublishBossBarProtection(area, id, boss, false);
                     floodAt = double.NaN;
+                    floodStep = 0;
                     nextSlam = now + 1; nextRush = now + 8; nextCharge = now + 5;
                     nextUpheaval = now + 4; nextCleave = now + 2;
                     Console.WriteLine($"[gateway] Brine King: flood {Phases.Completed} finished, damage unlocked");
@@ -570,7 +798,7 @@ public static class BrineKing
                 foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
                     await HitArea(peer, pos, 24, pulse);
             }
-            if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil) return;
             if (!hasTarget) return;
             if (rushUntil <= now && Phases.Completed < 3 && now >= nextRush)
             {
@@ -580,8 +808,14 @@ public static class BrineKing
                 return;
             }
             double distance = Distance(pos, playerAt);
+            // Stand, then act (as MonsterPlanPhases' StandsToAct): every boss skill is bound in place
+            // (skill_is_non_pathing), and the client's in-place action leaves a chase Move's pathing running, while
+            // StopMovement only stops a MoveTo glide. A skill sent mid-walk played while the boss walked on. So a due
+            // skill waits for the chase walk to end, with no new chase ordered in the meantime.
+            bool walking = boss.Walk.Moving(now);
             if (rushUntil <= now && now >= nextCharge && distance is >= 18 and <= 65)
             {
+                if (walking) return;
                 nextCharge = now + 10;
                 if (await Cast(player, 4365, playerAt, now) is { } generation)
                 {
@@ -597,6 +831,7 @@ public static class BrineKing
             }
             if (rushUntil <= now && Phases.Completed > 0 && now >= nextUpheaval && distance is > 0 and <= 55)
             {
+                if (walking) return;
                 nextUpheaval = now + 6;
                 if (await Cast(player, 6359, playerAt, now) is { } generation)
                     await Upheaval(player, pos, playerAt, now, 6359, generation);
@@ -604,6 +839,7 @@ public static class BrineKing
             }
             if (rushUntil <= now && now >= nextCleave && distance <= 26)
             {
+                if (walking) return;
                 int effect = rightClaw ? 6761 : 6759;
                 if (await Cast(player, effect, playerAt, now) is not { } generation) return;
                 rightClaw = !rightClaw;
@@ -615,6 +851,7 @@ public static class BrineKing
             }
             if (rushUntil <= now && now >= nextSlam && distance <= 48)
             {
+                if (walking) return;
                 nextSlam = now + 6;
                 if (await Cast(player, 6668, playerAt, now) is not { } generation) return;
                 var attack = Attack(player, boss.Variety!, boss.Level, 6668);
@@ -623,9 +860,15 @@ public static class BrineKing
             }
             if (distance <= boss.Variety!.AttackRange + 1)
             {
+                if (walking) return;
                 var attack = Attack(player, boss.Variety!, boss.Level, MeleeEffect);
-                // Leave room for the exit animation.
-                if (rushUntil > now && now + attack.Seconds + 0.2 + player.LockstepActionTail > rushUntil) return;
+                // A swing that would run past the Rush's end leaves the boss idling in place in its defensive stance
+                // until the timer runs out. End the Rush now instead, so the exit clip follows the last swing.
+                if (rushUntil > now && now + attack.Seconds + 0.2 + player.LockstepActionTail > rushUntil)
+                {
+                    await EndRush(player, now);
+                    return;
+                }
                 if (await Cast(player, MeleeEffect, playerAt, now) is not { } generation) return;
                 hits.Add(new(now + attack.Seconds * 0.5, playerAt, boss.Variety.AttackRange + 2, attack, generation));
             }
@@ -642,7 +885,16 @@ public static class BrineKing
         void SyncOriginStates(Player player)
         {
             if (boss.States is not null && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-                player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = boss.States } };
+                player.Instance.World.MonsterOrigins[id] = origin with
+                    { Object = origin.Object with { StateMachine = OriginStates() } };
+        }
+
+        async Task EndRush(Player player, double now)
+        {
+            rushUntil = 0;
+            Phases.DamageTakenPercent = 100;
+            await RushStance(player, now, false);
+            rushExitUntil = now + 1;
         }
 
         async Task RushStance(Player player, double now, bool active)
@@ -722,7 +974,7 @@ public static class BrineKing
             foreach (var peer in players)
             {
                 if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || peer.PlayerLife <= 0 || !Awake(peer)) continue;
-                ushort line = peer.Character.ClassRow switch
+                ushort line = Game.VisualClassRow(peer) switch
                 {
                     0 => 1501, // Marauder
                     4 => 1502, // Duelist
@@ -744,8 +996,35 @@ public static class BrineKing
             var actor = CampaignBossHelpers.ActionActor(player);
             var at = boss.Walk.Position(now);
             var record = InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, actor.NextActionSequence(), 0x0800, id);
-            if (viewer is null) await All(id, record, monster: true);
-            else await Private(viewer, () => SendWorldRecord(viewer, id, record, "[Brine King] restore defensive stance"));
+            bool? stance = action switch { "ChangeToStance2" => true, "ChangeToStance1" => false, _ => null };
+            if (viewer is null)
+            {
+                if (stance is not { } next)
+                {
+                    await All(id, record, monster: true);
+                    return;
+                }
+                stance2 = next;
+                List<(Viewer Record, bool? Before)> marked = [];
+                lock (viewers)
+                    foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && Awake(p)))
+                    {
+                        var shown = ViewerOf(p);
+                        marked.Add((shown, shown.Stance));
+                        shown.Stance = next;
+                    }
+                // One broadcast through one sender: refused at its gate (the sender left or slept), no viewer got
+                // it, so each takes back what it had and Bind resyncs it.
+                if (await All(id, record, monster: true)) return;
+                lock (viewers)
+                    foreach (var (shown, before) in marked.Where(m => m.Record.Stance == next))
+                        shown.Stance = before;
+            }
+            else
+            {
+                if (stance is { } next) lock (viewers) ViewerOf(viewer).Stance = next;
+                await Private(viewer, () => SendWorldRecord(viewer, id, record, $"[Brine King] resync {action}"));
+            }
         }
 
         async Task State(Player player, string name, int value)
@@ -753,16 +1032,31 @@ public static class BrineKing
             if (boss.States is not { } states) return;
             boss.States = states.Set(name, value);
             if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-                player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = boss.States } };
+                player.Instance.World.MonsterOrigins[id] = origin with
+                    { Object = origin.Object with { StateMachine = OriginStates() } };
             int component = boss.Variety!.ComponentsOrBase.ToList().IndexOf("StateMachine");
-            if (component >= 0) await All(id, InstanceEntities.StateMachineUpdate(id, (byte)component, boss.States), monster: true);
+            if (component < 0) return;
+            // A stopped fight (module unload) still keeps the shared monster's state and origin right for the next
+            // Fight; it only stops sending.
+            if (stopped) return;
+            // Only a client Bind has bound gets the change, each with its own view (ViewStates): one broadcast
+            // would show the bar for a moment to whoever is outside the arena, and so would the full states to a
+            // viewer whose bar Bind has not marked yet (the king has slept ever since that viewer joined, or the
+            // king is a new object). That viewer gets the states with its create (MonsterOrigins) and Bind's sync.
+            var current = boss.States;
+            Player[] bound;
+            lock (viewers) bound = [.. players.Where(p => viewers.TryGetValue(p, out var viewer) && viewer.Bound)];
+            foreach (var p in bound.Where(p => !p.Closed && !p.LeavingArea && MonsterShown(p, id)))
+                await Private(p, () => SendWorldRecord(p, id,
+                    InstanceEntities.StateMachineUpdate(id, (byte)component, ViewStates(p, current)), null));
         }
 
-        void RegisterWaveObject(Player player)
+        void RegisterWaveObject(Player player, uint id)
         {
             if (QuestObjectTypes.Find(Wave) is { } info)
                 lock (player.QuestObjects)
-                    player.QuestObjects[waveId] = (new Quests.ObjectRule(player.Layout.Id, Wave, null), new(Wave, "", center.X, center.Y, 0, null, 0), info);
+                    player.QuestObjects[id] = (new Quests.ObjectRule(player.Layout.Id, Wave, null),
+                        new(Wave, "", center.X, center.Y, 0, null, 0), info);
         }
 
         async Task WaveState(Player runner, byte state)
@@ -770,15 +1064,22 @@ public static class BrineKing
             waveState = state;
             if (waveId == 0)
             {
-                waveId = runner.TakeObjectId();
-                // SendWorldCreate broadcasts once to every client currently in the instance.
-                await SendWorldCreate(runner, waveId, () => InstanceEntities.CreateObject(waveId, InstanceEntities.ObjectTypeHash(Wave),
-                    new QuestObject(center.X, center.Y, ["Positioned", "BaseEvents", "Animated", "Transitionable"], TransitionState: waveState).Blob()),
-                    $"[Brine King] tidal wall {waveState} at {center}", wake: true, awaitBirth: false);
-                foreach (var peer in players)
+                uint created = waveId = runner.TakeObjectId();
+                // SendWorldCreate broadcasts once to every client currently in the instance. A refused create (the
+                // runner left) reached nobody: the next WaveState creates the wall again, at its state then. The
+                // create reads this call's id and state, not the fields a later call may change before its gate.
+                if (!await SendWorldCreate(runner, created, () => InstanceEntities.CreateObject(created,
+                    InstanceEntities.ObjectTypeHash(Wave), new QuestObject(center.X, center.Y,
+                        ["Positioned", "BaseEvents", "Animated", "Transitionable"], TransitionState: state).Blob()),
+                    $"[Brine King] tidal wall {state} at {center}", wake: true, awaitBirth: false))
                 {
-                    RegisterWaveObject(peer);
-                    waveViews.Add(peer);
+                    if (waveId == created) waveId = 0;
+                    return;
+                }
+                foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea))
+                {
+                    RegisterWaveObject(peer, created);
+                    lock (viewers) ViewerOf(peer).WaveShown = true;
                 }
             }
             else await All(waveId, InstanceEntities.TransitionableUpdate(waveId, 3, state));
@@ -832,21 +1133,28 @@ public static class BrineKing
 
         async Task Hazards(Player player, double now)
         {
-            int stage = Phases.Completed + (Phases.Active && now >= floodAt ? 1 : 0);
-            if (stage == 0 || (Phases.Active && floodStep == 0)) return;
-            // The first storm includes water bolts; the second flood has neither; the last keeps lightning.
-            if ((stage == 3 || stage == 1 && Phases.Active) && now >= nextStorm)
+            int stage = Stage;
+            if (stage == 0 || (Phases.Active && !FloodCast)) return;
+            // Lightning falls during every flood (75%, 50%, 25%) and on through the last stage until the king dies
+            // (user's retail read, 2026-12-23); water bolts fall from the first flood's cast until the second flood is
+            // cast (stage 1).
+            if ((Phases.Active || stage == 3) && now >= nextStorm)
             {
-                nextStorm = now + 3;
-                var strike = Attack(player, boss.Variety!, boss.Level, 6361);
-                for (int i = 0; i < 5; i++)
+                nextStorm = now + StrikeInterval;
+                // One strike at a random spot in the dry middle, never aimed at a player: its centre stays inside the
+                // opening both while it warns and when it lands (the opening shrinks while the tide rises), while the
+                // circle may reach over the water (user's retail read, 2026-12-23). One cell is left so the rounded
+                // centre cell (up to 0.71 off) is still dry.
+                double dry = Math.Min(OpeningRadius(now), OpeningRadius(now + StrikeWarning)) - 1;
+                if (dry > 0)
                 {
                     double angle = AreaRng(player).NextDouble() * Math.Tau;
-                    double reach = radius * 0.45 * Math.Sqrt(AreaRng(player).NextDouble());
-                    var at = i == 0 ? player.Walk.Position(now)
-                        : ((int)Math.Round(center.X + Math.Cos(angle) * reach), (int)Math.Round(center.Y + Math.Sin(angle) * reach));
-                    await Effect(player, at, Art + "lightning_strike/buildup.ao", now + 0.9);
-                    hits.Add(new(now + 0.9, at, 5, strike, null));
+                    double reach = dry * Math.Sqrt(AreaRng(player).NextDouble());
+                    var at = ((int)Math.Round(center.X + Math.Cos(angle) * reach),
+                        (int)Math.Round(center.Y + Math.Sin(angle) * reach));
+                    await Effect(player, at, Art + "lightning_strike/buildup.ao", now + StrikeWarning);
+                    hits.Add(new(now + StrikeWarning, at, StrikeRadius, Attack(player, boss.Variety!, boss.Level, 6361),
+                        null));
                 }
             }
             double opening = OpeningRadius(now);
@@ -856,21 +1164,30 @@ public static class BrineKing
                 var path = WavePath(center, player.Walk.Position(now), opening, AreaRng(player).NextDouble() * Math.Tau);
                 await Upheaval(player, path.Start, path.End, now, 6360, null);
             }
-            if (now >= nextWaveHit)
+        }
+
+        // The tide, per player, before the king's own steps: Step returns early while he walks back to the middle or
+        // waits out a swing, and the water and a resurrection at the checkpoint must not wait for that.
+        async Task Tide(double now)
+        {
+            if (now < nextWaveHit) return;
+            nextWaveHit = now + 0.5;
+            // No water before the first flood is cast (stage 0): the opening is the whole arena then.
+            int stage = Stage;
+            double opening = OpeningRadius(now);
+            foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
             {
-                nextWaveHit = now + 0.5;
-                foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0))
-                {
-                    var at = peer.Walk.Position(now);
-                    await TideAt(peer, Distance(at, center) > opening, wallDps);
-                }
+                // The water fills the arena only, so a checkpoint elsewhere on the map stays dry, and a dead
+                // player's tide ends at once instead of ticking on after the resurrection.
+                double reach = Distance(peer.Walk.Position(now), center);
+                await TideAt(peer, stage > 0 && peer.PlayerLife > 0 && reach > opening && reach <= ArenaBound, wallDps);
             }
         }
 
         double OpeningRadius(double now)
         {
             double open = 1 - 0.25 * Phases.Completed;
-            if (Phases.Active)
+            if (FloodCast)
                 open += (0.25 - open) * Math.Clamp((now - floodAt) / 3, 0, 1);
             else if (expandUntil > now)
                 open = 0.25 + (open - 0.25) * (1 - (expandUntil - now) / 3);
@@ -999,18 +1316,30 @@ public static class BrineKing
         {
             return MonsterShown(player, id) && !MonsterAsleep(player, id);
         }
-        async Task All(uint target, byte[] bytes, bool monster = false, bool create = false, bool remove = false)
+        // Whether the send was admitted: written or queued for its sender, not only past its still check.
+        async Task<bool> All(uint target, byte[] bytes, bool monster = false, bool create = false, bool remove = false)
         {
-            if (stopped) return;
+            if (stopped) return false;
             if ((players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p)) && p.PlayerLife > 0 && !p.Paused)
-                ?? players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p)))) is { } player)
-            {
-                // Send encrypts in place: every recipient needs its own plaintext, including wave/effect broadcasts.
-                bool Current() => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player));
-                if (create) await SendWorldCreate(player, target, [.. bytes], still: Current);
-                else if (remove) await SendWorldRemoval(player, target, still: Current);
-                else await SendWorldRecord(player, target, [.. bytes], null, still: Current);
-            }
+                ?? players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))))
+                is not { } player) return false;
+            // Send encrypts in place: every recipient needs its own plaintext, including wave/effect broadcasts.
+            bool Current() => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player));
+            if (create) return await SendWorldCreate(player, target, [.. bytes], still: Current);
+            if (remove) return await TrySendWorldRemoval(player, target, still: Current);
+            // The record overload that reports admission (the byte[] one returns no result).
+            return await SendWorldRecord(player, target, () => [.. bytes], null, still: Current);
+        }
+        async Task<bool> All(uint target, byte[][] records, bool monster = false)
+        {
+            if (stopped) return false;
+            if ((players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))
+                && p.PlayerLife > 0 && !p.Paused)
+                ?? players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))))
+                is not { } player) return false;
+            bool Current() => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player));
+            return await SendWorldRecordsResult(player, target, () => [.. records.Select(r => (byte[])[.. r])],
+                null, still: Current);
         }
         public void Stop()
         {

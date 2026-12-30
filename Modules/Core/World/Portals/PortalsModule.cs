@@ -67,6 +67,7 @@ public sealed class PortalsModule : IModule
                 _ = RunMapPortalTimer(timed, module);
             return Task.CompletedTask;
         });
+        GameEvents.Kill.Add(module.Manifest.Id, SirusKilled);
         GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) =>
         {
             ClearMapDeviceWindow(player);
@@ -96,6 +97,7 @@ public sealed class PortalsModule : IModule
                 await global::Game.SpawnHideoutDevice(player);
                 await global::Game.SpawnEndgameTownDevice(player);
                 await SpawnMapReturnPortal(player);
+                await ShowSirusExit(player);
                 await SpawnTownPortals(player);
                 // A hideout's instance is gone six minutes after its last player leaves, and its device with it: a run whose
                 // portals stood there follows the character into the instance they enter now, so the portals come up below.
@@ -257,6 +259,8 @@ public sealed class PortalsModule : IModule
         foreach (ushort clicked in new[] { InstanceMapDevice.MoveIntoDeviceId, InstanceMapDevice.MoveOutOfDeviceId })
             GameEvents.Packet(clicked).Add(module.Manifest.Id, async (player, bytes) =>
             {
+                // Eagon's window has slots of its own and sends the same message: the Atlas module moves those items.
+                if (player.ModuleWindow == "memory-line-map") return false;
                 var click = InstanceMapDevice.ReadItemClick(bytes);
                 // Which way it goes is where the item is, so the message's own direction flag is not needed here
                 // (ItemMoves.MoveToMapDevice says so): a click in the inventory takes it in, one in the slots takes it out.

@@ -165,7 +165,7 @@ public static partial class Game
         return result;
     }
 
-    static string MirageCharacterClass(Player player) => player.Character.ClassRow switch
+    static string MirageCharacterClass(Player player) => VisualClassRow(player) switch
     {
         0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar",
     };
@@ -769,8 +769,8 @@ public static partial class Game
     {
         var stats = SkillAreaStats(player, gem.Stats, gem.Effect);
         var waves = ShieldCrushWaves.At(from, aim, stats.GetValueOrDefault, radiusMore: 1);
-        var actor = SkillsFor(player).ClassFor(player.Character.ClassRow);
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? actor.AnimatedObject;
+        var actor = VisualClassFor(player);
+        string ao = PlayerAnimatedObject(actor);
         var animation = Animations.ActAnimationEvents(ao, AnimationWeaponProfileFor(player), "ShieldBash", "wave");
         return new(waves, reversed: actor.IntegerId == (int)CharacterClass.Templar, now, attackSeconds, animation);
     }
@@ -1181,13 +1181,15 @@ public static partial class Game
                     : SupportedHitInputsFor(player, skillId, weapon: off, capturedGem: admittedGem);
                 string? effectId = SkillsFor(player).EffectId(gem.Effect);
                 bool splitDualStrike = offInputs is not null && IsDualStrike(effectId);
+                double coveredMore =
+                    CoveredInSpidersMore(playerStats.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal));
                 DamagePacket WeaponHit(SupportedHitInputs main, SupportedHitInputs? second, DamageRange addedPhysical)
                 {
                     DamagePacket Contact(SupportedHitInputs source) =>
                         SupportedHitFrom(source, suppress: false, addedPhysical: addedPhysical, additionalIncreased: exertedIncreased);
                     return (second is not null
                         ? SupportedSwingHit(player, skillId, swingHand, hand => Contact(hand is not null ? second : main))
-                        : Contact(main)).Scale(factor);
+                        : Contact(main)).Scale(factor * coveredMore);
                 }
                 var hitPacket = WeaponHit(capturedInputs, offInputs, default);
                 string hand = swingHand == AttackHand.Off ? "off_hand" : "main_hand";
@@ -1438,7 +1440,7 @@ public static partial class Game
                     DamagePacket beforeCritical;
                     if (splitDualStrike)
                     {
-                        double scale = factor * damageMore * dualMore * proximityMore;
+                        double scale = factor * damageMore * dualMore * proximityMore * coveredMore;
                         var mainPacket = mainHit
                             ? SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical, additionalIncreased: exertedIncreased).Scale(scale * mainMore)
                             : DamagePacket.Empty;
@@ -1487,7 +1489,9 @@ public static partial class Game
                     {
                         ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: warriorPos,
                             cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).PreventsKill(m, now),
-                            byMinion: true, skillStats: skillStats);
+                            byMinion: true, skillStats: skillStats,
+                            onAccepted: flame is null ? null
+                                : () => ConsumeHallowingFlameLocked(player, m, flame, now));
                         continue;
                     }
                     int directDamage = damage;

@@ -11,8 +11,9 @@ using static Program;
 /// <item><b><c>[66, 33]</c> Invulnerable Statue Phases</b>: Hovers invulnerable (<c>SetInvulnerable</c> + buff 350)
 /// while casting <c>AvariusRaiseStatuesWickerman[6327]</c> to animate 2× <c>AvariusCasticusStatueWickerman[5481]</c>
 /// corrupted guardians per intermission (4 total, <c>NoRewards = true</c>) + Kitava cultist adds. Defeating the
-/// active corrupted guardians immediately drops invulnerability. Survives portal re-entry via
-/// <see cref="CampaignBossHelpers.SyncSavedPhases"/>.</item>
+/// active corrupted guardians immediately drops invulnerability. Does not clamp incoming HP (<c>LifePhases</c> stays
+/// <c>null</c>) so high-DPS bursts and freeze-locks can kill straight through thresholds; completed phases persist
+/// across portal re-entry via <see cref="CampaignBossHelpers.PhaseFlag"/>.</item>
 /// <item><b>Active Combat</b>: Radial bullet-hell nova (<c>AvariusWickermanRapidProjectile[6316]</c>), offset fire
 /// volleys (<c>6288/6290</c>), telegraphed Kitava cleave (<c>AvariusCleaveWickerman[6285]</c>), and fireballs
 /// (<c>23</c>).</item>
@@ -120,9 +121,10 @@ internal sealed class AvariusReassembledEncounter : IEncounter
 
         (int X, int Y) arenaCenter;
         uint bossId;
-        bool initialized, inStatuePhase, cleaned, stopped, bossSeen;
+        bool initialized, inStatuePhase, bossSeen;
+        volatile bool cleaned, stopped;
         double nextSpecial, nextBulletHell, statuePhaseEndsAt;
-        int rotation;
+        int rotation, phasesCompleted, activePhaseIndex;
         BulletHellNova? activeNova;
 
         public Fight(AvariusReassembledEncounter encounter, Player owner)
@@ -142,11 +144,22 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 ClearInvulnerableOnUnload(area, bossId, b, CannotBeDamagedBuff);
         }
 
+        bool Active(SpawnedMonster boss) => !stopped && Game.CurrentGameWork && Alive(boss);
+
+        bool AbortIfStoppedOrDead(SpawnedMonster boss)
+        {
+            if (Active(boss)) return false;
+            if (stopped || !Alive(boss))
+                ClearInvulnerableOnUnload(area, bossId, boss, CannotBeDamagedBuff);
+            return true;
+        }
+
         public async Task Step(Player runner, double now)
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await StepDelayedAttacks(runner, now);
+            if (stopped || !Game.CurrentGameWork) return;
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == AvariusWickerman);
             if (entry.Value is not { } boss)
@@ -165,10 +178,11 @@ internal sealed class AvariusReassembledEncounter : IEncounter
             }
 
             await EnsureNativeSkills(runner, bossId, boss, BossEffects, boundBosses);
-            SyncSavedPhases(runner.Instance, boss, PhaseKey, PhaseThresholds);
-            var phases = boss.LifePhases!;
+            if (!Active(boss)) return;
+            SyncSavedState(runner.Instance, boss);
             var pos = boss.Walk.Position(now);
             await EnsureBossBar(runner, bossId, boss);
+            if (!Active(boss)) return;
 
             if (!initialized || rebound)
             {
@@ -181,18 +195,25 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 }
                 if (inStatuePhase)
                 {
-                    if (!phases.Active) phases.Begin(0, 1);
                     SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
+                    if (AbortIfStoppedOrDead(boss)) return;
                     if (statuePhaseEndsAt == 0) statuePhaseEndsAt = now + 60.0;
                     if (!activeGuardians.Any(gid => runner.Area.Monsters.TryGetValue(gid, out var g) && Alive(g)))
-                        await SpawnGuardianPair(runner, bossId, boss.Level, Math.Min(1, phases.Completed), now);
+                    {
+                        await SpawnGuardianPair(
+                            runner, bossId, boss.Level,
+                            Math.Min(PhaseThresholds.Length - 1, activePhaseIndex), now);
+                        if (AbortIfStoppedOrDead(boss)) return;
+                    }
                 }
-                Console.WriteLine($"[gateway] Avarius, Reassembled controller synced for 0x{bossId:x} (statue phases done={phases.Completed}/2)");
+                Console.WriteLine(
+                    $"[gateway] Avarius, Reassembled controller synced for 0x{bossId:x} " +
+                    $"(statue phases done={phasesCompleted}/{PhaseThresholds.Length})");
             }
 
             // Active invulnerable statue phase: wait until both animated corrupted guardians are defeated, with a
             // watchdog so stuck/unreachable guardians cannot hold the boss invulnerable forever.
-            if (inStatuePhase || phases.Active)
+            if (inStatuePhase)
             {
                 if (statuePhaseEndsAt == 0) statuePhaseEndsAt = now + 60.0;
                 bool guardiansAlive = activeGuardians.Any(gid => runner.Area.Monsters.TryGetValue(gid, out var g) && Alive(g));
@@ -201,6 +222,7 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 {
                     await RetireMonsters(runner, activeGuardians
                         .Where(gid => runner.Area.Monsters.TryGetValue(gid, out var g) && Alive(g)).ToArray());
+                    if (AbortIfStoppedOrDead(boss)) return;
                     Console.WriteLine("[gateway] Avarius, Reassembled: corrupted guardian timeout; clearing statue phase");
                 }
 
@@ -208,34 +230,23 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 statuePhaseEndsAt = 0;
                 activeGuardians.Clear();
                 SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
-                MarkPhaseCompleted(runner.Instance, PhaseKey, phases.Completed);
-                phases.Finish();
+                MarkPhaseCompleted(runner.Instance, PhaseKey, activePhaseIndex);
+                if (phasesCompleted <= activePhaseIndex)
+                    phasesCompleted = activePhaseIndex + 1;
                 boss.BusyUntil = now + 0.8;
-                Console.WriteLine($"[gateway] Avarius, Reassembled: corrupted guardians defeated ({phases.Completed}/2); boss vulnerable");
+                Console.WriteLine(
+                    $"[gateway] Avarius, Reassembled: corrupted guardians defeated " +
+                    $"({phasesCompleted}/{PhaseThresholds.Length}); boss vulnerable");
                 return;
             }
 
             // Safety guarantee: never leave boss invulnerable outside a statue phase.
-            if (boss.Effects[Stat.BaseCannotBeDamaged] != 0)
+            if (boss.DamageImmune || boss.Effects[Stat.BaseCannotBeDamaged] != 0)
                 SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
 
             // Active bullet-hell nova updates before the target gate.
             await StepBulletHell(runner, now);
-
-            // Trigger [66, 33] statue phases before the target gate.
-            if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
-            {
-                inStatuePhase = true;
-                statuePhaseEndsAt = now + 60.0;
-                activeNova = null;
-                attacks.Clear();
-                SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
-                await TeleportBoss(runner, bossId, boss, arenaCenter, now);
-                await CastAction(runner, bossId, boss, BossEffects, RaiseStatuesEffect, arenaCenter, now, DamageType.Fire, 0.5, 16, "AvariusReassembled");
-                await SpawnTimedEffect(runner, effects, arenaCenter, ActivateStatuesKitavaArt, now + 2.4, scale: 1.3f);
-                await SpawnGuardianPair(runner, bossId, boss.Level, phases.Completed, now);
-                return;
-            }
+            if (!Active(boss)) return;
 
             var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
             if (target is null) return;
@@ -244,8 +255,34 @@ internal sealed class AvariusReassembledEncounter : IEncounter
             boss.EntranceGrace = false;
             MarkStarted(runner.Instance, PhaseKey);
 
-            if (activeNova is not null || now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0)
+            if (activeNova is not null
+                || boss.Busy(now)
+                || now < boss.FlinchUntil
+                || Formulas.ActionFactor(boss, now) <= 0)
                 return;
+
+            // Trigger [66, 33] statue phases only when free to act (no HP clamp on boss.LifePhases).
+            if (phasesCompleted < PhaseThresholds.Length
+                && boss.MaxLife > 0
+                && (long)boss.Life * 100L <= (long)PhaseThresholds[phasesCompleted] * boss.MaxLife)
+            {
+                activePhaseIndex = phasesCompleted;
+                inStatuePhase = true;
+                statuePhaseEndsAt = now + 60.0;
+                activeNova = null;
+                attacks.Clear();
+                SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
+                if (AbortIfStoppedOrDead(boss)) return;
+                await TeleportBoss(runner, bossId, boss, arenaCenter, now);
+                if (AbortIfStoppedOrDead(boss)) return;
+                await CastAction(runner, bossId, boss, BossEffects, RaiseStatuesEffect, arenaCenter, now, DamageType.Fire, 0.5, 16, "AvariusReassembled");
+                if (AbortIfStoppedOrDead(boss)) return;
+                await SpawnTimedEffect(runner, effects, arenaCenter, ActivateStatuesKitavaArt, now + 2.4,
+                    scale: 1.3f, still: () => Active(boss) && !cleaned);
+                if (AbortIfStoppedOrDead(boss)) return;
+                await SpawnGuardianPair(runner, bossId, boss.Level, activePhaseIndex, now);
+                return;
+            }
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
@@ -256,7 +293,10 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 nextBulletHell = now + 15.0;
                 if (await CastAction(runner, bossId, boss, BossEffects, RapidProjectileEffect, aim, now, DamageType.Fire, 1.1, 10, "AvariusReassembled", forceSpell: true) is not null)
                 {
-                    await SpawnTimedEffect(runner, effects, pos, DashEndSlamArt, now + 3.4, scale: 1.35f);
+                    if (!Active(boss)) return;
+                    await SpawnTimedEffect(runner, effects, pos, DashEndSlamArt, now + 3.4,
+                        scale: 1.35f, still: () => Active(boss) && !cleaned);
+                    if (!Active(boss)) return;
                     activeNova = new(bossId, boss, pos, now + 0.7, now + 3.7);
                     return;
                 }
@@ -271,9 +311,12 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                     // Telegraphed Kitava cleave (AvariusCleaveWickerman[6285]).
                     if (await CastAction(runner, bossId, boss, BossEffects, CleaveEffect, aim, now, DamageType.Fire, 1.55, 24, "AvariusReassembled", forceSpell: false) is { } cleave)
                     {
+                        if (!Active(boss)) return;
                         double facing = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
                         var cleaveSpot = RingSpot(runner, pos, facing, 10);
-                        await SpawnTimedEffect(runner, effects, cleaveSpot, CleaveSignalKitavaArt, now + 1.2, scale: 1.25f);
+                        await SpawnTimedEffect(runner, effects, cleaveSpot, CleaveSignalKitavaArt, now + 1.2,
+                            scale: 1.25f, still: () => Active(boss) && !cleaned);
+                        if (!Active(boss)) return;
                         attacks.Add(new(now + 1.15, bossId, boss, cleave.Attack, pos, facing, cleaveSpot, 24, IsCone: true, BurstAo: CleaveKitavaArt));
                         return;
                     }
@@ -316,6 +359,24 @@ internal sealed class AvariusReassembledEncounter : IEncounter
             }
         }
 
+        // Hot-reload note: only persisted PhaseFlags advance phasesCompleted (not HP%), so a boss burst below
+        // 66%/33% while frozen before reload replays the unrecorded phase.
+        void SyncSavedState(InstanceState instance, SpawnedMonster boss)
+        {
+            int saved = 0;
+            for (int i = 0; i < PhaseThresholds.Length; i++)
+                if (instance.HasState(PhaseFlag(PhaseKey, i)))
+                    saved = i + 1;
+            if (saved > phasesCompleted)
+                phasesCompleted = saved;
+            if (instance.HasState(StartedFlag(PhaseKey)) || phasesCompleted > 0
+                || (boss.MaxLife > 0 && boss.Life > 0 && boss.Life < boss.MaxLife))
+            {
+                boss.EntranceGrace = false;
+                boss.Aggro = true;
+            }
+        }
+
         (int X, int Y) ComputeArenaCenter((int X, int Y) fallback)
         {
             var valid = statueSpots.OfType<(int X, int Y)>().ToArray();
@@ -325,25 +386,33 @@ internal sealed class AvariusReassembledEncounter : IEncounter
 
         async Task SpawnGuardianPair(Player runner, uint ownerId, byte level, int phaseIndex, double now)
         {
+            bool StillActive() => !stopped && !cleaned && Game.CurrentGameWork
+                && area.Monsters.TryGetValue(ownerId, out var owner) && Alive(owner);
+
             int startSlot = phaseIndex * 2;
             for (int k = 0; k < 2; k++)
             {
+                if (!StillActive()) return;
                 int slot = (startSlot + k) % 4;
                 var spot = statueSpots[slot] ?? RingSpot(runner, arenaCenter, (Math.PI / 4.0) + slot * (Math.PI / 2.0), 30);
-                await SpawnTimedEffect(runner, effects, spot, ActivateStatuesKitavaArt, now + 1.8, scale: 1.15f);
+                await SpawnTimedEffect(runner, effects, spot, ActivateStatuesKitavaArt, now + 1.8,
+                    scale: 1.15f, still: StillActive);
+                if (!StillActive()) return;
                 uint gid = await SpawnAdd(runner, CorruptedGuardian, level, spot, ownerId, activeGuardians,
-                    rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped && !cleaned);
+                    rarity: MonsterRarity.Unique, ownedCurrent: StillActive);
                 if (gid != 0) adds.Add(gid);
             }
 
+            if (!StillActive()) return;
             int livingCultists = adds.Count(aid => !activeGuardians.Contains(aid)
                 && runner.Area.Monsters.TryGetValue(aid, out var m) && Alive(m));
             var rng = Rng;
             for (int i = 0; i < 2 && livingCultists + i < 5; i++)
             {
+                if (!StillActive()) return;
                 var cSpot = RingSpot(runner, arenaCenter, rng.NextDouble() * Math.Tau, 22);
                 string cultist = (i & 1) == 0 ? CultistDaggers : CultistKnifestick;
-                await SpawnAdd(runner, cultist, level, cSpot, ownerId, adds, ownedCurrent: () => !stopped && !cleaned);
+                await SpawnAdd(runner, cultist, level, cSpot, ownerId, adds, ownedCurrent: StillActive);
             }
             Console.WriteLine($"[gateway] Avarius, Reassembled phase {phaseIndex + 1}/2: animated {activeGuardians.Count} Corrupted Guardians + cultists");
         }
@@ -386,11 +455,16 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 attacks.RemoveAt(i);
                 if (!Alive(a.Source)) continue;
                 if (a.BurstAo is { } ao)
-                    await SpawnTimedEffect(runner, effects, a.Spot, ao, now + 1.2, scale: 1.25f);
+                {
+                    await SpawnTimedEffect(runner, effects, a.Spot, ao, now + 1.2,
+                        scale: 1.25f, still: () => !stopped && !cleaned && Alive(a.Source));
+                    if (stopped || !Game.CurrentGameWork) return;
+                }
                 if (a.IsCone)
                     await HitCone(runner, a.SourceId, a.Source, a.Attack, a.Origin, a.Facing, 0.75, a.Radius, () => !stopped && Alive(a.Source));
                 else
                     await HitCircle(runner, a.SourceId, a.Source, a.Attack, a.Spot, a.Radius, () => !stopped && Alive(a.Source));
+                if (stopped || !Game.CurrentGameWork) return;
             }
         }
 

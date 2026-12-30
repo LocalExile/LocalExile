@@ -68,6 +68,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- A monster variety's own positive flask charge bonus applies on its kill (Hyrri's Ambusher, `KaomArcherEmerge`:
+  +200% in the client's `MonsterFlaskRecoveryIncreaseKaomSummon`; the Elder guardians' minions +100% and +150%); not
+  checked with the client.
 - Monster drops check pickup sight and seek floor around blocked kills such as Doedre's cauldron.
 - Filled Coffins serialize the [NecropolisCorpse component](../docs/protocol/13-items.md#2-the-item-data).
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
@@ -96,7 +99,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
   divination buffs (incl. The Life Thief, Boon of Justice, Loyalty, 60 s The Doctor), degrading-speed flasks,
   Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks' own buff icons, and crit-taken /
-  unusable-flask charge rules); Oriath explosion parity remains open.
+  unusable-flask charge rules); Oriath's End and equipment kill explosions run secondary crits, ailments, ignite
+  proliferation, exposure, and stun/cull while preserving Inpulsa and Foulborn Berek's prohibitions.
   Docs: [13](../docs/protocol/13-items.md) §8a.
 - The Druggery: the share of the stat of a flask's life recovery goes to the allies within 7.5 metres (other players,
   and the golems, summons and raised minions of both) instead of its user, over time, instant, as energy shield, and

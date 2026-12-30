@@ -348,7 +348,9 @@ State of 2026-10-25, verified live (The Twilight Strand, The Coast). Code: `Mons
 rows have a spawn weight. It can roll when its `Level` is at most the monster's level and the first of its SpawnWeight
 tags that the monster has gives a weight above 0. The monster's tags are its MonsterVarieties `TagsKeys`, `default`,
 `magic` or `rare` (the client adds the same tag when it reads the mods, `0x142205d50`; many mods have `magic` 0, so
-only rares get them) and `not_part_of_pack` for a monster on its own (`/spawn_mob`). Each affix is drawn by weight
+only rares get them) and `not_part_of_pack` for a monster on its own (`/spawn_mob`). A spawn adds `essence_monster`,
+`legion_monster` (a LegionMonsterVarieties row), `delve_monster` (the Azurite Mine) or `abyss_monster`, which some
+affixes weigh 0. Each affix is drawn by weight
 from the allowed ones, a ModFamily once, at most Rarity.dat's MaxPrefix / MaxSuffix of each kind; every monster mod
 has a fixed value. The counts are not in the client's data: Rarity.dat's `MinMods` / `MaxMods` (1–2, 4–6) are the
 items', and Monster.ot, MonsterMapDifficulty and WorldAreas have no count. So they follow poewiki's "Rarity" page: a
@@ -409,16 +411,19 @@ its name (live 2026-11-18). Its stats still come only from the server (0x1b3).
 | `reflect_non_damaging_ailments_%_chance` (Mirrored) | the chill, freeze and shock a player hit inflicts on it act on the player too |
 | `monster_chance_to_not_flee_%` (the rarity's MonsterMagic7 50, MonsterRare7 and MonsterUnique7 100) | its chance to ignore a player hit's flee ([11](11-skills.md) §6) |
 
-**Unsupported mods do not roll.** 37 of the 111 can be honoured: 31 fully (every stat acts, or only stops what the
-server never does to monsters: Hexproof, of Congealment, Reflector's, the wither parts of the resistance mods) and 6
-in part (of Flames / of Rime / of Electricity: the extra damage without the exposure on hit; of
-Haste / of Damaging: the aura reaches only the monster itself; of Precision: its accuracy, not its increased critical
-strike chance, which raises a base of 0). The other 74 need a system the server does not have: an aura or buff without
-stats of its own, a granted or retaliation skill, a monster or ground on death, ailments, curses, blind or stun on the
-player, charges, energy shield, leech, projectiles, area of effect, minions; Berserking's buff has a trigger of its
-own; of Incision only increases a critical strike chance monster attacks do not have. Such a mod's name would promise something that does not happen, so the
-pool leaves them out and the others keep their weights against each other. `Game_MONSTER_MODS=all` rolls the whole
-pool (to see how the client shows them). `MonsterModCatalog.SupportOf` decides.
+**Ground left on death.** `monster_ground_fire_on_death_%_max_damage_to_deal_per_minute` leaves Burning Ground (fire)
+and `monster_caustic_cloud_on_death_%_max_damage_to_deal_per_minute` Caustic Ground (chaos) where the monster dies.
+Its damage per minute is that share of the monster's maximum attack damage; the mod gives the radius and the duration.
+No-reward types leave neither. A destroyed or consumed corpse still leaves the cloud, not the fire (`MonsterKits.cs`).
+
+**Unsupported mods do not roll.** 98 of the 111 count as supported. The other 13 have no stat the server applies and
+are not listed as implemented: of the Taskmaster, of the Undead, Ice Prison, Caustic Orb on Death (Sanctum), Cursing,
+of Clones, of Bombardment, of Detonation, Volatile, Storm Herald, Heralding, of Effigies and Spectral. Such a mod's name
+would promise something that does not happen, so the pool leaves them out and the others keep their weights against
+each other. `Game_MONSTER_MODS=all` rolls the whole pool (to see how the client shows them).
+`MonsterModCatalog.SupportOf` and the monster module's `AdditionalSupportedMods` decide: a mod named in
+`SupportedSpecialMods` or `AdditionalSupportedMods` counts whatever its stats are, any other by the stats the server
+applies.
 
 **Dev:** `/mob_mods [id]` lists a monster's affixes and name; `/mob_mods [id] <mod …>` creates it again with those
 affixes (a Mods.dat Id, the Id without `MonsterMod`, or the name with `_` for spaces: `/mob_mods Quick of_Flames`);
@@ -431,9 +436,23 @@ against (5 081 → 10 162: 45% → 29% to hit); of Deadliness crit on every hit 
 regenerated 3% per second; a kept rare came back with its name, mods and life. The monsters' accuracy is checked
 only by the tests (the player was never evaded).
 
+**Hybrid Widow** (Arachnid Tomb's boss; `Monster/Mods/HybridWidow.cs`). Its daemon mod casts Covered in Spiders every
+20 s on the players in its arena: for 10 s faster movement and less damage, attack and cast speed.
+Seen in the 3.29.3d client, with the boss spawned by a dev command in a Strand map: the Covered in Spiders icon and
+tooltip, the cast again about every 20 s and the movement speed stat going from 19 to 119. Server side only (headless
+checks): the less damage and the less attack and cast speed, neither measured in the client. The arena targeting is not
+checked.
+The players' totems' hits, ailments, attack speed and cast speed are not reduced. The on-kill corpse explosion of a
+totem's kill is reduced: it rolls with the owner's stats (`ExplodeOnKill`). A totem's own Voltaxic Burst explosion is
+totem damage and is not. The arena's bonfires do not remove it yet.
+The less damage reaches damage scaled by the player's skill damage context or hit rolls, corpse explosions included.
+It does not reach brand death explosions, Darktongue's Kiss's chaos over time, Legacy of Fury burns, Faminebind,
+stolen retaliation bursts, stolen Corrupted Blood or reflected damage; other damage built from its own base, and
+triggered skills as a whole, are not all checked.
+
 **Open:** the variety's own mods (MonsterVarieties `ModsKeys`) are not sent or applied; monsters have no base
 resistance or armour yet (open PRs #225 / #226 add base resistance), the player no penetration, so the mods'
-resistances cannot be penetrated; no monster energy shield and no auras on their allies; the unsupported mods' systems;
+resistances cannot be penetrated; the unsupported mods' systems;
 whether the real server sends the rarity's own mods, and in which list. The monster's attack stats on the client
 (`MonsterAttack.Stats`) keep only its physical damage: the client shows no monster damage, and the server rolls the
 hit.

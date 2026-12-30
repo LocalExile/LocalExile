@@ -39,18 +39,29 @@ public static partial class Game
 
         public async Task<uint?> SpawnHideoutStation(HideoutSlot slot, string metadataPath, string editorKey, string name)
         {
-            if (player.CurrentHideoutScene is not { } scene) return null;
+            if ((player.CurrentHideoutScene ?? HideoutFurniture(player)) is not { } scene) return null;
             if (HideoutCatalog.TypeOf(metadataPath) is not var (components, states)) return null;
             if (components.Count == 0 || !HideoutObject.CanSerialize(components)) return null;
             var (x, y, rotation) = scene.Station(slot, editorKey);
+            uint hash = HideoutCatalog.DoodadHashByType(metadataPath) ?? 0u;
+            byte variation = 0;
+            bool mirrored = false;
+            if (SavedHideoutAppearances(player)?.GetValueOrDefault(editorKey) is { } app)
+            {
+                variation = hash != 0 ? HideoutCatalog.ClampVariation(hash, app.Variation) : (byte)0;
+                mirrored = app.Mirrored;
+            }
+            string? model = hash != 0 && variation > 0 ? HideoutCatalog.ModelForVariation(hash, variation) : null;
             uint id = player.TakeObjectId();
             // One value per shared state: the client refuses a StateMachine whose count differs from its type's.
-            var obj = new HideoutObject(x, y, rotation, components, new HideoutDoodad(0, 0), [.. states.Select(_ => 0)])
-                { SharedTimers = HideoutCatalog.SharedTimers(metadataPath) };
+            var obj = new HideoutObject(x, y, rotation, components, new HideoutDoodad(hash, variation),
+                [.. states.Select(_ => 0)], model)
+                { SharedTimers = HideoutCatalog.SharedTimers(metadataPath), Mirrored = mirrored };
             await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(metadataPath), obj.Blob()),
                 $"0x02bb create {name} 0x{id:x} at ({x}, {y})");
             await SendWorldRecord(player, id, () => InstanceProtocol.EnterWakeZone(id));
-            await RegisterStationaryCollision(player, id, metadataPath, x, y, rotation, editorKey);
+            await RegisterStationaryCollision(player, id, metadataPath, x, y, rotation,
+                editorKey, model, mirrored: mirrored);
             return id;
         }
 
@@ -91,7 +102,6 @@ public static partial class Game
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
-                player.BenchOpen = false;
                 player.ModuleWindow = null;
                 player.ModuleWindowAnchor = null;
                 setOpen?.Invoke(false);
@@ -101,8 +111,18 @@ public static partial class Game
                     return;
                 }
             }
+            long closeGen = await CloseBenchStateOnSendGate(player);
+            lock (player.Npcs)
+            {
+                if (!dialogue.TryOpenPanel(still))
+                {
+                    if (player.NpcDialogueRevision == dialogue.Revision) CancelAnsweredNpcDeparture(player);
+                    return;
+                }
+            }
             if (prepare is not null) await prepare();
-            await RefreshBenchBalance(player, clear: true, still: () => dialogue.TryOpenPanel(still));
+            await RefreshBenchBalance(player, clear: true,
+                still: () => dialogue.TryOpenPanel(still) && NoBenchOpenSince(player, closeGen));
             await Program.Send(player, packet, log, still: Admit);
 
             bool Admit()

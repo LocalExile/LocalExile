@@ -650,7 +650,7 @@ public static partial class Game
     {
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return false;
-        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         int repeats = SpellRepeats(player, skillId, gem.Effect);
         var source = SupportedSkill(player, skillId);
         bool spawned = false;
@@ -857,7 +857,7 @@ public static partial class Game
     {
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return false;
-        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         var source = SupportedSkill(player, skillId);
         int repeats = SpellRepeats(player, skillId, gem.Effect);
         bool Current() => current() && player.ActionInterruptionGeneration == recoveryGeneration
@@ -1909,7 +1909,8 @@ public static partial class Game
     static double WintertideDpsFor(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats,
         int stages, double now, PlacedAreaHit? placement, bool totem)
     {
-        var caster = placement is null ? playerStats : placement.Device.Offense?.Caster ?? TotemCasterStats(playerStats);
+        var caster = placement is null ? playerStats
+            : placement.Device.Offense?.Caster ?? PlacedCasterStats(playerStats);
         var merged = MergeSkillStats(caster, gem.Stats);
         int Get(uint key) => merged.GetValueOrDefault(key);
         int Own(string name) => BrandStat(gem.Stats, name);
@@ -2367,7 +2368,8 @@ public static partial class Game
         if (blocked && MonsterBlockedDamagePct(m) == 0 && !HitReaction.CanStun(m, now, blocked: true)) return;
         bool playerHit = placement is null && totem is null;
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem, totem: totem is not null) is not { } inputs) return;
-        if (!playerHit) inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
+        if (!playerHit) inputs = inputs with
+            { Caster = totem is not null ? TotemCasterStats(inputs.Caster) : PlacedCasterStats(inputs.Caster) };
         var caster = inputs.Caster;
         if (placement is not null)
         {

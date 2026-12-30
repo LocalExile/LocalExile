@@ -5,6 +5,8 @@ using GameServer.Modding;
 /// <summary>A monster: its <c>MonsterVarieties.dat</c> id, name, level, rarity and where it is (cells).</summary>
 public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameServer.Core.Protocol.Instance.MonsterRarity Rarity, int X, int Y)
 {
+    /// <summary>Optional party snapshot taken before kill notifications or shared credit can be deferred.</summary>
+    public IReadOnlyList<Player>? RecipientsAtDeath { get; init; }
     /// <summary>Retained world identity; zero for callers without a registered object.</summary>
     public uint ObjectId { get; init; }
     /// <summary>The monster whose summoning skill brought this one, when it is a summoned minion.</summary>
@@ -16,6 +18,13 @@ public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameS
 /// or redirection, and <paramref name="Damage"/> the total life and energy shield lost to the hit.</summary>
 public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMonster Attacker, GameServer.Core.World.DamagePacket Incoming,
     GameServer.Core.World.DamagePacket Taken, int Damage, bool Blocked, double Now);
+
+/// <summary>A hit a player took outside a monster's own hit (<see cref="GameEvents.SelfHitTaken"/>): reflected and
+/// thorns damage, a released impale, or the player's own self-damage. <paramref name="Source"/> is the monster that
+/// dealt it back, or null for the player's own. <paramref name="Incoming"/>, <paramref name="Taken"/> and
+/// <paramref name="Damage"/> are as in <see cref="MonsterHitTaken"/>.</summary>
+public sealed record SelfHitTaken(Player Player, SpawnedMonster? Source, GameServer.Core.World.DamagePacket Incoming,
+    GameServer.Core.World.DamagePacket Taken, int Damage, bool Reflected, double Now);
 
 /// <summary>A hit applied to a monster (<see cref="GameEvents.MonsterHitDealt"/>), after mitigation, avoidance, and
 /// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale bonus,
@@ -288,6 +297,8 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public IReadOnlyList<int>? ConsumeSlots { get; set; }
     public MapDevice.Opening? Opening { get; set; } = opening;
     public string Reason { get; set; } = reason;
+    /// <summary>Whether a subscriber refused the opening with <see cref="Refuse"/>.</summary>
+    public bool Refused { get; private set; }
     public bool ReturnToSource { get; set; }
     /// <summary>Run only after device activation succeeds and the final map is known.</summary>
     public List<Func<Player, MapDevice.OpenMap, Task>> OnActivated { get; } = [];
@@ -297,6 +308,15 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public List<(string Content, string Message)> ContentWarnings { get; } = [];
     public IEnumerable<string> UnhandledContent => ContentWarnings
         .Where(w => !HandledContent.Contains(w.Content)).Select(w => w.Message);
+
+    /// <summary>Refuses the opening for good: nothing is used, and no later subscriber is asked. Setting
+    /// <see cref="Opening"/> to null instead lets a later one open something else with the same items.</summary>
+    public void Refuse(string why)
+    {
+        Opening = null;
+        Reason = why;
+        Refused = true;
+    }
 }
 
 /// <summary>A module's special reward pool added items for a player. Subscribers may add or change
@@ -597,9 +617,37 @@ public sealed record VendorQuoteResult(
     IReadOnlyList<string> Recipes,
     string? Error = null);
 
+/// <summary>What ended a player's life other than a hit or damage over time that the damage events report. Kills
+/// outright and life losses that are not damage raise none of those events.</summary>
+public enum DeathCause : byte
+{
+    /// <summary>Not known here: usually the last hit or damage over time the events reported.</summary>
+    Unspecified,
+    /// <summary>An Offering that kills whoever it affects ran out (Death Offering).</summary>
+    ExpiredOffering,
+    /// <summary>The target of a Link skill died.</summary>
+    LinkedTargetDied,
+    LifeLostOnKill,
+    LifeLostOnCriticalStrike,
+    /// <summary>The life a transfigured Essence Drain costs its caster.</summary>
+    EssenceDrain,
+    PetrifiedBlood,
+    /// <summary>Damage to the player's Dark Effigy, taken by the player instead.</summary>
+    DarkEffigy,
+    DelveDarkness,
+    /// <summary>Drowned in the Fathomless Depths.</summary>
+    Drowned,
+    /// <summary>A Valdo map's lethal timer ran out.</summary>
+    ValdoTimer,
+    /// <summary>Oba's Cursed Trove, not cleared in time.</summary>
+    ObaCorruption,
+}
+
 /// <summary>The player died in an area (<see cref="GameEvents.PlayerDeath"/>), after death state and death screen presentation.</summary>
 public sealed record PlayerDiedContext(Player Player, byte DeathKind, int DeathCount, bool Hardcore, uint ExperienceLost = 0)
 {
+    /// <summary>What took the last of the life, where no damage event tells.</summary>
+    public DeathCause Cause { get; init; }
     public IPlayer ModPlayer => Program.PlayerOf(Player);
 }
 

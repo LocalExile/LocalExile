@@ -214,6 +214,7 @@ public static partial class Game
 
             public void PlanOne(uint id, SpawnedMonster m)
             {
+                EndExpiredTricksterFlight(m, now);
                 if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0), playerAt), protectedEntry)) return;
                 var (mx, my) = m.Walk.Position(now);
                 if ((m.Target is null ? runner : ReferenceEquals(m.Target, player))
@@ -254,7 +255,8 @@ public static partial class Game
                     { plan.MinionSwings.Add(pendingMinion); return; }
                     player.Minions.Attacks.Remove(id);
                 }
-                if (!m.Aggro || !MonsterAiCadence.Due(now, m.BusyUntil) || cadence.SwingPending(m)) return;
+                if (!m.Aggro || (!MonsterAiCadence.Due(now, m.BusyUntil) || m.HasUnshownSwing)
+                    || cadence.SwingPending(m)) return;
                 if (m.Variety?.Row == 4760 && d <= m.AggroRange && MapVaultMechanism.HideDue(player, id, now)) return;
                 // Totems, statues, vines and the like (MovementSpeed 0) never walk: the estimate's minimum speed must not
                 // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),

@@ -163,6 +163,7 @@ public static class AilmentPanelStats
         new(Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal),
         new(Stat.ActiveSkillAilmentDamagePlusPctFinal), new(Stat.UniqueRingSupportEffectDamagePlusPctFinal),
         new(Stat.DoedreAuraDamagePlusPctFinal), new(Stat.CastOnDamageTakenDamagePlusPctFinal),
+        new(Stat.CoveredInSpidersDamagePlusPctFinal),
         new(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal),
         new(Stat.SupportDivineCryDamagePlusPctFinal),
         new(Stat.SupportManaforgedArrowsDamagePlusPctFinal),
@@ -397,7 +398,8 @@ public static class AilmentPanelStats
             moreBuffer.Add(new(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
             moreBuffer.Add(new(Stat.CorrosiveShroudPoisonDamagePlusPctFinalWhileAccumulatingPoison));
         }
-        if (ailmentType == DamageType.Physical) moreBuffer.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
+        if (get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) != 0)
+            moreBuffer.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal, DamageTypeHistory.Physical));
         if (get(Stat.OccultistColdDamagePlusPctFinal) != 0)
             moreBuffer.Add(new(Stat.OccultistColdDamagePlusPctFinal, DamageTypeHistory.Cold));
         if (get(Stat.OccultistChaosDamagePlusPctFinal) != 0)

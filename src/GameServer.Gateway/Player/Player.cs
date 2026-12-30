@@ -250,6 +250,8 @@ public sealed class MonsterFirstBlow(int more)
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
     public Action? AreaHitConfirmed { get; init; }
+    /// <summary>Set by the module when several releases stand for one attack; its receivers read it.</summary>
+    public object? SharedShot { get; init; }
     public double DamagingAilmentFactor { get; init; } = 1;
     public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
@@ -709,6 +711,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The monster whose summoning skill brought it (MonsterAttack.Summon), whether its death gives no experience or items
     // (summoned_monsters_no_drops_or_experience), and when its own summoning skill is off cooldown.
     public uint? SummonerId;
+    /// <summary>The monster this one came from without being summoned (no <see cref="SummonerId"/>): the dead monster
+    /// whose death skill spawned it, the dead monster revived as it, or the monster whose Desecrate created it as a
+    /// corpse. Lets content trace a spawn to its source; not saved with the monster.</summary>
+    public uint? SpawnedBy;
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
@@ -729,6 +735,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool AlliedFighter;
     /// <summary>Optional target boundary for an allied fighter stationed at an encounter object.</summary>
     public ((int X, int Y) At, double Radius)? AlliedCombatAnchor;
+    /// <summary>The object of the encounter in whose fight this monster is, 0 for none. An allied fighter with
+    /// one attacks only the monsters that have the same.</summary>
+    public uint EncounterObject;
     /// <summary>An allied companion bound to a player (distinct from summoned minions and shrine allies).</summary>
     public bool IsAlliedCompanion;
     /// <summary>Content walks this ally while it has no target (its own follow): the AI's surround of the player leaves
@@ -1069,6 +1078,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public readonly GameServer.Core.World.EvasionEntropy AttackEvasion = GameServer.Core.World.EvasionEntropy.ForMonster();
     // While a swing runs (Clock seconds) the monster neither chases nor swings again.
     public double BusyUntil;
+    // A swing ordered at an ally and not shown yet also holds it, while the orderer still has that hit: asked on every
+    // read, so a canceled or dropped hit needs no release. BusyUntil stays a plain deadline underneath.
+    public Func<bool>? UnshownSwing;
+    public bool HasUnshownSwing => UnshownSwing?.Invoke() == true;
+    public bool Busy(double now) => now < BusyUntil || HasUnshownSwing;
     // A script holds this monster with an infinite BusyUntil (a boss waiting for its fight, a phase controller, a kneeling
     // member): minions do not pick it. A lurking or winding-up monster is also busy forever but is not held; see Game.MinionMayTarget.
     public bool ScriptHeld;
@@ -1641,6 +1655,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; set; }
+    /// <summary>Set when its life was converted to Energy Shield as it became hostile; kept over module reloads and
+    /// with the instance (<see cref="SavedMonster.LifeConvertedToShield"/>).</summary>
+    public bool LifeConvertedToShield { get; set; }
     public uint CachedAilmentThreshold, CachedAilmentThresholdBase;
     public double CachedAilmentThresholdScale;
     public int CachedAilmentThresholdLevel;
@@ -1657,6 +1674,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (life == value) return;
             if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
             // EndPass may already have dropped the corpse. Restoration and clearing Dead can occur in either order.
+            if (life == 0) PendingKillRecipients = null;
             if (life == 0 && binding is { } current)
             {
                 current.Area.Grid.Relocate(new(current.Id), Walk.Position(current.Area.Time), StopRange);
@@ -1755,6 +1773,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Set by the hit, read by the kill.
     public bool DevourCorpse;
     public int DevourSoulChancePerPower, DevourLife, DevourMana;
+    // Transferred into the kill notification even when the lethal hit must send its own records first.
+    internal IReadOnlyList<Player>? PendingKillRecipients;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
     public double NextLifeThresholdSoulAt = double.NegativeInfinity;

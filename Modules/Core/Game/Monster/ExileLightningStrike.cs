@@ -56,6 +56,7 @@ public static partial class Game
         uint? excluded = outcome is null ? null : player.Id;
         var area = player.Area;
         var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area)).ToArray();
+        var party = new PartyShot();
         ProjectilesFor(player).Enqueue(async () => await Task.WhenAll(peers.Select(Release)));
 
         Task Release(Player peer)
@@ -68,7 +69,8 @@ public static partial class Game
                 if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) return Task.CompletedTask;
                 using var mutation = ProjectileMutation(peer);
                 var session = ProjectilesFor(peer);
-                var use = MonsterProjectileUse(session, id, monster, payload, shot, monster.ActionGeneration,
+                var use = MonsterProjectileUse(session, id, monster, party.For(payload, peer), shot,
+                    monster.ActionGeneration,
                     orderedAim: aim, sequence: sequence, releasedFrom: origin);
                 if (use.Payload is HostileProjectileOffense offense)
                     session.Release(use with { Payload = offense with { ExcludedReceiver = excluded } });

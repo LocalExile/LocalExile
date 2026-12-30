@@ -344,10 +344,11 @@ public static partial class Game
         SyncIncomingImpaleBuff(player, state, at);
 
         if (reflected > 0)
-            ApplySelfHitLocked(player, DamagePacket.Of(DamageType.Physical, reflected, reflected), at, reflectedPhysical: true);
+            ApplySelfHitLocked(player, DamagePacket.Of(DamageType.Physical, reflected, reflected), at,
+                reflectedPhysical: true, source: monster);
         if (burst <= 0) return;
         var damage = DamagePacket.Of(DamageType.Physical, burst, burst);
-        if (player.PlayerLife > 0) ApplySelfHitLocked(player, damage, at, reflectedPhysical: true);
+        if (player.PlayerLife > 0) ApplySelfHitLocked(player, damage, at, reflectedPhysical: true, source: monster);
 
         var blast = new MonsterAttack(0, 0, MapImpaleBlastRadius, damage) { Secondary = true };
         DamageAlliedMinions(player);
@@ -368,7 +369,7 @@ public static partial class Game
                     if (!CurrentGameWork || ally.Closed || ally.LeavingArea || ally.PlayerLife == 0
                         || !ReferenceEquals(ally.Area, area) || ally.IncomingHitEpoch != epoch) return;
                     mana = ally.PlayerMana;
-                    if (nearby) ApplySelfHitLocked(ally, damage, at, reflectedPhysical: true);
+                    if (nearby) ApplySelfHitLocked(ally, damage, at, reflectedPhysical: true, source: monster);
                     DamageAlliedMinions(ally);
                 }
                 if (!nearby) return;

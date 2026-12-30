@@ -30,10 +30,11 @@ public static partial class Game
                 "variation" => d.Variation,
                 "max_open_portals" => MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber)?.PortalsLeft ?? 0,
                 _ => 0,
-            })])
+            })], Model: d.Model)
         {
             SharedTimers = HideoutCatalog.SharedTimers(d.Type!),
             Variables = MapDeviceAnimations(d.Type!),
+            Mirrored = d.Mirrored,
         };
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(d.Type!), obj.Blob()),
             $"0x02bb create hideout doodad 0x{id:x} {d.Name} ({d.Type}) at ({d.X}, {d.Y}), components {string.Join(", ", components)}");
@@ -304,6 +305,45 @@ public static partial class Game
             }
         }
         return player.Layout.Near((placed.X, placed.Y));
+    }
+
+    /// <summary>Synchronizes the map device's button after a move, rotation, or variation change: removes it when the
+    /// new variation has none, moves/rotates it when the button type is unchanged, or replaces it when the type
+    /// changed.</summary>
+    public static async Task SyncMapDeviceButton(Player player, uint device, HideoutCatalog.Doodad d)
+    {
+        var desired = HideoutCatalog.MapDeviceButton(d.Hash, d.Variation);
+        (uint Id, string? Type)? existing = null;
+        lock (ButtonsOf(player))
+        {
+            if (ButtonsOf(player).FirstOrDefault(b => b.Value.Device == device) is { Key: > 0 } button)
+                existing = (button.Key,
+                    HideoutCatalog.MapDeviceButton(button.Value.At.Hash, button.Value.At.Variation)?.Type);
+        }
+        if (desired is null)
+        {
+            if (existing is { } old)
+                await RemoveMapDeviceButton(player, old.Id, old.Type, "variation has none");
+            return;
+        }
+        if (existing is { } cur && cur.Type == desired.Value.Type)
+        {
+            await MoveMapDeviceButton(player, device, d);
+            return;
+        }
+        if (existing is { } prev)
+            await RemoveMapDeviceButton(player, prev.Id, prev.Type, "type changed");
+        await SpawnMapDeviceButton(player, device, d);
+    }
+
+    static async Task RemoveMapDeviceButton(Player player, uint id, string? type, string reason)
+    {
+        lock (ButtonsOf(player)) ButtonsOf(player).Remove(id);
+        if (type is not null && HideoutCatalog.TypeOf(type) is var (components, _)
+            && components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+            await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx),
+                $"0x02bc hide map device button minimap icon 0x{id:x}");
+        await SendWorldRemoval(player, id, $"0x02bd remove map device button 0x{id:x}: {reason}");
     }
 
     /// <summary>After the editor moved or turned a map device: its button follows.</summary>

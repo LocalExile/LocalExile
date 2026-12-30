@@ -158,6 +158,7 @@ public static partial class Game
     public static void CollectVaalSoulAtDeathLocked(Player player, SpawnedMonster monster)
     {
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return;
+        GameEvents.FreezeKillRecipients(player, monster);
         if (monster.CaptureRitualTribute is not null) monster.RecordRitualTributeAtDeath(player, AreaTime(player));
         // This is also the lethal mutation boundary for hits whose kill notification yields before awarding achievements.
         RecordVaalDeathFortification(player, monster);
@@ -199,6 +200,7 @@ public static partial class Game
     static void CollectPartyVaalSoulsAtDeathLocked(Player runner, SpawnedMonster monster, Player? departedCaster = null)
     {
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return;
+        GameEvents.FreezeKillRecipients(runner, monster);
         if (!monster.Hostile || monster.Variety is null) return;
         uint id = ResolveDeathMonsterId(runner.Area, monster);
         if (id == 0) return;

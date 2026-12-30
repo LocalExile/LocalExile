@@ -45,6 +45,16 @@ public static partial class Game
     public static bool IsDeepwaterItemSkillEffect(string? effectId) =>
         effectId is GhostCannonsEffect or BarnacleSnapEffect;
 
+    static int GhostCannonSplitCount(ProjectileProfile volley) =>
+        volley.CannotSplit ? 0 : Math.Min(volley.Split, ProjectileLimits.Count);
+
+    // Each additional projectile creates a cannon. Each cannon still fires a single shot.
+    static int GhostCannonCount(int basis, int projectiles)
+    {
+        if (basis <= 0) basis = GhostCannonsBaseCount;
+        return (int)Math.Clamp((long)basis + projectiles - 1, 1, 24);
+    }
+
     // S-438 (GhostCannons / Ghostly Artillery): fires a parallel row of fire-converted cannon projectiles on weapon attack.
     public static int TriggerGhostCannonsOnAttackLocked(Player player, AttackHand hand,
         SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon, (int X, int Y) aim, double now)
@@ -83,13 +93,6 @@ public static partial class Game
         }
         if (!cd.Use.TryUse(now, cooldown with { Uses = 1 })) return 0;
 
-        int baseCannons = gem.Stats.GetValueOrDefault(Stat.TriggeredGhostCannonsBaseNumberOfCannonsToFire);
-        if (baseCannons <= 0) baseCannons = GhostCannonsBaseCount;
-        int extraProj = Math.Max(0,
-            playerStats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles)
-            + gem.Stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles));
-        int count = Math.Clamp(baseCannons + extraProj, 1, 24);
-
         var origin = player.Walk.Position(now);
         double dx = aim.X - origin.X, dy = aim.Y - origin.Y;
         double len = Math.Sqrt(dx * dx + dy * dy);
@@ -100,6 +103,13 @@ public static partial class Game
         int span = gem.Stats.GetValueOrDefault(Stat.ActiveSkillAdditionalProjectilesFireParallelXDist);
         double width = span > 0 ? span : GhostCannonsParallelSpan;
         var stats = MergeSkillStats(playerStats, gem.Stats);
+        var meta = skills.Projectile("Metadata/Projectiles/GhostProjectile");
+        double speed = ProjectileSpeed.CellsPerSecond(meta?.Speed ?? 2200, _ => 0, _ => 0);
+        var baseProfile = GatewayProjectileDefaults.Create(
+            meta?.Id ?? "Metadata/Projectiles/GhostProjectile", stats.GetValueOrDefault, speed) with { Range = 90.0 };
+        var volley = GatewayProjectileModifiers.Resolve(baseProfile, stats.GetValueOrDefault, attack: true);
+        int basis = stats.GetValueOrDefault(Stat.TriggeredGhostCannonsBaseNumberOfCannonsToFire);
+        int count = GhostCannonCount(basis, volley.Count);
         if (stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire) <= 0)
             stats[Stat.SkillPhysicalDamagePctToConvertToFire] = 50;
 
@@ -113,16 +123,13 @@ public static partial class Game
             supportModifiers: supportStats, skillTypes: supportTypes,
             wieldingWand: matchingWeapon.WieldingWand, wieldingBow: matchingWeapon.Bow);
 
-        double range = 90.0;
         var emitter = new ProjectileActorKey(player.Id, 0);
-        var meta = skills.Projectile("Metadata/Projectiles/GhostProjectile");
-        var profile = new ProjectileProfile(meta?.Id ?? "Metadata/Projectiles/GhostProjectile")
+        var profile = volley with
         {
             Count = 1,
-            Pierce = GatewayProjectileModifiers.PierceBudget(stats.GetValueOrDefault, arrowSkill: false),
-            Speed = ProjectileSpeed.CellsPerSecond(meta?.Speed ?? 2200, _ => 0, _ => 0),
-            Range = range,
+            Split = GhostCannonSplitCount(volley),
         };
+        double range = profile.Range;
 
         var accuracy = SupportedAccuracy(player, source.Id, matchingHand);
         int? weaponCritical = matchingHand == AttackHand.Off ? HandWeaponCritical(player, matchingHand, playerStats) : null;
@@ -276,7 +283,8 @@ public static partial class Game
             WeaponAccuracyFor(player, null, playerStats, gem.Stats, gem.Effect), player.Pools.Life);
         var raw = BarnacleSnapBasePacket(player, gem).Scale(Math.Max(0.1, inc) * general * typed * more);
         var conversion = DamageStats.Conversion(MergeSkillStats(playerStats, gem.Stats), Stats, attack: true);
-        return conversion.Apply(raw);
+        // The item hit roll applies no less damage of its own, so it goes on the packet, as for other triggered hits.
+        return conversion.Apply(raw).Scale(HitRollsFor(playerStats).DamageFactor);
     }
 
     static DamagePacket BarnacleSnapBasePacket(Player player, SupportedGem gem)

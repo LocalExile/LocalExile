@@ -6,6 +6,32 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    sealed class ThunderTargetState { public uint LastId; }
+    static readonly Store<Player, ThunderTargetState> ThunderTargets = new();
+
+    // Retail PoE Virulence / Otherworldly Pressure decay curve: 533 ms - 12.5 ms * stacks, floored at 33 ms (1 tick).
+    static double VirulenceDecayInterval(int stacks) => Math.Max(0.033, 0.533 - 0.0125 * Math.Max(0, stacks));
+
+    static double VirulenceDropOffSpeed(IReadOnlyDictionary<uint, int> playerStats, AuraCatalog.Aura agony)
+    {
+        int skillDropOff = 0;
+        if (agony.SkillStats is { Count: > 0 } skillStats)
+            foreach (var (key, value) in skillStats)
+                if (key == Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct) skillDropOff += value;
+        int dropOffSpeed = GolemStat(playerStats, Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct) + skillDropOff;
+        return Math.Max(.01, 1 + dropOffSpeed / 100.0);
+    }
+
+    static void StepVirulenceDecayLocked(Player player, double now, double speed)
+    {
+        var state = player.Reservations;
+        while (state.Virulence > 0 && now >= state.NextVirulence)
+        {
+            state.Virulence--;
+            state.NextVirulence += VirulenceDecayInterval(state.Virulence) / speed;
+        }
+    }
+
     internal static void EndReservationRuntimeLocked(Player player, AuraCatalog.Aura aura)
     {
         EndCatAspectRuntimeLocked(player, aura);
@@ -15,7 +41,11 @@ public static partial class Game
         var state = player.Reservations;
         var pending = state.Procs.Where(p => p.Skill != aura.SkillId).ToArray();
         state.Procs.Clear(); foreach (var proc in pending) state.Procs.Enqueue(proc);
-        if (aura.EffectId == "HeraldOfThunder") state.ThunderUntil = state.NextThunder = 0;
+        if (aura.EffectId == "HeraldOfThunder")
+        {
+            state.ThunderUntil = state.NextThunder = 0;
+            ThunderTargets.Remove(player);
+        }
         if (aura.EffectId == "HeraldOfAgony") state.Virulence = 0;
         if (aura.EffectId == HeraldHiveEffect) ClearHeraldHiveLocked(player);
         if (aura.EffectId == "TemporalRift") state.Echoes.Clear();
@@ -61,7 +91,11 @@ public static partial class Game
     static void StartThunderStormLocked(Player player, AuraCatalog.Aura thunder, double now)
     {
         var state = player.Reservations;
-        if (state.ThunderUntil <= now) state.NextThunder = now;
+        if (state.ThunderUntil <= now)
+        {
+            state.NextThunder = now;
+            ThunderTargets.Remove(player);
+        }
         state.ThunderUntil = now + ReservationDuration(player, thunder, Stat.BaseSkillEffectDuration, 6000);
     }
 
@@ -93,13 +127,31 @@ public static partial class Game
             player.Reservations.Procs.Enqueue(new(purity.SkillId, target.Walk.Position(AreaTime(player))));
     }
 
-    static void ReservationPoisonLocked(Player player, double now, bool thunderPoison = false)
+    static void ReservationPoisonLocked(Player player, double now, bool allowSecondary = false)
     {
-        if (player.Reservations.Secondary && !thunderPoison || ReservationAura(player, "HeraldOfAgony") is not { } agony) return;
-        int maximum = ReservationStat(player, agony, Stat.MaximumVirulenceStacks)
-            + GolemStat(CharacterPlayerStats(player), Stat.MaximumVirulenceStacks);
-        if (player.Reservations.Virulence++ == 0) player.Reservations.NextVirulence = now + .25;
-        player.Reservations.Virulence = Math.Clamp(player.Reservations.Virulence, 0, Math.Max(0, maximum));
+        if (player.Reservations.Secondary && !allowSecondary || ReservationAura(player, "HeraldOfAgony") is not { } agony) return;
+        var playerStats = CharacterPlayerStats(player);
+        int maximum = Math.Max(0, ReservationStat(player, agony, Stat.MaximumVirulenceStacks)
+            + GolemStat(playerStats, Stat.MaximumVirulenceStacks));
+        if (maximum == 0)
+        {
+            player.Reservations.Virulence = 0;
+            return;
+        }
+        double speed = VirulenceDropOffSpeed(playerStats, agony);
+        StepVirulenceDecayLocked(player, now, speed);
+        int before = player.Reservations.Virulence;
+        if (before >= maximum)
+        {
+            player.Reservations.Virulence = maximum;
+            player.Reservations.NextVirulence = now + VirulenceDecayInterval(maximum) / speed;
+            return;
+        }
+        int after = Math.Min(maximum, before + 1);
+        double interval = VirulenceDecayInterval(after) / speed;
+        player.Reservations.NextVirulence = before == 0 ? now + interval
+            : Math.Min(player.Reservations.NextVirulence, now + interval);
+        player.Reservations.Virulence = after;
     }
 
     static void ReservationWhenHitLocked(Player player, uint attacker, SpawnedMonster monster, bool blocked, double now)
@@ -139,7 +191,7 @@ public static partial class Game
     static Func<long, int, bool, bool, bool, TargetContact, ReservationDamageProfile> ReservationSecondaryProfiles(Player player, AuraCatalog.Aura aura,
         SupportedGem skill, IReadOnlyDictionary<uint, int> playerStats)
     {
-        if (aura.EffectId == "HeraldOfThunder")
+        if (aura.IsHerald)
             playerStats = WithElementalOverload(player, aura.SkillId, playerStats);
         var stats = MergeSkillStats(playerStats, skill.Stats);
         int Get(uint n) => GolemStat(stats, n);
@@ -177,13 +229,15 @@ public static partial class Game
             var hit = PlayerHitDamage.Resolve(hitRaw, HitStat, conversion,
                 spell: false, area: aura.EffectId != "HeraldOfThunder", secondary: true,
                 supportModifiers: modifiers, skillTypes: types, additionalIncreased: increased + target.HitIncrease);
-            if (aura.EffectId == "HeraldOfThunder") hit = ApplyRoilingTempest(hit, TargetStat);
+            hit = ApplyRoilingTempest(hit, TargetStat);
             var rows = AilmentPanelStats.Compute(new("secondary", Spell: false) { CapturePoisonAgainstVines = true }, woven, conversion, TargetStat,
                 increased + target.AilmentIncrease);
-            var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
-            if (aura.EffectId == "HeraldOfThunder") ignite = VoraciousFlame(ignite, TargetStat);
+            var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, "secondary", TargetStat, player),
+                playerStats, skill.Stats, spell: false, hand: "secondary");
             var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
-            double hitMore = target.HitMore * loneHitMore * farewellMore;
+            // Covered in Spiders: no SkillDamageContext here, and the ailment rows above already hold it.
+            double hitMore = target.HitMore * loneHitMore * farewellMore
+                * CoveredInSpidersMore(Get(Stat.CoveredInSpidersDamagePlusPctFinal));
             double ailmentMore = target.AilmentMore * loneDotMore * farewellMore;
             if (hitMore != 1) hit = hit.Scale(hitMore);
             var result = ailmentMore == 1 ? new ReservationDamageProfile(hit, ignite, MonsterIgnites.Settings.None, poison)
@@ -395,23 +449,75 @@ public static partial class Game
                 foreach (var (id, monster, _) in burst.Contacts) yield return (id, monster, at);
                 yield break;
             }
+            if (thunder)
+            {
+                // Retail PoE strikes a random eligible target in range (avoiding repeating the previous target when
+                // others are available); explicit target != 0 still wins if eligible.
+                var rng = AreaRng(player);
+                uint lastId = ThunderTargets.TryGetValue(player, out var history) ? history.LastId : 0;
+                uint pickedId = 0, fallbackId = 0;
+                SpawnedMonster? pickedMonster = null, fallbackMonster = null;
+                (int X, int Y) pickedOrigin = at, fallbackOrigin = at;
+                int eligible = 0;
+                bool hasFallback = false;
+                void Offer(uint id, SpawnedMonster? monster, (int X, int Y) origin)
+                {
+                    if (lastId != 0 && id == lastId)
+                    {
+                        hasFallback = true;
+                        fallbackId = id;
+                        fallbackMonster = monster;
+                        fallbackOrigin = origin;
+                        return;
+                    }
+                    if (eligible++ == 0 || rng.Next(eligible) == 0)
+                    {
+                        pickedId = id;
+                        pickedMonster = monster;
+                        pickedOrigin = origin;
+                    }
+                }
+                foreach (var (id, monster) in player.Area.MonstersNear(at, radius))
+                {
+                    if (!Available(id, monster)) continue;
+                    var pos = monster.Walk.Position(now);
+                    if (Dist(pos, at) > radius || !MeleeArcSight(player, at, pos)) continue;
+                    if (target != 0 && id == target)
+                    {
+                        ThunderTargets.GetOrCreateValue(player).LastId = id;
+                        yield return (id, monster, at);
+                        yield break;
+                    }
+                    Offer(id, monster, at);
+                }
+                if (hydro?.ReadyHydrosphere() is { } sphere && Dist(sphere.At, at) <= radius
+                    && MeleeArcSight(player, at, sphere.At))
+                {
+                    if (target != 0 && sphere.Id == target)
+                    {
+                        ThunderTargets.GetOrCreateValue(player).LastId = sphere.Id;
+                        yield return (sphere.Id, null, sphere.At);
+                        yield break;
+                    }
+                    Offer(sphere.Id, null, sphere.At);
+                }
+                if (eligible > 0)
+                {
+                    ThunderTargets.GetOrCreateValue(player).LastId = pickedId;
+                    yield return (pickedId, pickedMonster, pickedOrigin);
+                }
+                else if (hasFallback)
+                {
+                    ThunderTargets.GetOrCreateValue(player).LastId = fallbackId;
+                    yield return (fallbackId, fallbackMonster, fallbackOrigin);
+                }
+                yield break;
+            }
             var nearby = player.Area.MonstersNear(at, radius)
                 // Walls block the bolt and the explosions, as for other area hits (MeleeArcSight from the hit's centre).
                 .Where(p => Available(p.Key, p.Value) && Dist(p.Value.Walk.Position(now), at) <= radius
                     && MeleeArcSight(player, at, p.Value.Walk.Position(now)))
                 .OrderBy(p => target != 0 && p.Key == target ? -1 : Dist(p.Value.Walk.Position(now), at));
-            if (thunder)
-            {
-                var first = nearby.FirstOrDefault();
-                if (hydro?.ReadyHydrosphere() is { } sphere && Dist(sphere.At, at) <= radius
-                    && MeleeArcSight(player, at, sphere.At)
-                    && (first.Value is null || first.Key != target
-                        && Dist(sphere.At, at) < Dist(first.Value.Walk.Position(now), at)))
-                    yield return (sphere.Id, null, sphere.At);
-                else if (first.Value is not null)
-                    yield return (first.Key, first.Value, at);
-                yield break;
-            }
 
             foreach (var (id, monster) in nearby)
                 yield return (id, monster, at);
@@ -463,9 +569,10 @@ public static partial class Game
         bool neverAnyAilment = Own(Stat.NeverAnyAilment) != 0;
         int cannotPenOrIgnore = Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances));
         bool elementalUsesLowest = Player(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
-        var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
+        var penetration = Penetration.Of(playerStats, Stats, attack: false, skill.Stats);
         HitResistances.Mods? tempestResistMods = tempest ? HitResistMods(playerStats, skill.Stats) : null;
-        var leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats) : default;
+        LeechSources? leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats)
+            : SecondaryHitLeechSources(playerStats, skill.Stats);
         var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
             elementalSkill: IsElementalSkill(player, aura.Effect), area: SkillsFor(player).IsArea(aura.Effect));
         IReadOnlyDictionary<uint, int> ailmentSkillStats = thunder
@@ -513,53 +620,39 @@ public static partial class Game
                 burst.AilmentCorruptingFever = corruptingFever;
             }
         }
-        if (!neverAnyAilment)
+        ailmentArea = AilmentArea(key => playerStats.GetValueOrDefault(key),
+            key => ailmentSkillStats.GetValueOrDefault(key), spell);
+        if (burst is not null)
         {
-            ailmentArea = AilmentArea(key => playerStats.GetValueOrDefault(key),
-                key => ailmentSkillStats.GetValueOrDefault(key), spell);
-            if (burst is not null)
+            if (burst.AilmentContext is not null && burst.AilmentContextArea == ailmentArea)
             {
-                if (burst.AilmentContext is not null && burst.AilmentContextArea == ailmentArea)
-                {
-                    blindInput = burst.Blind;
-                    ailmentCtx = burst.AilmentContext;
-                    ailmentGalvanicChance = burst.AilmentGalvanicChance;
-                    ailmentGalvanicDuration = burst.AilmentGalvanicDuration;
-                    ailmentFxRev = burst.AilmentEffectRulesRev;
-                    ailmentFxConfigureVer = burst.AilmentEffectConfigureVer;
-                    ailmentCombatRev = burst.AilmentCombatEventsRev;
-                    ailmentMonstersVer = burst.AilmentMonstersVersion;
-                    ailmentCorruptingFever = burst.AilmentCorruptingFever;
-                }
-                else
-                {
-                    burst.Blind = spell ? BlindHitInput.Capture(playerStats, ailmentSkillStats)
-                        : BlindHitInput.CaptureSecondary(playerStats, ailmentSkillStats);
-                    blindInput = burst.Blind;
-                }
-                EnsureCurrentAilmentContext();
+                blindInput = burst.Blind;
+                ailmentCtx = burst.AilmentContext;
+                ailmentGalvanicChance = burst.AilmentGalvanicChance;
+                ailmentGalvanicDuration = burst.AilmentGalvanicDuration;
+                ailmentFxRev = burst.AilmentEffectRulesRev;
+                ailmentFxConfigureVer = burst.AilmentEffectConfigureVer;
+                ailmentCombatRev = burst.AilmentCombatEventsRev;
+                ailmentMonstersVer = burst.AilmentMonstersVersion;
+                ailmentCorruptingFever = burst.AilmentCorruptingFever;
             }
             else
             {
-                blindInput = spell ? BlindHitInput.Capture(playerStats, ailmentSkillStats)
+                burst.Blind = spell ? BlindHitInput.Capture(playerStats, ailmentSkillStats)
                     : BlindHitInput.CaptureSecondary(playerStats, ailmentSkillStats);
-                EnsureCurrentAilmentContext();
+                blindInput = burst.Blind;
             }
+            EnsureCurrentAilmentContext();
         }
-        else blindInput = default;
-        Cull cullNormal = thunder || tempest ? Cull.Of(playerStats, skill.Stats, false, spell)
-            : new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
-            { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
-        Cull cullCrit = thunder || tempest ? Cull.Of(playerStats, skill.Stats, true, spell) : cullNormal;
-        GameEvents.OutgoingDamageCache? localOutgoingCache = null;
-        LeechSources? thunderLeech = null;
-        if (thunder && Own(Stat.LifeLeechFromAnyDamagePermyriad) is > 0 and var lifeLeech)
+        else
         {
-            var coefficients = DamagePacket.Empty;
-            foreach (var type in DamageTypes.ConversionOrder)
-                coefficients = coefficients.Add(DamagePacket.Of(type, lifeLeech, lifeLeech));
-            thunderLeech = new(coefficients, DamagePacket.Empty, DamagePacket.Empty);
+            blindInput = spell ? BlindHitInput.Capture(playerStats, ailmentSkillStats)
+                : BlindHitInput.CaptureSecondary(playerStats, ailmentSkillStats);
+            EnsureCurrentAilmentContext();
         }
+        Cull cullNormal = Cull.Of(playerStats, skill.Stats, false, spell, weaponHit: false);
+        Cull cullCrit = Cull.Of(playerStats, skill.Stats, true, spell, weaponHit: false);
+        GameEvents.OutgoingDamageCache? localOutgoingCache = null;
         player.Reservations.Secondary = true;
         try
         {
@@ -639,26 +732,26 @@ public static partial class Game
                 }
                 // Before the hit is applied: its stun can give it Culling Strike.
                 double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
-                StunHit? stun = thunder ? OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false,
-                        spell: false, critical, playerStats, skill.Stats, localStunReduction: 0, weaponClass: "")
-                    : tempest ? OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false, spell: true,
-                        critical, playerStats, skill.Stats) : null;
+                StunHit? stun = tempest
+                    ? OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false, spell: true,
+                        critical, playerStats, skill.Stats)
+                    : OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false,
+                        spell: false, critical, playerStats, skill.Stats, localStunReduction: 0, weaponClass: "", secondary: true);
                 if (stun is { } rolledStun)
                 {
                     cull = StunCullsLocked(ref rolledStun, cull, m, playerStats, skill.Stats, now, AreaRng(player));
                     stun = rolledStun;
                 }
-                var counterLeech = thunder ? thunderLeech : tempest ? leech : null;
-                Action? onAccepted = counterLeech is { } sources && damage > 0
+                Action? onAccepted = leech is { } sources && damage > 0
                     ? () => LeechOnHitTargetLocked(player, m,
                         MonsterArcticPacket(MonsterTakenComponents(m, mitigated, spell, now, takenRules), arctic),
                         MonsterArcticInt(damage, arctic), sources, id, critical)
                     : null;
                 if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, null, cull, playerStats, chaosDamage,
                         critical: critical, onAccepted: onAccepted, breakdown: mitigated) is not { } hit) continue;
-                if (thunder)
+                if (damage > 0) ReservationHitLocked(player, m);
+                if (herald)
                 {
-                    if (damage > 0) ReservationHitLocked(player, m);
                     SoulEaterHit(player, m);
                     if (critical)
                     {
@@ -668,7 +761,11 @@ public static partial class Game
                                 Stats.Name(Stat.AddPowerChargeOnCriticalStrikePct)));
                     }
                     if (ElementalOverloadCritLocked(player, aura.SkillId, aura.EffectId, playerStats, critical) is { } overload)
+                    {
                         player.Minions.OutputQueue.Add(new(overload, "Elemental Overload from " + aura.Name, WorldId: player.Id));
+                        targetProfile = ReservationSecondaryProfiles(player, aura, skill, playerStats);
+                        if (burst is not null) burst.Secondary = targetProfile;
+                    }
                 }
                 ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(mitigated, arctic),
                     MonsterArcticInt(damage, arctic), critical, now, playerStats,
@@ -685,24 +782,25 @@ public static partial class Game
                         player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from Tempest Shield", WorldId: player.Id));
                 }
                 if (critical && herald) player.RecentEvents.Record(StatConditions.CritWithHerald, now);
-                bool thunderKill = thunder && hit.Life == 0;
-                if (thunderKill) DevourOnKill(player, m, skill.Stats);
+                bool heraldKill = herald && hit.Life == 0;
+                if (heraldKill) DevourOnKill(player, m, skill.Stats);
                 if (hit.StageStarts)
                 { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
+                EnsureCurrentAilmentContext();
+                AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, ailmentSkillStats, now,
+                    AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
+                    sourceEffect: skill.Effect, poison: profile.Poison, blind: blindInput, context: ailmentCtx,
+                    secondaryHit: !spell);
+                if (herald)
+                    CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, ailmentSkillStats, playerStats,
+                        playerHit: false, ownHit: false, random: AreaRng(player), allowSecondaryHextouch: true);
                 if (!neverAnyAilment)
                 {
-                    EnsureCurrentAilmentContext();
-                    AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, ailmentSkillStats, now,
-                        AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
-                        sourceEffect: skill.Effect, poison: profile.Poison, blind: blindInput, context: ailmentCtx,
-                        secondaryHit: !spell);
-                    if (thunder)
-                        CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, ailmentSkillStats, playerStats,
-                            playerHit: false, ownHit: false, random: AreaRng(player), allowSecondaryHextouch: true);
                     if (m.Life == 0)
                         KillIgnitedLocked(player, m, profile.Ignite, critical, now, playerStats: playerStats, skillStats: ailmentSkillStats);
                     if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
-                        && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, now) is { } packets)
+                        && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, now, default(AttackAilmentGains), out _,
+                            playerStats: playerStats, skillStats: ailmentSkillStats) is { } packets)
                         (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, now));
                 }
                 var to = m.Walk.Position(now);
@@ -717,13 +815,13 @@ public static partial class Game
                     flags: hitFlags, kind: 0x03, code: HitCode(mitigated),
                     angle: HitAngle(to.X - origin.X, to.Y - origin.Y), u34: stunMs),
                     aura.Name + " triggered hit", id, m, WorldId: player.Id));
-                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true, deferKill: thunderKill, stun: default(StunHit));
-                if (thunderKill)
+                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true, deferKill: heraldKill, stun: default(StunHit), skill: skill.Stats);
+                if (heraldKill)
                 {
                     if (ConsumeDevouredCorpseLocked(player, id, m, now))
-                        player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), "corpse devoured by Herald of Thunder",
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), "corpse devoured by " + aura.Name,
                             WorldId: id, RemovesObject: true));
-                    CommitAcceptedKillLocked(player, id, m, now, playerKill: true);
+                    CommitAcceptedKillLocked(player, id, m, now, playerKill: true, chargeBatch: null, killerId: 0, skill: skill.Stats);
                 }
                 if (selfDamage > 0)
                 {
@@ -751,7 +849,7 @@ public static partial class Game
         // Overkill is already final hit damage. Only burning/DoT (including typed DoT multipliers) scales this burn.
         double dps = overkill * ReservationStat(player, aura, Stat.HeraldOfAshBurningPctOverkillDamagePerMinute) / 6000.0
             * Math.Max(0, 1 + (Get(Stat.BurnDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
-                + Get(Stat.DamagePlusPctWithHeraldSkills) + Get(Stat.DamageOverTimePlusPctWithHeraldSkills)) / 100.0)
+                + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithHeraldSkills)) / 100.0)
             * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100.0)
             * Math.Max(0, 1 + ReservationStat(player, aura, Stat.HeraldOfAshBurningDamagePlusPctFinal) / 100.0)
             * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportBurningDamagePlusPctFinal) / 100.0)

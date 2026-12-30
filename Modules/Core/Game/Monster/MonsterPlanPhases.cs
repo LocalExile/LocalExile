@@ -104,7 +104,7 @@ public static partial class Game
             }
             else
             {
-                if (now < m.BusyUntil || cadence.SwingPending(m)) return new(true, null);
+                if (m.Busy(now) || cadence.SwingPending(m)) return new(true, null);
                 bool onLeg = m.Leg is not null;
                 if (LockstepReorderDue(player, plan, m, cadence, now)
                     && cadence.TryChase(m, m.SpawnAnchor, now, player, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg))
@@ -133,8 +133,8 @@ public static partial class Game
         if (m.Hostile && !m.Dead && LowLifeSuicideEffectFor(m.Variety?.Id) is { } lowLifeSuicide)
         {
             MarkLowLifeSuicideLocked(m, lowLifeSuicide);
-            if (MonsterAiCadence.Due(now, m.BusyUntil) && (m.ClientSwingAt is null || m.ClientSwingAction != m.ActionGeneration)
-                && !cadence.SwingPending(m))
+            if (MonsterAiCadence.Due(now, m.BusyUntil) && !m.HasUnshownSwing
+                && (m.ClientSwingAt is null || m.ClientSwingAction != m.ActionGeneration) && !cadence.SwingPending(m))
                 SwapToLowLifeSuicideLocked(player, m);
         }
         var decoy = DecoyTarget(m, now);
@@ -177,7 +177,8 @@ public static partial class Game
             && LowLifeSuicideMarks.TryGetValue(m, out var chasing) && !chasing.Exploded
             && SkillsFor(player).EffectRow(chasing.Effect) >= 0;
         if (m.Aggro && m.Kit.Count > 0 && !lowLifeChase && !(m.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
-            && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
+            && MonsterAiCadence.Due(now, m.BusyUntil) && !m.HasUnshownSwing
+                && m.ClientSwingAt is null && !cadence.SwingPending(m))
         {
             var chosen = MonsterAbilitySelection.Select(
                 new(player, id, m, now, distance, CachedAreaLists: true));
@@ -360,7 +361,8 @@ public static partial class Game
         bool blockedShot = m.Hostile && m.Attack is { Ranged: true, NoSightRequired: false, Summon: null } shot
             && shot.Projectile?.Lobbed != true && distance <= shot.Range
             && player.Layout.Sight is { } sight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), sight, 1);
-        if (blockedShot && m.Kit.Count > 1 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
+        if (blockedShot && m.Kit.Count > 1 && MonsterAiCadence.Due(now, m.BusyUntil) && !m.HasUnshownSwing
+            && m.ClientSwingAt is null && !cadence.SwingPending(m))
         {
             var unblocked = MonsterAbilitySelection.Select(
                 new(player, id, m, now, distance, CachedAreaLists: true, RangedBlocked: true));
@@ -785,12 +787,17 @@ public static partial class Game
     static void PlanTricksterFlee(in MonsterPlanStep step)
     {
         var (player, id, m, plan, cadence, now, at, target) = step;
-        if (!m.Hostile || !m.Aggro) return;
         var mods = m.Mods.Mods;
         int index = 0;
         while (index < mods.Count && mods[index].Hash != TricksterModHash) index++;
         if (index == mods.Count) return;
         var cycle = TricksterCycles.GetValue(m, _ => new());
+        if (!m.Hostile || !m.Aggro)
+        {
+            // A converted monster drops the flight's stats at once.
+            if (cycle.FleeUntil > 0 && !m.Hostile) EndTricksterFlight(m, cycle, now);
+            return;
+        }
         bool FleeFromPlayer()
         {
             int size = Math.Max(0, LivingCollision.Size(m));
@@ -798,7 +805,7 @@ public static partial class Game
                 (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)), AreaRng(player));
             return m.Fleeing = m.FleeTo is not null;
         }
-        if (now >= cycle.NextFlee && now >= m.BusyUntil && !cadence.SwingPending(m)
+        if (now >= cycle.NextFlee && !m.Busy(now) && !cadence.SwingPending(m)
             && !MonsterImmobile(m) && !m.Walk.MovementBlocked(now) && FleeFromPlayer())
         {
             cycle.NextFlee = now + 8;
@@ -807,14 +814,6 @@ public static partial class Game
             m.SetTemporaryStats(MapStatMonsters.TricksterSource, TricksterFleeStats);
         }
         if (cycle.FleeUntil <= 0) return;
-        if (now >= cycle.FleeUntil)
-        {
-            cycle.FleeUntil = 0;
-            m.RemoveTemporaryStats(MapStatMonsters.TricksterSource);
-            m.FleeTo = null;
-            MonsterBrains.SetFleeing(m, false, now);
-            return;
-        }
         if (now >= cycle.NextWall)
         {
             cycle.NextWall = now + 1.5;
@@ -893,6 +892,23 @@ public static partial class Game
         CancelMonsterAction(player.Area, m, cadence);
     }
 
+    static void EndTricksterFlight(SpawnedMonster m, TricksterCycle cycle, double now)
+    {
+        cycle.FleeUntil = 0;
+        m.RemoveTemporaryStats(MapStatMonsters.TricksterSource);
+        m.FleeTo = null;
+        MonsterBrains.SetFleeing(m, false, now);
+    }
+
+    /// <summary>Ends a flight whose time is up, or one whose monster is no longer Hostile (converted). Asked before the
+    /// targeting gate, which skips a monster that lost its target and stands outside its notice range.</summary>
+    static void EndExpiredTricksterFlight(SpawnedMonster m, double now)
+    {
+        if (TricksterCycles.TryGetValue(m, out var cycle) && cycle.FleeUntil > 0
+            && (!m.Hostile || now >= cycle.FleeUntil))
+            EndTricksterFlight(m, cycle, now);
+    }
+
     /// <summary>The state-only gate of a planning pass: frozen/pinned, held by a Bear Trap, or fleeing. Returns true when
     /// the caller must skip the rest of this monster's pass. <paramref name="action"/> is the action factor the later
     /// phases also read.</summary>
@@ -933,7 +949,7 @@ public static partial class Game
         // walk ends, there or short of it; then it chases again.
         if (m.Fleeing)
         {
-            if (now < m.BusyUntil || cadence.SwingPending(m)) return true;
+            if (m.Busy(now) || cadence.SwingPending(m)) return true;
             if (m.FleeTo is { } flee)
             {
                 m.FleeTo = m.LastTarget = null;

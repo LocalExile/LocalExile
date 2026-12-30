@@ -22,7 +22,10 @@ public sealed partial class UltimatumModule
                 new MonsterKitSkill(grant.Effect, TotemAttack(p, config, grant, live.Level), 0)).ToArray();
             uint id = await SpawnMonster(p, config.Variety, live.Level, MonsterRarity.Normal, at.X, at.Y,
                 extraKit: kit, instanceOwned: true, scripted: true, nonBlocking: true,
-                owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; });
+                owned: (admitted, body) =>
+                {
+                    live.Members.TryAdd(admitted, 0); body.NoRewards = true; body.DamageImmune = true;
+                });
             if (id == 0) throw new InvalidDataException($"Ultimatum totem {config.Variety.Id} could not be spawned");
             lock (live.Checkpoint)
             {

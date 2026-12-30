@@ -41,11 +41,12 @@ public static partial class Game
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null) =>
         ShareKillCore(host, id, m, variety, at, shares, now, gravebindRecipient,
-            host.Instance.World.MonsterOrigins.ContainsKey(id));
+            host.Instance.World.MonsterOrigins.ContainsKey(id),
+            DescribeMonster(m, at, GameEvents.TakeKillRecipients(host, m)));
 
     static void ShareKillCore(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient,
-        bool sharedWorldMonster)
+        bool sharedWorldMonster, MonsterInfo monster)
     {
         var instance = host.Instance;
         // ShatterCorpseLocked removes the monster from MonsterOrigins before ShareKill runs; callers that may shatter
@@ -72,11 +73,11 @@ public static partial class Game
                 return Task.CompletedTask;
             });
         }
-        var monster = ModMonster(m, at);
         if (gravebindRecipient is { } recipient && ClaimGravebindPartyKill(m))
         {
             int epoch = recipient.ProjectileEpoch;
-            recipient.KillShares.Enqueue(_ => ApplyGravebindPartyKill(recipient, host, id, m, variety, at, epoch));
+            recipient.KillShares.Enqueue(_ =>
+                ApplyGravebindPartyKill(recipient, host, id, m, variety, at, epoch, monster));
         }
         foreach (var share in shares)
         {
@@ -96,9 +97,11 @@ public static partial class Game
                         if (xp > 0) await GainExperience(other, xp, $"party kill: {m.Rarity} {m.Label} (by {CharacterName(host)})");
                     }
                     // Retail party parity: every living party member within kill range receives kill flask charges.
-                    if (MonsterGrantsKillFlaskCharges(m))
+                    int speciesFlaskPct = SpeciesFlaskChargesPct(other, m);
+                    if (MonsterGrantsKillFlaskCharges(m, speciesFlaskPct))
                         await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
-                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
+                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m),
+                            speciesFlaskPct);
                     if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0
                         && QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1
                         && level <= CharacterStats.LevelStarts.Count)
@@ -129,7 +132,7 @@ public static partial class Game
     }
 
     static async Task ApplyGravebindPartyKill(Player recipient, Player source, uint id, SpawnedMonster monster,
-        MonsterCatalog.Variety variety, (int X, int Y) position, int epoch)
+        MonsterCatalog.Variety variety, (int X, int Y) position, int epoch, MonsterInfo death)
     {
         int? deathEpoch;
         bool onslaught, wardBreak, corpseConsumed;
@@ -164,15 +167,19 @@ public static partial class Game
         if (MapDeathMarkDuration(recipient, monster) is > 0 and var markMs)
             await ApplyMapDeathMarkOnKill(recipient, markMs);
         if (monster.TauntedAtDeath) RecordTauntedKillLocked(recipient, now);
-        await GameEvents.RunMonsterKilled(new(recipient, ModMonster(monster, position)) { Producer = source });
+        await GameEvents.RunMonsterKilled(new(recipient, death) { Producer = source });
         if (onslaught) await SendKillOnslaught(recipient);
         if (wardBreak) await SendWardBreak(recipient);
         await ApplyJewelRound5PunishmentOnKillLocked(recipient, CharacterPlayerStats(recipient), now);
-        if (deathEpoch is int died) await PlayerDiedAtEpoch(recipient, "death from life lost on kill", died);
+        if (deathEpoch is int died)
+            await PlayerDiedAtEpoch(recipient, "death from life lost on kill", died, cause: DeathCause.LifeLostOnKill);
         if (corpseConsumed)
             await SendWorldRemoval(recipient, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) consumed on kill");
         await ExplodeOnKill(recipient, id, monster, position);
-        await GameEvents.RunKill(new(recipient, monster, variety.Id, position) { CreditedByGravebind = true, Producer = source });
+        await GameEvents.RunKill(new(recipient, monster, variety.Id, position)
+        {
+            CreditedByGravebind = true, Producer = source, RecipientsAtDeath = death.RecipientsAtDeath,
+        });
     }
 
     // A point earned exactly at a boundary belongs to the interval that just ended.

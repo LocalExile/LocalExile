@@ -1483,16 +1483,54 @@ public sealed class MapOreEncounter
         var resource = refined ? MapOreTables.RefinedBarOf(node.Kind) : MapOreTables.PendingResourceOf(node.Kind);
         string label = MapOreTables.DisplayName(node.Kind, refined);
 
+        var expectedInstance = player.Instance;
+        string source = $"map-ore:{node.Kind}";
         foreach (var member in InstanceMembers(player))
         {
-            if (node.Kind == MapOreSlotKind.Orichalcum && amount > 0 && MapOreTables.OrePickupSound is ushort cue)
-                await Send(member, InstanceProtocol.PlaySoundEffect(0, cue), "0x01c9 Settlers ore pickup");
-            VillageResourceHooks.GrantResource(member, resource, amount, $"map-ore:{node.Kind}");
-            await PlayerOf(member).Tell(refined
-                ? $"Refined {amount:N0} {label} directly for Kingsmarch!"
-                : node.Kind == MapOreSlotKind.DustHourglass
-                    ? $"Collected {amount:N0} Thaumaturgic Dust for Kingsmarch!"
-                    : $"Marked {amount:N0} {label} for mining in Kingsmarch!");
+            bool StillHere() => Current(member) && !Program.OutputEnded(member)
+                && member.Connection.Ended?.Task.IsCompleted != true
+                && ReferenceEquals(member.Instance, expectedInstance);
+            if (!StillHere()) continue;
+
+            // Commit the resource grant before any awaited wire send so a half-open socket cannot lose earned ore.
+            if (amount > 0)
+                VillageResourceHooks.GrantResourceDeferredSync(member, resource, amount, source);
+
+            try
+            {
+                // WorldPopupIconTypes rows 4..13 carry SoundEffect = 674 (auto-played by 0x0278 at 0x140cb1860);
+                // only emit 0x01c9 when the popup row has no built-in SoundEffect (e.g. row 19 VillageMagicDust).
+                if (amount > 0 && !MapOreTables.WorldPopupIconHasSound(resource)
+                    && MapOreTables.OrePickupSound is ushort cue)
+                    await SendWorldBatch(member, [],
+                        _ => new OutputBatch(OutputRecord.Immediate(InstanceProtocol.PlaySoundEffect(0, cue),
+                            "0x01c9 Settlers ore pickup")),
+                        still: StillHere);
+                if (!StillHere()) continue;
+
+                if (amount > 0)
+                    await VillageResourceHooks.SyncResourceStateAsync(member, source);
+                if (!StillHere()) continue;
+
+                if (amount > 0 && MapOreTables.WorldPopupIconOf(resource) is byte iconType && iconType > 0)
+                {
+                    int popupAmount = (int)Math.Clamp(amount, 0, int.MaxValue);
+                    await SendWorldBatch(member, [],
+                        _ => new OutputBatch(OutputRecord.Immediate(
+                            InstanceEntities.WorldPopupIcon(node.X, node.Y, 0, iconType, popupAmount),
+                            $"0x0278 Settlers ore popup {resource} +{amount}")),
+                        still: StillHere);
+                }
+                if (!StillHere()) continue;
+
+                if (amount > 0)
+                    await PlayerOf(member).Tell(refined
+                        ? $"Refined {amount:N0} {label} directly for Kingsmarch!"
+                        : node.Kind == MapOreSlotKind.DustHourglass
+                            ? $"Collected {amount:N0} Thaumaturgic Dust for Kingsmarch!"
+                            : $"Marked {amount:N0} {label} for mining in Kingsmarch!");
+            }
+            catch (Exception ex) when (IsOutputFailure(member, ex)) { }
         }
     }
 
@@ -1629,6 +1667,12 @@ public sealed class MapOreEncounter
     }
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
+
+    static bool IsOutputFailure(Player player, Exception ex) =>
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || ((ex is OperationCanceledException or InvalidOperationException)
+            && (player.LeavingArea || Program.OutputEnded(player)
+                || player.Connection.Ended?.Task.IsCompleted == true));
 
     static List<Player> InstanceMembers(Player player)
     {

@@ -89,7 +89,8 @@ public static partial class Game
         int variation = StormCallVariation(player, skillId, gem.Effect, gem.Gem, SupportedSkill(player, skillId).Stats);
         bool TokenCurrent() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
         double delay;
-        delay = sealDelay + castMs.Value / 1000.0 * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+        delay = sealDelay + castMs.Value / 1000.0
+            * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
         await AreaDelay(player, Math.Max(0.05, delay));
         await WhilePaused(player);
         await PlaceStormCallMarker(player, skillId, gem, at, repeat, criticalRoll, sacrifice, damageMore, TokenCurrent,
@@ -461,7 +462,8 @@ public static partial class Game
             use.Placement.Apply(Player, marker.At, radius, ProjectileWorldTime(Player));
             if (SkillsFor(Player).EffectId(device.Effect) == "StormCallAltX")
                 PlaceStormCallBlood(marker.At, radius, device.Own,
-                    device.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(Player)), use.Placement.DamageMore, device.Mine);
+                    device.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(Player)), use.Placement.DamageMore,
+                    device.Mine);
         }
 
         internal void PlaceStormCallBlood((int X, int Y) at, int radius, IReadOnlyDictionary<uint, int> own,

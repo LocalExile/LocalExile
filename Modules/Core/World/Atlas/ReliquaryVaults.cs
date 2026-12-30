@@ -85,6 +85,10 @@ public static class ReliquaryVaults
             (string)r["reward"]!, (byte)Convert.ToInt64(r["foil"]), Convert.ToDouble(r["weight"])))];
     }
 
+    // The three classic key recipes also lead to monster-free areas. Only Vaults drives chest placement.
+    internal static bool IsVault(string areaId) => Vaults.ContainsKey(areaId)
+        || areaId is "3_ClassicTreasury" or "ClassicTreasury_2" or "ClassicTreasury_Vaal";
+
     public static void Register(string owner)
     {
         GameEvents.AreaGenerated.Add(owner, PlaceChest);

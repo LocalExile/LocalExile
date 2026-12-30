@@ -121,7 +121,7 @@ static class DivinationFeature
                 || player.Sale is not null || player.Trade is not null || player.Shop != shop
                 || !ReferenceEquals(npc, player.Npcs.GetValueOrDefault(dialogue.Id))) return;
             player.Shop = null;
-            player.BenchOpen = false;
+            global::Game.CloseBenchState(player);
             player.InNpcTalk = false;
             player.NpcWindowOpen = true;
             player.ModuleWindow = Owner;

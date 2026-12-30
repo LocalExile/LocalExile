@@ -244,7 +244,7 @@ public sealed partial class UltimatumModule
             }
             return;
         }
-        if (now < state.Next || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) <= 0) return;
+        if (now < state.Next || boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) <= 0) return;
         // The order and pursuit range are estimates. Cast lengths and contacts follow the selected stance.
         string name = BossRotation[state.Turn % BossRotation.Length];
         var here = boss.Walk.Position(now); var aim = target.Walk.Position(now);
@@ -813,13 +813,14 @@ public sealed partial class UltimatumModule
         if (ids is not null) RemoveSharedIdsDeferred(area, ids, actor);
     }
 
-    static void RemoveSharedIdsDeferred(GameArea area, IReadOnlyList<uint> ids, Player? actor = null)
+    static void RemoveSharedIdsDeferred(GameArea area, IReadOnlyList<uint> ids, Player? actor = null,
+        string label = "Ultimatum Trialmaster ended")
     {
         if (ids.Count == 0) return;
         void Clear(GameArea world)
         {
             foreach (uint id in ids)
-                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), "Ultimatum Trialmaster ended");
+                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), label);
         }
         if (!area.Driven || area.Owned)
         {
@@ -828,7 +829,7 @@ public sealed partial class UltimatumModule
         }
         if (actor is not null)
             foreach (uint id in ids)
-                area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, actor, "Ultimatum Trialmaster ended");
+                area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, actor, label);
         area.Defer(Clear);
     }
 

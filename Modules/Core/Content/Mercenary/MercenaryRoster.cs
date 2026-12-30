@@ -455,10 +455,19 @@ public sealed partial class MercenaryModule
         if (banner is null || HideoutCatalog.DoodadByHash(banner.Hash) is not ({ } type, { Length: > 0 } models)
             || HideoutCatalog.TypeOf(type) is not var (components, states) || !HideoutObject.CanSerialize(components)) return null;
         if (!SameOpenArea(player, expectedArea, expectedEpoch)) return null;
+        string editorKey = BannerEditorKey(key);
+        var app = SavedHideoutAppearances(player)?.GetValueOrDefault(editorKey);
+        byte variation = app is not null ? HideoutCatalog.ClampVariation(banner.Hash, app.Variation) : (byte)0;
+        bool mirrored = app?.Mirrored ?? false;
+        string model = HideoutCatalog.ModelForVariation(banner.Hash, variation) ?? models[0];
         uint id = player.TakeObjectId();
         // One value per shared state: the client refuses a StateMachine whose count differs from its type's.
-        var obj = new HideoutObject(at.X, at.Y, at.Rotation, components, new HideoutDoodad(banner.Hash, 0), [.. states.Select(_ => 0)], models[0])
-            { SharedTimers = HideoutCatalog.SharedTimers(type) };
+        var obj = new HideoutObject(at.X, at.Y, at.Rotation, components, new HideoutDoodad(banner.Hash, variation),
+            [.. states.Select(s => s == "variation" ? (int)variation : 0)], model)
+        {
+            SharedTimers = HideoutCatalog.SharedTimers(type),
+            Mirrored = mirrored,
+        };
         try
         {
             if (!await SendWorldCreate(player, id,
@@ -480,7 +489,7 @@ public sealed partial class MercenaryModule
                 return null;
             }
             await RegisterStationaryCollision(player, id, type, at.X, at.Y, at.Rotation,
-                BannerEditorKey(key), models[0]);
+                editorKey, model, mirrored);
             if (!SameOpenArea(player, expectedArea, expectedEpoch))
             {
                 await CleanupAbortedBannerSpawn(player, expectedArea, expectedInstance, id, key);

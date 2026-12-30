@@ -81,11 +81,14 @@ public sealed class GameModule : IModule, IDisposable
         global::ErsiVolatileRing.CleanupOnUnload();
         global::StagedAttack.CleanupOnUnload();
         global::TrialmasterTether.CleanupOnUnload();
+        global::ErebixDarkness.CleanupOnUnload();
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
         global::Game.ClearAllLockstepPreFramesOnUnload();
         global::MapStrongboxes.RetireWaves();
+        Rules.ReleaseUnshownSwingsOnUnload();
+        global::Game.BugReports.RegisterHandlers(null, null);
         RuleTables.Empty();
     }
 
@@ -220,6 +223,9 @@ public sealed class GameModule : IModule, IDisposable
     {
         GameData.Validating.Add(module.Manifest.Id, EffectRules.Validate);
         LoadData();
+        global::Game.BugReports.RegisterHandlers(
+            static (player, request, ct) => BugReportService.Default.CaptureAsync(player, request, ct),
+            static (player, id, ct) => BugReportService.Default.SubmitAsync(player, id, ct));
         global::MtxStatisticTracking.Register(module.Manifest.Id);
         module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
         module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
@@ -281,6 +287,18 @@ public sealed class GameModule : IModule, IDisposable
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickMapRunBoss(player)));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickSporeguardFungalGround(player, Rules.AreaTime(player))));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(global::ErebixDarkness.Tick));
+        GameEvents.MonsterKilled.Add(module.Manifest.Id, global::ErebixDarkness.OnMonsterKilled);
+        GameEvents.Kill.Add(module.Manifest.Id, kill =>
+        {
+            if (kill.PlayerKill || kill.Monster.Variety?.Row != global::ErebixDarkness.VarietyRow) return;
+            var instance = kill.Player.Instance;
+            var payload = new MonsterKill(kill.Player, Rules.ModMonster(kill.Monster, kill.At));
+            kill.Later(() => ReferenceEquals(kill.Player.Instance, instance)
+                ? global::ErebixDarkness.OnMonsterKilled(payload) : Task.CompletedTask);
+        });
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::ErebixDarkness.Leaving(player));
+        GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::ErebixDarkness.PlayerStats);
         GameEvents.Kill.Add(module.Manifest.Id, Rules.MapBossDeath);
         // A dead monster's debuffs come off: each player's step for it.
         GameEvents.MonsterKilled.Add(module.Manifest.Id, kill =>
@@ -344,6 +362,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ResumeAstralDaemons);
         GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.RestartAstralDaemons);
+        GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.RestartHybridWidows);
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(Rules.TickHybridWidows));
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapMavenFollower.ForArea);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.MapMavenFollower.Leaving(player));
@@ -522,6 +542,8 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::Yugul.CleanupOnUnload());
         module.Lifetime.Own(global::Arakaali.CleanupOnUnload());
         module.Lifetime.Own(global::DepravedTrinity.CleanupOnUnload());
+        GameEvents.MonsterKilled.Add(id, global::DepravedTrinity.OnMonsterKilled);
+        GameEvents.Kill.Add(id, global::DepravedTrinity.OnKill);
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::DepravedTrinity.Use);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::DepravedTrinity.PlayerStats);
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DepravedTrinity.Leaving(player));

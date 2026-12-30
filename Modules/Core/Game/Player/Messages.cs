@@ -1568,7 +1568,8 @@ public static partial class Game
                         sourceItemId = located.ItemId;
                     }
                 }
-                if (sourceItemId == 0 && (!sourceSpecified || altSwap))
+                if (sourceItemId == 0 && (!sourceSpecified || altSwap
+                    || EmptyRepeatCell(player, items, again)))
                 {
                     (int Tab, InventoryItem Item)? inStash = null;
                     if (stashUsable && stash.TabOf(again.TargetInventoryId) is int targetTab
@@ -2180,6 +2181,27 @@ public static partial class Game
     // data/client.db; 3.30's row numbers differ from 3.29's, so never copy a captured row number.
     static ushort ClientStringError(string id) =>
         GameServer.Core.ClientTables.TableOrNull("ClientStrings")?.First("Id", id) is { } row ? (ushort)(row.Index + 1) : (ushort)0;
+
+    // Shift can keep naming the cell of the last orb after it was consumed. Only allow a new
+    // source for a vacant backpack cell while the personal stash is open.
+    static bool EmptyRepeatCell(Player player, PlayerInventories items, InstanceItems.UseItemTypeOn use)
+    {
+        if (!player.StashOpen || player.GuildStashOpen || player.TradeStashOpen
+            || PlayerInventories.Row(use.SourceInventoryId) is not byte row
+            || row != PlayerInventories.MainInventory
+                && (row != PlayerInventories.ExpandedInventory || !ExpandedInventoryGranted(player))) return false;
+
+        var slot = PlayerInventories.SlotFor(row);
+        int x = use.SourceCellX, y = use.SourceCellY;
+        if (x >= slot.Width || y >= slot.Height) return false;
+        foreach (var item in items.Items(row))
+        {
+            if (x < item.X || y < item.Y) continue;
+            if (ShapeOf(item.Item) is not { } shape || x < item.X + shape.Width && y < item.Y + shape.Height)
+                return false;
+        }
+        return true;
+    }
 
     // Resolves C→S 0x72's trailing source inventory and cell (x, y) to a matching usable stack. Validated for type,
     // ownership, accessibility, reservation and target: never the target itself, never offered/reserved/stolen, and a

@@ -174,7 +174,8 @@ static class IzaroSkills
         void Hold(double until)
         {
             // A trial's end has taken him out of the fight: its BusyUntil stays.
-            if (double.IsFinite(boss.BusyUntil) && boss.Aggro) { boss.BusyUntil = until; held = true; }
+            if (double.IsFinite(boss.BusyUntil) && !boss.HasUnshownSwing && boss.Aggro)
+                { boss.BusyUntil = until; held = true; }
         }
         Hold(next + HeldPastGap + 0.1);
         try
@@ -188,7 +189,8 @@ static class IzaroSkills
                 if (boss.Dead || boss.Life == 0) return;
                 double now = AreaTime(player);
                 // A monster in its hit recovery starts no action (07 §6), as the ordinary AI keeps.
-                if (now < next || (!held && now < boss.BusyUntil) || now < boss.FlinchUntil || !boss.Aggro || player.Paused || InGracePeriod(player)
+                if (now < next || (!held && boss.Busy(now)) || now < boss.FlinchUntil
+                    || !boss.Aggro || player.Paused || InGracePeriod(player)
                     || MonsterAsleep(player, id) || MonsterActionFactor(boss, now) == 0) continue;
                 var (from, playerAt) = (boss.Walk.Position(now), player.Walk.Position(now));
                 double distance = Dist(from, playerAt);

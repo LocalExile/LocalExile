@@ -608,7 +608,7 @@ public static partial class Game
             if (now >= player.Walk.ArrivesAt) run = 0;
             return 0;
         }
-        var rig = SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        var rig = VisualClassFor(player).AnimatedObject;
         int steps = PassiveGrantedSkills.Footsteps(before, run, Animations.RunClip(rig, AnimationWeaponProfileFor(player)));
         if (now >= player.Walk.ArrivesAt) run = 0;
         return steps;
@@ -731,6 +731,14 @@ public static partial class Game
             int staffSpell = Merged(Stat.SpellStaffDamagePlusPct) is int staff and not 0
                 && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0;
             var poacherType = AddedDamageTarget(Merged) ?? DamageType.Physical;
+            // The ailment rows already hold Covered in Spiders' less damage (AilmentPanelStats.SupportMore).
+            var ailmentContext = Player(Stat.CoveredInSpidersDamagePlusPctFinal) == 0 ? context : context with
+            {
+                ActualCaster = playerStats.Where(v => v.Key != Stat.CoveredInSpidersDamagePlusPctFinal)
+                    .ToDictionary(v => v.Key, v => v.Value),
+            };
+            double fireFactor = ailmentContext.OverTime(new(DamageType.Fire, 1, 1)).DamagePerSecond;
+            double chaosFactor = ailmentContext.OverTime(new(DamageType.Chaos, 1, 1)).DamagePerSecond;
             AreaSkillDamageProfile Profile(long increased, int webs = 0, DamageRange addedPhysical = default)
             {
                 increased += SpiderDamageIncrease(Merged, webs);
@@ -742,8 +750,6 @@ public static partial class Game
                 var rows = AilmentPanelStats.Compute(new("spell", Spell: true) { CapturePoisonAgainstVines = true }, woven, conversion, Merged, increased);
                 var ignite = IgniteSettingsFrom(rows, "spell", Merged, player);
                 var poison = PoisonSettingsFrom(rows, "spell", Merged, player: player);
-                double fireFactor = context.OverTime(new(DamageType.Fire, 1, 1)).DamagePerSecond;
-                double chaosFactor = context.OverTime(new(DamageType.Chaos, 1, 1)).DamagePerSecond;
                 return new(hit,
                     ignite with { Min = ignite.Min * fireFactor, Max = ignite.Max * fireFactor,
                         CriticalMin = ignite.CriticalMin * fireFactor, CriticalMax = ignite.CriticalMax * fireFactor },

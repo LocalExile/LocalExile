@@ -393,8 +393,7 @@ public static partial class Game
 
     static double PlacedThrowContactFraction(Player player)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
-            ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = PlayerAnimatedObject(player);
         if (Animations?.SkillAttackContact(ao, AnimationWeaponProfileFor(player), "throwfast") is { } clip)
             return clip.Contact;
         return ao.Contains("/Int/", StringComparison.OrdinalIgnoreCase) ? .2 : .266;
@@ -510,7 +509,7 @@ public static partial class Game
         SkillCatalog.Unarmed? weapon = null, bool offHand = false)
     {
         if (SupportedHitInputsFor(player, skill, weapon: weapon, capturedGem: gem) is not { } inputs) return null;
-        inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
+        inputs = inputs with { Caster = PlacedCasterStats(inputs.Caster) };
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         if (effect == "FireTrap" && !PlacedKind(gem).Mine)
         {
@@ -528,12 +527,12 @@ public static partial class Game
             inputs = inputs with { Projectile = false };
         int recentArea = inputs.Area && PlacedKind(gem).Mine
             ? inputs.Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0;
-        if (recentArea == 0) return CapturePlacedProfile(player, skill, gem, inputs, offHand);
+        if (recentArea == 0) return CapturePlacedProfile(player, skill, gem, inputs, weapon, offHand);
         bool recent = player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player));
         var normal = CapturePlacedProfile(player, skill, gem,
-            recent ? AddAreaDamage(inputs, -(long)recentArea) : inputs, offHand);
+            recent ? AddAreaDamage(inputs, -(long)recentArea) : inputs, weapon, offHand);
         var active = CapturePlacedProfile(player, skill, gem, recent ? inputs : AddAreaDamage(inputs, recentArea),
-            offHand);
+            weapon, offHand);
         RecentMineAreaProfiles.Add(normal, active);
         return normal;
     }
@@ -550,7 +549,7 @@ public static partial class Game
     }
 
     static PlacedSkills.DamageSnapshot CapturePlacedProfile(Player player, ushort skill, SupportedGem gem,
-        SupportedHitInputs inputs, bool offHand = false)
+        SupportedHitInputs inputs, SkillCatalog.Unarmed? weapon = null, bool offHand = false)
     {
         bool nonAttack = !inputs.Attack;
         bool spell = inputs.Plan.Kind == SkillHitKind.Spell;
@@ -562,10 +561,12 @@ public static partial class Game
             var source = WithChaos(baseChaos);
             return new(
                 SupportedHitFrom(source, suppress: true, additionalIncreased: increased),
-                SupportedIgnite(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased, capturedInputs: source),
-                SupportedBleed(player, skill, nonAttack, inputs.Caster, melee: inputs.Melee,
+                SupportedIgnite(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased,
+                    capturedInputs: source),
+                SupportedBleed(player, skill, nonAttack, inputs.Caster, weapon: weapon, melee: inputs.Melee,
                     additionalIncreased: increased, capturedInputs: source),
-                SupportedPoison(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased, capturedInputs: source));
+                SupportedPoison(player, skill, nonAttack, inputs.Caster, weapon: weapon,
+                    additionalIncreased: increased, capturedInputs: source));
         }
         var normal = Profile(0);
         return new(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
@@ -1663,7 +1664,7 @@ public static partial class Game
         {
             var session = ProjectilesFor(player);
             var placedGem = gem with { Stats = placed.Own };
-            var placedCaster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
+            var placedCaster = placed.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(player));
             bool Current()
             {
                 // PlacedSkillsTick removes dead/closing owners' devices (see the PlayerLife == 0 retire branch), so
@@ -1750,7 +1751,7 @@ public static partial class Game
             else if (flameWall)
                 session.ScheduleContact(ProjectileRuntime.Time(now), Current,
                     () => session.ReleaseFlameWall(placed.Id, placed.Effect, placed.Own,
-                        TotemCasterStats(CharacterPlayerStats(player)), placed.At, aim, releaseMore));
+                        PlacedCasterStats(CharacterPlayerStats(player)), placed.At, aim, releaseMore));
             else if (frostWall)
                 session.ScheduleContact(ProjectileRuntime.Time(now), Current,
                     () => session.ReleaseFrostWall(player.Id, placed.Effect, placed.Own, CharacterPlayerStats(player), placed.At, aim,
@@ -2076,9 +2077,10 @@ public static partial class Game
                 if (supported.Effect != placed.Effect) return;
                 try
                 {
-                    ReleaseArrowRain(session, placed.Skill, payload, rain, critical, (ushort)placed.Id,
+                    ReleaseArrowRain(session, placed.Skill, payload, rain, critical, (ushort)placed.Id, mirage: false,
                         transform: releaseMore == 1 ? null : s => s.ScaleDamage(releaseMore),
-                        podDamageFactor: releaseMore, from: at, capturedSkill: AreaGem(supported), killerId: placed.Id);
+                        podDamageFactor: releaseMore, totem: null, from: at, capturedSkill: AreaGem(supported),
+                        killerId: placed.Id, placedMine: placed.Mine);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -2162,10 +2164,10 @@ public static partial class Game
         var areaCentre = SkillsFor(player).IsNova(placed.Effect) ? SpellCentre(player, placed.Effect, placed.At, aim) : placed.At;
         if (IsVortex(effect))
             ProjectilesFor(player).PlaceVortexGround(areaCentre, placed.Effect, placed.Own, releaseMore, placed,
-                placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player)));
+                placed.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(player)));
         else if (IsColdSnap(effect))
             ProjectilesFor(player).PlaceColdSnapPlacedGround(placed, payload.Gem,
-                placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player)), releaseMore);
+                placed.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(player)), releaseMore);
         PlacedAreaDamageLocked(player, placed, areaCentre, radius, now, releaseMore, currentSkill, spellDamage,
             bear ? target.Key : null);
     }
@@ -2536,7 +2538,8 @@ public static partial class Game
         if (HasPlacedBurn(placed.Own))
         {
             int Get(uint n) => GolemStat(placed.Own, n) + GolemStat(playerStats, n);
-            var damage = PlacedBurnDamage(player, placed.Own, playerStats, placed.Offense?.Caster ?? TotemCasterStats(playerStats),
+            var damage = PlacedBurnDamage(player, placed.Own, playerStats,
+                placed.Offense?.Caster ?? PlacedCasterStats(playerStats),
                 placed.Mine, fireTrap, skitterMore, damageMore, now);
             int baseDuration = Get(Stat.BaseSkillEffectDuration);
             double seconds = SkillDurationModifiers.Seconds(baseDuration > 0 ? baseDuration : 1750,
@@ -2680,12 +2683,14 @@ public static partial class Game
                     bool skitter = false;
                     bool chainTriggered = !placed.Mine && now >= placed.DetonateAt;
                     bool mineScheduled = placed.Mine && double.IsFinite(placed.DetonateAt);
+                    double ownerDist = Dist(placed.At, playerAt);
                     if (!chainTriggered && !mineScheduled && !placed.SkitterTriggered
-                        && (placed.Landed || now >= placed.LandAt) && Dist(placed.At, playerAt) <= 100)
+                        && (placed.Landed || now >= placed.LandAt) && ownerDist <= 100)
                     {
                         var bot = player.Reservations.Fighters.Values
                             .Where(g => g.Definition.Kind.StartsWith("Skitter", StringComparison.Ordinal)
-                                && !g.Monster.Dead && g.Monster.Life > 0 && now >= g.NextOrb)
+                                && !g.Monster.Dead && g.Monster.Life > 0 && now >= g.NextOrb
+                                && ownerDist <= SkitterBotReach(g, now))
                             .MinBy(g => Dist(g.Monster.Walk.Position(now), placed.At));
                         if (bot is not null && SkitterPlacedHasTarget(player, placed, now))
                         {

@@ -1185,11 +1185,19 @@ static class VendorsFeature
             previous = player.Sale;
         }
         if (previous is not null) await CloseSale(player, accepted: false, expected: previous, continuing: dialogue);
-        await RefreshBenchBalance(player, clear: true, still: dialogue.Current);
         lock (player.Npcs)
         {
             if (!dialogue.Current() || player.Sale is not null || player.Trade is not null) return false;
-            player.BenchOpen = false;
+        }
+        long closeGen = await CloseBenchStateOnSendGate(player);
+        await RefreshBenchBalance(player, clear: true,
+            still: () => dialogue.Current() && NoBenchOpenSince(player, closeGen));
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return false;
+        await CloseBenchStateOnSendGate(player);
+        lock (player.Npcs)
+        {
+            if (!dialogue.Current() || player.Sale is not null || player.Trade is not null
+                || Volatile.Read(ref player.BenchOpen)) return false;
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
             return true;

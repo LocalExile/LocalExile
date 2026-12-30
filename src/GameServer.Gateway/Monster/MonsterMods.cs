@@ -100,7 +100,8 @@ public sealed class MonsterModEffects : IHasComponents
     public readonly int AvoidDamagePct, UniqueGainOnslaughtWhenHitMs, ChillEnemyWhenHitMs, ChillEffectPlusPct,
         BlightTakenFromPlayerPct, BaseSpellSuppressionPct;
     public readonly int CurseWhenHitPctSilenceValue, EnemyGrantXRageOnStunValue;
-    public readonly int LowLifeThresholdPctValue, GainFrenzyChargePerQuarterLifeValue, BaseWardPct,
+    public readonly int LowLifeThresholdPctValue, GainFrenzyChargePerQuarterLifeValue,
+        GainPowerChargePerQuarterLifeValue, BaseWardPct,
         CorruptBloodOnHitPower, CorruptBloodOnHitDurationMs, BaseStunRecoveryPlusPct, StunThresholdPlusPct,
         EnemyDoubleStunDurationPct, MaxFireThorns, MinFireThorns;
     public readonly bool CannotBeFrozenValue, ImmuneToExposureValue, ImmuneToWitherValue;
@@ -142,6 +143,7 @@ public sealed class MonsterModEffects : IHasComponents
             BlightTakenFromPlayerPct = ids.GetValueOrDefault(Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
             BaseSpellSuppressionPct = ids.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct);
             GainFrenzyChargePerQuarterLifeValue = ids.GetValueOrDefault(Stat.GainFrenzyChargeForEachQuarterLifeRemoved);
+            GainPowerChargePerQuarterLifeValue = ids.GetValueOrDefault(Stat.GainPowerChargeForEachQuarterLifeRemoved);
             BaseWardPct = ids.GetValueOrDefault(Stat.MonsterGainBaseWardEqualToTotalMaximumLifePct);
             CorruptBloodOnHitPower = ids.GetValueOrDefault(Stat.BaseCorruptBloodWhenHitPctAverageDamageToDealPerMinutePerStack);
             CorruptBloodOnHitDurationMs = ids.GetValueOrDefault(Stat.CorruptedBloodOnHitDuration);
@@ -748,12 +750,24 @@ public sealed class MonsterModEffects : IHasComponents
                 [baseArmour, flatArmour, incPct, finalPct]), 0, int.MaxValue);
     }
 
+    /// <summary>Maximum life left after <c>maximum_life_%_to_convert_to_maximum_energy_shield</c> (the rogue exile
+    /// Baracus Phraxisanct), at least 1. <see cref="MaxEnergyShield"/> takes the converted part from the life before.
+    /// </summary>
+    public uint LifeAfterConversion(uint life)
+    {
+        int convertPct = Math.Min(100, this[Stat.MaximumLifePctToConvertToMaximumEnergyShield]);
+        return convertPct <= 0 ? life : (uint)Math.Max(1, life * (long)(100 - convertPct) / 100);
+    }
+
     /// <summary>Maximum energy shield from base ES (MonsterTypes.EnergyShield × 40% of base life) plus
     /// <c>maximum_life_%_to_add_as_maximum_energy_shield</c> (Resplendent, of Discipline, of Arcane Energy) scaled by
     /// <c>maximum_energy_shield_+%</c>.</summary>
-    public uint MaxEnergyShield(int baseEnergyShield, uint maxLife)
+    public uint MaxEnergyShield(int baseEnergyShield, uint maxLife) => MaxEnergyShield(baseEnergyShield, maxLife, 0);
+
+    /// <summary>As above, with <paramref name="convertPct"/> of <paramref name="maxLife"/> converted on top.</summary>
+    public uint MaxEnergyShield(int baseEnergyShield, uint maxLife, int convertPct)
     {
-        int addPct = this[Stat.MaximumLifePctToAddAsMaximumEnergyShield];
+        int addPct = Math.Max(0, this[Stat.MaximumLifePctToAddAsMaximumEnergyShield]) + Math.Clamp(convertPct, 0, 100);
         int incPct = this[Stat.MaximumEnergyShieldPlusPct];
         double addedFromLife = maxLife * Math.Max(0, addPct) / 100.0;
         double total = (Math.Max(0, baseEnergyShield) + addedFromLife) * Math.Max(0, 1 + incPct / 100.0);
@@ -957,7 +971,8 @@ public sealed class MonsterModCatalog
         ModCatalog.Mod[] DomainAffixesSupported,
         ModCatalog.Mod[] DomainAffixesAll,
         ModCatalog.Mod[][] InnateByRarity,
-        System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone, int Level, bool Unsupported), (ModCatalog.Mod Mod, int Weight)[]> Pools,
+        System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone,
+            int Level, bool Unsupported, string? SpawnTag), (ModCatalog.Mod Mod, int Weight)[]> Pools,
         System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone), ModTagBits> VarietyTagBits,
         System.Collections.Concurrent.ConcurrentDictionary<ModTagBits, CachedMonsterNames> RareNames);
 
@@ -1169,6 +1184,8 @@ public sealed class MonsterModCatalog
         "MonsterModApplyRandomMark",
         "MonsterModStrongerMinions",
         "MonsterModFlameBeacon", "MonsterModFrostBeacon", "MonsterModLightningBeacon",
+        "MonsterModFleeing",
+        "MonsterModToxicVolatiles",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a
@@ -1234,11 +1251,18 @@ public sealed class MonsterModCatalog
         return [.. result];
     }
 
+    // spawnTag: a tag the spawn adds, which the variety's own row may lack (essence_monster, abyss_monster, an area's
+    // delve_monster); Mods.SpawnWeight_Tags weighs some affixes 0 for it.
     (ModCatalog.Mod Mod, int Weight)[] CachedPool(MonsterModTables tables, MonsterCatalog.Variety variety,
-        MonsterRarity rarity, bool alone, int level, bool unsupported) =>
-        tables.Pools.GetOrAdd((variety.Row, rarity, alone, level, unsupported), key =>
+        MonsterRarity rarity, bool alone, int level, bool unsupported, string? spawnTag = null) =>
+        tables.Pools.GetOrAdd((variety.Row, rarity, alone, level, unsupported, spawnTag), key =>
         {
             var tagBits = TagBitsOf(tables, key.VarietyRow, key.Rarity, key.Alone);
+            if (key.SpawnTag is { } tag)
+            {
+                ushort id = ModTagRegistry.Id(tag);
+                tagBits = tagBits.WithIds([id], id);
+            }
             return Pool(tables, in tagBits, key.Level, key.Unsupported);
         });
 
@@ -1288,7 +1312,9 @@ public sealed class MonsterModCatalog
         int cap = Math.Min(count, Math.Max(1, maxPrefix + maxSuffix));
         int prefixCap = Math.Max(maxPrefix, cap);
         int suffixCap = Math.Max(maxSuffix, cap);
-        var pool = CachedPool(tables, variety, MonsterRarity.Rare, alone: false, level, RollUnsupported);
+        // The carriers here are on the players' side, where of Fleeing's flight never starts.
+        var pool = Array.FindAll(CachedPool(tables, variety, MonsterRarity.Rare, alone: false, level, RollUnsupported),
+            c => c.Mod.Id != "MonsterModFleeing");
         var chosen = new List<ModCatalog.Mod>(cap);
         DrawAffixesCore(chosen, pool, prefixCap, suffixCap, cap, rng, existing: null);
         return RollSortedExplicit(chosen, rng);
@@ -1302,7 +1328,15 @@ public sealed class MonsterModCatalog
     /// not checked (the /mob_mods command).
     /// </summary>
     public MonsterModSet Roll(MonsterCatalog.Variety variety, int level, MonsterRarity rarity, Random rng, bool alone = false,
-        int? count = null, IReadOnlyList<ModCatalog.Mod>? forced = null)
+        int? count = null, IReadOnlyList<ModCatalog.Mod>? forced = null) =>
+        Roll(variety, level, rarity, rng, alone, count, forced, spawnTag: null);
+
+    /// <summary><see cref="Roll(MonsterCatalog.Variety, int, MonsterRarity, Random, bool, int?,
+    /// IReadOnlyList{ModCatalog.Mod}?)"/>
+    /// for a spawn that adds <paramref name="spawnTag"/> to the monster's tags (essence_monster, abyss_monster,
+    /// delve_monster).</summary>
+    public MonsterModSet Roll(MonsterCatalog.Variety variety, int level, MonsterRarity rarity, Random rng, bool alone,
+        int? count, IReadOnlyList<ModCatalog.Mod>? forced, string? spawnTag)
     {
         var tables = CurrentTables();
         var innateMods = (uint)rarity < (uint)tables.InnateByRarity.Length ? tables.InnateByRarity[(int)rarity] : [];
@@ -1314,7 +1348,7 @@ public sealed class MonsterModCatalog
             {
                 chosen ??= new List<ModCatalog.Mod>(target);
                 var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
-                var pool = CachedPool(tables, variety, rarity, alone, level, RollUnsupported);
+                var pool = CachedPool(tables, variety, rarity, alone, level, RollUnsupported, spawnTag);
                 DrawAffixesCore(chosen, pool, maxPrefix, maxSuffix, target, rng, existing: null);
             }
         }
@@ -1413,7 +1447,10 @@ public sealed class MonsterModCatalog
     }
 
     public MonsterModSet AddRareAffixes(MonsterModSet set, MonsterCatalog.Variety variety, int level, int count,
-        Random rng, bool alone)
+        Random rng, bool alone) => AddRareAffixes(set, variety, level, count, rng, alone, spawnTag: null);
+
+    public MonsterModSet AddRareAffixes(MonsterModSet set, MonsterCatalog.Variety variety, int level, int count,
+        Random rng, bool alone, string? spawnTag)
     {
         if (count <= 0) return set;
         var tables = CurrentTables();
@@ -1421,7 +1458,7 @@ public sealed class MonsterModCatalog
         for (int i = 0; i < set.Mods.Count; i++)
             if (mods.ByHash(set.Mods[i].Hash) is { } found) existingList.Add(found);
         var existing = existingList.Count == 0 ? null : existingList.ToArray();
-        var pool = CachedPool(tables, variety, MonsterRarity.Rare, alone, level, RollUnsupported);
+        var pool = CachedPool(tables, variety, MonsterRarity.Rare, alone, level, RollUnsupported, spawnTag);
         var (maxPrefix, maxSuffix) = MaxAffixes(MonsterRarity.Rare);
         var chosen = new List<ModCatalog.Mod>(count);
         DrawAffixesCore(chosen, pool, maxPrefix, maxSuffix, count, rng, existing);
@@ -1440,10 +1477,24 @@ public sealed class MonsterModCatalog
     /// tags, or above its level: The Coast's small Savage Crabs can be Blurred, the large one cannot); then the ones of
     /// its name and tags, rolled once. Call under a lock on <paramref name="shared"/>.
     /// </summary>
-    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety, int level, Random rng)
+    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety,
+        int level, Random rng) =>
+        SharedMagic(shared, variety, level, rng, spawnTag: null);
+
+    /// <summary><see cref="SharedMagic"/> for a spawn that adds <paramref name="spawnTag"/>: the shared sets are keyed
+    /// per tag, so a set rolled without the tag is never handed to a tagged monster of the same name, and the fits
+    /// check weighs the tag's own zero-weight affixes out.</summary>
+    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety,
+        int level,
+        Random rng, string? spawnTag)
     {
         var tables = CurrentTables();
         var tagBits = TagBitsOf(tables, variety.Row, MonsterRarity.Magic, alone: false);
+        if (spawnTag is { } tag)
+        {
+            ushort id = ModTagRegistry.Id(tag);
+            tagBits = tagBits.WithIds([id], id);
+        }
         bool Fits(MonsterModSet candidate)
         {
             var list = candidate.Mods;
@@ -1455,11 +1506,15 @@ public sealed class MonsterModCatalog
             }
             return true;
         }
-        if (shared.TryGetValue(variety.Name, out var set) && Fits(set)) return set;
-        var tags = TagsOf(variety, MonsterRarity.Magic, alone: false);
-        string key = variety.Name + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
-        if (!shared.TryGetValue(key, out set)) shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng);
-        shared.TryAdd(variety.Name, set);
+        string nameKey = spawnTag is null ? variety.Name : $"{variety.Name}|{spawnTag}";
+        if (shared.TryGetValue(nameKey, out var set) && Fits(set)) return set;
+        var tags = TagsOf(variety, MonsterRarity.Magic, alone: false).ToList();
+        if (spawnTag is { } spawn) tags.Add(spawn);
+        string key = nameKey + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
+        if (!shared.TryGetValue(key, out set))
+            shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng, alone: false,
+                count: null, forced: null, spawnTag);
+        shared.TryAdd(nameKey, set);
         return set;
     }
 

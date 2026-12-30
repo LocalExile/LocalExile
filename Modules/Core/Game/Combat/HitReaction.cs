@@ -142,8 +142,15 @@ public static class HitReaction
         return true;
     }
 
-    public static double Threshold(SpawnedMonster m) =>
-        (m.MaxLifeWithoutParty ?? m.MaxLife) * Math.Max(.01, 1 + m.Effects.StunThresholdPlusPct / 100d);
+    public static double Threshold(SpawnedMonster m)
+    {
+        double basis = m.MaxLifeWithoutParty ?? m.MaxLife;
+        // stun_threshold_based_on_energy_shield_instead_of_life, without the party's share as with life.
+        if (m.LifeConvertedToShield && m.Effects[Stat.StunThresholdBasedOnEnergyShieldInsteadOfLife] != 0
+            && Game.MonsterEnergyShieldOf(m).Max is > 0 and var shield)
+            basis = Game.SoloMonsterShield(m, shield);
+        return basis * Math.Max(.01, 1 + m.Effects.StunThresholdPlusPct / 100d);
+    }
 
     /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
     public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random) =>
@@ -426,7 +433,7 @@ public static partial class Game
     static StunHit OwnerStun(Player player, int effect, SpawnedMonster m, int damage, DamagePacket mitigated, bool melee,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own,
         uint? lifeBefore = null, int? localStunReduction = null, string? weaponClass = null,
-        Func<uint, int>? ownLookup = null, DamagePacket? takenOverride = null)
+        Func<uint, int>? ownLookup = null, DamagePacket? takenOverride = null, bool secondary = false)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
         var taken = takenOverride ?? MonsterTakenComponents(m, mitigated, spell);
@@ -437,11 +444,11 @@ public static partial class Game
         double stunning = total <= 0 || coldCritical || Get(Stat.CannotStun) > 0 ? 0
             : HitReaction.StunningDamage(damage, taken[DamageType.Physical].Max / total, melee,
                 taken[DamageType.Fire].Max / total, Get(Stat.PassiveSkillHitsStunAsIfDealingMeleeFireDamagePlusPctFinal));
-        int local = spell ? 0 : localStunReduction ?? MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0;
+        int local = spell || secondary ? 0 : localStunReduction ?? MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0;
         // Sample before the caller applies this hit: a damaging hit can leave its previously full-life target injured.
         uint preLife = lifeBefore ?? m.Life;
         bool fullLife = preLife > 0 && preLife == m.MaxLife;
-        bool tinctureWeapon = !spell && Get(Stat.TinctureApplied) != 0;
+        bool tinctureWeapon = !spell && !secondary && Get(Stat.TinctureApplied) != 0;
         long duration = (long)Get(Stat.BaseStunDurationPlusPct)
             + (tinctureWeapon ? Get(Stat.StunDurationPlusPctWithTincturedWeapons) : 0)
             + (fullLife ? Get(Stat.StunDurationPlusPctVsEnemiesThatAreOnFullLife) : 0)
@@ -457,7 +464,7 @@ public static partial class Game
         if (effect >= 0 && lightningReduction != 0 && SkillsFor(player).HasType(effect, "Lightning"))
             thresholdReduction += lightningReduction;
         int finalDuration = 0;
-        if (!spell)
+        if (!spell && !secondary)
         {
             weaponClass ??= WeaponFor(player).ItemClass;
             bool twoHandedMelee = IsTwoHandMeleeClass(weaponClass);
@@ -479,7 +486,7 @@ public static partial class Game
         bool guaranteed = stunning > 0 && (Get(Stat.AlwaysStun) > 0
             || fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
                 || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0));
-        bool attack = !spell && (effect < 0 || SkillsFor(player).IsAttack(effect));
+        bool attack = !spell && !secondary && (effect < 0 || SkillsFor(player).IsAttack(effect));
         int aggravateBleedChance = attack && Get(Stat.KeystoneCrimsonDance) == 0
             ? Math.Clamp(Get(Stat.AggravateBleedingOnAttackStunChancePct), 0, 100) : 0;
         Action<double>? chillOnStun = null;

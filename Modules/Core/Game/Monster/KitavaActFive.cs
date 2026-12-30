@@ -29,8 +29,7 @@ static class KitavaActFive
     const ushort SinPickupFlags = 0x8001;
     static (double FadeAt, double LockDuration) PickupTiming(Player p)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
-            ?? Game.SkillsFor(p).ClassFor(p.Character.ClassRow).AnimatedObject;
+        string ao = Game.PlayerAnimatedObject(p);
         double knockdown = (Animations.ClipLengthMs(ao, "knock_down_01")
             ?? Animations.ClipLengthMs(ao, "knocked_down_01")) is int ms and > 0
             ? ms / 1000d
@@ -771,9 +770,11 @@ static class KitavaActFive
                     var origin = ModelCell(hand.X, hand.Y);
                     var to = MonsterCombos.ComboMortarTarget((anchor.X, anchor.Y), origin, aim, 0, projectile.SpreadRadius, seq, id, index++);
                     var rock = attack with { Release = new(clip.Animation, release, hand, false) };
+                    var party = new PartyShot();
                     foreach (var p in Present.Where(Awake))
-                        LaunchMonsterProjectile(p, id, body, rock, shot, generation, to, now + attack.Seconds * release,
-                            seq, releasedFrom: origin, hideVisual: p != c);
+                        LaunchPartyMonsterProjectile(p, id, body, rock, shot, generation, to,
+                            now + attack.Seconds * release,
+                            seq, releasedFrom: origin, hideVisual: p != c, party: party);
                 }
                 return;
             }

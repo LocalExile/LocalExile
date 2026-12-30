@@ -95,6 +95,8 @@ public static partial class VaalSideAreas
             if (!QuestObject.CanSerialize(components, haveStateMachine: false)) return null;
             string model = row.Texts("AOFiles").FirstOrDefault(s => !string.IsNullOrEmpty(s))
                 ?? "Metadata/Chests/VaalChests/VaalChest.ao";
+            // SideAreaChest has transitionable_num_states = 1 in client.db; state 2 is accepted by the 3.29 client
+            // matching EnsureVessel.
             int states = Math.Max(2, ot.IntOrNull("transitionable_num_states") ?? 2);
             string name = row.Text("Name") ?? "Vaal Vessel";
             CachedVesselDef = new(VaalVesselType, name, model, components, states);
@@ -458,27 +460,34 @@ public static partial class VaalSideAreas
                     && !ClientHasQuestFlag(member, "DefeatedBoss"))
                     await SetQuestFlags(member, ["DefeatedBoss"]);
                 if (!notify || !CurrentViewer(member, instance) || state.Id != vesselId) continue;
+                if (ResolveVesselDef() is not { } def) continue;
+                int chestIndex = ComponentIndex(def.Components, "Chest");
+                int interactionIndex = ComponentIndex(def.Components, "InteractionAction");
                 bool openedNow = instance.ChestOpened(state.X, state.Y);
                 if (openedNow)
                 {
                     // An already-opened vessel must stay opened with interaction disabled for late viewers.
-                    bool chestOk = await PrivateResult(member, () => SendWorldRecord(member, vesselId,
-                        () => InstanceEntities.ComponentUpdate(vesselId, 3, [1, 0, 0]),
-                        $"0x02bc Vaal Vessel 0x{vesselId:x} already opened (late viewer)"));
-                    bool interactionOk = chestOk && await PrivateResult(member, () => SendWorldRecord(member, vesselId,
-                        () => InstanceEntities.ComponentUpdate(vesselId, 6, [0]),
-                        $"0x02bc Vaal Vessel 0x{vesselId:x} InteractionAction → 0 (already opened)"));
-                    delivered = interactionOk;
+                    bool chestOk = chestIndex < 0 || await PrivateResult(member, () => SendWorldRecord(member, vesselId,
+                        () => InstanceProtocol.ChestUpdate(vesselId, opened: true, locked: false, stage: 0, openerId: 0),
+                        $"0x01bd Vaal Vessel 0x{vesselId:x} already opened (late viewer)"));
+                    bool interactionOk = chestOk && (interactionIndex < 0 || await PrivateResult(member, () => SendWorldRecord(member, vesselId,
+                        () => InstanceEntities.ComponentUpdate(vesselId, (byte)interactionIndex, [0]),
+                        $"0x02bc Vaal Vessel 0x{vesselId:x} InteractionAction → 0 (already opened)")));
+                    int transitionIndex = ComponentIndex(def.Components, "Transitionable");
+                    bool transitionOk = interactionOk && (transitionIndex < 0 || await PrivateResult(member, () => SendWorldRecord(member, vesselId,
+                        () => InstanceEntities.TransitionableUpdate(vesselId, (byte)transitionIndex, (byte)def.States),
+                        $"0x02bc Vaal Vessel 0x{vesselId:x} Transitionable → {def.States} (already opened)")));
+                    delivered = transitionOk;
                 }
                 else
                 {
-                    // 3.29 0x02bc component 3 (Chest: no-op/synchronises the chest) and component 6 (InteractionAction = 1).
-                    bool chestOk = await PrivateResult(member, () => SendWorldRecord(member, vesselId,
-                        () => InstanceEntities.ComponentUpdate(vesselId, 3, [0, 0, 0]),
+                    // In-place 0x02bc updates for Chest (no-op/synchronises the chest) and InteractionAction = 1.
+                    bool chestOk = chestIndex < 0 || await PrivateResult(member, () => SendWorldRecord(member, vesselId,
+                        () => InstanceEntities.ComponentUpdate(vesselId, (byte)chestIndex, [0, 0, 0]),
                         $"0x02bc Vaal Vessel 0x{vesselId:x} unlocked (side-area boss defeated)"));
-                    bool interactionOk = chestOk && await PrivateResult(member, () => SendWorldRecord(member, vesselId,
-                        () => InstanceEntities.ComponentUpdate(vesselId, 6, [1]),
-                        $"0x02bc Vaal Vessel 0x{vesselId:x} InteractionAction → 1"));
+                    bool interactionOk = chestOk && (interactionIndex < 0 || await PrivateResult(member, () => SendWorldRecord(member, vesselId,
+                        () => InstanceEntities.ComponentUpdate(vesselId, (byte)interactionIndex, [1]),
+                        $"0x02bc Vaal Vessel 0x{vesselId:x} InteractionAction → 1")));
                     delivered = interactionOk;
                 }
             }
@@ -584,7 +593,7 @@ public static partial class VaalSideAreas
                 InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, state.X, state.Y, use.SkillId, use.Sequence, use.Flags,
                     targetObjectId: state.Id), null, still: () => PlayerActionCurrent(player, action));
         if (arrive > now) await AreaDelay(player, arrive - now);
-        uint oldId, openedId;
+        uint vesselId;
         try
         {
             await state.Gate.WaitAsync();
@@ -599,34 +608,23 @@ public static partial class VaalSideAreas
                 if (SideBossAlive(player)) return true;
                 if (!instance.OpenChest(state.X, state.Y)) return true;
                 RecordOpenedChest(player);
-                oldId = state.Id;
-                openedId = instance.World.TakeObjectId();
-                state.Id = openedId;
-                state.Shown = false;
-                state.CreateCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                vesselId = state.Id;
             }
             finally { state.Gate.Release(); }
-            // The instance already owns the open receipt. Retrying its visual replacement must never roll loot twice.
-            bool admitted = false;
-            try
-            {
-                await SendWorldRemoval(player, oldId, null);
-                var blob = new QuestObject(state.X, state.Y, def.Components, state.Rotation, state.Z, def.Model,
-                    TransitionState: (byte)def.States, Opened: true) { InteractionFlags = 0 }.Blob();
-                admitted = await SendWorldCreate(player, openedId,
-                    () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(def.Id), blob),
-                    $"0x02bb Vaal Vessel 0x{openedId:x} opened at ({state.X}, {state.Y})", wake: true, awaitBirth: false);
-            }
-            finally { await FinishVesselCreate(state, player, admitted, unlocked: true); }
-            foreach (var member in Program.InGame.Keys)
-            {
-                if (!ReferenceEquals(member.Instance, instance)) continue;
-                member.RemoveBlocker(oldId);
-                RegisterVesselBlocker(member, openedId, state.X, state.Y, def);
-            }
+            // Open in place (no removal/recreation or 0x01b2): retail 3.30 sends S→C 0x01bd (opened=1, locked=0, stage=0).
+            // Only send in-place 0x02bc updates for components actually present on the vessel type.
+            await ChestAnimations.Open(player, vesselId, locked: false);
+            int interactionIndex = ComponentIndex(def.Components, "InteractionAction");
+            if (interactionIndex >= 0)
+                await SendWorldRecord(player, vesselId,
+                    () => InstanceEntities.ComponentUpdate(vesselId, (byte)interactionIndex, [0]),
+                    $"0x02bc Vaal Vessel 0x{vesselId:x} InteractionAction → 0 (opened)");
+            int transitionableIndex = ComponentIndex(def.Components, "Transitionable");
+            if (transitionableIndex >= 0)
+                await SendWorldRecord(player, vesselId,
+                    () => InstanceEntities.TransitionableUpdate(vesselId, (byte)transitionableIndex, (byte)def.States),
+                    $"0x02bc Vaal Vessel 0x{vesselId:x} Transitionable → {def.States} (opened)");
             await DropVesselLoot(player, state, def);
-            if (admitted && def.Components.Contains("Animated"))
-                await ChestAnimations.PlayOpen(player, openedId, 0);
             foreach (var member in instance.PlayersExcept(player.Id).Prepend(player))
                 if (member.Instance == instance) await EndPortal(member, state);
         }
@@ -636,6 +634,14 @@ public static partial class VaalSideAreas
                 still: () => PlayerActionCurrent(player, action));
         }
         return true;
+    }
+
+    static int ComponentIndex(IReadOnlyList<string> components, string name)
+    {
+        for (int i = 0; i < components.Count; i++)
+            if (string.Equals(components[i], name, StringComparison.OrdinalIgnoreCase))
+                return i;
+        return -1;
     }
 
     static void RegisterVesselBlocker(Player player, uint id, int x, int y, VesselDef def)
@@ -731,13 +737,18 @@ public static partial class VaalSideAreas
         GameEvents.RunChestDrops(player, "vaal_vessel", def.Id, allDrops);
         if (allDrops.Count == 0) return;
         DuplicateVesselRewards(mods, allDrops, rng);
+        var placed = new List<(uint Id, WorldItemObject Item, string Log)>();
         foreach (var drop in ItemDrops.Stacked(allDrops))
         {
             var at = player.Layout.Near((vessel.X + rng.Next(-4, 5), vessel.Y + rng.Next(-4, 5)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"Vaal Vessel drops {drop.Type.Name}", justDropped: true);
+            if (id == 0) continue;
+            placed.Add((id, ground, $"Vaal Vessel drops {drop.Type.Name}"));
         }
+        if (placed.Count > 0)
+            await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds,
+                ChestAnimations.ChestFountainIntervalSeconds);
     }
 
     static void DuplicateVesselRewards(MapMods? mods, List<ItemDrops.Drop> drops, Random rng)

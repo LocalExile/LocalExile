@@ -59,7 +59,11 @@ public sealed partial class UltimatumModule
             { NoContact = true, Damage = DamagePacket.Empty, Effect = effect }, 0)).ToArray();
         uint id = await SpawnMonster(p, config.Variety, live.Level, MonsterRarity.Normal, at.X, at.Y,
             extraKit: skills, instanceOwned: true, scripted: true, nonBlocking: true,
-            owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; body.Attack = skills.FirstOrDefault()?.Attack; });
+            owned: (admitted, body) =>
+            {
+                live.Members.TryAdd(admitted, 0); body.NoRewards = true; body.DamageImmune = true;
+                body.Attack = skills.FirstOrDefault()?.Attack;
+            });
         if (id == 0) throw new InvalidDataException($"Ultimatum daemon {config.Variety.Id} could not be spawned");
         double until = config.Kind switch
         {

@@ -169,8 +169,12 @@ public static partial class Game
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, Player.StashBlockerSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 stash ({use}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
+        var area = player.Area;
+        var instance = player.Instance;
         if (arrive > now) await AreaDelay(player, arrive - now);
-        bool Current() => PlayerActionCurrent(player, action) && player.StashObject == use.TargetId
+        bool Current() => !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && PlayerActionCurrent(player, action) && player.StashObject == use.TargetId
             && player.StashAt == at
             && GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
         NpcDialogue request;
@@ -178,13 +182,15 @@ public static partial class Game
         {
             if (!Current()) return;
             request = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
-            player.BenchOpen = false;
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
+        long closeGen = await CloseBenchStateOnSendGate(player);
+        if (!Current()) return;
         if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash",
             action, request) is not { } closed) return;
-        await RefreshBenchBalance(player, clear: true, still: () => closed.Current() && Current());
+        await RefreshBenchBalance(player, clear: true,
+            still: () => closed.Current() && Current() && NoBenchOpenSince(player, closeGen));
         lock (player.Npcs)
         {
             // Choosing another NPC option during cancellation need not start a new walk.
@@ -240,17 +246,18 @@ public static partial class Game
         int action = player.ActionCount;
         lock (player.Npcs)
         {
-            if (player.Closed || player.LeavingArea || player.Sale is not null
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Sale is not null
                 || dialogue.TryClose() is not { } closing) return;
             closed = closing;
             player.StashOpen = false;
             player.GuildStashOpen = false;
-            player.BenchOpen = false;
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
-        bool Current() => closed.Current() && PlayerActionCurrent(player, action)
-            && !player.StashOpen && !player.GuildStashOpen && !player.BenchOpen && player.ModuleWindow is null;
+        long closeGen = await CloseBenchStateOnSendGate(player);
+        bool Current() => closed.Current() && player.PlayerLife > 0 && PlayerActionCurrent(player, action)
+            && !player.StashOpen && !player.GuildStashOpen && !Volatile.Read(ref player.BenchOpen)
+            && player.ModuleWindow is null;
         await closed.SendClose("0x0084 close NPC dialogue for async-trade stash");
         if (player.Character.Ssf)
         {
@@ -258,7 +265,8 @@ public static partial class Game
                 "0x0017 async-trade refused (SSF)", still: Current);
             return;
         }
-        await RefreshBenchBalance(player, clear: true, still: Current);
+        await RefreshBenchBalance(player, clear: true,
+            still: () => Current() && NoBenchOpenSince(player, closeGen));
         if (!Current()) return;
         bool Admit()
         {

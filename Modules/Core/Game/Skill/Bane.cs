@@ -115,7 +115,7 @@ public static partial class Game
     {
         if (CastMs(player, gem.Effect, skill) is not int milliseconds) return;
         double delay = milliseconds / 1000d
-            * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+            * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
         double contact = AreaTime(player) + delay;
         while (player.Paused || AreaTime(player) < contact)
         {

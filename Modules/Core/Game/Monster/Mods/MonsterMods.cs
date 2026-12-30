@@ -213,6 +213,8 @@ public static partial class Game
             AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit", "MonsterModFinalGasp", "MonsterModTreantHorde" },
         };
         MonsterModRolls.WarmUp();
+        LegionVarietyRows = GameServer.Core.ClientTables.TableOrEmpty("LegionMonsterVarieties")
+            .Select(r => r.Int("MonsterVarietiesKey")).ToHashSet();
         LoadMonsterChargesData();
         LoadMonsterAurasData();
         LoadMonsterGroundAndMarkModData();
@@ -250,22 +252,32 @@ public static partial class Game
     /// <summary>The mods a new monster gets: <paramref name="kept"/> (a monster of a kept instance, a /mob_mods
     /// choice) when it has any, else freshly rolled for its rarity. Area packs pass <paramref name="alone"/> false;
     /// their magic monsters share one roll per monster name in the instance.</summary>
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
         MonsterModSet? kept, bool alone) =>
         MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods: 0);
 
     /// <summary>Overload allowing an area/cell to grant additional modifiers to magic monsters
     /// (<c>map_magic_monster_num_additional_modifiers</c>).</summary>
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
         MonsterModSet? kept, bool alone, int extraMagicMods) =>
         MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods: 0);
 
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
-        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods)
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods) =>
+        MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods, spawnTag: null);
+
+    /// <summary>Overload for a spawn that adds a tag to the monster's tags, such as an essence's monster.</summary>
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods, string? spawnTag)
     {
         if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
             || kept is not null && rarity == MonsterRarity.Normal) return kept;
         var rolls = MonsterModRolls;
+        spawnTag ??= MonsterSpawnTag(player, variety);
         int magicExtra = rarity == MonsterRarity.Magic
             ? Math.Max(0, extraMagicMods + (MapModsOf(player)?.Get(Stat.MapMagicMonsterNumAdditionalModifiers) ?? 0))
             : 0;
@@ -277,40 +289,59 @@ public static partial class Game
         {
             var rng = AreaRng(player);
             int count = ActorScale.Saturate(MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
-            return rolls.Roll(variety, level, rarity, rng, alone, count: count);
+            return rolls.Roll(variety, level, rarity, rng, alone, count, forced: null, spawnTag);
         }
-        if (rarity != MonsterRarity.Magic) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
+        if (rarity != MonsterRarity.Magic)
+            return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
         if (magicExtra == 0)
         {
-            if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
+            if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone,
+                count: null, forced: null, spawnTag);
             var shared = MagicModsOf.GetValue(player.Instance, _ => []);
-            lock (shared) return rolls.SharedMagic(shared, variety, level, AreaRng(player));
+            lock (shared) return rolls.SharedMagic(shared, variety, level, AreaRng(player), spawnTag);
         }
         int want = 1 + magicExtra;
-        if (alone) return RollMagicWithExtra(rolls, variety, level, want, alone: true, AreaRng(player));
+        if (alone) return RollMagicWithExtra(rolls, variety, level, want, alone: true, AreaRng(player), spawnTag);
         var sharedExtra = MagicModsOf.GetValue(player.Instance, _ => []);
-        string key = $"{variety.Name}|+{magicExtra}";
+        string key = $"{variety.Name}|+{magicExtra}|{spawnTag ?? ""}";
         lock (sharedExtra)
         {
-            var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone: false);
+            var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone: false).ToHashSet();
+            if (spawnTag is { } tag) tags.Add(tag);
             bool Fits(MonsterModSet s) => s.Affixes.All(a => rolls.Mods.ByHash(a.Hash) is { } m && m.Level <= level && m.WeightFor(tags) > 0);
             if (sharedExtra.TryGetValue(key, out var existing) && Fits(existing)) return existing;
             string scopedKey = key + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
             if (!sharedExtra.TryGetValue(scopedKey, out existing))
-                sharedExtra[scopedKey] = existing = RollMagicWithExtra(rolls, variety, level, want, alone: false, AreaRng(player));
+                sharedExtra[scopedKey] = existing = RollMagicWithExtra(rolls, variety, level, want,
+                    alone: false, AreaRng(player), spawnTag);
             sharedExtra.TryAdd(key, existing);
             return existing;
         }
     }
 
-    static MonsterModSet RollMagicWithExtra(MonsterModCatalog rolls, MonsterCatalog.Variety variety, int level, int want, bool alone, Random rng)
+    static HashSet<int> LegionVarietyRows = [];
+
+    /// <summary>The tag an area or encounter adds to its monsters' spawn tags: a LegionMonsterVarieties monster is a
+    /// legion_monster (the Faridun soldiers' rows lack the tag), every monster of the Azurite Mine a delve_monster,
+    /// every Abyss monster an abyss_monster. An imprisoned essence monster's essence_monster is passed by
+    /// its caller.</summary>
+    internal static string? MonsterSpawnTag(Player player, MonsterCatalog.Variety variety) =>
+        LegionVarietyRows.Contains(variety.Row) ? "legion_monster"
+        : player.Layout.Id == "Delve_Main" ? "delve_monster"
+        : variety.BaseType.StartsWith("Metadata/Monsters/LeagueAbyss", StringComparison.Ordinal) ? "abyss_monster"
+        : null;
+
+    static MonsterModSet RollMagicWithExtra(MonsterModCatalog rolls, MonsterCatalog.Variety variety, int level,
+        int want, bool alone,
+        Random rng, string? spawnTag = null)
     {
-        var set = rolls.Roll(variety, level, MonsterRarity.Magic, rng, alone, count: want);
+        var set = rolls.Roll(variety, level, MonsterRarity.Magic, rng, alone, count: want, forced: null, spawnTag);
         var currentAffixes = set.Affixes.ToList();
         if (currentAffixes.Count >= want) return set;
         // Rarity.dat caps magic prefix+suffix at 1+1=2; when a map/cell grants +2 additional magic mods (want=3),
         // draw remaining distinct-family mods from the monster's pool so all requested affixes apply.
-        var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone);
+        var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone).ToHashSet();
+        if (spawnTag is { } tag) tags.Add(tag);
         var pool = rolls.Pool(tags, level, rolls.RollUnsupported);
         var chosen = currentAffixes.Select(a => rolls.Mods.ByHash(a.Hash)).OfType<ModCatalog.Mod>().ToList();
         var all = set.Mods.ToList();
@@ -1136,7 +1167,8 @@ public static partial class Game
     static void ApplyMonsterBlockedDamageLocked(Player player, SpawnedMonster monster, int percent, int damage,
         int chaosDamage, double now, (int X, int Y)? allyAt = null, bool ignoresProximityShield = false,
         bool bypassesShell = false, bool cannotKill = false, bool byMinion = false, bool byTotem = false,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false, bool partyScaled = false)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false, bool partyScaled = false,
+        Action? onAccepted = null)
     {
         System.Diagnostics.Debug.Assert(percent > 0);
         if (damage <= 0 || monster is { Dead: true } or { Life: 0 } or { Invulnerable: true }
@@ -1150,6 +1182,7 @@ public static partial class Game
         factor *= Math.Max(0, 1 + monster.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] / 100d);
         damage = ActorScale.Saturate((long)Math.Round(damage * factor));
         if (damage <= 0 || AvoidsMonsterHit(monster)) return;
+        onAccepted?.Invoke();
         chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * factor)));
         int afterFrost = AbsorbMercenaryFrostShieldLocked(player, monster, damage, ref chaosDamage, allyAt, now);
         int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, monster, afterFrost, ref chaosDamage, now);
@@ -1667,6 +1700,16 @@ public static partial class Game
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
+    static void GainMonsterLifeOnHitLocked(GameArea area, uint id, SpawnedMonster monster, int amount)
+    {
+        var effects = monster.Effects;
+        if (monster.Dead || monster.Life == 0 || LifeRecovery.NonLeechBlocked(key => effects[key])) return;
+        uint ceiling = MonsterRecoveryCeiling(monster, monster.Life, monster.MaxLife);
+        if (monster.Life >= ceiling) return;
+        monster.Life = (uint)Math.Min(ceiling, monster.Life + (long)amount);
+        area.Life.Set(id, AreaLife.LifePool, monster.Life);
+    }
+
     internal static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount,
         double instantPct = 0)
     {
@@ -1736,6 +1779,7 @@ public static partial class Game
             flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute]
                 + (long)effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance]
                     * Math.Max(0, effects[Stat.UncappedFireDamageResistancePct]);
+            flatPerMinute += MonsterRejuvenationPerMinute(m, now);
         }
         var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
         if (rejuvenation is { } expired && expired.End <= now - seconds)

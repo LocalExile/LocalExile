@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core;
@@ -1440,58 +1441,97 @@ public static class EldritchInfluence
         }
     }
 
+    // The map device walks the influence rows in order. Party credit can skip earlier rows, leaving
+    // the client on a story step even after the server has unlocked the repeatable track.
+    internal static List<int>? AddStoryPrerequisites(Player player, PrimordialBoss boss, List<int>? pending)
+    {
+        if (!_steps.TryGetValue(boss, out var steps)) return pending;
+        var flags = player.Character.LeagueQuestFlags;
+        lock (flags)
+        {
+            bool reached = false;
+            for (int i = steps.Count - 1; i >= 0; i--)
+            {
+                var step = steps[i];
+                int flag = step.RequiredLeagueFlag;
+                // Step zero is the beacon, earned separately from boss credit.
+                if (step.Progress == 0 || flag is <= 0 or UnusedLeagueFlagSentinel) continue;
+                if (flags.Contains(flag) || pending?.Contains(flag) == true) reached = true;
+                else if (reached) (pending ??= []).Add(flag);
+            }
+        }
+        return pending;
+    }
+
+    internal static bool IsPrimordialBoss(string varietyId) =>
+        varietyId is InfiniteHungerVariety or BlackStarVariety or EaterOfWorldsVariety or SearingExarchVariety;
+
     /// <summary>Handles kills of The Infinite Hunger, The Black Star, The Eater of Worlds, and The Searing Exarch:
     /// sets completion LQFs (<c>207</c>, <c>323</c>, <c>212+221</c>, <c>328+222</c>), clears transient arena/portal
     /// quest flags, and unlocks Voidstone Slot 2 (<c>LQF 708</c>) once BOTH <c>221</c> and <c>222</c> are earned.</summary>
-    public static async Task OnPrimordialBossKilled(Player player, string varietyId, IReadOnlyList<Player> peers)
-    {
-        if (varietyId is not (InfiniteHungerVariety or BlackStarVariety or EaterOfWorldsVariety or SearingExarchVariety))
-            return;
+    public static Task OnPrimordialBossKilled(Player player, string varietyId, IReadOnlyList<Player> peers) =>
+        IsPrimordialBoss(varietyId) ? GrantBossProgress(player, varietyId, peers) : Task.CompletedTask;
 
-        foreach (var peer in peers)
+    static async Task GrantBossProgress(Player player, string varietyId, IReadOnlyList<Player> peers)
+    {
+        // A dead spectator must not become eligible while another recipient's send is pending.
+        var recipients = peers.Where(peer => AtlasFeature.EligibleForBossProgress(peer, player)).ToArray();
+        foreach (var peer in recipients)
         {
+            if (!AtlasFeature.EligibleForBossProgress(peer, player)) continue;
             var setLqfs = new List<int>();
             var clearQfs = new List<string>();
             switch (varietyId)
             {
                 case InfiniteHungerVariety:
-                    if (!peer.Character.LeagueQuestFlags.Contains(LqfTangleMiniBossDefeated))
+                    if (!peer.Character.HasLeagueQuestFlag(LqfTangleMiniBossDefeated))
                         setLqfs.Add(LqfTangleMiniBossDefeated);
                     clearQfs.AddRange([QfTanglePortalsOpen, QfPickUpTangleKey, QfHaveTangleKey1, QfTangleDefeatMapBoss]);
                     break;
                 case BlackStarVariety:
-                    if (!peer.Character.LeagueQuestFlags.Contains(LqfCleansingFireMiniBossDefeated))
+                    if (!peer.Character.HasLeagueQuestFlag(LqfCleansingFireMiniBossDefeated))
                         setLqfs.Add(LqfCleansingFireMiniBossDefeated);
                     clearQfs.AddRange([QfCleansingPortalsOpen, QfPickUpCleansingKey, QfHaveCleansingKey1, QfCleansingDefeatMapBoss]);
                     break;
                 case EaterOfWorldsVariety:
-                    if (!peer.Character.LeagueQuestFlags.Contains(LqfTangleBossDefeated))
+                    if (!peer.Character.HasLeagueQuestFlag(LqfTangleBossDefeated))
                         setLqfs.Add(LqfTangleBossDefeated);
-                    if (!peer.Character.LeagueQuestFlags.Contains(LqfTangleWatchstone))
+                    if (!peer.Character.HasLeagueQuestFlag(LqfTangleWatchstone))
                         setLqfs.Add(LqfTangleWatchstone);
-                    if (peer.Character.LeagueQuestFlags.Contains(LqfCleansingFireWatchstone)
-                        && !peer.Character.LeagueQuestFlags.Contains(LqfEldritchVoidstoneSlot2))
+                    if (peer.Character.HasLeagueQuestFlag(LqfCleansingFireWatchstone)
+                        && !peer.Character.HasLeagueQuestFlag(LqfEldritchVoidstoneSlot2))
                         setLqfs.Add(LqfEldritchVoidstoneSlot2);
                     clearQfs.AddRange([QfTanglePortalsOpen, QfPickUpTangleKey, QfHaveTangleKey2, QfTangleDefeatMapBoss]);
                     break;
                 case SearingExarchVariety:
-                    if (!peer.Character.LeagueQuestFlags.Contains(LqfCleansingFireBossDefeated))
+                    if (!peer.Character.HasLeagueQuestFlag(LqfCleansingFireBossDefeated))
                         setLqfs.Add(LqfCleansingFireBossDefeated);
-                    if (!peer.Character.LeagueQuestFlags.Contains(LqfCleansingFireWatchstone))
+                    if (!peer.Character.HasLeagueQuestFlag(LqfCleansingFireWatchstone))
                         setLqfs.Add(LqfCleansingFireWatchstone);
-                    if (peer.Character.LeagueQuestFlags.Contains(LqfTangleWatchstone)
-                        && !peer.Character.LeagueQuestFlags.Contains(LqfEldritchVoidstoneSlot2))
+                    if (peer.Character.HasLeagueQuestFlag(LqfTangleWatchstone)
+                        && !peer.Character.HasLeagueQuestFlag(LqfEldritchVoidstoneSlot2))
                         setLqfs.Add(LqfEldritchVoidstoneSlot2);
                     clearQfs.AddRange([QfCleansingPortalsOpen, QfPickUpCleansingKey, QfHaveCleansingKey2, QfCleansingDefeatMapBoss]);
                     break;
             }
-            if (setLqfs.Count > 0)
-                await SetLeagueQuestFlags(peer, setLqfs, on: true);
-            var activeClear = clearQfs.Where(f => peer.Character.HasQuestFlag(f)).ToList();
-            if (activeClear.Count > 0)
-                await SetQuestFlags(peer, activeClear, on: false);
-            if (setLqfs.Count > 0)
-                await AtlasFeature.Refresh(peer);
+            var boss = varietyId is InfiniteHungerVariety or EaterOfWorldsVariety
+                ? PrimordialBoss.Tangle : PrimordialBoss.CleansingFire;
+            AddStoryPrerequisites(peer, boss, setLqfs);
+            try
+            {
+                if (!AtlasFeature.EligibleForBossProgress(peer, player)) continue;
+                if (clearQfs.Any(peer.Character.HasQuestFlag))
+                    await CompleteLeagueObjectives(peer, setLqfs, clearQfs,
+                        () => AtlasFeature.EligibleForBossProgress(peer, player));
+                else if (setLqfs.Count > 0)
+                    await SetLeagueQuestFlags(peer, setLqfs, on: true);
+                if (setLqfs.Count > 0 && AtlasFeature.EligibleForBossProgress(peer, player))
+                    await AtlasFeature.Refresh(peer);
+            }
+            catch (Exception ex) when (ex is OutputWriteFailedException or ObjectDisposedException or SocketException)
+            {
+                // Progress commits before notification. Keep it and continue with the remaining recipients.
+            }
         }
     }
 

@@ -439,8 +439,7 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
     public void GrantResource(Player player, VillageResourceKind resource, long amount, string source)
     {
         if (amount <= 0) return;
-        var (account, league) = VillageStore.ScopeOf(player);
-        AddResource(account, league, (int)resource, amount);
+        GrantResourceDeferredSync(player, resource, amount, source);
         if (!player.Closed && !player.LeavingArea)
         {
             if (source.StartsWith("map-ore:", StringComparison.Ordinal))
@@ -448,6 +447,29 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             if (KaruiShoresIntro.NeedsVillageRuleset(player))
                 _ = VillageTownService.SyncStateAsync(player);
         }
+    }
+
+    /// <inheritdoc />
+    public void GrantResourceDeferredSync(Player player, VillageResourceKind resource, long amount, string source)
+    {
+        if (amount <= 0) return;
+        var (account, league) = VillageStore.ScopeOf(player);
+        AddResource(account, league, (int)resource, amount);
+    }
+
+    static bool OutputLive(Player player) => !player.Closed && !player.LeavingArea
+        && !Program.OutputEnded(player) && player.Connection.Ended?.Task.IsCompleted != true;
+
+    /// <inheritdoc />
+    public async Task SyncResourceStateAsync(Player player, string source)
+    {
+        var expectedInstance = player.Instance;
+        if (!OutputLive(player)) return;
+        if (source.StartsWith("map-ore:", StringComparison.Ordinal))
+            await KaruiShoresIntro.OnStrangeOreDiscoveredAsync(player, cleared: true);
+        if (OutputLive(player) && ReferenceEquals(player.Instance, expectedInstance)
+            && KaruiShoresIntro.NeedsVillageRuleset(player))
+            await VillageTownService.SyncStateAsync(player);
     }
 
     /// <summary>
