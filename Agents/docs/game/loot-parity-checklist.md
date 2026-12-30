@@ -83,7 +83,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
 |---|---|---|---|---|---|---|---|---|
 | Legion | `LegionRewards` | splinters, chests, hoards | literals (GUESS) + icons | `loot_constants` (`legion.*`), `legion_reward_icons` | unknown-source | partial | `LegionTests` | none |
-| Blight chests | `BlightChests.RollChestItems` | category rewards | literals | `loot_constants` (`blight.chest.*`, `blight.unique.*`), `drop_reward_pools` (`blight_chest_categories`, `_hardmode`) | unknown-source | data | none | none |
+| Blight chests | `BlightChestLoot.Roll`, `BlightChests.BankPumpUniques` | by chest type; pump uniques | weights per type; 15%/40%/10% | `loot_constants` (`blight.chest.*`, `blight.pump.*`), `drop_reward_pools` (`blight_chest_categories`, `_hardmode`, `blight_chest_types`) | poewiki (contents, 15% maps); rates unknown-source | data | none | none |
 | Blight oils | `BlightChests.RollOil` | oils | 6%/5%/30% | `loot_constants` (`blight.oil.*`), `blight_oils` (pool) | unknown-source | data | none | none |
 | Blight monsters | `BlightEncounter.OnDrops` | kills | ×1.5 qty/rarity | `loot_constants` (`blight.enhanced_monster.*`, `blight.ravaged_map.*`) | unknown-source | data | none | none |
 | Anointing | `BlightAnointing` | anointed jewellery | 50/50 | `loot_constants` (`blight.anoint.*`) | unknown-source | data | `BlightAnointingAndSporesTests` | none |
