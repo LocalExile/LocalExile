@@ -612,8 +612,8 @@ public sealed class VillageMappingService(IOperationsHost host)
             }, persistNow: true);
 
             if (OperationsSubsystem.IsVillageArea(player))
-                await Send(player, InstanceVillage.ToastNotificationB(1, (byte)deviceIdx, 1),
-                    "0x02c9 village ToastNotificationB(MappersKidnapped)");
+                await Send(player, InstanceVillage.ToastNotificationB((byte)InstanceVillage.ToastKind.MapRunnerLost, (byte)deviceIdx, 1),
+                    "0x02c9 village ToastNotificationB(MapRunnerLost)");
             return false;
         }
 
@@ -663,8 +663,13 @@ public sealed class VillageMappingService(IOperationsHost host)
             return (snap with { MapDevices = devices }, true);
         }, persistNow: true);
 
-        await Send(player, InstanceVillage.ToastNotificationB(completionPct == 100 ? (byte)4 : (byte)5,
-            (byte)deviceIdx, (byte)(nextCompletions.Length - 1)), $"0x02c9 village map {deviceIdx} completed {completionPct}%");
+        var mapToastKind = lostMapper
+            ? InstanceVillage.ToastKind.MapFailed
+            : completionPct == 100
+                ? InstanceVillage.ToastKind.MapCompleted
+                : InstanceVillage.ToastKind.MapPartiallyCompleted;
+        await Send(player, InstanceVillage.ToastNotificationB((byte)mapToastKind,
+            (byte)deviceIdx, (byte)(nextCompletions.Length - 1)), $"0x02c9 village map {deviceIdx} completed {completionPct}%{(lostMapper ? " (mapper lost)" : "")}");
         if (OperationsSubsystem.IsVillageArea(player))
         {
             await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)deviceIdx, ""),
@@ -733,7 +738,12 @@ public sealed class VillageMappingService(IOperationsHost host)
         if (lackedGold) { onInsufficientGold?.Invoke(); return false; }
         if (goldSpentAfter is uint left) onPlayerGoldSpent?.Invoke(left);
         if (summary is not null)
+        {
             player.Instance?.ContentState.TryRemove($"settlers.bandit.portal.{devIdx}", out _);
+            if (rescueBonus)
+                await Send(player, InstanceVillage.ToastNotificationB((byte)InstanceVillage.ToastKind.RescuedAtlasRunners, (byte)devIdx, 0),
+                    "0x02c9 village ToastNotificationB(RescuedAtlasRunners)");
+        }
 
         if (OperationsSubsystem.IsVillageArea(player))
         {

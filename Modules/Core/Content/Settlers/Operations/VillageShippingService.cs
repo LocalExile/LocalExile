@@ -733,7 +733,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             {
                 await Send(player, InstanceVillage.ShipUpdate((byte)ship.ShipIndex, (byte)ship.PortId, 1, cargo),
                     $"0x02c9 village ShipUpdate(ship={ship.ShipIndex}, commandeered)");
-                await Send(player, InstanceVillage.ToastNotificationA(1, (byte)ship.ShipIndex, 1),
+                await Send(player, InstanceVillage.ToastNotificationA((byte)InstanceVillage.ToastKind.ShipCommandeered, (byte)ship.ShipIndex, 1),
                     "0x02c9 village ToastNotificationA(ShipCommandeered)");
             }
             return;
@@ -916,6 +916,9 @@ public sealed class VillageShippingService(IOperationsHost host)
                 reservation = null;
                 if (goldSpentAfter is uint left) onPlayerGoldSpent?.Invoke(left);
                 player.Instance?.ContentState.TryRemove($"settlers.pirate.portal.{shipIdx}", out _);
+                if (rescueBonus)
+                    await Send(player, InstanceVillage.ToastNotificationA((byte)InstanceVillage.ToastKind.RescuedShip, (byte)shipIdx, 0),
+                        "0x02c9 village ToastNotificationA(RescuedShip)");
                 await SendFinalizedShipmentAsync(player, committed);
                 return true;
             }
