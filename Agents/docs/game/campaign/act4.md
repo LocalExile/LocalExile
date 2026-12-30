@@ -35,8 +35,8 @@ before the act was built. What differs from them:
   the Resonator (from the server's own rooms: `ascent_summit_01.arm` is not in room-points) are created.
 - `a4q1-KillGuardians` is not set (log rows 5–12): no data sets or clears it and the "complete" rows need it missing.
 - The dream portals (Crystal Veins ↔ Kaom's and Daresso's Dreams) and the Oriath Portal (`a5q1-UsedResonator`) are
-  room-line exits of the generated layouts; the whole act is played through exits and waypoints. Not created: the beast
-  wall, and the arena machinery other than what `DaressoKaomEncounters` creates or gates (cosmetic).
+  room-line exits of the generated layouts; the whole act is played through exits and waypoints. Not created: the arena
+  machinery other than what `DaressoKaomEncounters` creates or gates (cosmetic).
 - `/quest_preset Act3Complete` now completes the preset's quests, which brings `a3q10-KilledDominus` (the gate of
   every Act 4 area).
 
