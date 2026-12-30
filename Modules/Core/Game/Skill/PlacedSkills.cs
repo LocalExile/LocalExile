@@ -2365,12 +2365,8 @@ public static partial class Game
                     UsesShield = SkillsFor(player).RequiresShield(placed.Effect),
                 };
                 var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
-                // The target-state path rebuilds the hit from the frozen spider source, so it must carry the same
-                // extra raw Chaos the ordinary profile adds for Dark Bargain (added before conversion/scaling).
-                var effectiveSpider = baseChaos > 0
-                    ? spider with { Raw = spider.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) }
-                    : spider;
-                profile = SpiderDamageProfile(effectiveSpider, m.SpiderWebs.Count(now), blinded,
+                // The shared source already includes Dark Bargain's sacrifice, once per blast.
+                profile = SpiderDamageProfile(spider, m.SpiderWebs.Count(now), blinded,
                     m.Ignites.IgnitedAt(now), m.Bleeds.IgnitedAt(now), EnemyOnLowLife(m), EnemyMaimed(m, now),
                     spider.Melee && TargetAccuracy.InCloseRange(Dist(centre, m.Walk.Position(now))),
                     ContactDamage(player, m, now, spider.Stats) with { AddedPhysical = addedPhysical },

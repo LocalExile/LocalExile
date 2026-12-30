@@ -99,6 +99,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Spark; these and other Vaal projectile skills on a totem still repeat their plain shot), Withering Step spell-totem
   Elusive/Phasing proxy state, Earthbreaker Vaal slam recipes, and checks for proxy corpse/Cremation/Dark Bargain
   behavior; record Infernal Cry wave-delay policy.
+  Compare Dark Bargain trap and mine hits in game with a skeleton nearby, with and without a marked target.
   Live-check Vaal Lightning Arrow's mine, and Vaal Power Siphon's totem and mine.
   Vaal Power Siphon's volley still drops added projectiles and can aim at untargetable or sleeping monsters, directly
   and from devices.

@@ -1288,7 +1288,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Winter Orb and its spell totems build independent stages, use additive-only cast speed for projectile frequency and
   a 16-cell base radius, and fire mortars stopped by terrain. A totem's stages decay when it loses its target. Black
   Zenith starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
-- Dark Bargain runs its skeleton-chain path in all cast contexts; placed devices cannot sacrifice their last life point.
+- Dark Bargain runs its skeleton chain in all cast contexts. Placed devices cannot sacrifice their last life point.
+  Each trap or mine blast adds the skeleton's sacrifice once, including hits recalculated for a target.
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - War, Dread and Defiance Banner (including `defiance_banner_aura_effect_+%`) spend melee Valour to plant a local aura
   for players, minions and mercenaries. Newly spawned enemies in radius receive banner masteries on the next update.
