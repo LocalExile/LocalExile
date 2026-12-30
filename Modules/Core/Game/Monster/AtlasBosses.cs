@@ -83,7 +83,7 @@ static class AtlasBosses
     internal const int SlammingTentaclesEffect = 9062;
     internal const int ExpandingNovaEffect = 9066;
     internal const int DoomProjectileEffect = 9351;
-    internal const int ProjectileSpellcastEffect = 9330;
+    internal const int ProjectileSpellcastEffect = 9330, ElderSpearSetEffect = 9333, ElderSporesEffect = 9357;
     internal const int SirusBeamBlastEffect = 7008;
     internal const int SirusCorridorBlastEffect = 10948;
     internal const int SirusCircleMazeEffect = 10949;
@@ -452,7 +452,7 @@ static class AtlasBosses
         // Dread: its rose phases at 75/50/25% life, the uber's at 90/60/30% (poewiki); DreadFight runs them.
         IsFear(variety) ? null
         : variety.Id == Shaper && level < 85 ? new([50, 25])
-        : ElderFight.UsesShaperEscort(areaId, variety) ? new([25])
+        : ElderFight.UsesShaperEscort(areaId, variety) ? new([25, 1]) // 1%: the last shockwave
         : IsDread(variety) ? new(IsDreadUber(variety) ? [90, 60, 30] : [75, 50, 25])
         : IsInfiniteHunger(variety) || IsBlackStar(variety) ? new([66, 33])
         : areaId == MavenNucleus.Area && variety.Id == Maven ? null
@@ -481,7 +481,7 @@ static class AtlasBosses
     static readonly int[] UberElderShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
         FlickerSlamEffect, PortalEffect, BulletHellEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SuperSiphonEffect, SlammingTentaclesEffect,
-        ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
+        ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect, ElderSpearSetEffect];
     /// <summary>The client's `MonsterVarieties` 8376 `GrantedEffectsKeys`, in order. The wire skill id is
     /// `0x4000 + index` and the client resolves an action's skill by that id, so this list has to be the client's
     /// list exactly: one missing entry shifts every later skill onto the wrong one and the client plays a
@@ -632,7 +632,7 @@ static class AtlasBosses
         return [.. effects.Select(effect =>
         {
             var use = Attack(player, variety, level, effect, attack);
-            int rank = IsShaper(variety) ? catalog.MonsterEffectLevel(effect, level) : level;
+            int rank = IsShaper(variety) || IsElder(variety) ? catalog.MonsterEffectLevel(effect, level) : level;
             return catalog.FindByRow(Skill(variety, effect), effect, rank,
                 effect == ShaperSummonFragmentEffect ? MonsterActionSkillStats(player, effect, level, use)
                     : WithBehaviourVariation(player, effect, use.SkillStats()));
@@ -710,7 +710,7 @@ static class AtlasBosses
         var catalog = Game.SkillsFor(player);
         var (min, max) = Monsters.BaseDamage(variety, (byte)Math.Clamp(level, 1, 100)) ?? (1, 1);
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
-        int rank = IsShaper(variety) || effect is 6094 or 6107 ? catalog.MonsterEffectLevel(effect, level) : level;
+        int rank = IsShaper(variety) || IsElder(variety) || effect is 6094 or 6107 ? catalog.MonsterEffectLevel(effect, level) : level;
         var damage = catalog.HitDamage(effect, rank);
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
@@ -718,7 +718,7 @@ static class AtlasBosses
         // Dread's spells interpolate their base damage at the monster's level (StatInterpolations 3), and a skill with
         // one gem-level row hands its level-1 values through HitDamage (Ember Tendril 1, Eyebeam 8-12, live
         // 2026-12-10). GolemData computes them at the actor's level from the row's own effectiveness.
-        if (IsDread(variety) && !melee && InterpolatedSpellDamage(catalog, effect, level) is { } spell) damage = spell;
+        if ((IsDread(variety) || effect == DoomProjectileEffect) && !melee && InterpolatedSpellDamage(catalog, effect, level) is { } spell) damage = spell;
         double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
         double reach = melee ? variety.AttackRange : 45;
         if (melee && swing is not null) return swing with { SkillId = Skill(variety, effect), Scripted = true };
@@ -828,7 +828,7 @@ static class AtlasBosses
     internal static DamagePacket DamageOverTime(Player player, int effect, int level)
     {
         var catalog = Game.SkillsFor(player);
-        int rank = effect is CelestialBeamEffect or 6094 or 5824 ? catalog.MonsterEffectLevel(effect, level) : level;
+        int rank = effect is CelestialBeamEffect or 6094 or 5824 or SiphonEffect or SuperSiphonEffect or ElderSporesEffect ? catalog.MonsterEffectLevel(effect, level) : level;
         var stats = catalog.EffectStats(effect, rank);
         int Get(uint name)
         {
