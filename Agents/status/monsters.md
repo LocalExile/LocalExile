@@ -147,9 +147,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   instance keeps them.
   Only the 98 supported mods roll; the other 13 are listed in [14](../docs/protocol/14-monster-packs.md)
   §5. Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
-  Only 96 of the 111 mods the server can honour roll ([14](../docs/protocol/14-monster-packs.md)
-  Only 96 of the 111 mods roll, those the server can honour ([14](../docs/protocol/14-monster-packs.md)
-  §5). Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
   the DefaultMonsterStats Armour column), ES/evasion/accuracy/crit/ailment thresholds, pack aggro and leash also apply.
   Code: `MonsterMods.cs`, `Modules/Core/Game/Monster/Mods/MonsterMods.cs`, `MagicProperties.cs`.
   Docs: [14](../docs/protocol/14-monster-packs.md) §5.
@@ -298,12 +295,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Primal Viper's (Harvest devourer snake) spit trails chilled ground along its flight and leaves it where it
   ends, at an assumed 10% chill. On 3.29.3d the ground where a shot ended chilled the player; the trail along a
   shot's flight was not checked in the client.
-- The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill. On 3.29.3d its shots
-  left ground that chilled the player; a trail along a shot's flight was not checked.
 - Necromancers revive fallen monsters that they can raise (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6.
 - Monster Melee Splash hits the players and minions around the struck target (headless checks only).
-- Berserking monsters now grow faster, tougher, bigger and stronger as they lose Life (headless checks only).
 - Berserking monsters now grow faster, tougher, bigger and stronger as they lose Life (size and speed seen in game).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
@@ -862,8 +856,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;
   13 monster mods are not supported and do not roll ([14](../docs/protocol/14-monster-packs.md) §5);
-  15 monster mods need systems the server lacks and do
-  not roll;
   Drowned ignore their ground types; how near the player must come before an emerge monster rises is our choice;
   a layout that gives an area no boss room point stands its unique boss at the walk map's deepest cell from the
   entrance, so a new (area, seed) has its boss; the room points themselves are still what `-Walkmaps` captures
