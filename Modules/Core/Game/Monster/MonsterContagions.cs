@@ -58,6 +58,35 @@ static partial class Game
     /// gem level's resolved value) with the increases a spell's chaos damage over time takes (its implicit
     /// spell_damage_modifiers_apply_to_skill_dot and is_area_damage admit spell and area damage), the supports' more
     /// multipliers and the damage over time multipliers. Transference spreads on hit.</summary>
+    static double ContagionDps(Player player, ushort skillId, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> merged,
+        bool trap, bool mine, bool totem, double seconds, double now)
+    {
+        int Get(uint k) => merged.GetValueOrDefault(k);
+        int Own(uint k) => own.GetValueOrDefault(k);
+        int Player(uint k) => playerStats.GetValueOrDefault(k);
+
+        double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) perSecond = 0;
+        double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
+            + Get(Stat.DamageOverTimePlusPctWithSpells);
+        if (trap || mine)
+            increased += (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
+        double more = ChaosAreaSpellDotMore(player, Player, Own, now);
+        if (totem)
+        {
+            increased += Get(Stat.TotemDamagePlusPct);
+            more *= Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
+        }
+        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
+        double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
+            * GhorrDotMore(player, skillId) * Game.SupportedDotMore(DamageType.Chaos, Get, lifetap: false);
+        return new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
+    }
+
     internal static MonsterContagion.Cast? ContagionCast(Player player, ushort skillId, int effect, SupportedGem? supported = null,
         bool fromPlacement = false, bool totem = false)
     {
@@ -71,28 +100,10 @@ static partial class Game
         int Get(uint k) => merged.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
         int Player(uint k) => playerStats.GetValueOrDefault(k);
-
-        double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
-        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) perSecond = 0;
-        double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
-            + Get(Stat.DamageOverTimePlusPctWithSpells);
         var placed = PlacedKind(gem);
-        if (placed.Trap || placed.Mine)
-            increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
-        double more = ChaosAreaSpellDotMore(player, Player, Own, ProjectileWorldTime(player));
-        if (totem)
-        {
-            increased += Get(Stat.TotemDamagePlusPct);
-            more *= Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d)
-                * Math.Max(0, 1 + Own(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
-        }
-        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
-                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
-        double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
-            * GhorrDotMore(player, skillId) * Game.SupportedDotMore(DamageType.Chaos, Get, lifetap: false);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
-        dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
+        double dps = ContagionDps(player, skillId, playerStats, own, merged, placed.Trap, placed.Mine, totem,
+            seconds, ProjectileWorldTime(player));
         int radius = totem ? SkillRadius(player, SkillArea.BaseRadius(id, Get), own, spell: true, effect, playerStats)
             : SkillRadius(player, own, spell: true, effect);
         return new(dps, seconds, radius, id == "ContagionAltX" ? 0.75 : 1, skillId, Caster: player)
