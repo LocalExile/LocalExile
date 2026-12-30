@@ -60,11 +60,7 @@ internal sealed partial class EaterOfWorldsFight
         nextBeamFlash += delay;
         beamLoopAt += delay;
         foreach (var sphere in spheres) sphere.NextGlint += delay;
-        for (int i = 0; i < effects.Count; i++)
-        {
-            var effect = effects[i];
-            if (effect.Ends >= start) effects[i] = (effect.Id, effect.Ends + delay);
-        }
+        ShiftEffectDeadlines(delay, start);
         return false;
     }
 

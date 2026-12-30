@@ -519,7 +519,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Charged orbs lose their rings after a small burst. The white core stays about a fifth of the orb's
   diameter between glints every 3.5 seconds. On success the shield drops at once.
   Maven links to the orbs, which fire back at the Eater before the burst on his chest.
-  If one connection fails, the remaining party still sees the beams and each player's Drowning resolves separately.
+  If one connection fails, the remaining party still sees the beams. A lethal Drowning tick still
+  counts once if the connection closes during the life update. Unloading the arena retires effects
+  and stalkers even if a spawn is still in progress.
   The beam and its moving ring begin together 2.8 seconds into the 20-second Doom window.
   The Eater faces the ring as its radius grows from 10 to 40 cells in the remaining 17.2 seconds (provisional).
   Every third damage tick, a visual arc jumps from the point of contact to a random spot inside the ring.

@@ -597,7 +597,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
     readonly DrownOrbs.Exposure drowning = new();
-    readonly List<DrownOrb> drownOrbs = [];
+    List<DrownOrb> drownOrbs = [];
     // Provisional timing and distances. The chasing_orb end clip lasts 625 ms.
     const double DrownLifetime = 30, DrownFade = 0.625;
     sealed class DrownOrb(uint fx, (int X, int Y) at, double expires)
@@ -692,7 +692,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     uint doomBeamFx, doomCircleFx, doomPulseFx, doomImpactFx;
     double beamLoopAt, nextBeamFlash;
     readonly System.Collections.Concurrent.ConcurrentDictionary<Player, double> doomExpires = new();
-    readonly List<DoomSphere> spheres = [];
+    List<DoomSphere> spheres = [];
 
     protected override async Task Ticks(Player player, double now)
     {
@@ -784,7 +784,8 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         if (points.Length == 0) return;
         var at = points[AreaRng(player).Next(points.Length)];
         uint fx = await Effect(player, DrownOrbEffect(at), DrownLifetime);
-        if (fx != 0) drownOrbs.Add(new DrownOrb(fx, at, now + DrownLifetime));
+        lock (players)
+            if (fx != 0 && Running) drownOrbs.Add(new DrownOrb(fx, at, now + DrownLifetime));
     }
 
     static bool IsUber(Player player) => MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4184 };
@@ -1192,28 +1193,28 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         // Retire these visuals together even when the last charge was just before
         // the deadline. The shield, damage and cooldown have no dependency on them.
         double until = now + LinkLifetime;
-        void Retire(uint fx)
+        DoomFinale show;
+        lock (players)
         {
-            if (fx == 0) return;
-            int i = effects.FindIndex(e => e.Id == fx);
-            if (i >= 0) effects[i] = (fx, until);
+            // The last charge can lose the fight during Maven's voice packet.
+            if (!Running || spheres.Count == 0) return;
+            // Set every deadline before the first send, even if a viewer disconnects mid-cast.
+            show = new DoomFinale(now, spheres.ToArray());
+            EndEffectAt(mavenFx, until);
+            EndEffectAt(mavenHalo, until);
+            foreach (var sphere in show.Orbs)
+            {
+                EndEffectAt(sphere.Fx, until);
+                EndEffectAt(sphere.GlowFx, until);
+                EndEffectAt(sphere.CoreFx, until);
+            }
+            if (uberArena)
+            {
+                spentMarkers = show.Orbs.Where(s => s.Marker != 0).ToArray();
+                markersOffAt = until;
+            }
+            finale = show;
         }
-        // Set every deadline before the first send, even if a viewer disconnects mid-cast.
-        var show = new DoomFinale(now, spheres.ToArray());
-        Retire(mavenFx);
-        Retire(mavenHalo);
-        foreach (var sphere in show.Orbs)
-        {
-            Retire(sphere.Fx);
-            Retire(sphere.GlowFx);
-            Retire(sphere.CoreFx);
-        }
-        if (uberArena)
-        {
-            spentMarkers = show.Orbs.Where(s => s.Marker != 0).ToArray();
-            markersOffAt = until;
-        }
-        finale = show;
         if (mavenFx == 0) return;
         await PlayMavenClip(MavenCast, 1.4f);
         foreach (var sphere in show.Orbs)
@@ -1305,6 +1306,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         ExecutorFor(area).CancelOwned(boss);
         boss.ActionGeneration++;
         await Teleport(player, centre, now);
+        if (!Running) return;
         await Shield(player, true);
         if (uberArena) await DoomStance(player, true);
         else await Voice(13095, EaterSpeaker, fromBoss: true); // Inescapable doom!
@@ -1327,7 +1329,11 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
                 await OnIntermissionAborted(player);
                 return;
             }
-            spheres.Add(sphere);
+            lock (players)
+            {
+                if (!Running) return;
+                spheres.Add(sphere);
+            }
             if (marker != 0) await SetMarker(sphere, true);
         }
         if (uberArena) uberRounds++;
@@ -1403,7 +1409,9 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         }
         var watchers = Watchers();
         await ChargeSpheres(player, watchers, now);
-        if (spheres.All(s => s.Charged))
+        var active = spheres;
+        if (!Running || active.Count == 0) return;
+        if (active.All(s => s.Charged))
         {
             await ResolveDoom(player, now, charged: true);
             return;
@@ -1476,18 +1484,20 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
 
     protected override void OnStop()
     {
-        // Unloading the area bypasses the asynchronous end of a live channel.
-        if (uberArena)
+        if (uberArena) StopStalkers();
+        lock (players)
         {
-            StopStalkers();
-            lock (players) fallen.Clear();
+            fallen.Clear();
+            finale = null;
+            spentMarkers = [];
+            doomPhase = false;
+            doomTarget = null;
+            doomExpires.Clear();
+            // A tick can still be enumerating these across a send. Detach the lists
+            // without invalidating its enumerators. Stop already retired their ids.
+            drownOrbs = [];
+            spheres = [];
         }
-        finale = null;
-        doomPhase = false;
-        doomTarget = null;
-        doomExpires.Clear();
-        drownOrbs.Clear();
-        spheres.Clear();
     }
 
     protected override async Task OnCleanup(Player player)

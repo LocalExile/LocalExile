@@ -22,7 +22,9 @@ abstract class AtlasBossFight
     protected readonly GameArea area;
     protected readonly List<Player> players = [];
     readonly HashSet<Player> bound = [];
-    protected readonly List<(uint Id, double Ends)> effects = [];
+    // Stop can drain this list off the area tick. Keep all accesses under the players
+    // lock and release it before sending, retiring area objects or calling other modules.
+    readonly List<(uint Id, double Ends)> effects = [];
     protected double busyUntil;
     volatile bool stopped;
     bool cleaned, shielding;
@@ -106,12 +108,13 @@ abstract class AtlasBossFight
         if (boss.Dead || boss.Life == 0) { await Cleanup(player); return; }
         if (SuspendActions(now)) return;
         await Expire(now);
+        if (stopped) return;
         // Timed effects of a skill already cast (a degen's ticks, a slam's delayed contact) run whatever the boss is doing:
         // they belong to the clip that started them, not to the rotation.
         await Ticks(player, now);
         // /ai off is the dev command's monster pause, and a scripted fight is monsters too. Timed effects above still
         // finish: they belong to the clip that started them, not to the rotation.
-        if (!player.AiEnabled) return;
+        if (stopped || !player.AiEnabled) return;
         bool watched;
         lock (players) watched = players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0);
         if (!watched)
@@ -353,14 +356,10 @@ abstract class AtlasBossFight
             if (!await SendWorldCreate(peer, effect, create, still: StillHere, wake: true, awaitBirth: false))
                 return false;
             if (!framed) (direct ??= []).Add(peer);
-            lock (players)
+            if (!stopped && (admitted || TrackEffect(effect, ends)))
             {
-                if (!stopped)
-                {
-                    if (!admitted) effects.Add((effect, ends));
-                    admitted = true;
-                    return true;
-                }
+                admitted = true;
+                return true;
             }
             // A create may have committed its replay after Stop drained the fight.
             ArenaHazards.RetireObjects(area, [effect]);
@@ -377,21 +376,64 @@ abstract class AtlasBossFight
         return false;
     }
 
+    protected bool TrackEffect(uint effect, double ends)
+    {
+        lock (players)
+        {
+            if (stopped) return false;
+            effects.Add((effect, ends));
+            return true;
+        }
+    }
+
+    protected bool HasEffect(uint effect)
+    {
+        lock (players) return effects.Exists(e => e.Id == effect);
+    }
+
+    protected void EndEffectAt(uint effect, double until)
+    {
+        if (effect == 0) return;
+        lock (players)
+        {
+            int i = effects.FindIndex(e => e.Id == effect);
+            if (i >= 0) effects[i] = (effect, until);
+        }
+    }
+
+    protected void ShiftEffectDeadlines(double delay, double from = double.NegativeInfinity)
+    {
+        lock (players)
+        {
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var effect = effects[i];
+                if (effect.Ends >= from) effects[i] = (effect.Id, effect.Ends + delay);
+            }
+        }
+    }
+
     protected async Task RemoveEffect(uint effect)
     {
-        if (effect == 0 || !effects.Exists(e => e.Id == effect)) return;
+        if (effect == 0 || !HasEffect(effect)) return;
         bool shared = await SendToViews(Present(), peer =>
             TrySendWorldRemoval(peer, effect, still: () => CanSend(peer)));
         // The last viewer may leave mid-send. Retire the area's replay too, including a
         // create still pending in this frame, before releasing the fight's tracking entry.
         if (!shared && (area.Driven || area.Objects.Has(effect)))
             ArenaHazards.RetireObjects(area, [effect]);
-        effects.RemoveAll(e => e.Id == effect);
+        lock (players) effects.RemoveAll(e => e.Id == effect);
     }
 
     protected async Task Expire(double now)
     {
-        foreach (var effect in effects.Where(e => e.Ends <= now).ToArray()) await RemoveEffect(effect.Id);
+        uint[] due;
+        lock (players)
+        {
+            if (effects.Count == 0) return;
+            due = [.. effects.Where(e => e.Ends <= now).Select(e => e.Id)];
+        }
+        foreach (uint effect in due) await RemoveEffect(effect);
     }
 
     protected async Task Voice(ushort line, ushort speaker, bool fromBoss = false, bool includeDead = false,
@@ -457,18 +499,8 @@ abstract class AtlasBossFight
         catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex))
         {
             if (outcome is not { Life: 0 } || !CurrentGameWork || !ReferenceEquals(player.Area, area)) return;
-            // The hit committed before the wire write. PresentMonsterHit may already have
-            // started death processing, so only finish the life that took this hit.
-            try
-            {
-                await PlayerDiedAtEpoch(player, $"death from {Name}", hitEpoch,
-                    DeathCause.Unspecified, InstanceProtocol.DeathKindNormal, area);
-            }
-            catch (Exception failure) when (ErebixDarkness.IsOutputFailure(player, failure)) { }
-            // PlayerDied advances the epoch before its own sends. A broken death screen
-            // still owes this death's idempotent boss-area hook.
-            try { await CampaignBossHelpers.OnPlayerDiedInBossArea(player, area, unchecked(hitEpoch + 1)); }
-            catch (Exception failure) when (ErebixDarkness.IsOutputFailure(player, failure)) { }
+            await CampaignBossHelpers.FinishCommittedDeath(player, area, hitEpoch,
+                $"death from {Name}", DeathCause.Unspecified);
         }
     }
 
@@ -557,7 +589,7 @@ abstract class AtlasBossFight
             if (shielding) await Shield(player, false);
             if (Phases is { Active: true }) EndIntermission();
             await OnCleanup(player);
-            foreach (var effect in effects.ToArray()) await RemoveEffect(effect.Id);
+            await Expire(double.PositiveInfinity);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         Stop();
@@ -565,11 +597,15 @@ abstract class AtlasBossFight
 
     internal void Stop()
     {
+        uint[] ids;
         lock (players)
         {
             if (stopped) return;
             stopped = true;
+            ids = [.. effects.Select(e => e.Id)];
+            effects.Clear();
         }
+        ArenaHazards.RetireObjects(area, ids);
         boss.ActionGeneration++;
         if (shielding || Phases is { DamageTakenPercent: 0 })
             CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, shielding ? ImmunityRow : null);
@@ -579,12 +615,6 @@ abstract class AtlasBossFight
             if (shielding) gate.Cancel();
         }
         OnStop();
-        if (effects.Count > 0)
-        {
-            var ids = effects.Select(e => e.Id).ToArray();
-            effects.Clear();
-            ArenaHazards.RetireObjects(area, ids);
-        }
         Player? actor;
         lock (players)
         {

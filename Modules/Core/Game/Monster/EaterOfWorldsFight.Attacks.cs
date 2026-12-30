@@ -137,7 +137,7 @@ internal sealed partial class EaterOfWorldsFight
     protected override async Task Act(Player player, double now)
     {
         _ = Stage(player);
-        telegraphs.RemoveAll(fx => !effects.Any(e => e.Id == fx));
+        telegraphs.RemoveAll(fx => !HasEffect(fx));
         // A one-shot rig clip can stop on its last frame. Resume the idle loop once
         // when recovery ends, unless another attack takes over on this same tick.
         bool resume = returnToIdle;

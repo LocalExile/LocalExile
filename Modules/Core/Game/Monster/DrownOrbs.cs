@@ -85,7 +85,7 @@ internal static class DrownOrbs
             }
             // Forget runs off the area tick. Decide the transition under the same
             // lock, then release it before refreshing stats or sending packets.
-            int? lethalEpoch = null;
+            (GameArea Area, int Epoch)? lethal = null;
             lock (deadlines)
             {
                 if (!CanTarget(peer) || peer.Immune) return;
@@ -99,12 +99,12 @@ internal static class DrownOrbs
                 else
                 {
                     if (now < due) return;
-                    lethalEpoch = peer.IncomingHitEpoch;
+                    lethal = (peer.Area, peer.IncomingHitEpoch);
                     peer.PlayerLife = 0;
                     peer.EnergyShield.Empty();
                 }
             }
-            if (lethalEpoch is not int epoch)
+            if (lethal is not { } death)
             {
                 await Refresh(peer);
                 return;
@@ -120,9 +120,8 @@ internal static class DrownOrbs
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
             finally
             {
-                // Death itself sends to this peer. A failed death screen must not skip the next player.
-                try { await PlayerDiedAtEpoch(peer, "drowned by the Eater of Worlds", epoch, DeathCause.Drowned); }
-                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
+                await CampaignBossHelpers.FinishCommittedDeath(peer, death.Area, death.Epoch,
+                    "drowned by the Eater of Worlds", DeathCause.Drowned);
             }
         }
     }

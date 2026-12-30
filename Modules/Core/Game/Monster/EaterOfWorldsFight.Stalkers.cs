@@ -21,20 +21,24 @@ internal sealed partial class EaterOfWorldsFight
     async Task TickStalkers(Player player, double now, Player[] watchers)
     {
         if (nextStalkerWave == 0) nextStalkerWave = now + FirstStalkers;
-        if (now >= nextStalkerWave && stalkers.Count < StalkerLimit)
+        int room;
+        lock (players) room = StalkerLimit - stalkers.Count;
+        if (now >= nextStalkerWave && room > 0)
         {
             nextStalkerWave = now + StalkerInterval;
-            await SpawnStalkers(player, Math.Min(stalkerWaveSize, StalkerLimit - stalkers.Count));
+            await SpawnStalkers(player, Math.Min(stalkerWaveSize, room));
             stalkerWaveSize = Math.Min(6, stalkerWaveSize + 1);
         }
 
-        if (stalkers.Count == 0) return;
+        SpawnedMonster[] active;
+        lock (players) active = [.. stalkers];
+        if (active.Length == 0) return;
         var viewers = Present();
         if (now >= nextStalkerMove)
         {
             nextStalkerMove = now + DrownOrbs.ChaseInterval;
             var targets = watchers.Where(DrownOrbs.CanTarget).ToArray();
-            foreach (var orb in stalkers.ToArray())
+            foreach (var orb in active)
             {
                 if (!Running) return;
                 var at = orb.Walk.Position(now);
@@ -53,7 +57,7 @@ internal sealed partial class EaterOfWorldsFight
         {
             if (!Running || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) continue;
             var at = peer.Walk.Position(now);
-            bool touching = stalkers.Exists(orb => DrownOrbs.InReach(at, orb.Walk.Position(now)));
+            bool touching = Array.Exists(active, orb => DrownOrbs.InReach(at, orb.Walk.Position(now)));
             await drowning.Step(peer, id, now, touching);
         }
     }
@@ -89,33 +93,68 @@ internal sealed partial class EaterOfWorldsFight
         {
             if (!Current(producer)) continue;
             uint actor = 0;
+            SpawnedMonster? spawned = null;
+            // The owned callback runs before spawn hooks and the MonsterOrigins write.
+            // Finish both before handing the body to Stop, without holding players over hooks.
+            bool Admit(Action add)
+            {
+                try
+                {
+                    add();
+                    if (spawned is null) return false;
+                    lock (players)
+                    {
+                        if (!Running) return false;
+                        stalkers.Add(spawned);
+                        actor = spawned.ObjectId;
+                        return true;
+                    }
+                }
+                finally
+                {
+                    if (actor == 0 && spawned is not null) RetireStalkers([spawned]);
+                }
+            }
+
             try
             {
                 if (!await EnsureDirectType(producer, (ushort)variety.Row, boss.Level)) continue;
-                await SpawnMonster(producer, variety, boss.Level, MonsterRarity.Normal, at.X, at.Y,
+                await SpawnPackMonster(0, producer, variety, boss.Level, MonsterRarity.Normal, at.X, at.Y,
                     extraStats: [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1), (Stat.BaseDealNoDamage, 1)],
                     placement: MonsterPlacement.Established, scripted: true, nonBlocking: true, instanceOwned: true,
-                    ownedCurrent: () => Current(producer), owned: (key, body) =>
+                    ownedCurrent: () => Current(producer), admit: Admit, owned: (_, body) =>
                     {
-                        actor = key;
+                        spawned = body;
                         body.SummonerId = id;
                         body.NoRewards = body.ExcludedFromRemaining = true;
                         body.NonTargetable = body.ProjectileUntargetable = true;
                         body.DamageImmune = body.EntranceGrace = true;
-                        stalkers.Add(body);
                     });
             }
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(producer, ex)) { }
             if (actor == 0) continue;
-            if (!stalkerWorld.MonsterOrigins.TryGetValue(actor, out var origin)) return false;
-
-            await SendVisual(viewers.Where(p => p != producer && !InAreaFrame(p)), async peer =>
+            List<Player>? direct = InAreaFrame(producer) ? null : [producer];
+            if (Running && stalkerWorld.MonsterOrigins.TryGetValue(actor, out var origin))
             {
-                if (!await EnsureDirectType(peer, origin.Row, origin.Level)) return;
-                await SendWorldCreate(peer, actor, () => InstanceEntities.CreateObject(actor, origin.Type,
-                    origin.Object.Blob()), still: () => Current(peer), wake: true, awaitBirth: false);
-            });
-            return true;
+                await SendVisual(viewers.Where(p => p != producer && !InAreaFrame(p)), async peer =>
+                {
+                    if (!await EnsureDirectType(peer, origin.Row, origin.Level)) return;
+                    if (await SendWorldCreate(peer, actor, () => InstanceEntities.CreateObject(actor, origin.Type,
+                        origin.Object.Blob()), still: () => Current(peer), wake: true, awaitBirth: false))
+                        (direct ??= []).Add(peer);
+                });
+            }
+            if (Running) return true;
+
+            // Stop can also race a direct create after admission. Shared removals only reach frames.
+            if (direct is null) return false;
+            foreach (var peer in direct)
+            {
+                bool Here() => !peer.LeavingArea && ReferenceEquals(peer.Area, area) && !Program.OutputEnded(peer);
+                try { await TrySendWorldRemoval(peer, actor, still: Here); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
+            }
+            return false;
         }
         return false;
     }
@@ -123,17 +162,24 @@ internal sealed partial class EaterOfWorldsFight
     async Task ClearStalkers()
     {
         var direct = Present().Where(p => !InAreaFrame(p)).ToArray();
-        var bodies = stalkers.ToArray();
-        StopStalkers();
-        foreach (var body in bodies)
+        foreach (var body in StopStalkers())
             await SendVisual(direct, peer => SendWorldRemoval(peer, body.ObjectId));
     }
 
-    void StopStalkers()
+    SpawnedMonster[] StopStalkers()
     {
-        if (stalkers.Count == 0) return;
-        var bodies = stalkers.ToArray();
-        stalkers.Clear();
+        SpawnedMonster[] bodies;
+        lock (players)
+        {
+            bodies = [.. stalkers];
+            stalkers.Clear();
+        }
+        if (bodies.Length != 0) RetireStalkers(bodies);
+        return bodies;
+    }
+
+    void RetireStalkers(SpawnedMonster[] bodies)
+    {
         var world = stalkerWorld;
         void Remove(GameArea arena)
         {

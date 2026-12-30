@@ -75,7 +75,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Time the first Uber stalker wave and check whether any new orbs appear after the first 18.
   Check observer re-entry after integration with #2780. Compare the 3.30 actor skill list with
   3.29.3d before changing the Doom laser slot to 0x4011.
-  Check both clients during a disconnect at the last charge and after simultaneous Drowning deaths.
+  Check the surviving client's view during an unload at the last charge or a stalker spawn.
+  Verify the death screen and boss life bar after simultaneous Drowning deaths on two clients.
   Compare Doom queued during Hunger and the Uber beam's turns after a blink behind the boss with retail.
   Verify the post-boss Envoy pose and dialogue for a party member. Check the three beam origins
   when a moving target crosses the front of the boss. Join with a second client during the opening reply
