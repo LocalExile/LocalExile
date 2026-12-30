@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using static Program;
@@ -9,8 +9,9 @@ namespace GameServer.Modules.Atlas;
 /// The Rose Petals of Memory Influenced (Originator) maps: a monster killed in one with <c>drop_zana_influence_petals_on_death</c>
 /// gives its killer petals, shown as the counted buff <c>zana_rose_petal_buff</c>. Its one stat,
 /// <c>found_items_zana_influence_equipment_item_chance_+%_final_divide_by_5</c>, makes each five petals 1% more chance of
-/// Memory Strands on found equipment (<see cref="OriginatorStrandDrops.ChancePct"/>). Death takes them; another area does not
-/// (poewiki, "Memory influenced map"), so the count is saved with the character when it leaves one.
+/// Memory Strands on found equipment (<see cref="OriginatorStrandDrops.ChancePct"/>). Petals belong only to the current
+/// Memory-Influenced map instance: exiting to a Hideout, Town, or non-Memory map never displays or carries the buff, while
+/// returning to the same Memory map instance retains that run's petals until death or a new instance.
 /// ESTIMATED: the petals of a kill, one for each Power of the monster (1 normal, 2 magic, 10 rare, 20 unique); retail publishes no
 /// number. A summoned monster that gives no items gives none. The Memory Altar lines that consume petals are
 /// <see cref="MemoryAltarPetals"/>; the ground clusters are <see cref="OriginatorPetalClusters"/>.
@@ -24,27 +25,34 @@ internal static class OriginatorPetals
     sealed class Held
     {
         public int Count;
-        public int Saved;
-        public volatile bool Left;
     }
 
-    static readonly ConditionalWeakTable<Player, Held> Holders = new();
+    static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<string, Held>> InstanceHolders = new();
 
     static ushort BuffRow => BuffRows.Find("zana_rose_petal_buff");
     internal static int Limit => BuffRows.Of(BuffRow)?.Limit is > 0 and var limit
         ? Math.Min(limit, short.MaxValue) : DefaultLimit;
 
-    static Held HeldFor(Player player) => Holders.GetValue(player, LoadHeld);
+    static bool IsMemoryMap(Player player) =>
+        player.Instance is not null
+        && global::Game.MapModsOf(player) is { } mods
+        && (mods.Get(Stat.MapZanaInfluence) > 0 || mods.Get(Stat.DropZanaInfluencePetalsOnDeath) > 0);
 
-    static Held LoadHeld(Player player)
+    static string CharacterKey(Player player) => PlayerOf(player).Character;
+
+    static Held? HeldFor(Player player, bool create)
     {
-        if (!int.TryParse(WorldOf(PlayerOf(player)).CharacterData.Get(SavedKey),
-                NumberStyles.None, CultureInfo.InvariantCulture, out int saved) || saved <= 0)
-            return new();
-        return new() { Saved = saved, Count = Math.Min(Limit, saved) };
+        if (!IsMemoryMap(player) || player.Instance is not { } instance) return null;
+        string key = CharacterKey(player);
+        if (string.IsNullOrEmpty(key)) return null;
+        if (create)
+            return InstanceHolders.GetOrCreateValue(instance).GetOrAdd(key, static _ => new Held());
+        return InstanceHolders.TryGetValue(instance, out var byChar) && byChar.TryGetValue(key, out var held)
+            ? held : null;
     }
 
-    internal static int Of(Player player) => Volatile.Read(ref HeldFor(player).Count);
+    internal static int Of(Player player) =>
+        HeldFor(player, create: false) is { } held ? Volatile.Read(ref held.Count) : 0;
 
     /// <summary>The factor the player's petals put on a chance of Memory Strands.</summary>
     internal static double MoreChance(Player player) => 1 + Of(player) / (100.0 * PetalsPerPercent);
@@ -73,9 +81,9 @@ internal static class OriginatorPetals
 
     internal static void Collect(Player player, int gained)
     {
+        if (gained <= 0 || player.Closed || player.LeavingArea) return;
+        if (HeldFor(player, create: true) is not { } held) return;
         int limit = Limit;
-        var held = HeldFor(player);
-        if (held.Left) return;
         int before, after;
         do
         {
@@ -89,8 +97,8 @@ internal static class OriginatorPetals
     /// <summary>Takes petals from the player for an effect: all of them, or none when it carries fewer.</summary>
     internal static bool TrySpend(Player player, int petals)
     {
-        var held = HeldFor(player);
-        if (petals <= 0 || held.Left) return false;
+        if (petals <= 0 || player.Closed || player.LeavingArea) return false;
+        if (HeldFor(player, create: false) is not { } held) return false;
         int before;
         do
         {
@@ -111,44 +119,48 @@ internal static class OriginatorPetals
         else player.Area.Buffs.Clear(player.Id, row, player.Id);
     }
 
+    static void ClearBuff(Player player)
+    {
+        ushort row = BuffRow;
+        if (row != 0) player.Area.Buffs.Clear(player.Id, row, player.Id);
+    }
+
+    static void ClearLegacyCharacterData(Player player)
+    {
+        var data = WorldOf(PlayerOf(player)).CharacterData;
+        if (data.Get(SavedKey) is not null) data.Remove(SavedKey);
+    }
+
     internal static Task OnEntered(Player player)
     {
-        var held = HeldFor(player);
-        if (Volatile.Read(ref held.Count) > 0) Show(player, held);
+        if (!IsMemoryMap(player))
+        {
+            // Clean up any legacy character-persisted Rose Petals count and ensure the buff is never shown outside a Memory map.
+            ClearLegacyCharacterData(player);
+            ClearBuff(player);
+            return Task.CompletedTask;
+        }
+        if (HeldFor(player, create: false) is { } held && Volatile.Read(ref held.Count) > 0)
+            Show(player, held);
+        else
+            ClearBuff(player);
         return Task.CompletedTask;
     }
 
-    // An area left is followed by the old connection's end: only a count that changed since is written, so that the second call
-    // cannot undo what the next area has saved.
     internal static Task OnLeaving(Player player, string why)
     {
-        if (Holders.TryGetValue(player, out var held))
-        {
-            held.Left = true;
-            Save(player, held);
-        }
+        // Petals stay scoped to the Memory map instance in InstanceHolders (cleared when the instance closes);
+        // ensure no buff lingers on leaving and never write petals into CharacterData.
+        ClearBuff(player);
         return Task.CompletedTask;
     }
 
     internal static Task OnDeath(PlayerDiedContext death)
     {
-        var held = HeldFor(death.Player);
-        Volatile.Write(ref held.Count, 0);
-        Show(death.Player, held);
-        Save(death.Player, held);
+        var player = death.Player;
+        if (HeldFor(player, create: false) is { } held)
+            Volatile.Write(ref held.Count, 0);
+        ClearBuff(player);
         return Task.CompletedTask;
-    }
-
-    static void Save(Player player, Held held)
-    {
-        lock (held)
-        {
-            int count = Volatile.Read(ref held.Count);
-            if (held.Saved == count) return;
-            var data = WorldOf(PlayerOf(player)).CharacterData;
-            if (count > 0) data.Change(SavedKey, _ => count.ToString(CultureInfo.InvariantCulture));
-            else data.Remove(SavedKey);
-            held.Saved = count;
-        }
     }
 }
