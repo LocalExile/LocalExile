@@ -185,7 +185,9 @@ public sealed partial class BetrayalEncounter
         live.Waves = [];
         uint taserNetId = live.InterventionTaserNetId;
         live.InterventionTaserNetId = 0;
-        if (waves.Length == 0 && taserNetId == 0) return;
+        var pulseTotems = live.ResearchPulseTotemIds;
+        live.ResearchPulseTotemIds = [];
+        if (waves.Length == 0 && taserNetId == 0 && pulseTotems.Length == 0) return;
         List<uint> removed = [];
         using (ProjectileMutation(player))
         {
@@ -213,6 +215,19 @@ public sealed partial class BetrayalEncounter
                 }
                 player.Instance.World.MonsterOrigins.TryRemove(taserNetId, out _);
                 removed.Add(taserNetId);
+            }
+            foreach (uint totemId in pulseTotems)
+            {
+                if (totemId == 0) continue;
+                if (player.Area.Monsters.TryGetValue(totemId, out var totem))
+                {
+                    totem.Dead = true;
+                    totem.Life = 0;
+                    totem.ActionGeneration++;
+                    player.Area.Monsters.Remove(totemId);
+                }
+                player.Instance.World.MonsterOrigins.TryRemove(totemId, out _);
+                removed.Add(totemId);
             }
             if (removed.Count != 0) player.Area.MonstersVersion++;
         }

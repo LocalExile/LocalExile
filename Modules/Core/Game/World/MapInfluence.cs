@@ -31,6 +31,7 @@ public static class MapInfluence
     const int BasePacks = 10;
     const string ShaperTimeStopEnvKey = "shaper.timestop";
     const string ShaperTimeStopDone = "Shaper.BossTimeStopDone";
+    const string ShaperTimeStopGenKey = "Shaper.BossTimeStopGen";
     const string ShaperApparitionId = "Metadata/Monsters/Undying/CityStalkerFemaleShaperQuest2";
     const string ShaperAnomalyDaemonId = "Metadata/Monsters/Daemon/ShaperQuestDaemonSummonAnomaly_";
     const string ShaperNpcId = "Metadata/NPC/Shaper";
@@ -60,6 +61,7 @@ public static class MapInfluence
         public byte BossLevel;
         public double FreezeEndsAt;
         public bool PrevDamageImmune;
+        public long EnvGeneration;
     }
 
     static readonly RuleTable<InstanceState, ShaperBossState> BossStates = new();
@@ -141,6 +143,26 @@ public static class MapInfluence
         mods is not null && (mods.ContentFlags.Contains(Shaper)
             || mods.Get(Stat.MapShaperInfluenceAdditionalPacksOfSpaceMonsters) > 0);
 
+    static long NextTimeStopGeneration(InstanceState instance)
+    {
+        string updated = instance.ContentState.AddOrUpdate(ShaperTimeStopGenKey,
+            static _ => "1",
+            static (_, current) =>
+            {
+                long parsed = long.TryParse(current, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out long v) ? v : 0;
+                return (parsed + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            });
+        return long.TryParse(updated, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out long result) ? result : 1;
+    }
+
+    static long CurrentTimeStopGeneration(InstanceState instance) =>
+        instance.ContentState.TryGetValue(ShaperTimeStopGenKey, out var raw)
+        && long.TryParse(raw, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out long v)
+            ? v : 0;
+
     public static IDisposable CleanupOnUnload() => new ShaperUnloadCleanup();
 
     sealed class ShaperUnloadCleanup : IDisposable
@@ -157,22 +179,56 @@ public static class MapInfluence
             foreach (var (instance, state) in snapshot)
             {
                 bool restored = false;
+                GameArea? area = null;
+                uint bossId = 0;
+                bool prevImmune = false;
+                long expectedGen = 0;
                 lock (state.Gate)
                 {
                     if (state.Stage != 1) continue;
                     state.Stage = 2;
                     restored = true;
-                    if (state.Area is { } areaRef && areaRef.TryGetTarget(out var area)
-                        && area.Monsters.TryGetValue(state.BossId, out var boss))
-                        boss.DamageImmune = state.PrevDamageImmune;
+                    state.Area?.TryGetTarget(out area);
+                    bossId = state.BossId;
+                    prevImmune = state.PrevDamageImmune;
+                    expectedGen = state.EnvGeneration;
                 }
                 if (restored)
                 {
+                    if (area is not null)
+                    {
+                        uint id = bossId;
+                        bool immune = prevImmune;
+                        void Restore(GameArea world)
+                        {
+                            if (world.Monsters.TryGetValue(id, out var boss))
+                                boss.DamageImmune = immune;
+                        }
+                        if (area.Driven && !area.Owned) area.Defer(Restore);
+                        else Restore(area);
+                    }
                     instance.SetState(ShaperTimeStopDone);
                     var inst = instance;
                     ushort envRow = TimeStopEnvRow;
-                    Func<Task> clear = () => AreaEnvironments.Clear(inst, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
-                        "0x00df Shaper TimeStop unload clear", [envRow]);
+                    long gen = expectedGen;
+                    Func<Task> clear = async () =>
+                    {
+                        try
+                        {
+                            if (CurrentTimeStopGeneration(inst) != gen) return;
+                            await AreaEnvironments.Clear(inst, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
+                                "0x00df Shaper TimeStop unload clear", [envRow]);
+                        }
+                        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException
+                            or ObjectDisposedException or OperationCanceledException)
+                        { }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine(
+                                $"[map-influence] Shaper TimeStop unload clear failed: "
+                                + $"{ex.GetType().Name}: {ex.Message}");
+                        }
+                    };
                     if (ExecutionContext.IsFlowSuppressed())
                         _ = Task.Run(clear);
                     else
@@ -224,6 +280,7 @@ public static class MapInfluence
         int bossX = 0, bossY = 0;
         byte bossLevel = 0;
         bool prevImmune = false;
+        long envGen = 0;
 
         lock (state.Gate)
         {
@@ -261,6 +318,7 @@ public static class MapInfluence
                 state.BossLevel = engaged.Level;
                 state.FreezeEndsAt = now + ShaperTimeStopDuration;
                 state.PrevDamageImmune = engaged.DamageImmune;
+                state.EnvGeneration = envGen = NextTimeStopGeneration(instance);
                 engaged.DamageImmune = true;
                 startFreeze = true;
             }
@@ -275,6 +333,7 @@ public static class MapInfluence
                 bossY = state.BossY;
                 bossLevel = state.BossLevel;
                 prevImmune = state.PrevDamageImmune;
+                envGen = state.EnvGeneration;
                 finishFreeze = true;
             }
             else return;
@@ -289,8 +348,9 @@ public static class MapInfluence
             lock (FreezeLifecycleGate) unloadedDuringStart = unloading;
             if (unloadedDuringStart)
             {
-                await AreaEnvironments.Clear(instance, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
-                    "0x00df Shaper TimeStop unload clear", [TimeStopEnvRow]);
+                if (CurrentTimeStopGeneration(instance) == envGen)
+                    await AreaEnvironments.Clear(instance, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
+                        "0x00df Shaper TimeStop unload clear", [TimeStopEnvRow]);
                 return;
             }
             if (ShaperTimeStopVoiceRows.Length > 0 && ActiveRunner(startRunner, instance, area) is { } voRunner)
@@ -343,8 +403,9 @@ public static class MapInfluence
         }
         finally
         {
-            await AreaEnvironments.Clear(instance, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
-                "0x00df Shaper TimeStop end", [TimeStopEnvRow]);
+            if (CurrentTimeStopGeneration(instance) == envGen)
+                await AreaEnvironments.Clear(instance, ShaperTimeStopEnvKey, -ShaperTimeStopFade,
+                    "0x00df Shaper TimeStop end", [TimeStopEnvRow]);
         }
     }
 

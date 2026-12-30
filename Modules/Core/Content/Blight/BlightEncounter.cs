@@ -1763,6 +1763,7 @@ public sealed class BlightEncounter
             d.Plan = plan;
             d.Phase = Phase.Building;
             d.Starting = true;
+            d.Resource = StartResourceFor(d, plan);
             d.StartedAt = now;
             d.PumpStates[PumpReadyToStart] = 0;
             // The only state that takes the pump's own click away (its .ot), also for whoever comes in later.
@@ -1813,18 +1814,22 @@ public sealed class BlightEncounter
         try
         {
             await CreateLaneMarkers(player, d);
-            lock (d) if (d.Plan is { } activePlan) d.Resource = StartResourceFor(d, activePlan);
+            lock (d) if (d.Plan is { } activePlan)
+            {
+                uint updated = StartResourceFor(d, activePlan);
+                if (updated != d.Resource) d.Resource = updated;
+            }
             await SendPumpStates(player, d, "activated");
             await Update(player, d.Pump, () => InstanceEntities.ComponentUpdate(d.Pump, PumpInteraction, [0]),
                 $"Blight pump 0x{d.Pump:x} InteractionAction 0");
             await UpdateLaneRoots(player, d, now, broadcastHud: false);
+            await SendResource(player, d);
+            await BroadcastHudSnapshot(player, d, now);
         }
         finally
         {
             lock (d) d.Starting = false;
         }
-        await SendResource(player, d);
-        await BroadcastHudSnapshot(player, d, now);
         await Tell(player, () => BuildTimer(Frames(BuildFrames)), BuildTimerLog(Frames(BuildFrames)));
         await AreaEnvironments.Set(player, BlightEnvironmentKey, BlightEnvironmentRow, BlightEnvironmentBlendSeconds,
             "0x00df Blight encounter environment");

@@ -77,6 +77,7 @@ public sealed partial class BetrayalEncounter
         public double ResearchLastTick;
         public double ResearchLastBroadcast;
         public uint InterventionTaserNetId;
+        public uint[] ResearchPulseTotemIds = [];
         public bool Reinforcement;
         public Saved? Snapshot;
     }
@@ -93,6 +94,7 @@ public sealed partial class BetrayalEncounter
         public Rage? Rage { get; init; }
         public Arrival? Callout { get; init; }
         public uint InterventionTaserNetId { get; init; }
+        public uint[]? ResearchPulseTotemIds { get; init; }
     }
     const string SaveKey = "Betrayal.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
@@ -107,6 +109,7 @@ public sealed partial class BetrayalEncounter
         Rage = live.Rage,
         Callout = live.Callout,
         InterventionTaserNetId = live.InterventionTaserNetId,
+        ResearchPulseTotemIds = live.ResearchPulseTotemIds.Length == 0 ? null : [.. live.ResearchPulseTotemIds],
         Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
     };
 
@@ -161,6 +164,7 @@ public sealed partial class BetrayalEncounter
                 {
                     Reinforcement = s.Reinforcement, Kneel = s.Kneel, Pending = s.Pending, Revive = s.Revive, Beams = s.Beams,
                     Rage = s.Rage, Callout = s.Callout, InterventionTaserNetId = s.InterventionTaserNetId,
+                    ResearchPulseTotemIds = s.ResearchPulseTotemIds ?? [],
                     Waves = s.Waves ?? [], Caravans = s.Caravans, Snapshot = s,
                     CheckWalls = s.Run.Plan is { Job: Job.Fortification, MastermindStage: 0 }
                 })];

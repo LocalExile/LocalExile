@@ -124,6 +124,7 @@ public sealed partial class BetrayalEncounter
         var targets = new List<BetrayalRun.Evidence>();
         var conduits = new List<(uint Id, PlacedTileObject Point)>();
         var totemRooms = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var pulseTotemIds = new List<uint>();
         var pulseTotem = Monsters.Find(PulseTotem) is { Supported: true } pt ? pt : null;
         var positions = level.RoomObjects.Where(o => o.Type is Scientist + "1" or Scientist + "2").ToList();
         foreach (var marker in level.RoomObjects.Where(o => o.Type is EvidenceMarker or EvidenceMarker + "High"))
@@ -151,14 +152,17 @@ public sealed partial class BetrayalEncounter
             if (agent != 0 && pulseTotem is not null && marker.SourceRoom is { } room && totemRooms.Add(room))
             {
                 var totemAt = player.Layout.Near((point.X + 4, point.Y));
-                await SpawnMonster(player, pulseTotem, run.Level, MonsterRarity.Normal, totemAt.X, totemAt.Y,
-                    scripted: true, nonBlocking: true, placement: MonsterPlacement.Established, log: false,
+                uint totemId = await SpawnMonster(player, pulseTotem, run.Level, MonsterRarity.Normal,
+                    totemAt.X, totemAt.Y, scripted: true, nonBlocking: true,
+                    placement: MonsterPlacement.Established, log: false,
                     owned: (_, body) => { body.ExcludedFromRemaining = true; body.NoRewards = true; });
+                if (totemId != 0) pulseTotemIds.Add(totemId);
             }
             targets.Add(new(id, agent, (kind - 1) % 6));
             if (agent != 0 && scientist.GrantedEffects?.Contains(ReflectionSkill) == true) conduits.Add((agent, point));
         }
         if (targets.Count == 0) return;
+        if (pulseTotemIds.Count > 0) live.ResearchPulseTotemIds = [.. pulseTotemIds];
         if (conduits.Count > 0) live.Beams = await PlaceReflectors(player, conduits, level.RoomObjects);
         double now = AreaTime(player);
         run.Research = new(now, [.. targets], 0);
@@ -200,18 +204,32 @@ public sealed partial class BetrayalEncounter
     // caches required (1), and values are 0..5 LabEvidence icon indices; an empty list clears the slots.
     static async Task SyncResearchHud(Player player, BetrayalRun run, Player? only = null, float[]? liveHp = null)
     {
-        uint[] icons = run.Research is { } lab && !run.Failed
-            ? [.. lab.Targets
-                .Where(t => player.Area.Monsters.TryGetValue(t.Id, out var body) && !body.Dead && body.Life > 0)
-                .Select(t => (uint)Math.Clamp(t.Icon, 0, 5))]
-            : [];
+        List<uint>? iconList = null;
+        List<float>? fractionList = null;
+        if (run.Research is { } lab && !run.Failed)
+        {
+            iconList = new List<uint>(lab.Targets.Length);
+            fractionList = new List<float>(lab.Targets.Length);
+            for (int i = 0; i < lab.Targets.Length; i++)
+            {
+                var t = lab.Targets[i];
+                if (player.Area.Monsters.TryGetValue(t.Id, out var body) && !body.Dead && body.Life > 0)
+                {
+                    iconList.Add((uint)Math.Clamp(t.Icon, 0, 5));
+                    fractionList.Add(liveHp is not null && i < liveHp.Length
+                        ? Math.Clamp(liveHp[i], 0f, 1f)
+                        : body.MaxLife > 0 ? Math.Clamp((float)body.Life / body.MaxLife, 0f, 1f) : 1f);
+                }
+            }
+        }
+        uint[] icons = iconList is { Count: > 0 } ? [.. iconList] : [];
+        float[] fractions = fractionList is { Count: > 0 } ? [.. fractionList] : [];
         byte[] packet = InstanceBetrayal.StateList(icons.Length > 0 ? 1u : 0u, icons);
         string log = $"0x024e Research evidence HUD ({icons.Length} surviving)";
         if (only is not null) await Send(only, packet, log);
         else await Broadcast(player, packet, log);
-        if (run.Research is { } activeLab && !run.Failed && icons.Length > 0)
+        if (icons.Length > 0)
         {
-            float[] fractions = SurvivingEvidenceFractions(player, activeLab, liveHp);
             byte[] hpPacket = InstanceBetrayal.ResearchEvidenceHp(false, fractions);
             string hpLog = $"0x024d Research evidence HP ({fractions.Length} targets)";
             if (only is not null) await Send(only, hpPacket, hpLog);

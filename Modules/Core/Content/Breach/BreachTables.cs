@@ -271,8 +271,12 @@ public static class BreachTables
     public static async Task EmitHivebloodPopupAsync(Player player, int x, int y, uint entityId, int amount)
     {
         if (amount <= 0 || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-        await Send(player, InstanceEntities.WorldPopupIcon(x, y, entityId, BrequelBloodPopupIcon, amount),
-            $"0x0278 BrequelBlood popup +{amount}");
+        try
+        {
+            await Send(player, InstanceEntities.WorldPopupIcon(x, y, entityId, BrequelBloodPopupIcon, amount),
+                $"0x0278 BrequelBlood popup +{amount}");
+        }
+        catch (Exception ex) when (IsOutputFailure(player, ex)) { }
     }
 
     /// <summary>Creates a Wombgift via <see cref="CreateWombgift"/> when wired, falling back to a plain BaseType item.
