@@ -310,37 +310,59 @@ abstract class AtlasBossFight
     bool CanSend(Player peer) =>
         !stopped && !peer.LeavingArea && !Program.OutputEnded(peer) && ReferenceEquals(peer.Area, area);
 
-    // One admitted create covers the framed viewers. If that viewer leaves before admission,
-    // try the next one. A rejected create must not leave an invisible orb active in the arena.
-    protected async Task<bool> PublishEffect(uint effect, Func<byte[]> create, double ends)
+    // A shared frame needs one successful admission. A rejection or a broken connection
+    // leaves the next framed viewer eligible. Direct connections each need their own send.
+    // Return whether the shared frame was written, independently of any direct sends.
+    async Task<bool> SendToViews(IEnumerable<Player> viewers, Func<Player, Task<bool>> send)
     {
-        bool admitted = false, shared = false;
-        foreach (var peer in Present())
+        bool shared = false;
+        foreach (var peer in viewers)
         {
+            if (!CanSend(peer)) continue;
             bool framed = Program.ViewOf.Value is null && InAreaFrame(peer);
             if (framed && shared) continue;
-            if (!CanSend(peer)) continue;
             try
             {
-                if (!await SendWorldCreate(peer, effect, create, still: () => CanSend(peer),
-                    wake: true, awaitBirth: false)) continue;
-                if (!admitted && !stopped) effects.Add((effect, ends));
-                admitted = true;
-                if (framed) shared = true;
+                if (await send(peer) && framed) shared = true;
             }
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
         }
+        return shared;
+    }
+
+    protected Task SendVisual(IEnumerable<Player> viewers, Func<Player, Task> send) =>
+        SendToViews(viewers, async peer =>
+        {
+            await send(peer);
+            return true;
+        });
+
+    protected async Task<bool> PublishEffect(uint effect, Func<byte[]> create, double ends,
+        Func<bool>? current = null)
+    {
+        bool admitted = false;
+        await SendToViews(Present(), async peer =>
+        {
+            bool StillHere() => CanSend(peer) && (current is null || current());
+            if (!await SendWorldCreate(peer, effect, create, still: StillHere, wake: true, awaitBirth: false))
+                return false;
+            if (!admitted && !stopped) effects.Add((effect, ends));
+            admitted = true;
+            return true;
+        });
         return admitted && !stopped;
     }
 
     protected async Task RemoveEffect(uint effect)
     {
-        if (effect == 0 || effects.RemoveAll(e => e.Id == effect) == 0) return;
-        await SendToAreaMembers(Present(), async peer =>
-        {
-            try { await SendWorldRemoval(peer, effect); }
-            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
-        });
+        if (effect == 0 || !effects.Exists(e => e.Id == effect)) return;
+        bool shared = await SendToViews(Present(), peer =>
+            TrySendWorldRemoval(peer, effect, still: () => CanSend(peer)));
+        // The last viewer may leave mid-send. Retire the area's replay too, including a
+        // create still pending in this frame, before releasing the fight's tracking entry.
+        if (!shared && (area.Driven || area.Objects.Has(effect)))
+            ArenaHazards.RetireObjects(area, [effect]);
+        effects.RemoveAll(e => e.Id == effect);
     }
 
     protected async Task Expire(double now)
@@ -390,17 +412,22 @@ abstract class AtlasBossFight
     /// through MonsterSwing.</summary>
     protected async Task Hit(Player player, MonsterAttack attack, (int X, int Y) from)
     {
-        Game.MonsterHitOutcome? outcome = null;
-        await Send(player, [], null, atGate: () =>
+        if (!CanSend(player)) return;
+        try
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0 ||
-                InGracePeriod(player) || boss.Dead) return null;
-            double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
-            outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), from, false,
-                player.NextActionSequence(), areaHit: true);
-            return outcome?.HitPacket;
-        });
-        if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+            Game.MonsterHitOutcome? outcome = null;
+            await Send(player, [], null, atGate: () =>
+            {
+                if (!CurrentGameWork || !CanSend(player) || player.Paused || player.PlayerLife == 0 ||
+                    InGracePeriod(player) || boss.Dead) return null;
+                double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
+                outcome = CommitMonsterHitLocked(player, id, boss, attack, now, player.Walk.Position(now), from, false,
+                    player.NextActionSequence(), areaHit: true);
+                return outcome?.HitPacket;
+            });
+            if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+        }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex)) { }
     }
 
     protected Task DamageOverTime(Player player, ArenaHazards.Exposure exposure, DamagePacket damagePerSecond,
@@ -424,7 +451,7 @@ abstract class AtlasBossFight
     /// <summary>The players the boss can see now (in the instance, awake, alive).</summary>
     protected Player[] Watchers()
     {
-        lock (players) return [.. players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0)];
+        lock (players) return [.. players.Where(p => p.PlayerLife > 0 && CanSend(p))];
     }
 
     protected async Task All(byte[] bytes, bool monster = false)

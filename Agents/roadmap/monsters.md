@@ -75,6 +75,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check the Uber wall spacing and star angle against another full fight. Verify the Drowning
   orb limit, lifetime and whether simultaneous retreats follow boss proximity or a shared timer.
   Verify a party member rejoining the arena sees the moving orbs at their current positions.
+  Check both clients during a disconnect at the last charge and after simultaneous Drowning deaths.
   Compare Doom queued during Hunger and the Uber beam's turns after a blink behind the boss with retail.
   Verify the post-boss Envoy pose and dialogue for a party member. Check the three beam origins
   when a moving target crosses the front of the boss. Join with a second client during the opening reply

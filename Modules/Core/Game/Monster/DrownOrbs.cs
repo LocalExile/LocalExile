@@ -97,7 +97,9 @@ internal static class DrownOrbs
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
             finally
             {
-                await PlayerDiedAtEpoch(peer, "drowned by the Eater of Worlds", epoch, DeathCause.Drowned);
+                // Death itself sends to this peer. A failed death screen must not skip the next player.
+                try { await PlayerDiedAtEpoch(peer, "drowned by the Eater of Worlds", epoch, DeathCause.Drowned); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
             }
         }
     }

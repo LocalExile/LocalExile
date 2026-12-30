@@ -34,7 +34,7 @@ internal sealed partial class EaterOfWorldsFight
     async Task FaceDirection(float angle)
     {
         boss.Walk.Face(default, ((int)Math.Round(1000 * Math.Sin(angle)), -(int)Math.Round(1000 * Math.Cos(angle))));
-        await SendToAreaMembers(Present().Where(Awake), peer => SendWorldRecord(peer, id,
+        await SendVisual(Present().Where(Awake), peer => SendWorldRecord(peer, id,
             InstanceProtocol.Orientation(id, angle), null));
     }
 
@@ -64,7 +64,8 @@ internal sealed partial class EaterOfWorldsFight
         cast.Heading += cast.Uber && firing ? turn : Math.Clamp(turn, -limit, limit);
         float angle = (float)cast.Heading;
         await FaceDirection(angle);
-        await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, cast.Marker,
+        if (cast.Marker == 0) return;
+        await SendVisual(Present(), peer => SendWorldRecord(peer, cast.Marker,
             InstanceProtocol.Orientation(cast.Marker, angle), null));
     }
 
@@ -77,7 +78,7 @@ internal sealed partial class EaterOfWorldsFight
         float scale = 1, float rotation = 0, uint? animation = null)
     {
         uint fx = await Effect(player, at, art, life, scale, rotation, animation);
-        telegraphs.Add(fx);
+        if (fx != 0) telegraphs.Add(fx);
         return fx;
     }
 
@@ -118,7 +119,7 @@ internal sealed partial class EaterOfWorldsFight
     {
         boss.Walk.Face(pos, at);
         foreach (var packet in MonsterNativeCombatCues.StartRigClipRecords(id, clip, 1, pos, at))
-            await SendToAreaMembers(Present().Where(Awake), peer => SendWorldRecord(peer, id, [.. packet], null));
+            await SendVisual(Present().Where(Awake), peer => SendWorldRecord(peer, id, [.. packet], null));
     }
 
     // Only major attacks wait. At normal speed the small tentacles can start
@@ -266,7 +267,7 @@ internal sealed partial class EaterOfWorldsFight
             else
             {
                 boss.Walk.Slide(at.X, at.Y, duration, now);
-                await SendToAreaMembers(Present().Where(Awake), peer => SendWorldRecord(peer, id,
+                await SendVisual(Present().Where(Awake), peer => SendWorldRecord(peer, id,
                     InstanceProtocol.MoveTo(id, at.X, at.Y, (float)duration, InstanceProtocol.FollowTerrain), null));
             }
         }
@@ -517,9 +518,10 @@ internal sealed partial class EaterOfWorldsFight
                 AnimatedFlags = 9, AnimationId = clip
             };
             uint fx = await Effect(player, obj, 6 - offset);
+            if (fx == 0) return;
             telegraphs.Add(fx);
             if (offset > 0)
-                await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, fx,
+                await SendVisual(Present(), peer => SendWorldRecord(peer, fx,
                     InstanceProtocol.AnimationUpdate(fx, 2, speed: (float)offset), null));
         }
         await Cue(Art + "on_act_tentacleslam.ao", (float)scale, 0);

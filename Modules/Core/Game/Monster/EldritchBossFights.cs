@@ -756,7 +756,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         orb.Travel = travel;
         orb.NextMove = now + travel;
         if (to == from) return;
-        await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, orb.Fx,
+        await SendVisual(Present(), peer => SendWorldRecord(peer, orb.Fx,
             InstanceProtocol.MoveTo(orb.Fx, to.X, to.Y, (float)travel, InstanceProtocol.FollowTerrain), null));
         // Keep the latest endpoint for returning viewers.
         area.Objects.ReplaceCreate(orb.Fx, InstanceEntities.CreateObject(orb.Fx,
@@ -770,7 +770,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), end.Blob()));
         var data = ScaleOverTimeData(DrownOrbs.Scale, 0.01f,
             (float)(now - (orb.Expires - DrownFade)), (float)DrownFade);
-        await SendToAreaMembers(Present(), async peer =>
+        await SendVisual(Present(), async peer =>
         {
             await SendWorldRecord(peer, orb.Fx, InstanceProtocol.AnimationUpdate(orb.Fx, 0, 0), null);
             await SendWorldRecord(peer, orb.Fx, InstanceEntities.AddTask(orb.Fx, ScaleOverTimeTaskId, data), null);
@@ -830,7 +830,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     // TangledBoss/rig.amd. The stagger is only an animation. Ordering Bonked as a spell in
     // the default stance requests a missing SpellBuff clip and can land a second hit.
     const uint SlamClip = 11, ChannelClip = 12, StartClip = 13, StaggerClip = 14;
-    Task PlayBossClip(uint clip) => SendToAreaMembers(Present().Where(Awake), peer =>
+    Task PlayBossClip(uint clip) => SendVisual(Present().Where(Awake), peer =>
         SendWorldRecord(peer, id, InstanceProtocol.AnimationUpdate(id, 0, clip), null));
 
     protected override void OnUnbound(Player player)
@@ -876,7 +876,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
             }
             else continue;
 
-            await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, sphere.Fx,
+            await SendVisual(Present(), peer => SendWorldRecord(peer, sphere.Fx,
                 InstanceProtocol.AnimationUpdate(sphere.Fx, 0, sphere.Clip), null));
             // Joining clients receive the latest orb state from the shared area, without a second create.
             player.Area.Objects.ReplaceCreate(sphere.Fx, sphere.Create());
@@ -934,7 +934,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
             await SplashDoomBeam(player, now);
         }
         if (from != doomAim)
-            await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, doomCircleFx,
+            await SendVisual(Present(), peer => SendWorldRecord(peer, doomCircleFx,
                 InstanceProtocol.MoveTo(doomCircleFx, doomAim.X, doomAim.Y, (float)PulseInterval,
                     InstanceProtocol.FollowTerrain), null));
 
@@ -1015,6 +1015,23 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         await FaceDirection(angle);
     }
 
+    // Publish the state snapshot once per shared frame and once per direct connection.
+    Task SetBeamState(Player player, int state)
+    {
+        if (!MonsterStateMachine.TrySet(player, id, boss, "beam", state, out var packet) || packet is null)
+            return Task.CompletedTask;
+        return SendVisual(Present(), peer => SendWorldRecord(peer, id, [.. packet],
+            $"0x02bc monster 0x{id:x} state beam={state}"));
+    }
+
+    async Task<uint> PublishBeam(Player player, BeamEffectObject beam, double until, Func<bool> current)
+    {
+        uint fx = player.TakeObjectId();
+        byte[] Create() => InstanceEntities.CreateObject(fx,
+            InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob());
+        return await PublishEffect(fx, Create, until, current) ? fx : 0;
+    }
+
     async Task SplashDoomBeam(Player player, double now)
     {
         // Pick once per flash for the whole party. Keep the local impact in bounds
@@ -1031,8 +1048,8 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
                 || !player.Layout.WalkableFor(at.X, at.Y, 0) || player.Barrier.Contains(at)) continue;
             var beam = new BeamEffectObject(doomFrom.X, doomFrom.Y, 0,
                 at.X * BeamEffectObject.WorldPerCell, at.Y * BeamEffectObject.WorldPerCell, 0, 510);
-            doomPulseFx = await CampaignBossHelpers.UpdateBeam(player, 0, beam, () => doomPhase);
-            if (doomPulseFx != 0) effects.Add((doomPulseFx, now + 1.25));
+            doomPulseFx = await PublishBeam(player, beam, now + 1.25, () => doomPhase);
+            if (doomPulseFx == 0) return;
             doomImpactFx = await Effect(player, at, DoomImpactArt, PulseInterval,
                 AreaArtScale(size, DoomImpactArt), (float)angle);
             return;
@@ -1045,8 +1062,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         // SingleGroundLaser 10 uses the death_beam socket, not a standalone charge beam at the feet.
         var beam = new BeamEffectObject(origin.X, origin.Y, id, doomAim.X * BeamEffectObject.WorldPerCell,
             doomAim.Y * BeamEffectObject.WorldPerCell, doomCircleFx, 509, "death_beam");
-        doomBeamFx = await CampaignBossHelpers.UpdateBeam(player, 0, beam, () => doomPhase);
-        if (doomBeamFx != 0) effects.Add((doomBeamFx, doomDetonateAt));
+        doomBeamFx = await PublishBeam(player, beam, doomDetonateAt, () => doomPhase);
     }
 
     // The observer and the endpoints belong to the area, so every viewer sees
@@ -1072,7 +1088,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         // New viewers get the looping pose even if they missed the short flash.
         // flying_idle_01 already lifts the rig above the floor. Keep the anchor and yaw fixed.
         mavenFx = await Effect(player, at, ObserverArt, life, doomPhase ? 0.8f : 0.75f, Facing(at, facing), MavenIdle);
-        if (!doomPhase) return;
+        if (!doomPhase || mavenFx == 0) return;
         mavenHalo = await Effect(player, new EffectObject(mavenAt.X, mavenAt.Y, Art + "maven_idle.ao")
         {
             Parent = mavenFx, Bone = "hip_jntBnd", AttachKind = 4, Scale = 0.67f
@@ -1086,12 +1102,17 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         mavenFx = mavenHalo = 0;
     }
 
-    Task PlayMavenClip(uint clip, float offset = 0) => SendToAreaMembers(Present(), async peer =>
+    Task PlayMavenClip(uint clip, float offset = 0)
     {
-        await SendWorldRecord(peer, mavenFx, InstanceProtocol.AnimationUpdate(mavenFx, 0, clip), null);
-        if (offset > 0)
-            await SendWorldRecord(peer, mavenFx, InstanceProtocol.AnimationUpdate(mavenFx, 2, speed: offset), null);
-    });
+        uint fx = mavenFx;
+        if (fx == 0) return Task.CompletedTask;
+        return SendVisual(Present(), async peer =>
+        {
+            await SendWorldRecord(peer, fx, InstanceProtocol.AnimationUpdate(fx, 0, clip), null);
+            if (offset > 0)
+                await SendWorldRecord(peer, fx, InstanceProtocol.AnimationUpdate(fx, 2, speed: offset), null);
+        });
+    }
 
     async Task BeginMavenIntro(Player player, double now)
     {
@@ -1152,10 +1173,11 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     async Task Zap(Player player, uint source, (int X, int Y) from, string bone,
         uint target, (int X, int Y) to, double until)
     {
+        // Unlike the ground splash, a Maven link requires two live object endpoints.
+        if (source == 0 || target == 0) return;
         var beam = new BeamEffectObject(from.X, from.Y, source, to.X * BeamEffectObject.WorldPerCell,
             to.Y * BeamEffectObject.WorldPerCell, target, MavenZap, bone);
-        uint fx = await CampaignBossHelpers.UpdateBeam(player, 0, beam, () => Running);
-        if (fx != 0) effects.Add((fx, until));
+        await PublishBeam(player, beam, until, () => Running);
     }
 
     async Task StartFinale(Player player, double now)
@@ -1165,20 +1187,25 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         double until = now + LinkLifetime;
         void Retire(uint fx)
         {
+            if (fx == 0) return;
             int i = effects.FindIndex(e => e.Id == fx);
             if (i >= 0) effects[i] = (fx, until);
         }
+        // Set every deadline before the first send, even if a viewer disconnects mid-cast.
+        var show = new DoomFinale(now, spheres.ToArray());
         Retire(mavenFx);
         Retire(mavenHalo);
-        finale = new DoomFinale(now, spheres.ToArray());
-        await PlayMavenClip(MavenCast, 1.4f);
-        foreach (var sphere in spheres)
+        foreach (var sphere in show.Orbs)
         {
             Retire(sphere.Fx);
             Retire(sphere.GlowFx);
             Retire(sphere.CoreFx);
-            await Zap(player, mavenFx, mavenAt, "hip_jntBnd", sphere.Fx, sphere.At, until);
         }
+        finale = show;
+        if (mavenFx == 0) return;
+        await PlayMavenClip(MavenCast, 1.4f);
+        foreach (var sphere in show.Orbs)
+            await Zap(player, mavenFx, mavenAt, "hip_jntBnd", sphere.Fx, sphere.At, until);
     }
 
     async Task TickFinale(Player player, double now)
@@ -1206,7 +1233,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
     async Task ClearDoomPhase(Player player, bool keepLinks = false)
     {
         if (doomPhase && double.IsPositiveInfinity(orbAt) && !boss.Dead)
-            await SetMonsterStateAsync(player, id, boss, "beam", 3);
+            await SetBeamState(player, 3);
         doomPhase = false;
         doomTarget = null;
         await StopAttacks();
@@ -1282,6 +1309,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
 
     async Task ResolveDoom(Player player, double now, bool charged)
     {
+        bool keepLinks = false;
         try
         {
             var centre = Stage(player);
@@ -1290,6 +1318,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
             {
                 await Voice(12946, MavenSpeaker); // Begone!
                 await StartFinale(player, now);
+                keepLinks = true;
                 await Announce("All spheres energised! The Eater of Worlds is staggered!");
             }
             else
@@ -1308,7 +1337,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         {
             nextDoomAt = now + DoomInterval;
             try { await Shield(player, false); }
-            finally { await ClearDoomPhase(player, keepLinks: charged); }
+            finally { await ClearDoomPhase(player, keepLinks); }
         }
     }
 
@@ -1354,13 +1383,13 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         if (now >= orbAt)
         {
             orbAt = double.PositiveInfinity;
-            await SetMonsterStateAsync(player, id, boss, "beam", 1);
+            await SetBeamState(player, 1);
         }
         if (now >= channelAt)
         {
             channelAt = double.PositiveInfinity;
             await PlayBossClip(ChannelClip);
-            await SetMonsterStateAsync(player, id, boss, "beam", 2);
+            await SetBeamState(player, 2);
             doomFacing = null;
             // The ring is the beam's endpoint. Birth and grow them on the same tick.
             doomRadius = DoomRadius(now);
@@ -1380,7 +1409,7 @@ internal sealed partial class EaterOfWorldsFight(uint id, SpawnedMonster boss, P
         {
             // focus_beam.ao opens with start. Its sustained lightning and core live in loop.
             beamLoopAt = double.PositiveInfinity;
-            await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, doomBeamFx,
+            await SendVisual(Present(), peer => SendWorldRecord(peer, doomBeamFx,
                 InstanceProtocol.AnimationUpdate(doomBeamFx, 0, 1), null));
         }
         if (now >= mavenCueAt)
