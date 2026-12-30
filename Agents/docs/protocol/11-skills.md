@@ -1204,6 +1204,10 @@ Its other effects are not cast (the Bestiary Kiweth minion's geyser).
 Unique boss, summoned and spectre kits do not hold it, except Droolmaw's pillar above.
 The pairing of the two stats is inferred; no AI script was read.
 
+**Necromancer Revive (2189-2191):** raises a corpse that has `undead_description` (`MonsterNecromancerRaisable`), up to
+`necromancer_additional_rarity_levels_can_be_raised` rarity levels above normal, never a unique one.
+The 3 s between casts, full life and once a body are the server's choice.
+
 ## 7. The death screen
 
 The client's `death_screen` panel (constructor `0x140290210`, setup `0x140290db0`) does not open by itself when the

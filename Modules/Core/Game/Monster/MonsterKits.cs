@@ -578,10 +578,12 @@ public static class MonsterKits
                 int effectLevel = catalog.MaxLevelAt(effect, level);
                 double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
                 var built = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                // Its name reads as a summon of skeletons; it only stands up bodies that lie there.
+                if (MonsterSkills.IsNecromancerRevive(effect)) built = built with { Summon = null };
                 if (use.Shape == MonsterSkillShape.Corpse && !Game.IsNonPlayerOffering(effect)
                     && (built.Summon is not null
                     || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level)
-                        && effect != MonsterSkills.RevenantReviveUndead)))
+                        && effect != MonsterSkills.RevenantReviveUndead && !MonsterSkills.IsNecromancerRevive(effect))))
                     continue;
 
                 // Ensure signature travel attacks (Shield Charge, Leap Slam, Flicker Strike, Whirling Blades) have

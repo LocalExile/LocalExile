@@ -295,6 +295,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Primal Viper's (Harvest devourer snake) spit trails chilled ground along its flight and leaves it where it
   ends, at an assumed 10% chill. On 3.29.3d the ground where a shot ended chilled the player; the trail along a
   shot's flight was not checked in the client.
+- The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill. On 3.29.3d its shots
+  left ground that chilled the player; a trail along a shot's flight was not checked.
+- Necromancers revive fallen monsters that they can raise (headless checks only).
+  Docs: [11](../docs/protocol/11-skills.md) §6.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
   and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client

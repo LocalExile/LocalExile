@@ -1040,7 +1040,8 @@ public static class BossKits
             }
             var built = AttackFor(player, variety, level, effect, id, weapon);
             // Clone arrows spawn their archer at impact, after the projectile chooses the landing cell.
-            if (IsMercenaryArrowClone(effect)) built = built with { Summon = null };
+            // The Necromancers' Revive reads as a summon by its name too (MonsterKits).
+            if (IsMercenaryArrowClone(effect) || MonsterSkills.IsNecromancerRevive(effect)) built = built with { Summon = null };
             // A unique's default skill that places a totem or a minion is that summon, not the plain hit its default
             // attack makes of it (Vickas Giantbone's Ethereal Knives totem).
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);

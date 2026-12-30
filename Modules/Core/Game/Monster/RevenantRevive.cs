@@ -19,41 +19,57 @@ public static partial class MonsterSkills
     /// (what a
     /// Revenant or a reviving pack raised).</summary>
     static bool RevivableCorpse(GameArea area, SpawnedMonster corpse) =>
+        FreshOrdinaryCorpse(area, corpse) && MonsterModRolls.HasVarietyTag(corpse.Variety!.Row, "undead");
+
+    /// <summary>What every revival asks of a body.</summary>
+    static bool FreshOrdinaryCorpse(GameArea area, SpawnedMonster corpse) =>
         UsableHostileCorpse(corpse) && !corpse.CreatedAsCorpse && corpse.Rarity != MonsterRarity.Unique
         && !corpse.ExcludedFromRemaining
         && !Game.IsSpectreCorpse(corpse) && !Game.MapRevives(area, corpse.ObjectId)
-        && corpse.Variety is { Supported: true } variety && MonsterModRolls.HasVarietyTag(variety.Row, "undead");
+        && corpse.Variety is { Supported: true };
 
     static async Task RevenantRevive(Player player, uint id, SpawnedMonster caster, int action, uint corpseId,
         MonsterAttack a)
     {
         var area = player.Area;
-        var instance = player.Instance;
         if (a.Use is not { } use || !MonsterActionCurrent(player, id, caster, action)
             || !area.Monsters.TryGetValue(corpseId, out var corpse) || !RevivableCorpse(area, corpse)) return;
         // The skill's effect duration is the use's Seconds (UseOf takes it out of the stats).
         var burst = new Game.ReviveBurst(a,
             use.Stats.GetValueOrDefault(Stat.Of("revenant_revive_explode_damage_%")), use.Seconds);
+        uint revived = await RaiseCorpse(player, id, caster, action, corpseId, corpse,
+            raised => Game.ReviveBursts.AddOrUpdate(raised, burst));
+        if (revived != 0 && BuffRows.GetValueOrDefault("revenant_revive_explode") is > 0 and var row)
+            area.Buffs.Set(revived, global::BuffRows.Spec(row, id, null));
+    }
+
+    /// <summary>Stands the body up again at full life and takes the corpse from the area: once for a body, and the risen
+    /// one gives no rewards. 0 when it was not raised.</summary>
+    static async Task<uint> RaiseCorpse(Player player, uint id, SpawnedMonster caster, int action, uint corpseId,
+        SpawnedMonster corpse, Action<SpawnedMonster>? onRaised = null)
+    {
+        var area = player.Area;
+        var instance = player.Instance;
         // The kill of a body can still be in progress here: whichever revival takes the body first keeps it.
         bool Current() => MonsterActionCurrent(player, id, caster, action) && !Game.MapRevives(area, corpseId);
         uint revived = await ReviveMonster(player, corpse.Variety!, (byte)corpse.Level, corpse.Rarity,
             corpse.Walk.Position(AreaTime(player)), corpse.Mods, MonsterModSet.None, onRevived: (raisedId, raised) =>
             {
-                Game.ReviveBursts.AddOrUpdate(raised, burst);
+                onRaised?.Invoke(raised);
+                Game.MarkRaised(area, corpseId, raisedId);
                 corpse.CorpseConsumed = true;
                 area.Monsters.Remove(corpseId);
                 instance?.World.MonsterOrigins.TryRemove(corpseId, out _);
                 player.ReleaseCorpseBody(corpseId, corpse);
                 foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(corpseId, corpse);
             }, corpse: corpse, current: Current, unrisen: false);
-        if (revived == 0) return;
-        if (BuffRows.GetValueOrDefault("revenant_revive_explode") is > 0 and var row)
-            area.Buffs.Set(revived, global::BuffRows.Spec(row, id, null));
+        if (revived == 0) return 0;
         // The target player may have left while the risen one was sent: whoever is still here takes the removal.
         bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
         if (DeathBursts.Actor(player, instance?.PlayersExcept(player.Id) ?? [], Here) is { } viewer)
             await SendWorldRemoval(viewer, corpseId, $"0x02bd corpse 0x{corpseId:x} revived by 0x{id:x}",
                 still: () => Here(viewer) && !area.Monsters.ContainsKey(corpseId));
+        return revived;
     }
 }
 

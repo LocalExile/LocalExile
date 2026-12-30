@@ -533,7 +533,8 @@ public static partial class MonsterSkills
         bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
         bool spectre = a.Effect == MercenaryRaiseSpectre;
         bool offering = IsNonPlayerOffering(a.Effect);
-        bool revives = a.Effect == RevenantReviveUndead;
+        bool revives = IsReviveSkill(a.Effect);
+        bool necromancy = IsNecromancerRevive(a.Effect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         uint bestId = uint.MaxValue;
@@ -542,6 +543,7 @@ public static partial class MonsterSkills
             var (id, corpse) = dead[i];
             if (spectre ? !MercenarySpectreCorpse(corpse, use)
                 : raises || eats ? !UsableHostileCorpse(corpse) || raises && Game.MapRevives(player.Area, id)
+                : necromancy ? !NecromancerRaisable(player.Area, m, corpse)
                 : revives ? !RevivableCorpse(player.Area, corpse)
                 : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
@@ -599,7 +601,7 @@ public static partial class MonsterSkills
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CanSwapToLivingTarget(a.Effect)
             || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
         // An ally's chosen skill is its strike, which raises nothing and here deals nothing: it keeps attacking.
-        && (a.Effect != RevenantReviveUndead || !m.FightsForPlayers)
+        && (!IsReviveSkill(a.Effect) || !m.FightsForPlayers)
         && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
         && (a.Effect is not int raise || !IsFleshrendRaise(raise)
             || a.Use is { } corpseUse && FleshrendCanRaise(player, id, corpseUse, cachedAreaLists))
@@ -1741,6 +1743,11 @@ public static partial class MonsterSkills
         if (a.Effect == RevenantReviveUndead)
         {
             await RevenantRevive(player, id, m, action, corpseId, a);
+            return true;
+        }
+        if (IsNecromancerRevive(a.Effect))
+        {
+            await NecromancerRevive(player, id, m, action, corpseId);
             return true;
         }
         if (a.Effect == MercenaryRaiseSpectre)
