@@ -295,15 +295,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
-- Vaal Power Siphon and Lightning Arrow totems fire once.
-  Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
-  [Doc](../docs/game/projectile-skills.md)
 - Not checked on the client: Vaal skill duration on Vaal Cleave's buffs, Vaal Lightning Warp's delay and a
   Mercenary's Vaal Lightning Trap ground. [11](../docs/protocol/11-skills.md)
 - Not checked on the client: area of effect widening Vaal Glacial Hammer's ice ring and Consecrated Path's ground,
   and Vaal Ice Shot's Mirage Sharpshooters standing in a half circle. [11](../docs/protocol/11-skills.md)
-- Vaal Power Siphon draws its beams directly, by trap and by totem; mine unchecked.
-  [Doc](../docs/game/projectile-skills.md)
 - A totem releases its paid Vaal projectile volley once.
 - Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
   have server timing, repath and deadzone tiers, buff refresh and beam chaining.
@@ -366,8 +361,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Server checks cover shared cooldowns, skill modifiers, target conditions and leech (see the combat roadmap).
 
 - Minion damage per five Dexterity uses final Dexterity before the owner receives the 100% or 150% share.
-- A monster skill that carries the flask charge removal stat (FlaskChargeNova is one) removes that share of the
-  player's current flask charges on an unblocked hit (not checked live).
 
 - Recent Mana payments scale damage, costs, Surge and curses. Indigon caps its spell bonus at 2000%.
 
@@ -638,16 +631,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Local stun threshold reduction, and a Mirage Warrior hit's stun and critical multiplier, follow the swinging weapon.
   Shield hits take no weapon value, and both-hand hits still use the main hand's.
   Not checked live.
-  swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once. Not checked live.
-  The swinging weapon's local stun threshold reduction applies; both-hand hits still use the main hand's.
-  swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once. The swinging weapon's local
-  stun threshold reduction applies, also in Dual Strike's off-hand-only splash, and a Mirage Warrior's hit takes that
-  weapon's class for stun and critical multiplier. Shield hits take no weapon value, and both-hand hits still use the
-  main hand's. Not checked live.
-  swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once. The swinging weapon's local
-  stun threshold reduction applies, also in Dual Strike's off-hand-only splash, and a Mirage Warrior's hit takes that
-  weapon's class for stun and critical multiplier. Shield hits take no weapon value, and both-hand hits still use the
-  main hand's. Not checked live.
   Docs: [11](../docs/protocol/11-skills.md) Â§4.
 - Holy Sweep's hammers hit, with the client's draws: Hammerfalls' waves fall where the client draws them and follow
   attack speed; Holy Sweep's hammers fall on the server's landed hits, all at contact, where the client uses its own
@@ -746,12 +729,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal skill duration lengthens the shocked ground of the player's Vaal Lightning Trap.
   Added projectiles lengthen the spiral, one projectile per release. The client draws the spiral itself from the skill
   record's final projectile count, which includes the spiral's own projectiles (live 2026-12-24).
-  Vaal skill duration also lengthens the shocked ground of Vaal Lightning Trap.
   Vaal skill duration also lengthens the life of Vaal Spark's projectiles.
   A mercenary's Vaal Lightning Trap shocked ground takes Vaal skill duration too.
   Vaal skill duration also lengthens Vaal Cleave's executioner and stolen-modifier buffs.
   Vaal skill duration also applies to Vaal Lightning Warp's delay, cast directly or by a proxy.
-  Added projectiles lengthen the spiral; skill duration modifiers reach Vaal effects and delays.
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
   and lucky damage rolls apply to socketed Vaal hits. Its on-use modifiers grant Elusive without refreshing an existing
@@ -1371,19 +1352,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   scaling) to summon non-blocking Mirage Warriors. Solo checks covered summon and attack positions, delayed contacts and
   debuff ownership. Full co-op ownership and visibility checks remain pending. Docs: [11](../docs/protocol/11-skills.md).
   Autoexertion runs base General's Cry without extra native actions in both modes.
-- Mirage Warriors give transfigured Cleave, Reave, Molten Strike, Shield Crush, Earthshatter and Consecrated Path
-  the same area shape, projectile pattern or teleport as the player's use.
-  Tawhoa's Chosen does the same for transfigured Earthshatter and Ground Slam.
-  Mirage Warriors and Tawhoa's Chosen launch the magma balls of Molten Strike and Zenith from their struck target only:
-  none if it evades or blocks, even when other enemies are hit. If the sweep does not reach that target,
-  they launch from the enemy hit nearest the aim.
-  The player's extra Strike targets also launch balls; the mirages pick no extra ones.
-  Mirage Warriors and Tawhoa's Chosen do not apply Molten Strike's fifth attack.
-  Mirage Warriors do not apply Reave stages.
-  Each Mirage Warrior strike with Reave of Refraction converts to a random element, like the player's use.
-  the same area or projectiles as the player's use.
-  Tawhoa's Chosen does so for Earthshatter.
-  Not checked live.
 - Mirage Warriors use transfigured Cleave, Reave, Molten Strike, Shield Crush, Earthshatter and Consecrated Path,
   and Tawhoa's Chosen transfigured Earthshatter and Ground Slam, with the player's shape, projectiles or teleport.
   Reave of Refraction converts to a random element on each Mirage Warrior strike.
