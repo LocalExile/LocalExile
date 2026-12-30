@@ -1138,31 +1138,29 @@ public static partial class Game
     }
 
     internal static Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
-        byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
+        byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true,
+        uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
-        IReadOnlyList<(uint Key, int Value)>? extraStats = null, Action<uint, SpawnedMonster>? owned = null, Func<bool>? ownedCurrent = null,
+        IReadOnlyList<(uint Key, int Value)>? extraStats = null, Action<uint, SpawnedMonster>? owned = null,
+        Func<bool>? ownedCurrent = null,
         IReadOnlyList<GrantedSkill>? ownedSkills = null,
         uint? ownedMaximumLife = null, uint ownedMaximumEnergyShield = 0,
         uint ownedEnergyShield = 0,
-        MonsterModSet? extraMods = null, bool scripted = false, IReadOnlyList<VisibleItem>? ownedLooks = null, IReadOnlyList<MonsterKitSkill>? extraKit = null,
+        MonsterModSet? extraMods = null, bool scripted = false, IReadOnlyList<VisibleItem>? ownedLooks = null,
+        IReadOnlyList<MonsterKitSkill>? extraKit = null,
         Func<bool>? ownedAdmission = null, bool ownedInitialDeath = false,
         MonsterPlacement placement = MonsterPlacement.Proposed, int? lifePercent = null,
-        MonsterMovement? movement = null, (uint Parent, string Bone, byte Kind, byte Flags)? attachTo = null, bool instanceOwned = false,
-        // An area's population (PopulateArea) is created in bulk: its create carries the wake and its glow, and the
-        // producer does not wait for the birth, which on a lockstep client is a frame per monster.
+        MonsterMovement? movement = null, (uint Parent, string Bone, byte Kind, byte Flags)? attachTo = null,
+        bool instanceOwned = false,
         bool bulk = false, bool nonBlocking = false,
-        // The create's own shape where its variety's row does not say (a mercenary's team, states and build); it is what the
-        // instance keeps for a later player too.
         Func<MonsterObject, MonsterObject>? shape = null,
         Func<uint, IReadOnlyList<(uint Key, byte Kind, uint Value)>>? ownedBaseData = null,
-        // The action the client creates the monster running (MonsterObject.CurrentAction): in its create, and in the create a
-        // client that joins later gets, until the caller changes the instance's record (MonsterOrigins).
         ActorAction? currentAction = null,
-        // No body on the server (no living collision: SpawnedMonster.NonBlocking) until the caller sets NonBlocking false;
-        // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
-        IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
-        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
+        IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null,
+        Action<uint>? register = null,
+        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0,
+        bool animationSeedFromId = false,
         Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false, Func<Action, bool>? admit = null,
         HiddenMonsterBatch? hidden = null) =>
         SpawnPackMonsterRestoring(packId, player, variety, level, rarity, x, y, name, friendly, log, damagedLife,
