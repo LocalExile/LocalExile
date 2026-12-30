@@ -2341,7 +2341,8 @@ public static partial class MonsterSkills
             + global::Game.MonsterBerserkingStat(m, Stat.BaseMovementVelocityPlusPct);
         int ownPct = OwnPct();
         var motion = new ChargeMotion(m, action, binding, player.Frames,
-            Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct), player.LockstepActionTail, OwnPct);
+            Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct),
+                player.LockstepActionTail, OwnPct);
         double startedAt = 0, arrives = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;

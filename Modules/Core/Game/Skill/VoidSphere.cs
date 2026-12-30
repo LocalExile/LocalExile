@@ -220,7 +220,8 @@ public static partial class Game
                 && MonsterAreaAlive(area, caster, monster) && monster.Hostile;
             var hitAttack = attack with
             {
-                Damage = MonsterModEffects.ConvertHit(attack.Damage, new DamageConversion().AddSkill(DamageType.Physical,
+                Damage = MonsterModEffects.ConvertHit(attack.Damage,
+                    new DamageConversion().AddSkill(DamageType.Physical,
                     DamageType.Chaos,
                     Own(Stat.SkillPhysicalDamagePctToConvertToChaos))),
             };

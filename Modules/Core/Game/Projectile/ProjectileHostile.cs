@@ -797,7 +797,8 @@ public static partial class Game
                     Radius = cone.Radius * (effects.AreaScaleFactor > 0 ? effects.AreaScaleFactor : 1) } };
             coneDamage = MonsterModEffects.ConvertHit(a.Damage, new DamageConversion().AddSkill(DamageType.Physical,
                 DamageType.Cold, 100));
-            a = a with { Damage = MonsterModEffects.ConvertHit(a.Damage, new DamageConversion().AddSkill(DamageType.Physical,
+            a = a with { Damage = MonsterModEffects.ConvertHit(a.Damage,
+                new DamageConversion().AddSkill(DamageType.Physical,
                 DamageType.Cold,
                     Own(Stat.SkillPhysicalDamagePctToConvertToCold))) };
         }

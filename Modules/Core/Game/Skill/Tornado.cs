@@ -212,7 +212,8 @@ public static partial class Game
             {
                 Use = null,
                 Projectile = null,
-                Damage = MonsterModEffects.ConvertHit(attack.Damage, new DamageConversion().AddSkill(DamageType.Physical,
+                Damage = MonsterModEffects.ConvertHit(attack.Damage,
+                    new DamageConversion().AddSkill(DamageType.Physical,
                     element,
                     Own(Stat.ElementalStrikePhysicalDamagePctToConvert))),
             };

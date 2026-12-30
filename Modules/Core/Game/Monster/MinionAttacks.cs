@@ -413,7 +413,8 @@ public static partial class Game
             ? player.Golems.OwnerStats.GetValueOrDefault(key) : 0;
         if (supported is null && Flat("maximum") > 0) offense = offense.Add(GameServer.Core.World.DamageType.Physical,
             new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + (
-                (double)m.Mods.Effects[Stat.DamagePlusPct] + m.Effects[MonsterModEffects.FightDamagePlusPct] + allyIncrease)
+                (double)m.Mods.Effects[Stat.DamagePlusPct] + m.Effects[MonsterModEffects.FightDamagePlusPct] +
+                    allyIncrease)
                 / 100.0)));
         bool critical = false, controlledBlaze = false;
         int recentIgnites = 0;

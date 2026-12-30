@@ -84,7 +84,8 @@ public static partial class Game
     // must not shrink it back to the soulless size.
     static int BerserkingScale(SpawnedMonster m, MonsterModEffects effects) =>
         MonsterSoulEaterSize(m) is { } size ? size
-            : m.TemporaryStats.ContainsKey(UnionOfSoulsKey) ? UnionOfSoulsScale(effects, stacks: 0) : effects.ActorScalePct;
+            : m.TemporaryStats.ContainsKey(UnionOfSoulsKey) ? UnionOfSoulsScale(effects, stacks: 0)
+                : effects.ActorScalePct;
 
     static void SetMonsterBerserkingLocked(GameArea area, AreaFrames? frames, uint id, SpawnedMonster m,
         Dictionary<uint, int> stats)

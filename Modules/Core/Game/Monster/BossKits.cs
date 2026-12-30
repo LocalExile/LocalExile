@@ -1498,7 +1498,8 @@ public static class BossKits
         if (effect == MercenaryToxicRain)
             return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
                 AreaRadius = SkillArea.Radius(ToxicRainPodRadius, Get, spell: false),
-                Damage = MonsterModEffects.ConvertHit(attack.Damage, new DamageConversion().AddSkill(DamageType.Physical,
+                Damage = MonsterModEffects.ConvertHit(attack.Damage,
+                    new DamageConversion().AddSkill(DamageType.Physical,
                     DamageType.Chaos,
                     Get(Stat.SkillPhysicalDamagePctToConvertToChaos))) };
         if (IsMercenaryMoltenStrike(effect))
@@ -1677,7 +1678,8 @@ public static class BossKits
             {
                 Ranged = true, Projectile = cobra, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, cobra),
-                Damage = MonsterModEffects.ConvertHit(attack.Damage, new DamageConversion().AddSkill(DamageType.Physical,
+                Damage = MonsterModEffects.ConvertHit(attack.Damage,
+                    new DamageConversion().AddSkill(DamageType.Physical,
                     DamageType.Chaos,
                     Get(Stat.SkillPhysicalDamagePctToConvertToChaos))),
             };
@@ -1750,7 +1752,8 @@ public static class BossKits
         {
             var virulentShot = new SkillCatalog.MonsterProjectileInfo(virulentArrow.Id, virulentArrow.Speed, false,
                 catalog.ProjectileContactCells(virulentArrow.Id) ?? 1);
-            var damage = MonsterModEffects.ConvertHit(attack.Damage, new DamageConversion().AddSkill(DamageType.Physical,
+            var damage = MonsterModEffects.ConvertHit(attack.Damage,
+                new DamageConversion().AddSkill(DamageType.Physical,
                 DamageType.Chaos,
                 Get(Stat.SkillPhysicalDamagePctToConvertToChaos)));
             return attack with { Ranged = true, Damage = damage, Projectile = virulentShot, ReleaseEffect = effect,
@@ -2137,7 +2140,8 @@ public static class BossKits
         if (effect == MercenaryCausticArrow)
             attack = attack with
             {
-                Damage = MonsterModEffects.ConvertHit(attack.Damage, new DamageConversion().AddSkill(DamageType.Physical,
+                Damage = MonsterModEffects.ConvertHit(attack.Damage,
+                    new DamageConversion().AddSkill(DamageType.Physical,
                     DamageType.Chaos,
                     Get(Stat.SkillPhysicalDamagePctToConvertToChaos))),
             };
@@ -2145,7 +2149,8 @@ public static class BossKits
         {
             var vaalShot = new SkillCatalog.MonsterProjectileInfo(causticArrow.Id, causticArrow.Speed, false,
                 catalog.ProjectileContactCells(causticArrow.Id) ?? 1);
-            var damage = MonsterModEffects.ConvertHit(attack.Damage, new DamageConversion().AddSkill(DamageType.Physical,
+            var damage = MonsterModEffects.ConvertHit(attack.Damage,
+                new DamageConversion().AddSkill(DamageType.Physical,
                 DamageType.Chaos,
                 Get(Stat.SkillPhysicalDamagePctToConvertToChaos)));
             return attack with { Ranged = true, Damage = damage, Projectile = vaalShot, Ground = null,
