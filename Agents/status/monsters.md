@@ -250,7 +250,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
 - Yorishi raises blocking ice walls on hit, Neglect's beams track then lock, and Palace totem links slow on contact.
-- The Primal Viper's spit leaves chilled ground where it ends ([11](../docs/protocol/11-skills.md) §6).
 
 ## Partly working
 
@@ -292,8 +291,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Greust's archers rain 10 pairs of arrows through their cascade (10 spikes and one additional arrow in the client
   tables, and each spike also gets the monster's own additional projectiles); Alira's cascade needs no sight (not
   checked with the client).
-- The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill. On 3.29.3d its shots
-  left ground that chilled the player; a trail along a shot's flight was not checked.
+- The Primal Viper's (Harvest devourer snake) spit trails chilled ground along its flight and leaves it where it
+  ends, at an assumed 10% chill ([11](../docs/protocol/11-skills.md) §6). On 3.29.3d the ground where a shot ended
+  chilled the player; the trail along a shot's flight was not checked in the client.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
