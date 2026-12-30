@@ -428,7 +428,7 @@ public static class DeepwaterFairgraves
             await RaiseCrew(module, player, state, bossId, boss, now);
             return;
         }
-        if (boss.BusyUntil > now) return;
+        if (boss.Busy(now)) return;
         state.Waves++;
         double raiseIn = 0;
         if (DeepwaterBossActions.KitSkill(boss, CommandEffect) is ushort command

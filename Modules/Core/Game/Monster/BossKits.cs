@@ -249,7 +249,8 @@ public static class BossKits
             || (catalog.IsMovement(effect) && effect != MercenaryLightningWarpTrap && !IsMercenaryArrowClone(effect) && !hydraTeleport && !JeineiCloneArrows.Handles(variety, effect)
                 && !TowerLevitation(variety, effect) && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
-            || catalog.IsAura(effect) && effect != MercenarySmite && !(auraAttacks && catalog.IsAttack(effect))) return false;
+            || catalog.IsAura(effect) && effect != MercenarySmite && effect != MonsterRejuvenationTotemEffect
+                && !(auraAttacks && catalog.IsAttack(effect))) return false;
         if (DistantMemory.IsQuicksandEffect(variety, effect)
             || SyntheteMark.Handles(variety, effect) || SyntheteVolatiles.Handles(variety, effect)
             || DistantMemory.IsPhaseEffect(variety, effect))
@@ -884,6 +885,12 @@ public static class BossKits
             {
                 var retract = LioneyeRetractArrows.Build(player, variety, level, id);
                 kit.Add(new(effect, ScaleNewNativeAction(retract), cooldown));
+                continue;
+            }
+            if (BreachMassFlicker.Handles(variety, effect))
+            {
+                kit.Add(new(effect, ScaleNewNativeAction(BreachMassFlicker.Build(player, variety, level, id)),
+                    cooldown));
                 continue;
             }
             if (AukunaFlickerThrust.Handles(variety, effect))
@@ -2770,7 +2777,7 @@ public static class BossKits
         // The skill's own summon is this body: the body uses the skill itself.
         var attack = AttackFor(player, body, level, effect, id) with { Effect = effect, Proxy = true };
         var stats = GolemData.Skill(catalog, effect, level).Stats;
-        if (effect == MercenaryDecoyTotemEffect)
+        if (effect is MercenaryDecoyTotemEffect or MonsterRejuvenationTotemEffect)
             return attack with
             {
                 Damage = DamagePacket.Empty, Summon = null, StationaryAttack = true,

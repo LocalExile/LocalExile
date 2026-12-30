@@ -605,7 +605,7 @@ public static partial class MapTorment
             if (oldScale != newScale)
             {
                 uint oldMaximum = monster.MaxLife;
-                monster.MaxLife = RebuiltMonsterMaximum(baseline, before, after);
+                monster.MaxLife = RebuiltMonsterMaximum(baseline, before, after, monster.LifeConvertedToShield);
                 monster.Life = (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)monster.MaxLife / Math.Max(1, oldMaximum)), 1, monster.MaxLife);
                 world.Life.Changed(id, InstanceProtocol.LifeReasonHit);
             }
@@ -616,7 +616,9 @@ public static partial class MapTorment
                 || after[Stat.MaximumEnergyShieldPlusPct] != before[Stat.MaximumEnergyShieldPlusPct])
             {
                 long baseLife = monster.Variety is { } variety ? Monsters.BaseLife(variety, monster.Level) ?? (long)monster.MaxLife : monster.MaxLife;
-                uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, after);
+                uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife,
+                    monster.MaxLife, after,
+                    monster.LifeConvertedToShield);
                 SyncMonsterMaxEnergyShieldLocked(world, id, monster, maximum);
             }
             if (ReferenceEquals(player.Area, world) && (oldScale != newScale || after.MovementPct != before.MovementPct

@@ -129,7 +129,7 @@ public sealed partial class BetrayalEncounter
             bool alive = fighting && body is { Dead: false, Life: > 0, Hostile: true };
             if (path.Contact is not double at)
             {
-                if (!alive || now < path.Ready || now < body!.BusyUntil || now < body.FlinchUntil
+                if (!alive || now < path.Ready || body!.Busy(now) || now < body.FlinchUntil
                     || body.ClientSwingAt != null || body.ScriptHeld) continue;
                 double speed = MonsterActionFactor(body, now);
                 if (speed <= 0) continue;

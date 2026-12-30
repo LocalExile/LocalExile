@@ -322,7 +322,8 @@ public static partial class VaalOversoul
                 readyAt = now + .8;
                 Console.WriteLine($"[gateway] {Label}: re-emerged at {destination}");
             }
-            if (now < readyAt || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < readyAt || boss.Busy(now) || now < boss.FlinchUntil
+                || MonsterActionFactor(boss, now) == 0) return;
             if (vessel)
             {
                 bool anyAi = false;

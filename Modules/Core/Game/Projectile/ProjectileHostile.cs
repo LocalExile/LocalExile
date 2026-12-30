@@ -96,7 +96,13 @@ public static partial class Game
         int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null,
         bool logRelease = true)
     {
-        var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence, releasedFrom, turn, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits, logRelease);
+        var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence,
+            releasedFrom, turn, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits, logRelease);
+        // No token means this launch was built once (launches built per player share a PartyShot of their own): any
+        // copy another player gets is mirrored from this one (ShareStagedProjectile, CopyFor) and keeps its token.
+        if (session.Player.Instance?.PlayersSnapshot.Length > 1
+            && use.Payload is HostileProjectileOffense { Attack.SharedShot: null } alone)
+            use = use with { Payload = alone with { Attack = new PartyShot().For(alone.Attack, session.Player) } };
         if ((a.Effect ?? a.ReleaseEffect) is not (MercenaryStationaryShield or MercenaryLancingSteel)) return use;
         int effect = (a.Effect ?? a.ReleaseEffect)!.Value;
         var stats = NativeMonsterSkillStats(SkillsFor(session.Player), effect, m.Level);
@@ -340,7 +346,8 @@ public static partial class Game
                 {
                     EndReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain },
                     ChildPayload = payload => payload is HostileProjectileOffense carrier
-                        ? new HostileProjectileOffense(carrier.MonsterId, carrier.Monster, burst, carrier.Action,
+                        ? new HostileProjectileOffense(carrier.MonsterId, carrier.Monster,
+                            burst with { SharedShot = carrier.Attack.SharedShot }, carrier.Action,
                             $"{m.Label} {burstShot.Metadata}")
                         {
                             Sequence = carrier.Sequence,
@@ -619,6 +626,27 @@ public static partial class Game
                 DirectDamage = false, StopOnEnemy = false, Pierce = -1, Chain = 0, Fork = 0, Split = 0,
             }, radius, at => StagedAttack.Viewer(player, instance, trailArea) is { } viewer && MonsterPresent(viewer, id, m)
                 ? PlaceHostileGround(viewer, id, trail, stats, at, radius, trailMs / 1000d) : Task.CompletedTask);
+        }
+        // projectiles_drop_ground_effects_on_client: the client lays those patches itself; such shots are left alone.
+        // A patch is shared by the whole party, so a party's hidden copy of a shot lays none. hideVisual alone does not
+        // say that: a plain weapon shot's only projectile is hidden too.
+        if (!(hideVisual && a.SharedShot is ShotCopy)
+            && SkillStat(Stat.ProjectilesDropGroundIce) != 0
+            && SkillStat(Stat.ProjectilesDropGroundEffectsOnClient) == 0
+            && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var iceMs
+            && GroundKindOf("Ice", SkillStat(Stat.GroundIceArtVariation)) is { ArtCells: > 0 } chilled)
+        {
+            int chill = SkillStat(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var chillOverride
+                ? chillOverride : 10;
+            var groundStats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = chill };
+            var iceArea = player.Area;
+            var instance = player.Instance;
+            // At least a cell: the patches are spaced by this, and none would drop one every projectile quantum.
+            double patch = Math.Max(1, SkillArea.Radius((int)Math.Round(chilled.ArtCells), SkillStat, spell: true));
+            profile = LeaveGroundDuringFlight(profile, patch, at =>
+                StagedAttack.Viewer(player, instance, iceArea) is { } viewer && MonsterPresent(viewer, id, m)
+                    ? PlaceHostileGround(viewer, id, chilled, groundStats, at, patch, iceMs / 1000d)
+                    : Task.CompletedTask);
         }
         bool hellionSpark = m.Variety?.Row == 8552 && nativeEffect == 955;
         if (hellionSpark
@@ -903,7 +931,8 @@ public static partial class Game
         if (forks > 0)
             profile = MortarForks(profile, forks, from, projectile.MinimumRange, mortarForkSpread, mortarDistance, sequence, id);
         var chaoticBurst = nativeEffect == MercenaryChaoticShot && m.Variety is { } archer
-            ? ChaoticBurst(player, projectileArea, id, m, archer, a.SkillId, sequence, a.PoisonChance) : null;
+            ? ChaoticBurst(player, projectileArea, id, m, archer, a.SkillId, sequence, a.PoisonChance, a.SharedShot)
+            : null;
         var use = new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow || venomGyre ? owner : null,
                 ReturnPoint = spectralTrap ? origin : null,
@@ -1087,6 +1116,7 @@ public static partial class Game
                     && (SpiralShot(shot.Attack) || StagedSourcePresent(peer, shot));
                 if (!Current()) return Task.CompletedTask;
                 var other = ProjectilesFor(peer);
+                var mirror = CopyFor(shot, peer);
                 other.ScheduleContact(at, Current, () =>
                 {
                     if (landing is not null)
@@ -1094,7 +1124,7 @@ public static partial class Game
                         foreach (var actor in other.ActorsNear(landing.Position, landing.Radius + 2, at))
                             if (actor.Team != use.Team && (actor.Position(at) - landing.Position).Length <= landing.Radius + actor.Radius)
                                 HostileHit(other, new(landing.Projectile, actor.Key, at, landing.Stage!, landing.Position)
-                                    { IsArea = true }, shot);
+                                    { IsArea = true }, mirror);
                         return;
                     }
                     var key = other.ActorKey(shot.MonsterId, shot.Monster);
@@ -1109,7 +1139,7 @@ public static partial class Game
                             EndEmission = use.Profile.EndEmission is { } emission
                                 ? emission with { Child = emission.Child with { HideVisual = true } } : null,
                         },
-                        Payload = shot with { Presentation = null, OnEnd = null },
+                        Payload = mirror with { Presentation = null, OnEnd = null },
                     });
                 });
                 return Task.CompletedTask;
@@ -1231,13 +1261,22 @@ public static partial class Game
 
     internal static void LaunchDetachedMonsterProjectile(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, (int X, int Y) origin,
-        Func<bool> still, ushort sequence, double delay, (int X, int Y)? orderedAim = null)
+        Func<bool> still, ushort sequence, double delay, (int X, int Y)? orderedAim = null) =>
+        LaunchDetachedMonsterProjectile(
+            player, id, m, a, projectile, origin, still, sequence, delay, orderedAim, null);
+
+    internal static void LaunchDetachedMonsterProjectile(Player player,
+        uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile,
+        (int X, int Y) origin, Func<bool> still, ushort sequence, double delay, (int X, int Y)? orderedAim,
+        PartyShot? party)
     {
         var session = ProjectilesFor(player);
         session.Advance();
         int action = m.ActionGeneration;
         session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(delay), () => still() && player.PlayerLife > 0 && !InGracePeriod(player),
-            () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence, releasedFrom: origin));
+            () => MonsterProjectileUse(session, id, m, party?.For(a, player) ?? a, projectile, action,
+                orderedAim: orderedAim,
+                sequence: sequence, releasedFrom: origin));
     }
 
     static (double Angle, double Speed) RollSpear(Player player)
@@ -1261,13 +1300,16 @@ public static partial class Game
             steelSpent = SpendMercenarySteel(target.Area, actor, source, NativeMonsterStat(stats, Stat.SteelAmmoConsumedPerUse));
             steelHits = new(DamageFactor(NativeMonsterStat(stats, Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
         }
-        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence, sharedRoll: roll,
+        var party = new PartyShot();
+        LaunchPartyMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence,
+            sharedRoll: roll, party: party,
             lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
         foreach (var peer in target.Instance.PlayersExcept(target.Id))
         {
             if (!ReferenceEquals(peer.Instance, target.Instance) || peer.PlayerLife == 0 ||
                 !InWakeZone(from, peer.Walk.Position(AreaTime(peer)))) continue;
-            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence, hideVisual: true, sharedRoll: roll,
+            LaunchPartyMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence,
+                hideVisual: true, sharedRoll: roll, party: party,
                 lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
         }
     }
@@ -1295,7 +1337,18 @@ public static partial class Game
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
         bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false,
         (double Angle, double Speed)? sharedRoll = null,
-        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null)
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null) =>
+        LaunchPartyMonsterProjectile(player, id, m, a, projectile, action, orderedAim, releaseAt, sequence, turn,
+            releasedFrom, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits);
+
+    /// <summary>LaunchMonsterProjectile for one player's copy of a shot the whole party gets (PartyShot).</summary>
+    internal static void LaunchPartyMonsterProjectile(Player player,
+        uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, int action,
+        (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
+        bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false,
+        (double Angle, double Speed)? sharedRoll = null,
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null,
+        PartyShot? party = null)
     {
         if (a.Effect == ArchitectProjectiles.Nova && releaseAt is null && !hideVisual)
         {
@@ -1311,11 +1364,14 @@ public static partial class Game
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
             () =>
             {
-                var shot = a;
+                var shot = party?.For(a, player) ?? a;
                 if (forbiddenRite)
                 {
                     var cast = CaptureMercenaryForbiddenRite(player, m);
-                    shot = a with { Damage = a.Damage.Add(DamageType.Chaos, new(cast.AddedChaos, cast.AddedChaos)) };
+                    shot = shot with
+                    {
+                        Damage = shot.Damage.Add(DamageType.Chaos, new(cast.AddedChaos, cast.AddedChaos))
+                    };
                     backlash = cast.Backlash;
                 }
                 var use = MonsterProjectileUse(session, id, m, shot, projectile, action, orderedAim: orderedAim, sequence: sequence,
@@ -1340,7 +1396,13 @@ public static partial class Game
     /// spiral's).</summary>
     internal static void LaunchMonsterProjectileSweep(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo projectile, int action, (int X, int Y) aim, ushort sequence,
-        IReadOnlyList<(double Delay, double Turn)> shots)
+        IReadOnlyList<(double Delay, double Turn)> shots) =>
+        LaunchMonsterProjectileSweep(
+            player, id, monster, attack, projectile, action, aim, sequence, shots, null);
+
+    internal static void LaunchMonsterProjectileSweep(Player player, uint id, SpawnedMonster monster,
+        MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, int action, (int X, int Y) aim,
+        ushort sequence, IReadOnlyList<(double Delay, double Turn)> shots, PartyShot? party)
     {
         var session = ProjectilesFor(player);
         if (!session.Active || shots.Count == 0) return;
@@ -1355,7 +1417,8 @@ public static partial class Game
                 {
                     if (captured is null)
                     {
-                        var use = MonsterProjectileUse(session, id, monster, attack, projectile, action, orderedAim: aim,
+                        var use = MonsterProjectileUse(session, id, monster, party?.For(attack, player) ?? attack,
+                            projectile, action, orderedAim: aim,
                             sequence: sequence, releasedFrom: monster.Walk.Position(AreaTime(player)));
                         captured = use with { ProjectileTargets = null,
                             Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
@@ -1607,6 +1670,40 @@ public static partial class Game
         }
     }
 
+    // A party flies one copy of a monster's shot per player, and each copy tests its own player. A friendly actor (Dark
+    // Effigy, an observed ally) stands in every session, so it takes only as many contacts as the one copy that
+    // reached it most often. A copy that misses or blasts elsewhere leaves the contact to the others.
+    public sealed class PartyShot
+    {
+        readonly Dictionary<(SpawnedMonster Actor, uint Player), int> reached = [];
+        readonly Dictionary<SpawnedMonster, int> taken = [];
+
+        public MonsterAttack For(MonsterAttack attack, Player player) =>
+            attack with { SharedShot = new ShotCopy(this, player.Id) };
+
+        internal bool Admits(SpawnedMonster actor, uint player)
+        {
+            lock (taken)
+            {
+                int count = reached[(actor, player)] = reached.GetValueOrDefault((actor, player)) + 1;
+                if (count <= taken.GetValueOrDefault(actor)) return false;
+                taken[actor] = count;
+                return true;
+            }
+        }
+    }
+
+    sealed record ShotCopy(PartyShot Shot, uint Player);
+
+    static readonly object ContactJudged = new(); // another hit of the same copy tests the friendly actors
+
+    static bool SharedContactDue(MonsterAttack attack, SpawnedMonster actor) =>
+        attack.SharedShot is ShotCopy copy ? copy.Shot.Admits(actor, copy.Player) : attack.SharedShot != ContactJudged;
+
+    // The same shot as another player's session flies it.
+    internal static HostileProjectileOffense CopyFor(HostileProjectileOffense shot, Player player) =>
+        shot.Attack.SharedShot is ShotCopy copy ? shot with { Attack = copy.Shot.For(shot.Attack, player) } : shot;
+
     static void QueueMercenaryLightningArrow(ProjectileSession session, ProjectileDamage contact,
         HostileProjectileOffense shot, ProjectileVector position)
     {
@@ -1648,8 +1745,10 @@ public static partial class Game
     {
         if (!ReferenceEquals(firingView.Area, area)) return;
         double contactMultiplier = shot.ContactMultiplierAt(multiplier, projectile.Distance);
-        var attack = HostileContactAttack(firingView, shot, projectile, isArea: true, contactMultiplier, radius);
+        var attack = HostileContactAttack(firingView, shot, projectile, isArea: true, contactMultiplier, radius)
+            with { SharedShot = ContactJudged };
         HashSet<uint> struck = [];
+        // The flight's own area contact has already judged the friendly actors.
         foreach (var peer in AreaPlayers(firingView)
             .Where(peer => !ReferenceEquals(peer, firingView) && !peer.Paused && peer.PlayerLife > 0).ToArray())
             await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence,
@@ -1687,7 +1786,10 @@ public static partial class Game
             at, direction, shot.Sequence, use => use with
             {
                 Profile = use.Profile with { Count = 1, Chain = projectile.ChainsRemaining - 1 },
-                Payload = ((HostileProjectileOffense)use.Payload!) with { CobraParticipants = visited, PriorDistance = shot.PriorDistance + projectile.Distance },
+                Payload = ((HostileProjectileOffense)use.Payload!) with
+                {
+                    CobraParticipants = visited, PriorDistance = shot.PriorDistance + projectile.Distance,
+                    Attack = shot.Attack }, // still the same copy of the same shot
             });
     }
 
@@ -1720,6 +1822,7 @@ public static partial class Game
         }
         // Each session independently owns its copy of the flight. Queue on the peer that will run it so the initiating
         // connection leaving the area cannot cancel the volley for the remaining party members.
+        var party = new PartyShot();
         foreach (var peer in peers)
         {
             if (peer.Closed || peer.LeavingArea || peer.PlayerUpdatesState is not PlayerUpdatesState updates
@@ -1741,6 +1844,8 @@ public static partial class Game
                     Origin = origin, Aim = origin + direction,
                     Payload = ((HostileProjectileOffense)use.Payload!) with { ExcludedTargetId = primary },
                 };
+                if (use.Payload is HostileProjectileOffense own)
+                    use = use with { Payload = own with { Attack = party.For(own.Attack, peer) } };
                 peerSession.ReleaseNow(configure?.Invoke(use) ?? use);
                 return Task.CompletedTask;
             }));

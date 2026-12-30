@@ -1067,6 +1067,10 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
     /// planned one, its mods are not rolled and its life is full.</summary>
     public bool Planned { get; init; }
 
+    /// <summary><see cref="Life"/> is what the conversion to Energy Shield left (SpawnedMonster.LifeConvertedToShield):
+    /// the next entry converts as this says, whatever monster_es_enabled is then.</summary>
+    public bool LifeConvertedToShield { get; init; }
+
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when standalone).</summary>
     public int PackId { get; init; }
     public bool DropsAreaCard { get; init; }
@@ -1119,7 +1123,7 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
                 ExcludedFromRemaining = m.ExcludedFromRemaining, RestoreAtEntry = m.RestoreAtEntry,
                 TerrainBlocked = shown?.TerrainBlocked ?? false, Rotation = shown?.Rotation ?? 0,
                 CurrentAction = m.Scripted ? shown?.CurrentAction : null, Equipped = shown?.Equipped, ActorBuild = shown?.MercenaryBuild ?? 0,
-                OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(),
+                OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(), LifeConvertedToShield = m.LifeConvertedToShield,
             };
         })];
     }

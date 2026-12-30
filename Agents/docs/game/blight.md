@@ -36,6 +36,14 @@ Server implementation of Path of Exile 3.29.3c Blight (`Modules/Core/Content/Bli
     The ring anoint's additional cascade (`BlightSeismicTowerAdditionalCascadesPlus`) comes within the same interval.
     It covers more ground: an interval strikes an enemy once, however many of its cascades reach it.
   - Damage towers hit with their damage skill's `GrantedEffectStatSetsPerLevel` damage at the area level (`BlightTowers.DamageSkills`, scaled by `GolemData.TrySkill`): Fireball Tower Mk III explodes for 44,477–66,716 at level 68. Fireball Towers cast every 3 s (`EmptyActionBlightFireballTower` cast time).
+  - Cast speed (the Empowering aura and anoints) only shortens a cast, never a cooldown (`BlightTowers.BaseInterval`).
+    On Glacial Cage, Stone Gaze, Freezebolt and the minion towers (Summoning 3 s, Scout 8 s, Sentinel 10 s), which
+    pace on a client cooldown, it touches only the cast-time floor. Cooldown recovery shortens Glacial Cage and Stone
+    Gaze, but only down to their cast time (0.35 s and 1.5 s); cast speed shortens that floor.
+    Chilling and Seismic are paced by the server's pulse and cascade intervals, which cast speed leaves alone, not by
+    their 4 s client cooldown.
+    Lightning Storm keeps its 10 s client cooldown, but the Empowering aura shortens its 3 s cast
+    (`BlightTowers.StartLightningStorm`).
   - `BlightTowerSummonedAirSupportRank4` sets `visible = 1`; Unique Blight Bosses set `blight_boss = 1`; failed encounters set `encounter_failed = 1`; lane monsters keep `shape = null` and `March` respects `BusyUntil`. Lane monsters have no leash anchor (`SpawnAnchor = default`), and a last-leg monster stopped short of the pump walks on to it (`NextLaneStep`).
 - **Same-type lane resistance:** Cold, Lightning, Physical, and Fire lanes take `-99%` less damage and ignore control from matching tower families (`Mods 21478..21481`), bypassed by Freezebolt (`10585`), Shock Nova (`10591`), and Flamethrower (`10649`) ring anoints, and by Meteor Burning Ground (`12350`).
 - **After the defence:** every foundation and tower left gets the `BlightTower.ot` shared state `encounter_done = 1`

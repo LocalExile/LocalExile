@@ -416,8 +416,8 @@ and `monster_caustic_cloud_on_death_%_max_damage_to_deal_per_minute` Caustic Gro
 Its damage per minute is that share of the monster's maximum attack damage; the mod gives the radius and the duration.
 No-reward types leave neither. A destroyed or consumed corpse still leaves the cloud, not the fire (`MonsterKits.cs`).
 
-**Unsupported mods do not roll.** 97 of the 111 count as supported. The other 14 have no stat the server applies and
-are not listed as implemented: of the Taskmaster, of the Undead, Ice Prison, Caustic Orb on Death (two rows), Cursing,
+**Unsupported mods do not roll.** 98 of the 111 count as supported. The other 13 have no stat the server applies and
+are not listed as implemented: of the Taskmaster, of the Undead, Ice Prison, Caustic Orb on Death (Sanctum), Cursing,
 of Clones, of Bombardment, of Detonation, Volatile, Storm Herald, Heralding, of Effigies and Spectral. Such a mod's name
 would promise something that does not happen, so the pool leaves them out and the others keep their weights against
 each other. `Game_MONSTER_MODS=all` rolls the whole pool (to see how the client shows them).

@@ -302,7 +302,7 @@ public static class MapVaultMechanism
             }
             else if (now >= hide.CastAt && player.AiEnabled && boss.Aggro && !boss.Asleep && !boss.WorldHidden
                 && MonsterActionFactor(boss, now) > 0
-                && now >= boss.BusyUntil && now >= boss.FlinchUntil && !boss.StageRunning
+                && !boss.Busy(now) && now >= boss.FlinchUntil && !boss.StageRunning
                 && !RuntimeFor(world).Cadence.SwingPending(boss)
                 && Members(player).Any(member => InstancePresence.IsInGame(member) && member.PendingTransfer is null
                     && !member.Paused && !member.Immune && member.PlayerLife > 0 && !InGracePeriod(member)
