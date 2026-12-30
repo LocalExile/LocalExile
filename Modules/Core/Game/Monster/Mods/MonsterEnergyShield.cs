@@ -430,8 +430,9 @@ public static partial class Game
         if (PanelStats.ZealotsOath(Get) || effects[Stat.XPctLifeRegenerationAppliesToEnergyShield] > 0
             || PanelStats.PiousPathActive(Get))
             perMinute += PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
-        // A Rejuvenation Totem's life regeneration is no stat of the monster: Zealot's Oath moves it here.
-        if (PanelStats.ZealotsOath(Get)) perMinute += MonsterRejuvenationPerMinute(m, now);
+        // A Rejuvenation Totem's life regeneration is no stat of the monster: what of it reaches Energy Shield
+        // (Zealot's Oath, a share of life regeneration, Pious Path) is added here, under the same rules as its own.
+        perMinute += PanelStats.FlatLifeRegeneration(Get, MonsterRejuvenationPerMinute(m, now), 1).EnergyShield;
         double regeneration = state.RegenerationCarry;
         if (perMinute > 0)
             regeneration += perMinute * Math.Max(0, seconds - EnervationOverlap(m, from, now)) / 60d;
