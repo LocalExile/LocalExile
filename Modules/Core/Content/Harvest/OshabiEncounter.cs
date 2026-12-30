@@ -76,6 +76,7 @@ public static class OshabiEncounter
         public bool Done { get; set; }
         public bool PostKillDone { get; set; }
         public List<uint> Adds { get; set; } = [];
+        public List<uint> PendingGroundIds { get; set; } = [];
     }
 
     sealed class Encounter
@@ -134,11 +135,20 @@ public static class OshabiEncounter
                     var origin = e.LootOrigin == default
                         ? (e.State is { } s ? (s.Tree.X, s.Tree.Y) : default)
                         : e.LootOrigin;
+                    List<uint> flushed = [];
                     foreach (var drop in pending)
                     {
-                        var raw = (X: origin.X + e.Random.Next(-6, 7), Y: origin.Y + e.Random.Next(-6, 7));
+                        var raw = (X: origin.X + Random.Shared.Next(-6, 7), Y: origin.Y + Random.Shared.Next(-6, 7));
                         var at = e.Layout is { } layout ? layout.Near(raw) : raw;
-                        instance.Ground.Add(new WorldItemObject(at.X, at.Y, drop.Item));
+                        uint itemId = instance.Ground.Add(new WorldItemObject(at.X, at.Y, drop.Item));
+                        if (itemId != 0) flushed.Add(itemId);
+                    }
+                    if (flushed.Count > 0 && instance.ContentState.TryGetValue(SaveKey, out string? saved)
+                        && JsonSerializer.Deserialize<Saved>(saved, Json) is { } persist)
+                    {
+                        persist.PendingGroundIds.AddRange(flushed);
+                        persist.PostKillDone = false;
+                        instance.ContentState[SaveKey] = JsonSerializer.Serialize(persist, Json);
                     }
                 }
             }
@@ -531,7 +541,7 @@ public static class OshabiEncounter
     static async Task StepPostKill(Player player, Encounter e, Saved state, double now)
     {
         if (state.PostKillDone) { e.Running = false; return; }
-        if (double.IsNaN(e.PostKillAt) || now < e.PostKillAt) return;
+        if (!e.Running || double.IsNaN(e.PostKillAt) || now < e.PostKillAt) return;
         if (!e.PostKillEnvFaded)
         {
             e.PostKillEnvFaded = true;
@@ -541,7 +551,21 @@ public static class OshabiEncounter
                 [EnvFinalBoss, EnvEmerge, EnvForColour(curColour)]);
             e.NextLootAt = now;
         }
+        if (!e.Running) return;
         var dropper = SacredGrove.Members(player).FirstOrDefault();
+        if (state.PendingGroundIds.Count > 0)
+        {
+            if (dropper is null) return;
+            while (state.PendingGroundIds.Count > 0)
+            {
+                if (!e.Running) return;
+                uint itemId = state.PendingGroundIds[0];
+                if (dropper.Instance.Ground.Get(itemId) is { } ground && !dropper.Area.Objects.Has(itemId))
+                    await SendGroundItem(dropper, itemId, ground, "Oshabi reloaded drop", justDropped: true);
+                state.PendingGroundIds.RemoveAt(0);
+                Keep(player, state);
+            }
+        }
         ItemDrops.Drop? next = null;
         int remaining;
         lock (e.PendingLoot)
@@ -567,7 +591,7 @@ public static class OshabiEncounter
                 await SendGroundItem(dropper, itemId, ground, $"Oshabi {next.Type.Name}", justDropped: true);
             return;
         }
-        if (remaining > 0) return;
+        if (remaining > 0 || state.PendingGroundIds.Count > 0 || !e.Running) return;
         state.PostKillDone = true;
         e.Running = false;
         Keep(player, state);
