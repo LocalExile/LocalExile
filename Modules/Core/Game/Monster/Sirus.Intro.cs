@@ -14,6 +14,28 @@ static partial class Sirus
     {
         uint introSirus, kirac, zana;
         readonly Dictionary<Player, uint> introEscapeNpcs = [];
+        async Task EnsureIntroEscapeNpc(Player p)
+        {
+            if (p.Closed || p.LeavingArea || introEscapeNpcs.ContainsKey(p)
+                || scene.Trigger is not { } trigger
+                || Npcs.Find(PortalEscapeNpc) is not { Supported: true } escapeNpc)
+                return;
+            try
+            {
+                uint npcId = await SpawnNpc(p, escapeNpc, trigger.X + 15, trigger.Y, -MathF.PI / 2);
+                if (npcId != 0) introEscapeNpcs[p] = npcId;
+            }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+        }
+        async Task AnimateIntroEscape(byte clip)
+        {
+            foreach (var (p, npcId) in introEscapeNpcs.ToArray())
+            {
+                if (p.Closed || p.LeavingArea) continue;
+                try { await SendWorldRecord(p, npcId, InstanceProtocol.AnimationUpdate(npcId, 0, clip, 1), null); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+            }
+        }
         async Task MoveAlly(Player c, uint actor, (int X, int Y) destination, double now)
         {
             if (actor == 0 || !c.Area.Monsters.TryGetValue(actor, out var monster)) return;
@@ -63,13 +85,9 @@ static partial class Sirus
                 introAt = now; kiracWoundedAt = now + KiracWoundedOffset; stage = 1; introBeat = 0;
                 await SetEnvStage(c, 1);
                 var sirusAt = (X: trigger.X + 15, Y: trigger.Y);
-                if (Npcs.Find(PortalEscapeNpc) is { Supported: true } escapeNpc)
+                if (Npcs.Find(PortalEscapeNpc) is { Supported: true })
                 {
-                    foreach (var p in Present.ToArray())
-                    {
-                        uint npcId = await SpawnNpc(p, escapeNpc, sirusAt.X, sirusAt.Y, -MathF.PI / 2);
-                        if (npcId != 0) introEscapeNpcs[p] = npcId;
-                    }
+                    foreach (var p in Present.ToArray()) await EnsureIntroEscapeNpc(p);
                 }
                 else
                 {
@@ -87,6 +105,7 @@ static partial class Sirus
                 if (line.Line == 5646)
                 {
                     if (introSirus != 0) await All(introSirus, InstanceProtocol.AnimationUpdate(introSirus, 0, 1, 1));
+                    await AnimateIntroEscape(1);
                     await Fx(c, (trigger.X + 15, trigger.Y), Art + "Kirac_beam.ao", now + 2, clip: null,
                         rotation: -MathF.PI / 2, temporary: false);
                     await State(c, kirac, ("run", 0), ("dive", 1));
@@ -97,8 +116,11 @@ static partial class Sirus
                     await State(c, kirac, ("injured", 1));
                     await State(c, zana, ("healing", 1));
                 }
-                if (line.Line == 5650 && introSirus != 0)
-                    await All(introSirus, InstanceProtocol.AnimationUpdate(introSirus, 0, 2, 1));
+                if (line.Line == 5650)
+                {
+                    if (introSirus != 0) await All(introSirus, InstanceProtocol.AnimationUpdate(introSirus, 0, 2, 1));
+                    await AnimateIntroEscape(2);
+                }
             }
             if (now - introAt < IntroDuration) return;
             c.Instance.SetState(Flag("IntroDone")); stage = 2;
@@ -106,8 +128,13 @@ static partial class Sirus
             introSirus = 0;
             foreach (var (p, npcId) in introEscapeNpcs.ToArray())
             {
+                p.RemoveBlocker(npcId);
                 lock (p.Npcs) p.Npcs.Remove(npcId);
-                if (!p.Closed && !p.LeavingArea) await SendWorldRemoval(p, npcId);
+                if (!p.Closed && !p.LeavingArea)
+                {
+                    try { await SendWorldRemoval(p, npcId); }
+                    catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+                }
             }
             introEscapeNpcs.Clear();
             foreach (var p in Present.ToArray())

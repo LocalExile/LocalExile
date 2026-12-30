@@ -160,7 +160,8 @@ static partial class Sirus
             if (zanaEmergeStage >= 2 && zanaNpc.StateMachine is { } sm)
                 zanaNpc = zanaNpc with { StateMachine = sm.Set("emerge", 2).Set("visible", 1) };
             var at = p.Layout.Near((scene.Centre.X - 10, scene.Centre.Y + 10));
-            await SpawnNpc(p, zanaNpc, at.X, at.Y, 0f);
+            try { await SpawnNpc(p, zanaNpc, at.X, at.Y, 0f); }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
         }
         async Task SetPostFightZanaState(byte emerge, byte visible)
         {
@@ -189,8 +190,12 @@ static partial class Sirus
                     if (p.Npcs.TryGetValue(npcId, out var cur))
                         p.Npcs[npcId] = cur with { Npc = cur.Npc with { StateMachine = updated } };
                 }
-                await SendWorldRecord(p, npcId, InstanceEntities.StateMachineUpdate(npcId, (byte)smIdx, updated),
-                    $"0x02bc ZanaOrionPostFight emerge={emerge} visible={visible}");
+                try
+                {
+                    await SendWorldRecord(p, npcId, InstanceEntities.StateMachineUpdate(npcId, (byte)smIdx, updated),
+                        $"0x02bc ZanaOrionPostFight emerge={emerge} visible={visible}");
+                }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
             }
         }
         async Task SpawnOriathCivilians(Player c)
@@ -234,7 +239,11 @@ static partial class Sirus
         {
             if (!players.Remove(p)) return;
             bound.Remove(p);
-            introEscapeNpcs.Remove(p);
+            if (introEscapeNpcs.Remove(p, out uint escapeId))
+            {
+                p.RemoveBlocker(escapeId);
+                lock (p.Npcs) p.Npcs.Remove(escapeId);
+            }
             if (cloneTarget == p) cloneTarget = null;
             foreach (var fx in visuals) DropVisual(p, fx);
             foreach (var key in carry.Keys.Where(k => k.Item1 == p).ToArray()) carry.Remove(key);
@@ -248,6 +257,7 @@ static partial class Sirus
             {
                 players.Add(c);
                 foreach (var fx in visuals) await CreateFx(c, fx);
+                if (stage == 1) await EnsureIntroEscapeNpc(c);
                 if (c.Instance.HasState(Flag("ZanaPostFight"))) await EnsurePostFightZana(c);
             }
             if (body is null || bound.Contains(c) || !Awake(c, id) || SkillsFor(c, body.Variety!, body.Level) is not { } skills) return;
@@ -604,6 +614,14 @@ static partial class Sirus
                     if (!p.Closed && !p.LeavingArea)
                         p.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(fx.Id), null, WorldId: fx.Id, RemovesObject: true));
                 }
+            foreach (var (p, npcId) in introEscapeNpcs)
+            {
+                p.RemoveBlocker(npcId);
+                lock (p.Npcs) p.Npcs.Remove(npcId);
+                if (!p.Closed && !p.LeavingArea)
+                    p.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(npcId), null,
+                        WorldId: npcId, RemovesObject: true));
+            }
             visuals.Clear(); patches.Clear(); quads.Clear(); carry.Clear();
             bound.Clear(); introEscapeNpcs.Clear(); players.Clear();
         }

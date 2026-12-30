@@ -83,6 +83,7 @@ public static class OshabiEncounter
         public readonly SemaphoreSlim Gate = new(1, 1);
         public Saved? State;
         public GameArea? Area;
+        public AreaLayout? Layout;
         public Random Random = new();
         /// <summary>A fight (or its 7 s post-kill epilogue) runs: the tick reads only this otherwise.</summary>
         public volatile bool Running;
@@ -114,7 +115,7 @@ public static class OshabiEncounter
     {
         public void Dispose()
         {
-            foreach (var (_, e) in Encounters)
+            foreach (var (instance, e) in Encounters)
             {
                 e.Running = false;
                 if (!double.IsNaN(e.CageEndsAt) && e.Area is { } area && e.State is { Boss: not 0 } st
@@ -122,6 +123,24 @@ public static class OshabiEncounter
                     CampaignBossHelpers.ClearInvulnerableOnUnload(area, st.Boss, boss);
                 e.CageEndsAt = double.NaN;
                 e.CageWalls.Clear();
+                ItemDrops.Drop[] pending;
+                lock (e.PendingLoot)
+                {
+                    pending = [.. e.PendingLoot];
+                    e.PendingLoot.Clear();
+                }
+                if (pending.Length > 0)
+                {
+                    var origin = e.LootOrigin == default
+                        ? (e.State is { } s ? (s.Tree.X, s.Tree.Y) : default)
+                        : e.LootOrigin;
+                    foreach (var drop in pending)
+                    {
+                        var raw = (X: origin.X + e.Random.Next(-6, 7), Y: origin.Y + e.Random.Next(-6, 7));
+                        var at = e.Layout is { } layout ? layout.Near(raw) : raw;
+                        instance.Ground.Add(new WorldItemObject(at.X, at.Y, drop.Item));
+                    }
+                }
             }
             Encounters.Clear();
             Presented.Clear();
@@ -174,6 +193,7 @@ public static class OshabiEncounter
         e.Random = new Random(unchecked((int)(player.Seed ^ 0x4f534842u)) ^ (state.Started ? 7919 : 0));
         e.State = state;
         e.Area = player.Area;
+        e.Layout = player.Layout;
         e.Running = state.Started && !state.PostKillDone;
         if (state.Started && !state.PostKillDone)
         {
@@ -371,6 +391,7 @@ public static class OshabiEncounter
         state.Boss = id;
         state.Stage = 0;
         e.Area = player.Area;
+        e.Layout = player.Layout;
         e.Running = true;
         e.AddsAt = now + EmergeSeconds;
         Keep(player, state);
@@ -520,12 +541,13 @@ public static class OshabiEncounter
                 [EnvFinalBoss, EnvEmerge, EnvForColour(curColour)]);
             e.NextLootAt = now;
         }
+        var dropper = SacredGrove.Members(player).FirstOrDefault();
         ItemDrops.Drop? next = null;
         int remaining;
         lock (e.PendingLoot)
         {
             remaining = e.PendingLoot.Count;
-            if (remaining > 0 && now >= e.NextLootAt)
+            if (dropper is not null && remaining > 0 && now >= e.NextLootAt)
             {
                 next = e.PendingLoot[0];
                 e.PendingLoot.RemoveAt(0);
@@ -535,17 +557,14 @@ public static class OshabiEncounter
         if (next is not null)
         {
             e.NextLootAt = now + LootStaggerSeconds;
-            if (SacredGrove.Members(player).FirstOrDefault() is { } dropper)
-            {
-                var origin = e.LootOrigin == default ? (state.Tree.X, state.Tree.Y) : e.LootOrigin;
-                var at = dropper.Layout.Near((
-                    origin.X + e.Random.Next(-6, 7),
-                    origin.Y + e.Random.Next(-6, 7)));
-                var ground = new WorldItemObject(at.X, at.Y, next.Item);
-                uint itemId = dropper.Instance.Ground.Add(ground, dropper);
-                if (itemId != 0)
-                    await SendGroundItem(dropper, itemId, ground, $"Oshabi {next.Type.Name}", justDropped: true);
-            }
+            var origin = e.LootOrigin == default ? (state.Tree.X, state.Tree.Y) : e.LootOrigin;
+            var at = dropper!.Layout.Near((
+                origin.X + e.Random.Next(-6, 7),
+                origin.Y + e.Random.Next(-6, 7)));
+            var ground = new WorldItemObject(at.X, at.Y, next.Item);
+            uint itemId = dropper.Instance.Ground.Add(ground, dropper);
+            if (itemId != 0)
+                await SendGroundItem(dropper, itemId, ground, $"Oshabi {next.Type.Name}", justDropped: true);
             return;
         }
         if (remaining > 0) return;
@@ -618,6 +637,7 @@ public static class OshabiEncounter
                     await Spawn(CombatVine, Around(centre, 14 + random.Next(10), random.NextDouble() * Math.Tau));
                 for (int i = 0; i < 3; i++)
                     await Spawn(CombatVineSmall, Around(near, 12 + random.Next(8), random.NextDouble() * Math.Tau));
+                if (!e.Running) return;
                 if (e.CageWalls.Count > 0
                     && player.Area.Monsters.TryGetValue(state.Boss, out var cageBoss) && !cageBoss.Dead)
                 {
