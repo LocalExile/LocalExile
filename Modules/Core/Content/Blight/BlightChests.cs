@@ -124,6 +124,11 @@ public static class BlightChests
         return result;
     }
 
+    // The old picker had no area level, so all chest tiers were eligible.
+    [Obsolete("Use BlightChestLoot.PickType with the area level.")]
+    public static string PickChestType(string rewardId, bool uberBlighted, Random rng) =>
+        BlightChestLoot.PickType(rewardId, uberBlighted, level: 100, rng);
+
     static QuestObjectTypes.Info? ResolveChestInfo(string chestType)
     {
         string fallback = chestType.Contains("BlightTowerChest", StringComparison.OrdinalIgnoreCase)
@@ -522,6 +527,20 @@ public static class BlightChests
         }
         return true;
     }
+
+    // Keep both compiled signatures. Only the later one supplies defaults so short calls stay unambiguous.
+    [Obsolete("Use RollChestItems with the chest type.")]
+    public static List<Item> RollChestItems(Player player, string rewardId, int level, Random rng,
+        bool lucky, bool uberBlighted, bool giga, int gigaKills, int salvagedRank) =>
+        RollChestItems(player, rewardId, level, rng, lucky, uberBlighted, giga, gigaKills, salvagedRank,
+            blighted: false);
+
+    [Obsolete("Use RollChestItems with the chest type.")]
+    public static List<Item> RollChestItems(Player player, string rewardId, int level, Random rng,
+        bool lucky = false, bool uberBlighted = false, bool giga = false, int gigaKills = 0, int salvagedRank = 0,
+        bool blighted = false) =>
+        RollChestItems(player, rewardId, BlightChestLoot.PickType(rewardId, uberBlighted, level, rng), level, rng,
+            lucky, uberBlighted, giga, gigaKills, salvagedRank, blighted);
 
     /// <summary>Rolls items for an opened Blight chest (supports Lucky double-rolls, GigaChest kill scaling and
     /// Salvaged Tower ranks); <see cref="BlightChestLoot.Roll"/> makes each roll.</summary>

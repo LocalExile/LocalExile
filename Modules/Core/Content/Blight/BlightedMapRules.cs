@@ -152,15 +152,15 @@ static class BlightedMapRules
     /// <summary>The module goes: a reloaded one does not know what the clients show.</summary>
     public static void Clear()
     {
-        List<Func<Task>> restores = [];
+        List<(Player Player, Func<Task> Restore)> restores = [];
         lock (Shown)
         {
             unloading = true;
             foreach (var (player, was) in Shown)
-                if (ReserveRestore(player, was, player.Registration) is { } restore) restores.Add(restore);
+                if (ReserveRestore(player, was, player.Registration) is { } restore) restores.Add((player, restore));
             Shown.Clear();
         }
-        foreach (var restore in restores)
+        foreach (var (player, restore) in restores)
         {
             // Unload runs under the host lock. Neither Atlas callbacks nor sends may run on that stack.
             if (ExecutionContext.IsFlowSuppressed()) _ = Task.Run(Try);
@@ -170,7 +170,8 @@ static class BlightedMapRules
             {
                 try { await restore(); }
                 catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException
-                    or OperationCanceledException or InvalidOperationException) { }
+                    || (player.LeavingArea || Program.OutputEnded(player))
+                        && e is OperationCanceledException or InvalidOperationException) { }
             }
         }
     }

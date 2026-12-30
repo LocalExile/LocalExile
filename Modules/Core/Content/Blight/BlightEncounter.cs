@@ -169,6 +169,8 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     /// <summary>Extra chests at a lane's end for the Blight bosses slain on it (Atlas Notable Blightspawn: "add an
     /// additional Reward to their Lane").</summary>
     public readonly Dictionary<int, int> LaneExtraChests = [];
+    [Obsolete("Use LaneExtraChests for the rewards earned by each lane.")]
+    public int ExtraBossChests;
     /// <summary>Spawned Sister Cassia NPC entity id and cell beside this pump (0 when not spawned).</summary>
     public uint CassiaId;
     public (int X, int Y) CassiaCell;
@@ -215,6 +217,8 @@ public sealed class SavedDefence
     public Dictionary<int, int> LaneEncounterTypes = [];
     public Dictionary<int, string> LaneRewards = [];
     public Dictionary<int, int> LaneExtraChests = [];
+    [Obsolete("Use LaneExtraChests for the rewards earned by each lane.")]
+    public int ExtraBossChests;
     public List<int> ChestLanes = [];
     public List<int> BossLanes = [];
     public List<int> BossOnlyLanes = [];
@@ -814,6 +818,11 @@ public sealed class BlightEncounter
             foreach (var (lane, et) in s.LaneEncounterTypes) d.LaneEncounterTypes[lane] = et;
             foreach (var (lane, rw) in s.LaneRewards) d.LaneRewards[lane] = rw;
             foreach (var (lane, n) in s.LaneExtraChests) d.LaneExtraChests[lane] = n;
+#pragma warning disable CS0618 // Older saves paid one extra chest per boss lane in lane order.
+            if (d.LaneExtraChests.Count == 0 && s.ExtraBossChests > 0)
+                foreach (int lane in s.BossLanes.Order().Take(s.ExtraBossChests)) d.LaneExtraChests[lane] = 1;
+            d.ExtraBossChests = Math.Max(s.ExtraBossChests, d.LaneExtraChests.Values.Sum());
+#pragma warning restore CS0618
             d.ChestLanes.UnionWith(s.ChestLanes);
             d.BossLanes.UnionWith(s.BossLanes);
             d.BossOnlyLanes.UnionWith(s.BossOnlyLanes);
@@ -920,6 +929,9 @@ public sealed class BlightEncounter
                         HiddenFoundations = [.. d.HiddenFoundations],
                         LaneNext = new(d.LaneNext), LaneSpawned = new(d.LaneSpawned), LaneEncounterTypes = new(d.LaneEncounterTypes),
                         LaneRewards = new(d.LaneRewards), LaneExtraChests = new(d.LaneExtraChests),
+#pragma warning disable CS0618 // A reload can also return to the previous module.
+                        ExtraBossChests = d.ExtraBossChests,
+#pragma warning restore CS0618
                         ChestLanes = [.. d.ChestLanes],
                         BossLanes = [.. d.BossLanes], BossOnlyLanes = [.. d.BossOnlyLanes],
                         PathIndex = new(d.PathIndex), Resolved = [.. d.Resolved],
@@ -2101,8 +2113,9 @@ public sealed class BlightEncounter
         bool Alive(uint id, SpawnedMonster m) => !m.Dead && m.Hostile
             && pump.Area.Monsters.TryGetValue(id, out var current) && current == m;
         static bool OutputFailure(Player p, Exception e) =>
-            e is IOException or SocketException or ObjectDisposedException or OperationCanceledException
-            || e is InvalidOperationException && (!Current(p) || p.Connection.WorldOutput.Closed);
+            e is IOException or SocketException or ObjectDisposedException
+            || (!Current(p) || p.Connection.WorldOutput.Closed)
+                && e is OperationCanceledException or InvalidOperationException;
 
         // A wait can outlive the driver. Start each hit and retirement on the pump's current frame, even if
         // everyone left and a new party entered in between. Run can itself fall back to the pool on shutdown.
@@ -2430,6 +2443,12 @@ public sealed class BlightEncounter
         }
     }
 
+    [Obsolete("Blight credits kills through GameEvents.Kill.")]
+    public async Task Killed(KillContext kill)
+    {
+        if (Credit(kill) is { } paid) await SendResource(kill.Player, paid);
+    }
+
     /// <summary>A kill (the player's, a minion's or a tower's): grants its Blight resource, counts it and rolls a
     /// Blightspawn boss's extra chest, all with the kill itself. Returns the defence whose resource grew.</summary>
     internal Defence? Credit(KillContext kill)
@@ -2456,7 +2475,12 @@ public sealed class BlightEncounter
         // Counted here: the lane's chests spawn as soon as its last monster is dead.
         if (rarity == MonsterRarity.Unique && AreaRng(player).Next(100) < AreaStats(player)
                 .GetValueOrDefault(Stat.MapBlightBossesHavePctChanceToAddAdditionalReward))
+        {
             d.LaneExtraChests[lane] = d.LaneExtraChests.GetValueOrDefault(lane) + 1;
+#pragma warning disable CS0618 // Keep the aggregate visible to compiled mods.
+            d.ExtraBossChests++;
+#pragma warning restore CS0618
+        }
         var balance = BlightTables.BalanceFor(d.Level, d.Blighted, d.UberBlighted);
         var resource = balance.KillResource.Count > 0 ? balance.KillResource : BlightTables.KillResource;
         int gained = (int)rarity < resource.Count ? resource[(int)rarity] : 0;
