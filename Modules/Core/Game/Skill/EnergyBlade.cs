@@ -160,7 +160,8 @@ public static partial class Game
 
     internal static async Task RestoreEnergyBlade(Player player)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || CurrentEnergyBlade(player) is not null) return;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player)
+            || CurrentEnergyBlade(player) is not null) return;
         string? raw = CharacterSaves.ModuleData(CharacterName(player), EnergyBladeModuleDataKey);
         if (string.IsNullOrEmpty(raw)) return;
         if (!TryParseEnergyBladeIntent(raw, out _, out var expectedKey) || !CanUseEnergyBlade(player))
