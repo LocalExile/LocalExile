@@ -154,7 +154,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      (Pantheon rare mods, rare fracture-on-death, highly fishy),
      and account+league shared Chart
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
-     Blessing altars left: live checks of the stat effects, persistence through death and reload, loss on a new login,
+     Blessing altars left: live checks of the other stat effects, a stat after a reload,
      co-op, the orb change and the rarity effect.
      Also left: calibrating their guessed spawn weights and placement.
      Not built: the combinations that also empower, and mercenaries' Blessings.

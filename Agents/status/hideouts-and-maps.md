@@ -421,7 +421,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The treasure room's two Ornate boxes roll their mods at area level +5 (not checked live).
   Strongbox contents and guards, and Tormented Spirits, keep area level (not checked live).
   Doomed is removed after the fifth room completes the map, and the countdown is kept over a reload (`UniqueMapFloors`;
-  the reload not checked live).
+  seen live over a same-map reload).
   Each floor's way on opens once it is clear (`UniqueMapFloors`).
   Oba's treasure room has its two rare Ornate and three unique strongboxes.
   `MapModExtras`: map ground patches, restless dead, boss experience, flask charges every 3 s, random ailment immunity.

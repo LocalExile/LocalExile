@@ -204,14 +204,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Firestorm, Lightning Storm, a curse, corpse detonation, the torment and sandstorm streams): the summons arrive in
   waves and guard the box, Revive raises the dead near it.
   The map's monster damage and area mods apply to non-Vaal daemon skills; penetration and crit do not
-  (the storm radius seen live; damage amounts not checked live).
+  (the storm radius and a lightning storm's damage seen live).
   An opening plays as the game's (live 2026-11-22): the
   model's own `open` clip with its lid sounds, the rarity's `ChestEffects` glow while closed and its open effect, the
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
   frames after the click, and the items drop only once all the guards are dead.
   Firestorm and Lightning Storm hit the cells the client draws its strikes on (`ClientStorm`,
   [03](../docs/protocol/03-area-and-world.md)); strike cells and times seen live on 3.29.3d.
-  The storm traps on a Betrayal safehouse's reward chest run the same cast (not checked live).
+  The storm traps on a Betrayal safehouse's reward chest run the same cast (the trap call seen live, the raid
+  not checked).
   Firestorm and Lightning Storm use native art. Putrifying checks corpses through the last wave.
   The Maelström Cell's Lightning and Final Dario summon his Orb of Storms daemon (checked headless).
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the

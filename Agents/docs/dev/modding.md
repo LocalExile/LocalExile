@@ -347,9 +347,10 @@ unloads, sets null if the property still holds it:
 | `MonsterIgnites.ProliferatedCopiesSpread`, `MonsterElementalAilments.ProliferatedCopiesSpread` | `true`: a proliferated ignite, chill, freeze or shock spreads on in turn. The copies follow the ailment of the monster it came from: they end with it, but while that monster is afflicted again and again, a group it left behind keeps them too. Turning it off ends those kept on corpses. A plain switch: set it back to `false` when the mod unloads |
 
 `GameEvents.PlayerModifiers` (`Action<Player, Dictionary<uint, int>>`) adds modifiers that count like an allocated
-passive's, while the equipment and passive stats are summed. It cannot change attributes, attribute requirements,
-equipment slots or what worn items give: those do not read what it adds. The sum is cached: when a subscriber's answer
-changes, call `SourceRevisionClock.Bump()` and `Game.InvalidatePlayerStatSources(player)`.
+passive's, while the equipment and passive stats are summed. It cannot change attributes, attribute requirements
+or equipment slots: those do not read what it adds. Worn items' conditional and per-Devotion stats do read it. The sum
+is cached: when a subscriber's answer changes, call `SourceRevisionClock.Bump()` and
+`Game.InvalidatePlayerStatSources(player)`.
 `GameEvents.AddPlayerModifiers(player, sum)` runs the subscribers on a sum being built; one that throws is reported
 and skipped.
 
