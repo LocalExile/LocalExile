@@ -29,6 +29,7 @@ internal static class OriginatorPetals
     {
         public readonly Lock SaveGate = new();
         public readonly ConcurrentDictionary<string, Held> ByCharacter = new(StringComparer.Ordinal);
+        public bool Retired;
     }
 
     sealed class Held
@@ -37,6 +38,7 @@ internal static class OriginatorPetals
     }
 
     static readonly ConditionalWeakTable<InstanceState, InstanceBucket> InstanceHolders = new();
+    static int unloaded;
 
     static ushort BuffRow => BuffRows.Find("zana_rose_petal_buff");
     internal static int Limit => BuffRows.Of(BuffRow)?.Limit is > 0 and var limit
@@ -76,6 +78,7 @@ internal static class OriginatorPetals
     {
         lock (bucket.SaveGate)
         {
+            if (bucket.Retired || Volatile.Read(ref unloaded) != 0) return;
             Dictionary<string, int>? snapshot = null;
             foreach (var (name, held) in bucket.ByCharacter)
             {
@@ -228,21 +231,26 @@ internal static class OriginatorPetals
 
     /// <summary>Clears live <c>zana_rose_petal_buff</c> and drops the in-memory cache on unload while preserving
     /// <see cref="InstanceState.ContentState"/> for hot-reload resumption.</summary>
-    internal static IDisposable CleanupOnUnload() => new PetalCleanup();
+    internal static IDisposable CleanupOnUnload()
+    {
+        Volatile.Write(ref unloaded, 0);
+        return new PetalCleanup();
+    }
 
     sealed class PetalCleanup : IDisposable
     {
         public void Dispose()
         {
+            Volatile.Write(ref unloaded, 1);
             ushort row = BuffRow;
             foreach (var (instance, bucket) in InstanceHolders.ToArray())
             {
+                lock (bucket.SaveGate) bucket.Retired = true;
                 if (row != 0)
                 {
                     foreach (var player in instance.InGamePlayers())
                         player.Area.Buffs.Clear(player.Id, row, player.Id);
                 }
-                bucket.ByCharacter.Clear();
             }
             InstanceHolders.Clear();
         }
