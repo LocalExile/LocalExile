@@ -4,7 +4,11 @@ public static partial class Game
 {
     // What a landed strike splashes, fixed when it lands: the attack as struck, the radius, the area and the cell.
     sealed record MeleeSplashStrike(GameArea Area, uint Id, SpawnedMonster Monster, MonsterAttack Attack, int Radius,
-        (int X, int Y) Centre, uint Struck, ushort Sequence);
+        (int X, int Y) Centre, uint Struck, ushort Sequence)
+    {
+        public bool Blocked { get; private set; }
+        public void MarkBlocked() => Blocked = true;
+    }
 
     // A monster's melee_splash (MonsterMeleeSplash1): its melee strike also hits what stands around the one it struck,
     // at the Melee Splash radius (MeleeSplash, 14 units grown by the monster's area stats). Null without the stat,

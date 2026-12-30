@@ -479,13 +479,12 @@ public static partial class Game
                 hit.Target.EntityId, hit.Sequence);
             if (hit.Target.Companion is { } companion)
             {
-                bool blocked = false;
                 bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
-                    sequence: hit.Sequence, onBlocked: splash is null ? null : () => blocked = true);
+                    sequence: hit.Sequence, onBlocked: splash is null ? null : splash.MarkBlocked);
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, companion.EntityId, hit.Target.Monster.Walk.Position(now), now, hit.Sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
-                if (landed && !blocked) QueueMonsterMeleeSplash(player, splash);
+                if (landed && splash is { Blocked: false }) QueueMonsterMeleeSplash(player, splash);
             }
             else if (MonsterAttackCanReach(hit.Target.Monster, attack) && hit.Target.Observer!.TryGetTarget(out var ally))
             {

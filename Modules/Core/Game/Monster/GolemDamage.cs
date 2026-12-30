@@ -431,14 +431,13 @@ public static partial class Game
             var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack,
                 hit.Target.Monster.Walk.Position(now),
                 hit.Target.Id, sequence);
-            bool blocked = false;
             bool landed = GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,
                 area: false, reflectedPhysical: false, sequence: sequence,
-                onBlocked: splash is null ? null : () => blocked = true);
+                onBlocked: splash is null ? null : splash.MarkBlocked);
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, hit.Target.Id, hit.Target.Monster.Walk.Position(now), now, sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
-            if (landed && !blocked) QueueMonsterMeleeSplash(player, splash);
+            if (landed && splash is { Blocked: false }) QueueMonsterMeleeSplash(player, splash);
         }
     }
 
