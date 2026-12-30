@@ -893,6 +893,7 @@ public sealed partial class MercenaryModule
         comp.VaalVitalityAura = null;
         comp.VaalVitalityEnds = 0;
         comp.ActiveSelfBuffs.Clear();
+        GameEvents.SyncCompanionBuffEffects(player, comp.EntityId, EmptyCompanionStats);
         if (!bodyRemains)
         {
             comp.Stolen.Step(AreaTime(player), dead: true);
@@ -2278,7 +2279,6 @@ public sealed partial class MercenaryModule
                 ClearCompanionTauntsLocked(player, comp.EntityId);
                 ClearCompanionSelfBuffs(player, comp);
                 ClearCompanionAllyBuffsLocked(player, comp, ref allyStatRefresh);
-                GameEvents.SyncCompanionBuffEffects(player, comp.EntityId, EmptyCompanionStats);
                 goto FlushAsync;
             }
 

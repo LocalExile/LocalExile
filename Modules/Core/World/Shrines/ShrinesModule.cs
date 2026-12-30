@@ -37,5 +37,6 @@ public sealed class ShrinesModule : IModule
         module.Lifetime.Own(GameEvents.CompanionStatSources.Add(id, ShrineGearEffects.AddCompanionStats));
         module.Lifetime.Own(GameEvents.CompanionBuffEffects.Add(id, ShrineGearEffects.SyncCompanionBuffs));
         module.Lifetime.Own(ShrineManager.Lifetime());
+        module.Lifetime.Own(ShrineGearEffects.Lifetime());
     }
 }

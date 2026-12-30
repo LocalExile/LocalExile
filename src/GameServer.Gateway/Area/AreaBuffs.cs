@@ -690,24 +690,36 @@ public sealed class AreaBuffs(GameArea area)
     public int ClearWhere(uint entity, Predicate<Buff> match)
     {
         ArgumentNullException.ThrowIfNull(match);
-        int removed = 0;
+        List<(Key Key, Buff Snapshot)>? candidates = null;
         lock (gate)
         {
             double now = area.Time;
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
                 foreach (var key in wKeys)
-                    if (!pending.ContainsKey(key) && written[key].Ends > now && match(written[key].Entry.Snapshot))
-                    {
-                        StageValidated(key, null);
-                        removed++;
-                    }
+                    if (!pending.ContainsKey(key) && written[key].Ends > now)
+                        (candidates ??= []).Add((key, written[key].Entry.Snapshot));
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (Pending(key) is { } entry && match(entry.Snapshot))
-                    {
-                        StageValidated(key, null);
-                        removed++;
-                    }
+                    if (Pending(key) is { } entry)
+                        (candidates ??= []).Add((key, entry.Snapshot));
+        }
+        if (candidates is null) return 0;
+
+        List<(Key Key, Buff Snapshot)>? toRemove = null;
+        foreach (var candidate in candidates)
+            if (match(candidate.Snapshot))
+                (toRemove ??= []).Add(candidate);
+        if (toRemove is null) return 0;
+
+        int removed = 0;
+        lock (gate)
+        {
+            foreach (var (key, snapshot) in toRemove)
+                if (Current(key) is { } current && ReferenceEquals(current.Snapshot, snapshot))
+                {
+                    StageValidated(key, null);
+                    removed++;
+                }
         }
         return removed;
     }

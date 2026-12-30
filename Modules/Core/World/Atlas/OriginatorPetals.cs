@@ -163,4 +163,25 @@ internal static class OriginatorPetals
         ClearBuff(player);
         return Task.CompletedTask;
     }
+
+    /// <summary>Clears <c>zana_rose_petal_buff</c> from live players in tracked instances and drops holder state on unload.</summary>
+    internal static IDisposable CleanupOnUnload() => new PetalCleanup();
+
+    sealed class PetalCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            ushort row = BuffRow;
+            foreach (var (instance, byChar) in InstanceHolders.ToArray())
+            {
+                if (row != 0)
+                {
+                    foreach (var player in instance.InGamePlayers())
+                        player.Area.Buffs.Clear(player.Id, row, player.Id);
+                }
+                byChar.Clear();
+            }
+            InstanceHolders.Clear();
+        }
+    }
 }

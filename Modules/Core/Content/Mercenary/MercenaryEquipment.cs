@@ -1273,6 +1273,20 @@ public static class MercenaryEquipment
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
+        var area = MapStatsOf(player);
+        var shrine = isPermanent ? MonsterModSet.None : EncounterShrine(player, area, 0, MonsterModSet.None);
+        foreach (var (key, value) in shrine.Effects.Ids)
+            stats[key] = key == Stat.HasShrineEffect ? Math.Max(stats.GetValueOrDefault(key), value)
+                : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
+        // Apply module-owned companion gear effects (e.g. Screams of the Desiccated, Blunderbore, The Gull) before
+        // charge caps/scaling so Resonating shrine's max charges flow into charge limits and per-charge items.
+        Func<ushort, bool>? existingShrine = shrine.ShrineBuffRows is { Count: > 0 } encounterRows
+            ? hasExistingBuff is not null
+                ? row => encounterRows.Contains(row) || hasExistingBuff(row)
+                : encounterRows.Contains
+            : hasExistingBuff;
+        stats = GameEvents.ApplyCompanionStatSources(player, stats, affectedByFlasks: false, hasExistingBuff: existingShrine);
+
         if (stats.GetValueOrDefault(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
         {
             AddBonus(Stat.LifeRecoveryRatePlusPct, sharedRecovery);
@@ -1412,20 +1426,7 @@ public static class MercenaryEquipment
             clientStats[Stat.IsPermanentMercenary] = 0;
         }
 
-        var area = MapStatsOf(player);
         AddMapMercenaryStats(stats, area, foundInMap: !isPermanent, allied: true);
-        var shrine = isPermanent ? MonsterModSet.None : EncounterShrine(player, area, 0, MonsterModSet.None);
-        foreach (var (key, value) in shrine.Effects.Ids)
-            stats[key] = key == Stat.HasShrineEffect ? Math.Max(stats.GetValueOrDefault(key), value)
-                : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
-        // Combine with module-owned companion gear effects (e.g. Screams of the Desiccated, Blunderbore, The Gull)
-        // without duplicating encounter or active timed shrine buff rows.
-        Func<ushort, bool>? existingShrine = shrine.ShrineBuffRows is { Count: > 0 } encounterRows
-            ? hasExistingBuff is not null
-                ? row => encounterRows.Contains(row) || hasExistingBuff(row)
-                : encounterRows.Contains
-            : hasExistingBuff;
-        stats = GameEvents.ApplyCompanionStatSources(player, stats, affectedByFlasks: false, hasExistingBuff: existingShrine);
 
         // Compute effective Life, Mana, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);

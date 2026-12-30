@@ -248,6 +248,7 @@ static partial class LegionMonolith
                 {
                     e.Phase = Phase.Frozen;
                     e.Releasing = true;
+                    ClearRearmQueueLocked(e);
                     e.StageAt = global::Game.AreaTime(player);
                     e.RuleStage = 1;
                     e.RuleStep = 3;
@@ -385,19 +386,27 @@ static partial class LegionMonolith
         return -1;
     }
 
+    /// <summary>Empties the Eternal Conflict re-freeze queue under <c>lock (e)</c> and clears each hold's pending flag.</summary>
+    static void ClearRearmQueueLocked(Encounter e)
+    {
+        if (e.RearmQueue.Count == 0) return;
+        foreach (var item in e.RearmQueue)
+            lock (item.Hold) item.Hold.RearmPending = false;
+        e.RearmQueue.Clear();
+    }
+
     /// <summary>Processes all due Eternal Conflict re-freezes in one coalesced batch per Tick instead of per-monster timers.</summary>
     static async Task DrainRearmQueue(IModuleContext module, Player player, Encounter e, double now)
     {
         List<(uint Id, Hold Hold, SpawnedMonster Monster, int Component)>? due = null;
         lock (e)
         {
-            if (e.Phase != Phase.Running)
+            if (e.Phase != Phase.Running || e.Releasing)
             {
-                foreach (var item in e.RearmQueue) lock (item.Hold) item.Hold.RearmPending = false;
-                e.RearmQueue.Clear();
+                ClearRearmQueueLocked(e);
                 return;
             }
-            if (e.RearmQueue.Count == 0 || e.Army is not { } army) return;
+            if (e.RearmQueue.Count == 0 || e.Army is null) return;
             for (int i = e.RearmQueue.Count - 1; i >= 0; i--)
             {
                 var item = e.RearmQueue[i];
@@ -406,21 +415,39 @@ static partial class LegionMonolith
                 e.RearmQueue[i] = e.RearmQueue[last];
                 e.RearmQueue.RemoveAt(last);
                 if (item.Monster.Dead || !player.Area.Monsters.ContainsKey(item.Id)
-                    || !e.ArmyIndex.TryGetValue(item.Id, out int idx))
+                    || !e.ArmyIndex.ContainsKey(item.Id))
                 {
                     lock (item.Hold) item.Hold.RearmPending = false;
                     continue;
                 }
-                army[idx] = army[idx] with { Broken = false };
-                item.Hold.Member = army[idx];
                 (due ??= []).Add((item.Id, item.Hold, item.Monster, item.Component));
             }
-            if (due is { Count: > 0 }) Keep(player, e, flush: false);
         }
         if (due is not { Count: > 0 }) return;
         var batch = new List<(uint EntityId, byte[] Bytes)>(due.Count * 2);
         foreach (var (id, rearmHold, rearmMonster, component) in due)
         {
+            bool active;
+            lock (e)
+            {
+                active = e.Phase == Phase.Running && !e.Releasing
+                    && !rearmMonster.Dead && player.Area.Monsters.ContainsKey(id);
+                if (active && e.Army is { } currentArmy && e.ArmyIndex.TryGetValue(id, out int idx))
+                {
+                    currentArmy[idx] = currentArmy[idx] with { Broken = false };
+                    rearmHold.Member = currentArmy[idx];
+                    Keep(player, e, flush: false);
+                }
+                else
+                {
+                    active = false;
+                }
+            }
+            if (!active)
+            {
+                lock (rearmHold) rearmHold.RearmPending = false;
+                continue;
+            }
             lock (rearmHold)
             {
                 rearmHold.RearmPending = false;
@@ -443,8 +470,11 @@ static partial class LegionMonolith
             LegionStasis.ScaleFrozen(player, id, rearmMonster, LegionScarabs.FrozenStats(e.FrozenDamageTakenPct, rearmHold.Member));
             ArmFloor(module, player, rearmHold, rearmMonster);
         }
+        bool canSend;
+        lock (e) canSend = e.Phase == Phase.Running && !e.Releasing;
+        if (!canSend || batch.Count == 0) return;
         var members = LegionOutput.Members(player).ToList();
-        if (batch.Count > 0 && members.Count > 0)
+        if (members.Count > 0)
             await LegionOutput.ToArea(members, async p =>
             {
                 var viewer = PlayerOf(p);

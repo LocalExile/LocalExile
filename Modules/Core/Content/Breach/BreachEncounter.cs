@@ -1669,7 +1669,7 @@ public sealed class BreachEncounter
                     for (double radius = outer; radius > best; radius -= 4)
                         if (Cell(angle, radius) is var at && Open(at.X, at.Y)) { centre = at; best = radius; break; }
                 }
-                if (!placed && best == 0 && !Open(centre.X, centre.Y)) { failedPlacements++; break; }
+                if (!placed && best == 0 && !Open(centre.X, centre.Y)) break;
                 var spawns = AreaPopulation.AtPacks([(pack, centre.X, centre.Y, rarity)], Open,
                     v => Monsters.Find(v.ToString()) is { Supported: true }, rng.Next(), packFactor);
                 if (spawns.Count == 0)

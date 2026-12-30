@@ -753,7 +753,7 @@ static partial class LegionMonolith
             {
                 if (e.AlertGaugeDirty) alertPending = true;
                 hasPendingSpawn = e.PendingSpawn is not null;
-                hasRearm = e.Phase == Phase.Running && e.RearmQueue.Count > 0;
+                hasRearm = e.RearmQueue.Count > 0;
                 if (e.Phase is not (Phase.Idle or Phase.Finished))
                 {
                     double now = tickNow;
@@ -783,6 +783,7 @@ static partial class LegionMonolith
                         e.RuleStage = 1;
                         e.RuleStep = 3;
                         pulse = e.Pulse;
+                        ClearRearmQueueLocked(e);
                         step = 2;
                         Keep(player, e);
                     }
@@ -1044,6 +1045,7 @@ static partial class LegionMonolith
             e.RuleStage = 1;
             e.RuleStep = 3;
             pulse = e.Pulse;
+            ClearRearmQueueLocked(e);
             Keep(player, e);
         }
         await Finish(module, player, e, pulse, "early");
@@ -1344,7 +1346,7 @@ static partial class LegionMonolith
     {
         if (reason == "early") await BreakRemaining(module, player, e);   // the 90% rule breaks out the rest (patch 3.29.0), not removes it
         List<LegionStasis.Member>? army;
-        lock (e) { army = e.Army; e.Army = []; e.ArmyIndex.Clear(); Keep(player, e); }
+        lock (e) { ClearRearmQueueLocked(e); army = e.Army; e.Army = []; e.ArmyIndex.Clear(); Keep(player, e); }
         if (army is not { Count: > 0 }) return [];
         var remove = new List<LegionStasis.Member>(army.Count);
         var ended = new List<LegionStasis.Member>();
