@@ -17,8 +17,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   They share the monster volley stats; time where their casts start the volleys on the client first.
 - The Bladefall rows 5319, 5321 and 5322 carry `active_skill_area_of_effect_radius_+%_final` 50, unused by the volleys.
   The client's widths for 5319 and 5321 are without it; read 5322's on the client.
-- The trigger cascades of Greust's and Kraityn's archers (8428, 8429) do not run yet, and Alira's arrow rain lays no
-  chaos cloud.
+- Kraityn's archers are granted Alira's cascade (8429) too, with their own arrow (6576): their cascade does not run
+  yet. Alira's arrow rain lays no chaos cloud.
 - The falling arrows of Ralakesh's archers' rains were not seen on screen. A summoned archer casts its rain directly,
   and that hit does not wait for the arrows.
 - Depraved Trinity's 8479 / 8480 cascades use their own arm count and shape: `trigger_cascade_number_of_arms` arms
@@ -83,7 +83,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Historical LocalExile controls verify chase response, turning, pacing and native pause; this port awaits a rerun.
   Automated cadence and lifecycle checks retain interruption and stage-completion guards.
   Ordinary Melee follows resolved native clip clocks, including slow spans and published action-speed changes.
-- **Start:** the systems the 14 unsupported monster mods need ([14](../docs/protocol/14-monster-packs.md) §5), live
+- **Start:** the systems the 13 unsupported monster mods need ([14](../docs/protocol/14-monster-packs.md) §5), live
   calibration and passivity retest of Act 1–10 boss controllers,
   ground sampling on mixed tiles and pack draw order, the varieties with BlightTower components
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses

@@ -165,7 +165,7 @@ public static partial class Game
         string state = monster.Dead || monster.Life == 0 ? "Dead"
             : monster.Fleeing ? "Flee"
             : monster.ReturningHome ? "Return"
-            : monster.BusyUntil > now ? (monster.SwingGeneration is not null ? "Windup" : "Recover")
+            : monster.Busy(now) ? (monster.SwingGeneration is not null ? "Windup" : "Recover")
             : monster.Aggro ? (monster.LastTarget is not null ? "Chase" : "Alert")
             : brain?.State.ToString() ?? "Idle";
         string reason = monster.Target is null ? "none"

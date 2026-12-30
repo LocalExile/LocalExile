@@ -810,7 +810,8 @@ public static class MonsterCombos
         {
             Effect = parentEffect,
             Spell = isSpell,
-            // The archers' attack range already is their spell reach: their rain still needs sight and cast distance.
+            // The archers' attack range already is their spell reach: their rain still keeps the cast distance.
+            // Sight is waived only where the cascade's row says so (blast_rain_no_los_required).
             Ranged = reach > variety.AttackRange + 4 || MonsterCandidateCues.IsArcherCascade(parentEffect),
             NoSightRequired = NativeMonsterStat(NativeMonsterSkillStats(catalog, parentEffect, level),
                 Stat.BlastRainNoLosRequired) != 0,
@@ -1074,7 +1075,8 @@ public static class MonsterCombos
             int effectLevel = catalog.MaxLevelAt(childEffect, level);
             var stats = MonsterActionSkillStats(player, childEffect, effectLevel, childAttack,
                 ArchitectStomps.IsStomp(childEffect) || MonsterPulse.Applies(childEffect)
-                    || childEffect is MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain ? effects : null);
+                    || childEffect is MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain
+                    or MonsterCandidateCues.GreustRain ? effects : null);
             if (catalog.FindByRow(skillId, childEffect, effectLevel, stats) is { } granted)
                 skills.Add(granted);
         }

@@ -609,7 +609,7 @@ public sealed partial class BestiaryEncounter
         if (apart <= FollowDistance)
         {
             // Within reach he walks after them, once he stands idle with no fight near him (the AI has his fights).
-            if (apart <= FollowWalk || now < live.NextFollow || now < einhar.BusyUntil || einhar.Walk.Moving(now)
+            if (apart <= FollowWalk || now < live.NextFollow || einhar.Busy(now) || einhar.Walk.Moving(now)
                 || player.Minions.Attacks.ContainsKey(id)
                 || global::Game.MinionTargetLocked(player, id, einhar, from, player.Walk.Position(now), now) is { Monster.DamageImmune: false }) return;
             live.NextFollow = now + 1;

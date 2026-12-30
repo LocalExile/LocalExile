@@ -15,6 +15,7 @@ public static partial class Game
         var origin = ProjectileSession.Vector(at);
         var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
         var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
+        var party = new PartyShot();
         foreach (var peer in peers)
         {
             if (peer.Closed || peer.LeavingArea || peer.PendingTransfer is not null || peer.Immune
@@ -36,6 +37,8 @@ public static partial class Game
                 {
                     Origin = origin, Aim = origin + direction,
                 };
+                if (use.Payload is HostileProjectileOffense own)
+                    use = use with { Payload = own with { Attack = party.For(own.Attack, peer) } };
                 session.ReleaseNow(configure?.Invoke(use) ?? use);
                 return Task.CompletedTask;
             }));

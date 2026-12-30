@@ -90,9 +90,9 @@ static partial class HeistQuest
             // Give the encounter clock a decision at the end of each recovery.
             // Otherwise consecutive adjacent AI swings can starve an enrage.
             if (boss.Kit is IList<MonsterKitSkill> melee && melee is [{ Effect: TarolloMelee } first, ..]
-                && first.ContinuationOnly != (boss.BusyUntil > now))
+                && first.ContinuationOnly != (boss.Busy(now)))
                 melee[0] = first with { ContinuationOnly = !first.ContinuationOnly };
-            if (boss.BusyUntil > now) return;
+            if (boss.Busy(now)) return;
             int phase = boss.States?.TryGet("fight", out int fight) == true ? fight : 0;
             // A reload or flinch between the enrage event and clip end leaves
             // the shared state ahead of the pose. Resume without replaying it.

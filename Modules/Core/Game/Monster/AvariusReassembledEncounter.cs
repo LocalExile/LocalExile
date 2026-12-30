@@ -256,7 +256,7 @@ internal sealed class AvariusReassembledEncounter : IEncounter
             MarkStarted(runner.Instance, PhaseKey);
 
             if (activeNova is not null
-                || now < boss.BusyUntil
+                || boss.Busy(now)
                 || now < boss.FlinchUntil
                 || Formulas.ActionFactor(boss, now) <= 0)
                 return;

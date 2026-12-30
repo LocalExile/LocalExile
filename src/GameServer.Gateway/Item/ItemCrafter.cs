@@ -110,15 +110,16 @@ public static class ItemCrafter
         var delve = SourcePools.Delve(items);
         var recombinator = SourcePools.Recombinator(items);
         var elevatedFrom = SourcePools.ElevatedFrom(items);
-        // The source tags the Beastcraft and Incursion pools need before the base loop, taken on scratch dictionaries:
-        // the real pass below runs after the pools, because some of its steps look at which mods the pools already
-        // listed.
-        var tagScratch = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        CollectSources(items, bases.Select(t => t.ModDomain).Concat([9, 16, 26, 28, 41, 42]).ToHashSet(),
-            new Dictionary<string, ModCatalog.Mod>(StringComparer.Ordinal), tagScratch,
-            new HashSet<string>(StringComparer.Ordinal));
+        var modSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var legacyMods = new HashSet<string>(StringComparer.Ordinal);
+        // Craftable base domains plus crafting-system domains: 9 bench, 16 Delve fossils, 26/28 Veiled/Unveiled,
+        // 41 Mercenary infamous, 42 Deepwater / Pantheon aspects.
+        var itemDomains = bases.Select(t => t.ModDomain).Concat([9, 16, 26, 28, 41, 42]).ToHashSet();
+        // Tag system-referenced modifiers once before the base loop; FinalizeModSources runs after the base loop so
+        // its fallback steps see every modifier the pools added.
+        CollectSystemSources(items, itemDomains, mods, modSources, legacyMods);
         List<ModCatalog.Mod> Tagged(string source) =>
-            [.. items.Mods.All.Where(m => tagScratch.GetValueOrDefault(m.Id)?.Contains(source) == true)];
+            [.. items.Mods.All.Where(m => modSources.GetValueOrDefault(m.Id)?.Contains(source) == true)];
         var beastcraftTagged = Tagged("beastcraft").Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var beastcraft = BestiaryCrafts.Mods(items).Where(c => beastcraftTagged.Contains(c.Mod.Id)).ToList();
         var incursion = Tagged("incursion");
@@ -142,6 +143,7 @@ public static class ItemCrafter
                     foreach (var m in more) influenced.Add(m.Id);
                     if (more.Count > 0) influence[i.ToString().ToLowerInvariant()] = Pool(more);
                 }
+                var affixIds = affixes.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
                 shared = new JsonObject
                 {
                     ["pool"] = Pool(affixes),
@@ -155,7 +157,7 @@ public static class ItemCrafter
                     ["beastcraft"] = Pool(SourcePools.BeastcraftFor(beastcraft, t.Class)),
                     ["recombinator"] = Pool(SourcePools.RecombinatorFor(recombinator, t.Tags)),
                     ["elevated"] = Pool(items.Mods.All.Where(m => elevatedFrom.TryGetValue(m.Id, out var from)
-                        && (from.Overlaps(influenced) || from.Overlaps(affixes.Select(a => a.Id))))),
+                        && (from.Overlaps(influenced) || from.Overlaps(affixIds)))),
                     ["synthesis"] = Pool(UniqueCatalog.SynthesisImplicitsFor(items.Mods, t.Class, int.MaxValue)),
                 };
                 // A base whose own affix pool is empty (a dev base) takes nothing from the source pools this
@@ -207,12 +209,7 @@ public static class ItemCrafter
             baseLines.Add(line);
         }
 
-        var modSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        var legacyMods = new HashSet<string>(StringComparer.Ordinal);
-        // Craftable base domains plus crafting-system domains: 9 bench, 16 Delve fossils, 26/28 Veiled/Unveiled,
-        // 41 Mercenary infamous, 42 Deepwater / Pantheon aspects.
-        var itemDomains = bases.Select(t => t.ModDomain).Concat([9, 16, 26, 28, 41, 42]).ToHashSet();
-        CollectSources(items, itemDomains, mods, modSources, legacyMods);
+        FinalizeModSources(items, itemDomains, mods, modSources);
         // A modifier of a verified source with per-base pools that no pool of any base lists (a master's veiled
         // modifier, a zero-weight placeholder, an essence-only modifier no essence lists, a Delve sell-price
         // modifier) could not be picked anywhere: it is marked legacy, so a tool still offers it with
@@ -225,7 +222,7 @@ public static class ItemCrafter
         string[] strictSources =
             ["essence", "veiled", "delve", "recombinator", "elevated", "synthesis", "beastcraft"];
         // A beastcraft modifier of a domain no base uses (the Deepwater and Pantheon aspects, domain 42) is a current
-        // craft that is no base's: it keeps its source and is not legacy.
+        // craft that is no base's: it keeps its source and is not legacy unless another strict source also claims it.
         var baseDomains = bases.Select(t => t.ModDomain).ToHashSet();
         foreach (var (id, set) in modSources)
         {
@@ -237,7 +234,8 @@ public static class ItemCrafter
             // verified sources.
             if (set.Overlaps(inferredSources) && !set.Overlaps(strictSources)
                 && !id.Contains("Inverted", StringComparison.Ordinal)) continue;
-            if (set.Contains("beastcraft") && items.Mods.ById(id) is { } craft && !baseDomains.Contains(craft.Domain))
+            if (set.Contains("beastcraft") && !set.Any(s => s != "beastcraft" && strictSources.Contains(s))
+                && items.Mods.ById(id) is { } craft && !baseDomains.Contains(craft.Domain))
                 continue;
             if (set.Add("legacy")) legacyMods.Add(id);
         }
@@ -479,9 +477,10 @@ public static class ItemCrafter
         var wrappers = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var row in ClientTables.TableOrEmpty("ClientStrings"))
             if (row.Text("Id") is { } id && wrapperKeys.Contains(id)) wrappers.TryAdd(id, row.Text("Text"));
-        var presenceStats = mods.Values.SelectMany(m => m.Stats).Select(s => s.Name).Distinct(StringComparer.Ordinal);
+        var presenceStats = mods.Values.SelectMany(m => m.Stats).Select(s => s.Name)
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var (stat, key) in PresenceWrappers)
-            if (presenceStats.Contains(stat, StringComparer.Ordinal)
+            if (presenceStats.Contains(stat)
                 && wrappers.GetValueOrDefault(key) is { Length: > 0 } wrap)
                 yield return new JsonObject
                 {
@@ -499,16 +498,24 @@ public static class ItemCrafter
     /// pools keep their own base lines; these sources are global lists the tool filters by name. Zero-weight prefix/suffix
     /// rows no system references are kept as legacy (hidden by default in tools).
     /// </summary>
-    static void CollectSources(ItemCatalog items, HashSet<int> itemDomains, Dictionary<string, ModCatalog.Mod> mods,
-        Dictionary<string, HashSet<string>> modSources, HashSet<string> legacyMods)
-    {
-        static bool IsRoyale(ModCatalog.Mod mod) => mod.Id.Contains("Royale", StringComparison.OrdinalIgnoreCase);
+    static bool IsRoyale(ModCatalog.Mod mod) => mod.Id.Contains("Royale", StringComparison.OrdinalIgnoreCase);
 
+    static void TagSource(Dictionary<string, ModCatalog.Mod> mods,
+        Dictionary<string, HashSet<string>> modSources, ModCatalog.Mod mod, string source)
+    {
+        mods.TryAdd(mod.Id, mod);
+        if (!modSources.TryGetValue(mod.Id, out var set))
+            modSources[mod.Id] = set = new HashSet<string>(StringComparer.Ordinal);
+        set.Add(source);
+    }
+
+    static void CollectSystemSources(ItemCatalog items, HashSet<int> itemDomains,
+        Dictionary<string, ModCatalog.Mod> mods, Dictionary<string, HashSet<string>> modSources,
+        HashSet<string> legacyMods)
+    {
         void Tag(ModCatalog.Mod mod, string source, bool legacy = false)
         {
-            mods.TryAdd(mod.Id, mod);
-            if (!modSources.TryGetValue(mod.Id, out var set)) modSources[mod.Id] = set = new HashSet<string>(StringComparer.Ordinal);
-            set.Add(source);
+            TagSource(mods, modSources, mod, source);
             if (legacy) legacyMods.Add(mod.Id);
         }
 
@@ -608,6 +615,12 @@ public static class ItemCrafter
             else if (mod.GenerationType is 28 or 29)
                 Tag(mod, "eldritch");
         }
+    }
+
+    static void FinalizeModSources(ItemCatalog items, HashSet<int> itemDomains,
+        Dictionary<string, ModCatalog.Mod> mods, Dictionary<string, HashSet<string>> modSources)
+    {
+        void Tag(ModCatalog.Mod mod, string source) => TagSource(mods, modSources, mod, source);
 
         // What no base's pool and no system above reaches, but the game has: the modifiers of maps, Heist contracts and
         // trinkets, watchstones, Expedition and map relics, Sentinels, Crucible maps and Deepwater charts (what a base

@@ -88,6 +88,7 @@ public sealed class GameModule : IModule, IDisposable
         global::Game.ClearAllLockstepPreFramesOnUnload();
         global::MapStrongboxes.RetireWaves();
         global::Game.RemoveArcaneNovaEffectsOnUnload();
+        Rules.ReleaseUnshownSwingsOnUnload();
         global::Game.BugReports.RegisterHandlers(null, null);
         RuleTables.Empty();
     }

@@ -288,6 +288,8 @@ public static class BrineKing
             // The arena pad's state its client was last sent (true = locked), null before any. A send skipped while
             // it was leaving (an area change that then failed) leaves no record, so Bind sends it again.
             public bool? PadLocked;
+            // Monotonic token for in-flight SyncPad writes so a failed older send cannot clear a newer latch.
+            public long PadGeneration;
         }
         readonly Dictionary<Player, Viewer> viewers = [];
         // The record to write a field to. A closed or leaving player's is not kept: Leaving (DropViewer) runs outside
@@ -368,16 +370,34 @@ public static class BrineKing
         /// </summary>
         async Task SyncPad(Player player, string why)
         {
+            if (player.Closed || player.LeavingArea) return;
             bool locked = Holds && player.Instance is { } instance && CampaignBossHelpers.IsStarted(instance, PhaseKey);
             // Recorded before the send, from the same state the send reads (no await in between): a record written
-            // after it could hold a value older than a send that overtook it, and Leaving drops the record of a
-            // player whose send was refused, so the next Bind sends again.
+            // after it could hold a value older than a send that overtook it. If delivery fails or nothing was sent,
+            // clear this attempt's latch (unless a newer call or replacement viewer replaced it) so later calls retry.
+            Viewer viewer;
+            long gen;
             lock (viewers)
             {
-                if ((viewers.TryGetValue(player, out var viewer) ? viewer.PadLocked : null) == locked) return;
-                ViewerOf(player).PadLocked = locked;
+                viewer = ViewerOf(player);
+                if (viewer.PadLocked == locked) return;
+                viewer.PadLocked = locked;
+                gen = ++viewer.PadGeneration;
             }
-            await UpdateDisabledTransitions(player, IsArenaPad, why);
+            bool delivered = false;
+            try
+            {
+                delivered = await TryUpdateDisabledTransitions(player, IsArenaPad, why);
+            }
+            finally
+            {
+                if (!delivered)
+                    lock (viewers)
+                        if (viewers.TryGetValue(player, out var current)
+                            && ReferenceEquals(current, viewer)
+                            && current.PadGeneration == gen && current.PadLocked == locked)
+                            current.PadLocked = null;
+            }
         }
         async Task ArenaGateChanged(Player runner, string why)
         {
@@ -692,7 +712,7 @@ public static class BrineKing
             if (Phases.Active && double.IsNaN(floodAt))
             {
                 // A move issued during the preceding swing can be ignored by the client.
-                if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
+                if (boss.Busy(now) || now < boss.FlinchUntil) return;
                 expandUntil = 0;
                 await ClearHits();
                 boss.Walk.SetSpeed(speed, now);
@@ -708,8 +728,10 @@ public static class BrineKing
                 {
                     boss.Walk.Slide(center.X, center.Y, seconds, now);
                     const uint run = 17; // BrineKingBody/rig.amd
-                    await All(id, [.. MonsterNativeCombatCues.StartRigClip(id, run, 1, pos, center),
-                        .. InstanceProtocol.MoveTo(id, center.X, center.Y, (float)seconds, InstanceProtocol.FollowTerrain)], monster: true);
+                    await All(id, [.. MonsterNativeCombatCues.StartRigClipRecords(id, run, 1, pos, center),
+                        InstanceProtocol.MoveTo(id, center.X, center.Y, (float)seconds,
+                            InstanceProtocol.FollowTerrain)],
+                        monster: true);
                 }
                 floodAt = now + seconds;
                 floodStep = 0;
@@ -724,7 +746,7 @@ public static class BrineKing
                     // The return to ArenaMiddle started the looping run clip. Replace it with siren_song before the
                     // cast: 6361's own clip covers it when the client plays it, and the run never loops in place.
                     const uint sirenSong = 18; // BrineKingBody/rig.amd
-                    await All(id, MonsterNativeCombatCues.StartRigClip(id, sirenSong, 1, center, playerAt),
+                    await All(id, MonsterNativeCombatCues.StartRigClipRecords(id, sirenSong, 1, center, playerAt),
                         monster: true);
                     await Cast(player, 6361, center, now);
                     await WaveState(runner, (byte)(2 + 4 * Phases.Completed));
@@ -776,7 +798,7 @@ public static class BrineKing
                 foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
                     await HitArea(peer, pos, 24, pulse);
             }
-            if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil) return;
             if (!hasTarget) return;
             if (rushUntil <= now && Phases.Completed < 3 && now >= nextRush)
             {
@@ -1307,6 +1329,17 @@ public static class BrineKing
             if (remove) return await TrySendWorldRemoval(player, target, still: Current);
             // The record overload that reports admission (the byte[] one returns no result).
             return await SendWorldRecord(player, target, () => [.. bytes], null, still: Current);
+        }
+        async Task<bool> All(uint target, byte[][] records, bool monster = false)
+        {
+            if (stopped) return false;
+            if ((players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))
+                && p.PlayerLife > 0 && !p.Paused)
+                ?? players.FirstOrDefault(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))))
+                is not { } player) return false;
+            bool Current() => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player));
+            return await SendWorldRecordsResult(player, target, () => [.. records.Select(r => (byte[])[.. r])],
+                null, still: Current);
         }
         public void Stop()
         {

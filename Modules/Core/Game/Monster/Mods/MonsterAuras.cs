@@ -408,6 +408,7 @@ public static partial class Game
         StepMonsterCastShieldsLocked(area, players, now);
         StepMercenaryDecoyTotemsLocked(area, players, now);
         StepBenevolentGuardiansLocked(area, players.FirstOrDefault(), living, now);
+        StepMonsterRejuvenationTotemsLocked(area, players, living, now);
         // 1. Gather living aura carriers (fast pass; avoids allocations when no carriers exist).
         List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, MonsterAuraFlags Flags)>? carriers = null;
         for (int i = 0; i < living.Count; i++)

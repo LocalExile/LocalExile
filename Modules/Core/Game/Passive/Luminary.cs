@@ -394,13 +394,23 @@ public static partial class Game
         }
         CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
-        // A transient NPC can disappear with the ordering connection before the
-        // client sees the swing. Leave no infinite hold for the next connection.
-        enemy.BusyUntil = comp.Companion != null ? double.PositiveInfinity : now + attack.Seconds;
         enemy.LastTarget = null;
-        CompanionIncomingList(player).Add(new(id, enemy, comp, attack, action));
+        var incoming = new CompanionIncomingHit(id, enemy, comp, attack, action);
+        CompanionIncomingList(player).Add(incoming);
+        // A transient NPC can disappear with the ordering connection before the
+        // client sees the swing. Its hold is the attack's own time, not the hit's.
+        if (comp.Companion is null) enemy.BusyUntil = now + attack.Seconds;
+        else HoldForCompanionSwing(player, incoming);
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
         return true;
+    }
+
+    static void HoldForCompanionSwing(Player player, CompanionIncomingHit hit)
+    {
+        var area = player.Area;
+        SetUnshownSwing(hit.Monster, () => !hit.Started
+            && UnshownSwingStands(player, area, hit.Enemy, hit.Monster, hit.Generation)
+            && CompanionIncomingList(player).Contains(hit) && hit.Target.Current(player));
     }
 
     internal static byte[]? CompanionIncomingPresentation(Player player, PlayerMinions.Output output)
@@ -414,7 +424,8 @@ public static partial class Game
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
         if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
         {
-            hit.Monster.BusyUntil = now;
+            // Only a swing at a transient NPC wrote a deadline; a companion's swing wrote none to give up.
+            if (hit.Target.Companion is null && double.IsFinite(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
             hit.Monster.ActionGeneration++;
             return null;
         }
@@ -442,8 +453,9 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.RemoveAt(i);
-                if (hit.Monster.ActionGeneration == hit.Generation
-                    && (!hit.Started || double.IsPositiveInfinity(hit.Monster.BusyUntil)))
+                // A swing at a transient NPC dropped before it was shown gives up its deadline; a scripted hold stays.
+                if (hit.Target.Companion is null && !hit.Started && hit.Monster.ActionGeneration == hit.Generation
+                    && double.IsFinite(hit.Monster.BusyUntil))
                     hit.Monster.BusyUntil = now;
                 continue;
             }

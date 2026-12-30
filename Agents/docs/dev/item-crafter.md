@@ -73,7 +73,7 @@ Known conflicts and gaps in that data:
   the weapon row between Fire and Intelligence (`GemLevel1_`); the four "Suppress" rows sit between the AoE and Aura gem
   rows (`AttackDodge1`, `AttackDodge2`, `AttackDodgeMinor1`, `AttackDodgeMinor2`). poedb has no SpellDodge rows, so
   `SpellDodge1` and `SpellDodge2` get none; in the client data they equal `AttackDodge1`/`AttackDodge2` in every
-  column, so nothing depends on which id is used.
+  gameplay column (`_row`, `Id`, `HASH16` and `HASH32` differ), so nothing depends on which id is used.
 - The Reduced Mana Cost and Total Mana Cost rows follow poedb; whether 3.29 still rolls them on synthesis uniques is not
   verified.
 - Divination card rewards roll their own Synthesised implicits (`DivinationEquipmentRewards`, from the card's mod list
@@ -156,9 +156,9 @@ launcher sends it through the [client control](client-control.md) bridge). It go
   crusader, redeemer, hunter, warlord.
 - `fractured`: how many of the first explicit mods are fractured.
 - `name`: a rare's two Words.dat keys (here "Dire Abyss"); without it a rare gets a random name.
-- `sockets`: as `/sockets` takes them; `""` for none; without it, the sockets `/item` gives. A normal item's "Has # Abyssal Sockets" mod adds its abyssal sockets after
-  these (the last ordinary ones go if they would not fit, all of them with "Cannot have non-abyssal sockets"),
-  unlinked.
+- `sockets`: as `/sockets` takes them; `""` for none; without it, the sockets `/item` gives. A normal item's
+  "Has # Abyssal Sockets" mod adds its abyssal sockets after these (the last ordinary ones go if they would not fit,
+  all of them with "Cannot have non-abyssal sockets"), unlinked.
 - `mods`: every mod of the item, implicits included, in order. `section` (implicit, explicit, enchant, scourge, hidden)
   defaults to the mod's own list; missing `values` are rolled. Any mod goes on any base, values outside the roll range
   too, as with `/item_mod`. A cluster jewel whose mods do not name its passives mod keeps the enchantments of a new

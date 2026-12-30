@@ -1014,7 +1014,7 @@ public static partial class KingInMists
                     // The start is being rebuilt step by step: after the intro the actor stays alive and damageable but
                     // makes no AI decision (no attack, teleport, ritual, effigy or phase transition).
                     if (!AiEnabled) continue;
-                    if (now < boss.FlinchUntil || now < boss.BusyUntil || boss.StageRunning) continue;
+                    if (now < boss.FlinchUntil || boss.Busy(now) || boss.StageRunning) continue;
                     if (_phase == 3)
                     {
                         await PhaseThree(now, distance, px, py);

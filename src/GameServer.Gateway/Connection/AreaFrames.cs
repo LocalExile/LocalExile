@@ -166,6 +166,12 @@ public sealed class AreaFrames
         public readonly OffFrameScope? Previous = previous;
     }
     int offFrameRunning;
+    Queue<Action<GameArea>>? offFramePending;
+    static readonly SendOrPostCallback RunAreaWork = static state =>
+    {
+        var (area, work) = ((GameArea, Action<GameArea>))state!;
+        work(area);
+    };
     long driverGeneration;
     [ThreadStatic] static OffFrameScope? offFrameScope;
 
@@ -409,6 +415,7 @@ public sealed class AreaFrames
         if (stopping || offFrameRunning > 0)
         {
             restartPending = true;
+            ForwardAreaOffFramePendingLocked();
             return;
         }
         LaunchDriverLocked();
@@ -423,6 +430,68 @@ public sealed class AreaFrames
         if (Area is { } area) area.Driven = true;
         if (ExecutionContext.IsFlowSuppressed()) driver = Task.Run(() => Drive(generation));
         else using (ExecutionContext.SuppressFlow()) driver = Task.Run(() => Drive(generation));
+    }
+
+    // Under gate. Preserves FIFO order into context before any caller observes restartPending == true.
+    void ForwardAreaOffFramePendingLocked()
+    {
+        if (offFramePending is null || offFramePending.Count == 0 || Area is not { } area) return;
+        while (offFramePending.TryDequeue(out var work))
+            context.EnqueueLocked(RunAreaWork, (area, work));
+    }
+
+    void FinishOffFrame(OffFrameScope? previous)
+    {
+        try
+        {
+            while (true)
+            {
+                GameArea? nextArea = null;
+                Action<GameArea>? nextWork = null;
+                lock (gate)
+                {
+                    if (offFrameRunning > 1)
+                    {
+                        offFrameRunning--;
+                        return;
+                    }
+                    if (Area is { } area)
+                        while (offFramePending is { Count: > 0 })
+                        {
+                            var work = offFramePending.Dequeue();
+                            if (running || stopping || restartPending)
+                                context.EnqueueLocked(RunAreaWork, (area, work));
+                            else if (area.Driven)
+                                area.Defer(work);
+                            else
+                            {
+                                nextArea = area;
+                                nextWork = work;
+                                break;
+                            }
+                        }
+                    if (nextWork is null)
+                    {
+                        offFrameRunning--;
+                        if (offFrameRunning == 0 && restartPending && !running && !stopping)
+                            LaunchDriverLocked();
+                        return;
+                    }
+                }
+                try
+                {
+                    nextWork(nextArea!);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[frames] off-frame work failed: {ServerLog.Describe(ex)}");
+                }
+            }
+        }
+        finally
+        {
+            offFrameScope = previous;
+        }
     }
 
     void RunOffFrameFallback(SendOrPostCallback callback, object? state)
@@ -444,13 +513,51 @@ public sealed class AreaFrames
         }
         finally
         {
-            offFrameScope = previous;
-            lock (gate)
+            FinishOffFrame(previous);
+        }
+    }
+
+    /// <summary>Runs <paramref name="work"/> immediately if the current thread owns <paramref name="area"/>'s frame
+    /// or this driver is idle. When this driver is running, stopping, or restarting, <paramref name="work"/> enqueues
+    /// onto <see cref="context"/> so <see cref="Pump"/> or <see cref="Stop"/> runs it on-frame before
+    /// <see cref="GameArea.Driven"/> clears. Concurrent idle off-frame calls queue into <see cref="offFramePending"/>
+    /// and drain serially before <see cref="offFrameRunning"/> drops to zero. Throws <see cref="ArgumentException"/>
+    /// if <paramref name="area"/> does not belong to this <see cref="AreaFrames"/>.</summary>
+    public void RunOrDefer(GameArea area, Action<GameArea> work)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(work);
+        if (area.Owned && ReferenceEquals(area, Area)) { work(area); return; }
+        lock (gate)
+        {
+            if (!ReferenceEquals(area, Area))
+                throw new ArgumentException("Area does not belong to this AreaFrames.", nameof(area));
+            if (running || stopping || restartPending)
             {
-                offFrameRunning--;
-                if (offFrameRunning == 0 && restartPending && !running && !stopping)
-                    LaunchDriverLocked();
+                context.EnqueueLocked(RunAreaWork, (area, work));
+                return;
             }
+            if (area.Driven)
+            {
+                area.Defer(work);
+                return;
+            }
+            if (offFrameRunning > 0 && !IsCurrentOffFrame())
+            {
+                (offFramePending ??= new()).Enqueue(work);
+                return;
+            }
+            offFrameRunning++;
+        }
+        var previous = offFrameScope;
+        offFrameScope = new(this, previous);
+        try
+        {
+            work(area);
+        }
+        finally
+        {
+            FinishOffFrame(previous);
         }
     }
 

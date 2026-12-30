@@ -280,7 +280,7 @@ public sealed partial class BetrayalEncounter
             var at = body.Walk.Position(now);
             if (!retire)
             {
-                if (body.Asleep || body.BusyUntil > now || MonsterActionFactor(body, now) <= 0) continue;
+                if (body.Asleep || body.Busy(now) || MonsterActionFactor(body, now) <= 0) continue;
                 clients ??= Clients(player);
                 if (clients.Where(c => c.PlayerLife > 0 && !InGracePeriod(c))
                     .MinBy(c => Distance(at, c.Walk.Position(now))) is not { } target) continue;

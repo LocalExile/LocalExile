@@ -2235,7 +2235,7 @@ public sealed partial class UltimatumModule : IModule
         {
             // A monster that came from the trial is credited too, so its corpse is removed once its death settles.
             int related = live.Related.Count;
-            if (!FromTrialLocked(live, kill.Player.Area, id, RelatedDepthLimit)) return;
+            if (!FromTrialLocked(live, kill.Player.Area, id, RelatedDepthLimit, kill.Monster)) return;
             live.SinkCredited.Add(id);
             // Any trial death, even one whose body is gone before the next scan sees it, holds the scan's stop back.
             live.LastDeathSeen = Math.Max(live.LastDeathSeen, AreaTime(kill.Player));
@@ -2489,7 +2489,6 @@ public sealed partial class UltimatumModule : IModule
             live.Daemons.Clear(); live.DaemonNext.Clear();
             live.Raised.Clear(); live.Births.Clear();
         }
-        if (removed.Count > 0) area.MonstersVersion++;
         // Hazards, totems and daemons are destroyed as before; the rest go as corpse removals are sent.
         foreach (uint id in removed.Where(daemonIds.Contains))
             await RemoveShared(id, "Ultimatum ended", destroy: true);
