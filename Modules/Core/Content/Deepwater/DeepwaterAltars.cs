@@ -370,7 +370,12 @@ internal static class DeepwaterAltars
             }
             finally { worn.Sends.Release(); }
         }
-        finally { await DeepwaterBuffs.SendStats(player, "cancelled"); }
+        finally
+        {
+            try { await DeepwaterBuffs.SendStats(player, "cancelled"); }
+            catch (Exception e)
+            { module.Log($"{CharacterName(player)}: Blessing of the Deep stats not sent: {e.Message}"); }
+        }
         return true;
     }
 
