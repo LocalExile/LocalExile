@@ -25,6 +25,7 @@ public static class OshabiEncounter
     const string VineEndType = "Metadata/Terrain/Leagues/Harvest/Objects/OshabiVinePathEndMarker";
     const string SaveKey = "Harvest/oshabi";
     const string FlushedKey = SaveKey + "/flushed";
+    const string FlushingKey = SaveKey + "/flushing";
     public const int Orange = 1, Blue = 2, Green = 3, Red = 4;
     // Verified 3.29.3d Environments rows for Oshabi's Sacred Grove encounter.
     const string EnvKey = "oshabi";
@@ -103,6 +104,83 @@ public static class OshabiEncounter
         public double NextLootAt = double.NaN;
         public (int X, int Y) LootOrigin;
         public readonly List<ItemDrops.Drop> PendingLoot = [];
+        InstanceState? stoppedInstance;
+        int cleaned;
+
+        // A hot reload stops the encounter without blocking ModHost._gate: at once when the gate is free, else when
+        // the active gate holder calls Exit().
+        public void Stop(InstanceState instance)
+        {
+            Running = false;
+            Volatile.Write(ref stoppedInstance, instance);
+            TryClean();
+        }
+
+        public void Exit()
+        {
+            Gate.Release();
+            TryClean();
+        }
+
+        void TryClean()
+        {
+            while (Volatile.Read(ref stoppedInstance) is { } instance
+                && Volatile.Read(ref cleaned) == 0 && Gate.Wait(0))
+            {
+                try
+                {
+                    if (Interlocked.Exchange(ref cleaned, 1) == 0) Clean(instance);
+                }
+                finally { Gate.Release(); }
+            }
+        }
+
+        void Clean(InstanceState instance)
+        {
+            Running = false;
+            bool clearCage = !double.IsNaN(CageEndsAt);
+            var area = Area;
+            uint bossId = State is { Boss: not 0 } st ? st.Boss : 0;
+            CageEndsAt = double.NaN;
+            CageWalls.Clear();
+            if (clearCage && area is not null && bossId != 0)
+            {
+                void ClearBoss(GameArea current)
+                {
+                    if (current.Monsters.TryGetValue(bossId, out var boss))
+                        CampaignBossHelpers.ClearInvulnerableOnUnload(current, bossId, boss);
+                }
+                if (area.Driven && !area.Owned) area.Defer(ClearBoss);
+                else ClearBoss(area);
+            }
+            ItemDrops.Drop[] pending;
+            lock (PendingLoot)
+            {
+                pending = [.. PendingLoot];
+                PendingLoot.Clear();
+            }
+            if (pending.Length > 0)
+            {
+                var origin = LootOrigin == default
+                    ? (State is { } s ? (s.Tree.X, s.Tree.Y) : default)
+                    : LootOrigin;
+                var layout = Layout;
+                if (area is { Driven: true, Owned: false })
+                {
+                    BeginFlushing(instance);
+                    area.Defer(_ =>
+                    {
+                        try { FlushPendingLoot(instance, layout, origin, pending, attributeDropper: true); }
+                        finally { EndFlushing(instance); }
+                    });
+                }
+                else
+                {
+                    // Never invoke GameEvents ground-item hooks synchronously under ModHost._gate.
+                    FlushPendingLoot(instance, layout, origin, pending, attributeDropper: false);
+                }
+            }
+        }
     }
 
     static readonly RuleTable<InstanceState, Encounter> Encounters = new();
@@ -118,59 +196,50 @@ public static class OshabiEncounter
         public void Dispose()
         {
             foreach (var (instance, e) in Encounters)
-            {
-                e.Running = false;
-                e.Gate.Wait();
-                try
-                {
-                    e.Running = false;
-                    if (!double.IsNaN(e.CageEndsAt) && e.Area is { } area && e.State is { Boss: not 0 } st
-                        && area.Monsters.TryGetValue(st.Boss, out var boss))
-                        CampaignBossHelpers.ClearInvulnerableOnUnload(area, st.Boss, boss);
-                    e.CageEndsAt = double.NaN;
-                    e.CageWalls.Clear();
-                    ItemDrops.Drop[] pending;
-                    lock (e.PendingLoot)
-                    {
-                        pending = [.. e.PendingLoot];
-                        e.PendingLoot.Clear();
-                    }
-                    if (pending.Length > 0)
-                    {
-                        var origin = e.LootOrigin == default
-                            ? (e.State is { } s ? (s.Tree.X, s.Tree.Y) : default)
-                            : e.LootOrigin;
-                        // Pass an active player so Prepare/Claim/AllocateGroundItem run consistently with normal drops;
-                        // falls back to null if zero players remain in the instance at unload.
-                        Player? dropper = instance.PlayersExcept(0).FirstOrDefault(
-                            p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
-                        List<uint> flushed = [];
-                        foreach (var drop in pending)
-                        {
-                            var raw = (
-                                X: origin.X + Random.Shared.Next(-6, 7),
-                                Y: origin.Y + Random.Shared.Next(-6, 7));
-                            var at = e.Layout is { } layout ? layout.Near(raw) : raw;
-                            uint itemId = instance.Ground.Add(new WorldItemObject(at.X, at.Y, drop.Item), dropper);
-                            if (itemId != 0) flushed.Add(itemId);
-                        }
-                        if (flushed.Count > 0)
-                        {
-                            instance.ContentState.AddOrUpdate(FlushedKey,
-                                _ => JsonSerializer.Serialize(flushed, Json),
-                                (_, existing) =>
-                                {
-                                    var ids = JsonSerializer.Deserialize<List<uint>>(existing, Json) ?? [];
-                                    ids.AddRange(flushed);
-                                    return JsonSerializer.Serialize(ids, Json);
-                                });
-                        }
-                    }
-                }
-                finally { e.Gate.Release(); }
-            }
+                e.Stop(instance);
             Encounters.Clear();
             Presented.Clear();
+        }
+    }
+
+    static void FlushPendingLoot(InstanceState instance, AreaLayout? layout, (int X, int Y) origin,
+        ItemDrops.Drop[] pending, bool attributeDropper)
+    {
+        Player? dropper = attributeDropper
+            ? instance.PlayersExcept(0).FirstOrDefault(
+                p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance))
+            : null;
+        List<uint> flushed = [];
+        try
+        {
+            foreach (var drop in pending)
+            {
+                var raw = (
+                    X: origin.X + Random.Shared.Next(-6, 7),
+                    Y: origin.Y + Random.Shared.Next(-6, 7));
+                var at = layout is not null ? layout.Near(raw) : raw;
+                var ground = new WorldItemObject(at.X, at.Y, drop.Item);
+                uint itemId;
+                if (dropper is not null)
+                {
+                    try { itemId = instance.Ground.Add(ground, dropper); }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine(
+                            $"[harvest] Oshabi unload drop hook failed ({ex.GetType().Name}: {ex.Message})");
+                        itemId = instance.Ground.Add(ground, null);
+                    }
+                }
+                else
+                {
+                    itemId = instance.Ground.Add(ground, null);
+                }
+                if (itemId != 0) flushed.Add(itemId);
+            }
+        }
+        finally
+        {
+            AppendFlushed(instance, flushed);
         }
     }
 
@@ -183,22 +252,66 @@ public static class OshabiEncounter
         instance.ContentState.TryGetValue(FlushedKey, out string? saved)
         && JsonSerializer.Deserialize<List<uint>>(saved, Json) is { Count: > 0 };
 
+    static bool HasFlushing(InstanceState instance) =>
+        instance.ContentState.TryGetValue(FlushingKey, out string? raw)
+        && int.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, out int count) && count > 0;
+
+    static void BeginFlushing(InstanceState instance) =>
+        instance.ContentState.AddOrUpdate(FlushingKey, "1", (_, existing) =>
+            ((int.TryParse(existing, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : 0) + 1)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    static void EndFlushing(InstanceState instance)
+    {
+        while (instance.ContentState.TryGetValue(FlushingKey, out string? existing))
+        {
+            int cur = int.TryParse(existing, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : 1;
+            int next = cur - 1;
+            if (next <= 0)
+            {
+                if (instance.ContentState.TryRemove(new KeyValuePair<string, string>(FlushingKey, existing))) return;
+            }
+            else if (instance.ContentState.TryUpdate(FlushingKey,
+                next.ToString(System.Globalization.CultureInfo.InvariantCulture), existing))
+            {
+                return;
+            }
+        }
+    }
+
     static List<uint> LoadFlushed(InstanceState instance) =>
         instance.ContentState.TryGetValue(FlushedKey, out string? saved)
             ? JsonSerializer.Deserialize<List<uint>>(saved, Json) ?? []
             : [];
 
-    static void SaveFlushed(InstanceState instance, List<uint> ids)
+    static void AppendFlushed(InstanceState instance, List<uint> added)
     {
-        if (ids.Count == 0) instance.ContentState.TryRemove(FlushedKey, out _);
-        else instance.ContentState[FlushedKey] = JsonSerializer.Serialize(ids, Json);
+        if (added.Count == 0) return;
+        instance.ContentState.AddOrUpdate(FlushedKey,
+            _ => JsonSerializer.Serialize(added, Json),
+            (_, existing) =>
+            {
+                var ids = JsonSerializer.Deserialize<List<uint>>(existing, Json) ?? [];
+                ids.AddRange(added);
+                return JsonSerializer.Serialize(ids, Json);
+            });
     }
 
     static void RemoveFlushed(InstanceState instance, uint itemId)
     {
-        var ids = LoadFlushed(instance);
-        if (!ids.Remove(itemId)) return;
-        SaveFlushed(instance, ids);
+        while (instance.ContentState.TryGetValue(FlushedKey, out string? existing))
+        {
+            var ids = JsonSerializer.Deserialize<List<uint>>(existing, Json) ?? [];
+            if (!ids.Remove(itemId)) return;
+            if (ids.Count == 0)
+            {
+                if (instance.ContentState.TryRemove(new KeyValuePair<string, string>(FlushedKey, existing))) return;
+            }
+            else if (instance.ContentState.TryUpdate(FlushedKey, JsonSerializer.Serialize(ids, Json), existing))
+            {
+                return;
+            }
+        }
     }
 
     /// <summary>GameEvents.AreaGenerated: Oshabi's own grove (the Sacred Blossom's map device area). The tree stands at the
@@ -224,7 +337,7 @@ public static class OshabiEncounter
         {
             if (e.State is null && !Load(player, e, () => Build(player, tree, level, options))) return false;
         }
-        finally { e.Gate.Release(); }
+        finally { e.Exit(); }
         await Present(player, e);
         return true;
     }
@@ -243,7 +356,7 @@ public static class OshabiEncounter
         e.State = state;
         e.Area = player.Area;
         e.Layout = player.Layout;
-        bool hasFlushed = HasFlushed(player.Instance);
+        bool hasFlushed = HasFlushed(player.Instance) || HasFlushing(player.Instance);
         e.PostKillEnvFaded = state.PostKillEnvFaded;
         e.Running = state.Started && (!state.PostKillDone || hasFlushed);
         if (state.Started && !state.PostKillDone && !state.PostKillEnvFaded)
@@ -313,7 +426,7 @@ public static class OshabiEncounter
                 { Id = o.Id, Type = o.Type, X = o.X, Y = o.Y, Rotation = o.Rotation, States = new(o.States) })];
             log = state.Log;
         }
-        finally { e.Gate.Release(); }
+        finally { e.Exit(); }
         var shown = Presented.GetOrCreateValue(player);
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
@@ -415,7 +528,7 @@ public static class OshabiEncounter
         }
         finally
         {
-            e.Gate.Release();
+            e.Exit();
             await End(action);
         }
         return true;
@@ -487,14 +600,14 @@ public static class OshabiEncounter
                     foreach (var member in SacredGrove.Members(player))
                         Presented.GetOrCreateValue(member).UnionWith(Objects(e.State!).Select(o => o.Id));
             }
-            finally { e.Gate.Release(); }
+            finally { e.Exit(); }
         }
         if (!e.Running || player.Closed || player.LeavingArea || !e.Gate.Wait(0)) return;
         try
         {
             if (e.Running && e.State is { } state) await Step(player, e, state, AreaTime(player));
         }
-        finally { e.Gate.Release(); }
+        finally { e.Exit(); }
     }
 
     static async Task Step(Player player, Encounter e, Saved state, double now)
@@ -598,7 +711,7 @@ public static class OshabiEncounter
     {
         var instance = player.Instance;
         var flushed = LoadFlushed(instance);
-        if (state.PostKillDone && flushed.Count == 0) { e.Running = false; return; }
+        if (state.PostKillDone && flushed.Count == 0 && !HasFlushing(instance)) { e.Running = false; return; }
         if (!e.Running || double.IsNaN(e.PostKillAt) || now < e.PostKillAt) return;
         if (!e.PostKillEnvFaded)
         {
@@ -678,7 +791,7 @@ public static class OshabiEncounter
             }
             return;
         }
-        if (remaining > 0 || HasFlushed(instance) || !e.Running) return;
+        if (remaining > 0 || HasFlushed(instance) || HasFlushing(instance) || !e.Running) return;
         state.PostKillDone = true;
         e.Running = false;
         Keep(player, state);

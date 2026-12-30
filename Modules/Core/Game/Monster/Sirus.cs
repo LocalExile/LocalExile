@@ -13,7 +13,7 @@ static partial class Sirus
         await f.Gate.WaitAsync();
         try { await f.Bind(c); if (IsMonsterRunner(c)) await f.Step(c, AreaTime(c)); }
         catch { f.Stop(); throw; }
-        finally { f.Gate.Release(); }
+        finally { f.Exit(); }
     }
     internal static async Task Leaving(Player c)
     {
@@ -22,7 +22,7 @@ static partial class Sirus
         {
             await fight.Gate.WaitAsync();
             try { fight.Unbind(c); }
-            finally { fight.Gate.Release(); }
+            finally { fight.Exit(); }
         }
         await RemoveExposure(c);
     }
@@ -32,12 +32,7 @@ static partial class Sirus
         public void Dispose()
         {
             foreach (var f in Fights)
-            {
-                f.Value.RequestStop();
-                f.Value.Gate.Wait();
-                try { f.Value.Stop(); }
-                finally { f.Value.Gate.Release(); }
-            }
+                f.Value.Unload();
             foreach (var e in Exposures) ClearExposure(e.Key);
         }
     }
@@ -52,8 +47,31 @@ static partial class Sirus
         uint id, throne, apparition, apparitionDaemon;
         bool initialized, stopped, hazardsCleared, zanaPostFightSpawned;
         volatile bool stopping;
+        int cleaned;
         bool IsStopped => stopped || stopping;
         internal void RequestStop() => stopping = true;
+        // Stops without blocking ModHost._gate: runs Stop() at once when Gate is free, else when Exit() releases Gate.
+        internal void Unload()
+        {
+            RequestStop();
+            TryClean();
+        }
+        internal void Exit()
+        {
+            Gate.Release();
+            TryClean();
+        }
+        void TryClean()
+        {
+            while (stopping && Volatile.Read(ref cleaned) == 0 && Gate.Wait(0))
+            {
+                try
+                {
+                    if (Interlocked.Exchange(ref cleaned, 1) == 0) Stop();
+                }
+                finally { Gate.Release(); }
+            }
+        }
         int stage, introBeat, rotation, envStage, zanaEmergeStage;
         double deadline, ready, nextApparition, introAt, kiracWoundedAt, deathAt, outsideSince, stormPulseAt;
         /// <summary>Where the throne phase began, where the throne is drifting to, and when he ascended.</summary>
@@ -621,9 +639,20 @@ static partial class Sirus
         public void Stop()
         {
             if (stopped) return;
-            stopped = true; CancelCombat(); actionEnds.Clear(); ClearAllExposure();
-            if (body is not null && body.DamageImmune)
-                CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, body);
+            stopped = true;
+            Volatile.Write(ref cleaned, 1);
+            CancelCombat(); actionEnds.Clear(); ClearAllExposure();
+            if (body is { } boss && id != 0)
+            {
+                uint bossId = id;
+                void ClearBoss(GameArea current)
+                {
+                    if (boss.DamageImmune)
+                        CampaignBossHelpers.ClearInvulnerableOnUnload(current, bossId, boss);
+                }
+                if (area.Driven && !area.Owned) area.Defer(ClearBoss);
+                else ClearBoss(area);
+            }
             foreach (var p in players)
                 foreach (var fx in visuals)
                 {
