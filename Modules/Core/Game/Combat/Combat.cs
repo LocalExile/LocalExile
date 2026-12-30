@@ -2341,7 +2341,7 @@ public static partial class Game
     static string? GemSkillName(Player player, ushort skillId)
     {
         if (Program.Items is not { } items) return null;
-        var names = gemNamesByEffect;
+        var names = Volatile.Read(ref gemNamesByEffect);
         if (names is null)
         {
             names = [];
@@ -2349,7 +2349,7 @@ public static partial class Game
                 if (items.Gem(type) is { } gem)
                     foreach (var variant in gem.Variants)
                         if (variant.Effect >= 0) names.TryAdd(variant.Effect, variant.Name);
-            gemNamesByEffect = names;
+            Volatile.Write(ref gemNamesByEffect, names);
         }
         return names.TryGetValue(SupportedSkill(player, skillId).Effect, out var name) ? name : null;
     }

@@ -203,7 +203,8 @@ public static partial class Game
     {
         int? epoch;
         using (ProjectileMutation(player, advance: false))
-            epoch = player.PlayerLife == 0 && !player.Closed ? RecoveryListenerDeath(player) : null;
+            epoch = CurrentGameWork && player.PlayerLife == 0 && !player.Closed && !player.LeavingArea
+                ? RecoveryListenerDeath(player) : null;
         if (epoch is int e) await PlayerDiedAtEpoch(player, "death from a recovery listener", e);
     }
 

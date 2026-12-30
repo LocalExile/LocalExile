@@ -149,6 +149,7 @@ public static class RecoveryReport
     public static void Pool(Player player, string pool, string source, uint before, uint after, double attempted,
         uint cap = 0)
     {
+        source ??= "other";
         if (GameEvents.PlayerRecovered.Snapshot.IsEmpty || source == RecoverySourceScope.Suppressed) return;
         int amount = after > before ? (int)Math.Min(int.MaxValue, after - before) : 0;
         int wasted;
@@ -204,7 +205,7 @@ public static class RecoveryReport
         // the pool plus its fraction, plus what the tick spent, never more than asked. Without it, spending next to a
         // ceiling is ambiguous (the pool can absorb a spend in its carry), so the change is the whole points moved, at
         // most a point past the ask.
-        double change = double.IsNaN(carryBefore)
+        double change = !double.IsFinite(carryBefore) || !double.IsFinite(carryAfter)
             ? Math.Clamp(after - (double)before + spent, 0, asked + 1)
             : Math.Clamp(after + carryAfter - (before + carryBefore) + spent, 0, asked);
         double lost = after >= cap ? Math.Max(0, asked - change) : 0;
@@ -251,7 +252,7 @@ public static class RecoveryReport
             double now = player.Frames.Now(player);
             for (int i = 0; i < parts.Length; i++)
                 if (gained[i] != 0 || wasted[i] != 0)
-                    Raise(player, pool, parts[i].Source, gained[i], wasted[i], now);
+                    Raise(player, pool, parts[i].Source ?? "other", gained[i], wasted[i], now);
         }
         finally
         {
@@ -274,11 +275,11 @@ public static class RecoveryReport
         for (int i = 0; i < parts.Length; i++)
         {
             if (!Valid(parts[i].Amount)) continue;
-            double balance = balances.GetValueOrDefault(parts[i].Source) + exact * (parts[i].Amount / asked);
+            double balance = balances.GetValueOrDefault(Key(parts[i])) + exact * (parts[i].Amount / asked);
             int whole = balance > 0 ? (int)Math.Min(int.MaxValue, Math.Floor(balance + 1e-9)) : 0;
             shares[i] = whole;
             given += whole;
-            balances[parts[i].Source] = balance - whole;   // taken at once: a source named twice is not counted twice
+            balances[Key(parts[i])] = balance - whole;   // taken at once: a source named twice is not counted twice
         }
         // Too many (a listener's spend or a carry debt made the pool's total smaller): take back from the smallest
         // balances.
@@ -287,10 +288,10 @@ public static class RecoveryReport
             int worst = -1;
             for (int i = 0; i < parts.Length; i++)
                 if (shares[i] > 0
-                    && (worst < 0 || balances[parts[i].Source] < balances[parts[worst].Source])) worst = i;
+                    && (worst < 0 || balances[Key(parts[i])] < balances[Key(parts[worst])])) worst = i;
             if (worst < 0) break;
             shares[worst]--;
-            balances[parts[worst].Source] += 1;
+            balances[Key(parts[worst])] += 1;
             given--;
         }
         // Too few: the points the floors left go to the largest balances.
@@ -299,21 +300,23 @@ public static class RecoveryReport
             int best = -1;
             for (int i = 0; i < parts.Length; i++)
                 if (Valid(parts[i].Amount)
-                    && (best < 0 || balances[parts[i].Source] > balances[parts[best].Source])) best = i;
+                    && (best < 0 || balances[Key(parts[i])] > balances[Key(parts[best])])) best = i;
             if (best < 0) break;
             shares[best]++;
-            balances[parts[best].Source] -= 1;
+            balances[Key(parts[best])] -= 1;
             given++;
         }
         // A balance further than a few points from zero is not rounding (a listener's spend): it is not carried.
         for (int i = 0; i < parts.Length; i++)
-            if (Valid(parts[i].Amount)) balances[parts[i].Source] = Math.Clamp(balances[parts[i].Source], -4, 4);
+            if (Valid(parts[i].Amount)) balances[Key(parts[i])] = Math.Clamp(balances[Key(parts[i])], -4, 4);
+        static string Key((string Source, double Amount) part) => part.Source ?? "other";
         static bool Valid(double amount) => double.IsFinite(amount) && amount > 0;
     }
 
     /// <summary>Adds <paramref name="amount"/> to the carried fraction and takes the whole points out of it.</summary>
     static int Take(ref double carry, double amount)
     {
+        if (!double.IsFinite(amount)) return 0;
         double total = carry + amount;
         double whole = Math.Clamp(Math.Floor(total + 1e-9), 0, int.MaxValue);
         carry = Math.Max(total - whole,

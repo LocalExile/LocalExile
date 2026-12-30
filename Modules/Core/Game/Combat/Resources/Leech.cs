@@ -416,27 +416,31 @@ public static partial class Game
         double shield = 0, int increasedPerSecond = 0)
     {
         using var recoverySource = RecoverySourceScope.Enter("leech");
-        using var reports = RecoveryReport.Defer();   // raised once every pool is written
         uint manaCap = (uint)UnreservedMana(player);
         session.SetLifeRecoveryRedirected(now, HasVampiricRecipient(player, now));
         var instant = session.OwnedLeech(now, (life, mana, shield),
             player.PlayerLife >= LifeCap(player), player.PlayerMana >= manaCap,
             player.EnergyShield.Current >= player.EnergyShield.Maximum, increasedPerSecond);
-        if (instant.Life > 0 && !RecoverVampiricRecipients(player, instant.Life, now))
+        uint lifeBefore = player.PlayerLife, manaBefore = player.PlayerMana;
+        // Reported once every pool is written and before the dirty flags and the trim below, so a listener's change to
+        // a pool is kept, marked for the resource step and trimmed like the sibling hit leech does.
+        using (RecoveryReport.Defer())
         {
-            uint before = player.PlayerLife;
-            player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, instant.Life, ref session.LifeInstantCarry, minimum: 1);
-            session.InstantLifeChanged |= player.PlayerLife != before;
+            if (instant.Life > 0 && !RecoverVampiricRecipients(player, instant.Life, now))
+                player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, instant.Life,
+                    ref session.LifeInstantCarry, minimum: 1);
+            if (instant.Mana > 0 && !ManaRecoveryBlocked(player, now))
+            {
+                uint before = player.PlayerMana;
+                player.PlayerMana = RecoveryPool.Advance(before, manaCap, instant.Mana, ref session.ManaInstantCarry);
+                RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana,
+                    instant.Mana, (uint)UnreservedMana(player));
+            }
+            if (instant.EnergyShield > 0)
+                player.EnergyShield.Gain(instant.EnergyShield, EnergyShieldGainCeiling(player));
         }
-        if (instant.Mana > 0 && !ManaRecoveryBlocked(player, now))
-        {
-            uint before = player.PlayerMana;
-            player.PlayerMana = RecoveryPool.Advance(before, manaCap, instant.Mana, ref session.ManaInstantCarry);
-            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, before, player.PlayerMana, instant.Mana,
-                (uint)UnreservedMana(player));
-            session.InstantManaChanged |= player.PlayerMana != before;
-        }
-        if (instant.EnergyShield > 0) player.EnergyShield.Gain(instant.EnergyShield, EnergyShieldGainCeiling(player));
+        session.InstantLifeChanged |= lifeBefore != player.PlayerLife;
+        session.InstantManaChanged |= manaBefore != player.PlayerMana;
         TrimLeechLocked(player);
     }
 

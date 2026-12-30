@@ -123,7 +123,7 @@ public sealed class DamageShares
         int common = Math.Max(exponent, target.exponent);
         target.Rescale(common);
         foreach (var e in entries)
-            target.AddScaled(e.Owner, e.Skill, Math.ScaleB(e.Weight, exponent - common), e.Balance);
+            target.AddScaled(e.Owner, e.Skill, Math.ScaleB(e.Weight, exponent - target.exponent), e.Balance);
         target.owed += owed;
         Clear();
     }
