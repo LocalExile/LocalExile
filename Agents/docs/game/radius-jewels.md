@@ -558,7 +558,7 @@ are ordinary global stats and the radius label is unused.
    `UniqueJewelVisuals` art, the ordinary passive-jewel socket path and the unique item limits. The ordinary unique generator also creates Inspired Learning and Warrior's Tale.
 2. **Radius query.** The 1500 disc for the pilot uses `PassiveTree.NodesInRadius`; add
    `NodesInRing(socket, inner, outer)` for Thread of Hope and expose the `PassiveJewelRadii` values. Reuse the timeless
-   exclusions and skip conquered nodes. Test a known socket at Small/Medium/Large and the five Thread of Hope rings.
+   exclusions and skip conquered nodes in the stat changes, not in allocation. Test a known socket at Small/Medium/Large and the five Thread of Hope rings.
 3. **Per-node stat layer.** The pilot's attribute/damage/defence conversions, notable replacement, passive addition,
    per-node scaling, Might of the Meek's passive effect/notable suppression and Unnatural Instinct's small swap are
    implemented in `EquipmentStatSources` through `RadiusJewelCatalogue`; the remaining server item is:
