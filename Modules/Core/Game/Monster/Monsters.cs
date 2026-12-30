@@ -1824,6 +1824,7 @@ public static partial class Game
                 // The thresholds the Atlas bosses change phase at (by boss family, AtlasBosses.Phases).
                 LifePhases = modulePlan?.LifeThresholds is { Count: > 0 } ? new(modulePlan.LifeThresholds) : !friendly && brine && player.Layout.Id == BrineKing.Area ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety, level, player.Layout.Id) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)
+                    || atlas && player.Layout.Id == "MapWorldsPrimordialBoss4" && AtlasBosses.IsEaterOfWorlds(variety)
                     || player.Layout.Id == DominusEncounter.Area && variety.Id == DominusEncounter.DominusP1 && !DominusEncounter.IsP1Started(player)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
@@ -2389,7 +2390,8 @@ public static partial class Game
         var treant = TreantHordeMods(player, admitted, level, s => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s));
         var tricksterMod = MonsterModRolls.Mods.ById(MapStatMonsters.TricksterMod);
         MonsterModSet? ModsOf(AreaPopulation.Spawn s) => s.AdditionalSource == MapStatMonsters.TricksterSource && tricksterMod is not null
-            ? RollRareWithForced(player, Monsters.Find(s.Variety)!, level, AreaRng(player), tricksterMod)
+            ? RollRareWithForced(player, Monsters.Find(s.Variety)!,
+                UniqueMapFloors.LevelAt(player, level, s.X), AreaRng(player), tricksterMod)
             : mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s) ?? treant?.GetValueOrDefault(s);
         MonsterModSet PlannedMods(AreaPopulation.Spawn s)
         {
@@ -2398,12 +2400,15 @@ public static partial class Game
             if (rolled is null) return additional ?? MonsterModSet.None;
             return additional is null ? rolled : rolled with { Effects = rolled.Effects.Plus(additional.Effects) };
         }
-        var now = new List<AreaPopulation.Spawn>();
+        var now = new List<(AreaPopulation.Spawn Spawn, byte Own)>();
         foreach (var s in admitted)
         {
+            // Oba's trove raises each room's monsters one level per room after the first;
+            // every other area keeps `level`.
+            byte own = UniqueMapFloors.LevelAt(player, level, s.X);
             if (HeldBackAt(Monsters.Find(s.Variety)!, s.Rarity, hostile: true, (s.X, s.Y), here))
             {
-                player.Instance.World.HeldBackMonsters.Add(new(s.Variety, level, s.Rarity, Hostile: true, s.X, s.Y,
+                player.Instance.World.HeldBackMonsters.Add(new(s.Variety, own, s.Rarity, Hostile: true, s.X, s.Y,
                     Life: uint.MaxValue, Unrisen: true)
                     {
                         Planned = true, PackId = s.PackId, DropsAreaCard = s.DropsAreaCard,
@@ -2411,16 +2416,19 @@ public static partial class Game
                     });
                 continue;
             }
-            now.Add(s);
+            now.Add((s, own));
         }
         // A lockstep client's create waits for the frame that carries it (WorldOutput.AwaitBirths): one after another, the
         // packs took a frame each (292 monsters in 9.6 s in The Coast), so they go out together and share frames. Each
         // starts in order, so the ids and rolls are taken in order before its first wait.
-        Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety)!, level,
-            s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
-            mods: ModsOf(s), extraMods: MapScarabPacks.ExtraPackMods(s), alone: false, bulk: true, dropsAreaCard: s.DropsAreaCard, planned: true);
+        Task<uint> Spawn((AreaPopulation.Spawn Spawn, byte Own) entry) =>
+            SpawnPackMonster(entry.Spawn.PackId, player, Monsters.Find(entry.Spawn.Variety)!,
+                entry.Own, entry.Spawn.Rarity, entry.Spawn.X, entry.Spawn.Y,
+                log: entry.Spawn.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
+                mods: ModsOf(entry.Spawn), extraMods: MapScarabPacks.ExtraPackMods(entry.Spawn),
+                alone: false, bulk: true, dropsAreaCard: entry.Spawn.DropsAreaCard, planned: true);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
-        else foreach (var s in now) await Spawn(s);
+        else foreach (var entry in now) await Spawn(entry);
         if (ServerTrace.Latency)
             Console.WriteLine($"[gateway] {player.Connection.Remote} area {layout.Id} entry: {spawns.Count} monsters ({now.Count} created now, {spawns.Count - now.Count} when a player comes near)");
         int extra = 0;

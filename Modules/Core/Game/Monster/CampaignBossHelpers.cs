@@ -193,23 +193,47 @@ internal static class CampaignBossHelpers
         return boss.LifePhases.Completed;
     }
 
+    // Both a hit and Drowning can commit zero life before the client's final write.
+    // Use the same life and area even if presentation already started the death.
+    internal static async Task FinishCommittedDeath(Player player, GameArea area, int epoch,
+        string label, DeathCause cause)
+    {
+        try { await PlayerDiedAtEpoch(player, label, epoch, cause, InstanceProtocol.DeathKindNormal, area); }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex)) { }
+        // PlayerDied advances the epoch before sending the death screen. A failed
+        // send still owes the same death's idempotent area hook.
+        try { await OnPlayerDiedInBossArea(player, area, unchecked(epoch + 1)); }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex)) { }
+    }
+
     /// <summary>Idempotent hook called on player death (and checked when <c>PlayerLife == 0</c>) so nearby living
     /// bosses carrying <c>BossHealOnPlayerDeath</c> (+10%) or <c>BossHealOnPlayerDeathMinor</c> (+5%) recover life.</summary>
-    public static async Task OnPlayerDiedInBossArea(Player player)
+    public static Task OnPlayerDiedInBossArea(Player player) => OnPlayerDiedInBossArea(player, null, 0);
+
+    static async Task OnPlayerDiedInBossArea(Player player, GameArea? committedArea, int deathEpoch)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife != 0) return;
+        if (!CurrentGameWork || player.LeavingArea || player.PlayerLife != 0) return;
+        if (committedArea is null ? player.Closed : !ReferenceEquals(player.Area, committedArea)
+            || player.DeathNotificationEpoch != deathEpoch || player.IncomingHitEpoch != deathEpoch) return;
         var stamp = HandledPlayerDeaths.GetValue(player, _ => new());
-        if (stamp.Deaths == player.PlayerDeaths && stamp.Epoch == player.DeathNotificationEpoch) return;
-        stamp.Deaths = player.PlayerDeaths;
-        stamp.Epoch = player.DeathNotificationEpoch;
-        await ApplyBossHealOnPlayerDeath(player);
+        lock (stamp)
+        {
+            if (stamp.Deaths == player.PlayerDeaths && stamp.Epoch == player.DeathNotificationEpoch) return;
+            stamp.Deaths = player.PlayerDeaths;
+            stamp.Epoch = player.DeathNotificationEpoch;
+        }
+        // Only a verified committed death can finish the recovery after the socket closes.
+        if (committedArea is null) await ApplyBossHealOnPlayerDeath(player);
+        else await HealNearbyBosses(player);
     }
 
     /// <summary>Heals nearby alive hostile bosses carrying <see cref="BossMods.HealOnPlayerDeath"/> (+10% max life) or
     /// <see cref="BossMods.HealOnPlayerDeathMinor"/> (+5% max life) and broadcasts their updated life.</summary>
-    public static async Task ApplyBossHealOnPlayerDeath(Player player)
+    public static Task ApplyBossHealOnPlayerDeath(Player player) =>
+        !CurrentGameWork || player.Closed || player.LeavingArea ? Task.CompletedTask : HealNearbyBosses(player);
+
+    static async Task HealNearbyBosses(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         double now = AreaTime(player);
         var playerAt = player.Walk.Position(now);
         List<(uint Id, uint Life)> healed = [];
@@ -225,8 +249,12 @@ internal static class CampaignBossHelpers
             m.Life = nextLife;
             healed.Add((id, nextLife));
         }
+        if (healed.Count == 0) return;
+        var runner = !OutputEnded(player) ? player : player.Instance?.InGamePlayers()
+            .FirstOrDefault(p => ReferenceEquals(p.Area, player.Area) && !OutputEnded(p));
+        if (runner is null) return;
         foreach (var (id, life) in healed)
-            await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, life),
+            await SendWorldRecord(runner, id, InstanceProtocol.LifeUpdate(id, life),
                 $"[BossHealOnPlayerDeath] boss 0x{id:x} heals to {life}");
     }
 

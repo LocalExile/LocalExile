@@ -2142,9 +2142,12 @@ public sealed class BreachHive
             }
             foreach (var m in members)
             {
+                int completionBlood = atlas.ScaleHiveblood(m, baseBlood, hive.BrokenSpawners, hive.EnrageActive);
                 if (legacyBlood > 0)
                     await SendCosmetic(() => GiveHiveblood(m, legacyBlood));
-                await SendCosmetic(() => GiveHiveblood(m, atlas.ScaleHiveblood(m, baseBlood, hive.BrokenSpawners, hive.EnrageActive)));
+                await SendCosmetic(() => GiveHiveblood(m, completionBlood));
+                await SendCosmetic(() => EmitHivebloodPopupAsync(m, hive.CentreX, hive.CentreY,
+                    hive.StabiliserId, legacyBlood + completionBlood));
             }
 
             await SendCosmetic(() => SetObjectStates(runner, hive.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", PhaseSucceeded)));

@@ -34,6 +34,9 @@ public sealed class ShrinesModule : IModule
         // The claimed shrines' buff stats join the character's own sum, so the hit, crit, armour and resistance paths
         // reading it see them; the buff's expiry takes them out again.
         module.Lifetime.Own(GameEvents.PlayerStatSources.Add(id, (player, stats) => ShrineGearEffects.AddStats(player, ShrineManager.AddStats(player, stats))));
+        module.Lifetime.Own(GameEvents.CompanionStatSources.Add(id, ShrineGearEffects.AddCompanionStats));
+        module.Lifetime.Own(GameEvents.CompanionBuffEffects.Add(id, ShrineGearEffects.SyncCompanionBuffs));
         module.Lifetime.Own(ShrineManager.Lifetime());
+        module.Lifetime.Own(ShrineGearEffects.Lifetime());
     }
 }

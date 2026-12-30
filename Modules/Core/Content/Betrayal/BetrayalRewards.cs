@@ -463,7 +463,7 @@ internal static class BetrayalRewards
         if (player.Barrier.Contains(at)) at = cell;
         var ground = new WorldItemObject(at.X, at.Y, GameEvents.PrepareGroundItem(player, item));
         uint id = player.Instance.Ground.Add(ground, player, shared: shared);
-        string label = $"{member} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
+        string label = $"{member} rewards {items.ByHash(ground.Item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
         Console.WriteLine($"[betrayal] {label}");
         return (id, ground, $"0x02bb {label}");
     }

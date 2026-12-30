@@ -751,6 +751,11 @@ public sealed class ItemDrops
                 && row.SourceId.Equals("GlobalMaps", StringComparison.OrdinalIgnoreCase)))
                 sourceExclusive.Add(row.CardId);
         }
+        // Card areas use the display name, some area sources the Id: a source row must not hide a map's cards.
+        // (An Id key that already holds some of them gets them twice; MapAreaCards collects a set.)
+        foreach (var (key, list) in mapAreas)
+            if (_mapWorldAreaNames.TryGetValue(key, out string? name) && mapAreas.TryGetValue(name, out var named))
+                list.AddRange(named);
         _cardAreaIndex = current = new(snapshot, campaign, mapAreas, mapExclusive, bossExclusive, sourceExclusive, beyond);
         return current;
     }
@@ -809,17 +814,7 @@ public sealed class ItemDrops
             }
             if (index.MapByAreaKey.Count > 0 || index.BossExclusiveCards.Count > 0 || index.SourceExclusiveCards.Count > 0)
             {
-                HashSet<string>? areaAllowed = null;
-                void Include(string source)
-                {
-                    if (ResolveMapCardRows(index, source) is not { Count: > 0 } areaRows) return;
-                    areaAllowed ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var (cardId, minTier) in areaRows)
-                        if (mapTier >= minTier) areaAllowed.Add(cardId);
-                }
-                Include(areaId);
-                if (!string.IsNullOrEmpty(secondaryArea)) Include(secondaryArea);
-                static bool InSet(HashSet<string> set, ItemCatalog.BaseType t) => set.Contains(t.Name) || set.Contains(t.Id);
+                var areaAllowed = MapAreaCards(index, mapTier, areaId, secondaryArea);
                 bool beyondKill = IsBeyondCardKill(ctx);
                 var pool = state.Cards.Where(t => Allowed(t, level) && !InSet(index.BossExclusiveCards, t) && (
                     areaAllowed is not null && InSet(areaAllowed, t)
@@ -864,6 +859,39 @@ public sealed class ItemDrops
         return PickCategory(state, pool, "card", level, rng, factors, overlayCards, picks) is { } picked
             ? new Drop(ItemCatalog.Create(picked.Type) with { StackSize = ClampStack(picked.Type, picked.StackSize) }, picked.Type)
             : null;
+    }
+
+    /// <summary>The Ids of the unscoped card pool (no boss, boss-only or source-limited cards) and of the cards this
+    /// area lists, never a boss-only one. Cards tied to other maps stay in the unscoped pool, unlike a map kill's. Drop
+    /// levels are the caller's.</summary>
+    public HashSet<string> CardIdsAllowedIn(string areaId, int mapTier, string? secondaryArea = null)
+    {
+        var state = CurrentState();
+        var index = GetCardAreaIndex(state.DropData);
+        var areaAllowed = mapTier > 0 ? MapAreaCards(index, mapTier, areaId, secondaryArea)
+            : index.CampaignByAreaId.GetValueOrDefault(areaId);
+        HashSet<string> ids = [.. state.GenericCards.Select(t => t.Id)];
+        if (areaAllowed is not null)
+            ids.UnionWith(state.Cards
+                .Where(t => InSet(areaAllowed, t) && !InSet(index.BossExclusiveCards, t)).Select(t => t.Id));
+        return ids;
+    }
+
+    static bool InSet(HashSet<string> set, ItemCatalog.BaseType t) => set.Contains(t.Name) || set.Contains(t.Id);
+
+    HashSet<string>? MapAreaCards(CardAreaIndex index, int mapTier, string areaId, string? secondaryArea)
+    {
+        HashSet<string>? cards = null;
+        void Include(string source)
+        {
+            if (ResolveMapCardRows(index, source) is not { Count: > 0 } areaRows) return;
+            cards ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (cardId, minTier) in areaRows)
+                if (mapTier >= minTier) cards.Add(cardId);
+        }
+        Include(areaId);
+        if (!string.IsNullOrEmpty(secondaryArea)) Include(secondaryArea);
+        return cards;
     }
 
     static bool IsBeyondCardKill(in DropContext context) => context.Source == DropSourceMask.MonsterKill

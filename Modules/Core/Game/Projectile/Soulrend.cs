@@ -18,6 +18,40 @@ public static partial class Game
 
     static bool HasSoulrendDamage(GameArea area) => SoulrendDots.TryGetValue(area, out var dots) && dots.Count > 0;
 
+    static double SoulrendDps(Player player, ushort skillId, int effect, IReadOnlyDictionary<uint, int> owner,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> ownDict,
+        Func<uint, int> own, Func<uint, int> get, double dotProfileMore,
+        double ghorrDotMore, bool fromTotem, bool trap, bool mine, bool hasActualCaster, double seconds)
+    {
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, get)) return 0;
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct)
+            + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
+            + get(Stat.DamageOverTimePlusPctWithSpells) + get(Stat.SoulrendDamagePlusPct);
+        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);
+        if (fromTotem) increased += get(Stat.TotemDamagePlusPct);
+        if (trap || mine)
+            increased += (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
+                + get(Stat.TrapOrMineDamagePlusPct);
+        double more = dotProfileMore;
+        if (fromTotem)
+            more *= TotemDamageMorePerAllowance(player, effect, ownDict, owner,
+                get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem));
+        if (!hasActualCaster && !trap && !mine && !fromTotem)
+            more *= EnergyLeechDotMore(player, own);
+        foreach (uint stat in EssenceDrainSupportMore) more *= Math.Max(0, 1 + own(stat) / 100d);
+        if (trap || mine)
+            more *= Math.Max(0, 1 + own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d)
+                * ChaosProjectilePlacementMore(own, mine);
+        if (trap) more *= DamageFactor(own(Stat.SupportClustertrapDamagePlusPctFinal));
+        double multiplier = 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
+            + get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
+        double dps = own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
+            * more * Math.Max(0, multiplier) * ghorrDotMore
+            * Game.SupportedDotMore(DamageType.Chaos, get);
+        return new SkillDamageContext(SkillHitKind.Spell, caster)
+            .OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
+    }
+
     static ProjectileUse SoulrendRelease(ProjectileReleaseContext context, ProjectileUse use, ProjectileOffense shot,
         Func<uint, int> areaStat)
     {
@@ -28,34 +62,12 @@ public static partial class Game
         var placed = PlacedKind(SupportedSkill(player, context.SkillId));
         var owner = CharacterPlayerStats(player);
         var caster = shot.ActualCaster ?? (placed is (true, _) or (_, true) ? PlacedCasterStats(owner) : owner);
-        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct)
-            + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
-            + get(Stat.DamageOverTimePlusPctWithSpells) + get(Stat.SoulrendDamagePlusPct);
-        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);
-        if (shot.FromTotem) increased += get(Stat.TotemDamagePlusPct);
-        if (placed.Trap || placed.Mine)
-            increased += (double)get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
-        double more = shot.DotProfileMore;
-        if (shot.FromTotem)
-            more *= TotemDamageMorePerAllowance(player, context.Gem.Effect, shot.SkillStats, owner,
-                get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem));
-        if (shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.FromTotem)
-            more *= EnergyLeechDotMore(player, own);
-        foreach (uint stat in EssenceDrainSupportMore) more *= Math.Max(0, 1 + own(stat) / 100d);
-        if (placed.Trap || placed.Mine)
-            more *= Math.Max(0, 1 + own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d)
-                * ChaosProjectilePlacementMore(own, placed.Mine);
-        if (placed.Trap) more *= DamageFactor(own(Stat.SupportClustertrapDamagePlusPctFinal));
-        double multiplier = 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
-            + get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
-        double dps = own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
-            * more * Math.Max(0, multiplier) * shot.GhorrDotMore
-            * Game.SupportedDotMore(DamageType.Chaos, get);
         double seconds = SkillDurationModifiers.Seconds(own(Stat.BaseSkillEffectDuration), context.PlayerStat, own);
-        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, get)) return use;
-        var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds));
+        double dps = SoulrendDps(player, context.SkillId, context.Gem.Effect, owner, caster, shot.SkillStats, own, get,
+            shot.DotProfileMore, shot.GhorrDotMore, shot.FromTotem, placed.Trap, placed.Mine,
+            shot.ActualCaster is not null, seconds);
         int radius = SkillArea.Radius(SoulrendRadius, areaStat, spell: true);
-        if (damage.DamagePerSecond <= 0 || seconds <= 0 || radius <= 0) return use;
+        if (dps <= 0 || seconds <= 0 || radius <= 0) return use;
 
         const long interval = ProjectileRuntime.TickQuanta;
         int hinderSlowPct = (int)Math.Clamp(-(long)own(Stat.SoulrendAppliesHinderMovementSpeedPlusPct), 0, 100);
@@ -70,7 +82,7 @@ public static partial class Game
             },
             Payload = shot with
             {
-                Soulrend = new(damage.DamagePerSecond, seconds, radius, Caster: player)
+                Soulrend = new(dps, seconds, radius, Caster: player)
                 {
                     Loot = KillLootSupport.Read(shot.SkillStats),
                     HinderSlowPct = hinderSlowPct,

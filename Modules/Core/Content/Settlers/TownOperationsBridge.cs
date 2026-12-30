@@ -305,17 +305,29 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
     public async Task<bool> KillWorkerAsync(Player? player, string account, string league, long workerId, byte lostJobRow)
     {
         var state = StateFor(account, league);
-        int removedIdx = -1;
+        bool keepForLostMapping = lostJobRow is >= OperationsData.JobLostMappingFirst
+            and < OperationsData.JobLostMappingFirst + OperationsData.MapDeviceCount;
+        int workerIdx = -1;
         lock (state.Gate)
         {
-            removedIdx = state.Workers.FindIndex(w => w.WorkerId == workerId);
-            if (removedIdx < 0) return false;
-            state.Workers.RemoveAt(removedIdx);
+            workerIdx = state.Workers.FindIndex(w => w.WorkerId == workerId);
+            if (workerIdx < 0) return false;
+            if (keepForLostMapping)
+                state.Workers[workerIdx].AssignedJobRow = lostJobRow;
+            else
+                state.Workers.RemoveAt(workerIdx);
             VillageTownService.SaveLocked(state, _dbOverride);
             _dirty.TryRemove(state.Scope, out _);
         }
-        if (player is not null && removedIdx <= byte.MaxValue)
-            await Send(player, InstanceVillage.RemoveWorker((byte)removedIdx), $"0x02c9[0x06] village RemoveWorker({removedIdx})");
+        if (player is not null && workerIdx <= byte.MaxValue)
+        {
+            if (keepForLostMapping)
+                await Send(player, InstanceVillage.SetWorkerJob((byte)workerIdx, lostJobRow),
+                    $"0x02c9[0x07] village SetWorkerJob({workerIdx}, lost={lostJobRow})");
+            else
+                await Send(player, InstanceVillage.RemoveWorker((byte)workerIdx),
+                    $"0x02c9[0x06] village RemoveWorker({workerIdx})");
+        }
         return true;
     }
 

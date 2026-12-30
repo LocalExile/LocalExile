@@ -118,10 +118,11 @@ Survival advances on the instance clock; clearing a wave does not complete it. S
 half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
 through module reload. The HUD bar adds the seconds held in every circle. The native CaptureRune has
 no `Render` component, so the client shows only its minimap icon, whatever clip it is told to play. The circle itself is
-two effects of MiscAnimated: `UltimatumCaptureRuneRing` (`koh_altar_zone01.ao`) on the ground, scaled to the capture
-radius, and `UltimatumCaptureRuneEdgePoint` (`koh_altar01.ao`) pillars on its edge, which light up one after another
-(`light_up`, clip 3 of `koh_altar/rig.amd`) as the capture advances. A captured circle plays `fade_out` (clip 1) and is
-removed a second later, as both `.ao` files do on `completed`. The eight pillars are our number.
+two effects of MiscAnimated: `UltimatumCaptureRuneRing` (`koh_altar_zone01.ao`) on the ground, drawn at 20/21 of the
+capture radius (the rune arrow turns off within 20 cells and back on from 21), and `UltimatumCaptureRuneEdgePoint`
+(`koh_altar01.ao`) pillars on its edge, which light up one after another (`light_up`, clip 3 of `koh_altar/rig.amd`) as
+the capture advances. A captured circle plays `fade_out` (clip 1) and is removed a second later, as both `.ao` files do
+on `completed`. The eight pillars are our number.
 Altar defence uses native actor life and damaged states. All Vaal Guard varieties choose supported kit attacks, with
 death, interruption, freeze, range, taunt and the altar-damage veto checked. Ranged contacts use the ordinary projectile
 runtime; interception and terrain can end a flight before the altar. Released shots survive their caster's death,
@@ -997,3 +998,18 @@ A Unique Relic's lines are read from its catalog definition while the run lasts 
 "The Herald of the Scourge deals / takes % more or less Damage" are final factors on her from her spawn. The First
 Crest converts the run's Aureus, with what her own room gave, when she dies: 30,000 Experience for each of the first
 10,000, before the level penalty (wiki). Its Relic and Tainted Currency variants are not in the catalog.
+
+## Allflame: Blessings of the Deep
+
+Allflame runs scatter the five Offerings to the Brine King and the Altar of the Deep (`DeepwaterAltars`).
+
+- A Blessing goes to every player in the area; the same one a second time empowers it.
+- A right-click on its icon ends it; a same-instance reload keeps it, a new login does not.
+- While held, currency a holder's drop roll makes can turn rarer (10%, 20% empowered; none in Ruthless).
+  The owner of the drop roll decides, not the recipient.
+- Their `BuffDefinitions` rows have `CancelOnDeath` 0: death and a checkpoint resurrection keep them.
+- The Altar of the Deep picks uniformly among the Blessings the clicker does not yet hold empowered, or among all
+  five when they hold them all so.
+- Guesses: the free click, placement, weights, the Altar of the Deep's uniform pick and its narrowing, one roll per
+  dropped stack, and that leaving the area ends the Blessings.
+- Not built: the wiki's "certain combinations" that also empower, and the mercenaries' Blessing rows.

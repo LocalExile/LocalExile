@@ -161,7 +161,8 @@ public static partial class Game
         state.MomentumTravel = player.Walk.ObserveTravel(AreaTime(player));
         var baseSkill = BaseSupportedSkill(player, skillId);
         if (SkillsFor(player).EffectId(baseSkill.Effect) is TwisterEffect or CatStealthCryEffect or KineticAnomalyEffect
-            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect
+            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect
+            or TornadoTriggeredEffect or DeathAuraEffect
             || IsCrucibleWeaponTriggerEffect(SkillsFor(player).EffectId(baseSkill.Effect)))
             return false;
         if (state.ActionToken is not null

@@ -277,7 +277,8 @@ static partial class QuestobjectsRules
             var at = player.Layout.Near((chest.X + rng.Next(-3, 4), chest.Y + rng.Next(-3, 4)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"Izaro's Treasure drops {drop.Type.Name}", justDropped: true);
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            await SendGroundItem(player, id, ground, $"Izaro's Treasure drops {name}", justDropped: true);
         }
     }
 

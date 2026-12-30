@@ -132,7 +132,8 @@ public static partial class Game
 
     public static void QueueSoulConduit(KillContext kill)
     {
-        if (!kill.Monster.Hostile || kill.Monster.NoRewards || kill.Monster.Effects[Stat.MonsterRaisesAfterDeath] == 0) return;
+        if (!kill.Monster.Hostile || kill.Monster.NoRewards
+            || kill.Monster.Effects[Stat.MonsterRaisesAfterDeath] <= 0) return;
         var pending = SoulConduitDeaths.GetOrCreateValue(kill.Player.Area);
         lock (pending) pending.Enqueue(kill.At);
     }

@@ -31,6 +31,13 @@ public sealed class MapOreEncounter
     const string BismuthEnvironmentKey = "settlers_bismuth";
     const float BismuthEnvironmentBlendSeconds = 1.5f;
     const double AmberAttackTickInterval = 1.0;
+    // Retail Z09 0x02cb/0x02d1 wire bytes:
+    // max = ad e9 1d 52 (LE 0x521de9ad), current = aa 42 93 e3 (LE 0xe39342aa), flags = 1.
+    const uint AmberMaxHealthVarHash = 0x521de9adu;
+    const uint AmberHealthVarHash = 0xe39342aau;
+    const byte AmberHealthVarFlags = 1;
+    const byte PetrifiedWoodInteractionIndex = 4;
+    const int PreSpawnedFungalSpawners = 3;
 
     public enum NodeStage : byte { Ready, Channelling, Active, Claimed, Failed }
 
@@ -394,9 +401,11 @@ public sealed class MapOreEncounter
                     {
                         n.AliveMonsters.Clear();
                         n.AlivePods.Clear();
+                        n.DecoObjects.Clear();
                         n.ChannellingPlayerId = 0;
                         n.WavesSpawned = 0;
                         n.Stage = NodeStage.Ready;
+                        if (n.TreeMaxLife > 0) n.TreeLife = n.TreeMaxLife;
                     }
                 }
             }
@@ -476,6 +485,7 @@ public sealed class MapOreEncounter
             }
             case MapOreSlotKind.PetrifiedAmber:
             {
+                EnsureAmberTreeLife(state, node);
                 var sm = node.Stage switch
                 {
                     NodeStage.Active => MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
@@ -487,8 +497,29 @@ public sealed class MapOreEncounter
                     _ => MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
                         ("activated", 0), ("in_progress", 0), ("ore_empty", 0), ("am_dead", 0)),
                 };
-                var q = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents, node.Rotation, height, Blocked: false) { StateMachine = sm };
+                var q = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents,
+                    node.Rotation, height, Blocked: false)
+                {
+                    StateMachine = sm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                    Variables = AmberHealthVariables(node),
+                };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.PetrifiedWoodObject, q.Blob(), $"Settlers Petrified Amber #{node.Index + 1}");
+                if (node.DecoObjects.Count == 0)
+                {
+                    int count = Math.Min(PreSpawnedFungalSpawners, MapOreTables.FungalSpawnerObjects.Length);
+                    for (int f = 0; f < count; f++)
+                    {
+                        double angle = f * Math.Tau / count;
+                        var pos = player.Layout.Near((
+                    node.X + (int)(22 * Math.Cos(angle)), node.Y + (int)(22 * Math.Sin(angle))));
+                        uint fid = player.Instance.World.TakeObjectId();
+                        var fq = new QuestObject(pos.X, pos.Y, MapOreTables.FungalSpawnerComponents,
+                            (float)angle, player.Layout.GroundHeight(pos.X, pos.Y));
+                        await CreateSharedObject(player, fid, MapOreTables.FungalSpawnerObjects[f], fq.Blob(), null);
+                        node.DecoObjects.Add((fid, MapOreTables.FungalSpawnerObjects[f], pos.X, pos.Y, (float)angle));
+                    }
+                }
                 break;
             }
             case MapOreSlotKind.Bismuth:
@@ -735,8 +766,8 @@ public sealed class MapOreEncounter
     };
 
     static Task ClearCopperInteraction(Player player, uint id) =>
-        Shared(player, member => SendWorldRecord(member, id,
-            InstanceEntities.ComponentUpdate(id, MapOreTables.CopperInteractionIndex, [0]), null));
+        SendSharedRecord(player, id,
+            InstanceEntities.ComponentUpdate(id, MapOreTables.CopperInteractionIndex, [0]), null);
 
     static Task CreateMiningIntro(Player player, OreNodeState node)
     {
@@ -839,6 +870,41 @@ public sealed class MapOreEncounter
 
     // ---- 3. Petrified Amber ----
 
+    static void EnsureAmberTreeLife(InstanceOres state, OreNodeState node)
+    {
+        if (node.TreeMaxLife > 0) return;
+        node.TreeMaxLife = Math.Max(100, MapOreTables.BaseOreAmount(state.AreaLevel));
+        node.TreeLife = node.Stage == NodeStage.Failed ? 0 : node.TreeMaxLife;
+    }
+
+    static EntityVariable[] AmberHealthVariables(OreNodeState node)
+    {
+        int maxLife = Math.Max(1, node.TreeMaxLife);
+        int life = Math.Clamp(node.TreeLife, 0, maxLife);
+        return
+        [
+            EntityVariable.Int(AmberMaxHealthVarHash, AmberHealthVarFlags, maxLife),
+            EntityVariable.Int(AmberHealthVarHash, AmberHealthVarFlags, life),
+        ];
+    }
+
+    static Task SendAmberHealth(Player player, OreNodeState node, bool includeMax = false)
+    {
+        int maxLife = Math.Max(1, node.TreeMaxLife);
+        int life = Math.Clamp(node.TreeLife, 0, maxLife);
+        EntityVariable[] vars = includeMax
+            ? AmberHealthVariables(node)
+            : [EntityVariable.Int(AmberHealthVarHash, AmberHealthVarFlags, life)];
+        return SendSharedRecord(player, node.PrimaryId,
+            InstanceEntities.BaseDataUpdate(node.PrimaryId, vars),
+            $"0x02c1 PetrifiedWood 0x{AmberHealthVarHash:x8}={life}/{maxLife}");
+    }
+
+    static Task ClearAmberInteraction(Player player, uint id) =>
+        SendSharedRecord(player, id,
+            InstanceEntities.ComponentUpdate(id, PetrifiedWoodInteractionIndex, [0]),
+            $"0x02bc PetrifiedWood 0x{id:x} InteractionAction 0");
+
     async Task StartPetrifiedAmber(Player player, InstanceOres state, OreNodeState node)
     {
         node.Stage = NodeStage.Active;
@@ -850,29 +916,46 @@ public sealed class MapOreEncounter
         var sm = MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
             ("activated", 2), ("in_progress", 1), ("ore_empty", 0), ("am_dead", 0));
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
+        await ClearAmberInteraction(player, node.PrimaryId);
 
-        // Tree defense health scaled to area level (friendly target).
-        node.TreeMaxLife = Math.Max(500, state.AreaLevel * 85);
+        // Tree defense health scaled to area ore curve, synced via 0x02c1
+        // properties 0x521de9ad (max) and 0xe39342aa (current).
+        node.TreeMaxLife = Math.Max(100, MapOreTables.BaseOreAmount(state.AreaLevel));
         node.TreeLife = node.TreeMaxLife;
-        if (Monsters.Find(MapOreTables.AmberTreeTarget) is { Supported: true } treeVariety)
+        await SendAmberHealth(player, node, includeMax: true);
+        var activeObj = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents,
+            node.Rotation, player.Layout.GroundHeight(node.X, node.Y), Blocked: false)
         {
-            node.TreeMonsterId = await SpawnMonster(player, treeVariety, (byte)state.AreaLevel, MonsterRarity.Unique,
-                node.X, node.Y, name: "Petrified Amber Tree", friendly: true, log: false);
-        }
+            StateMachine = sm,
+            InteractionFlags = 0,
+            Variables = AmberHealthVariables(node),
+        };
+        player.Area.Objects.ReplaceCreate(node.PrimaryId, InstanceEntities.CreateObject(node.PrimaryId,
+            InstanceEntities.ObjectTypeHash(MapOreTables.PetrifiedWoodObject), activeObj.Blob()));
 
-        // Spawn FungalSpawner1..4 around the tree and first wave of attackers.
+        // Reuse FungalSpawner1..3 pre-spawned on AOI entry (or create them if missing) and spawn wave 1.
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x303));
-        for (int f = 0; f < MapOreTables.FungalSpawnerObjects.Length; f++)
+        if (node.DecoObjects.Count == 0)
         {
-            double angle = f * Math.Tau / MapOreTables.FungalSpawnerObjects.Length;
-            var pos = player.Layout.Near((node.X + (int)(22 * Math.Cos(angle)), node.Y + (int)(22 * Math.Sin(angle))));
-            uint fid = player.Instance.World.TakeObjectId();
-            var fq = new QuestObject(pos.X, pos.Y, MapOreTables.FungalSpawnerComponents, (float)angle, player.Layout.GroundHeight(pos.X, pos.Y));
-            await CreateSharedObject(player, fid, MapOreTables.FungalSpawnerObjects[f], fq.Blob(), null);
-            node.DecoObjects.Add((fid, MapOreTables.FungalSpawnerObjects[f], pos.X, pos.Y, (float)angle));
-
-            if (f < 3)
-                await SpawnWavePack(player, state, node, MapOreTables.AmberAttackers, MapOreTables.AmberElites, pos, 3, rng);
+            int count = Math.Min(PreSpawnedFungalSpawners, MapOreTables.FungalSpawnerObjects.Length);
+            for (int f = 0; f < count; f++)
+            {
+                double angle = f * Math.Tau / count;
+                var pos = player.Layout.Near((
+                    node.X + (int)(22 * Math.Cos(angle)), node.Y + (int)(22 * Math.Sin(angle))));
+                uint fid = player.Instance.World.TakeObjectId();
+                var fq = new QuestObject(pos.X, pos.Y, MapOreTables.FungalSpawnerComponents,
+                    (float)angle, player.Layout.GroundHeight(pos.X, pos.Y));
+                await CreateSharedObject(player, fid, MapOreTables.FungalSpawnerObjects[f], fq.Blob(), null);
+                node.DecoObjects.Add((fid, MapOreTables.FungalSpawnerObjects[f], pos.X, pos.Y, (float)angle));
+            }
+        }
+        int spawnedFrom = 0;
+        foreach (var (_, _, fx, fy, _) in node.DecoObjects)
+        {
+            if (spawnedFrom++ >= 3) break;
+            await SpawnWavePack(player, state, node, MapOreTables.AmberAttackers,
+                MapOreTables.AmberElites, (fx, fy), 3, rng);
         }
     }
 
@@ -1107,7 +1190,9 @@ public sealed class MapOreEncounter
             var pos = ScatterPos(player.Layout, (node.X, node.Y), rng);
             var ground = new WorldItemObject(pos.X, pos.Y, prepared);
             uint gid = player.Instance.Ground.Add(ground, player);
-            await Shared(player, member => SendGroundItem(member, gid, ground, $"Lost Shipment drop: {drop.Type.Name}", justDropped: true));
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            await Shared(player, member => SendGroundItem(member, gid, ground, $"Lost Shipment drop: {name}",
+                justDropped: true));
         }
         foreach (var member in InstanceMembers(player))
             await PlayerOf(member).Tell("Opened a Lost Shipment!");
@@ -1301,19 +1386,10 @@ public sealed class MapOreEncounter
                         if (attackersNear > 0)
                         {
                             double dmgScale = Math.Max(0.1, (100.0 + state.Stats.AmberTreeDamageTakenPlusPct) / 100.0);
-                            int dmg = Math.Max(1, (int)Math.Round(attackersNear * Math.Max(8, state.AreaLevel * 0.65) * dmgScale));
+                            double perAttacker = Math.Max(4.0, node.TreeMaxLife * 0.007);
+                            int dmg = Math.Max(1, (int)Math.Round(attackersNear * perAttacker * dmgScale));
                             node.TreeLife = Math.Max(0, node.TreeLife - dmg);
-                            if (node.TreeMonsterId != 0 && player.Area.Monsters.TryGetValue(node.TreeMonsterId, out var treeMonster))
-                            {
-                                uint displayLife = treeMonster.MaxLife > 0 && node.TreeMaxLife > 0
-                                    ? (uint)Math.Clamp((long)Math.Round((double)node.TreeLife * treeMonster.MaxLife / node.TreeMaxLife), 0, treeMonster.MaxLife)
-                                    : (uint)node.TreeLife;
-                                if (node.TreeLife > 0 && displayLife == 0) displayLife = 1;
-                                treeMonster.Life = displayLife;
-                                await Shared(player, member => SendWorldRecord(member, node.TreeMonsterId,
-                                    InstanceProtocol.LifeUpdate(node.TreeMonsterId, displayLife),
-                                    $"0x01b1 Petrified Amber Tree life {displayLife}/{treeMonster.MaxLife}"));
-                            }
+                            await SendAmberHealth(player, node);
                             await SendWorldRecord(player, node.PrimaryId, InstanceEntities.CallFunction(node.PrimaryId, "im_hit"), "0x0285 PetrifiedWood im_hit");
                             if (node.TreeLife == 0)
                             {
@@ -1368,7 +1444,18 @@ public sealed class MapOreEncounter
         node.Stage = NodeStage.Failed;
         var sm = MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
             ("activated", 1), ("in_progress", 0), ("ore_empty", 1), ("am_dead", 1));
+        await ClearAmberInteraction(player, node.PrimaryId);
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
+        await SendAmberHealth(player, node);
+        var failedObj = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents,
+            node.Rotation, player.Layout.GroundHeight(node.X, node.Y), Blocked: false)
+        {
+            StateMachine = sm,
+            InteractionFlags = 0,
+            Variables = AmberHealthVariables(node),
+        };
+        player.Area.Objects.ReplaceCreate(node.PrimaryId, InstanceEntities.CreateObject(node.PrimaryId,
+            InstanceEntities.ObjectTypeHash(MapOreTables.PetrifiedWoodObject), failedObj.Blob()));
 
         if (node.TreeMonsterId != 0)
         {
@@ -1430,9 +1517,20 @@ public sealed class MapOreEncounter
                 break;
             }
             case MapOreSlotKind.PetrifiedAmber:
-                await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex,
-                    MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
-                        ("activated", 1), ("in_progress", 0), ("ore_empty", 0), ("am_dead", 0)));
+            {
+                var claimedAmberSm = MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
+                    ("activated", 1), ("in_progress", 0), ("ore_empty", 0), ("am_dead", 0));
+                await ClearAmberInteraction(player, node.PrimaryId);
+                await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, claimedAmberSm);
+                var claimedAmberObj = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents,
+                    node.Rotation, player.Layout.GroundHeight(node.X, node.Y), Blocked: false)
+                {
+                    StateMachine = claimedAmberSm,
+                    InteractionFlags = 0,
+                    Variables = AmberHealthVariables(node),
+                };
+                player.Area.Objects.ReplaceCreate(node.PrimaryId, InstanceEntities.CreateObject(node.PrimaryId,
+                    InstanceEntities.ObjectTypeHash(MapOreTables.PetrifiedWoodObject), claimedAmberObj.Blob()));
                 if (node.TreeMonsterId != 0)
                 {
                     player.Area.Monsters.Remove(node.TreeMonsterId, out _);
@@ -1440,6 +1538,7 @@ public sealed class MapOreEncounter
                     node.TreeMonsterId = 0;
                 }
                 break;
+            }
             case MapOreSlotKind.Verisium:
                 await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex,
                     MapOreTables.MakeStates(MapOreTables.VerisiumStates,
@@ -1681,25 +1780,72 @@ public sealed class MapOreEncounter
         return list;
     }
 
-    static bool Framed(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
-
-    static async Task Shared(Player player, Func<Player, Task> send)
+    static Task Shared(Player player, Func<Player, Task> send) => TryShared(player, async member =>
     {
-        if (Framed(player)) { await send(player); return; }
-        foreach (var member in InstanceMembers(player)) await send(member);
+        var delivery = send(member);
+        if (delivery is Task<bool> admitted) return await admitted;
+        await delivery;
+        return true;
+    });
+
+    /// <summary>Publish once through a live framed viewer, then to each viewer still on direct output.
+    /// A rejected frame write leaves the next framed viewer free to try.</summary>
+    static async Task<bool> TryShared(Player player, Func<Player, Task<bool>> send)
+    {
+        if (player.Instance is not { } instance) return false;
+        var peers = instance.PlayersSnapshot;
+        bool scoped = Program.ViewOf.Value is not null;
+        bool accepted = false, framedAccepted = false;
+        HashSet<Player>? rejected = null;
+        // AreaDelta.Add installs the shared create before the frame flushes. RecordDirect can then reuse it.
+        for (int pass = 0; pass < 2; pass++)
+        for (int i = -1; i < peers.Length; i++)
+        {
+            var member = i < 0 ? player : peers[i];
+            if (i >= 0 && member == player || member.Instance != instance || !Current(member)
+                || !member.CanPublishToArea || member.Connection.WorldOutput.Closed) continue;
+            bool framed = !scoped && InAreaFrame(member);
+            if (pass == 0 && !framed) continue;
+            if (framed && (framedAccepted || rejected?.Contains(member) == true)) continue;
+            // A viewer can join frames during a direct write, before that write is available for replay.
+            // Once a direct send succeeds, catch up each such viewer on the existing object sequence.
+            // A new broadcast create would replace it and forget the viewers who already got their copy.
+            bool catchUp = framed && accepted;
+            bool delivered;
+            try
+            {
+                if (catchUp) Program.ViewOf.Value = member;
+                delivered = await send(member);
+            }
+            catch (Exception ex) when (IsOutputFailure(member, ex)) { delivered = false; }
+            finally { if (catchUp) Program.ViewOf.Value = null; }
+            if (!delivered)
+            {
+                if (pass == 0) (rejected ??= []).Add(member);
+                continue;
+            }
+            accepted = true;
+            if (framed && !catchUp) framedAccepted = true;
+            if (pass == 0) break;
+        }
+        return accepted;
     }
+
+    static Task<bool> SendSharedRecord(Player player, uint id, byte[] bytes, string? log) =>
+        TryShared(player, member => SendWorldRecordsResult(member, id, () => [bytes], log));
 
     static Task CreateSharedObject(Player player, uint id, string type, byte[] blob, string? log)
     {
         uint typeHash = InstanceEntities.ObjectTypeHash(type);
-        return Shared(player, member => SendWorldCreate(member, id, () => InstanceEntities.CreateObject(id, typeHash, blob), log, wake: true, awaitBirth: false));
+        return TryShared(player, member => SendWorldCreate(member, id,
+            () => InstanceEntities.CreateObject(id, typeHash, blob), log, wake: true, awaitBirth: false));
     }
 
     static Task RemoveSharedObject(Player player, uint id, string? log) =>
-        Shared(player, member => SendWorldRemoval(member, id, log));
+        TryShared(player, member => TrySendWorldRemoval(member, id, log));
 
     static Task UpdateStateMachine(Player player, uint id, byte smIndex, StateMachineData sm) =>
-        Shared(player, member => SendWorldRecord(member, id, InstanceEntities.StateMachineUpdate(id, smIndex, sm), null));
+        SendSharedRecord(player, id, InstanceEntities.StateMachineUpdate(id, smIndex, sm), null);
 
     static float NormalizeRotation(float r) => r < 0 ? r + MathF.Tau : r;
 

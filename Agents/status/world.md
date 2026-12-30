@@ -202,11 +202,18 @@ Part of [Status](../Status.md); what to build next in this area is in
   The content, item and guard mods act; warband caches bring their warband. The daemon mods act when the box opens
   (each daemon sends its skill; the server applies its hit, ailment or ground at the area level; live: Ice Nova,
   Firestorm, Lightning Storm, a curse, corpse detonation, the torment and sandstorm streams): the summons arrive in
-  waves and guard the box, Revive raises the dead near it. An opening plays as the game's (live 2026-11-22): the
+  waves and guard the box, Revive raises the dead near it.
+  The map's monster damage and area mods apply to non-Vaal daemon skills; penetration and crit do not
+  (the storm radius and a lightning storm's damage seen live).
+  An opening plays as the game's (live 2026-11-22): the
   model's own `open` clip with its lid sounds, the rarity's `ChestEffects` glow while closed and its open effect, the
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
   frames after the click, and the items drop only once all the guards are dead.
-  Firestorm and Lightning Storm use native art and shared storm falls. Putrifying checks corpses through the last wave.
+  Firestorm and Lightning Storm hit the cells the client draws its strikes on (`ClientStorm`,
+  [03](../docs/protocol/03-area-and-world.md)); strike cells and times seen live on 3.29.3d.
+  The storm traps on a Betrayal safehouse's reward chest run the same cast (the trap call seen live, the raid
+  not checked).
+  Firestorm and Lightning Storm use native art. Putrifying checks corpses through the last wave.
   The Maelström Cell's Lightning and Final Dario summon his Orb of Storms daemon (checked headless).
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
@@ -214,7 +221,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush.
-  The Of the Vaal and most Vaalsmithed daemons act (`StrongboxDaemonSpells.cs`).
+  The Vaalsmithed and Of the Vaal daemons act (`StrongboxDaemonSpells.cs`;
+  on 3.29.3d Volcanic Fissure's eruptions seen live, a continuous crack along its legs not clearly).
   Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
@@ -229,6 +237,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
   [03](../docs/protocol/03-area-and-world.md#strongbox-objects-metadatachestsstrongboxes).
 
+- Strongboxes: the Maelström Cell's daemon summons Void Constructs ([03](../docs/protocol/03-area-and-world.md)).
+- Strongboxes: the Maelström Cell drops its divination cards ([03](../docs/protocol/03-area-and-world.md)).
+- Strongboxes: Grandmaster's Trove and Corrupted Cache extras drop ([03](../docs/protocol/03-area-and-world.md)).
 - Lockstep is served whenever the client picks it (no server setting; the log notes Predictive is preferred). The
   player's walk, attacks, spells (holds, repeats, channels, instant skills), pick-ups and object uses, monsters'
   orders, hit recoveries, emerges and corpses, phasing and immobile monster types, and other players (copies stepped
@@ -507,7 +518,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
   Unstable Breaches, Hive and Fortress waves count indirect kills once, including shattered victims.
-  Unstable wave packs check the wake zone of nearby living players before placement.
+  Unstable wave packs scale their quota by pack size, clamp to the active ring and wake range, retry failed
+  placements without starving the wave budget, and honour map magic/rare pack modifiers.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breach wave counts and pack rarity are calibrated from official runs. Waves move outward as the ring grows,
@@ -546,7 +558,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Strongboxes: the Vaalsmithed Volcanic Fissure daemon does not act ([roadmap](../roadmap/world.md), "Vaal Vessels").
+- Strongboxes: the Maelström Cell drops no extra Shaper or Elder cards ([03](../docs/protocol/03-area-and-world.md)).
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
   Exits the game opens later are mostly not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back)
   are created open, except where an encounter gates them itself or a quest rule (`DisabledTeleportRule`) opens

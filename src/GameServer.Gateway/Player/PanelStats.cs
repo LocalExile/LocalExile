@@ -179,6 +179,7 @@ public static class PanelStats
             new(Stat.EnergyShieldGainedOnEnemyDeathPerLevel, PerPlayerLevel: true)]),
         new(Stat.VirtualMinionDamagePlusPct, [Stat.MinionDamagePlusPct]),
         new(Stat.ProjectileSpeedPlusPct, [Stat.BaseProjectileSpeedPlusPct]),
+        new(Stat.ArrowSpeedPlusPct, [Stat.BaseArrowSpeedPlusPct, Stat.BaseProjectileSpeedPlusPct]),
         new(Stat.DisplaySkillIncreasedItemRarityPlusPct, [Stat.BaseItemFoundRarityPlusPct, Stat.ItemFoundRarityPlusPct,
             Stat.BaseKilledMonsterDroppedItemRarityPlusPct]),
         new(Stat.DisplaySkillIncreasedItemQuantityPlusPct, [Stat.BaseItemFoundQuantityPlusPct, Stat.ItemFoundQuantityPlusPct,

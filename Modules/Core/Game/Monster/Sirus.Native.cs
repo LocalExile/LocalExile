@@ -12,10 +12,27 @@ static partial class Sirus
         // meteor rain (`10145`, whose clip has the 401-unit forward landing point) and the full beam sweep (`10941`).
         Body = Root + "AtlasExile5", Throne = Root + "AtlasExile5Throne", Apparition = Root + "AtlasExile5Apparition",
         Detached = Apparition + "Detached",
+        ApparitionDaemon = Root + "AtlasExile5ApparitionDaemon",
+        PortalEscapeNpc = "Metadata/NPC/Epilogue/AtlasExile5PortalEscape",
+        ZanaPostFightNpc = "Metadata/NPC/Epilogue/ZanaOrionPostFight",
+        OriathDocksArea = "2_10_town",
         Storm = "Metadata/Monsters/InvisibleFire/InvisibleFireOrionDeathZone",
         StationaryStorm = "Metadata/Monsters/InvisibleFire/InvisibleFireOrionDeathZoneStationary";
+    const string EnvKey = "sirus";
+    const ushort EnvIntro = 78, EnvBurning1 = 82, EnvBurning2 = 83, EnvBurning3 = 84, EnvCompleted = 85;
+    static readonly string[] OriathCivilians =
+    [
+        Root + "OrionArenaObjects/OriathCivilianMale1",
+        Root + "OrionArenaObjects/OriathCivilianMale2",
+        Root + "OrionArenaObjects/OriathCivilianFemale1_",
+        Root + "OrionArenaObjects/OriathCivilianFemale2",
+        Root + "OrionArenaObjects/OriathCivilianFemale3",
+        Root + "OrionArenaObjects/OriathCivilianFemale4",
+    ];
     const string Art = "Metadata/Effects/Spells/monsters_effects/AtlasExiles/Orion/";
-    internal static bool IsActor(MonsterCatalog.Variety? v) => v?.Id is Body or Throne or Apparition or Detached or Storm or StationaryStorm or Kirac or Zana;
+    internal static bool IsActor(MonsterCatalog.Variety? v) =>
+        v?.Id is Body or Throne or Apparition or Detached or ApparitionDaemon or Storm or StationaryStorm
+            or Kirac or Zana;
     /// <summary>How fast he drifts out of the newly formed storm while on the throne, in cells per second. The live
     /// intermission takes 15-30 s to cross the storm's reach (~52 cells at 3.5 cells/s = ~15 s).</summary>
     internal const double ThroneDriftCellsPerSecond = 3.5;

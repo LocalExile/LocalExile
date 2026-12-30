@@ -265,6 +265,7 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `Experience` | its experience, after the level penalty, before the character and gems gain it | `Experience` |
 | `GemLevelUpClicked` | after the server handled a click on a gem's level-up arrow (C→S 0x31), levelled or not | |
 | `Stats` | whenever the server rebuilds the character's stats | stats added by `Stats.dat` id, like the `gm-commands` mod's `/god`: life and mana pools are not rebuilt from them, and the panel shows them at its next refresh |
+| `CompanionStatSources`, `CompanionBuffEffects` | computing a companion's live stats (`CompanionStatContext`: `Owner`, `EntityId`, `AffectedByFlasks`, `HasExistingBuff`) and syncing a live companion's gear-driven wire buffs (`CompanionBuffSync`: `Owner`, `EntityId`, `Stats`, `AffectedByFlasks`, `HasExistingBuff`, invoked outside combat locks) | `CompanionStatSources` returns an updated stats dictionary (null return is ignored); `CompanionBuffEffects` updates or clears companion wire buffs |
 | `GemLevelStats` | `SkillCatalog.EffectStats` finishes resolving a gem skill's per-level stats (`effectId`, `level`, mutable stats dictionary), filtered by the active league | add, change, or remove per-level base stats for a gem skill |
 | `SpellRepeatCount` | resolving the repeat count of a player's spell cast (`player`, `skillId`, `effectId`, current repeats) | return a replacement repeat count (clamped `>= 0`), or `null` to keep it |
 | `RequirementLevel` | checking the character's level against a level requirement: gems (socketing, using, levelling) and equipping and wearing items (`player`, current level) | return a replacement level, or `null` to keep the character's own; the client checks levels itself too: gems by its own tables (a client half), items by the requirement sent (`Item.LevelRequirementOf`, which a mod can wrap) |
@@ -345,6 +346,17 @@ unloads, sets null if the property still holds it:
 | `UniqueCatalog.RollWeightHook` | the weight of a unique's roll group option (Voices' 1, 3, 5 or 7 passives); weights that leave too few options to draw are not used |
 | `GatewayProjectileSkillProfiles.ResolvedHook` | a skill's projectile profile (count, speed, hit rules, what its areas do); a player's release scales the areas' radii and placement from the skill's stats after it, and one that cannot be fired or is outside `ProjectileLimits` (256 projectiles, 10,000 cells, an hour, no slowing down...) gives way to the game's. Mercenaries and monsters that use the skill ask too (some take just part of the answer). Skills with a launch of their own do not ask: rains of arrows, Kinetic Rain and Fusillade, Scourge Arrow, Winter Orb, Eye of Winter, Spectral Shield Throw, the ballistas, the concoctions, Wild Strike, Windburst, Somatic Shell... |
 | `MonsterIgnites.ProliferatedCopiesSpread`, `MonsterElementalAilments.ProliferatedCopiesSpread` | `true`: a proliferated ignite, chill, freeze or shock spreads on in turn. The copies follow the ailment of the monster it came from: they end with it, but while that monster is afflicted again and again, a group it left behind keeps them too. Turning it off ends those kept on corpses. A plain switch: set it back to `false` when the mod unloads |
+
+`GameEvents.PlayerModifiers` (`Action<Player, Dictionary<uint, int>>`) adds modifiers that count like an allocated
+passive's, while the equipment and passive stats are summed. It cannot change attributes, attribute requirements
+or equipment slots: those do not read what it adds. Worn items' conditional and per-Devotion stats do read it. The sum
+is cached: when a subscriber's answer changes, call `SourceRevisionClock.Bump()` and
+`Game.InvalidatePlayerStatSources(player)`.
+`GameEvents.AddPlayerModifiers(player, sum)` runs the subscribers on a sum being built; one that throws is reported
+and skipped.
+
+`ItemDrops.CardIdsAllowedIn(areaId, mapTier, secondaryArea)` returns the ids of the unscoped card pool and of the cards
+that area lists, without boss-only cards. It does not check drop levels; the caller does.
 
 Switches are plain Gateway members, held under the owner's id until it unloads:
 

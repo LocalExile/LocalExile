@@ -78,16 +78,18 @@ public static partial class Game
                 || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
                 || IsDeepwaterItemSkillEffect(g.EffectId)
                 || IsCrucibleWeaponTriggerEffect(g.EffectId)
-                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
+                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect or DeathAuraEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (EffectRules.Enabled && RuleTriggeredGrant(player, g) || ItemEffectRules.Enabled && ItemEffectRules.For(player).Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
-                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
+                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect
+                    or DeathAuraEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
                 || g.EffectId is SnipeEffect or SpiritBurstEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or BreachHandTrapEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect
+                    or DoomBlastEffect or RoyaleDoomBlastEffect
                     or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect

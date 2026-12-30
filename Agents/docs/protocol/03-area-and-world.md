@@ -366,13 +366,47 @@ level's `active_skill_area_of_effect_radius` and `total_skill_area_of_effect_rad
 `skill_behaviour_variation` (`GrantedEffects.SkillID`, e.g. ChestExplode's 30), or the client draws the wrong effect or
 none. The daemon's action is held open for the skill's own cast time (GrantedEffects `CastTime`: Ice Nova 800 ms,
 storms 900 ms, Explode 1000 ms) and ended together with the effect: ending it at once made every spell appear the
-moment the box opened (live 2026-11-23). The Vaalsmithed Thrown Weapon is the exception: its weapons leave half way
-through the cast, at the action's contact, and the action ends when the cast time is up, while they are still
-flying. Not solved (issue "Strongbox daemon spells"): Firestorm's and Lightning
-Storm's falling projectiles (the client draws only the first) and Putrifying's corpse detonation (one delayed cast,
-21 cells).
+moment the box opened (live 2026-11-23). Firestorm and Lightning Storm strike while the cast still runs: the client
+starts the storm 0.43 s after the action is sent (measured on 3.29.3d) and a strike falls for 0.34 s (Firestorm) or
+0.27 s (Lightning Storm) by its table, so the server's first hit is 0.77 s or 0.70 s after the send, and the action ends
+at its cast time beside the strikes. The Vaalsmithed Thrown Weapon and Volcanic Fissure are the exceptions: the
+weapons and the first leg leave from the action's contact, half way through the cast, and the action ends when the
+cast time is up, while the weapons are still flying or the legs still running. Firestorm's and Lightning Storm's
+strikes are picked by the client alone (3.29.3c): one generator per cast,
+seeded with the action's sequence, 2 and the daemon's object id; each strike draws its distance (square root of a
+uniform draw up to radius²) and angle; the radius goes by the skill's behaviour variation (25 for these two skills;
+22 for variations 1, 2 and 4, 20 for 3), scaled by the area
+percents (`firestorm_base_area_of_effect_+%`, `skill_area_of_effect_+%` and not `base_skill_area_of_effect_+%`,
+`skill_area_of_effect_+%_final`, `active_skill_area_of_effect_radius_+%_final`); one strike per delay up to the duration
+inclusive, none behind a blocked line (`ClientStorm`; the server cuts the radius at 1000 cells). The strikes hit only
+those sent the daemon's action who have not started an area move since (one that then failed drops them too, as it drops
+their projectiles); the ground they leave hits everyone. Not solved (issue "Strongbox daemon spells"):
+Putrifying's corpse detonation (one delayed cast, 21 cells).
 
 The client draws the Vaalsmithed Thrown Weapon's spectral weapons and the Vaalsmithed Firestorm's meteors itself
 from the daemon's action. For the weapons, the action's skill record carries one spiral's projectile count, and the
 client mirrors the spiral.
 One hit window on each target for all weapons of a cast is our reading of the skill's override stat.
+
+The client draws no first leg for the Volcanic Fissure daemon by itself (3.29.3c): its path search starts at
+the daemon's
+cell, inside the box, and finds nothing, so at the contact it erupts there. The server sends every leg as `S→C 0x2c8`,
+the first 0.1 s after the contact and the later ones also after the action has ended. The daemon's skill record carries
+the number of legs sent, one `vaal_volcanic_fissure_crack_repeat_count` more than the skill's: with 6 there, the client
+started all 6 legs. With no walkable way for a leg, the server sends a count of zero, which finishes the action; for the
+first leg it still hits, erupts and throws the molten projectiles at the box. The legs are sent only to those sent the
+daemon's action who have not started an area move since. A leg and its eruption hit, and the next leg seeks, only those
+that leg was sent to (for a first leg with no way, all sent the action who have started no area move since). The molten
+projectiles go to every member in the area: the server draws them.
+
+The Allflame Lost Ruins rooms (`CoralForest_VaalRuins_01` and `_02`) each name seven `VaalTempleChest` points,
+which are created as corrupted Vaal Vessels.
+
+No client table links the Maelström Cell's wave skills to monsters.
+The elemental Void Constructs stand in, chosen by name.
+
+The Grandmaster's Trove and Corrupted Cache take their counts from `Mods`.
+The equipment base of the Trove's rares is our own choice.
+
+The Maelström Cell's `display_strongbox_drops_additional_shaper_or_elder_cards` is not applied:
+the client tables give it no count, weight or card list.

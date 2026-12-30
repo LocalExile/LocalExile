@@ -167,7 +167,7 @@ internal static class DeepwaterBuffs
         module.Log($"{CharacterName(player)}: Craiceann's Call brings {spawned} crabs at ({at.X}, {at.Y})");
     }
 
-    static async Task SendStats(Player player, string why)
+    internal static async Task SendStats(Player player, string why)
     {
         MarkPlayerStats(player, PlayerStatStep.Sources);
         player.Pools = PoolsFor(player, player.Pools.Level);

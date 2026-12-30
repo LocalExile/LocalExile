@@ -193,21 +193,18 @@ public static partial class Game
     static bool IsBloodSpell(string? effect) => IsReap(effect)
         || effect is "Exsanguinate" or "ExsanguinateAltX" or "ExsanguinateAltY";
 
-    static BloodSpellCast? CaptureBloodSpell(Player player, ushort skill, bool reap,
+    static (double Dps, DamageType Type) BloodSpellDps(Player player, ushort skill, bool reap,
         IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, double more,
-        double now, bool totem = false, bool? mine = null, SkillDurationModifiers.Kinds durationKinds = SkillDurationModifiers.Kinds.None)
+        double now, double duration, bool totem = false, bool? mine = null, bool preview = false)
     {
         int Caster(uint k) => caster.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
         int Get(uint k) => ActorScale.Saturate((long)Caster(k) + Own(k));
         double baseDps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d;
-        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
-            key => !reap && key == Stat.SkillEffectDurationPlusPct
-                ? ActorScale.Saturate((long)Caster(key) + Get(Stat.ExsanguinateDurationPlusPct)) : Caster(key), Own, durationKinds);
         bool fire = Get(reap ? Stat.ReapDebuffDealsFireDamageInsteadOfPhysicalDamage
             : Stat.ExsanguinateDebuffDealsFireDamageInsteadOfPhysicalDamage) != 0;
         DamageType type = fire ? DamageType.Fire : DamageType.Physical;
-        if (baseDps <= 0 || duration <= 0 || DamageStats.ProhibitedOverTime(type, Get)) return null;
+        if (baseDps <= 0 || duration <= 0 || DamageStats.ProhibitedOverTime(type, Get)) return (0, type);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (fire)
         {
@@ -231,7 +228,7 @@ public static partial class Game
         {
             increased += (double)Get(Stat.AreaDamagePlusPct) + Get(Stat.BloodreapDamagePlusPct);
             int opportunistic = Get(Stat.DamagePlusPctFinalIfThereIsAtMost1RareOrUniqueEnemyNearby);
-            if (opportunistic != 0 && AtMostOneRareEnemy(player, now)) more *= Factor(opportunistic);
+            if (!preview && opportunistic != 0 && AtMostOneRareEnemy(player, now)) more *= Factor(opportunistic);
             more *= Factor(Own(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal))
                 * Factor(Own(Stat.IncAoePlusMoreAreaDamagePlusPctFinal));
         }
@@ -268,15 +265,32 @@ public static partial class Game
                 * Factor(Own(Stat.SupportChanceToIgniteFireDamagePlusPctFinal));
         else
             more *= Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal)) * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
-        if (player.Lifetap.Until > now) more *= Factor(Own(Lifetap.DamageStat));
+        more *= LifetapDamageOverTimeMore(player, now, Own);
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(fire ? Stat.FireDotMultiplierPlus : Stat.PhysicalDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier)
             * Game.SupportedDotMore(type, Get, spell: spellDamage, includeCharges: true, lifetap: false);
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(type, dps, duration));
-        return damage.DamagePerSecond > 0 ? new(player, skill, damage.DamagePerSecond, duration, reap, reap && !totem && mine is null, type) : null;
+        return (damage.DamagePerSecond, type);
 
         static double Factor(double pct) => Math.Max(0, 1 + pct / 100d);
+    }
+
+    static BloodSpellCast? CaptureBloodSpell(Player player, ushort skill, bool reap,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, double more,
+        double now, bool totem = false, bool? mine = null,
+        SkillDurationModifiers.Kinds durationKinds = SkillDurationModifiers.Kinds.None)
+    {
+        int Caster(uint k) => caster.GetValueOrDefault(k);
+        int Own(uint k) => own.GetValueOrDefault(k);
+        int Get(uint k) => ActorScale.Saturate((long)Caster(k) + Own(k));
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+            key => !reap && key == Stat.SkillEffectDurationPlusPct
+                ? ActorScale.Saturate((long)Caster(key) + Get(Stat.ExsanguinateDurationPlusPct))
+                : Caster(key),
+            Own, durationKinds);
+        var (dps, type) = BloodSpellDps(player, skill, reap, caster, own, more, now, duration, totem, mine);
+        return dps > 0 ? new(player, skill, dps, duration, reap, reap && !totem && mine is null, type) : null;
     }
 
     public static void ApplyBloodSpellLocked(GameArea area, uint id, SpawnedMonster monster, BloodSpellCast cast, double now)

@@ -273,11 +273,11 @@ public static class ReliquaryVaults
         var items = data.BossItems.Values.Where(r => r.ItemKind == "unique" && bosses.Contains(r.BossId)
             && ((r.OverrideChance ?? r.Chance) is { } chance ? chance is > 0 and <= 1
                 : !pooled.Contains(r.BossId) && !Listed(r.BossId, r.ItemId)));
-        // Uber Sirus's row of Thread of Hope is the Massive ring, which the plain name never rolls.
+        // Thread of Hope's plain name never rolls the Massive ring: Uber Sirus's pool row names that variant itself.
         static bool RingJewel(string name) => name.Equals("Thread of Hope", StringComparison.OrdinalIgnoreCase);
         var names = pools.Where(r => r.ItemKind == "unique")
             .Select(r => ForbiddenJewels.Is(r.ItemId) && r.PoolGroup == "uber_independent" ? r.ItemId + " (Uber)"
-                : RingJewel(r.ItemId) && r.PoolGroup == "uber_unique" ? r.ItemId + " (Massive)" : r.ItemId)
+                : r.ItemId)
             .Concat(items.Select(r => r.ItemId))
             .Where(name => !name.StartsWith("Curio of ", StringComparison.Ordinal))
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal);

@@ -138,7 +138,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   one per family): magic one affix shared by the monsters of one name in an instance, rare two to four (poewiki
   "Rarity"), with a rare name from the Words.dat monster lists.
   Magic monsters glow blue and rare ones gold: the server puts the hidden champion buff on them
-  (`MonsterRarityBuffs`, BuffDefinitions 66 / 67; [14](../docs/protocol/14-monster-packs.md) §2), ended at death.
+  (`MonsterRarityBuffs`, BuffDefinitions 66 / 67; [14](../docs/protocol/14-monster-packs.md) §2), ended at death;
+  final death clears all `CancelOnDeath` buffs (Wildwood wisps, shrines, sentinel tags, astral empowerment).
   The client shows them on hover (verified live 2026-10-25: "Gorewalker" / "Extra Life", "Quick Hungry Corpse" /
   "Hasted").
   Their life, hit, attack time, walk (sent as movement_velocity_+%, the client walks at the same speed), resistances,
@@ -435,6 +436,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Garb of the Ephemeral, Crown of the Tyrant, influenced helmets (#2447), Enmity's Embrace, Marylene's Fallacy,
   Headhunter, Lioneye's Glare, Kaom's Binding, Timeclasp, Mask of the Tribunal, The Unblinking Eye, Crystallised
   Omniscience, Squirming Terror, Zahndethus' Cassock and Wake of Destruction (not checked live).
+  Gear shrine effects (Screams of the Desiccated, Blunderbore, The Gull) apply on mercenaries (no flasks).
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Mercenary ally-target buffs (Bastion Prismplate, Impenetrable Bastion, Steelskin Ally's guard) reach the owner and
   allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
@@ -482,6 +484,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The home arena uses native skill IDs from 0x4000 for the body and both apparition forms.
   Corridor walls, meteor mazes, rotating beams and clone volleys run on the area clock.
   Storm radii, projection timing and AI weights remain provisional.
+  Uber Sirus's Thread of Hope has the Massive ring; Sirus's rolls one of the four smaller ones (not checked live).
   See [Sirus](../docs/game/sirus.md) and [client actions](../docs/game/sirus-client.md).
 - Daresso's Dream pit waves release Rotten Gladiators with their wave and count them toward gate clearance.
 - Maven arena re-entry, Al-Hezmin's Citadel and Colosseum Daresso's model swaps verified live in 3.29.3d.
@@ -489,6 +492,73 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nucleus and Ruleset 112 memory game), The Infinite Hunger (drown swamp), The Black Star (astral polarity), The Eater
   of Worlds (energising orbs), The Searing Exarch (ball phase), and the Zana Memory Incarnations of Neglect, Fear, and
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
+  The Eater waits under the arena's boss marker until a player approaches (70 cells, provisional).
+  Combat starts after a 2.8-second emergence. The Eater checks for life at or below 75% every
+  30 seconds until the first Doom. Damage can pass that threshold or kill him before the check.
+  Subsequent rounds come due 60 seconds after the previous round ends on normal and 32.5 seconds
+  later on Uber, regardless of life. The Uber interval and counts follow the 3.30.0f capture in PR #2782.
+  A due Doom waits for the current attack, including the last beam or tentacle return.
+  He can still take damage until the shield and 20-second timer start together.
+  Each round uses six of the arena's 29 markers on normal. Uber uses six, then seven, then nine.
+  Later Uber rounds keep nine pending a longer capture. Orb centres are more than
+  22 cells apart so the charging rings stay separate. Each orb floats 50 world units above the floor.
+  The Eater emerges facing Maven, who loops her flying idle above ArenaMiddle. She replies once
+  even if nobody attacks. The client picks one of three lines. Maven's reply starts six seconds
+  after emergence to allow for the longest English line. Her exit flash finishes on her last
+  syllable, 2.65 seconds into the reply. Doom waits for her to leave before she returns at the
+  upper left. Small tentacles can start once she is gone or as soon as the Eater first loses
+  life or energy shield. An early hit leaves the timing of the dialogue unchanged.
+  Uber places 29 ConsumeBossMavenOrbMarkers once and updates their ControlZone rings each round.
+  The 3.29.3d client needs the separate hovering shell to keep the orb visible. ChangeToStance3 plays
+  Inescapable doom! and player death triggers 13083. Positional Uber calls use mode 2.
+  After a wipe the fight pauses with the same life, stalkers, lit spheres and remaining time.
+  A partially charged sphere requires another continuous half second.
+  PR #2780 owns MavenBossObserver, its state transitions and its dialogue, including 12950.
+  Until integration the opening and interrupt still use this branch's Maven effects and cues.
+  The laser uses effect 12193 in the existing Eater kit (0x406a). The retail 0x4011 action is deferred
+  until the 3.30 actor registration is available. On 3.29.3d native slot 17 is DoLiterallyNothing.
+  Charged orbs lose their rings after a small burst. The white core stays about a fifth of the orb's
+  diameter between glints every 3.5 seconds. On success the shield drops at once.
+  Maven links to the orbs, which fire back at the Eater before the burst on his chest.
+  If one connection fails, the remaining party still sees the beams. A lethal Drowning tick still
+  counts once if the connection closes during the life update. Unloading the arena retires effects
+  and stalkers even if a spawn is still in progress.
+  The beam and its moving ring begin together 2.8 seconds into the 20-second Doom window.
+  The Eater faces the ring as its radius grows from 10 to 40 cells in the remaining 17.2 seconds (provisional).
+  Every third damage tick, a visual arc jumps from the point of contact to a random spot inside the ring.
+  The beam, pulse and ring clear on a Maven interrupt or Ultimate Slam.
+  The Eater resumes his idle loop in place between attacks.
+  After a beam, Writhing Mass, a Hunger sequence or Doom recovery,
+  he leaves five seconds for small tentacle attacks against targets within 50 cells.
+  Writhing Mass locks the target position 2.26 seconds after the call. The normal 3:2 rectangle
+  runs perpendicular to the line from the boss to that point. The first bank hits at 3.655 seconds.
+  The return hit follows the retracting tip. On Uber, the twelve small arms strike together.
+  Uber uses ConsumeBossTentacle and ConsumeBossTentacleObject. The boss owns the hit timing.
+  Writhing Mass places up to four arms per side. At close range the near edge stays about
+  10 cells in front of the Eater (provisional). Roots off the floor or on a barrier skip both hits.
+  The other roots stay put even if their tips swing past the edge.
+  On Uber the full band spans 110 cells (provisional). The arms land together and share
+  one hit and one return per player.
+  Only Uber Doom starts a six-arm star at 4, 9 and 14 seconds if the phase lasts that long.
+  The roots form a regular hexagon 80 cells from the arena centre. The arms reach 12 cells
+  past the centre. On both difficulties the Eater calls Consume! once, ten seconds after
+  Inescapable doom! if the party is still charging spheres.
+  The single beam locks its direction 0.30 seconds before firing. Its 13.5-cell half-width lets a player
+  with 30% increased movement speed cross the edge from the centreline. Only the single beam stops
+  tracking targets behind the opening direction. The Uber beam can turn toward targets on either side
+  at 165 degrees per second during wind-up and correct its aim by up to 15 degrees on the first shot.
+  Each of the two later shots can turn up to 15 degrees from the preceding shot.
+  Uber uses Perish! (13028) once per beam volley and Hunger! (13041) for each slam.
+  The first Hunger uses the beam's 110-cell targeting range and starts a 15-second cooldown.
+  The second cast and the third on Uber pick fresh targets without checking range again.
+  Each cast picks a target, calls out, locks the landing at lift-off and hits once. The native body
+  effect shows the charge without a ground ring. The level-85 slam keeps its 92-cell radius even
+  at point-blank range. A queued Doom allows the current Hunger to finish and skips any remaining casts.
+  The post-boss Envoy loops idle_01 on spawn. His pose and dialogue menu were checked after an Uber kill.
+  On normal up to two Drowning orbs pursue players for up to 30 seconds, including a harmless 625 ms fade.
+  Uber spawns three ConsumeBossStalkerOrb monsters 13.5 seconds into combat (provisional),
+  then adds four, five and six at 30-second intervals. All 18 can persist until the boss dies.
+  Facing an orb repels it. Three seconds of continuous exposure to tangle_drowning (2043) kills the player.
   In Seething Chyme, both Infinite Hunger intermissions use the side room and its exit. A 3.29.3d client
   returned on the 14-second timer and by reaching the exit. The server applies damage and slow without
   the Drowning visual that crashed the client during submersion.
@@ -571,6 +641,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Exact official AI weights remain unverified.
   Docs: [Act 9](../docs/game/campaign/act9.md).
 - Maligaro's soul casts his Bladefall cascade in the Rotting Core ([Act 9](../docs/game/campaign/act9.md)).
+  Ground-matched packs scatter in multi-room boss wings such as the Rotting Core's Unholy Trio corridors.
 - Act 10 Kitava: three hearts (first two sink), finale, manual Epilogue portal; allies stay visible to later observers.
   Kitava's Act 5 and Act 10 bodies stay at the terrain's exact boss point and keep its facing during combat.
   AI provisional ([Act 10](../docs/game/campaign/act10.md)).

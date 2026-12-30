@@ -53,7 +53,7 @@ public static partial class MapStrongboxes
 
     /// <summary>Summons whose SummonedSpecificMonsters row names no monster: the monsters of the same family stand in.
     /// OUR choice by name (the spiders' middle and large sizes for the barrel's magic and rare waves, the ghost pirates of
-    /// Weylam's chest for its magic wave).</summary>
+    /// Weylam's chest for its magic wave, the elemental Void Constructs for the Maelström Cell's waves).</summary>
     static readonly Dictionary<string, string[]> SummonStandIns = new(StringComparer.Ordinal)
     {
         // Ossified: its alternate_minion does not resolve to a skeleton (as for the shrine's summon); the skeleton its
@@ -67,6 +67,12 @@ public static partial class MapStrongboxes
             "Metadata/Monsters/GhostPirates/GhostPirateBlackBowChest"],
         ["SummonKaomTotems"] = ["Metadata/Monsters/Totems/KaomsChestFlameTotem", "Metadata/Monsters/Totems/KaomsChestFirestormTotem",
             "Metadata/Monsters/Totems/KaomsChestFireballTotem", "Metadata/Monsters/Totems/KaomsChestFlameblastTotem"],
+        ["UniqueDivStrongboxFire"] = ["Metadata/Monsters/ClockworkGolem/ClockworkGolemSpaceFire1",
+            "Metadata/Monsters/ClockworkGolem/ClockworkGolemSpaceFire2"],
+        ["UniqueDivStrongboxIce"] = ["Metadata/Monsters/ClockworkGolem/ClockworkGolemSpaceCold1",
+            "Metadata/Monsters/ClockworkGolem/ClockworkGolemSpaceCold2"],
+        ["UniqueDivStrongboxLightning"] = ["Metadata/Monsters/ClockworkGolem/ClockworkGolemSpaceLightning1",
+            "Metadata/Monsters/ClockworkGolem/ClockworkGolemSpaceLightning2"],
     };
     static readonly Dictionary<string, string[]> SummonAliases = new(StringComparer.Ordinal)
     {
@@ -85,6 +91,8 @@ public static partial class MapStrongboxes
         {
             var mod = line.Mod;
             if (mods.Row(mod.Row) is not { } row || row.TextOrNull("MonsterMetadata") is not { Length: > 0 } daemon) continue;
+            // Vaalsmithed Volcanic Fissure names a trigger daemon that has no skill; the skill is its "Use" daemon's.
+            if (daemon == VaalFissureTriggerDaemon) daemon = VaalFissureUseDaemon;
             var variety = varieties.FirstOrDefault(v => v.Text("Id") == daemon);
             if (variety.Text("Id") != daemon) continue;
             bool warning = StrongboxMods.Value(line, "chest_play_warning_sound") > 0;
@@ -139,6 +147,21 @@ public static partial class MapStrongboxes
             }
         }
         return waves;
+    }
+
+    /// <summary>The mods a guard spawns with: <paramref name="area"/>'s, plus the more (or less) life of the summon
+    /// skill that brings it (<see cref="AreaPopulation.Spawn.Pack"/>): its <c>active_skill_minion_life_+%_final</c>,
+    /// applied as a monster's own summons apply it (MonsterSkills.FleshrendRaise). A pack that is no skill, or a skill
+    /// without the stat, gets the area's alone.</summary>
+    static MonsterModSet? GuardMods(Player player, string pack, MonsterModSet? area)
+    {
+        var skills = SkillsFor(player);
+        int row = skills.EffectRow(pack);
+        int life = row < 0 ? 0 : skills.EffectStats(row, Math.Clamp(AreaLevel(player), 1, 100))
+            .FirstOrDefault(s => s.Item1 == Stat.ActiveSkillMinionLifePlusPctFinal).Item2;
+        if (life == 0) return area;
+        var mods = area ?? MonsterModSet.None;
+        return mods with { Effects = mods.Effects.Plus(MonsterModCatalog.EncounterLifeStat, life) };
     }
 
     /// <summary>The monsters a summon skill may bring, as supported MonsterVarieties rows.</summary>

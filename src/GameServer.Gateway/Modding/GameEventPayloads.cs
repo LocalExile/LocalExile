@@ -278,6 +278,23 @@ public sealed class CompanionEquipCheck(Player player, byte equipmentRow, GameSe
     public string? Refusal { get; set; }
 }
 
+/// <summary>Context passed to <see cref="GameEvents.CompanionStatSources"/> when evaluating a companion's live
+/// stats.</summary>
+public readonly record struct CompanionStatContext(
+    Player Owner,
+    uint EntityId,
+    bool AffectedByFlasks,
+    Func<ushort, bool>? HasExistingBuff = null);
+
+/// <summary>Context passed to <see cref="GameEvents.CompanionBuffEffects"/> when syncing a companion's gear-driven
+/// buffs.</summary>
+public readonly record struct CompanionBuffSync(
+    Player Owner,
+    uint EntityId,
+    IReadOnlyDictionary<uint, int> Stats,
+    bool AffectedByFlasks = false,
+    Func<ushort, bool>? HasExistingBuff = null);
+
 /// <summary>What an area's first message carries for a module: terrain data, achievement sets.</summary>
 public sealed record AreaHeader(byte[]? Terrain, IReadOnlyList<byte>? AchievementSets)
 {

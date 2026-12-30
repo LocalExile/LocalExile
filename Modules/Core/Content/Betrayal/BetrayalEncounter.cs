@@ -73,6 +73,11 @@ public sealed partial class BetrayalEncounter
         public readonly SyndicateBanner Banners = new();
         public List<AmbushPoint>? Ambushes;
         public double NextAmbushCheck;
+        public float[]? ResearchHp;
+        public double ResearchLastTick;
+        public double ResearchLastBroadcast;
+        public uint InterventionTaserNetId;
+        public uint[] ResearchPulseTotemIds = [];
         public bool Reinforcement;
         public Saved? Snapshot;
     }
@@ -88,6 +93,8 @@ public sealed partial class BetrayalEncounter
         public Reflectors? Beams { get; init; }
         public Rage? Rage { get; init; }
         public Arrival? Callout { get; init; }
+        public uint InterventionTaserNetId { get; init; }
+        public uint[]? ResearchPulseTotemIds { get; init; }
     }
     const string SaveKey = "Betrayal.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
@@ -101,6 +108,8 @@ public sealed partial class BetrayalEncounter
         Caravans = live.Caravans,
         Rage = live.Rage,
         Callout = live.Callout,
+        InterventionTaserNetId = live.InterventionTaserNetId,
+        ResearchPulseTotemIds = live.ResearchPulseTotemIds.Length == 0 ? null : [.. live.ResearchPulseTotemIds],
         Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
     };
 
@@ -154,7 +163,9 @@ public sealed partial class BetrayalEncounter
                     ? s.Run with { Stage = BetrayalRun.Stage.Chosen, Failed = true } : s.Run))
                 {
                     Reinforcement = s.Reinforcement, Kneel = s.Kneel, Pending = s.Pending, Revive = s.Revive, Beams = s.Beams,
-                    Rage = s.Rage, Callout = s.Callout, Waves = s.Waves ?? [], Caravans = s.Caravans, Snapshot = s,
+                    Rage = s.Rage, Callout = s.Callout, InterventionTaserNetId = s.InterventionTaserNetId,
+                    ResearchPulseTotemIds = s.ResearchPulseTotemIds ?? [],
+                    Waves = s.Waves ?? [], Caravans = s.Caravans, Snapshot = s,
                     CheckWalls = s.Run.Plan is { Job: Job.Fortification, MastermindStage: 0 }
                 })];
             });
@@ -533,7 +544,7 @@ public sealed partial class BetrayalEncounter
         if (activeFight && all[0].Run.Plan.Raid == null)
         {
             if (all[0].Run.Plan.Job == Job.Research && all[0].Run.Research != null)
-                await SyncResearchHud(player, all[0].Run, only: player);
+                await SyncResearchHud(player, all[0].Run, only: player, liveHp: all[0].ResearchHp);
             else if (all[0].Run.Plan.Job == Job.Transportation
                 && all[0].Run.TransportState(AreaTime(player)) is { Travel: { StoppedAt: null } route, Fraction: var frac })
                 await SyncTransportHud(player, (float)frac, (float)(1.0 / Math.Max(0.05, route.Seconds)), only: player);
@@ -738,7 +749,7 @@ public sealed partial class BetrayalEncounter
         {
             bool fighting = all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight);
             double now = AreaTime(player);
-            if (fighting && await ResearchFailed(player, primary.Run, now)) await Retreat(player, all);
+            if (fighting && await ResearchFailed(player, primary, now)) await Retreat(player, all);
             else if (await AdvanceBeams(player, primary, now, fighting) || primary.Run.Research != lab)
                 Persist(player, primary);
         }
@@ -977,6 +988,7 @@ public sealed partial class BetrayalEncounter
         {
             if (plan.Job == Job.Research) await StartResearch(player, live);
             if (plan.Job == Job.Transportation) await StartCarts(player, run);
+            if (plan.Job == Job.Intervention) await SpawnInterventionTaserNet(player, live, cell);
             var rng = new Random(AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed) ^ 0x5245494e);
             if (Reinforcements(MapModsOf(player)?.Get(Stat.MapBetrayalSecondaryTargetAmountPlusPct) ?? 0, rng))
             {
@@ -1164,7 +1176,7 @@ public sealed partial class BetrayalEncounter
         bool cleared = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated);
         if (cleared && plan.Job == Job.Fortification) await ClearFort(player);
         if (cleared && plan.Raid == null && plan.Job == Job.Research && all[0].Run.Research != null)
-            await ClearResearchHud(player);
+            await ClearResearchHud(player, all[0].Run, all[0].ResearchHp);
         if (cleared && !instance.ContentState.ContainsKey(FailedKey))
         {
             if (Owner(player) is { } owner)

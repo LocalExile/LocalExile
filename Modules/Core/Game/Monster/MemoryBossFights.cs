@@ -310,9 +310,9 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
         var damage = DamagePacket.Of(cold ? DamageType.Cold : DamageType.Lightning, attack.Damage.MinTotal, attack.Damage.MaxTotal);
         var beam = new ArenaBeam(target, new(initial, now), source, cube, visual, cold, now + BeamFireDelay,
             attack with { Damage = damage, Spell = true });
+        if (!TrackEffect(visual, now + life)) return;
         beams.Add(beam);
         var link = beam.VisualAt(cold ? (ushort)597 : (ushort)596);
-        effects.Add((visual, now + life));
         await All(InstanceEntities.CreateObject(visual, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), link.Blob()));
         await All(InstanceProtocol.EnterWakeZone(visual));
     }

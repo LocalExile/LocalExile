@@ -283,7 +283,7 @@ public static partial class MapEssences
     static async Task<bool> ReleaseBoss(Player player, Area area, Monolith monolith)
     {
         if (monolith.Stage >= 4 || monolith.Monster != 0 || Monsters.Find(monolith.Variety) is not { Supported: true } variety) return false;
-        byte level = (byte)AreaLevel(player);
+        byte level = UniqueMapFloors.LevelAt(player, (byte)AreaLevel(player), monolith.X);
         var mods = MapEssenceCatalog.Mods(player, variety, level, monolith.Essences);
         var essenceKit = EssenceKit(player, variety, level, monolith.Essences, mods);
         RemoveEncasedPreviews(player, monolith);

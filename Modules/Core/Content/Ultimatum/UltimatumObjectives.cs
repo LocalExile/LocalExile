@@ -9,9 +9,12 @@ public sealed partial class UltimatumModule
 {
     static readonly string[] UltimatumConquerRadiusInputs = ["radius_inc_pct"];
 
-    /// <summary>A stone circle's radius in cells before modifiers. The client has no number for it. koh_zone.ao, the
-    /// art the CaptureRune type names, scales a mesh of radius 100 by 2.525: 250 world units.</summary>
-    const double BaseCircleRadius = 23;
+    /// <summary>A stone circle's capture radius in cells before modifiers. The client's rune arrow (`0x1417619f0`)
+    /// turns off closer than 20 cells to a circle's centre and back on at 21 or more (`0x1415e42b0`), and modifiers
+    /// don't change that. At the base radius the ring and pillars are drawn at 20 and capture reaches 21, inclusive;
+    /// modifiers scale both.</summary>
+    const double BaseCircleRadius = 21;
+    const double DrawnCircleRadius = 20;
 
     static double ComputeUltimatumConquerRadius(int radiusIncPct)
     {
@@ -57,8 +60,9 @@ public sealed partial class UltimatumModule
     // (koh_altar01.ao): the circle on the ground and a pillar on its edge.
     static string? circleArt, pillarArt;
     const int CirclePillars = 8;
-    /// <summary>koh_zone_altars.pet draws the ring with a mesh of radius 100 scaled by 1.4, in world units.</summary>
-    const double CircleArtRadius = 140;
+    /// <summary>The ring's scale when drawn at <see cref="DrawnCircleRadius"/>: at this scale it reached about 20 cells
+    /// from the centre in game, where the rune arrow turns off.</summary>
+    const double DrawnCircleScale = 250.0 / 140;
     // The clips of both arts' rig, koh_altar/rig.amd. The art goes on from fade_in to idle_off by itself.
     // fade_out runs for a second and ends with the art's own Delete().
     const uint CircleFadeIn = 0, CircleFadeOut = 1, CircleIdle = 2, PillarLit = 3;
@@ -409,6 +413,7 @@ public sealed partial class UltimatumModule
             marks = live.Marks;
         }
         if (added) Keep(p, live);
+        double drawn = state.CircleRadius * DrawnCircleRadius / BaseCircleRadius;
         for (int i = 0; i < marks.Length; i++)
         {
             var circle = state.Circles[i / each]; uint id = marks[i];
@@ -421,12 +426,12 @@ public sealed partial class UltimatumModule
             {
                 double angle = Math.Tau * order / CirclePillars;
                 var (x, y) = order == 0 ? (0, 0) : (Math.Cos(angle), Math.Sin(angle));
-                var effect = new EffectObject((int)Math.Round(circle.X + x * state.CircleRadius),
-                    (int)Math.Round(circle.Y + y * state.CircleRadius), order == 0 ? ring : pillar)
+                var effect = new EffectObject((int)Math.Round(circle.X + x * drawn),
+                    (int)Math.Round(circle.Y + y * drawn), order == 0 ? ring : pillar)
                 {
                     // A pillar faces the middle.
                     Rotation = order == 0 ? 0 : (float)Math.Atan2(-x, y),
-                    Scale = order == 0 ? (float)(state.CircleRadius * (250.0 / 23) / CircleArtRadius) : 1,
+                    Scale = order == 0 ? (float)(drawn / DrawnCircleRadius * DrawnCircleScale) : 1,
                     AnimatedFlags = 8, AnimationId = order > 0 && !lit ? CircleFadeIn : clip,
                 };
                 if (!await CreateInView(p, view, id, () => ShowEffect(p, id, effect,

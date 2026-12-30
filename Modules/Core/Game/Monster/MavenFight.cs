@@ -29,7 +29,7 @@ abstract class MavenActorFight(uint id, SpawnedMonster boss, Player player) : At
         {
             double gap = Math.Max(0, now - previous);
             busyUntil += gap;
-            for (int i = 0; i < effects.Count; i++) effects[i] = (effects[i].Id, effects[i].Ends + gap);
+            ShiftEffectDeadlines(gap);
             Resume(gap);
         }
         lastStep = now;
