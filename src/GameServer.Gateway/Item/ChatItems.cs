@@ -7,6 +7,7 @@ using GameServer.Core.Protocol.Instance;
 public static class ChatItems
 {
     const int MaxSockets = 6;
+    const int MaxItemDepth = 8;
 
     static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
@@ -21,17 +22,23 @@ public static class ChatItems
             // A link from an older gateway must show the sender's jewel, even inside a socket.
             return CharacterSaves.FromSaved(Known(saved, catalog), catalog, recoverEmptyEyes: false).Wire();
         }
-        catch (Exception e) when (e is JsonException or IOException or ArgumentException or InvalidOperationException or OverflowException) { return null; }
+        catch (Exception e) when (e is JsonException or IOException or InvalidDataException
+            or ArgumentException or InvalidOperationException or OverflowException) { return null; }
     }
 
     // What FromSaved takes on trust from a save of this server.
-    static bool Possible(CharacterSaves.SavedItem item, bool socketable)
+    static bool Possible(CharacterSaves.SavedItem item, bool socketable, int depth = 1)
     {
+        // Bound the whole item tree before Known and FromSaved walk the same children.
+        if (depth > MaxItemDepth || item.Mods?.Any(m => m is not { Id: not null, Values: not null }) == true) return false;
         var sockets = item.Sockets ?? [];
         if (sockets.Count > (socketable ? MaxSockets : 0)) return false;
         if (item.Links is { } links && (links.Contains((byte)0) || links.Sum(n => n) != sockets.Count)) return false;
-        if (item.SkinTransferSource is { } donor && (!socketable || donor.SkinTransferSource is not null || !Possible(donor, socketable: true))) return false;
-        return sockets.All(s => Enum.IsDefined(s.Colour) && (s.Gem is null || Possible(s.Gem, socketable: false)));
+        if (item.OriginalItem is { } original && !Possible(original, socketable, depth + 1)) return false;
+        if (item.SkinTransferSource is { } donor
+            && (!socketable || donor.SkinTransferSource is not null || !Possible(donor, socketable: true, depth + 1))) return false;
+        return sockets.All(s => s is not null && Enum.IsDefined(s.Colour)
+            && (s.Gem is null || Possible(s.Gem, socketable: false, depth + 1)));
     }
 
     static CharacterSaves.SavedItem Known(CharacterSaves.SavedItem item, ItemCatalog catalog) => item with
@@ -41,6 +48,7 @@ public static class ChatItems
         AlternateQualityType = item.AlternateQualityType is byte quality && catalog.IsAlternateQuality(quality) ? quality : null,
         GemVariant = catalog.ByHash(item.Type) is { } type && catalog.Gem(type) is { } gem && item.GemVariant >= 0 && item.GemVariant < gem.Variants.Count ? item.GemVariant : 0,
         Sockets = item.Sockets?.Select(s => s with { Gem = s.Gem is null ? null : Known(s.Gem, catalog) }).ToList(),
+        OriginalItem = item.OriginalItem is null ? null : Known(item.OriginalItem, catalog),
         SkinTransferSource = item.SkinTransferSource is null ? null : Known(item.SkinTransferSource, catalog),
     };
 }
