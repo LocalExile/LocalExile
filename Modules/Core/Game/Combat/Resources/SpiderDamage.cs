@@ -45,6 +45,7 @@ public static partial class Game
             WeaponTypedIncreases: inputs.WeaponTypedIncreases)
         {
             Armed = inputs.Armed, Claw = inputs.Claw, OffHand = offHand, HitIntensityMore = SupportedHitIntensityMore(inputs),
+            WeaponClass = inputs.Attack && !inputs.Secondary ? inputs.WeaponClass ?? "" : null,
             BurningWeaponMeleeBonus = inputs.BurningWeaponMeleeBonus,
             ReleaseAilmentMore = inputs.ReleaseAilmentMore,
             ProjectileAttackHitIncrease = inputs.Attack && inputs.Projectile
@@ -169,7 +170,8 @@ public static partial class Game
         var owner = source.Owner ?? Program.ActingPlayer.Value;
         var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, conversion, Get, Get,
             ailmentIncreased, player: owner), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
-        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile, player: owner);
+        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local,
+            projectileAttack: source.Attack && source.Projectile, player: owner, weaponClass: source.WeaponClass);
         poison = poison.ScaleDamage(source.PoisonFactor);
         var bleed = source.Attack ? BleedSettings(rows, hand, Get, source.Local, source.Melee, source.Bow,
             projectileAttack: source.Projectile, player: owner) : MonsterIgnites.Settings.None;

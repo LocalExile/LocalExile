@@ -866,6 +866,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Infernal Blow charges detonate on expiry or the sixth charge, and marked corpses explode in a separate radius;
   Immolation charges the attacker.
 - Poison contact uses the captured damage for the target's active ailments and vines, and reads recent poison at impact.
+  Critical poison chance keeps the attacking weapon's class when a target condition causes a recalculation.
 - Pestilent Strike spreads poison damage left at death as a chaos debuff even if a cleanse follows a lethal ignite.
 - Lightning Strike of Arcing resolves the melee strike and the bolt's escalating chain damage.
   Docs: [11](../docs/protocol/11-skills.md).

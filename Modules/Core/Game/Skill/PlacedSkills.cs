@@ -552,7 +552,9 @@ public static partial class Game
         SupportedHitInputs inputs, SkillCatalog.Unarmed? weapon, bool offHand)
     {
         // Profile can run again after a weapon swap. Resolve the default main hand while placing the device.
-        weapon ??= inputs.Attack ? WeaponFor(player) : null;
+        weapon = inputs.Attack ? weapon ?? WeaponFor(player) : null;
+        // A null weapon class lets poison read the live hand. Keep an empty hand empty after a swap.
+        if (weapon is { ItemClass: null }) weapon = weapon with { ItemClass = "" };
         bool nonAttack = !inputs.Attack;
         string hand = nonAttack ? "spell" : offHand ? "off_hand" : "main_hand";
         bool spell = inputs.Plan.Kind == SkillHitKind.Spell;
@@ -575,7 +577,7 @@ public static partial class Game
             Spider = CaptureSpiderDamage(player, inputs, AddedEffectiveness(player, gem.Effect, gem.Level), context: true,
                 local: weapon?.LocalSources, bow: false, offHand: offHand, forMarkedTarget: true),
             WeaponLocal = inputs.Attack ? inputs.WeaponStats : null,
-            WeaponClass = inputs.Attack ? inputs.WeaponClass : null,
+            WeaponClass = weapon?.ItemClass,
             OffHand = offHand,
             NormalWithBaseChaos = paid => Profile(0, paid),
             BlindedWithBaseChaos = paid => Profile(additionalIncreased, paid),
