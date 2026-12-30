@@ -1608,7 +1608,8 @@ public sealed class AreaFrames
     {
         lock (gate)
         {
-            if (running || stopping || restartPending || members.Count > 0) return;
+            if (running || stopping || restartPending || offFrameRunning > 0
+                || offFramePending is { Count: > 0 } || members.Count > 0) return;
             cachedSnapshot = [];
             cachedSnapshotVersion = -1;
             cachedPlayers = [];
@@ -1638,7 +1639,8 @@ public sealed class AreaFrames
             ringCount = 0;
             areaToClose = Area;
         }
-        areaToClose?.ReleaseOnClose();
+        if (areaToClose is not null)
+            RunOrDefer(areaToClose, static a => a.ReleaseOnClose());
     }
 
     /// <summary>The frame budgets kept since <see cref="BeginBudgetRecording"/>, oldest first.</summary>

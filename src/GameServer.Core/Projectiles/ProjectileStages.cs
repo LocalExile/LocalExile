@@ -172,7 +172,7 @@ public sealed partial class ProjectileRuntime
     void TargetedHits(ProjectileEntity p, ProjectileActor primary, ProjectileTargetedRecipe recipe)
     {
         long hitEvent = ++sequence;
-        if (recipe.Count > 0)
+        if (recipe.Count > 0 && double.IsFinite(recipe.Radius) && recipe.Radius >= 0d)
         {
             var origin = primary.Position(Now);
             double radiusSq = recipe.Radius * recipe.Radius;
@@ -187,7 +187,7 @@ public sealed partial class ProjectileRuntime
                     if (a.Team == p.Use.Team || a.Key == primary.Key || a.Key == p.Use.Owner) continue;
                     var delta = a.Position(Now) - origin;
                     double distSq = delta.X * delta.X + delta.Y * delta.Y;
-                    if (distSq <= radiusSq) candidates.Add((a, distSq));
+                    if (double.IsFinite(distSq) && distSq <= radiusSq) candidates.Add((a, distSq));
                 }
                 if (candidates.Count > 1)
                     candidates.Sort(static (a, b) =>

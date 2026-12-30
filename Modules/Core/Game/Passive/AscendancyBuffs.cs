@@ -237,6 +237,9 @@ public static partial class Game
         public long ItemChanges = -1;
         public long AlsoGrantRevision = -1;
         public long SpecialSkillsRevision = -1;
+        public long ItemExtraModsRevision = -1;
+        public long ItemModsRevision = -1;
+        public long MarkerStatRevision = -1;
         public bool HardMode;
         public long DataRevision = -1;
         public long OverlayRevision = -1;
@@ -284,6 +287,9 @@ public static partial class Game
         long itemChanges = items.Changes;
         long alsoGrantRev = ClusterJewelStats.AlsoGrantHookRevision;
         long specialSkillsRev = ClusterJewelStats.SpecialSkillsRevision;
+        long itemExtraModsRev = GameEvents.ItemExtraMods.Revision;
+        long itemModsRev = ItemsFor(player).Mods.Revision;
+        long markerStatRev = AtlasClusterPassives.MarkerStatRevision;
         bool hardMode = LeagueFor(player).HardMode;
         long dataRev = GameData.Current.Revision;
         long overlayRev = GameData.OverlayRevision;
@@ -292,7 +298,11 @@ public static partial class Game
         {
             if (ReferenceEquals(cache.Items, items) && cache.ItemChanges == itemChanges
                 && cache.AlsoGrantRevision == alsoGrantRev
-                && cache.SpecialSkillsRevision == specialSkillsRev && cache.HardMode == hardMode
+                && cache.SpecialSkillsRevision == specialSkillsRev
+                && cache.ItemExtraModsRevision == itemExtraModsRev
+                && cache.ItemModsRevision == itemModsRev
+                && cache.MarkerStatRevision == markerStatRev
+                && cache.HardMode == hardMode
                 && cache.DataRevision == dataRev && cache.OverlayRevision == overlayRev
                 && ReferenceEquals(cache.ClusterSet, clusterPassives)
                 && SetMatches(clusterPassives, cache.ClusterSnapshot))
@@ -309,6 +319,9 @@ public static partial class Game
             cache.ItemChanges = itemChanges;
             cache.AlsoGrantRevision = alsoGrantRev;
             cache.SpecialSkillsRevision = specialSkillsRev;
+            cache.ItemExtraModsRevision = itemExtraModsRev;
+            cache.ItemModsRevision = itemModsRev;
+            cache.MarkerStatRevision = markerStatRev;
             cache.HardMode = hardMode;
             cache.DataRevision = dataRev;
             cache.OverlayRevision = overlayRev;
