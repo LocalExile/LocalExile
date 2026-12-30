@@ -2232,8 +2232,9 @@ public static partial class MonsterSkills
         public void Dispose() => Finish(Binding.Area.Time);
     }
 
+    // ownPct is read at release time: Berserking can grow the monster's movement speed while the charge runs.
     sealed class ChargeMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames,
-        double scale, double tail, int ownPct) : TravelMotion(monster, action, binding, frames)
+        double scale, double tail, Func<int> ownPct) : TravelMotion(monster, action, binding, frames)
     {
         public double Baseline { get; set; }
 
@@ -2304,7 +2305,7 @@ public static partial class MonsterSkills
             m.Walk.ChargesThrough = false;
             if (!m.Dead && !replaced)
                 Binding.Area.Stats.Set(Binding.Id, Stat.MovementVelocityPlusPct,
-                    m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct);
+                    m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct());
         }
     }
 
@@ -2340,7 +2341,7 @@ public static partial class MonsterSkills
             + global::Game.MonsterBerserkingStat(m, Stat.BaseMovementVelocityPlusPct);
         int ownPct = OwnPct();
         var motion = new ChargeMotion(m, action, binding, player.Frames,
-            Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct), player.LockstepActionTail, ownPct);
+            Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct), player.LockstepActionTail, OwnPct);
         double startedAt = 0, arrives = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
@@ -2392,15 +2393,6 @@ public static partial class MonsterSkills
             NotifyEnemyTravelLocked(player, m, from, startedAt + delay);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }
-        // The walk factor and the monster's own movement speed can change before this (Berserking grows once a stun has
-        // ended the run), so both are read again rather than put back as they were at the start.
-        double endFactor = m.Ailments.WalkFactor;
-        if (endFactor > 0) m.Walk.SetSpeed(motion.Baseline * endFactor, AreaTime(player));
-        else m.WalkSpeedAtZeroFactor = motion.Baseline;
-        m.Walk.ChargesThrough = false;
-        if (!player.Closed && !m.Dead)
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, OwnPct())]);
-
         try
         {
             if (!await SendMonsterAction(player, id, m, action, Order,
