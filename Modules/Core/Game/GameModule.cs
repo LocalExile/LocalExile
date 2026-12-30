@@ -87,6 +87,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MtxStatisticTracking.Unload();
         global::Game.ClearAllLockstepPreFramesOnUnload();
         global::MapStrongboxes.RetireWaves();
+        global::Game.BugReports.RegisterHandlers(null, null);
         RuleTables.Empty();
     }
 
@@ -221,6 +222,9 @@ public sealed class GameModule : IModule, IDisposable
     {
         GameData.Validating.Add(module.Manifest.Id, EffectRules.Validate);
         LoadData();
+        global::Game.BugReports.RegisterHandlers(
+            static (player, request, ct) => BugReportService.Default.CaptureAsync(player, request, ct),
+            static (player, id, ct) => BugReportService.Default.SubmitAsync(player, id, ct));
         global::MtxStatisticTracking.Register(module.Manifest.Id);
         module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
         module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
@@ -357,6 +361,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ResumeAstralDaemons);
         GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.RestartAstralDaemons);
+        GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.RestartHybridWidows);
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(Rules.TickHybridWidows));
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapMavenFollower.ForArea);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.MapMavenFollower.Leaving(player));
@@ -535,6 +541,8 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::Yugul.CleanupOnUnload());
         module.Lifetime.Own(global::Arakaali.CleanupOnUnload());
         module.Lifetime.Own(global::DepravedTrinity.CleanupOnUnload());
+        GameEvents.MonsterKilled.Add(id, global::DepravedTrinity.OnMonsterKilled);
+        GameEvents.Kill.Add(id, global::DepravedTrinity.OnKill);
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::DepravedTrinity.Use);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::DepravedTrinity.PlayerStats);
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DepravedTrinity.Leaving(player));

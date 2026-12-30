@@ -163,9 +163,9 @@ public static partial class BanditChoices
     static bool CanHoldFor(Player player, Bandit bandit)
     {
         if (!Available(player, bandit)) return false;
-        if (player.Character.HasQuestFlag(bandit.Killed)) return bandit == Kraityn;
+        if (player.Character.HasQuestFlag(bandit.Killed)) return true;
         // A Book of Reform changes the reward without changing who survived the quest.
-        return bandit == Kraityn && player.Character.HasQuestFlag(bandit.Ally)
+        return player.Character.HasQuestFlag(bandit.Ally)
             || player.Character.HasQuestFlag(bandit.Reward) || !Finished(player.Character.HasQuestFlag);
     }
 
@@ -233,9 +233,10 @@ public static partial class BanditChoices
 
     static bool CallsVote(NpcCatalog.Talk talk) => talk.Script.Contains("BanditCallVote", StringComparison.Ordinal);
 
-    // KraitynAttacks (NPCTalk 255) also calls BanditCallVote. A returning killer has no new allegiance to choose.
+    // Kraityn (NPCTalk 255), Alira (NPCTalk 295), and Oak (NPCTalk 219) each have a voiced rematch row requiring
+    // their Killed flag and calling BanditCallVote. A returning killer has no new allegiance to choose.
     static bool Rematch(Bandit bandit, NpcCatalog.Talk talk) =>
-        bandit == Kraityn && talk.RequiredFlags.Contains(bandit.Killed) && CallsVote(talk);
+        talk.RequiredFlags.Contains(bandit.Killed) && CallsVote(talk);
 
     static bool CanChoose(Player player, Bandit bandit, NpcCatalog.Talk talk) =>
         Rematch(bandit, talk) ? player.Character.HasQuestFlag(bandit.Killed)
@@ -809,33 +810,47 @@ public static partial class BanditChoices
         // One area record reaches every observer in the frame. Outside it, send a fresh record per connection.
         bool Present(Player r) => !r.Closed && !r.LeavingArea && ReferenceEquals(r.Instance, instance)
             && !r.Connection.WorldOutput.Closed;
-        var areaSender = recipients.FirstOrDefault(r => Present(r) && r.Area.Owned && r.Connection.WorldOutput.Started);
-        async Task ShowFight(Player recipient)
+        bool AreaSender(Player r) => Present(r) && r.Area.Owned && r.Connection.WorldOutput.Started;
+        async Task<bool> TryAreaPublish(Player sender, byte[] bytes, string log)
         {
-            async Task Publish(byte[] bytes, string log)
+            if (!AreaSender(sender)) return false;
+            try
             {
-                if (areaSender is null && !recipient.Connection.Connected)
+                bool sent = await SendWorldRecord(sender, leaderId, () => bytes, log);
+                return sent && !sender.Closed && !sender.LeavingArea && !sender.Connection.WorldOutput.Closed;
+            }
+            catch (Exception ex) when (ConnectionEnded(ex)) { return false; }
+        }
+        async Task PublishPerConnection(byte[] bytes, string log)
+        {
+            foreach (var recipient in recipients)
+            {
+                if (!Present(recipient)) continue;
+                if (!recipient.Connection.Connected)
                 {
                     await SendTo(recipient, bytes, log);
-                    return;
+                    continue;
                 }
                 try { await SendWorldRecord(recipient, leaderId, bytes, log); }
                 catch (Exception ex) when (ConnectionEnded(ex)) { }
             }
-
-            if (fight.DrawWeapons)
-                await Publish(InstanceProtocol.SetStance(leaderId, 0, InstanceProtocol.WorldOrderKey(leaderId), 0xa001),
-                    "0x01b5 Kraityn leaves his relaxed stance");
-            if (fight.DialogueComponent >= 0)
-                await Publish(InstanceNpcs.DialogueAvailability(leaderId, (byte)fight.DialogueComponent, false),
-                    $"0x02bc {bandit.Name} stops talking and fights");
+        }
+        async Task Publish(byte[] bytes, string log)
+        {
+            foreach (var candidate in recipients)
+            {
+                if (!AreaSender(candidate)) continue;
+                if (await TryAreaPublish(candidate, bytes, log)) return;
+            }
+            await PublishPerConnection(bytes, log);
         }
 
-        if (areaSender is not null)
-            await ShowFight(areaSender);
-        else
-            foreach (var recipient in recipients)
-                if (Present(recipient)) await ShowFight(recipient);
+        if (fight.DrawWeapons)
+            await Publish(InstanceProtocol.SetStance(leaderId, 0, InstanceProtocol.WorldOrderKey(leaderId), 0xa001),
+                "0x01b5 Kraityn leaves his relaxed stance");
+        if (fight.DialogueComponent >= 0)
+            await Publish(InstanceNpcs.DialogueAvailability(leaderId, (byte)fight.DialogueComponent, false),
+                $"0x02bc {bandit.Name} stops talking and fights");
     }
 
     static async Task BroadcastVote(VoteBroadcast broadcast)

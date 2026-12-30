@@ -78,10 +78,15 @@ static class AbyssLich
         }
         if (!player.Instance.ContentState.TryAdd(ChestsKey, JsonSerializer.Serialize(chests))) return;
         // Every player in the area sees them, not only the killer.
-        kill.Later(async () =>
+        var instance = player.Instance;
+        kill.Later(() => Task.WhenAll(instance.PlayersExcept(0).Select(PublishRewards)));
+
+        static async Task PublishRewards(Player member)
         {
-            foreach (var viewer in player.Frames.Players().Append(player).Distinct()) await Entered(viewer);
-        });
+            // A failed viewer must not cancel later kill callbacks or the killer's rewards.
+            try { await Entered(member); }
+            catch (Exception ex) when (AbyssEncounter.IsOutputFailure(member, ex)) { }
+        }
     }
 
     /// <summary>The Consort of the Depths guarding Ulaman's pit chamber (Monsters.Population places it) drops 2-3 Abyss
@@ -92,7 +97,8 @@ static class AbyssLich
         if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
         int level = Math.Clamp(MapRunOf(player)?.Area.Level ?? ServerLevels.PlayedLevel(player.Layout.Id, player.Seed), 1, 100);
         var rng = AreaRng(player);
-        var jewels = ItemsFor(player).All.Where(t => t.Supported && t.Class == "AbyssJewel" && t.DropLevel <= level).ToArray();
+        var jewels = ItemsFor(player).All
+            .Where(t => t.Supported && t.DropLevel <= level && AbyssJewels.CanRollAffixes(t)).ToArray();
         if (jewels.Length == 0) return;
         var rolls = RollsFor(player);
         var placed = new List<(uint, WorldItemObject, string)>();
@@ -149,6 +155,11 @@ static class AbyssLich
     static List<Chest>? Planned(Player player) =>
         player.Instance?.ContentState.TryGetValue(ChestsKey, out var text) == true ? JsonSerializer.Deserialize<List<Chest>>(text) : null;
 
+    internal static Task RestoreRewardReturn(Player player) =>
+        InArena(player) && Planned(player) is [var first, ..]
+            ? AbyssEncounter.ShowRewardReturn(player, (first.X, first.Y))
+            : Task.CompletedTask;
+
     /// <summary>Creates the planned chests this area does not show yet (after the kill, and for a player coming back; an opened one comes opened).</summary>
     public static async Task Entered(Player player)
     {
@@ -173,6 +184,8 @@ static class AbyssLich
             }
         }
         finally { arena.Gate.Release(); }
+        if (chests.Count > 0)
+            await AbyssEncounter.ShowRewardReturn(player, (chests[0].X, chests[0].Y));
     }
 
     /// <summary>GameEvents.ObjectUse: a click on one of the Lich's chests walks up to it and opens it once for the instance.</summary>

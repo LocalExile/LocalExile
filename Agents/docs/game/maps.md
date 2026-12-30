@@ -267,6 +267,10 @@ The server estimates that radius at 40 cells.
 Simulacrum projects the native early, middle and late flask-drain affixes into each wave's monsters.
 A successful roll on a hit removes one charge from an equipped flask that has a charge.
 
+A Mark on the player, from `MonsterModApplyRandomMark` or Nightmare Marked Ground, acts on monster hits: Assassin's
+adds critical chance and multiplier, Warlord's gives the attacker leech from attack hits and may double a stun,
+Poacher's gives the attacker life on an attack hit and lowers the player's physical damage reduction.
+
 Map Thorns can be evaded, blocked, and mitigated by armour and resistances (poewiki Thorns).
 The server estimates the accuracy as the monster's and the block as attack block.
 A blocked packet keeps the player's "damage taken from blocked hits" share.
@@ -291,3 +295,5 @@ Client tables behind the Nightmare-only mods (column meanings estimated where no
   follow the boss estimates. Overlapping runes share one exposure and one recovery penalty per player.
 - Mod 6160 gives rares monster mod 6105. Spawner 10306 has GE 3604 for a single apparition (10307), with GE 6094,
   6107 and 6091. Order, cadence, reach and the projectile's constant travel speed are estimates.
+- Applied Nightmare-only mods: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
+  Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes are estimated.

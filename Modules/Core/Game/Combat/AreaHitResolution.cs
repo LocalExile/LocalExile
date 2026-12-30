@@ -214,13 +214,17 @@ public static partial class Game
             && RandomRolls.Chance(chance, 100, AreaRng(player));
         bool captureHandHits = offInputs is not null && primaryChills != secondChills;
 
+        // A mirage's area hit takes no SkillDamageContext, unlike its projectiles and target-dependent hits.
+        double mirageMore = state.MirageProxy
+            ? CoveredInSpidersMore(playerStats.GetValueOrDefault(global::Stat.CoveredInSpidersDamagePlusPctFinal)) : 1;
+
         DamagePacket Hit(long increased, out SweepHandHits? handHits, bool? burning = null)
         {
             SweepHandHits? capturedHands = null;
             DamagePacket HandHit(SupportedHitInputs inputs) => SupportedHitFrom(
                 burning is bool active ? inputs with
                 { BurningWeaponMeleeBonus = active ? inputs.BurningWeaponMeleeModifier : 0 } : inputs,
-                suppress: !state.MirageProxy, additionalIncreased: increased);
+                suppress: !state.MirageProxy, additionalIncreased: increased).Scale(mirageMore);
             var hit = shield is not null ? HandHit(capturedInputs)
                 : SupportedSwingHit(player, skillId, state.Hand, w =>
                 {
@@ -1094,7 +1098,9 @@ public static partial class Game
                         MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules), at,
                         allyAt: state.ProxyActor?.At, ignoresProximityShield: snap.IgnoresProximityShield,
                         cannotKill: (critical ? snap.CullCritical : snap.CullNormal).PreventsKill(m, at),
-                        byMinion: state.MirageProxy, skillStats: skillStats, meleeKill: snap.IsMeleeSkill);
+                        byMinion: state.MirageProxy, skillStats: skillStats, meleeKill: snap.IsMeleeSkill,
+                        onAccepted: hallowingFlame is null ? null
+                            : HallowConsumeAction(player, m, hallowingFlame, at));
                 var fromPos = state.ProxyActor?.At ?? player.Walk.Position(at);
                 var targetPos = m.Walk.Position(at);
                 return new(null, hitCode, 0, critical, null, null, null, "", "", default, null, StopLoop: false,

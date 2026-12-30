@@ -83,9 +83,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Historical LocalExile controls verify chase response, turning, pacing and native pause; this port awaits a rerun.
   Automated cadence and lifecycle checks retain interruption and stage-completion guards.
   Ordinary Melee follows resolved native clip clocks, including slow spans and published action-speed changes.
-- **Start:** the systems the 74 unsupported monster mods need (auras on allies, retaliation and on-death skills, ailments and
-  curses on the player; [14](../docs/protocol/14-monster-packs.md) §5), live calibration and passivity retest of
-  Act 1–10 boss controllers,
+- **Start:** the systems the 14 unsupported monster mods need ([14](../docs/protocol/14-monster-packs.md) §5), live
+  calibration and passivity retest of Act 1–10 boss controllers,
   ground sampling on mixed tiles and pack draw order, the varieties with BlightTower components
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses
   (Marceus), and wiring campaign Bestiary, Blight, Delirium and Vaal Side Area encounters once their league
@@ -107,8 +106,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Compare hired follower attack timing and ground effects with rendered encounters at different attack speeds.
   Emerge monsters: the official emerge distance and whether a pack rises together are unknown (the server's `.ais`
   files); types whose Transitionable lists more states (SpiderBoss: 3) are still created risen.
-  Corpse consumers still need authoritative final-death registration and identity; one-use consumption exists only as
-  Deathrattle's `SpawnedMonster.CorpseConsumed` flag, with no reservation shared between consumers.
+  Corpse consumers still need authoritative final-death registration and identity. One-use consumption is the
+  `SpawnedMonster.CorpseConsumed` flag. Revivals also share a reservation (`Game.MapRevives` / `MarkRaised`): restless
+  dead, revive-once, Synthesised allies, Soul Conduit, Revive Undead and Fleshrend raises ask it before taking a body.
+  The Strongbox revive does not ask (`StrongboxDaemonSpells.cs`). Eating, offerings, spectre raises, explosions and
+  player skills check the flag, not the reservation. A queued revival that pays nothing (restless dead
+  or a Valdo reviving pack) does not keep the body from the Synthesised ally and revive-once: they take it,
+  whichever kill handler ran first.
   Preserve zero-Life, type, spectre and owned restrictions; dead snapshots also need Actor's conditional death bytes.
   Check every new component with `scripts/re/frida/check-components.js`.
   Extend contact timing to off-hand/special actions only after resolving their actual AO, animation category and

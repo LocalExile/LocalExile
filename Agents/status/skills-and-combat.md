@@ -1024,6 +1024,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Animated Guardian keeps its equipment on death and is unavailable in that non-hideout instance.
 - Skitterbots with The Arkhon's Tools (not checked live): the third bot, whose aura Scorches, and the bots' auras on
   their own player too, Profane Proxy's hex included.
+- Skitterbot gem bots that are defensive (e.g. Meat Shield) seek only within 30 of the player (not checked live).
+- A golem, summoned or reservation minion whose move leg is cut waits no longer than the leg (not checked live).
 - Summons: quality, source recovery, spell repeats, and enemy-seeking undamageable Skitterbots; mines and traps
   Revenants consume nearby allies, Smiting Guardians use Smite, and Slamming Zombies attack between slams.
   (including Fire Trap proxy stats, detonation aim, burning-enemy bonus, throw clamping, and lockstep timing).

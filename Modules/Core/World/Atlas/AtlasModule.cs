@@ -12,6 +12,24 @@ public sealed class AtlasModule : IModule
 {
     /// <summary>Maximum passive points from normal map bonus objectives (100), Nightmare/T17 maps (5), and total retail 3.29 cap.</summary>
     internal const int MapCompletionPoints = 100;
+
+    internal static IReadOnlyList<Player>? BossRecipientsAtDeath(Player player, string variety)
+    {
+        if (!EldritchInfluence.IsPrimordialBoss(variety)
+            && !AtlasFeature.IsPinnacleOrAtziriBoss(player.Layout.Id, variety)) return null;
+        var peers = new List<Player>();
+        bool sawPlayer = false;
+        foreach (var peer in player.Instance?.PlayersSnapshot ?? [])
+        {
+            if (ReferenceEquals(peer, player)) sawPlayer = true;
+            if (peer.HasClient && peer.Connection.PlayerSent
+                && AtlasFeature.EligibleForBossProgress(peer, player))
+                peers.Add(peer);
+        }
+        if (!sawPlayer && AtlasFeature.EligibleForBossProgress(player, player))
+            peers.Insert(0, player);
+        return peers;
+    }
     internal const int NightmareMapPoints = 5;
 
     /// <summary>Computes the character's earned Atlas Passive Skill Points from all 3.29 sources:
@@ -338,11 +356,13 @@ public sealed class AtlasModule : IModule
             int n = await AtlasFeature.EnsureUnlocked(player);
             await PlayerOf(player).Tell(n == 0 ? "Atlas: beacons and invitations already unlocked." : $"Atlas: granted {n} beacon/invitation flag(s).");
         });
+        GameEvents.KillRecipients.Add(module.Manifest.Id, BossRecipientsAtDeath);
         GameEvents.MonsterKilled.Add(module.Manifest.Id, async kill =>
         {
             await EldritchAltars.OnMonsterKilled(kill.Player, kill.Monster);
             await CompleteMapOnBossKill(kill.Player, kill.Monster);
-            await AtlasFeature.RecordPinnacleBossFlags(kill.Player, kill.Monster, InstanceClients(kill.Player));
+            await AtlasFeature.RecordPinnacleBossFlags(kill.Player, kill.Monster,
+                kill.Monster.RecipientsAtDeath ?? InstanceClients(kill.Player));
             await EnvoyEncounters.OnBossKilled(kill.Player, kill.Monster);
             await MavenWitnessing.OnMonsterKilled(kill.Player, kill.Monster);
         });
@@ -358,13 +378,13 @@ public sealed class AtlasModule : IModule
         {
             if (kill.PlayerKill) return;
             var monster = global::Game.ModMonster(kill.Monster, kill.At);
-            bool eldritchOrBoss = EldritchInfluence.ContextOf(kill.Player) is { } eCtx
-                && EldritchInfluence.IsEldritchMonster(eCtx, monster.ObjectId, kill.VarietyId)
-                || kill.VarietyId is EldritchInfluence.InfiniteHungerVariety
-                    or EldritchInfluence.BlackStarVariety
-                    or EldritchInfluence.EaterOfWorldsVariety
-                    or EldritchInfluence.SearingExarchVariety;
-            if (eldritchOrBoss)
+            if (EldritchInfluence.IsPrimordialBoss(kill.VarietyId))
+            {
+                var peers = kill.RecipientsAtDeath ?? BossRecipientsAtDeath(kill.Player, kill.VarietyId)!;
+                kill.Later(() => EldritchAltars.ProcessMonsterKill(kill.Player, monster, peers));
+            }
+            else if (EldritchInfluence.ContextOf(kill.Player) is { } eCtx
+                && EldritchInfluence.IsEldritchMonster(eCtx, monster.ObjectId, kill.VarietyId))
                 kill.Later(() => EldritchAltars.OnMonsterKilled(kill.Player, monster));
             if (AtlasProgress.OfArea(kill.Player.Layout.Id) is { } node
                 && node.FinalBosses.Contains(kill.VarietyId))
@@ -372,7 +392,12 @@ public sealed class AtlasModule : IModule
                 kill.Later(() => CompleteMapOnBossKill(kill.Player, monster));
             }
             if (AtlasFeature.IsPinnacleOrAtziriBoss(kill.Player.Layout.Id, kill.VarietyId))
-                kill.Later(() => AtlasFeature.RecordPinnacleBossFlags(kill.Player, monster, InstanceClients(kill.Player)));
+            {
+                var peers = kill.RecipientsAtDeath
+                    ?? BossRecipientsAtDeath(kill.Player, kill.VarietyId)
+                    ?? InstanceClients(kill.Player);
+                kill.Later(() => AtlasFeature.RecordPinnacleBossFlags(kill.Player, monster, peers));
+            }
             if (EnvoyEncounters.PostBossEnvoyForKill(kill.Player.Layout.Id, kill.VarietyId) is not null)
                 kill.Later(() => EnvoyEncounters.OnBossKilled(kill.Player, monster));
             if (kill.Player.Layout.Id is MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
@@ -548,7 +573,12 @@ public static class AtlasFeature
     // Only passive bonuses are present here. Invitation modifiers and scripted rewards are applied separately.
     internal static void FilterArenaEncounters(string areaId, Dictionary<uint, int> atlas)
     {
-        if (!IsBossDestination(areaId)) return;
+        // Reliquaries have a relic chest and no monster packs to guard an additional strongbox.
+        if (!IsBossDestination(areaId))
+        {
+            if (ReliquaryVaults.IsVault(areaId)) atlas.Remove(Stat.MapNumExtraStrongboxes);
+            return;
+        }
         atlas.Remove(Stat.MapNumExtraStrongboxes);
         atlas.Remove(Stat.MapSpawnExtraTormentSpirits);
     }
@@ -715,11 +745,16 @@ public static class AtlasFeature
     {
         if (!Saves.IsOpen || HardcoreProgressBlocked(player)) return;
         var character = player.Character;
-        List<int> missing = [.. SavedRequirements(completed, character.EarnedQuestFlag)
-            .Where(id => !character.HasLeagueQuestFlag(id))];
-        EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.Tangle, missing);
-        EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.CleansingFire, missing);
-        if (missing.Count == 0) return;
+        List<int>? missing = null;
+        if (completed.Count > 0)
+        {
+            foreach (int id in SavedRequirements(completed, character.EarnedQuestFlag))
+                if (!character.HasLeagueQuestFlag(id)) (missing ??= []).Add(id);
+        }
+        // Party credit can precede a player's first personal map completion.
+        missing = EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.Tangle, missing);
+        missing = EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.CleansingFire, missing);
+        if (missing is null) return;
         PersonalStashOf(player).ChangeLeagueQuestFlags(missing, true);
         await SyncLeagueQuestFlagsFromStash(player, missing);
     }

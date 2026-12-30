@@ -18,8 +18,9 @@ public static partial class Game
         TrimLeechLocked(player);
     }
 
+    // source: the monster that dealt the hit back (reflect, thorns, impale); null for the player's own self-damage.
     internal static void ApplySelfHitLocked(Player player, DamagePacket hit, double now, bool reflectedPhysical = false,
-        bool reflectedElemental = false)
+        bool reflectedElemental = false, SpawnedMonster? source = null)
     {
         var stats = PlayerStatValues(player);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
@@ -79,9 +80,10 @@ public static partial class Game
         RecordDivineShieldPreventedLocked(player, now, preventedPhysical, stats);
         if (!reflected) ConsumeGhostShroudOnHitLocked(player, now, stats);
         long lifeBefore = player.PlayerLife;
-        int toLife = DamagePlayerHitTyped(player, (int)taken[DamageType.Physical].Min,
+        int toLife = DamagePlayerHitFrom(player, (int)taken[DamageType.Physical].Min,
             ActorScale.Saturate((long)(taken.MaxTotal - taken[DamageType.Physical].Min - taken[DamageType.Chaos].Min)),
-            (int)taken[DamageType.Chaos].Min, now, stats, taken);
+            (int)taken[DamageType.Chaos].Min, now, stats, taken, attacker: 0, enemyHit: false,
+            reportHit: lifeBefore > 0 && GameEvents.SelfHitTaken.Any, out var report);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - toLife);
         TrimLeechLocked(player);
         if (taken.MaxTotal > 0 && player.PlayerLife > 0)
@@ -92,6 +94,8 @@ public static partial class Game
         RecentHitLifeLossOnHitLocked(player, now);
         UnhingedHitRecoveryLocked(player, now, stats);
         RecoverOnReachingLowLifeLocked(player, (uint)lifeBefore, stats);
+        if (report.Taken is { } hitTaken)
+            GameEvents.RunSelfHitTaken(new(player, source, shifted, hitTaken, report.Damage, reflected, now));
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
     }
@@ -100,7 +104,7 @@ public static partial class Game
     [ThreadStatic] static int ImmediateSelfHitDepth;
 
     static void ApplyImmediateSelfHitLocked(Player player, DamagePacket hit, double now, string deathReason,
-        bool reflectedPhysical = false, bool reflectedElemental = false)
+        bool reflectedPhysical = false, bool reflectedElemental = false, SpawnedMonster? source = null)
     {
         if (player.PlayerLife == 0 || hit.MaxTotal <= 0 || ImmediateSelfHitDepth >= MaxImmediateSelfHitDepth) return;
         using var mutation = ProjectileMutation(player, advance: false);
@@ -109,7 +113,7 @@ public static partial class Game
         try
         {
             uint lifeBefore = player.PlayerLife;
-            ApplySelfHitLocked(player, hit, now, reflectedPhysical, reflectedElemental);
+            ApplySelfHitLocked(player, hit, now, reflectedPhysical, reflectedElemental, source);
             if (!CurrentGameWork) return;
             var session = ProjectilesFor(player);
             if (lifeBefore > 0 && player.PlayerLife == 0)
@@ -253,7 +257,11 @@ public static partial class Game
         if (Stat.BaseCannotBeDamaged is var cannotBeDamaged
             && playerStats.GetValueOrDefault(cannotBeDamaged) > 0) return 0;
         var state = ResourceEffectsOf(player);
-        if (!ResourceEffectsCurrent(player, state) || player.LeavingArea) return 0;
+        if (!ResourceEffectsCurrent(player, state) || player.LeavingArea)
+        {
+            report = default; // The hit is dropped, not taken: there is nothing to report.
+            return 0;
+        }
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         int less = IncomingResourceDefences.LessTakenPct(player.Pools, Get);
         physical = IncomingResourceDefences.Taken(physical, Get, less);

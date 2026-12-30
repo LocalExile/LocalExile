@@ -218,13 +218,12 @@ public static partial class Game
         KillLootSupport.Read(skillStats).Record(target);
     }
 
-    // The flame the cuts used or, once it has been replaced or has run out, the one an ordinary hit would remove now.
+    // Consume only the specific flame stack captured by the cut when it is still active on the target.
     static void ConsumeVaalFlickerFlameLocked(Player player, SpawnedMonster target,
         HallowingFlameEntry used, double now)
     {
-        var chosen = used.Until > now && HallowingFlameStacks.TryGetValue(target, out var list) && list.Contains(used)
-            ? used : SelectHallowingFlameLocked(target, player, false, now);
-        if (chosen is not null) ConsumeHallowingFlameLocked(player, target, chosen, now);
+        if (used.Until > now && HallowingFlameStacks.TryGetValue(target, out var list) && list.Contains(used))
+            ConsumeHallowingFlameLocked(player, target, used, now);
     }
 
     static async Task SettleVaalFlickerCuts(Player player, ProjectileSession session,

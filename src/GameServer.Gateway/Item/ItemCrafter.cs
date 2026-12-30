@@ -32,7 +32,17 @@ public static class ItemCrafter
         ("enchantment", "Enchantments"),
         ("map", "Map fragments"),
         ("special", "Special modifiers"),
+        ("area", "Map, Heist and league modifiers"),
+        ("necropolis", "Necropolis (Haunted)"),
         ("legacy", "Legacy / unreferenced"),
+    ];
+
+    /// <summary>The Presence flag stats of Eldritch mods and the ClientStrings Id of the text that wraps their other
+    /// lines.</summary>
+    static readonly (string Stat, string Key)[] PresenceWrappers =
+    [
+        ("local_influence_mod_requires_unique_monster_presence", "InfluenceStatConditionPresenceUniqueMonster"),
+        ("local_influence_mod_requires_celestial_boss_presence", "InfluenceStatConditionPresenceCelestialBoss"),
     ];
 
     /// <summary>Bases a tool can craft: modifiable items with mods (equipment, flasks, jewels, maps …), no gems, stacks or
@@ -96,8 +106,28 @@ public static class ItemCrafter
         var implicitMods = items.Mods.All.Where(m => m.GenerationType is CorruptedImplicit or ItemRolls.ExarchImplicit or ItemRolls.EaterImplicit).ToList();
         // Stats no mod has but a tool words too: what a cluster jewel's themes and the anointed passives grant.
         var themeStats = new List<string>();
-        // Bases with the same domain, class and tags have the same pools.
+        var veiled = SourcePools.Veiled(items);
+        var delve = SourcePools.Delve(items);
+        var recombinator = SourcePools.Recombinator(items);
+        var elevatedFrom = SourcePools.ElevatedFrom(items);
+        var modSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var legacyMods = new HashSet<string>(StringComparer.Ordinal);
+        // Craftable base domains plus crafting-system domains: 9 bench, 16 Delve fossils, 26/28 Veiled/Unveiled,
+        // 41 Mercenary infamous, 42 Deepwater / Pantheon aspects.
+        var itemDomains = bases.Select(t => t.ModDomain).Concat([9, 16, 26, 28, 41, 42]).ToHashSet();
+        // Tag system-referenced modifiers once before the base loop; FinalizeModSources runs after the base loop so
+        // its fallback steps see every modifier the pools added.
+        CollectSystemSources(items, itemDomains, mods, modSources, legacyMods);
+        List<ModCatalog.Mod> Tagged(string source) =>
+            [.. items.Mods.All.Where(m => modSources.GetValueOrDefault(m.Id)?.Contains(source) == true)];
+        var beastcraftTagged = Tagged("beastcraft").Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        var beastcraft = BestiaryCrafts.Mods(items).Where(c => beastcraftTagged.Contains(c.Mod.Id)).ToList();
+        var incursion = Tagged("incursion");
+        // Bases with the same domain, class and tags have the same pools; the incursion pool also depends on whether
+        // the base drops, because the Temple drops its modifiers on droppable bases only.
         var byShape = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        var affixesByShape = new Dictionary<string, List<ModCatalog.Mod>>(StringComparer.Ordinal);
+        var incursionByShape = new Dictionary<(string, bool), int>();
         var baseLines = new List<JsonObject>();
         foreach (var t in bases)
         {
@@ -106,11 +136,14 @@ public static class ItemCrafter
             {
                 var affixes = rolls.Pool(t, 100).Select(p => p.Mod).ToList();
                 var influence = new JsonObject();
+                var influenced = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var i in Influences)
                 {
                     var more = rolls.Pool(t, 100, i).Select(p => p.Mod).Except(affixes).ToList();
+                    foreach (var m in more) influenced.Add(m.Id);
                     if (more.Count > 0) influence[i.ToString().ToLowerInvariant()] = Pool(more);
                 }
+                var affixIds = affixes.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
                 shared = new JsonObject
                 {
                     ["pool"] = Pool(affixes),
@@ -118,8 +151,30 @@ public static class ItemCrafter
                     ["crafted"] = Pool(crafted.Where(r => r.Classes.Contains(t.ClassRow)).Select(r => r.Mod!)),
                     ["corrupted"] = Pool(implicitMods.Where(m => m.GenerationType == CorruptedImplicit && m.Domain == t.ModDomain && m.WeightFor(t.Tags) > 0)),
                     ["eldritch"] = Pool(implicitMods.Where(m => m.GenerationType != CorruptedImplicit && m.Domain == t.ModDomain && m.WeightFor(t.Tags) > 0)),
+                    ["essence"] = Pool(EssenceClasses.For(items, t.Class)),
+                    ["veiled"] = Pool(SourcePools.VeiledFor(veiled, t.Tags)),
+                    ["delve"] = Pool(SourcePools.VeiledFor(delve, t.Tags)),
+                    ["beastcraft"] = Pool(SourcePools.BeastcraftFor(beastcraft, t.Class)),
+                    ["recombinator"] = Pool(SourcePools.RecombinatorFor(recombinator, t.Tags)),
+                    ["elevated"] = Pool(items.Mods.All.Where(m => elevatedFrom.TryGetValue(m.Id, out var from)
+                        && (from.Overlaps(influenced) || from.Overlaps(affixIds)))),
+                    ["synthesis"] = Pool(UniqueCatalog.SynthesisImplicitsFor(items.Mods, t.Class, int.MaxValue)),
                 };
+                // A base whose own affix pool is empty (a dev base) takes nothing from the source pools this
+                // catalog adds; crafted, corrupted, eldritch and influence stay as they always were.
+                if (affixes.Count == 0)
+                    foreach (var key in new[] { "essence", "veiled", "delve", "recombinator", "beastcraft", "elevated",
+                                 "synthesis" })
+                        shared[key] = JsonValue.Create(Pool([]));
                 byShape[shape] = shared;
+                affixesByShape[shape] = affixes;
+            }
+            bool droppable = ItemDrops.Droppable(t);
+            if (!incursionByShape.TryGetValue((shape, droppable), out int incursionPool))
+            {
+                var affixes = affixesByShape[shape];
+                incursionByShape[(shape, droppable)] = incursionPool =
+                    Pool(affixes.Count == 0 ? [] : SourcePools.IncursionFor(incursion, t, affixes));
             }
             var created = ItemCatalog.Create(t);
             var (str, dex, @int) = items.Requirements(t);
@@ -138,7 +193,9 @@ public static class ItemCrafter
                 ["implicits"] = new JsonArray([.. (t.Implicits ?? []).Select(m => { mods.TryAdd(m.Id, m); return JsonValue.Create(m.Id); })]),
             };
             foreach (var (key, value) in shared) line[key] = value?.DeepClone();
+            line["incursion"] = incursionPool;
             if (AlternateQuality.Of(t).Select(k => (JsonNode)k.Id).ToArray() is { Length: > 0 } qualities) line["qualityTypes"] = new JsonArray(qualities);
+            if (ItemRolls.CanReflect(t)) line["reflect"] = true;
             var withImplicits = created with { Mods = [.. (t.Implicits ?? []).Select(m => m.Roll(ModSection.Implicit, new Random(0)))] };
             var enchanting = Enchanting(withImplicits, t);
             if (enchanting.Count > 0) line["enchanting"] = enchanting;
@@ -152,12 +209,36 @@ public static class ItemCrafter
             baseLines.Add(line);
         }
 
-        var modSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        var legacyMods = new HashSet<string>(StringComparer.Ordinal);
-        // Craftable base domains plus crafting-system domains: 9 bench, 16 Delve fossils, 26/28 Veiled/Unveiled,
-        // 41 Mercenary infamous, 42 Deepwater / Pantheon aspects.
-        var itemDomains = bases.Select(t => t.ModDomain).Concat([9, 16, 26, 28, 41, 42]).ToHashSet();
-        CollectSources(items, itemDomains, mods, modSources, legacyMods);
+        FinalizeModSources(items, itemDomains, mods, modSources);
+        // A modifier of a verified source with per-base pools that no pool of any base lists (a master's veiled
+        // modifier, a zero-weight placeholder, an essence-only modifier no essence lists, a Delve sell-price
+        // modifier) could not be picked anywhere: it is marked legacy, so a tool still offers it with
+        // "Legacy / other".
+        var inAnyPool = poolLines.SelectMany(p => p["mods"]!.AsArray().Select(n => n!.GetValue<string>()))
+            .ToHashSet(StringComparer.Ordinal);
+        string[] poolSources =
+            ["essence", "veiled", "delve", "recombinator", "elevated", "synthesis", "beastcraft", "incursion"];
+        string[] inferredSources = ["incursion"];
+        string[] strictSources =
+            ["essence", "veiled", "delve", "recombinator", "elevated", "synthesis", "beastcraft"];
+        // A beastcraft modifier of a domain no base uses (the Deepwater and Pantheon aspects, domain 42) is a current
+        // craft that is no base's: it keeps its source and is not legacy unless another strict source also claims it.
+        var baseDomains = bases.Select(t => t.ModDomain).ToHashSet();
+        foreach (var (id, set) in modSources)
+        {
+            if (inAnyPool.Contains(id) || !poolSources.Any(set.Contains)) continue;
+            // The incursion pool is partly inferred and unverified: a modifier no incursion pool lists is not proven
+            // unreachable, so it keeps its source. An Inverted row is in no pool, so it is legacy (new for the 7
+            // *EnhancedLevel50Mod*Inverted incursion rows, which kept their source before). The beastcraft pool
+            // follows the Blood Altar's own rules, so a beastcraft modifier no pool lists is legacy, as for the other
+            // verified sources.
+            if (set.Overlaps(inferredSources) && !set.Overlaps(strictSources)
+                && !id.Contains("Inverted", StringComparison.Ordinal)) continue;
+            if (set.Contains("beastcraft") && !set.Any(s => s != "beastcraft" && strictSources.Contains(s))
+                && items.Mods.ById(id) is { } craft && !baseDomains.Contains(craft.Domain))
+                continue;
+            if (set.Add("legacy")) legacyMods.Add(id);
+        }
 
         var uniqueLines = new List<JsonObject>();
         if (uniques is not null)
@@ -316,8 +397,13 @@ public static class ItemCrafter
         foreach (var (id, name) in ExtraSources)
             if (modSources.Values.Any(set => set.Contains(id)))
                 yield return new JsonObject { ["type"] = "source", ["id"] = id, ["name"] = name };
+        // The Inverted row of a mod is listed too (a tool shows what Reflecting Mist makes of the mod); no pool has it.
+        foreach (var m in mods.Values.ToList())
+            if (rolls.InvertedModId(m.Id) is { } invertedId && items.Mods.ById(invertedId) is { } invertedMod)
+                mods.TryAdd(invertedMod.Id, invertedMod);
         foreach (var m in mods.Values.OrderBy(m => m.Row))
-            yield return new JsonObject
+        {
+            var modLine = new JsonObject
             {
                 ["type"] = "mod",
                 ["id"] = m.Id,
@@ -335,6 +421,9 @@ public static class ItemCrafter
                     ["id"] = s.Name, ["min"] = m.RangeAt(i).Min, ["max"] = m.RangeAt(i).Max, ["scalable"] = s.Scalable,
                 })]),
             };
+            if (rolls.InvertedModId(m.Id) is { } inverted) modLine["inverted"] = inverted;
+            yield return modLine;
+        }
         foreach (var kind in AlternateQuality.All)
         {
             var quality = new JsonObject { ["type"] = "quality", ["id"] = kind.Id, ["name"] = kind.Name };
@@ -382,6 +471,24 @@ public static class ItemCrafter
                         ["handlers"] = new JsonArray([.. v.Handlers.Select(h => (JsonNode)new JsonArray(h.Name, h.Stat))]),
                     })]),
                 };
+        // A mod gated on a boss in your Presence has a flag stat the client words with no stat description: it wraps
+        // the mod's other lines in a ClientStrings text ("While a Pinnacle Atlas Boss is in your Presence, {0}").
+        var wrapperKeys = PresenceWrappers.Select(w => w.Key).ToHashSet(StringComparer.Ordinal);
+        var wrappers = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var row in ClientTables.TableOrEmpty("ClientStrings"))
+            if (row.Text("Id") is { } id && wrapperKeys.Contains(id)) wrappers.TryAdd(id, row.Text("Text"));
+        var presenceStats = mods.Values.SelectMany(m => m.Stats).Select(s => s.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var (stat, key) in PresenceWrappers)
+            if (presenceStats.Contains(stat)
+                && wrappers.GetValueOrDefault(key) is { Length: > 0 } wrap)
+                yield return new JsonObject
+                {
+                    ["type"] = "desc",
+                    ["stats"] = new JsonArray(JsonValue.Create(stat)),
+                    ["variants"] = new JsonArray(),
+                    ["wrap"] = wrap,
+                };
         foreach (var w in rolls.Words.Where(w => w.List is 1 or 2))
             yield return new JsonObject { ["type"] = "word", ["list"] = w.List, ["key"] = w.Key, ["text"] = w.Text };
     }
@@ -391,16 +498,24 @@ public static class ItemCrafter
     /// pools keep their own base lines; these sources are global lists the tool filters by name. Zero-weight prefix/suffix
     /// rows no system references are kept as legacy (hidden by default in tools).
     /// </summary>
-    static void CollectSources(ItemCatalog items, HashSet<int> itemDomains, Dictionary<string, ModCatalog.Mod> mods,
-        Dictionary<string, HashSet<string>> modSources, HashSet<string> legacyMods)
-    {
-        static bool IsRoyale(ModCatalog.Mod mod) => mod.Id.Contains("Royale", StringComparison.OrdinalIgnoreCase);
+    static bool IsRoyale(ModCatalog.Mod mod) => mod.Id.Contains("Royale", StringComparison.OrdinalIgnoreCase);
 
+    static void TagSource(Dictionary<string, ModCatalog.Mod> mods,
+        Dictionary<string, HashSet<string>> modSources, ModCatalog.Mod mod, string source)
+    {
+        mods.TryAdd(mod.Id, mod);
+        if (!modSources.TryGetValue(mod.Id, out var set))
+            modSources[mod.Id] = set = new HashSet<string>(StringComparer.Ordinal);
+        set.Add(source);
+    }
+
+    static void CollectSystemSources(ItemCatalog items, HashSet<int> itemDomains,
+        Dictionary<string, ModCatalog.Mod> mods, Dictionary<string, HashSet<string>> modSources,
+        HashSet<string> legacyMods)
+    {
         void Tag(ModCatalog.Mod mod, string source, bool legacy = false)
         {
-            mods.TryAdd(mod.Id, mod);
-            if (!modSources.TryGetValue(mod.Id, out var set)) modSources[mod.Id] = set = new HashSet<string>(StringComparer.Ordinal);
-            set.Add(source);
+            TagSource(mods, modSources, mod, source);
             if (legacy) legacyMods.Add(mod.Id);
         }
 
@@ -500,6 +615,26 @@ public static class ItemCrafter
             else if (mod.GenerationType is 28 or 29)
                 Tag(mod, "eldritch");
         }
+    }
+
+    static void FinalizeModSources(ItemCatalog items, HashSet<int> itemDomains,
+        Dictionary<string, ModCatalog.Mod> mods, Dictionary<string, HashSet<string>> modSources)
+    {
+        void Tag(ModCatalog.Mod mod, string source) => TagSource(mods, modSources, mod, source);
+
+        // What no base's pool and no system above reaches, but the game has: the modifiers of maps, Heist contracts and
+        // trinkets, watchstones, Expedition and map relics, Sentinels, Crucible maps and Deepwater charts (what a base
+        // does not roll; a tool lists them by source), Graft modifiers, and the Necropolis crafting modifiers.
+        foreach (var mod in items.Mods.All)
+        {
+            if (IsRoyale(mod) || mods.ContainsKey(mod.Id)
+                || mod.GenerationType is not (1 or 2 or CorruptedImplicit)) continue;
+            string? source = mod.Id.StartsWith("NecropolisCrafting", StringComparison.Ordinal) ? "necropolis"
+                : mod.Domain is 5 or 22 or 24 or 25 or 27 or 30 or 33 or 37 or 39 ? "area"
+                : mod.Domain == 38 || itemDomains.Contains(mod.Domain) ? "special"
+                : null;
+            if (source is not null) Tag(mod, source);
+        }
 
         foreach (var mod in mods.Values.ToList())
         {
@@ -584,6 +719,10 @@ public static class ItemCrafter
         public string? QualityType { get; init; }
         /// <summary>The level, variant and imbued support when <see cref="Base"/> is a gem.</summary>
         public SpecGem? Gem { get; init; }
+        /// <summary>Reflecting Mist's multiplier in percent (130-160): the item is the mirrored half the Mist keeps,
+        /// each scaled explicit mod at that multiplier and positive unless <see cref="SpecMod.Negative"/>. A rare ring
+        /// or amulet that the Mist takes.</summary>
+        public int? Reflect { get; init; }
     }
 
     /// <param name="Variant">The gem's variant (0 the ordinary gem, others transfigured), as the catalog's "gem" lines list it.</param>
@@ -591,7 +730,12 @@ public static class ItemCrafter
     public sealed record SpecGem(int Level = 1, int Variant = 0, string? Imbued = null);
 
     /// <param name="Section">implicit, explicit, enchant, scourge or hidden; the mod's own list when missing.</param>
-    public sealed record SpecMod(string Id, string? Section = null, IReadOnlyList<int>? Values = null);
+    public sealed record SpecMod(string Id, string? Section = null, IReadOnlyList<int>? Values = null)
+    {
+        /// <summary>With <see cref="Spec.Reflect"/>: the mod is the negative one of the Mist's two (its Inverted row,
+        /// or its values negated), not the positive one.</summary>
+        public bool Negative { get; init; }
+    }
 
     static readonly JsonSerializerOptions SpecJson = new(JsonSerializerDefaults.Web);
 
@@ -703,8 +847,87 @@ public static class ItemCrafter
                 || SocketLayout.Apply(item, type, colours, links, out error, SocketLayout.CapacityOverride) is not { } socketed) return null;
             else item = socketed;
         }
+        // A normal item's "Has # Abyssal Sockets" mod puts those sockets on it, beside the layout it has (given or
+        // default).
+        if (string.IsNullOrWhiteSpace(spec.Unique)) item = WithAbyssSockets(item, type, items);
+        if (spec.Reflect is null)
+        {
+            if (spec.Mods?.Any(m => m.Negative) == true) { error = "negative needs reflect"; return null; }
+        }
+        else if (WithReflection(item, spec, spec.Reflect.Value, rolls, out error) is { } reflected) item = reflected;
+        else return null;
         error = null;
         return item;
+    }
+
+    /// <summary>The item with the abyssal sockets its "Has # Abyssal Sockets" mod gives, as the Hollow Fossil gives
+    /// them: the ordinary sockets and links it has stay (the last ones go when they would not fit beside the abyssal
+    /// ones), the abyssal ones follow, unlinked. "Cannot have non-abyssal sockets" leaves only the abyssal ones. An
+    /// item without the mod, with "Has No Sockets", or on a base that takes no sockets, is returned as it is. The
+    /// capacity is the base's, or the dev flag's when set, as for the layout above.</summary>
+    static Item WithAbyssSockets(Item item, ItemCatalog.BaseType type, ItemCatalog items)
+    {
+        var local = ItemModStats.Local(item, items.Mods);
+        if (local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) <= 0 || local.ContainsKey(Stat.LocalHasNoSockets))
+            return item;
+        if (type.Id == AbyssJewels.StygianVise) return AbyssJewels.StygianSockets(item, local);
+        int capacity = CurrencyEffects.SocketCapacity(item, type);
+        if (capacity == 0) return item;
+        if (SocketLayout.CapacityOverride is > 0 and var cap) capacity = Math.Min(cap, SocketLayout.MaximumSockets);
+        int wanted = Math.Clamp(local[Stat.LocalHasXAbyssSockets], 0, capacity);
+        var ordinary = local.ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets)
+            ? []
+            : item.Sockets.Where(s => s.Colour != SocketColour.Abyss).Take(Math.Max(0, capacity - wanted)).ToList();
+        // The link groups of the ordinary sockets, cut where the sockets end (a layout without links is one socket
+        // per group).
+        var groups = new List<byte>();
+        int left = ordinary.Count;
+        foreach (byte group in item.Links ?? [])
+        {
+            if (left <= 0) break;
+            groups.Add((byte)Math.Min(group, left));
+            left -= group;
+        }
+        if (item.Links is null) groups.AddRange(Enumerable.Repeat((byte)1, ordinary.Count));
+        groups.AddRange(Enumerable.Repeat((byte)1, wanted));
+        return item with
+        {
+            Sockets = [.. ordinary, .. Enumerable.Repeat(new ItemSocket(SocketColour.Abyss), wanted)],
+            Links = groups,
+        };
+    }
+
+    /// <summary>The item as Reflecting Mist leaves it on the half it keeps (<see cref="ItemRolls.ReflectHalf"/>), the
+    /// mods given as the spec lists them: <see cref="SpecMod.Negative"/> says which scaled ones are negative. Refused
+    /// when the Mist would refuse the item, or the multiplier is not one it rolls.</summary>
+    static Item? WithReflection(Item item, Spec spec, int percent, ItemRolls rolls, out string? error)
+    {
+        error = null;
+        if (percent is < 130 or > 160)
+        {
+            error = $"reflect is the Mist's multiplier, 130 to 160, not {percent}";
+            return null;
+        }
+        if (rolls.ReflectRefusal(item) is not null)
+        {
+            error = "Reflecting Mist does not take this item: it needs an identified, modifiable rare ring or amulet "
+                + "that is not mirrored, synthesised or influenced, not corrupted unless it can still be modified "
+                + "while corrupted, with no veiled mod and no sockets";
+            return null;
+        }
+        var scaled = rolls.ReflectScaled(item);
+        var negative = new HashSet<int>();
+        for (int i = 0; i < (spec.Mods?.Count ?? 0); i++)
+        {
+            if (!spec.Mods![i].Negative) continue;
+            if (!scaled.Contains(i))
+            {
+                error = $"mod \"{spec.Mods[i].Id}\" is not scaled by Reflecting Mist, so it cannot be negative";
+                return null;
+            }
+            negative.Add(i);
+        }
+        return rolls.ReflectHalf(item, percent, scaled.Where(i => !negative.Contains(i)).ToHashSet(), keptHalf: true);
     }
 
     /// <summary>Maps the template item's mod indexes to the index of the random pool that drew them. Fixed modifiers

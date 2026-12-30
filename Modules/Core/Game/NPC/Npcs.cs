@@ -13,26 +13,57 @@ public static partial class Game
         var obj = new NpcObject(x, y, npc.Components!, rotation, npc.StateMachine, npc.TransitionState, npc.Model, npc.Height);
         uint type = InstanceEntities.ObjectTypeHash(npc.Id);
         string log = $"0x02bb create npc 0x{id:x} {npc} type=0x{type:x8} at ({x}, {y}) rotation {rotation:0.##}, components {string.Join(", ", npc.Components!)}";
-        // An NPC is the player's quest view: their quest state chose it, so it is theirs alone to see (AreaDelta's private entities).
-        if (InAreaFrame(player))
+        // Collision first, and taken back if the create throws: a failure leaves no collision and no player.Npcs entry,
+        // and the caller's id stays 0.
+        string? editorKey = HideoutCatalog.ByArea(player.Layout.Hash) is not null ? "npc:" + npc.Id : null;
+        await RegisterPlayerCollision(player, id, npc.Id, x, y, rotation, editorKey, npc.Model);
+        var area = player.Area;
+        bool created = false;
+        try
         {
-            player.Area.Delta.Add(id, InstanceEntities.CreateObject(id, type, obj.Blob(), headerU32: uint.MaxValue), log, AreaDelta.Kind.Create, only: player);
-            player.Area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: player);
-        }
-        else
-        {
-            var previousView = Program.ViewOf.Value;
-            Program.ViewOf.Value = player;
-            try
+            // An NPC is the player's quest view: their quest state chose it, so it is theirs alone to see (AreaDelta's
+            // private entities).
+            if (InAreaFrame(player))
             {
-                await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, type, obj.Blob()), log);
-                await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 npc 0x{id:x} enters wake zone");
+                player.Area.Delta.Add(id, InstanceEntities.CreateObject(id, type, obj.Blob(), headerU32: uint.MaxValue),
+                    log, AreaDelta.Kind.Create, only: player);
+                player.Area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: player);
             }
-            finally { Program.ViewOf.Value = previousView; }
+            else
+            {
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = player;
+                try
+                {
+                    created = await SendWorldCreate(player, id,
+                        () => InstanceEntities.CreateObject(id, type, obj.Blob()), log);
+                    await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id),
+                        $"0x01a9 npc 0x{id:x} enters wake zone");
+                }
+                finally { Program.ViewOf.Value = previousView; }
+            }
+        }
+        catch
+        {
+            player.RemoveBlocker(id);
+            if (editorKey is not null) player.HideoutEditor.Unregister(id);
+            if (created && !player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
+                && ReferenceEquals(player.Area, area))
+            {
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = player;
+                try
+                {
+                    await TrySendWorldRemoval(player, id, $"0x02bd remove orphaned npc 0x{id:x}",
+                        still: () => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area));
+                }
+                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+                    or OperationCanceledException or InvalidOperationException) { }
+                finally { Program.ViewOf.Value = previousView; }
+            }
+            throw;
         }
         lock (player.Npcs) player.Npcs[id] = new SpawnedNpc(npc, x, y);
-        await RegisterPlayerCollision(player, id, npc.Id, x, y, rotation,
-            HideoutCatalog.ByArea(player.Layout.Hash) is not null ? "npc:" + npc.Id : null, npc.Model);
         return id;
     }
 
@@ -343,7 +374,6 @@ public static partial class Game
             await SendPlayerMana(player, "vendor restores mana");
         }
         bool closingSale;
-        long closeGen;
         lock (player.Npcs)
         {
             if (!previous.Current()) return;
@@ -361,11 +391,11 @@ public static partial class Game
             player.StashOpen = false;
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
-            closeGen = CloseBenchState(player);
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
             closingSale = player.Sale is not null;
         }
+        long closeGen = await CloseBenchStateOnSendGate(player);
         await RefreshBenchBalance(player, clear: true,
             still: () => previous.Current() && NoBenchOpenSince(player, closeGen));
         if (!previous.Current()) return;

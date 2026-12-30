@@ -105,6 +105,8 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Activate and six portals into the map ([21](../docs/protocol/21-hideouts.md) §5).
   Its decoration (`data/hideouts.json`) lists every doodad with its type and model.
   Moving/rotating installed furniture and NPCs now saves per character/template through C→S 0x5b.
+  In-place variations (`0x02bc`), mirroring (`0x01bf`), `0x5d` reclaim, and singleton station/NPC placement passed
+  live in 3.29.3d; Harvest skin craft and `0x0213` base map device imports remain for targeted live checks.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
   Live checks remain for guests using moved station skins and for waypoint and bench resets during a visit.
   Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).

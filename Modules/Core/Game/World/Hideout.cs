@@ -97,6 +97,61 @@ public static partial class Game
         }
     }
 
+    /// <summary>Current <see cref="BeginBenchOpen"/> generation for <paramref name="player"/> (0 if never
+    /// opened).</summary>
+    public static long CurrentBenchOpenGeneration(Player player)
+    {
+        if (!BenchOpenGenerationTable(player).TryGetValue(player, out var state)) return 0;
+        lock (state) return state[0];
+    }
+
+    /// <summary>Closes <see cref="Player.BenchOpen"/> under the player's <c>SendGate</c> (when connected and not
+    /// already inside a send callback) so an already-admitted <c>0x007b OpenUi(0x33)</c> cannot reach the wire after
+    /// <see cref="Player.BenchOpen"/> flips <c>false</c>.</summary>
+    public static async Task<long> CloseBenchStateOnSendGate(Player player)
+    {
+        if (!player.Connection.Connected || Program.InSendCallback(player))
+            return CloseBenchState(player);
+        long closeGen = 0;
+        bool closed = false;
+        await Program.SendPrivateImmediate(player, () =>
+        {
+            closeGen = CloseBenchState(player);
+            closed = true;
+            return null;
+        }, null);
+        return closed ? closeGen : CloseBenchState(player);
+    }
+
+    /// <summary>Closes <see cref="Player.BenchOpen"/> under the player's <c>SendGate</c> only if no newer
+    /// <see cref="BeginBenchOpen"/> started since <paramref name="expectedOpenGen"/>. Returns the open generation
+    /// when closed, or <c>null</c> if a newer bench open superseded this close.</summary>
+    public static async Task<long?> CloseBenchStateOnSendGateIf(Player player, long expectedOpenGen)
+    {
+        long? TryClose()
+        {
+            var state = BenchOpenGenerationTable(player).GetValue(player, static _ => new long[2]);
+            lock (state)
+            {
+                if (state[0] != expectedOpenGen) return null;
+                Volatile.Write(ref player.BenchOpen, false);
+                state[1]++;
+                return state[0];
+            }
+        }
+        if (!player.Connection.Connected || Program.InSendCallback(player))
+            return TryClose();
+        long? closeGen = null;
+        bool ran = false;
+        await Program.SendPrivateImmediate(player, () =>
+        {
+            closeGen = TryClose();
+            ran = true;
+            return null;
+        }, null);
+        return ran ? closeGen : TryClose();
+    }
+
     /// <summary>Whether no newer <see cref="BeginBenchOpen"/> has started since <paramref name="openGenAtClose"/>
     /// and <see cref="Player.BenchOpen"/> remains <c>false</c>.</summary>
     public static bool NoBenchOpenSince(Player player, long openGenAtClose)
@@ -108,10 +163,10 @@ public static partial class Game
 
     /// <summary>Closes the crafting bench state and clears the bench stash balance inventory unless a newer bench open
     /// starts before the clear is admitted.</summary>
-    public static Task CloseBenchAndClearBalance(Player player)
+    public static async Task CloseBenchAndClearBalance(Player player)
     {
-        long closeGen = CloseBenchState(player);
-        return RefreshBenchBalance(player, clear: true, still: () => NoBenchOpenSince(player, closeGen));
+        long closeGen = await CloseBenchStateOnSendGate(player);
+        await RefreshBenchBalance(player, clear: true, still: () => NoBenchOpenSince(player, closeGen));
     }
 
     /// <summary>Refreshes or clears the client-only crafting bench stash balance inventory (<c>0xfffffe00</c>).
@@ -223,18 +278,17 @@ public static partial class Game
             && player.GuildStashAt == at
             && PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
         NpcDialogue request;
-        long closeGen;
         lock (player.Npcs)
         {
             if (!Current()) return;
             request = new(player, player.TalkingTo, player.NpcDialogueRevision, action);
             player.StashOpen = false;
             player.TradeStashOpen = false;
-            closeGen = CloseBenchState(player);
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
-        if (!Allowed()) return;
+        long closeGen = await CloseBenchStateOnSendGate(player);
+        if (!Current() || !Allowed()) return;
         if (await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash",
             action, request) is not { } closed) return;
         await RefreshBenchBalance(player, clear: true,
@@ -263,22 +317,19 @@ public static partial class Game
         if (type.StartsWith("Metadata/MiscellaneousObjects/StashSkins/", StringComparison.Ordinal))
             return type.Contains("Guild", StringComparison.Ordinal) ? "guild-stash" : "stash";
         if (type.StartsWith("Metadata/MiscellaneousObjects/Waypoints/", StringComparison.Ordinal)) return "waypoint";
+        if (type == "Metadata/MiscellaneousObjects/Harvest/Mtx/TreeHorticraftingStation") return "harvest";
         const string bench = HideoutCatalog.CraftingBenchType;
         const string mektul = "Metadata/Terrain/HideoutDecorations/Microtransactions/MektulSalvageBench/";
         return type.Length > bench.Length && type.StartsWith(bench, StringComparison.Ordinal)
             || type.StartsWith(mektul, StringComparison.Ordinal) ? "bench" : null;
     }
 
-    internal static bool SelectBenchSkin(Player player, uint id) => SelectBenchSkin(player, id, out _);
-
-    internal static bool SelectBenchSkin(Player player, uint id, out long closeGen)
+    internal static bool SelectBenchSkin(Player player, uint id)
     {
-        closeGen = 0;
         lock (player.HideoutDoodads)
         {
             if (!player.HideoutDoodads.TryGetValue(id, out var d) || HideoutStationSkin(d.Type) != "bench")
                 return false;
-            closeGen = CloseBenchState(player);
             (player.CraftingBenchObject, player.CraftingBenchAt) = (id, (d.X, d.Y));
             return true;
         }
@@ -291,14 +342,15 @@ public static partial class Game
             || !HideoutObject.CanSerialize(definition.Components)) return;
         uint id = player.TakeObjectId();
         var obj = new HideoutObject(bench.X, bench.Y, bench.Rotation, definition.Components,
-            new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. definition.SharedStates.Select(_ => 0)])
-            { SharedTimers = HideoutCatalog.SharedTimers(bench.Type!) };
+            new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. definition.SharedStates.Select(_ => 0)],
+            bench.Model)
+            { SharedTimers = HideoutCatalog.SharedTimers(bench.Type!), Mirrored = bench.Mirrored };
         if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(bench.Type!), obj.Blob()),
             $"0x02bb create crafting bench 0x{id:x} at ({bench.X}, {bench.Y})", wake: true, awaitBirth: false)) return;
         (player.CraftingBenchObject, player.CraftingBenchAt) = (id, (bench.X, bench.Y));
         SetAreaBench(player, id, (bench.X, bench.Y));
         await RegisterStationaryCollision(player, id, bench.Type!, bench.X, bench.Y, bench.Rotation,
-            "bench", bench.Model);
+            "bench", bench.Model, mirrored: bench.Mirrored);
     }
 }

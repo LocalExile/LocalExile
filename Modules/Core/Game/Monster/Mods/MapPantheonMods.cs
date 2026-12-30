@@ -13,11 +13,16 @@ public static partial class Game
         PantheonTouches.Select(MonsterModRolls.Mods.ById).OfType<ModCatalog.Mod>().ToArray();
 
     internal static MonsterModSet RollRareWithForced(Player player, MonsterCatalog.Variety variety, byte level,
-        Random random, ModCatalog.Mod forced, int extraRareMods = 0)
+        Random random, ModCatalog.Mod forced, int extraRareMods = 0) =>
+        RollRareWithForced(player, variety, level, random, forced, spawnTag: null, extraRareMods);
+
+    internal static MonsterModSet RollRareWithForced(Player player, MonsterCatalog.Variety variety, byte level,
+        Random random, ModCatalog.Mod forced, string? spawnTag, int extraRareMods = 0)
     {
         int rareExtra = Math.Max(0, extraRareMods + (MapModsOf(player)?.Get(Stat.MapRareMonsterNumAdditionalModifiers) ?? 0));
         int? affixCount = rareExtra > 0 ? MonsterModCatalog.AffixCount(MonsterRarity.Rare, level, random) + rareExtra : null;
-        return MonsterModRolls.Roll(variety, level, MonsterRarity.Rare, random, count: affixCount, forced: [forced]);
+        return MonsterModRolls.Roll(variety, level, MonsterRarity.Rare, random, alone: false, affixCount, [forced],
+            spawnTag ?? MonsterSpawnTag(player, variety));
     }
 
     static Dictionary<AreaPopulation.Spawn, MonsterModSet>? MapPantheonMods(Player player,

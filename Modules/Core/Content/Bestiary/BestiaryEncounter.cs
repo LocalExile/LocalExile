@@ -75,6 +75,8 @@ public sealed partial class BestiaryEncounter
         public readonly List<RedWave> Waves = [];
         public uint Einhar;
         public int EinharNpc = -1;
+        public int LastTrackerCaptured = -1;
+        public TaskCompletionSource? EinharArrival;
         public bool EinharArriving, EinharDialogueSent, Leaving, Left, Done, Stopped;
         public double Clock;
         public double KeptAt;
@@ -146,7 +148,7 @@ public sealed partial class BestiaryEncounter
 
     static bool IsOutputFailure(Player p, Exception error) =>
         error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
-        || (p.Closed || p.LeavingArea || p.Connection.Ended.Task.IsCompleted)
+        || (p.Closed || p.LeavingArea || p.Connection.WorldOutput.Closed || p.Connection.Ended.Task.IsCompleted)
             && error is OperationCanceledException or InvalidOperationException;
 
     static IEnumerable<Player> Clients(Player player) =>
@@ -374,11 +376,19 @@ public sealed partial class BestiaryEncounter
 
     /// <summary>Pushes an incremental single-entry <c>S→C 0x015f</c> beast-capture counter update to every player in the
     /// instance (matching retail's 18-byte score update on capture).</summary>
-    static async Task UpdateTrackerProgress(Player player, BestiaryRun run)
+    static async Task UpdateTrackerProgress(Player player, Live live)
     {
         if (BestiaryTables.EinharNpcRow == 0 || BestiaryTables.EinharReceivedFlagRow1Based == 0
             || BestiaryTables.KillBeastsScoreStringRow1Based == 0) return;
-        int captured = run.Captured, total = run.Total;
+        int captured, total;
+        lock (live.Gate)
+        {
+            if (live.Stopped) return;
+            captured = live.Run.Captured;
+            total = live.Run.Total;
+            if (captured <= live.LastTrackerCaptured) return;
+            live.LastTrackerCaptured = captured;
+        }
         foreach (var peer in Clients(player))
             try
             {
@@ -696,6 +706,8 @@ public sealed partial class BestiaryEncounter
             m.Dead = true;
             // Captured alive in the net: never usable as a corpse and not deleted early before RemoveNetted at 6.8 s.
             m.CorpseConsumed = true;
+            // Nor does it die: no death skills or grounds.
+            m.DeathSkillsTriggered = true;
             m.ActionGeneration++;
             global::Game.CleanupDeadMonsterLocked(area, id, m);
             global::Game.CollectVaalSoulAtDeathLocked(killer, m);
@@ -780,10 +792,21 @@ public sealed partial class BestiaryEncounter
                 await SetLeagueQuestFlags(peer, missing);
         }
         uint einharId;
+        Task? pendingArrival;
         lock (live.Gate)
         {
             if (live.Stopped) return;
             einharId = live.Einhar;
+            pendingArrival = einharId == 0 ? live.EinharArrival?.Task : null;
+        }
+        if (pendingArrival is not null)
+        {
+            await pendingArrival;
+            lock (live.Gate)
+            {
+                if (live.Stopped) return;
+                einharId = live.Einhar;
+            }
         }
         if (capture.Last)
         {
@@ -796,14 +819,14 @@ public sealed partial class BestiaryEncounter
                     "mission complete", delayMs: 300);
             lock (live.Gate) { if (live.Stopped) return; }
             await SendCompleteDialogue(player, live);
-            lock (live.Gate) live.CompletedAt ??= live.Clock;
+            lock (live.Gate) { if (!live.Stopped) live.CompletedAt ??= live.Clock; }
             return;
         }
         await SayEinhar(player, einharId,
             capture.Beast.Red ? BestiaryTables.EinharRedCaptureVoices : BestiaryTables.EinharCaptureVoices,
             capture.Beast.Red ? "red capture" : "capture", delayMs: 300);
         lock (live.Gate) { if (live.Stopped) return; }
-        await UpdateTrackerProgress(player, live.Run);
+        await UpdateTrackerProgress(player, live);
     }
 
     /// <summary>Sends a random Einhar <c>NPCTextAudio</c> line (<c>0x01c7</c>) with a fresh packet buffer per party member.</summary>
@@ -874,7 +897,9 @@ public sealed partial class BestiaryEncounter
         int npc;
         lock (live.Gate)
         {
-            if (live.Stopped || live.Left || live.Einhar == 0 || live.EinharNpc < 0 || live.EinharDialogueSent) return;
+            if (live.Stopped || live.Left || live.Leaving || live.Einhar == 0
+                || live.EinharNpc < 0 || live.EinharDialogueSent)
+                return;
             live.EinharDialogueSent = true;
             id = live.Einhar;
             npc = live.EinharNpc;
@@ -921,18 +946,36 @@ public sealed partial class BestiaryEncounter
     /// characters, and his state says the mission is on, which takes the exclamation mark off him.</summary>
     async Task ArriveEinhar(Player player, Live live, (int X, int Y) towards)
     {
+        TaskCompletionSource? arrival;
+        Task? existingArrival = null;
         lock (live.Gate)
         {
-            if (live.Left || live.Stopped || live.EinharArriving || live.Einhar != 0) return;
-            live.EinharArriving = true;
+            if (live.Left || live.Stopped || live.Einhar != 0) return;
+            if (live.EinharArriving)
+            {
+                existingArrival = live.EinharArrival?.Task;
+                arrival = null;
+            }
+            else
+            {
+                live.EinharArriving = true;
+                arrival = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                live.EinharArrival = arrival;
+            }
         }
+        if (existingArrival is not null)
+        {
+            await existingArrival;
+            return;
+        }
+        if (arrival is null) return;
         try
         {
             await SetFlagsForAll(player, live.Run);
             lock (live.Gate) { if (live.Stopped) return; }
             if (live.Run.Captured == 0 && !live.Run.Complete)
             {
-                await UpdateTrackerProgress(player, live.Run);
+                await UpdateTrackerProgress(player, live);
                 lock (live.Gate) { if (live.Stopped) return; }
             }
             if (Monsters.Find(EinharType) is not { Supported: true } einhar)
@@ -978,13 +1021,19 @@ public sealed partial class BestiaryEncounter
             await SayEinhar(player, id, BestiaryTables.EinharArriveVoices, "arrives");
             if (live.Run.Complete)
             {
-                lock (live.Gate) live.CompletedAt ??= live.Clock;
+                lock (live.Gate) { if (!live.Stopped) live.CompletedAt ??= live.Clock; }
                 await SendCompleteDialogue(player, live);
             }
         }
         finally
         {
-            lock (live.Gate) live.EinharArriving = false;
+            lock (live.Gate)
+            {
+                live.EinharArriving = false;
+                if (ReferenceEquals(live.EinharArrival, arrival))
+                    live.EinharArrival = null;
+            }
+            arrival.TrySetResult();
         }
     }
 
@@ -1022,8 +1071,12 @@ public sealed partial class BestiaryEncounter
             var at = player.Area.Monsters.TryGetValue(id, out var body)
                 ? body.Walk.Position(AreaTime(recipient))
                 : recipient.Walk.Position(AreaTime(recipient));
-            await SendEffect(recipient, live, BestiaryEffects.LeaveBody(at, id),
-                BestiaryEffects.EffectLifeFrames, "einhar leaves");
+            try
+            {
+                await SendEffect(recipient, live, BestiaryEffects.LeaveBody(at, id),
+                    BestiaryEffects.EffectLifeFrames, "einhar leaves");
+            }
+            catch (Exception ex) when (IsOutputFailure(recipient, ex)) { }
             lock (live.Gate)
             {
                 if (live.Stopped) return;
@@ -1042,9 +1095,20 @@ public sealed partial class BestiaryEncounter
             player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             recipient = LiveAreaPlayer(recipient, player.Instance) ?? recipient;
             if (miIdx >= 0)
-                await SendWorldRecord(recipient, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx),
-                    $"0x02bc hide Einhar 0x{id:x} minimap icon");
-            await SendWorldRemoval(recipient, id, $"0x02bd Einhar 0x{id:x} removed on departure");
+            {
+                try
+                {
+                    await SendWorldRecord(recipient, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx),
+                        $"0x02bc hide Einhar 0x{id:x} minimap icon");
+                }
+                catch (Exception ex) when (IsOutputFailure(recipient, ex)) { }
+            }
+            recipient = LiveAreaPlayer(recipient, player.Instance) ?? recipient;
+            try
+            {
+                await SendWorldRemoval(recipient, id, $"0x02bd Einhar 0x{id:x} removed on departure");
+            }
+            catch (Exception ex) when (IsOutputFailure(recipient, ex)) { }
         }
         finally
         {

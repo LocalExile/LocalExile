@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -26,8 +27,11 @@ internal static class RocMortarMarker
             releasedFrom: origin);
     }
 
-    internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster sentinel, (int X, int Y) at)
+    internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster sentinel,
+        ProjectileVector stop,
+        ProjectileVector released)
     {
+        (int X, int Y) at = ((int)Math.Round(stop.X), (int)Math.Round(stop.Y));
         var spawn = ClientTables.TableOrNull("SpawnObject")?.Row(25);
         if (spawn is not { } definition || definition.Int("Id") != 27 || !definition.Ints("MiscObjects").Contains(305)
             || ClientTables.TableOrNull("MiscObjects")?.Row(305)?.TextOrNull("EffectVirtualPath") != ObjectType
@@ -73,7 +77,10 @@ internal static class RocMortarMarker
             int animation = shape.Ints("Animation").FirstOrDefault();
             if (ClientTables.TableOrNull("MiscAnimated")?.Row(animation)?.TextOrNull("AOFile") is { } model)
                 await CampaignBossHelpers.SpawnTimedEffect(observer, visuals, at, model, AreaTime(observer) + .3);
-            await StagedAttack.HitPlayers(instance, id, sentinel, hit, point => ArenaHazards.Distance(point, at) <= radius,
+            var flight = stop - released;
+            var from = LobbedBurstFrom(observer, stop, flight.Unit, flight.Length);
+            await StagedAttack.HitPlayers(instance, id, sentinel, hit,
+                point => ArenaHazards.Distance(point, at) <= radius && LobbedBurstReaches(observer, from, point),
                 () => MonsterPresent(observer, id, sentinel));
         });
     }
