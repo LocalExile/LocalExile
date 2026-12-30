@@ -10,11 +10,6 @@ public static partial class Game
         public void MarkBlocked() => Blocked = true;
     }
 
-    // A monster's melee_splash (MonsterMeleeSplash1): its melee strike also hits what stands around the one it struck,
-    // at the Melee Splash radius (MeleeSplash, 14 units grown by the monster's area stats). Null without the stat,
-    // or for
-    // an attack that is not a single-target melee strike. Build it before the strike is committed: thorns or reflection
-    // can kill the attacker there, and a landed strike still splashes.
     // Settings' own gate, asked without a lambda: the Settings call below allocates one, so it must
     // only run when the monster has one of these stats.
     static bool HasMonsterSplash(SpawnedMonster m) =>
@@ -23,6 +18,11 @@ public static partial class Game
         || m.Effects[Stat.SlayerAscendancyMeleeSplashDamagePlusPctFinalForSplash] != 0
         || m.Effects[Stat.TinctureApplied] != 0 && m.Effects[Stat.MeleeSplashWithTincturedWeapons] != 0;
 
+    // A monster's melee_splash (MonsterMeleeSplash1): its melee strike also hits what stands around the one it struck,
+    // at the Melee Splash radius (MeleeSplash, 14 units grown by the monster's area stats). Null without the stat,
+    // or for
+    // an attack that is not a single-target melee strike. Build it before the strike is committed: thorns or reflection
+    // can kill the attacker there, and a landed strike still splashes.
     static MeleeSplashStrike? MonsterSplashStrike(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         (int X, int Y) centre, uint struck, ushort sequence) =>
         a.Spell || a.Secondary || a.Ranged || a.Projectile is not null || a.AreaRadius > 0 || a.Damage.IsZero
