@@ -982,19 +982,27 @@ public static partial class Game
                 int Get(uint key) => playerStats.GetValueOrDefault(key);
                 int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + reward.KillGainIncrease);
                 var changed = new List<InventoryItem>();
-                foreach (var flask in items.Items(PlayerInventories.Flask))
+                foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
                 {
                     if (ItemsFor(player).ByHash(flask.Item.TypeHash) is not { } type
                         || ItemsFor(player).FlaskChargesOf(type) is not { } basis) continue;
                     var local = FlaskLocalStats(player, flask.Item);
                     var charges = FlaskCharges.Of(basis, local);
-                    if (flask.Item.Charges >= charges.MaxCharges || !CanGainFlaskCharges(player, flask, local, playerStats)) continue;
+                    if (!CanGainFlaskCharges(player, flask, local, playerStats)) continue;
                     double gain = reward.CritGains is { } gains ? gains.GetValueOrDefault(flask.Id)
                         : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats,
                             reward.SpeciesPct);
-                    int whole = player.FlaskChargeCarry.Take(flask.Id,
-                        gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
-                    if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, item => Flasks.Gain(item, charges, whole)) is { } done) changed.Add(done);
+                    double scaled = gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
+                    if (scaled <= 0) continue;
+                    if (flask.Item.Charges >= charges.MaxCharges)
+                    {
+                        QueueFullFlaskIfMatching(player, flask, local);
+                        continue;
+                    }
+                    int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
+                    if (whole > 0 && items.ChangeUnsaved(
+                        PlayerInventories.Flask, flask.Id, item => Flasks.Gain(item, charges, whole)) is { } done)
+                        changed.Add(done);
                 }
                 return ([.. changed.Select(i => i.Id)], changed);
             }, _ => "0x00c6 flask charges (accepted minion kill)", retainOutput: true);

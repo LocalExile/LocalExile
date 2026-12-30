@@ -518,12 +518,13 @@ public static partial class Game
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local, Flasks.Flask Charges, double Gain)>? gaining = null;
-        foreach (var flask in items.Items(PlayerInventories.Flask))
+        foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
         {
-            if (catalog.ByHash(flask.Item.TypeHash) is not { } type || catalog.FlaskChargesOf(type) is not { } basis) continue;
+            if (catalog.ByHash(flask.Item.TypeHash) is not { } type
+                || catalog.FlaskChargesOf(type) is not { } basis) continue;
             var local = FlaskLocalStats(player, flask.Item);
             var charges = FlaskCharges.Of(basis, local);
-            if (flask.Item.Charges >= charges.MaxCharges) continue;
+            if (flask.Item.Charges >= charges.MaxCharges && !ShouldTriggerFullFlask(player, flask, local)) continue;
             double amount = gain(flask, local);
             if (amount > 0) (gaining ??= []).Add((flask, local, charges, amount));
         }
@@ -535,10 +536,22 @@ public static partial class Game
         foreach (var (flask, local, charges, amount) in gaining)
         {
             if (!CanGainFlaskCharges(player, flask, local, stats)) continue;
-            int whole = player.FlaskChargeCarry.Take(flask.Id, amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
-            if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, value => Flasks.Gain(value, charges, whole)) is { } item)
+            double scaled = amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
+            if (scaled <= 0) continue;
+            if (flask.Item.Charges >= charges.MaxCharges)
             {
-                if (item.Item.Charges >= charges.MaxCharges) player.FlaskChargeCarry.ClearPartial(item.Id);
+                QueueFullFlaskIfMatching(player, flask, local);
+                continue;
+            }
+            int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
+            if (whole > 0 && items.ChangeUnsaved(
+                PlayerInventories.Flask, flask.Id, value => Flasks.Gain(value, charges, whole)) is { } item)
+            {
+                if (item.Item.Charges >= charges.MaxCharges)
+                {
+                    player.FlaskChargeCarry.ClearPartial(item.Id);
+                    QueueFullFlaskIfMatching(player, item, local);
+                }
                 changed.Add(item);
             }
         }
