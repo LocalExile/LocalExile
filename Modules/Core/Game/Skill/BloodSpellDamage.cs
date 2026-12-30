@@ -278,14 +278,17 @@ public static partial class Game
 
     static BloodSpellCast? CaptureBloodSpell(Player player, ushort skill, bool reap,
         IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, double more,
-        double now, bool totem = false, bool? mine = null, SkillDurationModifiers.Kinds durationKinds = SkillDurationModifiers.Kinds.None)
+        double now, bool totem = false, bool? mine = null,
+        SkillDurationModifiers.Kinds durationKinds = SkillDurationModifiers.Kinds.None)
     {
         int Caster(uint k) => caster.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
         int Get(uint k) => ActorScale.Saturate((long)Caster(k) + Own(k));
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
             key => !reap && key == Stat.SkillEffectDurationPlusPct
-                ? ActorScale.Saturate((long)Caster(key) + Get(Stat.ExsanguinateDurationPlusPct)) : Caster(key), Own, durationKinds);
+                ? ActorScale.Saturate((long)Caster(key) + Get(Stat.ExsanguinateDurationPlusPct))
+                : Caster(key),
+            Own, durationKinds);
         var (dps, type) = BloodSpellDps(player, skill, reap, caster, own, more, now, duration, totem, mine);
         return dps > 0 ? new(player, skill, dps, duration, reap, reap && !totem && mine is null, type) : null;
     }

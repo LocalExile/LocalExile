@@ -3736,7 +3736,12 @@ public static partial class Game
         // The native maximum-ES calculation (3.29.3c 0x142531880) returns the Life-based value from its own branch,
         // and zero under Chaos Inoculation or maximum_life_is_one.
         if (!bonus.NoEnergyShield && shieldEqualsLife > 0)
-            pools = pools with { EnergyShield = lifeIsOne ? 0u : (uint)Math.Min(int.MaxValue, (long)pools.Life * shieldEqualsLife / 100) };
+            pools = pools with
+            {
+                EnergyShield = lifeIsOne
+                    ? 0u
+                    : (uint)Math.Min(int.MaxValue, (long)pools.Life * shieldEqualsLife / 100),
+            };
         else if (sources.GetValueOrDefault(Stat.StormBladeEnergyShieldPlusPctFinal) is int bladeShield and not 0)
             pools = pools with { EnergyShield = (uint)Math.Min(uint.MaxValue,
                 pools.EnergyShield * Math.Max(0, 100L + bladeShield) / 100) };

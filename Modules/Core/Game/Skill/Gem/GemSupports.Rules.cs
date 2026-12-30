@@ -82,7 +82,8 @@ public static partial class Game
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (EffectRules.Enabled && RuleTriggeredGrant(player, g) || ItemEffectRules.Enabled && ItemEffectRules.For(player).Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
-                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect or DeathAuraEffect || IsDashEffect(g.EffectId)
+                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect
+                    or DeathAuraEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
                 || g.EffectId is SnipeEffect or SpiritBurstEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect

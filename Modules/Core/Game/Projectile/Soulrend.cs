@@ -19,7 +19,8 @@ public static partial class Game
     static bool HasSoulrendDamage(GameArea area) => SoulrendDots.TryGetValue(area, out var dots) && dots.Count > 0;
 
     static double SoulrendDps(Player player, ushort skillId, int effect, IReadOnlyDictionary<uint, int> owner,
-        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> ownDict, Func<uint, int> own, Func<uint, int> get, double dotProfileMore,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> ownDict,
+        Func<uint, int> own, Func<uint, int> get, double dotProfileMore,
         double ghorrDotMore, bool fromTotem, bool trap, bool mine, bool hasActualCaster, double seconds)
     {
         if (DamageStats.ProhibitedOverTime(DamageType.Chaos, get)) return 0;
@@ -29,7 +30,8 @@ public static partial class Game
         if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);
         if (fromTotem) increased += get(Stat.TotemDamagePlusPct);
         if (trap || mine)
-            increased += (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
+            increased += (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
+                + get(Stat.TrapOrMineDamagePlusPct);
         double more = dotProfileMore;
         if (fromTotem)
             more *= TotemDamageMorePerAllowance(player, effect, ownDict, owner,
@@ -46,7 +48,8 @@ public static partial class Game
         double dps = own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
             * more * Math.Max(0, multiplier) * ghorrDotMore
             * Game.SupportedDotMore(DamageType.Chaos, get);
-        return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
+        return new SkillDamageContext(SkillHitKind.Spell, caster)
+            .OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
     }
 
     static ProjectileUse SoulrendRelease(ProjectileReleaseContext context, ProjectileUse use, ProjectileOffense shot,

@@ -71,7 +71,8 @@ static partial class Game
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
             + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (trap || mine)
-            increased += (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
+            increased += (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
+                + Get(Stat.TrapOrMineDamagePlusPct);
         double more = ChaosAreaSpellDotMore(player, Player, Own, now);
         if (totem)
         {
@@ -83,10 +84,12 @@ static partial class Game
                 + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
             * GhorrDotMore(player, skillId) * Game.SupportedDotMore(DamageType.Chaos, Get, lifetap: false);
-        return new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
+        return new SkillDamageContext(SkillHitKind.Spell, playerStats)
+            .OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
     }
 
-    internal static MonsterContagion.Cast? ContagionCast(Player player, ushort skillId, int effect, SupportedGem? supported = null,
+    internal static MonsterContagion.Cast? ContagionCast(
+        Player player, ushort skillId, int effect, SupportedGem? supported = null,
         bool fromPlacement = false, bool totem = false)
     {
         string? id = SkillsFor(player).EffectId(effect);

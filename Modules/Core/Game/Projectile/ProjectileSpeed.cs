@@ -36,7 +36,11 @@ public static class ProjectileSpeed
             * Math.Max(0, 1 + ((long)playerFinal(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)
                 + skillRaw(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)) / 100d);
 
-    internal static double Scale(double speed, Func<uint, int> playerFinal, Func<uint, int> skillRaw, bool firesArrows = false)
+    internal static double Scale(double speed, Func<uint, int> playerFinal, Func<uint, int> skillRaw) =>
+        Scale(speed, playerFinal, skillRaw, firesArrows: false);
+
+    internal static double Scale(
+        double speed, Func<uint, int> playerFinal, Func<uint, int> skillRaw, bool firesArrows)
     {
         // PanelStats projects ArrowSpeedPlusPct from player BaseArrowSpeedPlusPct + BaseProjectileSpeedPlusPct.
         // Add only the skill's raw base arrow/projectile inputs here so player bonuses are counted once.

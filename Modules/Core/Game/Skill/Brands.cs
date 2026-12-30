@@ -1929,15 +1929,19 @@ public static partial class Game
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
         {
             more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Cold);
-            int surge = gem.Stats.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
+            int surge = gem.Stats.GetValueOrDefault(
+                Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
             if (surge != 0 && SkillDynamic.RecordBool(SkillDynamicKey.ArcaneSurge, ArcaneSurgeActive(player, now)))
                 more *= Math.Max(0, 1 + surge / 100d);
         }
         more *= LifetapDamageOverTimeMore(player, now, gem.Stats.GetValueOrDefault);
         int inspirationMore = gem.Stats.GetValueOrDefault(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);
         if (inspirationMore != 0)
-            more *= 1 + Math.Max(0, inspirationMore)
-                * (double)SkillDynamic.RecordInt(SkillDynamicKey.InspirationCharges, player.SupportGems.InspirationCharges) / 100;
+        {
+            int charges = SkillDynamic.RecordInt(
+                SkillDynamicKey.InspirationCharges, player.SupportGems.InspirationCharges);
+            more *= 1 + Math.Max(0, inspirationMore) * (double)charges / 100;
+        }
         if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
             more *= Math.Max(0, 1 + occultistCold / 100.0);
         if (totem)

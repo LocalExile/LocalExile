@@ -1260,7 +1260,8 @@ public partial class Program
         bool committed = false;
         try
         {
-            if (player.Closed || player.Connection.WorldOutput.Closed || !player.Paused || !player.Connection.WorldOutput.Started) return;
+            if (player.Closed || player.Connection.WorldOutput.Closed
+                || !player.Paused || !player.Connection.WorldOutput.Started) return;
             var frame = player.Connection.WorldOutput.TakeFrame();
             var records = FrameRecords(player, ref frame, delta);
             if (records.Count == 0)

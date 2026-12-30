@@ -55,7 +55,8 @@ public static partial class Game
         bool lifetap, int? activeTotems, bool area = false)
     {
         // The shared DoT multiplier needs the live count, including changes since the last stat snapshot.
-        int Get(uint key) => key == Stat.NumberOfActiveTotems && activeTotems is int count ? count : stats.GetValueOrDefault(key);
+        int Get(uint key) => key == Stat.NumberOfActiveTotems && activeTotems is int count
+            ? count : stats.GetValueOrDefault(key);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
             + Get(Stat.TotemDamagePlusPct) + Get(Stat.SearingBondDamagePlusPct);
@@ -67,8 +68,11 @@ public static partial class Game
             more *= Math.Max(0, 1 + perMaximum * (double)TotemAllowance(player, effectRow, own, stats) / 100d);
         int inspirationPerCharge = own.GetValueOrDefault(InspirationElementalMore);
         if (inspirationPerCharge != 0)
-            more *= 1 + SkillDynamic.RecordInt(SkillDynamicKey.InspirationCharges, player.SupportGems.InspirationCharges)
-                * (double)inspirationPerCharge / 100d;
+        {
+            int charges = SkillDynamic.RecordInt(
+                SkillDynamicKey.InspirationCharges, player.SupportGems.InspirationCharges);
+            more *= 1 + charges * (double)inspirationPerCharge / 100d;
+        }
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Fire);
         if (area)

@@ -164,7 +164,8 @@ static partial class Game
     }
 
     internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect,
-        SupportedGem? capturedSkill = null, IReadOnlyDictionary<uint, int>? actualCaster = null, bool? placedMine = null,
+        SupportedGem? capturedSkill = null, IReadOnlyDictionary<uint, int>? actualCaster = null,
+        bool? placedMine = null,
         TotemState.Totem? castingTotem = null)
     {
         string? id = SkillsFor(player).EffectId(effect);

@@ -145,7 +145,8 @@ public static partial class Game
                 + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d)
             * GhorrDotMore(player, skill)
             * Game.SupportedDotMore(DamageType.Chaos, Get);
-        return new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Chaos, dps, 1)).DamagePerSecond;
+        return new SkillDamageContext(SkillHitKind.Spell, playerStats)
+            .OverTime(new(DamageType.Chaos, dps, 1)).DamagePerSecond;
     }
 
     internal static void BaneContactLocked(Player player, ushort skill, SupportedGem gem, (int X, int Y) centre,
