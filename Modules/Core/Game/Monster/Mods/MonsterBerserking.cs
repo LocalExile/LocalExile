@@ -82,7 +82,7 @@ public static partial class Game
 
     // Union of Souls writes the same client stat, with its growth added. A Soul Eater keeps its soul size: Berserking
     // must not shrink it back to the soulless size.
-    static int BerserkingScale(GameArea area, SpawnedMonster m, MonsterModEffects effects) =>
+    internal static int BerserkingScale(GameArea area, SpawnedMonster m, MonsterModEffects effects) =>
         MonsterSoulEaterSize(m) is { } size ? size
             : m.TemporaryStats.ContainsKey(UnionOfSoulsKey)
                 && UnionOfSoulsAreas.TryGetValue(area, out var packs)

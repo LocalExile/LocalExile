@@ -652,12 +652,12 @@ public static partial class MapTorment
             (Stat.ActorScalePlusPct, effects.ActorScalePct),
         };
         if (m.Attack is { } a) client.AddRange(a.Stats());
-        // A Soul Eater's size goes through the area's stats alone: the mark's record is sent apart from them and
-        // again to
-        // a later viewer, so a size in it would replace the one the souls gave.
-        if (global::Game.MonsterSoulEaterSize(m) is int soulSize)
+        // A Soul Eater's or a held-back Berserking monster's size goes through the area's stats alone:
+        // the mark's record is sent apart from them and again to a later viewer, so a size in it would
+        // replace the one the souls or Berserking growth gave.
+        if (global::Game.MonsterSoulEaterSize(m) is not null || m.Mods.HeldBack)
         {
-            player.Area.Stats.Set(id, Stat.ActorScalePlusPct, soulSize);
+            player.Area.Stats.Set(id, Stat.ActorScalePlusPct, global::Game.BerserkingScale(player.Area, m, effects));
             client.RemoveAll(c => c.Key == Stat.ActorScalePlusPct);
         }
         // The record a client that comes later is created from (SyncInstanceMonsters).
