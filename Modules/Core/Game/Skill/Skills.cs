@@ -1013,8 +1013,8 @@ public static partial class Game
     static long TotemPreviewKey(TotemDefences defences) =>
         (TotemFireMargin(defences) << 31) | defences.MaxEnergyShield;
 
-    // These burns only need the damage restrictions from TotemCasterStats. Enumerating the
-    // character here would make every stat a dependency of the gem, even on a cache hit.
+    // These DoT previews only need the proxy damage restrictions from TotemCasterStats/PlacedCasterStats.
+    // Enumerating the character here would make every stat a dependency of the gem, even on a cache hit.
     static SkillStatMap FireDotProxy(IReadOnlyDictionary<uint, int> owner)
     {
         var proxy = owner is TrackedStatMap tracked ? tracked.Overlay() : new SkillStatMap(owner);
@@ -1023,14 +1023,33 @@ public static partial class Game
         return proxy;
     }
 
+    static SkillStatMap DotProxy(IReadOnlyDictionary<uint, int> owner, bool totem)
+    {
+        var proxy = FireDotProxy(owner);
+        if (!totem) return proxy;
+        if (owner.GetValueOrDefault(Stat.KeystoneAncestralBond) != 0)
+            proxy[Stat.NumberOfAdditionalTotemsAllowed] = owner.GetValueOrDefault(Stat.NumberOfAdditionalTotemsAllowed) + 1;
+        foreach (uint stat in CoveredInSpidersStats) proxy[stat] = 0;
+        return proxy;
+    }
+
+    static SkillStatMap MergedOverlay(SkillStatMap proxy, IReadOnlyDictionary<uint, int> own)
+    {
+        var merged = new SkillStatMap(proxy);
+        MergeSkillStatsInto(merged.GetValueOrDefault, merged.Set, own);
+        return merged;
+    }
+
     // The skill popup reads the per-minute DoT separately from any hit. Channels/pods show one stage/pod, and
     // enemy-specific modifiers (resistances, Wither) stay out of the character sheet.
     static void AddDotDisplay(Player player, ushort id, SupportedGem gem, string? effect,
-        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, SkillStatMap stats)
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, SkillStatMap stats,
+        SkillStatTracker tracker)
     {
         if (effect is null) return;
         bool totem = own.GetValueOrDefault(Stat.IsTotem) != 0;
         var placed = PlacedKind(gem);
+        bool proxySkill = totem || placed.Trap || placed.Mine;
         double now = AreaTime(player);
         static void SetPerMinute(SkillStatMap target, uint key, double dps)
         {
@@ -1044,9 +1063,7 @@ public static partial class Game
             {
                 var proxy = FireDotProxy(caster);
                 proxy[Stat.CoveredInSpidersDamagePlusPctFinal] = 0;
-                var merged = new SkillStatMap(proxy);
-                MergeSkillStatsInto(merged.GetValueOrDefault, merged.Set, own);
-                dps = TotemScorchingRayDps(player, own, proxy, merged, 1, 1, now);
+                dps = TotemScorchingRayDps(player, own, proxy, MergedOverlay(proxy, own), 1, 1, now);
             }
             else
                 dps = ScorchingRayDps(caster, own, stats, duration: 1, elapsed: 0, pact: 1)
@@ -1100,13 +1117,19 @@ public static partial class Game
                 return;
             }
             case DeathAuraEffect:
-                SetPerMinute(stats, Stat.IntermediaryChaosSkillDotAreaDamageToDealPerMinute,
-                    DeathAuraDps(caster, own, lifetapActive: player.Lifetap.Until > now));
+            {
+                bool lifetap = own.GetValueOrDefault(Lifetap.DamageStat) != 0
+                    && SkillDynamic.RecordBool(SkillDynamicKey.LifetapActive, Lifetap.ActiveAt(player, now));
+                double scaled = DeathAuraDps(caster, own, lifetap);
+                double dps = new SkillDamageContext(SkillHitKind.Spell, caster)
+                    .OverTime(new(DamageType.Chaos, scaled, 1)).DamagePerSecond;
+                SetPerMinute(stats, Stat.IntermediaryChaosSkillDotAreaDamageToDealPerMinute, dps);
                 return;
+            }
             case "EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY" or "EssenceDrainRoyale":
             {
-                var playerStats = totem ? TotemCasterStats(caster) : placed is (true, _) or (_, true) ? PlacedCasterStats(caster) : caster;
-                var merged = ReferenceEquals(playerStats, caster) ? (IReadOnlyDictionary<uint, int>)stats : MergeSkillStats(playerStats, own);
+                IReadOnlyDictionary<uint, int> playerStats = proxySkill ? DotProxy(caster, totem) : caster;
+                IReadOnlyDictionary<uint, int> merged = playerStats is SkillStatMap p ? MergedOverlay(p, own) : stats;
                 double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                     playerStats.GetValueOrDefault, own.GetValueOrDefault)
                     * Math.Max(0, 1 + merged.GetValueOrDefault(Stat.SiphonDurationPlusPct) / 100.0);
@@ -1117,8 +1140,8 @@ public static partial class Game
             }
             case "Contagion" or "ContagionAltX" or "ContagionAltY":
             {
-                var playerStats = totem ? TotemCasterStats(caster) : placed is (true, _) or (_, true) ? PlacedCasterStats(caster) : caster;
-                var merged = ReferenceEquals(playerStats, caster) ? (IReadOnlyDictionary<uint, int>)stats : MergeSkillStats(playerStats, own);
+                IReadOnlyDictionary<uint, int> playerStats = proxySkill ? DotProxy(caster, totem) : caster;
+                IReadOnlyDictionary<uint, int> merged = playerStats is SkillStatMap p ? MergedOverlay(p, own) : stats;
                 double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                     playerStats.GetValueOrDefault, own.GetValueOrDefault);
                 double dps = ContagionDps(player, id, playerStats, own, merged, placed.Trap, placed.Mine, totem, seconds, now);
@@ -1138,8 +1161,8 @@ public static partial class Game
                 return;
             case "Soulrend" or "SoulrendAltX" or "SoulrendAltY":
             {
-                var playerStats = totem ? TotemCasterStats(caster) : placed is (true, _) or (_, true) ? PlacedCasterStats(caster) : caster;
-                var merged = ReferenceEquals(playerStats, caster) ? (IReadOnlyDictionary<uint, int>)stats : MergeSkillStats(playerStats, own);
+                IReadOnlyDictionary<uint, int> playerStats = proxySkill ? DotProxy(caster, totem) : caster;
+                IReadOnlyDictionary<uint, int> merged = playerStats is SkillStatMap p ? MergedOverlay(p, own) : stats;
                 double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                     playerStats.GetValueOrDefault, own.GetValueOrDefault);
                 double dps = SoulrendDps(player, id, gem.Effect, caster, playerStats, own, own.GetValueOrDefault, merged.GetValueOrDefault,
@@ -1149,19 +1172,29 @@ public static partial class Game
                 return;
             }
             case "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale" or "VaalToxicRain" or ToxicRainTriggeredEffect:
-                SetPerMinute(stats, Stat.IntermediaryChaosSkillDotAreaDamageToDealPerMinute,
-                    ToxicPodDps(stats.GetValueOrDefault, own.GetValueOrDefault, totem, placed.Trap, placed.Mine));
+            {
+                var targetCaster = proxySkill ? DotProxy(caster, totem) : caster;
+                double scaled = ToxicPodDps(stats.GetValueOrDefault, own.GetValueOrDefault, totem, placed.Trap, placed.Mine);
+                double dps = new SkillDamageContext(SkillHitKind.Attack, targetCaster)
+                    .OverTime(new(DamageType.Chaos, scaled, 1)).DamagePerSecond;
+                SetPerMinute(stats, Stat.IntermediaryChaosSkillDotAreaDamageToDealPerMinute, dps);
                 return;
+            }
             case "CausticArrow" or "CausticArrowAltX" or "CausticArrowAltY" or "VaalCausticArrow":
-                SetPerMinute(stats, Stat.IntermediaryChaosSkillDotAreaDamageToDealPerMinute,
-                    CausticGroundDps(stats.GetValueOrDefault, own.GetValueOrDefault));
+            {
+                var targetCaster = proxySkill ? DotProxy(caster, totem) : caster;
+                double scaled = CausticGroundDps(stats.GetValueOrDefault, own.GetValueOrDefault);
+                double dps = new SkillDamageContext(SkillHitKind.Attack, targetCaster)
+                    .OverTime(new(DamageType.Chaos, scaled, 1)).DamagePerSecond;
+                SetPerMinute(stats, Stat.IntermediaryChaosSkillDotAreaDamageToDealPerMinute, dps);
                 return;
+            }
             case "Exsanguinate" or "ExsanguinateAltX" or "ExsanguinateAltY"
                 or "Reap" or "ReapAltX" or "ReapAltY" or "ReapRoyale" or "VaalReap":
             {
                 bool reap = effect.StartsWith("Reap", StringComparison.Ordinal) || effect == "VaalReap";
                 bool vaal = effect == "VaalReap";
-                var playerStats = totem ? TotemCasterStats(caster) : placed is (true, _) or (_, true) ? PlacedCasterStats(caster) : caster;
+                IReadOnlyDictionary<uint, int> playerStats = proxySkill ? DotProxy(caster, totem) : caster;
                 double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                     key => !reap && key == Stat.SkillEffectDurationPlusPct
                         ? ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(Stat.ExsanguinateDurationPlusPct)
@@ -1187,30 +1220,46 @@ public static partial class Game
             case "Vortex" or "VortexRoyale"
                 or "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale" or "VaalColdSnap"
                 or "CreepingFrost" or "CreepingFrostAltX" or "CreepingFrostAltY" or "CreepingFrostRoyale":
-                SetPerMinute(stats, Stat.IntermediaryColdSkillDotAreaDamageToDealPerMinute,
-                    ColdGroundDps(stats.GetValueOrDefault, own.GetValueOrDefault, spell: true, placed.Mine, placed.Trap, totem));
+            {
+                var targetCaster = proxySkill ? DotProxy(caster, totem) : caster;
+                double scaled = ColdGroundDps(stats.GetValueOrDefault, own.GetValueOrDefault, spell: true, placed.Mine, placed.Trap, totem);
+                double dps = new SkillDamageContext(SkillHitKind.Spell, targetCaster)
+                    .OverTime(new(DamageType.Cold, scaled, 1)).DamagePerSecond;
+                SetPerMinute(stats, Stat.IntermediaryColdSkillDotAreaDamageToDealPerMinute, dps);
                 return;
+            }
             case "WintertideBrand":
+            {
+                IReadOnlyDictionary<uint, int> playerStats = proxySkill ? DotProxy(caster, totem) : caster;
+                IReadOnlyDictionary<uint, int> merged = playerStats is SkillStatMap p ? MergedOverlay(p, own) : stats;
                 SetPerMinute(stats, Stat.IntermediaryColdSkillDotDamageToDealPerMinute,
-                    WintertideDpsFor(player, gem, caster, stages: 0, now, placement: null, totem));
+                    WintertideDpsFor(player, gem, playerStats, stages: 0, now, placement: null, totem, preMerged: merged));
                 return;
+            }
             case "SearingBond":
+            {
+                var proxy = DotProxy(caster, totem: true);
+                var merged = MergedOverlay(proxy, own);
+                bool lifetap = own.GetValueOrDefault(Lifetap.DamageStat) != 0
+                    && SkillDynamic.RecordBool(SkillDynamicKey.LifetapActive, Lifetap.ActiveAt(player, now));
                 SetPerMinute(stats, Stat.IntermediaryFireSkillDotDamageToDealPerMinute,
-                    SearingBondDps(player, gem.Effect, own, caster, Lifetap.ActiveAt(player, now), activeTotems: null));
+                    SearingBondDps(player, gem.Effect, own, proxy, merged, lifetap, activeTotems: null));
                 return;
+            }
             case "FlameWall":
             {
+                var areaCaster = proxySkill ? DotProxy(caster, totem) : caster;
                 var kinds = DurationKinds(player, gem.Effect);
                 double primarySec = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                    caster.GetValueOrDefault, own.GetValueOrDefault, kinds);
+                    areaCaster.GetValueOrDefault, own.GetValueOrDefault, kinds);
                 double secondarySec = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration),
-                    caster.GetValueOrDefault, own.GetValueOrDefault, kinds);
-                var areaStats = SkillAreaStats(player, own, gem.Effect, caster);
+                    areaCaster.GetValueOrDefault, own.GetValueOrDefault, kinds);
+                var areaStats = SkillAreaStatsTracked(player, own, gem.Effect, areaCaster, tracker);
                 SetPerMinute(stats, Stat.IntermediaryFireSkillDotAreaDamageToDealPerMinute,
-                    FireSpellGroundDps(player, own, caster, areaStats, primarySec,
+                    FireSpellGroundDps(player, own, areaCaster, areaStats, primarySec,
                         own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute), placed.Mine, placed.Trap, totem));
                 SetPerMinute(stats, Stat.SecondaryIntermediaryFireSkillDotDamageToDealPerMinute,
-                    FireSpellGroundDps(player, own, caster, areaStats, secondarySec,
+                    FireSpellGroundDps(player, own, areaCaster, areaStats, secondarySec,
                         own.GetValueOrDefault(Stat.SecondaryBaseFireDamageToDealPerMinute), placed.Mine, placed.Trap, totem));
                 return;
             }
@@ -1238,7 +1287,7 @@ public static partial class Game
         var stats = new SkillStatMap(basePlayerStats, tracker);
         MergeSkillStatsInto(stats.GetValueOrDefault, stats.Set, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
             LightningCostShock(player, costScope, playerStats, own));
-        AddDotDisplay(player, id, supported, skills.EffectId(effect), characterInputs, own, stats);
+        AddDotDisplay(player, id, supported, skills.EffectId(effect), characterInputs, own, stats, tracker);
         // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
         // read off_hand_total_base_weapon_attack_duration_ms 0, and Shield Charge's end-of-charge attack never finished
         // (Frida 2026-11-01, 11-skills.md "Shield Charge"). Its base time is the gem's own AttackTime.

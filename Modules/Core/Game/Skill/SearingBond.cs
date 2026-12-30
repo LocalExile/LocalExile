@@ -43,15 +43,17 @@ public static partial class Game
 
     static double SearingBondDps(Player player, TotemState.Totem totem, SearingBondSource source,
         IReadOnlyDictionary<uint, int> owner,
-        bool lifetap, int activeTotems, bool area = false) =>
-        SearingBondDps(player, totem.EffectRow, source.Stats, owner, lifetap, activeTotems, area);
-
-    static double SearingBondDps(Player player, int effectRow, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyDictionary<uint, int> owner,
-        bool lifetap, int? activeTotems, bool area = false)
+        bool lifetap, int activeTotems, bool area = false)
     {
         var caster = TotemCasterStats(owner);
-        var stats = MergeSkillStats(caster, own);
+        return SearingBondDps(player, totem.EffectRow, source.Stats, caster, MergeSkillStats(caster, source.Stats),
+            lifetap, activeTotems, area);
+    }
+
+    static double SearingBondDps(Player player, int effectRow, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> stats,
+        bool lifetap, int? activeTotems, bool area = false)
+    {
         // The shared DoT multiplier needs the live count, including changes since the last stat snapshot.
         int Get(uint key) => key == Stat.NumberOfActiveTotems && activeTotems is int count ? count : stats.GetValueOrDefault(key);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
@@ -62,9 +64,11 @@ public static partial class Game
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
         int perMaximum = Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem);
         if (perMaximum != 0)
-            more *= Math.Max(0, 1 + perMaximum * (double)TotemAllowance(player, effectRow, own,
-                MergeSkillStats(owner, own)) / 100d);
-        more *= 1 + player.SupportGems.InspirationCharges * (double)own.GetValueOrDefault(InspirationElementalMore) / 100d;
+            more *= Math.Max(0, 1 + perMaximum * (double)TotemAllowance(player, effectRow, own, stats) / 100d);
+        int inspirationPerCharge = own.GetValueOrDefault(InspirationElementalMore);
+        if (inspirationPerCharge != 0)
+            more *= 1 + SkillDynamic.RecordInt(SkillDynamicKey.InspirationCharges, player.SupportGems.InspirationCharges)
+                * (double)inspirationPerCharge / 100d;
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Fire);
         if (area)
