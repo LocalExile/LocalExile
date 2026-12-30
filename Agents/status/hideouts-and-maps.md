@@ -279,7 +279,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   Eagon's Map Device holds the line's next map, to craft before activation, with scarabs beside it. A line of two maps
   and its final encounter ran live on 0.10.0-beta; an unidentified corrupted map is checked offline only.
-  A stage-four Memory Tear drops one weighted Memory Line currency once; petal and tear state persist across reloads.
+  A stage-four Memory Tear drops one weighted Memory Line currency once; tear state persists across reloads.
+  Rose Petals stay scoped to the Memory map instance, never showing in Hideouts, Towns or non-Memory maps.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
   Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112; the Brine King checked live,
   Varhesh and The Hollow Lady in a scripted client run; other bosses and claiming the reward not checked live),
@@ -614,7 +615,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   travelling and repeat_fight states).
 
 - Legion (partial): the Timeless Monolith with its timer, two armies in stasis, break-out on damage, release wave and war chests;
-  broken-out stasis shells are inert (hidden bar/target stats, server-side exclusion; re-armed on Eternal Conflict);
+  broken-out stasis shells are inert (hidden bar/target stats, server-side exclusion; re-armed via a coalesced
+  per-monolith queue on Eternal Conflict, with widened formation spacing and spatially indexed chest breakouts);
   rewards (symbols, rolled drops, splinters, Astrolabe/Ruthless scaling), the scarabs and the Atlas passives.
   The Domain of Timeless Conflict
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
