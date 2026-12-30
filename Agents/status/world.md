@@ -507,7 +507,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
   Unstable Breaches, Hive and Fortress waves count indirect kills once, including shattered victims.
-  Unstable wave packs check the wake zone of nearby living players before placement.
+  Unstable wave packs scale their quota by pack size, clamp to the active ring and wake range, retry failed
+  placements without starving the wave budget, and honour map magic/rare pack modifiers.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breach wave counts and pack rarity are calibrated from official runs. Waves move outward as the ring grows,

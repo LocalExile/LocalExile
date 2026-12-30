@@ -535,6 +535,15 @@ public static partial class Game
         CleanupMercenaryOfferingsOnDeath(area, id, m);
         ClearHostileVenomGyre(area, id, m);
         KillHostileFlameLinkCasterLocked(area, m);
+        // Clear CancelOnDeath visuals (Wildwood wisps, rarity glows, shrine buffs, sentinel tags, astral empowerment)
+        // in one per-entity sweep so dead corpses do not retain particle emitters or replay them on re-entry.
+        // Intentionally preserve CancelOnDeath == 0 buffs and leave non-lethal stasis targets (Legion, Mao Kun)
+        // untouched.
+        if (id != 0 && m.OnNonLethalZero is null)
+        {
+            if (m.Mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0) MapWisps.Clear(area, id);
+            area.Buffs.ClearWhere(id, static b => BuffRows.Of(b.Row)?.CancelOnDeath == true);
+        }
         if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;
         // Exclude the body immediately from corpse selection, then remove its object after the lethal frame.
         m.CorpseConsumed = true;

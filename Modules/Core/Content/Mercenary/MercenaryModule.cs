@@ -163,6 +163,7 @@ public sealed partial class MercenaryModule : IModule
                         if (hadAllyAura) NotifyCompanionAllyAurasChanged(p, hadKingmaker);
                     }
                     RefreshAllyBuffRecipientsOutsideLock(allyRefresh);
+                    GameEvents.SyncCompanionBuffEffects(p, comp.EntityId, EmptyCompanionStats);
                 }
                 if (p.Area.Driven && !p.Area.Owned) p.Area.Defer(Clear);
                 else Clear(p.Area);

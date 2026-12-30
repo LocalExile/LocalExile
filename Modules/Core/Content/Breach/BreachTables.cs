@@ -222,8 +222,10 @@ public static class BreachTables
     public static (double Inner, double Outer) WaveBand(double age, double reach)
     {
         age = Math.Max(0, age);
-        double outer = reach * (1 - 0.78 * Math.Exp(-age / 10));
-        return (outer * (0.8 - 0.35 * Math.Exp(-age / 2)), outer);
+        reach = Math.Max(0, reach);
+        double outer = Math.Clamp(reach * (1 - 0.78 * Math.Exp(-age / 10)), 0, reach);
+        double inner = Math.Clamp(outer * (0.8 - 0.35 * Math.Exp(-age / 2)), 0, outer);
+        return (inner, outer);
     }
 
     /// <summary>How many members one tick spawns at most: 16.</summary>

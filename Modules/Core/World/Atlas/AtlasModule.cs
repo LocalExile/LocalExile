@@ -303,6 +303,7 @@ public sealed class AtlasModule : IModule
         GameEvents.PlayerEntered.Add(module.Manifest.Id, OriginatorPetals.OnEntered);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, OriginatorPetals.OnLeaving);
         GameEvents.PlayerDeath.Add(module.Manifest.Id, OriginatorPetals.OnDeath);
+        module.Lifetime.Own(OriginatorPetals.CleanupOnUnload());
         GameHooks.MapAtlas.Add(module.Manifest.Id, (_, map, _, stats) =>
             AtlasFeature.FilterArenaEncounters(map.Area.Id, stats));
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
