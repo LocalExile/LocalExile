@@ -1150,9 +1150,10 @@ public static partial class Game
             }
             case "Blight" or "BlightAltX" or "BlightAltY" or "BlightRoyale" or "VaalBlight":
             {
+                var targetCaster = proxySkill ? DotProxy(caster, totem) : caster;
                 double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                    caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(player, gem.Effect));
-                double dps = BlightDamage(own.GetValueOrDefault, caster, seconds, more: 1);
+                    targetCaster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(player, gem.Effect));
+                double dps = BlightDamage(own.GetValueOrDefault, targetCaster, seconds, more: 1);
                 SetPerMinute(stats, Stat.IntermediaryChaosSkillDotDamageToDealPerMinute, dps);
                 return;
             }
@@ -1215,7 +1216,9 @@ public static partial class Game
             }
             case "CorruptingFever":
                 SetPerMinute(stats, Stat.IntermediaryPhysicalSkillDotDamageToDealPerMinute,
-                    CorruptedBloodDps(player, caster, own, own.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute), now));
+                    CorruptedBloodDps(player, caster, own, own.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute), now,
+                        ActorScale.Saturate((long)caster.GetValueOrDefault(Stat.CorruptingFeverDamagePlusPct)
+                            + own.GetValueOrDefault(Stat.CorruptingFeverDamagePlusPct))));
                 return;
             case "Vortex" or "VortexRoyale"
                 or "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale" or "VaalColdSnap"

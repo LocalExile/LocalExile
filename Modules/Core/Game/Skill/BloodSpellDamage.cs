@@ -265,7 +265,7 @@ public static partial class Game
                 * Factor(Own(Stat.SupportChanceToIgniteFireDamagePlusPctFinal));
         else
             more *= Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal)) * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
-        if (player.Lifetap.Until > now) more *= Factor(Own(Lifetap.DamageStat));
+        more *= LifetapDamageOverTimeMore(player, now, Own);
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(fire ? Stat.FireDotMultiplierPlus : Stat.PhysicalDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier)
