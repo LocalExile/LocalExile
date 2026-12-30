@@ -192,7 +192,7 @@ public static partial class Game
     {
         var source = companion.Monster;
         int level = source.Effects[Stat.LocalDisplayTriggerDeathWalkOnEquipLevel];
-        if (level <= 0 || player.Paused || player.PendingTransfer is not null || InTown(player))
+        if (level <= 0 || player.Paused || player.PendingTransfer is not null || IsNonCombatHub(player))
         {
             CompanionDeathWalkSteps.Remove(companion);
             return;

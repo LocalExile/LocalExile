@@ -141,7 +141,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Legacy pre-PR saves backfill earned unlocks from saved progress evidence without pre-granting anything on fresh
   accounts.
   `/hideout` and `/hideout <name>` (C→S 0x16 command 45) work only from a town, a hideout or a non-combat hub, and are
-  refused elsewhere with ClientStrings `CommandMustBeUsedInTownOrHideout`; the World panel's Hideout button (C→S 0x17a,
+  refused elsewhere with S→C 0x0018 `BackendErrors` 333 (`0x014d`, `CantChangeToHideoutFromHere`,
+  "You can't go to this area from here."); the World panel's Hideout button (C→S 0x17a,
   accepted only while the area waypoint is in reach) and waypoints still travel from any waypoint. It takes the player
   to the hideout (its own instance, seed 1) next to its waypoint once unlocked; its Waypoint (with HideoutDoodad data),
   Stash and map device come from its
