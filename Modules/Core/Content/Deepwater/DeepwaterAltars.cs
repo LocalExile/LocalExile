@@ -300,6 +300,16 @@ internal static class DeepwaterAltars
         await worn.Sends.WaitAsync();
         try
         {
+            // A cancel whose removal was refused left its icon: it is removed now.
+            if (held.Level[i] == 0 && worn.Icon[i] != 0 && !Ended && !player.Closed && !player.LeavingArea)
+            {
+                ushort left = worn.Icon[i];
+                if (await global::Game.SendWorldRecord(player, player.Id,
+                    () => InstanceEntities.RemoveBuff(player.Id, left),
+                    "0x01c2 Blessing of the Deep ends (cancelled)"))
+                    worn.Icon[i] = 0;
+                return false;
+            }
             if (!Wanted()) return false;
             if (worn.Icon[i] != 0)
             {
@@ -339,7 +349,11 @@ internal static class DeepwaterAltars
     /// <summary>The icons and stats of what the player holds here, for a client that does not show them yet.</summary>
     public static async Task Show(IModuleContext module, Player player)
     {
-        if (Of(player) is not { Any: true } held) return;
+        if (Of(player) is not { } held) return;
+        Worn? worn;
+        lock (held) worn = held.Worn;
+        // Nothing held, and no icon that a refused cancel left behind.
+        if (!held.Any && !(worn?.Wearer == player && worn.Icon.Any(icon => icon != 0))) return;
         Changed(player);
         // A failed send loses neither the other icons and the stats nor what the caller does next.
         for (int i = 0; i < Offerings.Length; i++)
