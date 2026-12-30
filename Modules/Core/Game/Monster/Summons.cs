@@ -803,11 +803,21 @@ public static partial class Game
         return Math.Max(1, GolemStat(gem.Stats, Stat.NumberOfMonstersToSummon));
     }
 
+    // Old signature without walkTo, kept so compiled modules still find it; forwards with no walk.
     internal static Task<bool> CastSummon(Player player,
         ushort source, SummonCatalog.Definition definition, (int X, int Y) aim,
         uint target, int recovery, Func<bool> current,
         bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null,
-        Func<bool>? payForAnimatedSource = null, (int X, int Y)? walkTo = null)
+        Func<bool>? payForAnimatedSource = null) =>
+        CastSummon(player, source, definition, aim, target, recovery, current, null, triggered, playerConsumesCorpse,
+            plannedCorpse, payForAnimatedSource);
+
+    internal static Task<bool> CastSummon(Player player,
+        ushort source, SummonCatalog.Definition definition, (int X, int Y) aim,
+        uint target, int recovery, Func<bool> current,
+        (int X, int Y)? walkTo,
+        bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null,
+        Func<bool>? payForAnimatedSource = null)
     {
         bool repeated = false;
         // Area of the original cast: Spell Echo / RepeatSummonCast repeats must not walk into a newer area.

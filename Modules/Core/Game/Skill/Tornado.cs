@@ -417,6 +417,22 @@ public static partial class Game
                 || shot.FromTrapOrMine || shot.FromTotem || contact.Projectile.Use.Owner.Id != Player.Id)
                 return ProjectileHitResult.Miss;
 
+            var rng = contact.Projectile.RandomSource;
+            // A Rampage shot rolls as its hit on an enemy does, with no player damage roll here, and ends with its streak.
+            if (shot.RampageEpoch is long epoch)
+            {
+                if (!RampageEffectCurrent(Player, epoch)) return ProjectileHitResult.Miss;
+                var daemonHit = shot.Hit;
+                var wallFire = FlameWallAddedFire(contact.Projectile);
+                if (!wallFire.IsZero)
+                    daemonHit = daemonHit.Add(DamageType.Fire, wallFire.Scale(shot.RampageAddedEffectiveness));
+                var daemonPacket = daemonHit.Scale(contact.Multiplier).Roll(rng);
+                if (rng.Next(10000) < shot.CriticalChance)
+                    daemonPacket = daemonPacket.Scale(CriticalHitMultiplier(Math.Max(100, shot.CriticalMultiplier),
+                        shot.NoExtraCriticalDamage, shot.TargetCritical.FixedMultiplier) / 100d);
+                return AbsorbIntoTornado(orb, daemonPacket, contact);
+            }
+
             var stats = CharacterPlayerStats(Player);
             var packet = SkillObjectHit(contact, shot, stats, out bool critical, out int multiplier);
             packet = HitRollModifiers.ApplyStrikeDamage(packet, critical, stats);

@@ -292,8 +292,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   neither hand's. Not checked with a real client.
 
 - Direct-cast Raging Spirits walk toward the aim point; combat and defensive follow take over (takeover not run live).
-- A newly summoned Raging Spirit walks toward the cursor (not checked with a real client).
-- A Raging Spirit summoned by a direct cast walks toward the cursor (not checked with a real client).
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
@@ -746,7 +744,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal Fireball's launched spiral continues while walking. Pending launches end on death and stay ended after revival.
   Vaal skill duration modifiers lengthen Vaal Molten Shell and Vaal Spark. [11](../docs/protocol/11-skills.md)
   Vaal skill duration lengthens the shocked ground of the player's Vaal Lightning Trap.
-  Added projectiles lengthen the spiral, one projectile per release.
   Added projectiles lengthen the spiral, one projectile per release. The client draws the spiral itself from the skill
   record's final projectile count, which includes the spiral's own projectiles (live 2026-12-24).
   Vaal skill duration also lengthens the shocked ground of Vaal Lightning Trap.
@@ -878,8 +875,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Lightpoacher can earn Spirit Charges on kills with an equipped Abyss Jewel. An accepted skill use can spend a
   live charge to launch Spirit Burst.
 - Approaching Flames from Annihilation's Approach toggles Flame-Touched, its Adrenaline and its fire damage.
-- Summon Skeletons' cooldown modifier also applies to both transfigured Summon Skeletons gems.
-  Not checked live.
 - Owned minions: relics, chieftains and the 17 golems; a dead golem stays dead unless Liege of the Primordial resummons
   it (live check pending). Docs: [11](../docs/protocol/11-skills.md) §10h.
   Mindless Aggression and minion area mastery scale minions. Fresh Meat grants timed Adrenaline and Wakened Fury.

@@ -226,11 +226,6 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     both-hand hits' stun threshold reduction and weapon-class stun modifiers (they use the main hand's); a wand beside
     a melee weapon (the default attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off
     hand; Varunastra's hand eligibility; a live check that the server's hand matches the client's swing.
-    both-hand hits' stun threshold reduction (they use the main hand's); a wand beside a melee weapon (the default
-    weapon-family modifiers for the off hand; a wand beside a melee weapon (the default
-    attack keeps the main hand); both-hand skills' on-hit ailments and the non-stun locals from the off hand (the
-    stun locals are done); Varunastra's hand
-    eligibility; a live check that the server's hand matches the client's swing.
   - Verify remaining passive and item pool formulas with overrides on and off, plus Atlas map rolls in co-op.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
   (Characters.dat base values, level, items, passives) and are sent in the Stats component.

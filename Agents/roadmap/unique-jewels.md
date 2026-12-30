@@ -96,7 +96,7 @@ Full classification, mechanics, radius/ring model and reuse notes:
   stat; special mechanics (corpse destruction).
 - **Wiki gap check (2026-10-29):** of the poewiki names this catalogue lacked, Bound By Destiny, Megalomaniac,
   Sublime Vision, The Balance of Terror and Watcher's Eye now have item generation (their encounter drop rates and
-  conditional-stat consumers are partial; of Watcher's Eye's, the atlas's extra Elder roll is in).
+  conditional-stat consumers are partial).
   Forbidden Flame and Forbidden Flesh roll their notable, including the Uber Eldritch variants (boss drops use the
   Uber pool); a matching pair grants the notable with its skills.
   Unique-jewel limits come from the client's `UniqueJewelLimits` and are enforced on socketing, save normalization and
