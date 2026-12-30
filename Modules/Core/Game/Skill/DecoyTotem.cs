@@ -286,9 +286,9 @@ public static partial class Game
                 if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
                     || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence)) return null;
                 splash = pending;
-                return InstanceProtocol.ActionHit(id, sequence, totem.Id, flags: MonsterHitFlags(blocked: false, critical: false),
-                    kind: 0x03, code: HitCode(attack.Damage),
-                    angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
+                return InstanceProtocol.ActionHit(id, sequence, totem.Id,
+                    flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
+                    code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
             });
         }
         finally
