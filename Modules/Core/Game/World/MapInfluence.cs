@@ -220,7 +220,7 @@ public static class MapInfluence
                                 "0x00df Shaper TimeStop unload clear", [envRow]);
                         }
                         catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException
-                            or ObjectDisposedException or OperationCanceledException)
+                            or ObjectDisposedException)
                         { }
                         catch (Exception ex)
                         {

@@ -1659,7 +1659,16 @@ public sealed class BlightEncounter
         Defence? d;
         lock (run.Gate) d = run.Defences.FirstOrDefault(x => x.Pump == use.TargetId);
         if (d is null) return await BlightChests.UseChest(player, run, use, requestedAt, Shared, Members, Save,
-            onChestOpened: (p, ownerDefence) => BroadcastAllLaneUpdates(p, ownerDefence, AreaTime(p)));
+            onChestOpened: (p, ownerDefence) =>
+            {
+                double t = AreaTime(p);
+                bool over;
+                lock (ownerDefence)
+                    over = ownerDefence.Phase is Phase.Won or Phase.Lost
+                        && t > ownerDefence.EndedAt
+                        && ownerDefence.Chests.Values.All(c => c.Opened);
+                return over ? BroadcastHudSnapshot(p, ownerDefence, t) : BroadcastAllLaneUpdates(p, ownerDefence, t);
+            });
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return true;
         bool ready;
         lock (d) ready = d.Phase == Phase.Ready;
