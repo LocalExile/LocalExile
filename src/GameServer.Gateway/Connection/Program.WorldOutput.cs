@@ -1250,6 +1250,37 @@ public partial class Program
         finally { gate.Release(); }
     }
 
+    // Predictive clients do not use Lockstep 0x02b8/0x02b7 framing: send paused stat/skill/buff/life records directly.
+    internal static async Task SendPausedDelta(Player player, IReadOnlyList<AreaDelta.Record>? delta,
+        IReadOnlySet<uint>? monsterCreates)
+    {
+        var wire = player.Connection.Session;
+        var gate = SendGates.GetValue(wire.Ciphers, _ => new(1, 1));
+        await gate.WaitAsync();
+        bool committed = false;
+        try
+        {
+            if (player.Closed || player.Connection.WorldOutput.Closed
+                || !player.Paused || !player.Connection.WorldOutput.Started) return;
+            var frame = player.Connection.WorldOutput.TakeFrame();
+            var records = FrameRecords(player, ref frame, delta);
+            if (records.Count == 0)
+            {
+                FrameWritten(player.Connection, frame, frameEnded: false);
+                return;
+            }
+            committed = true;
+            var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 2);
+            int pausedPreloadBytes = 0;
+            AppendUnseenObjectPreloads(player, records, packets, ref pausedPreloadBytes, monsterCreates);
+            foreach (var packet in records) packets.Add((packet.Bytes, packet.Log, packet));
+            await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets);
+            FrameWritten(player.Connection, frame, frameEnded: false);
+        }
+        catch { if (committed) FailWorldOutput(player); throw; }
+        finally { gate.Release(); }
+    }
+
     static void AppendUnseenObjectPreloads(Player player, IReadOnlyList<WorldOutput.Packet> records,
         List<(byte[], string?, WorldOutput.Packet?)> packets, ref int bytes, IReadOnlySet<uint>? monsterCreates)
     {

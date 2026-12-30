@@ -58,6 +58,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   skill slots, `0x1f7`–`0x20f`), and mannequins (`0x5f`–`0x6f`) are built.
 - Tier stats (`TieredMicrotransactions` __col6-8: Night Lotus vines, petal blood, Elemancer variations) join
   `CosmeticStats` at the worn tier. Seen live 2026-12-10 (on 0.7.3-beta as a core patch).
+- Contagion spread art resolves skin IDs from `client.db` `MtxTypes`; skins without `.ao` assets use the default.
 - Kill streak (`KillstreakPresentation`): `mtx_current_killstreak_stacks` and its buff (BuffDefinitions 2104) count the
   kills while a worn cosmetic has a `..._track_killstreak(s)` stat. The 5 s window is Rampage's; no client table names
   one. Sent, not seen on screen; the tiers gated on a kill streak stay locked.

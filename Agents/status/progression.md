@@ -9,8 +9,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   kills) and unpenalised 10% socketed gem XP carry.
   Docs: [15](../docs/protocol/15-progression.md) §1.
 - Passive Skill Tree: allocation, refunds, Orbs of Regret, Books of Skill, Regrets, Books of Reform (bandit respec)
-  and one-off free resets (0x33 bit 0 and C→S 0x38).
+  and one-off free resets (0x33 bit 0 and C→S 0x38); paused Predictive clients receive stat/skill deltas on Apply.
   Docs: [15](../docs/protocol/15-progression.md) §2.
+- Mana- and Life-as-extra Energy Shield scale from base pools with additive increased% matching client 3.29.3c.
 - Passive masteries, with Block, Fire and Wand Mastery effects. Docs: [15](../docs/protocol/15-progression.md) §2.
   Attack Mastery's attack speed per enemy in close range counts living hostile enemies within 20 cells.
 - Notables Mark the Prey, Concussive Force, Snowforged and Storm Weaver, Wildwood Blessing's Barkskin and Bitter
