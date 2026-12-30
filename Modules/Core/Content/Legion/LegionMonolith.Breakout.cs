@@ -332,15 +332,7 @@ static partial class LegionMonolith
                 flag: true, orderKey: orderKey, checkpoint: checkpoint)));
             batch.Add((id, InstanceLegion.BreakoutPropagation(id, sourceId, orderKey, checkpoint)));
             if (pendingRearms is not null && !hold.Member.Chest)
-            {
-                bool enqueue;
-                lock (hold)
-                {
-                    enqueue = !hold.RearmPending;
-                    if (enqueue) hold.RearmPending = true;
-                }
-                if (enqueue) pendingRearms.Add((id, rearmAt, hold, monster, component));
-            }
+                pendingRearms.Add((id, rearmAt, hold, monster, component));
         }
         var members = LegionOutput.Members(player).ToList();
         if (batch.Count > 0 && members.Count > 0)
@@ -352,8 +344,14 @@ static partial class LegionMonolith
             });
         if (pendingRearms is { Count: > 0 })
             lock (e)
-                if (e.Phase == Phase.Running) e.RearmQueue.AddRange(pendingRearms);
-                else foreach (var item in pendingRearms) lock (item.Hold) item.Hold.RearmPending = false;
+                if (e.Phase == Phase.Running && !e.Releasing)
+                    foreach (var item in pendingRearms)
+                        lock (item.Hold)
+                            if (!item.Hold.RearmPending)
+                            {
+                                item.Hold.RearmPending = true;
+                                e.RearmQueue.Add(item);
+                            }
         if (general)
         {
             if (nextGeneralId != 0 && InArea(player, e.Id))
