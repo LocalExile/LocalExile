@@ -895,10 +895,15 @@ public sealed class MonsterElementalAilments
     static readonly string[] ChillShockEffectInputs = ["damage", "threshold", "modifiers", "cap", "minimum"];
     static readonly string[] FreezeDurationInputs = ["damage", "as_though", "multiplier", "threshold"];
 
-    /// <summary>When positive, chill effect and freeze duration read the hit's ailment threshold times this.</summary>
+    /// <summary>When positive, chill effect and freeze duration read the hit's ailment threshold times this; the
+    /// threshold itself where the product is not finite and above 0.</summary>
     public double ColdThresholdScale { get; set; }
 
-    double ColdThreshold(double threshold) => ColdThresholdScale > 0 ? threshold * ColdThresholdScale : threshold;
+    double ColdThreshold(double threshold)
+    {
+        double scaled = threshold * ColdThresholdScale;
+        return ColdThresholdScale > 0 && double.IsFinite(scaled) && scaled > 0 ? scaled : threshold;
+    }
 
     /// <summary>Chill and shock effect: floor(50 × (damage / threshold)^0.4 × effect modifiers), up to the cap, and none
     /// below 5% (the modifiers count before both limits). A <paramref name="minimum"/> ("Shocks from your Hits always
