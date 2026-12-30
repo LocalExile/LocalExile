@@ -121,6 +121,7 @@ public static partial class Game
         int scale = stacks * granted[Stat.GrantActorScalePlusPctToAuraOwnerOnDeath];
         if (changed)
         {
+            int movement = m.Effects.MovementPct;
             if (stacks == 0)
             {
                 m.RemoveTemporaryStats(MonsterSoulStats);
@@ -139,6 +140,11 @@ public static partial class Game
                 });
                 area.Buffs.Set(id, new(MinionSoulEaterBuffRow, id, Stacks: (ushort)stacks));
             }
+            m.AfterStatsRebuild((_, after) =>
+            {
+                if (m.Dead || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
+                SyncMonsterStatEffectsChange(area, null, id, m, movement, after);
+            });
         }
         // The client applies no size modifier of its own. Said again while souls are held: Union of Souls and a
         // shrine aura

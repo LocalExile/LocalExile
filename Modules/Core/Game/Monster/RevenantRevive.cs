@@ -37,17 +37,20 @@ public static partial class MonsterSkills
         // The skill's effect duration is the use's Seconds (UseOf takes it out of the stats).
         var burst = new Game.ReviveBurst(a,
             use.Stats.GetValueOrDefault(Stat.Of("revenant_revive_explode_damage_%")), use.Seconds);
-        uint revived = await RaiseCorpse(player, id, caster, action, corpseId, corpse,
-            raised => Game.ReviveBursts.AddOrUpdate(raised, burst));
-        if (revived != 0 && BuffRows.GetValueOrDefault("revenant_revive_explode") is > 0 and var row)
-            area.Buffs.Set(revived, global::BuffRows.Spec(row, id, null));
+        await RaiseCorpse(player, id, caster, action, corpseId, corpse,
+            raised => Game.ReviveBursts.AddOrUpdate(raised, burst),
+            revivedId =>
+            {
+                if (BuffRows.GetValueOrDefault("revenant_revive_explode") is > 0 and var row)
+                    area.Buffs.Set(revivedId, global::BuffRows.Spec(row, id, null));
+            });
     }
 
     /// <summary>Stands the body up again at full life and takes the corpse from the area: once for a body, and the
     /// risen
     /// one gives no rewards. 0 when it was not raised.</summary>
     static async Task<uint> RaiseCorpse(Player player, uint id, SpawnedMonster caster, int action, uint corpseId,
-        SpawnedMonster corpse, Action<SpawnedMonster>? onRaised = null)
+        SpawnedMonster corpse, Action<SpawnedMonster>? onRaised = null, Action<uint>? onRevivedId = null)
     {
         var area = player.Area;
         var instance = player.Instance;
@@ -64,6 +67,7 @@ public static partial class MonsterSkills
                 foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(corpseId, corpse);
             }, corpse: corpse, current: Current, unrisen: false);
         if (revived == 0) return 0;
+        onRevivedId?.Invoke(revived);
         // The target player may have left while the risen one was sent: whoever is still here takes the removal.
         bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
         if (DeathBursts.Actor(player, instance?.PlayersExcept(player.Id) ?? [], Here) is { } viewer)
