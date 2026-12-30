@@ -325,9 +325,8 @@ The other `GameEvents` entries (kills, damage, skills, items, travel, …) are t
 modules; a mod subscribes to them the same way.
 
 `GameEvents.PlayerModifiers` (`Action<Player, Dictionary<uint, int>>`) adds modifiers that count like an allocated
-passive's, while the equipment and passive stats are summed. It runs after the attributes and the equipment checks
-are settled, so it cannot change attributes, attribute requirements, equipment slots or what worn items give.
-The sum is cached: when a subscriber's answer changes, call
+passive's, while the equipment and passive stats are summed. It cannot change attributes, attribute requirements,
+equipment slots or what worn items give: those do not read what it adds. The sum is cached: when a subscriber's answer changes, call
 `SourceRevisionClock.Bump()` and `Game.InvalidatePlayerStatSources(player)`.
 `GameEvents.AddPlayerModifiers(player, sum)` runs the subscribers on a sum being built; one that throws is reported and
 skipped.

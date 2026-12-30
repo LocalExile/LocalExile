@@ -140,7 +140,8 @@ internal static class DeepwaterAltars
     // The module has unloaded: no Blessing is given and no icon added any more.
     static volatile bool Ended;
 
-    // Orders what writes Holdings against the unload, so that it leaves no entry behind. Nothing is sent under it.
+    // Orders what writes Holdings against the unload, so that it leaves no entry behind, and a cancel against an
+    // altar raising the same Blessing. Nothing is sent under it.
     static readonly object Writes = new();
 
     // By character name, one small entry each; the character's next arrival elsewhere or login replaces it.
@@ -387,7 +388,7 @@ internal static class DeepwaterAltars
         if (worn?.Wearer != player) return false;
         int i = Array.IndexOf(worn.Icon, buff);
         if (i < 0) return false;
-        held.Level[i] = 0;
+        lock (Writes) held.Level[i] = 0;
         Changed(player);
         module.Log($"{CharacterName(player)}: {Offerings[i].Buff} cancelled");
         try
