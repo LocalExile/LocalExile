@@ -393,9 +393,11 @@ public static partial class Game
         MinionSoulEaterSoulLocked(player, monster, position, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, id, monster, now, player);
         session.EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, id, monster, position));
-        bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
+        bool firstBossKill = AnyFirstKill(player, variety.Id);
+        // Queued on the player as a minion kill's flags are: a session item would be lost if an area change started
+        // before it ran and then failed.
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
-            session.EnqueueLater(() => PublishQuestFlags(player, quest));
+            QueueKillQuestFlagsLocked(player, quest);
         var kill = new KillContext(player, monster, variety.Id, position)
         {
             PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind,

@@ -164,7 +164,7 @@ public static partial class Game
             (uint Id, SpawnedMonster Monster, (int X, int Y) At)[] corpses;
             using (ProjectileMutation(player))
                 corpses = area.SyncDeadMonsters()
-                    .Where(candidate => SoulConduitCanRaise(candidate.Monster))
+                    .Where(candidate => SoulConduitCanRaise(candidate.Monster) && !MapRevives(area, candidate.Id))
                     .Select(candidate => (candidate.Id, candidate.Monster, At: candidate.Monster.Walk.Position(now)))
                     .Select(candidate => (candidate.Id, candidate.Monster, candidate.At, Distance: Dist(candidate.At, centre)))
                     .Where(candidate => candidate.Distance <= SoulConduitRadius)
@@ -180,15 +180,17 @@ public static partial class Game
                 bool ConsumeCorpse()
                 {
                     if (!ReferenceEquals(player.Area, area) || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), corpse)
-                        || !SoulConduitCanRaise(corpse)) return false;
+                        || !SoulConduitCanRaise(corpse) || MapRevives(area, id)) return false;
                     corpse.CorpseConsumed = true;
                     return true;
                 }
                 uint revived = await SpawnPackMonster(0, player, corpse.Variety!, level, corpse.Rarity, at.X, at.Y,
                     log: false, alone: false, unrisen: false, mods: rolls, revivedFrom: original, ownedAdmission: ConsumeCorpse,
-                    owned: (_, monster) =>
+                    owned: (_, monster) => MonsterBrains.SetAggro(monster, true),
+                    onAdmission: (raisedId, monster) =>
                     {
-                        monster.NoRewards = true; monster.SpawnedBy = id; MonsterBrains.SetAggro(monster, true);
+                        MarkRaised(area, id, raisedId); monster.NoRewards = true; monster.SpawnedBy = id;
+                        KeepRevivalMarks(monster);
                     });
                 if (revived != 0) await SendWorldRemoval(player, id, "Soul Conduit revives a corpse");
             }

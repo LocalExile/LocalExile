@@ -304,7 +304,7 @@ public static class ErebixDarkness
                 "0x00df Erebix defeated silence");
     }
 
-    static bool IsOutputFailure(Player player, Exception ex) =>
+    internal static bool IsOutputFailure(Player player, Exception ex) =>
         ex is IOException or SocketException or ObjectDisposedException
         || ((ex is OperationCanceledException or InvalidOperationException) && Program.OutputEnded(player));
 

@@ -78,8 +78,9 @@ public static partial class Game
                     || id.Contains("Bond", StringComparison.Ordinal)
                     || id.Contains("Mark", StringComparison.Ordinal)
                     || id.Contains("Souls", StringComparison.Ordinal)
-                    // Corpse-utility spells deal no direct hit damage and require a corpse target the ordinary AI does
-                    // not supply (e.g. Stygian Revenant's RevenantReviveUndead, Avian Retch's BirdmanConsumeCorpse).
+                    // Corpse-utility spells deal no direct hit damage and need a corpse, so none is picked as the
+                    // attack
+                    // here (e.g. Avian Retch's BirdmanConsumeCorpse; MonsterKits adds the Revenants' Revive Undead).
                     || id.Contains("Revive", StringComparison.Ordinal)
                     || id.Contains("ConsumeCorpse", StringComparison.Ordinal)
                     || id.Contains("Emerge", StringComparison.Ordinal))) continue;

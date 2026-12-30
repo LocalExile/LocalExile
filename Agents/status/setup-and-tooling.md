@@ -258,6 +258,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `ServerLog.cs`, `PacketHistory.cs`, `Program.Connection.cs`, `scripts/dev/live.ps1`.
   Docs: [debugging](../docs/dev/debugging.md).
 
+- In-game bug reporting (`/bug`, `Game.BugReports`): captures redacted local drafts with 4-character short codes,
+  co-op ownership checks, per-player cooldowns, and off-frame relay submission; mods call `Game.BugReports.CaptureAsync`
+  and `SubmitAsync`. Unit-tested locally; live client confirmation flow not yet verified.
+  Code: `src/GameServer.Gateway/BugReport/`, `Modules/Core/Game/BugReports.cs`.
+  Docs: [bug reporting](../docs/dev/bug-reporting.md).
+
 - Cheap session clients: `live.ps1 -Session S` starts every session client through `scripts/dev/nullifier.py`, which
   spawns it in its session folder inside a kill-on-close job, with a Frida agent that gives its two-copies mutexes
   session-local names (so it never takes one of the two Global\PoERunMutexA/B slots the user's client needs), keeps

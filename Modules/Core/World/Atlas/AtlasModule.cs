@@ -15,10 +15,19 @@ public sealed class AtlasModule : IModule
 
     internal static IReadOnlyList<Player>? BossRecipientsAtDeath(Player player, string variety)
     {
-        if (!EldritchInfluence.IsPrimordialBoss(variety)) return null;
-        var peers = EldritchAltars.InstanceClients(player);
-        for (int i = peers.Count - 1; i >= 0; i--)
-            if (!AtlasFeature.EligibleForBossProgress(peers[i], player)) peers.RemoveAt(i);
+        if (!EldritchInfluence.IsPrimordialBoss(variety)
+            && !AtlasFeature.IsPinnacleOrAtziriBoss(player.Layout.Id, variety)) return null;
+        var peers = new List<Player>();
+        bool sawPlayer = false;
+        foreach (var peer in player.Instance?.PlayersSnapshot ?? [])
+        {
+            if (ReferenceEquals(peer, player)) sawPlayer = true;
+            if (peer.HasClient && peer.Connection.PlayerSent
+                && AtlasFeature.EligibleForBossProgress(peer, player))
+                peers.Add(peer);
+        }
+        if (!sawPlayer && AtlasFeature.EligibleForBossProgress(player, player))
+            peers.Insert(0, player);
         return peers;
     }
     internal const int NightmareMapPoints = 5;
@@ -352,7 +361,8 @@ public sealed class AtlasModule : IModule
         {
             await EldritchAltars.OnMonsterKilled(kill.Player, kill.Monster);
             await CompleteMapOnBossKill(kill.Player, kill.Monster);
-            await AtlasFeature.RecordPinnacleBossFlags(kill.Player, kill.Monster, InstanceClients(kill.Player));
+            await AtlasFeature.RecordPinnacleBossFlags(kill.Player, kill.Monster,
+                kill.Monster.RecipientsAtDeath ?? InstanceClients(kill.Player));
             await EnvoyEncounters.OnBossKilled(kill.Player, kill.Monster);
             await MavenWitnessing.OnMonsterKilled(kill.Player, kill.Monster);
         });
@@ -382,7 +392,12 @@ public sealed class AtlasModule : IModule
                 kill.Later(() => CompleteMapOnBossKill(kill.Player, monster));
             }
             if (AtlasFeature.IsPinnacleOrAtziriBoss(kill.Player.Layout.Id, kill.VarietyId))
-                kill.Later(() => AtlasFeature.RecordPinnacleBossFlags(kill.Player, monster, InstanceClients(kill.Player)));
+            {
+                var peers = kill.RecipientsAtDeath
+                    ?? BossRecipientsAtDeath(kill.Player, kill.VarietyId)
+                    ?? InstanceClients(kill.Player);
+                kill.Later(() => AtlasFeature.RecordPinnacleBossFlags(kill.Player, monster, peers));
+            }
             if (EnvoyEncounters.PostBossEnvoyForKill(kill.Player.Layout.Id, kill.VarietyId) is not null)
                 kill.Later(() => EnvoyEncounters.OnBossKilled(kill.Player, monster));
             if (kill.Player.Layout.Id is MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
@@ -558,7 +573,12 @@ public static class AtlasFeature
     // Only passive bonuses are present here. Invitation modifiers and scripted rewards are applied separately.
     internal static void FilterArenaEncounters(string areaId, Dictionary<uint, int> atlas)
     {
-        if (!IsBossDestination(areaId)) return;
+        // Reliquaries have a relic chest and no monster packs to guard an additional strongbox.
+        if (!IsBossDestination(areaId))
+        {
+            if (ReliquaryVaults.IsVault(areaId)) atlas.Remove(Stat.MapNumExtraStrongboxes);
+            return;
+        }
         atlas.Remove(Stat.MapNumExtraStrongboxes);
         atlas.Remove(Stat.MapSpawnExtraTormentSpirits);
     }

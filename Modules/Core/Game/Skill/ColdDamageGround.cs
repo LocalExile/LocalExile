@@ -164,7 +164,9 @@ public static partial class Game
             double damageMore, PlacedSkills.Placed? placed = null, IReadOnlyDictionary<uint, int>? casterOverride = null,
             bool companionTrap = false)
         {
-            var caster = casterOverride ?? (placed is not null ? TotemCasterStats(CharacterPlayerStats(Player)) : CharacterPlayerStats(Player));
+            var caster = casterOverride
+                ?? (placed is not null ? PlacedCasterStats(CharacterPlayerStats(Player))
+                    : CharacterPlayerStats(Player));
             var area = companionTrap ? NonPlayerSkillAreaStats(Player, own, effect, caster)
                 : SkillAreaStats(Player, own, effect, caster);
             int Own(uint key) => own.GetValueOrDefault(key);

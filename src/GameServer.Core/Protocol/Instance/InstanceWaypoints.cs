@@ -231,13 +231,17 @@ public sealed record WaypointObject(int GridX, int GridY, string? Model = null, 
     /// Rogue Harbour's Gondolier, <c>Heist/Hub/Objects/DogTraderHub</c>); a property so the constructor published mods
     /// call stays.</summary>
     public string Type { get; init; } = MetadataPath;
+    /// <summary>Whether Positioned flags0 bit 0 (0x01) is set, mirroring the waypoint (3.29 FUN_141e323f0: +0x1e5 bit
+    /// 4).</summary>
+    public bool Mirrored { get; init; }
 
     public byte[] Blob()
     {
         var w = new BlobWriter();
         w.U8(0).U8(0);                                                              // object flags, base data entry count
-        // Positioned as an area transition's: x, y, rotation, u16, flags0 (0x04: the record's fixed height), flags1.
-        w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8((byte)(Height is null ? 0 : 0x04)).U8(0);
+        // Positioned as an area transition's: x, y, rotation, u16, flags0 (0x04: fixed height, 0x01: mirrored), flags1.
+        w.I32(GridX).I32(GridY).F32(Rotation).U16(0)
+            .U8((byte)((Height is null ? 0 : 0x04) | (Mirrored ? 0x01 : 0))).U8(0);
         if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
         if (Model is null) w.U8(0); else w.U8(1).WStr32(Model);                    // Animated
         Hideout?.Write(w);                                                          // HideoutDoodad, in a hideout only
@@ -252,7 +256,10 @@ public sealed record WaypointObject(int GridX, int GridY, string? Model = null, 
 
 /// <summary>
 /// A hideout doodad's HideoutDoodad component data (reader 0x141e1fbb0), sent for objects in a hideout: u32 the doodad's
-/// MtxTypeGameSpecific HASH32 (its HideoutDoodads row), u8 variation (index into Variation_AOFiles), u8 flag.
+/// MtxTypeGameSpecific HASH32 (its HideoutDoodads row), u8 variation (index into Variation_AOFiles), u8
+/// <c>applyModel</c>
+/// on S→C 0x02bc updates (<c>1</c> reloads the .ao model in-place in <c>FUN_141e1fbb0</c>, <c>0</c> skips model load on
+/// update; ignored on create).
 /// </summary>
 public sealed record HideoutDoodad(uint Hash, byte Variation, byte Flag = 0)
 {

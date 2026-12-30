@@ -175,7 +175,7 @@ public static partial class Game
         {
             var lifetime = CombatLifetime;
             var source = SupportedSkill(Player, placed.Skill) with { Stats = placed.Own };
-            var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(Player));
+            var caster = placed.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(Player));
             bool volcano = SkillsFor(Player).EffectId(placed.Effect) == "CremationAltY";
             bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && current()
                 && !Player.Closed && !Player.LeavingArea && Player.PlayerLife > 0;

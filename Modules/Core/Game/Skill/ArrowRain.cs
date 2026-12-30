@@ -194,7 +194,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         SkillCriticalRoll critical, ushort sequence, bool mirage, Func<ProjectileOffense, ProjectileOffense>? transform,
         double podDamageFactor, TotemState.Totem? totem, (int X, int Y)? from = null, double? actionStart = null,
-        SupportedGem? capturedSkill = null, uint? killerId = null, int additionalArrows = 0)
+        SupportedGem? capturedSkill = null, uint? killerId = null, int additionalArrows = 0, bool? placedMine = null)
     {
         var player = session.Player;
         string id = SkillsFor(player).EffectId(gem.Effect)!;
@@ -210,13 +210,15 @@ public static partial class Game
                 [Stat.NumberOfAdditionalArrows] = ActorScale.Saturate((long)own.GetValueOrDefault(Stat.NumberOfAdditionalArrows) + additionalArrows),
             };
         var playerStats = CharacterPlayerStats(player);
-        var placedKind = from is not null ? PlacedKind(supported) : default;
+        // A trap or mine says which it is: the gem's supports may differ by the time it releases.
+        var placedKind = placedMine is bool mine ? (Trap: !mine, Mine: mine)
+            : from is not null ? PlacedKind(supported) : default;
         bool fromPlaced = from is not null && (placedKind.Trap || placedKind.Mine);
         if (fromPlaced)
             shot = shot with
             {
                 KillerId = killerId,
-                ActualCaster = shot.ActualCaster ?? TotemCasterStats(playerStats),
+                ActualCaster = shot.ActualCaster ?? PlacedCasterStats(playerStats),
                 MirageSource = null,
                 CriticalTrigger = null,
                 Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
@@ -369,7 +371,9 @@ public static partial class Game
         bool recentMine = placedKind.Mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player));
         double dps = toxic && id != "ToxicRainAltX" && !damageContext.Suppressed
             ? ToxicPodDps(Get, Own, totem is not null, placedKind.Trap, placedKind.Mine, recentMine)
-                * (mirage ? MirageDamageFactor(own) : 1) * podDamageFactor : 0;
+                * (mirage ? MirageDamageFactor(own) : 1) * podDamageFactor
+                * CoveredInSpidersMore(
+                    damageContext.ActualCaster.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal)) : 0;
         if (totem is not null && dps > 0)
             dps *= DamageFactor(Own(Stat.SupportTotemDamagePlusPctFinal))
                 * DamageFactor(Own(Stat.SupportAdditionalTotemDamagePlusPctFinal));

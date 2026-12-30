@@ -291,14 +291,23 @@ public sealed partial class MercenaryModule
         var banner = HideoutCatalog.Hideouts.FirstOrDefault()?.Doodads.FirstOrDefault(d => d.Name == HideoutBanners[key]);
         if (banner is null || HideoutCatalog.DoodadByHash(banner.Hash) is not ({ } type, { Length: > 0 } models)
             || HideoutCatalog.TypeOf(type) is not var (components, states) || !HideoutObject.CanSerialize(components)) return null;
+        string editorKey = BannerEditorKey(key);
+        var app = SavedHideoutAppearances(player)?.GetValueOrDefault(editorKey);
+        byte variation = app is not null ? HideoutCatalog.ClampVariation(banner.Hash, app.Variation) : (byte)0;
+        bool mirrored = app?.Mirrored ?? false;
+        string model = HideoutCatalog.ModelForVariation(banner.Hash, variation) ?? models[0];
         uint id = player.TakeObjectId();
         // One value per shared state: the client refuses a StateMachine whose count differs from its type's.
-        var obj = new HideoutObject(at.X, at.Y, at.Rotation, components, new HideoutDoodad(banner.Hash, 0), [.. states.Select(_ => 0)], models[0])
-            { SharedTimers = HideoutCatalog.SharedTimers(type) };
+        var obj = new HideoutObject(at.X, at.Y, at.Rotation, components, new HideoutDoodad(banner.Hash, variation),
+            [.. states.Select(s => s == "variation" ? (int)variation : 0)], model)
+        {
+            SharedTimers = HideoutCatalog.SharedTimers(type),
+            Mirrored = mirrored,
+        };
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), obj.Blob()),
             $"0x02bb mercenary banner 0x{id:x} (key {key}) at ({at.X}, {at.Y})");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 mercenary banner 0x{id:x} enters wake zone");
-        await RegisterStationaryCollision(player, id, type, at.X, at.Y, at.Rotation, BannerEditorKey(key), models[0]);
+        await RegisterStationaryCollision(player, id, type, at.X, at.Y, at.Rotation, editorKey, model, mirrored);
         return id;
     }
 

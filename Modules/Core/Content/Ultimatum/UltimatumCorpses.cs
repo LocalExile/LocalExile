@@ -45,8 +45,8 @@ public sealed partial class UltimatumModule
         var players = p.Frames.Players();
         lock (live.Checkpoint)
         {
-            if (now < live.NextCorpseScan) return;
-            live.NextCorpseScan = now + CorpseScanSeconds;
+            if (now < Volatile.Read(ref live.NextCorpseScan)) return;
+            Volatile.Write(ref live.NextCorpseScan, now + CorpseScanSeconds);
             bool ended = live.Run.Current is UltimatumRun.Stage.Complete or UltimatumRun.Stage.Failed
                 or UltimatumRun.Stage.Claimed;
             if (ended && double.IsNaN(live.OverSince)) live.OverSince = now;
@@ -108,7 +108,7 @@ public sealed partial class UltimatumModule
             // stand up a fixed time after a kill), the scan stops for good; a reload starts it again.
             if (ended && due is null && strays is null && !lingering && live.DeadSince.Count == 0
                 && now - Math.Max(live.OverSince, live.LastDeathSeen) >= TrialOverIdleSeconds + RevivalSeconds(p))
-                live.NextCorpseScan = double.PositiveInfinity;
+                Volatile.Write(ref live.NextCorpseScan, double.PositiveInfinity);
         }
         // Under Gate, as the fight's end runs RemoveFighters, so the two never remove the same monster.
         if (strays is not null && await live.Gate.WaitAsync(0))
@@ -284,8 +284,8 @@ public sealed partial class UltimatumModule
 
     /// <summary>True for a trial member or a monster that came from one; records the latter in
     /// <see cref="Live.Related"/>. Callers hold Checkpoint.</summary>
-    static bool FromTrialLocked(Live live, GameArea area, uint id, int depth) =>
-        RootLocked(live, area, id, depth) is not null;
+    static bool FromTrialLocked(Live live, GameArea area, uint id, int depth, SpawnedMonster? known = null) =>
+        RootLocked(live, area, id, depth, known) is not null;
 
     // The monster with this id in the area, live or dormant.
     static SpawnedMonster? BodyOf(GameArea area, uint id) =>
@@ -293,13 +293,13 @@ public sealed partial class UltimatumModule
 
     // The trial member a monster came from (itself for a member; 0 when not known, for one linked before a reload),
     // or null when it did not come from the trial. Allegiance counts as at spawn: a temporary ally still links.
-    static uint? RootLocked(Live live, GameArea area, uint id, int depth)
+    static uint? RootLocked(Live live, GameArea area, uint id, int depth, SpawnedMonster? known = null)
     {
         if (live.Members.ContainsKey(id)) return id;
         if (live.Related.Contains(id))
             return live.RelatedRoot.GetValueOrDefault(id);
         if (depth <= 0
-            || BodyOf(area, id) is not { OriginallyHostile: true } m
+            || (BodyOf(area, id) ?? known) is not { OriginallyHostile: true } m
             // A summoner wins over a spawner; no trial path sets both to different monsters.
             || (m.SummonerId ?? m.SpawnedBy) is not uint parent || parent == id
             || RootLocked(live, area, parent, depth - 1) is not uint root) return null;

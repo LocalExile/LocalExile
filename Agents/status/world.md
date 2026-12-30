@@ -562,8 +562,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   are created open, except where an encounter gates them itself or a quest rule (`DisabledTeleportRule`) opens
   them, for example in the Desert Spring map (`MapWorldsDesertSpring`, `MapAtlasOasis`), where they stay closed
   until both Shakari bosses are dead.
-  An "entranceN" with no object of its own (the portal to Highgate after Malachai, Weylam's boat) is an exit without a
-  model at its point, there from the start.
+  An "entranceN" with no object of its own (Weylam's boat at The Beacon) is an exit without a model at its point,
+  there from the start.
   Quest objects with extra components are sent as plain AreaTransition, so The Twilight Strand's gate appears without
   its animation ([12](../docs/protocol/12-quests.md) §6); the Doorman and opening tutorial force walls 1/2 are now created.
   Only quests a1q1 and a1q4 are scripted; the client builds the quest tracker from the flags.

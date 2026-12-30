@@ -143,7 +143,8 @@ public static partial class Game
                 var from = ProjectileSession.Vector(m.Walk.Position(now));
                 var centre = ProjectileSession.Vector(cell);
                 var owner = session.ActorKey(id, m);
-                var use = new ProjectileUse(profile, owner, owner, 2, from, centre) { Payload = offense };
+                var use = new ProjectileUse(profile, owner, owner, 2, from, centre)
+                    { Payload = offense with { FromAbove = true } };
                 session.Runtime.Impact(use, centre, area);
                 if (iceSeconds > 0 && m.Hostile && GroundKindOf("Ice") is { } ice)
                 {

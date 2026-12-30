@@ -474,7 +474,7 @@ public static partial class Game
             {
                 if (!Current()) return null;
                 var packet = record();
-                return Current() ? packet : null;
+                return Current() && packet is { Length: > 0 } ? packet : null;
             }, log, still);
         }
     }

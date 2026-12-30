@@ -579,7 +579,8 @@ public static class MonsterKits
                 var built = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
                 if (use.Shape == MonsterSkillShape.Corpse && !Game.IsNonPlayerOffering(effect)
                     && (built.Summon is not null
-                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level))))
+                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level)
+                        && effect != MonsterSkills.RevenantReviveUndead)))
                     continue;
 
                 // Ensure signature travel attacks (Shield Charge, Leap Slam, Flicker Strike, Whirling Blades) have
@@ -1048,6 +1049,15 @@ public static class MonsterKits
         // A killing blow that destroys or consumes the corpse does not take the caustic cloud with it.
         await LeaveDeathGround(Stat.MonsterCausticCloudOnDeathPctMaxDamageToDealPerMinute,
             Stat.MonsterCausticCloudOnDeathBaseAreaOfEffectRadius, "CausticCloud", Stat.BaseChaosDamageTakenPerMinute);
+        // Nor the Tarred Ground of the tar on death mod, which only slows.
+        if (altarGrounds && Still()
+            && m.Effects[Stat.MonsterGroundTarOnDeathBaseAreaOfEffectRadius] is > 0 and var tarRadius
+            && m.Effects[Stat.MonsterGroundTarOnDeathMonvementSpeedPluspercent] is not 0 and var tarSlow
+            && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var tarMs
+            && GroundKindOf("Tar") is { } tar)
+            await PlaceHostileGround(player, id, tar,
+                new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = tarSlow }, at, tarRadius,
+                tarMs / 1000d);
         if (corpseGone || !Still()) return;
 
         if (altarGrounds && m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance

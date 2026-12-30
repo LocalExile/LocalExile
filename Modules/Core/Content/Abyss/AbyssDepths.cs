@@ -53,17 +53,33 @@ public sealed partial class AbyssEncounter
         }
         var (create, replace) = InstallDepthGate(member, id, gate);
         if (!create) return;
-        bool published = member.Connection.WorldOutput.IsPublished(id)
-            || member.Connection.IsAreaObjectPublished(id);
-        if (published || (replace && !member.Connection.LockstepClient))
+        bool created = false;
+        try
         {
-            await Private(member, () => SendWorldRemoval(member, id, $"Replace old Abyssal Depths {label} 0x{id:x}"));
-            if (!Current(member)) return;
+            bool published = member.Connection.WorldOutput.IsPublished(id)
+                || member.Connection.IsAreaObjectPublished(id);
+            if (published || (replace && !member.Connection.LockstepClient))
+            {
+                await Private(member, () => SendWorldRemoval(member, id,
+                    $"Replace old Abyssal Depths {label} 0x{id:x}"));
+                if (!Current(member)) return;
+            }
+            await Private(member, async () =>
+            {
+                created = await SendWorldCreate(member, id, () =>
+                    InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(gate.Type), gate.Blob()),
+                    $"0x02bb Abyssal Depths {label} ladder 0x{id:x} at ({gate.GridX}, {gate.GridY})",
+                    wake: true, awaitBirth: false);
+            });
         }
-        await Private(member, () => SendWorldCreate(member, id, () =>
-            InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(gate.Type), gate.Blob()),
-            $"0x02bb Abyssal Depths {label} ladder 0x{id:x} at ({gate.GridX}, {gate.GridY})",
-            wake: true, awaitBirth: false));
+        finally
+        {
+            // A failed private create must remain retryable on reconciliation.
+            if (!created)
+                lock (member.Connection.ShownTransitions)
+                    if (member.Layout.AreaTransitions.Any(t => t.Id == id && t.Transition == gate))
+                        member.Connection.ShownTransitions.Remove(id);
+        }
     }
 
     static readonly HashSet<uint> LegacyGateTypes = [InstanceEntities.ObjectTypeHash(AreaTransitionObject.MetadataPath)];
@@ -91,10 +107,26 @@ public sealed partial class AbyssEncounter
         state.DepthGatePublished = true;
     }
 
+    const string RewardReturnKey = "Abyss.LichReturn";
+
+    internal static Task ShowRewardReturn(Player player, (int X, int Y) chest)
+    {
+        if (MapRunOf(player)?.ReturnTo is not { } parent || player.Instance is not { } instance)
+            return Task.CompletedTask;
+        string text = instance.ContentState.GetOrAdd(RewardReturnKey, _ => player.TakeObjectId().ToString());
+        return uint.TryParse(text, out uint id)
+            ? ShowDepthGate(player, id, DepthGate(player.Layout.Near(chest), parent.Area, 3), "reward return")
+            : Task.CompletedTask;
+    }
+
     static Task EnterDepthReturn(Player player) =>
         DepthReturnGate(player, out uint id) is { } gate
             ? ShowDepthGate(player, id, gate, "return")
             : Task.CompletedTask;
+
+    internal static bool IsOutputFailure(Player player, Exception ex) =>
+        ex is OutputWriteFailedException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || Program.OutputEnded(player) && ex is OperationCanceledException or InvalidOperationException;
 
     async Task ReconcileDepthReturn(Player player)
     {
@@ -104,7 +136,14 @@ public sealed partial class AbyssEncounter
         flag.Value = true;
         if (DepthReturnGate(player, out uint id) is not { } gate) return;
         foreach (var member in instance.PlayersExcept(player.Id).Prepend(player).Distinct())
-            await ShowDepthGate(member, id, gate, "return");
+        {
+            try
+            {
+                await ShowDepthGate(member, id, gate, "return");
+                await AbyssLich.RestoreRewardReturn(member);
+            }
+            catch (Exception ex) when (IsOutputFailure(member, ex)) { }
+        }
     }
 
     /// <summary>Reconciles earned Abyssal Depths gates for a player whose unrelated area transfer failed while a pit completed.</summary>
@@ -112,6 +151,7 @@ public sealed partial class AbyssEncounter
     {
         if (!Current(player)) return;
         await EnterDepthReturn(player);
+        await AbyssLich.RestoreRewardReturn(player);
         foreach (var state in AllOf(player))
         {
             if (state.DepthEntrance == 0) continue;
@@ -129,7 +169,9 @@ public sealed partial class AbyssEncounter
     async Task<bool> UseDepth(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         var state = AllOf(player).FirstOrDefault(s => s.DepthEntrance != 0 && s.DepthEntrance == use.TargetId);
-        bool returning = player.Instance.ContentState.TryGetValue(ReturnKey, out var value) && uint.TryParse(value, out uint id) && id == use.TargetId;
+        bool Matches(string key) => player.Instance.ContentState.TryGetValue(key, out var value)
+            && uint.TryParse(value, out uint id) && id == use.TargetId;
+        bool returning = Matches(ReturnKey) || Matches(RewardReturnKey);
         if (state is null && !returning) return false;
         var shown = player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId).Transition;
         if (state is null && shown is null)
