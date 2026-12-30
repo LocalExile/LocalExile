@@ -34,8 +34,8 @@ public sealed class BreachFortress
     /// <summary>How often packs come, and how many each time; the defence opens with a burst. ESTIMATED.</summary>
     const double WaveSpawnInterval = 1.0;
     const int PacksPerSpawn = 3, OpeningPacks = 8, MaxAlive = 90;
-    /// <summary>The escape's time: no source gives it; finding the one open way takes a while. ESTIMATED.</summary>
-    const uint EscapeSeconds = 75;
+    /// <summary>Retail Hive Fortress barrier radius (cells), matching Map 2 capture (100f).</summary>
+    const float FortressBarrierRadius = 100f;
     /// <summary>A raised hand's footprint on the server's walk (cells), as the doorway it fills. ESTIMATED.</summary>
     const int HandBlockSize = 5;
     /// <summary>Clearance around a hand when checking whether a gate intersects the chosen escape path.</summary>
@@ -180,6 +180,8 @@ public sealed class BreachFortress
         public double WaveStartedAt { get; set; }
         public double NextSpawnAt { get; set; }
         public double NextHitAt { get; set; }
+        [Obsolete("Hive Fortress escape no longer uses a fixed timer.")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public double EscapeEndsAt { get; set; }
         public bool EnvironmentOn { get; set; }
         public List<FortressWall> Walls { get; set; } = [];
@@ -226,6 +228,8 @@ public sealed class BreachFortress
         [JsonIgnore] internal HashSet<uint> CentreSpottedPlayers { get; } = [];
         [JsonIgnore] internal Dictionary<uint, uint> AilithNpcByPlayer { get; } = [];
         [JsonIgnore] internal Dictionary<uint, uint> StalkAilithNpcByPlayer { get; } = [];
+        [JsonIgnore] internal double NextHitVoiceAt { get; set; }
+        [JsonIgnore] internal bool NearSuccessVoicePlayed { get; set; }
         [JsonIgnore] internal HashSet<uint> EscapingInside { get; } = [];
         /// <summary>Where each defender was last seen inside a started Fortress (<see cref="TeleportedOut"/>).</summary>
         [JsonIgnore] internal Dictionary<uint, (int X, int Y)> LastInside { get; } = [];
@@ -511,16 +515,14 @@ public sealed class BreachFortress
             if (!state.ObjectsCreated) await PresentObjects(player, state);
             await EnsureFortressAiliths(player, state);
             SyncBlockers(player, state);
-            if (state.EnvironmentOn && EnvRow is { } env)
-                AreaEnvironments.EnsureState(player, "breach", (env, (float)EnvSeconds));
+            if (state.EnvironmentOn)
+            {
+                ushort? env = state.Phase == PhaseEscaping ? (FortressEnragedEnvRow ?? EnvRow) : EnvRow;
+                if (env is { } activeEnv)
+                    AreaEnvironments.EnsureState(player, "breach", (activeEnv, (float)EnvSeconds));
+            }
             await AreaEnvironments.Sync(player, "0x00df Fortress environment sync on entry");
             await SendFortressRulesetUpdate([player], state);
-            if (state.Phase == PhaseEscaping)
-            {
-                double rem = Math.Max(1.0, state.EscapeEndsAt - AreaTime(player));
-                await Send(player, InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Brequel, (uint)Math.Ceiling(rem)),
-                    "0x0163 Hive Fortress escape timer");
-            }
         }
         finally { state.Gate.Release(); }
     }
@@ -728,6 +730,9 @@ public sealed class BreachFortress
                 ("activated", 0), ("brequel_skill_row_index_plus_one", pad.SkillRow + 1), ("ready", 1));
         }
         await SendFortressRulesetUpdate(members, state);
+        await EmitAilithVoiceAsync(members, state.AilithNpcByPlayer,
+            AilithFortressPortalInVoices.Length > 0 ? AilithFortressPortalInVoices : AilithPortalInVoices,
+            "fortress start", state.AilithId);
         foreach (var m in members)
         {
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialAilithCalledIn, on: true);
@@ -942,6 +947,14 @@ public sealed class BreachFortress
                             if (state.AilithId != 0) await SetMonsterStates(runner, state.AilithId, ("number_of_hits", state.HitsTaken));
                             if (state.HitsTaken >= state.MaxHits)
                                 await Fail(runner, members, state);
+                            else if (now >= state.NextHitVoiceAt)
+                            {
+                                state.NextHitVoiceAt = now + 8.0;
+                                await EmitAilithVoiceAsync(members, state.AilithNpcByPlayer,
+                                    AilithFortressBeingHitVoices.Length > 0
+                                        ? AilithFortressBeingHitVoices : AilithBeingHitVoices,
+                                    "fortress being hit", state.AilithId);
+                            }
                             await SendFortressRulesetUpdate(members, state);
                             dirty = true;
                         }
@@ -957,6 +970,14 @@ public sealed class BreachFortress
                         state.WaveKills = 0;
                         state.WaveSpawned = 0;
                         await SendFortressRulesetUpdate(members, state);
+                        if (!state.NearSuccessVoicePlayed && state.Wave >= state.TotalWaves - 1)
+                        {
+                            state.NearSuccessVoicePlayed = true;
+                            await EmitAilithVoiceAsync(members, state.AilithNpcByPlayer,
+                                AilithFortressNearSuccessVoices.Length > 0
+                                    ? AilithFortressNearSuccessVoices : AilithNearSuccessVoices,
+                                "fortress near success", state.AilithId);
+                        }
                         dirty = true;
                     }
                     else
@@ -997,8 +1018,6 @@ public sealed class BreachFortress
                 // Teleporting out is no escape: it fails the Fortress.
                 if (TeleportedOut(runner, members, state, now))
                 {
-                    await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
-                        "0x0163 Hive Fortress escape timer cleared");
                     await Fail(runner, members, state);
                     Save(instance, state);
                     return;
@@ -1028,12 +1047,9 @@ public sealed class BreachFortress
                         if (!state.EscaperReachedExit) { state.EscaperReachedExit = true; dirty = true; }
                     }
                 }
-                // Dying inside the Fortress, or letting the escape timer expire without a genuine escape, fails the Fortress.
-                if (deadInsideEscape
-                    || (now >= state.EscapeEndsAt && (!state.EscaperReachedExit || anyoneInsideFar)))
+                // Dying inside the Fortress fails the escape (retail sends no MissionTimer or fixed timeout).
+                if (deadInsideEscape)
                 {
-                    await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
-                        "0x0163 Hive Fortress escape timer cleared");
                     await Fail(runner, members, state);
                     Save(instance, state);
                     return;
@@ -1044,8 +1060,6 @@ public sealed class BreachFortress
                     await LowerEscapeHands(runner, members, state);
                     await BreachHive.RemovePlayerNpcsAsync(members, state.AilithNpcByPlayer, "Fortress Ailith");
                     await SendFortressRulesetUpdate(members, state);
-                    await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
-                        "0x0163 Hive Fortress escape timer cleared");
                     if (state.EnvironmentOn)
                     {
                         await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Fortress environment override cleared");
@@ -1138,7 +1152,9 @@ public sealed class BreachFortress
         foreach (var m in members)
         {
             var at = m.Walk.Position(AreaTime(m));
-            await GiveHiveblood(m, banked + atlas.ScaleHiveblood(m, baseBlood, enragedBonus: state.EnrageActive));
+            int totalBlood = banked + atlas.ScaleHiveblood(m, baseBlood, enragedBonus: state.EnrageActive);
+            await GiveHiveblood(m, totalBlood);
+            await EmitHivebloodPopupAsync(m, at.X, at.Y, state.StabiliserId, totalBlood);
             int gifts = atlas.RollWombgiftQuantity(2, rng);
             for (int g = 0; g < gifts; g++)
             {
@@ -1166,6 +1182,8 @@ public sealed class BreachFortress
         state.PendingKills.Clear();
         state.PayoutPending = !state.WholeArea;
         await Broadcast(members, InstanceProtocol.PlaySoundEffect(0, BombFailSound), "0x01c9 BreachBombFail");
+        await EmitAilithVoiceAsync(members, state.AilithNpcByPlayer, AilithDyingFailVoices,
+            "fortress fail", state.AilithId);
         await LowerEscapeHands(runner, members, state);
         await BreachHive.RemovePlayerNpcsAsync(members, state.AilithNpcByPlayer, "Fortress Ailith");
         await BreachHive.ClearFlameWalls(runner, state.FlameWalls);
@@ -1234,7 +1252,6 @@ public sealed class BreachFortress
         await BreachHive.ClearFlameWalls(runner, state.FlameWalls);
         double now = AreaTime(runner);
         state.Phase = PhaseEscaping;
-        state.EscapeEndsAt = now + EscapeSeconds;
         state.EscaperReachedExit = false;
         state.EscapingInside.Clear();
         state.LastInside.Clear();
@@ -1261,10 +1278,28 @@ public sealed class BreachFortress
             await SetObjectStates(runner, pad.Id, SkillObjectType, ("ready", 0));
         }
 
-        // Start Brequel MissionTimer HUD countdown + native EstablishedBrequelEncounterRules state=2 (Escape the Hive Fortress)!
+        // Native EstablishedBrequelEncounterRules state=2 (Escape the Hive Fortress); retail sends no MissionTimer.
         await SendFortressRulesetUpdate(members, state);
-        await Broadcast(members, InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Brequel, EscapeSeconds),
-            $"0x0163 Hive Fortress escape timer ({EscapeSeconds}s)");
+        if (FortressEnragedEnvRow is { } enragedEnv)
+        {
+            await AreaEnvironments.Set(runner, "breach", enragedEnv, 1.0f, "0x00df Fortress enraged environment");
+            state.EnvironmentOn = true;
+        }
+        if (Monsters.Find(FortressExplosionDaemonId) is { Supported: true } explosionDaemon)
+        {
+            uint eid = await SpawnMonster(runner, explosionDaemon, AreaLevel(runner), MonsterRarity.Normal,
+                state.CoreX, state.CoreY, alone: false, friendly: true, scripted: true,
+                placement: MonsterPlacement.Established, log: false,
+                owned: (_, m) => { m.DamageImmune = true; m.ExcludedFromRemaining = true; m.NoRewards = true; });
+            if (eid != 0)
+            {
+                state.Monsters.Add(eid);
+                state.AllMonsterIds.TryAdd(eid, 0);
+            }
+        }
+        await EmitAilithVoiceAsync(members, state.AilithNpcByPlayer,
+            AilithFortressEscapeVoices.Length > 0 ? AilithFortressEscapeVoices : AilithExplodeSuccessVoices,
+            "fortress escape", state.AilithId);
 
         // The Breach hands close every way out but one (PoE Vault: "All paths except one path will be blocked"),
         // and Ailith's pulses and the Hiveborn keep coming until the players are out.
@@ -1282,7 +1317,7 @@ public sealed class BreachFortress
 
         foreach (var m in members)
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
-        Console.WriteLine($"[breach] Hive Fortress core destroyed; escape sequence started ({EscapeSeconds}s)");
+        Console.WriteLine("[breach] Hive Fortress core destroyed; escape sequence started");
     }
 
     /// <summary>One pack of the current wave; false when no pack could be placed (the next tick tries again).
@@ -1392,6 +1427,9 @@ public sealed class BreachFortress
         int level = AreaLevel(player);
         var origin = (pad.X, pad.Y);
         await BreachHive.ShowAilithSkill(player, pad.SkillRow, (state.CoreX, state.CoreY), origin, (state.AilithX, state.AilithY), state.AilithId, state.Monsters);
+        if (pad.SkillRow >= 0 && pad.SkillRow < AilithSkillVoices.Length)
+            await EmitAilithVoiceAsync(Members(player), state.AilithNpcByPlayer,
+                AilithSkillVoices[pad.SkillRow], $"fortress skill {pad.SkillRow}", state.AilithId);
         switch (pad.SkillRow)
         {
             case 4: // Heal Ailith
@@ -1849,16 +1887,24 @@ public sealed class BreachFortress
         bool shielded = members.Count > 0 && state.ShieldUntil > AreaTime(members[0]);
         if (BreachRulesets.EstablishedHealth(remaining, state.MaxHits, shielded) is { } hp)
             await Broadcast(members, hp, null);
-        if (BreachRulesets.EstablishedOverlay(state.Phase is PhaseDefense or PhaseEscaping) is { } ov)
+        if (BreachRulesets.EstablishedOverlay(state.Phase == PhaseDefense) is { } ov)
             await Broadcast(members, ov, null);
         if (state.Phase == PhaseDefense)
         {
-            if (BreachRulesets.BarrierRadius(state.CoreX, state.CoreY, 70f, 70f, 1f, 1f) is { } br)
+            if (BreachRulesets.BarrierRadius(state.CoreX, state.CoreY,
+                    FortressBarrierRadius, FortressBarrierRadius, 1f, 1f) is { } br)
                 await Broadcast(members, br, null);
             if (BreachRulesets.BarrierActive(true) is { } ba)
                 await Broadcast(members, ba, null);
         }
-        else if (state.Phase is PhaseEscaping or PhaseComplete or PhaseFailed)
+        else if (state.Phase == PhaseComplete)
+        {
+            if (BreachRulesets.BarrierRadius(state.CoreX, state.CoreY, FortressBarrierRadius, 0f, 1f, 0f) is { } br)
+                await Broadcast(members, br, null);
+            if (BreachRulesets.BarrierActive(false) is { } ba)
+                await Broadcast(members, ba, null);
+        }
+        else if (state.Phase is PhaseEscaping or PhaseFailed)
         {
             if (BreachRulesets.BarrierActive(false) is { } ba)
                 await Broadcast(members, ba, null);

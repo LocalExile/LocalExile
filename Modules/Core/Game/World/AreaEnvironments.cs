@@ -57,9 +57,16 @@ public static class AreaEnvironments
     /// active layers (optionally including a one-shot <paramref name="fadeOutSeconds"/> transition for the removed rows,
     /// falling back to <paramref name="fallbackRows"/> if the stack was reset across a module reload).</summary>
     public static Task Clear(Player player, string key, float? fadeOutSeconds = null, string? log = null,
-        IReadOnlyList<ushort>? fallbackRows = null)
+        IReadOnlyList<ushort>? fallbackRows = null) =>
+        player.Instance is { } instance
+            ? Clear(instance, key, fadeOutSeconds, log, fallbackRows, preferred: player)
+            : Task.CompletedTask;
+
+    /// <summary>Removes <paramref name="key"/> from <paramref name="instance"/>'s active environment stack and
+    /// broadcasts to live players still in <paramref name="instance"/> (safe after caller leaves).</summary>
+    public static Task Clear(InstanceState instance, string key, float? fadeOutSeconds = null, string? log = null,
+        IReadOnlyList<ushort>? fallbackRows = null, Player? preferred = null)
     {
-        if (player.Instance is not { } instance) return Task.CompletedTask;
         byte[]? packet = null;
         var stack = Stacks.GetOrCreateValue(instance);
         lock (stack.Gate)
@@ -83,7 +90,7 @@ public static class AreaEnvironments
             }
             packet = BuildPacketLocked(stack, fade);
         }
-        return Broadcast(player, packet, log ?? $"0x00df clear area environment ({key})");
+        return Broadcast(instance, packet, log ?? $"0x00df clear area environment ({key})", preferred);
     }
 
     /// <summary>Sends the combined active environment stack (when non-empty) to a single entering player.</summary>
@@ -249,33 +256,42 @@ public static class AreaEnvironments
         return InstanceEnvironments.Data([.. combined]);
     }
 
-    static async Task Broadcast(Player player, byte[] packet, string log)
+    static Task Broadcast(Player player, byte[] packet, string log) =>
+        player.Instance is { } instance
+            ? Broadcast(instance, packet, log, preferred: player)
+            : BroadcastToMembers(Current(player) ? [player] : [], packet, log);
+
+    static Task Broadcast(InstanceState instance, byte[] packet, string log, Player? preferred = null) =>
+        BroadcastToMembers(Clients(instance, preferred), packet, log);
+
+    static async Task BroadcastToMembers(List<Player> members, byte[] packet, string log)
     {
-        var members = Clients(player);
         for (int i = 0; i < members.Count; i++)
         {
-            EntryOverrideRows.Remove(members[i]);
-            try { await Program.Send(members[i], (byte[])packet.Clone(), i == 0 ? log : null); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+            var peer = members[i];
+            EntryOverrideRows.Remove(peer);
+            try { await Program.Send(peer, (byte[])packet.Clone(), i == 0 ? log : null); }
+            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
         }
     }
 
+    static bool IsOutputFailure(Player peer, Exception ex) =>
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || ((ex is OperationCanceledException or InvalidOperationException) && Program.OutputEnded(peer));
+
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
-    static List<Player> Clients(Player player)
+    static List<Player> Clients(InstanceState instance, Player? preferred = null)
     {
-        var instance = player.Instance;
         var members = new List<Player>();
-        if (Current(player)) members.Add(player);
-        if (instance is not null)
-        {
-            foreach (var p in instance.PlayersExcept(player.Id))
-                if (Current(p) && ReferenceEquals(p.Instance, instance) && !members.Contains(p))
-                    members.Add(p);
-            foreach (var p in Program.InGame.Keys)
-                if (p.HasClient && Current(p) && ReferenceEquals(p.Instance, instance) && !members.Contains(p))
-                    members.Add(p);
-        }
+        if (preferred is not null && Current(preferred) && ReferenceEquals(preferred.Instance, instance))
+            members.Add(preferred);
+        foreach (var p in instance.PlayersExcept(preferred?.Id ?? 0))
+            if (Current(p) && ReferenceEquals(p.Instance, instance) && !members.Contains(p))
+                members.Add(p);
+        foreach (var p in Program.InGame.Keys)
+            if (p.HasClient && Current(p) && ReferenceEquals(p.Instance, instance) && !members.Contains(p))
+                members.Add(p);
         return members;
     }
 }
