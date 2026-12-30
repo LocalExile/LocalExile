@@ -11,26 +11,50 @@ public static partial class Game
     // or for
     // an attack that is not a single-target melee strike. Build it before the strike is committed: thorns or reflection
     // can kill the attacker there, and a landed strike still splashes.
+    // Settings' own gate, asked without a lambda: the Settings call below allocates one, so it must
+    // only run when the monster has one of these stats.
+    static bool HasMonsterSplash(SpawnedMonster m) =>
+        m.Effects[Stat.MeleeSplash] != 0
+        || m.Effects[Stat.SupportMeleeSplashDamagePlusPctFinalForSplash] != 0
+        || m.Effects[Stat.SlayerAscendancyMeleeSplashDamagePlusPctFinalForSplash] != 0
+        || m.Effects[Stat.TinctureApplied] != 0 && m.Effects[Stat.MeleeSplashWithTincturedWeapons] != 0;
+
     static MeleeSplashStrike? MonsterSplashStrike(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         (int X, int Y) centre, uint struck, ushort sequence) =>
         a.Spell || a.Secondary || a.Ranged || a.Projectile is not null || a.AreaRadius > 0 || a.Damage.IsZero
-            || MeleeSplash.Settings(key => m.Effects[key]) is not { } splash
+            || !HasMonsterSplash(m)
             ? null
-            : new(player.Area, id, m, a with { Ground = null, Damage = a.Damage.Scale(splash.More) }, splash.Radius,
-                centre, struck, sequence);
+            : BuildMonsterSplashStrike(player, id, m, a, centre, struck, sequence);
+
+    static MeleeSplashStrike? BuildMonsterSplashStrike(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+        (int X, int Y) centre, uint struck, ushort sequence) =>
+        MeleeSplash.Settings(key => m.Effects[key]) is { } splash
+            ? new(player.Area, id, m, a with { Ground = null, Damage = a.Damage.Scale(splash.More) }, splash.Radius,
+                centre, struck, sequence)
+            : null;
 
     // A strike on a minion, companion or Rampage weapon lands inside its locked transition; the splash is sent
     // after it.
     // As on a player, a blocked strike does not splash, a partly blocked one included.
+    // The null strike is taken out here, capturing nothing; the lambda lives in the inner method.
     static void QueueMonsterMeleeSplash(Player player, MeleeSplashStrike? strike)
     {
-        if (strike is not null) ProjectilesFor(player).Enqueue(() => MonsterMeleeSplash(player, strike));
+        if (strike is not null) QueueMonsterMeleeSplashFor(player, strike);
+    }
+
+    static void QueueMonsterMeleeSplashFor(Player player, MeleeSplashStrike strike) =>
+        ProjectilesFor(player).Enqueue(() => SendMonsterMeleeSplash(player, strike));
+
+    // The null strike is taken out here, capturing nothing; the lambdas live in the inner method.
+    static async Task MonsterMeleeSplash(Player player, MeleeSplashStrike? strike)
+    {
+        if (strike is not null) await SendMonsterMeleeSplash(player, strike);
     }
 
     // Every player of the strike's area with their minions, but never the struck one again.
-    static async Task MonsterMeleeSplash(Player player, MeleeSplashStrike? strike)
+    static async Task SendMonsterMeleeSplash(Player player, MeleeSplashStrike strike)
     {
-        if (strike is not var (area, id, m, attack, radius, centre, struck, sequence)) return;
+        var (area, id, m, attack, radius, centre, struck, sequence) = strike;
         bool Still() => CurrentGameWork && ReferenceEquals(player.Area, area)
             && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
         if (!Still()) return;

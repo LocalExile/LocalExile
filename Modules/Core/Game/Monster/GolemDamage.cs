@@ -433,7 +433,8 @@ public static partial class Game
                 hit.Target.Id, sequence);
             bool blocked = false;
             bool landed = GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,
-                area: false, reflectedPhysical: false, sequence: sequence, onBlocked: () => blocked = true);
+                area: false, reflectedPhysical: false, sequence: sequence,
+                onBlocked: splash is null ? null : () => blocked = true);
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, hit.Target.Id, hit.Target.Monster.Walk.Position(now), now, sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);

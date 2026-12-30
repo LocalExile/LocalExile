@@ -57,7 +57,6 @@ public static partial class MonsterSkills
             corpse.Walk.Position(AreaTime(player)), corpse.Mods, MonsterModSet.None, onRevived: (raisedId, raised) =>
             {
                 onRaised?.Invoke(raised);
-                Game.MarkRaised(area, corpseId, raisedId);
                 corpse.CorpseConsumed = true;
                 area.Monsters.Remove(corpseId);
                 instance?.World.MonsterOrigins.TryRemove(corpseId, out _);
