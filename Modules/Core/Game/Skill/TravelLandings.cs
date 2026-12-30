@@ -132,9 +132,9 @@ public static partial class Game
             // Repeats may use the exact destination of the preceding marker.
             if ((origin == landing && (repeat == 0 || aim != landing)) || player.Walk.Speed <= 0) return;
             var playerStats = CharacterPlayerStats(player);
-            // The native marker for a short Poet's Pen warp uses at least ten cells.
+            // Poet's Pen and Spellslinger markers time short warps as ten cells without moving the target.
             double distance = Dist(origin, landing);
-            if (warpArtSource == WarpTrigger.PoetsPen && !vaal) distance = Math.Max(10, distance);
+            if (warpArtSource is not null && !vaal) distance = Math.Max(10, distance);
             int walkMs = (int)Math.Min(int.MaxValue, 1000 * distance / player.Walk.Speed);
             double delay = .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(playerStats, n), Own,
                 vaal ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None);
