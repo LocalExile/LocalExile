@@ -86,6 +86,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
         global::Game.ClearAllLockstepPreFramesOnUnload();
+        global::Game.FlushEnergyBladeIntentsOnUnload();
         global::MapStrongboxes.RetireWaves();
         global::Game.RemoveArcaneNovaEffectsOnUnload();
         Rules.ReleaseUnshownSwingsOnUnload();
@@ -98,6 +99,7 @@ public sealed class GameModule : IModule, IDisposable
     public static void LoadData()
     {
         global::Game.ResetLockstepPreFramesOnLoad();
+        global::Game.ResetEnergyBladeIntentsOnLoad();
         Rules.ResetMonsterPartsOnLoad();
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
@@ -240,6 +242,7 @@ public sealed class GameModule : IModule, IDisposable
         GameHooks.AreaPackDensity.Add(module.Manifest.Id, CapturedPackDensity.Apply);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.ReportPassiveRecovery);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RestoreEnergyBlade);
         GameEvents.TransferFailed.Add(module.Manifest.Id, Rules.RefreshReturnedWeapon);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(global::Game.StepIntervalRulesTick));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetIntervalRules(player); return Task.CompletedTask; });
@@ -376,6 +379,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MapOpening.Add(module.Manifest.Id, MapAllflame.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapInfluence.Opening);
         GameEvents.Drops.Add(module.Manifest.Id, MapInfluence.Drops);
+        GameEvents.AreaTick.Add(module.Manifest.Id, MapInfluence.BossTick);
+        module.Lifetime.Own(MapInfluence.CleanupOnUnload());
         GameEvents.Drops.Add(module.Manifest.Id, FracturedDrops.Drops);
         GameEvents.Drops.Add(module.Manifest.Id, MapScarabPacks.Drops);
         GameEvents.Drops.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnDrops);

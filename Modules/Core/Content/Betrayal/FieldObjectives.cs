@@ -111,7 +111,7 @@ public sealed partial class BetrayalEncounter
             if (all[0].Run.Plan.Raid == null && job == Job.Intervention && AssassinationRules is { } row)
                 await Broadcast(player, InstanceRulesets.Data(row, [0]), "0x02c9 JobAssassinationRules 0");
             if (all[0].Run.Plan.Raid == null && job == Job.Research)
-                await ClearResearchHud(player);
+                await ClearResearchHud(player, all[0].Run, all[0].ResearchHp);
             if (all[0].Run.Plan.Raid == null && job == Job.Transportation)
                 await SyncTransportHud(player, -1f, 0f);
             var owner = Owner(player);
@@ -129,5 +129,24 @@ public sealed partial class BetrayalEncounter
         if (player.Instance.ContentState.GetValueOrDefault(FailedKey) is not (NoActor or Abandoned))
             await SayJun(player, FailureLine(job), "objective lost");
         Console.WriteLine($"[betrayal] {job} failed");
+    }
+
+    const string InterventionTaserNetId = "Metadata/Monsters/LeagueBetrayal/BetrayalTaserNet";
+
+    static async Task SpawnInterventionTaserNet(Player player, Live live, (int X, int Y) cell)
+    {
+        if (Monsters.Find(InterventionTaserNetId) is not { Supported: true } variety) return;
+        var run = live.Run;
+        var at = player.Layout.Near((cell.X + 5, cell.Y - 4));
+        uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
+            scripted: true, nonBlocking: true, placement: MonsterPlacement.Established, log: false,
+            owned: (_, m) =>
+            {
+                m.SummonerId = run.Member;
+                m.NoRewards = true;
+                m.ExcludedFromRemaining = true;
+                m.Aggro = true;
+            });
+        if (id != 0) live.InterventionTaserNetId = id;
     }
 }

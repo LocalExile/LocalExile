@@ -133,6 +133,9 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     internal bool ShowLegacyMarkersOnEnter;
     /// <summary>Minimap icons of the lane portals and pathway beams laid with the plan at <see cref="Start"/>.</summary>
     public readonly List<LanePortalVisual> LanePortals = [];
+    /// <summary>Persistent HUD lane ID (first portal object ID) per lane, retained after
+    /// <see cref="BlightEncounter.RemoveLaneMarkers"/>.</summary>
+    public readonly Dictionary<int, uint> LaneHudIds = [];
     public readonly List<PathSegmentVisual> PathSegments = [];
     internal readonly HashSet<int> ActiveLanes = [];
     internal readonly HashSet<int> DoneLanes = [];
@@ -227,6 +230,7 @@ public sealed class SavedDefence
     public List<uint> Resolved = [];
     public List<BlightChestState> Chests = [];
     public List<LanePortalVisual> LanePortals = [];
+    public Dictionary<int, uint> LaneHudIds = [];
     public List<PathSegmentVisual> PathSegments = [];
     public List<TowerVisual> TowerVisuals = [];
     public Dictionary<uint, TowerRing> TowerRings = [];
@@ -418,6 +422,18 @@ public sealed class BlightEncounter
         if (MapModsOf(player) is { } mods && mods.Stats.Count > 0) return mods.Stats;
         return AreaLeagueStats(player);
     }
+
+    /// <summary>Starting Blight tower resource scaled by portal count: 710 floor for 4 or fewer portals,
+    /// scaling linearly to 1246 at 10 portals (matching retail MapWorldsDunes 9 lanes / 10 portals).</summary>
+    static uint StartResourceFor(Defence d, BlightLayout.Plan plan)
+    {
+        if (d.UberBlighted) return UberBlightedStartResource;
+        if (d.Blighted) return BlightedStartResource;
+        int portals = Math.Max(plan.Lanes.Count, d.LanePortals.Count);
+        return portals <= 4 ? StartResource : (uint)Math.Round(StartResource + (portals - 4) * (536.0 / 6.0));
+    }
+
+    const byte LanePending = 0;
 
     /// <summary>Whether lane <paramref name="lane"/> has a spawn portal currently open: the defence is Running and
     /// the lane has begun spawning (first monster emerged) but has not finished its quota. The HUD shows
@@ -634,12 +650,18 @@ public sealed class BlightEncounter
     static Task Update(Player player, uint id, Func<byte[]> make, string log) => Shared(player, member => SendWorldRecord(member, id, make(), log));
     static Task Remove(Player player, uint id, string log) => Shared(player, member => SendWorldRemoval(member, id, log));
 
+    static bool IsOutputFailure(Player member, Exception e) =>
+        e is IOException or SocketException or ObjectDisposedException
+        || ((e is OperationCanceledException or InvalidOperationException)
+            && (member.LeavingArea || Program.OutputEnded(member)
+                || member.Connection.Ended?.Task.IsCompleted == true));
+
     static async Task Tell(Player player, Func<byte[]> make, string log)
     {
         foreach (var member in Members(player))
         {
             try { await Send(member, make(), log); }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+            catch (Exception e) when (IsOutputFailure(member, e)) { }
         }
     }
 
@@ -831,10 +853,16 @@ public sealed class BlightEncounter
             d.Resolved.UnionWith(s.Resolved);
             foreach (uint id in d.Monsters.Keys) if (!d.Resolved.Contains(id)) d.ActiveMonsters.Add(id);
             foreach (var c in s.Chests) d.Chests[c.Id] = c;
-            foreach (var p in s.LanePortals) d.LanePortals.Add(new LanePortalVisual
+            foreach (var (lane, id) in s.LaneHudIds) d.LaneHudIds[lane] = id;
+            foreach (var p in s.LanePortals)
             {
-                Lane = p.Lane, X = p.X, Y = p.Y, PortalType = p.PortalType, Id = p.Id, Appeared = p.Appeared, Visual = p.Visual,
-            });
+                d.LanePortals.Add(new LanePortalVisual
+                {
+                    Lane = p.Lane, X = p.X, Y = p.Y, PortalType = p.PortalType, Id = p.Id,
+                    Appeared = p.Appeared, Visual = p.Visual,
+                });
+                if (p.Id != 0) d.LaneHudIds.TryAdd(p.Lane, p.Id);
+            }
             foreach (var seg in s.PathSegments) d.PathSegments.Add(new PathSegmentVisual
             {
                 Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
@@ -866,6 +894,7 @@ public sealed class BlightEncounter
                     var shown = d.LanePortals.Where(p => p.Lane >= 0 && p.Lane < restoredPlan.Lanes.Count && p.Appeared)
                         .Select(p => p.Lane).ToHashSet();
                     d.LanePortals.Clear();
+                    d.LaneHudIds.Clear();
                     d.PathSegments.Clear();
                     AddLaneMarkersLocked(restoredInstance, d, restoredPlan, appeared: false,
                         pending: BlightObjectState.PathwayPendingHidden);
@@ -941,6 +970,7 @@ public sealed class BlightEncounter
                         {
                             Lane = p.Lane, X = p.X, Y = p.Y, PortalType = p.PortalType, Id = p.Id, Appeared = p.Appeared, Visual = p.Visual,
                         })],
+                        LaneHudIds = new(d.LaneHudIds),
                         PathSegments = [.. d.PathSegments.Select(seg => new PathSegmentVisual
                         {
                             Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
@@ -1176,16 +1206,18 @@ public sealed class BlightEncounter
         for (int lane = 0; lane < plan.Lanes.Count; lane++)
         {
             var end = plan.Lanes[lane].End;
+            uint portalId = instance.World.TakeObjectId();
             d.LanePortals.Add(new LanePortalVisual
             {
                 Lane = lane,
                 X = end.X,
                 Y = end.Y,
                 PortalType = PortalTypeFor(d.LaneEncounterTypes.GetValueOrDefault(lane, -1)),
-                Id = instance.World.TakeObjectId(),
+                Id = portalId,
                 Appeared = appeared,
                 Visual = BlightObjectState.PortalOpen,
             });
+            d.LaneHudIds.TryAdd(lane, portalId);
             foreach (var (from, to) in SplitLanePath(plan.Lanes[lane].Path, junctions))
             {
                 var key = OrderedEdge(from, to);
@@ -1295,7 +1327,7 @@ public sealed class BlightEncounter
     /// portal opens and any pathway pieces not yet shown switch pending 1 → 2 (the .ot appear animation and minimap
     /// icon). Shared trunk pieces and the foundations along them appear with the first lane that uses them. The lane's
     /// waves still start at <c>StartedAt + BuildFrames + lane.Delay</c>.</summary>
-    async Task UpdateLaneRoots(Player player, Defence d, double now)
+    async Task UpdateLaneRoots(Player player, Defence d, double now, bool broadcastHud = true)
     {
         if (d.Plan is not { } plan) return;
         List<LanePortalVisual> portals = [];
@@ -1346,6 +1378,23 @@ public sealed class BlightEncounter
                 BlightObjectState.PathwayStates(visual, pending)), $"Blight pathway 0x{id:x} pending {pending}");
         }
         foreach (var spot in spots) await ShowSpot(player, d, spot);
+        if (portals.Count > 0)
+        {
+            List<InstanceBlight.BlightLaneHud> laneUpdates = [];
+            bool newStaggeredLane = false;
+            lock (d)
+            {
+                var seen = new HashSet<int>();
+                foreach (var portal in portals)
+                {
+                    if (!seen.Add(portal.Lane)) continue;
+                    if (plan.Lanes[portal.Lane].Delay > 0) newStaggeredLane = true;
+                    laneUpdates.Add(BuildLaneHudLocked(d, portal.Lane, now));
+                }
+            }
+            if (broadcastHud && laneUpdates.Count > 0) await BroadcastLaneUpdates(player, laneUpdates);
+            if (newStaggeredLane) await BlightCassia.Say(player, BlightCassia.NewLaneVoice, Members);
+        }
     }
 
     /// <summary>Whether all monsters of a lane came and none is left to fight. Call it with <paramref name="d"/>
@@ -1358,6 +1407,7 @@ public sealed class BlightEncounter
     async Task UpdateLaneMarkers(Player player, Defence d)
     {
         List<(uint Id, int Visual, int Pending)> updates = [];
+        List<InstanceBlight.BlightLaneHud> activatedLanes = [];
         lock (d)
         {
             if (d.Plan is not { } plan || d.PathSegments.Count == 0) return;
@@ -1365,7 +1415,13 @@ public sealed class BlightEncounter
             {
                 bool active = d.LaneSpawned.GetValueOrDefault(lane) > 0;
                 bool complete = LaneBeaten(d, lane, _ => true);
-                if (active && !complete) d.ActiveLanes.Add(lane); else d.ActiveLanes.Remove(lane);
+                bool wasActive = d.ActiveLanes.Contains(lane);
+                if (active && !complete)
+                {
+                    d.ActiveLanes.Add(lane);
+                    if (!wasActive) activatedLanes.Add(BuildLaneHudLocked(d, lane, AreaTime(player)));
+                }
+                else d.ActiveLanes.Remove(lane);
                 if (complete) d.DoneLanes.Add(lane); else d.DoneLanes.Remove(lane);
             }
             foreach (var segment in d.PathSegments)
@@ -1389,6 +1445,7 @@ public sealed class BlightEncounter
             await Update(player, id, () => InstanceEntities.StateMachineUpdate(id, BlightObjectState.PathwayStateMachineIndex, states),
                 $"Blight pathway 0x{id:x} visual {visual}");
         }
+        if (activatedLanes.Count > 0) await BroadcastLaneUpdates(player, activatedLanes);
     }
 
     /// <summary>Spawns the reward chests of the lanes beaten by now.</summary>
@@ -1456,6 +1513,57 @@ public sealed class BlightEncounter
         return Tell(player, () => InstanceBlight.Resource(total), $"0x026a Blight resource {total}");
     }
 
+    static InstanceBlight.BlightLaneHud BuildLaneHudLocked(Defence d, int lane, double now)
+    {
+        uint laneId = d.LaneHudIds.TryGetValue(lane, out uint savedId) && savedId != 0 ? savedId : (uint)lane;
+        int portalCount = 0;
+        bool appeared = false;
+        foreach (var p in d.LanePortals)
+        {
+            if (p.Lane != lane) continue;
+            if (portalCount == 0 && p.Id != 0) laneId = p.Id;
+            portalCount++;
+            if (p.Appeared) appeared = true;
+        }
+        byte portals = (byte)Math.Clamp(portalCount, 1, byte.MaxValue);
+        bool isBoss = d.BossLanes.Contains(lane);
+        int encRowRaw = d.LaneEncounterTypes.TryGetValue(lane, out int er) ? er : -1;
+        byte encRow = encRowRaw is >= 0 and < byte.MaxValue ? (byte)encRowRaw : InstanceBlight.NoRow;
+        bool over = d.Phase is Phase.Won or Phase.Lost && now > d.EndedAt && d.Chests.Values.All(c => c.Opened);
+        byte laneState = d.Phase switch
+        {
+            _ when over => InstanceBlight.LaneHidden,
+            Phase.Won => LaneChestStateLocked(d, lane),
+            Phase.Running or Phase.Lost when d.ChestLanes.Contains(lane) => LaneChestStateLocked(d, lane),
+            Phase.Lost => InstanceBlight.LaneHidden,
+            Phase.Building => appeared ? InstanceBlight.LanePortalInactive : LanePending,
+            Phase.Running => !appeared ? LanePending
+                : d.ActiveLanes.Contains(lane) || d.LaneSpawned.GetValueOrDefault(lane) > 0
+                    || now >= d.LaneNext.GetValueOrDefault(lane, double.MaxValue)
+                    ? InstanceBlight.LanePortalActive : InstanceBlight.LanePortalInactive,
+            _ => LanePending,
+        };
+        byte rewardRow = InstanceBlight.NoRow;
+        if (laneState is InstanceBlight.LaneChestClosed or InstanceBlight.LaneChestOpen)
+        {
+            string rewardId = d.LaneRewards.GetValueOrDefault(lane, "");
+            int? rewardRowRaw = BlightTables.RewardTypes
+                .FirstOrDefault(r => string.Equals(r.Id, rewardId, StringComparison.OrdinalIgnoreCase))?.Row;
+            if (rewardRowRaw is >= 0 and < byte.MaxValue) rewardRow = (byte)rewardRowRaw.Value;
+        }
+        return new(laneId, laneState, portals, isBoss,
+            BossActive: isBoss && laneState == InstanceBlight.LanePortalActive, encRow, rewardRow);
+    }
+
+    static List<InstanceBlight.BlightLaneHud> BuildAllLaneHudsLocked(Defence d, double now)
+    {
+        var lanes = new List<InstanceBlight.BlightLaneHud>();
+        if (d.Plan is not { } plan) return lanes;
+        for (int i = 0; i < plan.Lanes.Count; i++)
+            lanes.Add(BuildLaneHudLocked(d, i, now));
+        return lanes;
+    }
+
     static byte[]? BuildHudSnapshot(Defence d, double now)
     {
         BlightLayout.Plan? plan;
@@ -1485,22 +1593,7 @@ public sealed class BlightEncounter
                     if (lx < minX) minX = lx; if (lx > maxX) maxX = lx;
                     if (ly < minY) minY = ly; if (ly > maxY) maxY = ly;
                 }
-                bool isBoss = d.BossLanes.Contains(i);
-                int encRowRaw = d.LaneEncounterTypes.TryGetValue(i, out int er) ? er : -1;
-                byte encRow = encRowRaw is >= 0 and < byte.MaxValue ? (byte)encRowRaw : InstanceBlight.NoRow;
-                string rewardId = d.LaneRewards.GetValueOrDefault(i, "");
-                int? rewardRowRaw = BlightTables.RewardTypes.FirstOrDefault(r => string.Equals(r.Id, rewardId, StringComparison.OrdinalIgnoreCase))?.Row;
-                byte rewardRow = rewardRowRaw is >= 0 and < byte.MaxValue ? (byte)rewardRowRaw.Value : InstanceBlight.NoRow;
-                byte laneState = phase switch
-                {
-                    _ when over => InstanceBlight.LaneHidden,
-                    Phase.Won => LaneChestStateLocked(d, i),
-                    Phase.Running or Phase.Lost when d.ChestLanes.Contains(i) => LaneChestStateLocked(d, i),
-                    Phase.Lost => InstanceBlight.LaneHidden,
-                    Phase.Building => InstanceBlight.LanePortalInactive,
-                    _ => InstanceBlight.LanePortalActive,
-                };
-                lanes.Add(new((uint)i, laneState, 1, isBoss, BossActive: isBoss && phase == Phase.Running, encRow, rewardRow));
+                lanes.Add(BuildLaneHudLocked(d, i, now));
             }
         }
         byte hudState = phase switch
@@ -1546,6 +1639,18 @@ public sealed class BlightEncounter
             ? Tell(player, () => snap, $"0x0269 Blight HUD snapshot (phase={d.Phase}, hp={d.Durability}/{d.MaxDurability})")
             : Task.CompletedTask;
 
+    static Task BroadcastLaneUpdates(Player player, IReadOnlyList<InstanceBlight.BlightLaneHud> lanes) =>
+        lanes.Count > 0
+            ? Tell(player, () => InstanceBlight.LaneUpdates(lanes), $"0x0268 Blight lane updates ({lanes.Count})")
+            : Task.CompletedTask;
+
+    static Task BroadcastAllLaneUpdates(Player player, Defence d, double now)
+    {
+        List<InstanceBlight.BlightLaneHud> lanes;
+        lock (d) lanes = BuildAllLaneHudsLocked(d, now);
+        return BroadcastLaneUpdates(player, lanes);
+    }
+
     // ---- Starting & Fast-Forward -------------------------------------------------------------------------------------------------
 
     public async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -1554,7 +1659,16 @@ public sealed class BlightEncounter
         Defence? d;
         lock (run.Gate) d = run.Defences.FirstOrDefault(x => x.Pump == use.TargetId);
         if (d is null) return await BlightChests.UseChest(player, run, use, requestedAt, Shared, Members, Save,
-            onChestOpened: (p, ownerDefence) => BroadcastHudSnapshot(p, ownerDefence, AreaTime(p)));
+            onChestOpened: (p, ownerDefence) =>
+            {
+                double t = AreaTime(p);
+                bool over;
+                lock (ownerDefence)
+                    over = ownerDefence.Phase is Phase.Won or Phase.Lost
+                        && t > ownerDefence.EndedAt
+                        && ownerDefence.Chests.Values.All(c => c.Opened);
+                return over ? BroadcastHudSnapshot(p, ownerDefence, t) : BroadcastAllLaneUpdates(p, ownerDefence, t);
+            });
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return true;
         bool ready;
         lock (d) ready = d.Phase == Phase.Ready;
@@ -1664,6 +1778,7 @@ public sealed class BlightEncounter
             d.Plan = plan;
             d.Phase = Phase.Building;
             d.Starting = true;
+            d.Resource = StartResourceFor(d, plan);
             d.StartedAt = now;
             d.PumpStates[PumpReadyToStart] = 0;
             // The only state that takes the pump's own click away (its .ot), also for whoever comes in later.
@@ -1680,7 +1795,6 @@ public sealed class BlightEncounter
                 d.FirstWaveMonstersPerLane = d.MonstersPerLane;
                 d.MonstersPerLane += d.FirstWaveMonstersPerLane;
             }
-            d.Resource = d.UberBlighted ? UberBlightedStartResource : d.Blighted ? BlightedStartResource : StartResource;
 
             var laneRng = new Random(d.PlanSeed ^ 0x517cc1b7);
             int bossOnlyCount = Math.Max(0, stats.GetValueOrDefault(Stat.MapBlightHasXBossLanes));
@@ -1715,17 +1829,22 @@ public sealed class BlightEncounter
         try
         {
             await CreateLaneMarkers(player, d);
+            lock (d) if (d.Plan is { } activePlan)
+            {
+                uint updated = StartResourceFor(d, activePlan);
+                if (updated != d.Resource) d.Resource = updated;
+            }
             await SendPumpStates(player, d, "activated");
             await Update(player, d.Pump, () => InstanceEntities.ComponentUpdate(d.Pump, PumpInteraction, [0]),
                 $"Blight pump 0x{d.Pump:x} InteractionAction 0");
-            await UpdateLaneRoots(player, d, now);
+            await UpdateLaneRoots(player, d, now, broadcastHud: false);
+            await SendResource(player, d);
+            await BroadcastHudSnapshot(player, d, now);
         }
         finally
         {
             lock (d) d.Starting = false;
         }
-        await SendResource(player, d);
-        await BroadcastHudSnapshot(player, d, now);
         await Tell(player, () => BuildTimer(Frames(BuildFrames)), BuildTimerLog(Frames(BuildFrames)));
         await AreaEnvironments.Set(player, BlightEnvironmentKey, BlightEnvironmentRow, BlightEnvironmentBlendSeconds,
             "0x00df Blight encounter environment");
@@ -1800,7 +1919,7 @@ public sealed class BlightEncounter
                         {
                             if (d.Phase == Phase.Building) { d.Phase = Phase.Running; enteredRunning = true; }
                         }
-                        if (enteredRunning) await BroadcastHudSnapshot(player, d, now);
+                        if (enteredRunning) await BroadcastAllLaneUpdates(player, d, now);
                     }
                 }
             }
@@ -2253,7 +2372,7 @@ public sealed class BlightEncounter
             await SendPumpTransition(player, d, 4);
             // Before the HUD goes out: it shows the lanes whose chests have come.
             if (!won) await BlightChests.SpawnLaneChests(player, d, beaten, Shared, Members);
-            await BroadcastHudSnapshot(player, d, now);
+            await BroadcastAllLaneUpdates(player, d, now);
             await Tell(player, () => InstanceBlight.EncounterState(won ? InstanceBlight.StateVictory : InstanceBlight.StateDefeat),
                 $"0x0267 Blight encounter {(won ? "victory" : "defeat")}");
         }

@@ -16,6 +16,7 @@ public static class BlightCassia
 {
     public const string IntroVoice = "BlightBuilderIntroduction";
     public const string StartVoice = "BlightBuilderQuest";
+    public const string NewLaneVoice = "CassiaNewLane";
     public const string VictoryVoice = "BlightBuilderQuestComplete";
     public const string FailureVoice = "BlightBuilderQuestFailed";
 
