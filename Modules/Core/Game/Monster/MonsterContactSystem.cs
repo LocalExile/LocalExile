@@ -167,11 +167,17 @@ public static partial class Game
             for (int i = 0; i < due.Count; i++)
                 due[i].Cadence?.CompleteSwing(due[i].Monster, due[i].Action);
         }
-        if (outcomes is { Count: > 0 })
-            await PresentMonsterHitsBatch(player, outcomes);
-        if (splashes is not null)
-            foreach (var splash in splashes)
-                await MonsterMeleeSplash(player, splash);
+        try
+        {
+            if (outcomes is { Count: > 0 })
+                await PresentMonsterHitsBatch(player, outcomes);
+        }
+        finally
+        {
+            if (splashes is not null)
+                foreach (var splash in splashes)
+                    await MonsterMeleeSplash(player, splash);
+        }
     }
 
     static async Task PresentMonsterHitsBatch(Player player, List<(uint Id, MonsterHitOutcome Hit)> outcomes)

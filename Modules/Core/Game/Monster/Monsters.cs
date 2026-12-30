@@ -6351,15 +6351,21 @@ public static partial class Game
                 doubleAt = m.Walk.Position(now);
             return outcome?.HitPacket;
         }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null);
-        if (sent && outcome is not null) await PresentMonsterHit(player, id, outcome);
-        if (outcome is { Blocked: false, StunSeconds: > 0 } && a.Effect == MercenaryBoneshatter
-            && !MonsterDamageSuppressed(m, AreaTime(player)))
-            ReleaseMercenaryBoneshatterPulse(player, id, m, a, outcome.StunSeconds, contact, player.Id);
-        if (sent && doubleAt is { } at && a.Summon is { } doubles)
-            await MonsterSummon(player, id, m, doubles, at);
-        if (!sent || outcome is null) return;
-        MapEssences.MiseryOnAttack(player, m, player);
-        await MonsterMeleeSplash(player, splash);
+        try
+        {
+            if (sent && outcome is not null) await PresentMonsterHit(player, id, outcome);
+            if (outcome is { Blocked: false, StunSeconds: > 0 } && a.Effect == MercenaryBoneshatter
+                && !MonsterDamageSuppressed(m, AreaTime(player)))
+                ReleaseMercenaryBoneshatterPulse(player, id, m, a, outcome.StunSeconds, contact, player.Id);
+            if (sent && doubleAt is { } at && a.Summon is { } doubles)
+                await MonsterSummon(player, id, m, doubles, at);
+            if (!sent || outcome is null) return;
+            MapEssences.MiseryOnAttack(player, m, player);
+        }
+        finally
+        {
+            if (sent && outcome is not null) await MonsterMeleeSplash(player, splash);
+        }
         if (a.Effect == PietyArcEffect) await ChainPietyArc(player, id, m, release, sequence, a, contact);
     }
 
