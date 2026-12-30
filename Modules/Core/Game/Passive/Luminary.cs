@@ -399,7 +399,7 @@ public static partial class Game
         CompanionIncomingList(player).Add(incoming);
         // A transient NPC can disappear with the ordering connection before the
         // client sees the swing. Its hold is the attack's own time, not the hit's.
-        if (comp.Companion is null) enemy.BusyUntil = now + attack.Seconds;
+        if (comp.Companion is null) enemy.BusyUntil = now + MonsterBuffedSkillSeconds(enemy, attack, attack.Seconds);
         else HoldForCompanionSwing(player, incoming);
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
         return true;
@@ -433,8 +433,9 @@ public static partial class Game
         var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
         hit.Sequence = hit.Monster.NextSequence();
-        hit.ContactAt = now + hit.Attack.Seconds * (hit.Attack.Release?.Fraction ?? 0.5);
-        hit.Monster.BusyUntil = now + hit.Attack.Seconds;
+        double seconds = MonsterBuffedSkillSeconds(hit.Monster, hit.Attack, hit.Attack.Seconds);
+        hit.ContactAt = now + seconds * (hit.Attack.Release?.Fraction ?? 0.5);
+        hit.Monster.BusyUntil = now + seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,

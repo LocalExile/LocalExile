@@ -365,9 +365,10 @@ public static partial class Game
         hit.Started = true;
         ushort sequence = hit.Monster.NextSequence();
         GolemIncomingSequences.AddOrUpdate(hit, new AllyIncomingSequence(sequence));
-        hit.ContactAt = now + hit.Attack.Seconds
+        double seconds = MonsterBuffedSkillSeconds(hit.Monster, hit.Attack, hit.Attack.Seconds);
+        hit.ContactAt = now + seconds
             * (hit.Attack.Release?.Fraction ?? (IsSuicideAttack(player, hit.Monster, hit.Attack) ? 1 : .5));
-        hit.Monster.BusyUntil = now + hit.Attack.Seconds;
+        hit.Monster.BusyUntil = now + seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,

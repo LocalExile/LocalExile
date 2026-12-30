@@ -7773,7 +7773,7 @@ public static partial class Game
         return MonsterBuffedSkillSeconds(m, a, seconds, extra);
     }
 
-    internal static double MonsterBuffedSkillSeconds(SpawnedMonster m, MonsterAttack attack, double seconds, int extra = 0)
+    public static double MonsterBuffedSkillSeconds(SpawnedMonster m, MonsterAttack attack, double seconds, int extra = 0)
     {
         var effects = m.Effects;
         var mods = m.Mods.Effects;
