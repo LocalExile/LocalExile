@@ -406,10 +406,12 @@ internal static class CampaignBossHelpers
         int idx = m.Variety.ComponentsOrBase.ToList().IndexOf("Transitionable");
         if (idx < 0) return false;
         var bytes = InstanceEntities.TransitionableUpdate(id, (byte)idx, state);
+        // The runner may be in another instance by the time the send returns.
+        var origins = runner.Instance.World.MonsterOrigins;
         if (!await SendWorldRecord(runner, id, () => bytes, log))
             return false;
-        if (runner.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-            runner.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { TransitionState = state } };
+        if (origins.TryGetValue(id, out var origin))
+            origins[id] = origin with { Object = origin.Object with { TransitionState = state } };
         return true;
     }
 

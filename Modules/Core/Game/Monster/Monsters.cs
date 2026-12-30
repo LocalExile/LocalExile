@@ -3934,6 +3934,11 @@ public static partial class Game
             await RunMercenaryShockNova(player, id, m, a, action, seq, startedAt, seconds);
             return false;
         }
+        if (a.Effect == BreachExpandingNovaEffect)
+        {
+            await RunBreachExpandingNova(player, id, m, a, action, seq, startedAt, seconds);
+            return false;
+        }
         if (totemChannel)
         {
             if (a.Effect == MercenaryWitherTotemEffect)
@@ -7193,7 +7198,8 @@ public static partial class Game
         bool mercenaryLeapSlam = a.Effect == MonsterSkills.MercenaryLeapSlam;
         if (mercenaryLeapSlam) direction ??= GroundSlamWave.Direction(from, here);
         var pushStats = !blocked && life > 0 && !player.Immune && a.Effect is int pushEffect
-            && ((m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224) || mercenaryLeapSlam)
+            && ((m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224) || mercenaryLeapSlam
+                || pushEffect == ArcaneNovaEffect)
             ? NativeMonsterSkillStats(SkillsFor(player), pushEffect, m.Level) : null;
         bool guaranteedPush = NativeMonsterStat(pushStats, Stat.GlobalKnockback) != 0
             || NativeMonsterStat(pushStats, Stat.LeapSlamAlwaysKnockbackWithinRange) != 0;

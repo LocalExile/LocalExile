@@ -416,18 +416,30 @@ public sealed class StandaloneOperationsHost : IOperationsHost
 
     public async Task<bool> KillWorkerAsync(Player? player, string account, string league, long workerId, byte lostJobRow)
     {
-        int removedIdx = MutateSnapshot(account, league, snap =>
+        bool keepForLostMapping = lostJobRow is >= OperationsData.JobLostMappingFirst
+            and < OperationsData.JobLostMappingFirst + OperationsData.MapDeviceCount;
+        int workerIdx = MutateSnapshot(account, league, snap =>
         {
             var list = snap.Workers.ToList();
             int idx = list.FindIndex(w => w.WorkerId == workerId);
             if (idx < 0) return (null, -1);
-            list.RemoveAt(idx);
+            if (keepForLostMapping)
+                list[idx] = list[idx] with { AssignedJob = lostJobRow };
+            else
+                list.RemoveAt(idx);
             return (snap with { Workers = list }, idx);
         }, persistNow: true);
 
-        if (removedIdx < 0) return false;
-        if (player is not null && removedIdx <= byte.MaxValue)
-            await Send(player, InstanceVillage.RemoveWorker((byte)removedIdx), $"0x02c9 village RemoveWorker({removedIdx})");
+        if (workerIdx < 0) return false;
+        if (player is not null && workerIdx <= byte.MaxValue)
+        {
+            if (keepForLostMapping)
+                await Send(player, InstanceVillage.SetWorkerJob((byte)workerIdx, lostJobRow),
+                    $"0x02c9 village SetWorkerJob({workerIdx}, lost={lostJobRow})");
+            else
+                await Send(player, InstanceVillage.RemoveWorker((byte)workerIdx),
+                    $"0x02c9 village RemoveWorker({workerIdx})");
+        }
         return true;
     }
 
@@ -859,8 +871,12 @@ public static class OperationsSubsystem
 
         // SyncFullAsync already cleared the previous area's reward notice.
         if (IsVillageArea(player))
+        {
+            Mapping.ReconcilePortalGuards(player);
+            Shipping.ReconcilePortalGuards(player);
             await Send(player, InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility),
                 "0x001e village check_reward_icon_visibility");
+        }
     }
 
     /// <summary>Advances Shipping, Mapping, and Disenchanting on the authoritative funded clock (online tick or offline catch-up).</summary>

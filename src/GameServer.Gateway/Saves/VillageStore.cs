@@ -78,7 +78,10 @@ public static class VillageStore
         string RunnerIdsJson,
         string SummaryJson);
 
-    public sealed record RewardItemRow(long Id, int SourceKind, int SourceIndex, int SlotX, int SlotY, string ItemJson);
+    public sealed record RewardItemRow(long Id, int SourceKind, int SourceIndex, int SlotX, int SlotY, string ItemJson)
+    {
+        public long RunId { get; init; }
+    }
 
     public sealed record DisenchantQueueRow(
         int SlotIndex,
@@ -129,7 +132,7 @@ public static class VillageStore
         SELECT device_index, state, active_map_slot, map_started_utc, map_duration_seconds, completion_percent,
                portals_remaining, boss_ambush_pending, ransom_gold, runner_ids_json, summary_json
         FROM village_map_devices WHERE account = $account AND league = $league ORDER BY device_index;
-        SELECT id, source_kind, source_index, slot_x, slot_y, item_json
+        SELECT id, source_kind, source_index, slot_x, slot_y, item_json, run_id
         FROM village_reward_items WHERE account = $account AND league = $league ORDER BY id;
         SELECT slot_index, item_id, dust_total, dust_granted, duration_seconds, elapsed_seconds
         FROM village_disenchant_queue WHERE account = $account AND league = $league ORDER BY slot_index
@@ -184,7 +187,11 @@ public static class VillageStore
             r.NextResult();
             var rewards = new List<RewardItemRow>();
             while (r.Read())
-                rewards.Add(new(r.GetInt64(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetString(5)));
+                rewards.Add(new(
+                    r.GetInt64(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetString(5))
+                {
+                    RunId = r.GetInt64(6),
+                });
 
             r.NextResult();
             var disenchant = new List<DisenchantQueueRow>();
@@ -356,7 +363,8 @@ public static class VillageStore
             var row = rows[i];
             var old = stored[i];
             if (row.SourceKind != old.SourceKind || row.SourceIndex != old.SourceIndex ||
-                row.SlotX != old.SlotX || row.SlotY != old.SlotY || row.ItemJson != old.ItemJson)
+                row.SlotX != old.SlotX || row.SlotY != old.SlotY || row.ItemJson != old.ItemJson ||
+                row.RunId != old.RunId)
                 return false;
         }
         return true;
@@ -389,10 +397,11 @@ public static class VillageStore
         foreach (var row in rows)
         {
             using var c = db.Command(
-                "INSERT INTO village_reward_items (account, league, source_kind, source_index, slot_x, slot_y, item_json) " +
-                "VALUES ($a, $l, $sk, $si, $x, $y, $ij)",
+                "INSERT INTO village_reward_items " +
+                "(account, league, source_kind, source_index, slot_x, slot_y, item_json, run_id) " +
+                "VALUES ($a, $l, $sk, $si, $x, $y, $ij, $rid)",
                 ("$a", account), ("$l", league), ("$sk", row.SourceKind), ("$si", row.SourceIndex),
-                ("$x", row.SlotX), ("$y", row.SlotY), ("$ij", row.ItemJson));
+                ("$x", row.SlotX), ("$y", row.SlotY), ("$ij", row.ItemJson), ("$rid", row.RunId));
             c.ExecuteNonQuery();
         }
     });

@@ -66,6 +66,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Identify Items identifies the inventory for free, prints "N Items identified" in chat (S→C 0x17) and grays the
   option; `/npc`, `/npcs`, `/pos`.
   Dialogue options now enforce their required/excluded quest flags and save their start/finish flags.
+  Sequential NPC quest rewards swallow the single expected reward-close `0x0085` before opening the next offer.
   Ctrl, Alt or both held on the click open the option NPCTalk gives that shortcut at once (Nessa: sell, buy, identify).
   Code: `InstanceNpcs.cs`, `NpcCatalog.cs`, `TownNpcs.cs`, Gateway (`SpawnTownNpcs`, `TalkToNpc`).
   Docs: [17](../docs/protocol/17-npcs.md).
@@ -155,6 +156,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The flask chain stops at Sanctified.
   The five-matching-bases recipe refuses corrupted inputs (not checked live).
   60 Breach rings give an unidentified Grasping Mail with 1-3 Breachlord modifiers (not checked live).
+  Feastbind, Faminebind and an Orb of Fusing give The Retch: in the client (3.29.3d) Nessa offered the
+  unidentified sash and the trade completed; the received item was not inspected.
   Live visibility verification pending; see protocol/17-npcs.md.
 - Captured gem grouping is restored; uncaptured gems follow it in the same tab (not checked live).
 - Campaign lore interactables (`Metadata/NPC/Info/*` from rooms and tiles, including Letters of Exile, Weathered

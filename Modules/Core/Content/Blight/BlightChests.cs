@@ -21,18 +21,19 @@ public sealed class BlightChestState
 }
 
 /// <summary>
-/// Spawns end-of-lane Blight reward chests (<c>BlightChestTypes</c> / <c>BlightRewardTypes</c>), Blightheart <c>GigaChest</c>,
-/// and Templar Ingenuity salvaged tower chests (<c>BlightTowerChestRank1..4</c>) on victory; bursts banked monster drops at
-/// the pump (lootsplosion); handles Lucky chests, Bounty re-opening, Oil tier upgrades, Blooming Blight-ravaged map drops,
-/// Oil Extractor drops, and Blight Unique / Stranglegasp drops.
+/// Spawns a lane's Blight reward chests (<c>BlightChestTypes</c> / <c>BlightRewardTypes</c>) at its portal once the
+/// lane is beaten, and Blightheart <c>GigaChest</c> and Templar Ingenuity salvaged tower chests
+/// (<c>BlightTowerChestRank1..4</c>) on victory; bursts banked monster drops and a Blighted map's uniques at the pump
+/// (lootsplosion); handles Lucky chests, Bounty re-opening, Oil tier upgrades and Blooming Blight-ravaged map drops.
+/// <see cref="BlightChestLoot"/> rolls what a chest holds.
 /// </summary>
 public static class BlightChests
 {
-    /// <summary>Base chests spawned per lane on victory (2 in regular maps/campaign, 3 in Blighted/Blight-ravaged maps).</summary>
+    /// <summary>Base chests per lane (2 in regular maps/campaign, 3 in Blighted/Blight-ravaged maps).</summary>
     public const int ChestsPerLane = 2, BlightedChestsPerLane = 3;
 
     const int MaxReopensPerChest = 5;
-    const string CordBeltId = "Metadata/Items/Belts/BeltFaridun";
+    internal const string CordBeltId = "Metadata/Items/Belts/BeltFaridun";
 
     /// <summary>3.27.0: "Opening a Blight chest now opens other Blight chests within 1.5 metres" (10 cells per metre).</summary>
     public const int ClusterOpenRadius = 15;
@@ -91,9 +92,6 @@ public static class BlightChests
         return table[rng.Next(table.Length)].Id;
     }
 
-    static (string Id, double Weight)[] RewardCurrency =
-        [.. ItemDrops.Currency.Where(c => !c.Id.EndsWith("/CurrencyIdentification", StringComparison.Ordinal) && !c.Id.EndsWith("/CurrencyPortal", StringComparison.Ordinal))];
-
     /// <summary>Assigns a reward category Id per lane (guaranteeing at least one Blight oil/map lane, scaled by Atlas oil/blight reward weight stats).</summary>
     public static Dictionary<int, string> PickLaneRewards(int laneCount, bool hardMode, IReadOnlyDictionary<uint, int> areaStats, Random rng)
     {
@@ -126,54 +124,10 @@ public static class BlightChests
         return result;
     }
 
-    /// <summary>Picks an authentic BlightChestTypes Chests.Id matching a reward category (using BlightMushrunes /
-    /// BlightInfectedMaps for Blight lanes, never BlightTowerChest which is reserved for Templar Ingenuity).</summary>
-    public static string PickChestType(string rewardId, bool uberBlighted, Random rng)
-    {
-        string key = rewardId.Replace("HardMode", "", StringComparison.Ordinal);
-        if (key is "Faridun" or "FaridunBossWave")
-        {
-            string faridunChest = key == "Faridun" ? "Metadata/Chests/BlightFaridunChest" : "Metadata/Chests/BlightFaridunBossChest";
-            if (BlightTables.Chests.Any(c => c.Id == faridunChest)) return faridunChest;
-            key = "Blight";
-        }
-        if (key == "Blight")
-        {
-            var blightChests = BlightTables.Chests.Where(c =>
-                (c.Id.Contains("Mushrune", StringComparison.OrdinalIgnoreCase)
-                    || c.Id.Contains("BlightInfectedMaps", StringComparison.OrdinalIgnoreCase))
-                && !c.Id.Contains("BlightTowerChest", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (uberBlighted)
-            {
-                var ravaged = blightChests.Where(c => c.Id.Contains("BlightRavaged", StringComparison.OrdinalIgnoreCase)
-                    || c.Id.Contains("Uber", StringComparison.OrdinalIgnoreCase)).ToList();
-                if (ravaged.Count > 0) return ravaged[rng.Next(ravaged.Count)].Id;
-            }
-            if (blightChests.Count > 0) return blightChests[rng.Next(blightChests.Count)].Id;
-            return BlightTables.BlightChestBaseType;
-        }
-        string prefix = key switch
-        {
-            "Currency" => "Metadata/Chests/BlightCurrency",
-            "Uniques" => "Metadata/Chests/BlightUnique",
-            "Gems" => "Metadata/Chests/BlightGems",
-            "Maps" => "Metadata/Chests/BlightMaps",
-            "Trinkets" => "Metadata/Chests/BlightTrinkets",
-            "Armour" => "Metadata/Chests/BlightArmour",
-            "Weapon" => "Metadata/Chests/BlightWeapon",
-            "Essences" or "Essences2" => "Metadata/Chests/BlightEssence",
-            "Fragments" => "Metadata/Chests/BlightFragment",
-            "Scarabs" => "Metadata/Chests/BlightScarab",
-            "Fossils" => "Metadata/Chests/BlightDelve",
-            "DivinationCards" => "Metadata/Chests/BlightDivination",
-            _ => "Metadata/Chests/BlightGeneric",
-        };
-        var matching = BlightTables.Chests.Where(c => c.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (matching.Count > 0) return matching[rng.Next(matching.Count)].Id;
-        var generic = BlightTables.Chests.Where(c => !c.Id.Contains("BlightTowerChest", StringComparison.OrdinalIgnoreCase)).ToList();
-        if (generic.Count > 0) return generic[rng.Next(generic.Count)].Id;
-        return BlightTables.BlightChestBaseType;
-    }
+    // The old picker had no area level, so all chest tiers were eligible.
+    [Obsolete("Use BlightChestLoot.PickType with the area level.")]
+    public static string PickChestType(string rewardId, bool uberBlighted, Random rng) =>
+        BlightChestLoot.PickType(rewardId, uberBlighted, level: 100, rng);
 
     static QuestObjectTypes.Info? ResolveChestInfo(string chestType)
     {
@@ -188,25 +142,21 @@ public static class BlightChests
         new(chest.X, chest.Y, info.Components, 0f, null, null,
             TransitionState: (byte)Math.Clamp(chest.Opened ? 2 : 1, 1, Math.Max(1, info.States)), Opened: chest.Opened);
 
-    /// <summary>Computes chest count for one lane honoring Blighted/Blight-ravaged Map IIQ scaling (25% / 50%),
-    /// Violet Oil / Atlas additional chest chance, and flat additional lane chests.</summary>
+    /// <summary>Computes chest count for one lane: a percentage of the map's item quantity scales the base (3.28.0:
+    /// "scaled by a percentage of Atlas Drops", regular maps too; 25% in a Blighted map, 50% in a Blight-ravaged one),
+    /// then Violet Oil's and the Atlas' chance of additional chests and the flat additional ones.</summary>
     public static int ComputeLaneChestCount(Defence d, IReadOnlyDictionary<uint, int> areaStats, Random rng)
     {
         int baseCount = d.Blighted || d.UberBlighted ? BlightedChestsPerLane : ChestsPerLane;
         int flatExtra = Math.Max(0, areaStats.GetValueOrDefault(Stat.MapBlightLaneAdditionalChests));
-        int extraPct = Math.Max(0, areaStats.GetValueOrDefault(Stat.MapBlightLaneAdditionalChestChancePct));
-        // Blighted Maps apply 25% of map IIQ to chest count; Blight-ravaged Maps apply 50%!
-        if (d.Blighted || d.UberBlighted)
-        {
-            int mapIiq = Math.Max(0, areaStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct));
-            int scaledIiqPct = d.UberBlighted
-                ? mapIiq / Math.Max(1, (int)LootConstants.Get("blight.chest.ravaged_map_iiq_divisor", 2))
-                : mapIiq / Math.Max(1, (int)LootConstants.Get("blight.chest.blighted_map_iiq_divisor", 4));
-            extraPct += scaledIiqPct;
-        }
-        int total = baseCount + flatExtra + (extraPct / 100);
-        if (extraPct % 100 > 0 && rng.Next(100) < (extraPct % 100)) total++;
-        return Math.Max(1, total);
+        double chances = Math.Max(0, areaStats.GetValueOrDefault(Stat.MapBlightLaneAdditionalChestChancePct)) / 100.0;
+        double quantity = Math.Max(0, areaStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct)) / 100.0;
+        // The share in regular maps has no published number: a Blighted map's [estimated].
+        double divisor = d.UberBlighted ? LootConstants.Get("blight.chest.ravaged_map_iiq_divisor", 2)
+            : d.Blighted ? LootConstants.Get("blight.chest.blighted_map_iiq_divisor", 4)
+            : LootConstants.Get("blight.chest.map_iiq_divisor", 4);
+        double total = baseCount * (1 + quantity / Math.Max(1, divisor)) + flatExtra + chances;
+        return Math.Max(1, (int)Math.Floor(total + rng.NextDouble()));
     }
 
     /// <summary>Bursts the monster drops banked during the defence (<see cref="BlightEncounter.BankPumpLoot"/>)
@@ -271,78 +221,123 @@ public static class BlightChests
     internal static object? BurstOwner<T>(T? live, T? actor, string? killer, Func<T, bool> allowsLoot) where T : class =>
         live ?? (actor is not null && (killer is null || allowsLoot(actor)) ? actor : (object?)killer);
 
-    /// <summary>Spawns victory reward chests (standard/Blighted lane chests, Blightheart GigaChest, or Templar Ingenuity
-    /// salvaged tower chests).</summary>
+    /// <summary>The unique only a Blighted or Blight-ravaged map gives, dropped from the pump on completing it:
+    /// poewiki, "completing a Blight encounter in a Blighted map or Blight-ravaged map has a chance to drop an
+    /// exclusive anointable Blight unique. The drop rates of these uniques are not affected by item quantity"; it
+    /// publishes no rates [estimated]. They join the banked drops, so the pump's loot explosion shows them.</summary>
+    public static void BankPumpUniques(Player player, Defence d)
+    {
+        if (d.Level < 68 || !(d.Blighted || d.UberBlighted)) return;
+        var rng = AreaRng(player);
+        var names = new List<string>();
+        if (d.UberBlighted && Chance("blight.pump.stranglegasp_chance_pct", 10)) names.Add("Stranglegasp");
+        if (d.UberBlighted ? Chance("blight.pump.ravaged_unique_chance_pct", 40)
+            : Chance("blight.pump.unique_chance_pct", 15))
+            names.Add(BlightUniqueNames[rng.Next(BlightUniqueNames.Length)]);
+        var uniques = UniquesFor(player);
+        List<Player> members = [player, .. BlightEncounter.Members(player).Where(m => m != player)];
+        foreach (string pick in names)
+            if (uniques.All.FirstOrDefault(u => u.Name.Equals(pick, StringComparison.OrdinalIgnoreCase)) is { } unique
+                && uniques.Create(unique, rng) is { } made)
+            {
+                var item = made with { ItemLevel = (byte)Math.Clamp((int)d.Level, 1, 100), Identified = false };
+                lock (d)
+                {
+                    d.BankedPumpLoot.Add(item);
+                    // Nobody killed it out: any member of the party can have it.
+                    if (members[rng.Next(members.Count)].Character.Name is { } name) d.BankedPumpKillers[item] = name;
+                }
+            }
+
+        bool Chance(string key, double fallback) => rng.NextDouble() * 100 < LootConstants.Get(key, fallback);
+    }
+
+    /// <summary>Spawns the chests of the lanes beaten since the last call at their portals (poewiki: "Once all enemies
+    /// from each portal/lane are defeated, reward chests will spawn at the location of each portal. These chests remain
+    /// once spawned even if the pump is destroyed"). Returns whether there were any. None with Blight Scarab of the
+    /// Blightheart, whose one giant chest replaces them.</summary>
+    public static async Task<bool> SpawnLaneChests(Player player, Defence d, IReadOnlyCollection<int> lanes,
+        Func<Player, Func<Player, Task>, Task> shared,
+        Func<Player, IReadOnlyList<Player>> membersOf)
+    {
+        if (d.Plan is not { } plan || lanes.Count == 0) return false;
+        var areaStats = BlightEncounter.AreaStats(player);
+        if (areaStats.GetValueOrDefault(Stat.MapGigaBlightEncounters) > 0) return false;
+        var rng = AreaRng(player);
+        var created = new List<BlightChestState>();
+        lock (d)
+        {
+            foreach (int lane in lanes)
+            {
+                if (lane < 0 || lane >= plan.Lanes.Count || !d.ChestLanes.Add(lane)) continue;
+                var end = plan.Lanes[lane].End;
+                string rewardId = d.LaneRewards.GetValueOrDefault(lane, "Generic");
+                int perLane = ComputeLaneChestCount(d, areaStats, rng) + d.LaneExtraChests.GetValueOrDefault(lane);
+                int lanesLeft = plan.Lanes.Count - d.ChestLanes.Count;
+                for (int k = 0; k < perLane; k++)
+                {
+                    double angle = k * (Math.Tau / perLane) + lane * 0.7;
+                    var cell = player.Layout.Near((end.X + (int)Math.Round(Math.Cos(angle) * 5),
+                        end.Y + (int)Math.Round(Math.Sin(angle) * 5)));
+                    var chest = new BlightChestState
+                    {
+                        Id = player.Instance.World.TakeObjectId(),
+                        Lane = lane,
+                        X = cell.X,
+                        Y = cell.Y,
+                        ChestType = BlightChestLoot.PickType(rewardId, d.UberBlighted, d.Level, rng),
+                        RewardId = rewardId,
+                        // The lucky chests (Azure/Crimson/Opalescent Oil, Epidemiology) fall on any of the chests still
+                        // to come; the lanes still fighting are taken to bring as many as this one.
+                        IsLucky = rng.Next(perLane - k + lanesLeft * perLane) < LuckyLeft(d, areaStats),
+                    };
+                    d.Chests[chest.Id] = chest;
+                    created.Add(chest);
+                }
+            }
+        }
+        foreach (var chest in created) await ShowChest(player, chest, shared, membersOf);
+        return created.Count > 0;
+    }
+
+    /// <summary>How many of the area's lucky chests have not come yet.</summary>
+    static int LuckyLeft(Defence d, IReadOnlyDictionary<uint, int> areaStats) => Math.Max(0,
+        areaStats.GetValueOrDefault(Stat.BlightedMapChestRewardLuckyCount) - d.Chests.Values.Count(c => c.IsLucky));
+
+    /// <summary>Spawns what only a victory brings: the chests of the last lanes, the Blightheart GigaChest and Templar
+    /// Ingenuity's salvaged tower chests.</summary>
     public static async Task SpawnVictoryChests(Player player, Defence d,
         Func<Player, Func<Player, Task>, Task> shared,
         Func<Player, IReadOnlyList<Player>> membersOf)
     {
         if (d.Plan is not { } plan || plan.Lanes.Count == 0) return;
+        await SpawnLaneChests(player, d, [.. Enumerable.Range(0, plan.Lanes.Count)], shared, membersOf);
         var rng = AreaRng(player);
         var areaStats = BlightEncounter.AreaStats(player);
         bool giga = areaStats.GetValueOrDefault(Stat.MapGigaBlightEncounters) > 0;
         bool towersAreChests = areaStats.GetValueOrDefault(Stat.MapBlightTowersAreChests) > 0;
-        int luckyBudget = Math.Max(0, areaStats.GetValueOrDefault(Stat.BlightedMapChestRewardLuckyCount));
         var created = new List<BlightChestState>();
 
         lock (d)
         {
-            if (d.Chests.Count > 0) return;
-
-            if (giga)
+            if (giga && !d.Chests.Values.Any(c => c.IsGiga))
             {
                 // Blight Scarab of the Blightheart: replaces standard lane chests with one giant Blighted Chest scaling with kills!
                 var cell = player.Layout.Near((d.Cell.X + 6, d.Cell.Y + 6));
+                string rewardId = Program.LeagueFor(player).HardMode ? "HardModeBlight" : "Blight";
                 var gigaChest = new BlightChestState
                 {
                     Id = player.Instance.World.TakeObjectId(),
                     Lane = 0,
                     X = cell.X,
                     Y = cell.Y,
-                    ChestType = PickChestType("Blight", d.UberBlighted, rng),
-                    RewardId = Program.LeagueFor(player).HardMode ? "HardModeBlight" : "Blight",
-                    IsLucky = luckyBudget > 0,
+                    ChestType = BlightChestLoot.PickType(rewardId, d.UberBlighted, d.Level, rng),
+                    RewardId = rewardId,
+                    IsLucky = LuckyLeft(d, areaStats) > 0,
                     IsGiga = true,
                 };
                 d.Chests[gigaChest.Id] = gigaChest;
                 created.Add(gigaChest);
-            }
-            else
-            {
-                int bonusBossChests = d.ExtraBossChests;
-                for (int lane = 0; lane < plan.Lanes.Count; lane++)
-                {
-                    var end = plan.Lanes[lane].End;
-                    string rewardId = d.LaneRewards.GetValueOrDefault(lane, "Generic");
-                    int perLane = ComputeLaneChestCount(d, areaStats, rng);
-                    if (bonusBossChests > 0 && d.BossLanes.Contains(lane))
-                    {
-                        perLane++;
-                        bonusBossChests--;
-                    }
-                    for (int k = 0; k < perLane; k++)
-                    {
-                        double angle = k * (Math.Tau / Math.Max(1, perLane)) + lane * 0.7;
-                        var cell = player.Layout.Near((end.X + (int)Math.Round(Math.Cos(angle) * 5), end.Y + (int)Math.Round(Math.Sin(angle) * 5)));
-                        var chest = new BlightChestState
-                        {
-                            Id = player.Instance.World.TakeObjectId(),
-                            Lane = lane,
-                            X = cell.X,
-                            Y = cell.Y,
-                            ChestType = PickChestType(rewardId, d.UberBlighted, rng),
-                            RewardId = rewardId,
-                        };
-                        d.Chests[chest.Id] = chest;
-                        created.Add(chest);
-                    }
-                }
-                // Distribute Lucky chest budget randomly across spawned lane chests (Azure/Crimson/Opalescent Oil + Epidemiology).
-                if (luckyBudget > 0 && created.Count > 0)
-                {
-                    var indices = Enumerable.Range(0, created.Count).OrderBy(_ => rng.Next()).Take(Math.Min(luckyBudget, created.Count));
-                    foreach (int idx in indices) created[idx].IsLucky = true;
-                }
             }
 
             // Atlas Notable Templar Ingenuity (map_blight_towers_are_chests): built towers become Salvaged Tower Chests (Rank 1..4)!
@@ -533,9 +528,23 @@ public static class BlightChests
         return true;
     }
 
-    /// <summary>Rolls items for an opened Blight chest (supports Lucky double-rolls, GigaChest kill scaling,
-    /// Salvaged Tower ranks, Oil Tier Upgrades, Blooming Blight-ravaged maps, Oil Extractors, and Blight Uniques).</summary>
+    // Keep both compiled signatures. Only the later one supplies defaults so short calls stay unambiguous.
+    [Obsolete("Use RollChestItems with the chest type.")]
     public static List<Item> RollChestItems(Player player, string rewardId, int level, Random rng,
+        bool lucky, bool uberBlighted, bool giga, int gigaKills, int salvagedRank) =>
+        RollChestItems(player, rewardId, level, rng, lucky, uberBlighted, giga, gigaKills, salvagedRank,
+            blighted: false);
+
+    [Obsolete("Use RollChestItems with the chest type.")]
+    public static List<Item> RollChestItems(Player player, string rewardId, int level, Random rng,
+        bool lucky = false, bool uberBlighted = false, bool giga = false, int gigaKills = 0, int salvagedRank = 0,
+        bool blighted = false) =>
+        RollChestItems(player, rewardId, BlightChestLoot.PickType(rewardId, uberBlighted, level, rng), level, rng,
+            lucky, uberBlighted, giga, gigaKills, salvagedRank, blighted);
+
+    /// <summary>Rolls items for an opened Blight chest (supports Lucky double-rolls, GigaChest kill scaling and
+    /// Salvaged Tower ranks); <see cref="BlightChestLoot.Roll"/> makes each roll.</summary>
+    public static List<Item> RollChestItems(Player player, string rewardId, string chestType, int level, Random rng,
         bool lucky = false, bool uberBlighted = false, bool giga = false, int gigaKills = 0, int salvagedRank = 0,
         bool blighted = false)
     {
@@ -556,16 +565,22 @@ public static class BlightChests
         for (int r = 0; r < rollsCount; r++)
         {
             // Blightheart GigaChest showers both guaranteed Blight oil/map rolls and mixed reward categories.
-            string passReward = giga && r % 2 == 1
-                ? PickAnyCategory(rng)
-                : rewardId;
-            var first = RollSingleChestPass(player, passReward, level, areaStats, uberBlighted, blighted, corrupted, rng);
+            string passReward = rewardId, passType = chestType;
+            if (giga && r % 2 == 1)
+            {
+                passReward = PickAnyCategory(rng);
+                passType = BlightChestLoot.PickType(passReward, uberBlighted, level, rng);
+            }
+            var first = Pass();
             if (lucky)
             {
-                var second = RollSingleChestPass(player, passReward, level, areaStats, uberBlighted, blighted, corrupted, rng);
+                var second = Pass();
                 total.AddRange(ScoreLoot(second, player) > ScoreLoot(first, player) ? second : first);
             }
             else total.AddRange(first);
+
+            List<Item> Pass() => BlightChestLoot.Roll(player, passReward, passType, level, areaStats, uberBlighted,
+                blighted, corrupted, lucky, rng);
         }
 
         // Duplicate reward chance (map_blight_chest_duplicate_rewards_chance_permillage).
@@ -594,166 +609,9 @@ public static class BlightChests
         return score;
     }
 
-    static List<Item> RollSingleChestPass(Player player, string rewardId, int level,
-        IReadOnlyDictionary<uint, int> areaStats, bool uberBlighted, bool blighted, bool corrupted, Random rng)
-    {
-        var items = new List<Item>();
-        var catalog = ItemsFor(player);
-        var drops = DropsFor(player);
-        var rolls = RollsFor(player);
-        var league = Program.LeagueFor(player);
-
-        string kind = rewardId.Replace("HardMode", "", StringComparison.Ordinal);
-        int extraDropChance = areaStats.GetValueOrDefault(Stat.MapBlightChestPctChanceForAdditionalDrop);
-        int baseCount = (int)LootConstants.Get("blight.chest.base_drop_count", 3) + (extraDropChance > 0 && rng.Next(100) < extraDropChance ? 1 : 0);
-
-        switch (kind)
-        {
-            case "Blight":
-            case "Faridun":
-            case "FaridunBossWave":
-            {
-                // Oils from BlightCraftingItems weighted by tier, area level, Blight-ravaged bonus, and Atlas Oil tier-up chance.
-                int oilBonusPct = areaStats.GetValueOrDefault(Stat.MapBlightChestOilChancePlusPct);
-                int tierUpChance = areaStats.GetValueOrDefault(Stat.MapBlightOilsChanceToDropATierHigherPct);
-                int oilRolls = rng.Next((int)LootConstants.Get("blight.chest.oil_rolls_min", 1), (int)LootConstants.Get("blight.chest.oil_rolls_max", 3) + 1) + (uberBlighted ? (int)LootConstants.Get("blight.chest.oil_rolls_ravaged_bonus", 2) : 0) + (oilBonusPct > 0 && rng.Next(100) < oilBonusPct ? 1 : 0);
-                for (int i = 0; i < oilRolls; i++)
-                    if (RollOil(catalog, level, rng, tierUpChance, uberBlighted, blighted, corrupted) is { } oil) items.Add(oil);
-
-                // Chance for a Blighted Map (or Blight-ravaged Map if Blooming + T14+, or inside Blighted/Ravaged maps!).
-                int blightedMapChance = (int)LootConstants.Get("blight.chest.blighted_map_chance_pct", 20) + areaStats.GetValueOrDefault(Stat.MapBlightChestBlightedMapChancePlusPct) / 5
-                    + areaStats.GetValueOrDefault(Stat.MapBlightEncounterBlightedMapRewardChancePlusPct) / 5;
-                if (level >= 68 && rng.Next(100) < Math.Clamp(blightedMapChance, (int)LootConstants.Get("blight.chest.blighted_map_chance_min_pct", 5), (int)LootConstants.Get("blight.chest.blighted_map_chance_max_pct", 95))
-                    && RollBlightedMap(player, level, areaStats, uberBlighted, rng) is { } bmap)
-                    items.Add(bmap);
-
-                // shortcut: estimated 1% reward roll until retail drop rates are measured.
-                if (uberBlighted && rng.Next(100) == 0
-                    && BlightAnointing.RollDoubleAnointedAmulet(player, level, rng) is { } amulet)
-                    items.Add(amulet);
-
-                // Blight Uniques drop only in Blighted and Blight-ravaged maps (poewiki: "Can drop after completing a
-                // Blight encounter in a Blighted map"); Stranglegasp exclusively in Blight-ravaged maps.
-                if (level >= 68 && (blighted || uberBlighted) && RollBlightUnique(player, level, uberBlighted, rng) is { } unique)
-                    items.Add(unique);
-
-                // Mirage's Afarud lane (BlightRewardTypes Faridun/FaridunBossWave): the Blight oils above plus a Cord Belt (poewiki, Mirage).
-                if (kind != "Blight" && rng.Next(100) < LootConstants.Get("blight.chest.faridun_cord_belt_chance_pct", 25)
-                    && catalog.Find(CordBeltId) is { Supported: true } belt)
-                {
-                    var cord = ItemCatalog.Create(belt) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) };
-                    if (!league.HardMode && cord.Rarity == ItemRarity.Normal && belt.Components.Contains("Mods"))
-                        cord = rolls.Roll(cord, ItemRarity.Rare, rng) with { Identified = false };
-                    items.Add(cord);
-                }
-                break;
-            }
-            case "Currency":
-            {
-                var candidates = RewardCurrency
-                    .Select(c => (Type: catalog.Find(c.Id), c.Weight))
-                    .Where(x => x.Type is { Supported: true } bt && bt.DropLevel <= level)
-                    .ToList();
-                double total = candidates.Sum(x => x.Weight);
-                for (int i = 0; i < baseCount && candidates.Count > 0; i++)
-                {
-                    double pick = rng.NextDouble() * total;
-                    var chosen = candidates[0];
-                    foreach (var c in candidates) { chosen = c; if ((pick -= c.Weight) < 0) break; }
-                    int stack = chosen.Weight >= LootConstants.Get("blight.chest.currency_multi_stack_weight_min", 50) ? rng.Next(1, (int)LootConstants.Get("blight.chest.currency_multi_stack_max", 2) + 1) : 1;
-                    items.Add(ItemCatalog.Create(chosen.Type!) with { ItemLevel = (byte)level, StackSize = (ushort)Math.Min(chosen.Type!.MaxStack, stack) });
-                }
-                break;
-            }
-            case "Uniques":
-            {
-                var uniques = UniquesFor(player);
-                var eligible = uniques.All
-                    .Where(u => drops.IsDropEligibleUnique(u, level) && catalog.Find(u.BaseTypeId) is { } bt && ItemDrops.Droppable(bt) && bt.DropLevel <= level)
-                    .ToList();
-                for (int i = 0; i < Math.Max(1, baseCount - 1) && eligible.Count > 0; i++)
-                    if (drops.PickUnique(eligible, rng) is { } u && uniques.Create(u, rng) is { } item)
-                        items.Add(item with { ItemLevel = (byte)level, Identified = false });
-                break;
-            }
-            case "Maps":
-            {
-                // Fixed Blight reward chests must NOT leak Area IIQ or Atlas map-drop chance via RollMapDropForKill.
-                int tier = level >= 68 ? Math.Clamp(level - 67, 1, 16) : 0;
-                int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
-                int count = Math.Max(1, (int)Math.Round(baseCount * Math.Max(LootConstants.Get("blight.chest.item_drop_multiplier_floor", 0.2), LeagueFor(player).Rules.ItemDropMultiplier)));
-                if (tier > 0)
-                {
-                    var mapMods = global::Game.MapModsOf(player);
-                    for (int i = 0; i < count; i++)
-                        if (drops.Map(mapMods, global::MapInfluence.MapRollFor(player), level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: LootConstants.Get("blight.chest.map_chance_factor", 1000), tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
-                            elevatedRegion: mapMods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
-                            items.Add(map.Item);
-                }
-                if (items.Count == 0) items.AddRange(drops.Container(level, count, 100, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier).Select(d => d.Item));
-                break;
-            }
-            case "Scarabs":
-            {
-                int count = Math.Max(1, (int)Math.Round(baseCount * Math.Max(LootConstants.Get("blight.chest.item_drop_multiplier_floor", 0.2), LeagueFor(player).Rules.ItemDropMultiplier)));
-                for (int i = 0; i < count; i++)
-                    if (drops.Scarab(rng, level) is { } scarab) items.Add(scarab.Item with { ItemLevel = (byte)level });
-                if (items.Count == 0) items.AddRange(drops.Container(level, count, 100, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier).Select(d => d.Item));
-                break;
-            }
-            case "DivinationCards":
-            {
-                for (int i = 0; i < baseCount; i++)
-                    if (drops.Card(rng, level) is { } card) items.Add(card.Item);
-                if (items.Count == 0) items.AddRange(drops.Container(level, baseCount, 100, rng).Select(d => d.Item));
-                break;
-            }
-            case "Trinkets":
-            case "Armour":
-            case "Weapon":
-            {
-                Func<ItemCatalog.BaseType, bool> accepts = kind switch
-                {
-                    "Trinkets" => t => t.Class is "Ring" or "Amulet" or "Belt",
-                    "Armour" => t => t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield",
-                    _ => t => ItemDrops.EquipmentClasses.Contains(t.Class) && (t.Components.Contains("Weapon") || t.Class == "Quiver"),
-                };
-                foreach (var drop in drops.Container(level, baseCount, 300, rng, accepts))
-                {
-                    var item = drop.Item;
-                    if (!league.HardMode && item.Rarity == ItemRarity.Normal && drop.Type.Components.Contains("Mods"))
-                        item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
-                    items.Add(item);
-                }
-                break;
-            }
-            case "Essences":
-            case "Essences2":
-            case "Gems":
-            case "Fragments":
-            {
-                var pool = PoolFor(catalog, kind, level);
-                for (int i = 0; i < baseCount && pool.Count > 0; i++)
-                {
-                    var bt = pool[rng.Next(pool.Count)];
-                    bool corruptGem = kind == "Gems" && bt.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal);
-                    items.Add(ItemCatalog.Create(bt) with { ItemLevel = (byte)level, Corrupted = corruptGem });
-                }
-                if (items.Count == 0) items.AddRange(drops.Container(level, baseCount, 100, rng).Select(d => d.Item));
-                break;
-            }
-            default:
-                items.AddRange(drops.Container(level, baseCount, 100, rng).Select(d => d.Item));
-                break;
-        }
-        return items;
-    }
-
     sealed class ChestPoolCache
     {
-        public long GemRevision = -1;
         public long ItemRevision = -1;
-        public IReadOnlySet<int>? GemRows;
         public readonly Dictionary<string, ItemCatalog.BaseType[]> ByKind = new(StringComparer.Ordinal);
     }
 
@@ -762,7 +620,7 @@ public static class BlightChests
     internal static void ClearCache() => PoolCaches.Clear();
 
     /// <summary>Returns cached droppable items for a pooled Blight chest reward kind at <paramref name="level"/>,
-    /// filtering placeholders, uncreatable/removed gems, corruption-only essences.</summary>
+    /// filtering placeholders and, but for a corrupted essence chest, corruption-only essences.</summary>
     public static IReadOnlyList<ItemCatalog.BaseType> PoolFor(ItemCatalog catalog, string kind, int level)
     {
         string normalizedKind = kind == "Essences2" ? "Essences" : kind;
@@ -770,20 +628,16 @@ public static class BlightChests
         ItemCatalog.BaseType[] allForKind;
         lock (cache)
         {
-            long gemRev = GemSources.Revision;
             long itemRev = catalog.Revision;
-            if (cache.GemRevision != gemRev || cache.ItemRevision != itemRev)
+            if (cache.ItemRevision != itemRev)
             {
                 cache.ByKind.Clear();
-                cache.GemRows = null;
-                cache.GemRevision = gemRev;
                 cache.ItemRevision = itemRev;
             }
             if (!cache.ByKind.TryGetValue(normalizedKind, out allForKind!))
             {
-                IReadOnlySet<int>? gemRows = normalizedKind == "Gems" ? cache.GemRows ??= GemSources.DropPool(catalog) : null;
                 allForKind = [.. catalog.All
-                    .Where(t => IsEligiblePoolBase(t) && MatchesPool(normalizedKind, t, catalog, gemRows))
+                    .Where(t => IsEligiblePoolBase(t) && MatchesPool(normalizedKind, t))
                     .OrderBy(t => t.DropLevel)];
                 cache.ByKind[normalizedKind] = allForKind;
             }
@@ -799,11 +653,12 @@ public static class BlightChests
         && !t.Name.StartsWith('[')
         && !t.Name.StartsWith("WIP", StringComparison.OrdinalIgnoreCase);
 
-    static bool MatchesPool(string kind, ItemCatalog.BaseType t, ItemCatalog catalog, IReadOnlySet<int>? gemRows) => kind switch
+    static bool MatchesPool(string kind, ItemCatalog.BaseType t) => kind switch
     {
-        "Essences" or "Essences2" => EssenceBases.Droppable(t),
-        "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] } && !ItemDrops.IsRetired(t.Id)
-            && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
+        "Essences" => EssenceBases.Droppable(t),
+        // poewiki, Blight chests: "All tiers of essences, small chance for Deafening essences or Essence of Horror".
+        "RareEssences" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
+            && !ItemDrops.IsRetired(t.Id) && !EssenceBases.Droppable(t),
         "Fragments" => t.Id.Contains("/CurrencyVaalFragment1_", StringComparison.Ordinal) || t.Id.EndsWith("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
         _ => false,
     };
@@ -913,7 +768,7 @@ public static class BlightChests
         return mapKey;
     }
 
-    static bool IsBlighted(Item item) =>
+    internal static bool IsBlighted(Item item) =>
         item.Mods.Any(m => (BlightTables.InfectedMapModHash != 0 && m.Hash == BlightTables.InfectedMapModHash)
             || (BlightTables.UberInfectedMapModHash != 0 && m.Hash == BlightTables.UberInfectedMapModHash));
 
@@ -969,28 +824,8 @@ public static class BlightChests
         return MakeBlightedMap(baseMap, dropUber, randomAnoints, rng, catalog.Mods);
     }
 
-    static Item? RollBlightUnique(Player player, int level, bool uberBlighted, Random rng)
-    {
-        var uniques = UniquesFor(player);
-        // Stranglegasp is Blight-ravaged exclusive!
-        if (uberBlighted && rng.Next(100) < LootConstants.Get("blight.unique.stranglegasp_chance_pct", 5))
-        {
-            var strangle = uniques.All.FirstOrDefault(u => u.Name.Equals("Stranglegasp", StringComparison.OrdinalIgnoreCase));
-            if (strangle is not null && uniques.Create(strangle, rng) is { } sItem)
-                return sItem with { ItemLevel = (byte)Math.Clamp(level, 1, 100), Identified = false };
-        }
-        if (rng.Next(100) < LootConstants.Get(uberBlighted ? "blight.unique.ravaged_chance_pct" : "blight.unique.chance_pct", uberBlighted ? 12 : 4))
-        {
-            string pick = BlightUniqueNames[rng.Next(BlightUniqueNames.Length)];
-            var u = uniques.All.FirstOrDefault(x => x.Name.Equals(pick, StringComparison.OrdinalIgnoreCase));
-            if (u is not null && uniques.Create(u, rng) is { } uItem)
-                return uItem with { ItemLevel = (byte)Math.Clamp(level, 1, 100), Identified = false };
-        }
-        // Legacy/retired uniques such as Rotting Legion are not returned to a stock Blight chest roll; the optional
-        // LocalExile-Mods `legacydrops` mod adds its own Blighted/Blight-ravaged rule through GameEvents.ChestDrops.
-        return null;
-    }
-
+    // Legacy/retired uniques such as Rotting Legion are not returned to a stock Blight chest roll; the optional
+    // LocalExile-Mods `legacydrops` mod adds its own Blighted/Blight-ravaged rule through GameEvents.ChestDrops.
     static List<Item> RollChestLoot(Player player, Defence d, BlightChestState chest)
     {
         if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
@@ -1000,7 +835,7 @@ public static class BlightChests
         bool uber;
         bool blighted;
         lock (d) { kills = d.KilledCount; uber = d.UberBlighted; blighted = d.Blighted; }
-        var items = RollChestItems(player, chest.RewardId, level, rng,
+        var items = RollChestItems(player, chest.RewardId, chest.ChestType, level, rng,
             lucky: chest.IsLucky, uberBlighted: uber, giga: chest.IsGiga, gigaKills: kills, salvagedRank: chest.SalvagedRank,
             blighted: blighted);
         // A reward chest is a chest to GameEvents.ChestDrops, as other containers are: subscribers change its loot.

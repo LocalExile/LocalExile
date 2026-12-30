@@ -296,6 +296,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   ends, at an assumed 10% chill. On 3.29.3d the ground where a shot ended chilled the player; the trail along a
   shot's flight was not checked in the client.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
+- Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
+  and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client
+  (3.29.3d); the later waves were not run.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard
@@ -413,7 +416,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates and no `Is Minion` bit so
   they stay selectable for dialogue and loadout): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
-  decorations, which the editor moves and turns with their Mercenary in front.
+  decorations, which the editor moves and turns with their Mercenary in front. In a hideout, the alive invited
+  follower walks with its owner instead of waiting at its banner; dead, withdrawn, or reserved permanent Mercenaries
+  wait at their banners, while active followers are suppressed in town.
   Generated gear uses general-drop bases only (no Heist, Breach, Kalandra or Atlas), armour of its own attributes, its
   build's weapon types and items within 70% of their level. A hired Mercenary on screen gets its owner's buff shrines
   (not spell or lesser shrines) and every player aura reaching it (Defence panel included).
@@ -568,6 +573,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Exact official AI weights remain unverified.
   Docs: [Act 9](../docs/game/campaign/act9.md).
 - Maligaro's soul casts his Bladefall cascade in the Rotting Core ([Act 9](../docs/game/campaign/act9.md)).
+  Ground-matched packs scatter in multi-room boss wings such as the Rotting Core's Unholy Trio corridors.
 - Act 10 Kitava: three hearts (first two sink), finale, manual Epilogue portal; allies stay visible to later observers.
   Kitava's Act 5 and Act 10 bodies stay at the terrain's exact boss point and keep its facing during combat.
   AI provisional ([Act 10](../docs/game/campaign/act10.md)).
@@ -618,8 +624,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mystic Fetishes as visible shrines, teleports next to them and channels its `0x400e` ritual into one (the fetish is
   immune through the whole ritual animation and becomes attackable at `call_end_01`; the King is immune throughout;
   live 2026-11-07: three rituals, no crash), then returns to the centre (Portent Vapors stacks), summons Plagued Rats
-  and an effigy. The fetish/shrine StateMachine `active` states are not sent yet; the central `RitualPillar2` shrine
-  is created but its `active_pillars` animation is not advanced.
+  and an effigy. The fetish StateMachine `active` state is not sent yet; the central `RitualPillar2` shrine's
+  `active_pillars` rises with each completed ritual (with `Game_KING_BASIC=0`; live 2026-12-24: 1, 2, 3).
   Fetish rituals are life-gated at 92/73/55% (one ritual per hit, immunity for the channel); the humanoid is
   phase-locked at 50%, slams its staff and teleports the player into the same-area hedge maze (wisps, exit portal and
   Branching Affliction). Surviving fetishes lose ritual immunity after the maze, even if a hit skipped their ritual.
@@ -631,7 +637,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The 2026-10-31 official 3.29.3b capture (docs, "Official 3.29.3b capture") showed the real fight differs. The
   fetish ritual is the client's `GSVoodooKingRitual` `0x400e` channel with server-side hazards (its crash was the
   record's missing `skill_behaviour_variation`, [king-in-the-mists](../docs/game/king-in-the-mists.md)). The fetishes are hostile and destructible (no experience or loot); the
-  central shrine object exists but its `active_pillars` animation is not advanced yet; the maze uses a room-graph route
+  central shrine's `active_pillars` rises with each completed ritual; the maze uses a room-graph route
   with real `GuidingLightDaemonMaze_` actors plus a werewolf and spider; the treant uses Meditation/Dance/Punishment;
   BugRend is the official `VoodooKingBugRend`/`BugRendSingle` + `BugSoulrend` with six projectiles; the emergence grace
   is 7 s and the morph waits for the full clip. Teleport and return actions move the object at departure and end before
@@ -717,6 +723,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   tests check it; live, the player was never evaded.
   Code: `MonsterMods.cs`.
   Docs: [14](../docs/protocol/14-monster-packs.md) §5.
+- of Arcane Energy: a rare's emptied shield sets off its nova (damage, stun, knockback). Life loss and knockback
+  were seen in the client (3.29.3d); the stun, the nova's visual and the push from the nova's centre were not.
+  Code: `MonsterArcaneNova.cs`.
 - Monster summoning skills: a monster whose skill brings monsters (the stat set's `alternate_minion`, a
   SummonedSpecificMonsters row; the Labyrinth's Immolator) uses it within its aggro range, at the skill's cast time and
   cooldown, while fewer than five of its monsters live (our cap); at the action's contact its
@@ -735,7 +744,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Only the Gateway tests check it; the distance and the action the real server walks it with are not verified.
   Code: `MonsterFlee.cs`, `MonsterAilments.cs`, `Modules/Core/Game/Monster/Monsters.cs`.
   Docs: [11](../docs/protocol/11-skills.md) §6, [Surfcaster](../docs/game/surfcaster.md).
-
+- Esh's expanding Shock Nova releases one larger nova on each of five cast contacts; its base radius is assumed.
 
 - Boss and encounter presentation: the Brine King's and Doedre's/Trinity's player-stat debuffs publish at once; a
   player who joins a Grand Arena (or an Abberath, Garukhan/Kira, Vilenta, Adus/Basilisk or early-act arena) is sent
