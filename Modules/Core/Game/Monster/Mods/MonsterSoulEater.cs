@@ -43,7 +43,8 @@ public static partial class Game
     // and direct calls for deaths that run neither, such as a summon ending with its parent or Kitava's dying body.
     // A Bestiary capture and Catarina's Volatile Skeleton (detonating or expiring) come through the cleanup and give a
     // soul. A removal that does not report here gives none: a monster skill's summon that expires or makes room for a
-    // newer one (RetireSummonedMonsters), a module unload, and scripted removals such as a Delirium pod or vanishing
+    // newer one (RetireSummonedMonsters), a summon still buried when its parent ends, a module unload, and scripted
+    // removals such as a Delirium pod or vanishing
     // monster or the Depraved Trinity's dismissed children. Each death gives its soul once, also when a second path
     // reports it after a carrier has come, and a dead carrier, whatever its side, leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
