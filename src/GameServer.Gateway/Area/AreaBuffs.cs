@@ -685,6 +685,33 @@ public sealed class AreaBuffs(GameArea area)
     /// again.</summary>
     public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true, bumpClearRevision: true);
 
+    /// <summary>Removes every active or pending buff on <paramref name="entity"/> matching <paramref name="match"/>.
+    /// Uses the per-entity index and stages removals for a single <see cref="Publish"/> batch. Returns the count staged.</summary>
+    public int ClearWhere(uint entity, Predicate<Buff> match)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        int removed = 0;
+        lock (gate)
+        {
+            double now = area.Time;
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+                foreach (var key in wKeys)
+                    if (!pending.ContainsKey(key) && written[key].Ends > now && match(written[key].Entry.Snapshot))
+                    {
+                        StageValidated(key, null);
+                        removed++;
+                    }
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (Pending(key) is { } entry && match(entry.Snapshot))
+                    {
+                        StageValidated(key, null);
+                        removed++;
+                    }
+        }
+        return removed;
+    }
+
     // A new player may already own a creation snapshot while its first frame is still pending.
     // Under the buff lock, use only lock-free roster reads. Registration takes this lock to detach.
     internal Lock PlayerRemovalGate => gate;
