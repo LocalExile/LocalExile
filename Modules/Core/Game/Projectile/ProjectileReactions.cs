@@ -537,7 +537,7 @@ public static partial class Game
         {
             if (!CanGainFlaskCharges(player, flask, local, stats)) continue;
             double scaled = amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
-            if (scaled <= 0) continue;
+            if (!double.IsFinite(scaled) || scaled <= 0) continue;
             if (flask.Item.Charges >= charges.MaxCharges)
             {
                 QueueFullFlaskIfMatching(player, flask, local);
@@ -563,7 +563,7 @@ public static partial class Game
         var player = session.Player;
         if (!player.FlaskChargeCarry.CritReady(at)) return;
         var bar = CritFlaskBar(player);
-        if (bar.All(f => f.Full)) return;
+        if (bar.All(f => f.Full && !f.TriggerFull)) return;
         var stats = PlayerStatValues(player);
         bool precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");
         var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, stats, precision), player.FlaskChargeCarry, at, random.Next);

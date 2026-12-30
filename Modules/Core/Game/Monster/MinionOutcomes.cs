@@ -993,7 +993,7 @@ public static partial class Game
                         : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats,
                             reward.SpeciesPct);
                     double scaled = gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
-                    if (scaled <= 0) continue;
+                    if (!double.IsFinite(scaled) || scaled <= 0) continue;
                     if (flask.Item.Charges >= charges.MaxCharges)
                     {
                         QueueFullFlaskIfMatching(player, flask, local);

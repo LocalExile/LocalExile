@@ -324,7 +324,7 @@ public static partial class Game
                 }
                 if (gain <= 0 || !CanGainFlaskCharges(player, flask, local, character)) continue;
                 double scaled = gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
-                if (scaled <= 0) continue;
+                if (!double.IsFinite(scaled) || scaled <= 0) continue;
                 if (flask.Item.Charges >= charges.MaxCharges)
                 {
                     QueueFullFlaskIfMatching(player, flask, local);
@@ -446,7 +446,7 @@ public static partial class Game
         double now = AreaTime(player);
         if (!player.FlaskChargeCarry.CritReady(now)) return;
         var bar = CritFlaskBar(player);
-        if (bar.All(f => f.Full)) return;
+        if (bar.All(f => f.Full && !f.TriggerFull)) return;
         var character = CharacterPlayerStats(player);
         bool precision;
         precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");

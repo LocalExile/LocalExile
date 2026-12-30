@@ -641,7 +641,7 @@ public static partial class Game
                 var charges = FlaskCharges.Of(use, local);
                 if (!CanGainFlaskCharges(player, flask, local, character)) continue;
                 double scaled = amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
-                if (scaled <= 0) continue;
+                if (!double.IsFinite(scaled) || scaled <= 0) continue;
                 if (flask.Item.Charges >= charges.MaxCharges)
                 {
                     QueueFullFlaskIfMatching(player, flask, local);

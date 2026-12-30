@@ -1886,13 +1886,29 @@ public static partial class Game
         Flasks.Fill(items, catalog ?? Items, charges, saveNow);
 
     // FillFlasks, and the changed flasks to the client (one S→C 0xbf).
-    public static Task GainFlaskCharges(Player player, int charges, string why) =>
-        charges != int.MaxValue
-            ? GainFlaskCharges(player, (_, _) => charges, why)
-            : ChangeFlaskBar(player, items => Flasks.Fill(items, ItemsFor(player), charges, saveNow: false,
-                    canGain: flask => CanGainFlaskCharges(player, flask)) is { Count: > 0 } changed
-                    ? ([.. changed.Select(c => c.Id)], changed) : null,
-                changed => $"0x00c6 flasks: {string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}"))} charges ({why})");
+    public static Task GainFlaskCharges(Player player, int charges, string why)
+    {
+        if (charges != int.MaxValue) return GainFlaskCharges(player, (_, _) => charges, why);
+        return ChangeFlaskBar(player, items =>
+        {
+            var catalog = ItemsFor(player);
+            var stats = PlayerStatValues(player);
+            var changed = Flasks.Fill(items, catalog, charges, saveNow: false,
+                canGain: flask => CanGainFlaskCharges(player, flask, null, stats));
+            foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
+            {
+                if (changed.Any(c => c.Id == flask.Id)) continue;
+                if (catalog.ByHash(flask.Item.TypeHash) is not { } type
+                    || catalog.FlaskChargesOf(type) is not { } baseCharges) continue;
+                var local = FlaskLocalStats(player, flask.Item);
+                if (flask.Item.Charges >= FlaskCharges.Of(baseCharges, local).MaxCharges
+                    && CanGainFlaskCharges(player, flask, local, stats))
+                    QueueFullFlaskIfMatching(player, flask, local);
+            }
+            return changed.Count > 0 ? ([.. changed.Select(c => c.Id)], changed) : null;
+        }, changed =>
+            $"0x00c6 flasks: {string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}"))} charges ({why})");
+    }
 
     // A new character's class weapon lies on the ground a few cells from where it appears, as on the real game's Twilight
     // Strand, until it is picked up (PlayerInventories.StartWeapon): put once into each instance it enters outside towns.

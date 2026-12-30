@@ -121,6 +121,23 @@ public static class FlaskCharges
         return OnCrit(adapted, character, carry, now, roll);
     }
 
+    public static Dictionary<uint, double> OnCrit(
+        IReadOnlyList<(uint Id, int Chance, int Sure, bool Full, bool TriggerFull)> flasks,
+        (int Chance, int Sure) character, Carry carry, double now, Func<int, int> roll)
+    {
+        bool charSource = character.Chance > 0 || character.Sure > 0;
+        bool hasNonFull = flasks.Any(f => !f.Full && (charSource || f.Chance > 0 || f.Sure > 0));
+        if (!hasNonFull && !flasks.Any(f => f.TriggerFull && (charSource || f.Chance > 0 || f.Sure > 0)))
+            return [];
+        var adapted = new (uint Id, int Chance, int Sure, bool Full)[flasks.Count];
+        for (int i = 0; i < flasks.Count; i++)
+        {
+            var f = flasks[i];
+            adapted[i] = (f.Id, f.Chance, f.Sure, hasNonFull ? f.Full : !f.TriggerFull);
+        }
+        return OnCrit(adapted, character, carry, now, roll);
+    }
+
     public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, int Sure, bool Full)> flasks, (int Chance, int Sure) character,
         Carry carry, double now, Func<int, int> roll)
     {
