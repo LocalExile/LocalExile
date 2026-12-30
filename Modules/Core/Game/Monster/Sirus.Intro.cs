@@ -5,13 +5,49 @@ using static Program;
 static partial class Sirus
 {
     const string Kirac = "Metadata/Monsters/Masters/KiracOrionThroneRoom", Zana = "Metadata/Monsters/Masters/ZanaOrionThroneRoom";
-    /// <summary>Whether the 58 s laboratory confrontation plays. It is a staging scene, not part of the fight, and it
-    /// costs a minute before anything can be tested, so `Sirus_SkipIntro=1` opts into skipping it; the normal encounter
-    /// plays by default, as the client's own area and its six portals expect.</summary>
+    const double IntroDuration = 24.2, KiracWoundedOffset = 44.2;
+    /// <summary>Whether the 24.2 s laboratory confrontation plays. It is a staging scene, not part of the fight, so
+    /// `Sirus_SkipIntro=1` opts into skipping it; the normal encounter plays by default, as the client's own area and
+    /// its six portals expect.</summary>
     internal static readonly bool SkipIntro = Environment.GetEnvironmentVariable("Sirus_SkipIntro") == "1";
     internal sealed partial class Fight
     {
         uint introSirus, kirac, zana;
+        readonly Dictionary<Player, uint> introEscapeNpcs = [];
+        async Task EnsureIntroEscapeNpc(Player p)
+        {
+            if (IsStopped || stage != 1 || p.Closed || p.LeavingArea || introEscapeNpcs.ContainsKey(p)
+                || scene.Trigger is not { } trigger
+                || Npcs.Find(PortalEscapeNpc) is not { Supported: true } escapeNpc)
+                return;
+            try
+            {
+                uint npcId = await SpawnNpc(p, escapeNpc, trigger.X + 15, trigger.Y, -MathF.PI / 2);
+                if (npcId == 0) return;
+                if (IsStopped || stage != 1 || p.Closed || p.LeavingArea || !players.Contains(p))
+                {
+                    p.RemoveBlocker(npcId);
+                    lock (p.Npcs) p.Npcs.Remove(npcId);
+                    if (!p.Closed && !p.LeavingArea)
+                    {
+                        try { await SendWorldRemoval(p, npcId); }
+                        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+                    }
+                    return;
+                }
+                introEscapeNpcs[p] = npcId;
+            }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+        }
+        async Task AnimateIntroEscape(byte clip)
+        {
+            foreach (var (p, npcId) in introEscapeNpcs.ToArray())
+            {
+                if (p.Closed || p.LeavingArea) continue;
+                try { await SendWorldRecord(p, npcId, InstanceProtocol.AnimationUpdate(npcId, 0, clip, 1), null); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+            }
+        }
         async Task MoveAlly(Player c, uint actor, (int X, int Y) destination, double now)
         {
             if (actor == 0 || !c.Area.Monsters.TryGetValue(actor, out var monster)) return;
@@ -22,10 +58,11 @@ static partial class Sirus
             await All(actor, InstanceProtocol.ActionStarted(actor, from.X, from.Y, to.X, to.Y, 0x2909,
                 c.NextActionSequence(), 0x0408), true);
         }
+        // Retail 8-line laboratory confrontation (24.2 s) followed by KiracWounded (5713) at +44.2 s.
         static readonly (double At, ushort Line, ushort Speaker)[] IntroLines =
         [
-            (0, 5643, 407), (7, 5381, 416), (11, 5644, 407), (14, 5645, 407), (18, 5646, 407),
-            (20, 5382, 416), (22, 5383, 416), (24, 5647, 407), (28, 5649, 407), (40, 5650, 407), (53, 5384, 416),
+            (0.0, 5644, 408), (3.5, 5381, 416), (7.0, 5646, 408), (11.0, 5382, 416),
+            (11.2, 5712, 415), (12.7, 5383, 416), (14.5, 5647, 408), (18.5, 5650, 408),
         ];
         async Task<uint> IntroAlly(Player c, string type, double now)
         {
@@ -44,11 +81,12 @@ static partial class Sirus
         }
         async Task Intro(Player c, Player target, double now)
         {
-            // The 58 s laboratory confrontation (Kirac, Zana, the six portals) is the staging scene the area is built
+            // The 24.2 s laboratory confrontation (Kirac, Zana, the six portals) is the staging scene the area is built
             // around; `Sirus_SkipIntro=1` starts the fight on the arena floor as if it had finished. The skip still has
             // to show the six portals, or a player who arrived in the laboratory has no way to reach Oriath.
             if (SkipIntro || scene.Trigger is not { } trigger)
             {
+                await SetEnvStage(c, 1);
                 c.Instance.SetState(Flag("IntroDone")); stage = 2;
                 foreach (var p in Present.ToArray()) await UpdateShownTransitions(p, "Sirus fled to Oriath");
                 return;
@@ -56,8 +94,18 @@ static partial class Sirus
             if (stage == 0)
             {
                 if (Distance(target.Walk.Position(now), trigger) > 170) return;
-                introAt = now; stage = 1; introBeat = 0;
-                introSirus = await Fx(c, (trigger.X + 15, trigger.Y), Root + "AtlasExile5.ao", now + 58, clip: 0, rotation: -MathF.PI / 2, temporary: false);
+                introAt = now; kiracWoundedAt = now + KiracWoundedOffset; stage = 1; introBeat = 0;
+                await SetEnvStage(c, 1);
+                var sirusAt = (X: trigger.X + 15, Y: trigger.Y);
+                if (Npcs.Find(PortalEscapeNpc) is { Supported: true })
+                {
+                    foreach (var p in Present.ToArray()) await EnsureIntroEscapeNpc(p);
+                }
+                else
+                {
+                    introSirus = await Fx(c, sirusAt, Root + "AtlasExile5.ao", now + IntroDuration,
+                        clip: 0, rotation: -MathF.PI / 2, temporary: false);
+                }
                 kirac = await IntroAlly(c, Kirac, now); zana = await IntroAlly(c, Zana, now);
                 await MoveAlly(c, kirac, (trigger.X - 30, trigger.Y + 8), now);
                 await MoveAlly(c, zana, (trigger.X - 40, trigger.Y - 8), now);
@@ -68,8 +116,10 @@ static partial class Sirus
                 var line = IntroLines[introBeat++]; await Voice(line.Line, line.Speaker);
                 if (line.Line == 5646)
                 {
-                    await All(introSirus, InstanceProtocol.AnimationUpdate(introSirus, 0, 1, 1));
-                    await Fx(c, (trigger.X + 15, trigger.Y), Art + "Kirac_beam.ao", now + 2, clip: null, rotation: -MathF.PI / 2, temporary: false);
+                    if (introSirus != 0) await All(introSirus, InstanceProtocol.AnimationUpdate(introSirus, 0, 1, 1));
+                    await AnimateIntroEscape(1);
+                    await Fx(c, (trigger.X + 15, trigger.Y), Art + "Kirac_beam.ao", now + 2, clip: null,
+                        rotation: -MathF.PI / 2, temporary: false);
                     await State(c, kirac, ("run", 0), ("dive", 1));
                     await State(c, zana, ("run", 0), ("react", 1));
                 }
@@ -79,12 +129,27 @@ static partial class Sirus
                     await State(c, zana, ("healing", 1));
                 }
                 if (line.Line == 5650)
-                    await All(introSirus, InstanceProtocol.AnimationUpdate(introSirus, 0, 2, 1));
+                {
+                    if (introSirus != 0) await All(introSirus, InstanceProtocol.AnimationUpdate(introSirus, 0, 2, 1));
+                    await AnimateIntroEscape(2);
+                }
             }
-            if (now - introAt < 58) return;
+            if (now - introAt < IntroDuration) return;
             c.Instance.SetState(Flag("IntroDone")); stage = 2;
-            if (visuals.RemoveAll(fx => fx.Id == introSirus) > 0) await Remove(introSirus);
-            foreach (var p in Present)
+            if (introSirus != 0 && visuals.RemoveAll(fx => fx.Id == introSirus) > 0) await Remove(introSirus);
+            introSirus = 0;
+            foreach (var (p, npcId) in introEscapeNpcs.ToArray())
+            {
+                p.RemoveBlocker(npcId);
+                lock (p.Npcs) p.Npcs.Remove(npcId);
+                if (!p.Closed && !p.LeavingArea)
+                {
+                    try { await SendWorldRemoval(p, npcId); }
+                    catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+                }
+            }
+            introEscapeNpcs.Clear();
+            foreach (var p in Present.ToArray())
             {
                 await UpdateShownTransitions(p, "Sirus fled to Oriath");
             }
