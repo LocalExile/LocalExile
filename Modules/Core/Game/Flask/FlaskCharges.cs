@@ -331,10 +331,10 @@ public static partial class Game
         }
         if (gaining is null) return;
         int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + killIncrease);
-        var resolved = character ??= PlayerStatValues(player);
-        int Get(uint key) => resolved.GetValueOrDefault(key);
         await ChangeFlaskBar(player, items =>
         {
+            var resolved = PlayerStatValues(player);
+            int Get(uint key) => resolved.GetValueOrDefault(key);
             List<InventoryItem> changed = [];
             List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates = null;
             var bar = items.Items(PlayerInventories.Flask);
@@ -359,7 +359,9 @@ public static partial class Game
                 if (!double.IsFinite(scaled) || scaled <= 0) continue;
                 if (flask.Item.Charges >= charges.MaxCharges)
                 {
-                    (fullCandidates ??= []).Add((flask, local));
+                    if (FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X,
+                        active: false))
+                        (fullCandidates ??= []).Add((flask, local));
                     continue;
                 }
                 int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);

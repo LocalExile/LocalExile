@@ -49,11 +49,12 @@ public static partial class Game
             || catalog.UtilityFlaskOf(type) is not { } utility) return false;
         var resolved = stats ??= CharacterPlayerStats(player);
         if (resolved.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0) return false;
-        var charges = FlaskCharges.Of(utility.Charges, local, key => resolved.GetValueOrDefault(key));
+        Func<uint, int> getStat = key => resolved.GetValueOrDefault(key);
+        var charges = FlaskCharges.Of(utility.Charges, local, getStat);
         return charges.ChargesPerUse > 0 && charges.ChargesPerUse <= flask.Item.Charges
             && flask.Item.Charges >= charges.MaxCharges
-            && !MagebloodBlocksFlaskUse(player, flask.Item, key => resolved.GetValueOrDefault(key))
-            && !IsFlaskSlotBlockedByAffix((uint)flask.X, key => resolved.GetValueOrDefault(key));
+            && !MagebloodBlocksFlaskUse(player, flask.Item, getStat)
+            && !IsFlaskSlotBlockedByAffix((uint)flask.X, getStat);
     }
 
     static void QueueFullFlaskIfMatching(Player player, InventoryItem flask, IReadOnlyDictionary<uint, int> local,
