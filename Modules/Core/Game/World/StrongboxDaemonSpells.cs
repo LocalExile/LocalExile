@@ -697,7 +697,11 @@ public static partial class MapStrongboxes
                     uint effectId = runner.TakeObjectId();
                     var shownIn = runner.Instance;
                     _ = SendWorldCreate(runner, effectId, () => InstanceEntities.CreateObject(effectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                        new EffectObject(at.X, at.Y, vortexArt) { Scale = artScale }.Blob()), null,
+                        new EffectObject(at.X, at.Y, vortexArt)
+                        {
+                            Scale = artScale, Flags0 = EffectObject.FixedRotation,
+                            AnimatedFlags = 9, AnimationId = VaalBladeVortexStartClip,
+                        }.Blob()), null,
                         afterCreation: () => [InstanceProtocol.EnterWakeZone(effectId)]);
                     // The skill's own increased critical strike chance (+100%), which the player's gem gets from its stats:
                     // the monster hit path reads it off the attack only.
@@ -713,6 +717,7 @@ public static partial class MapStrongboxes
                     // The vortex's spot, with its fraction of a cell; it hits and is drawn at the nearest cell.
                     var pos = new ProjectileVector(at.X, at.Y);
                     double start = AreaTime(runner);
+                    bool looping = false;
                     try
                     {
                     // The first tick is due one interval after the cast, as for the player's own Vaal Blade Vortex.
@@ -720,6 +725,13 @@ public static partial class MapStrongboxes
                     {
                         double deadline = start + i * stepSeconds;
                         if (Runner() is not { } current) break;
+                        if (!looping && AreaTime(current) - start >= VaalBladeVortexStartSeconds)
+                        {
+                            looping = true;
+                            try { await SendWorldRecord(current, effectId, InstanceProtocol.AnimationUpdate(effectId, 0, VaalBladeVortexLoopClip, 1), null); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} vortex loop on {current.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
                         // A tick whose next one is already due was missed: it neither walks nor hits, so a finished
                         // duration just ends.
                         if (AreaTime(current) >= deadline + stepSeconds) continue;

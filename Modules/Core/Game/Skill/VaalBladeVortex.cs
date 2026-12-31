@@ -1,8 +1,14 @@
 using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
     const string VaalBladeVortexEffect = "VaalBladeVortex";
+
+    // Art/Models/Effects/dancing_daggers/version_03/rig.amd (0-based order): end (0.541 s), loop (0.958 s), start (0.791 s).
+    // sword_combined.ao defaults to danceingdaggers_start (once), so without these the ring freezes after opening.
+    internal const uint VaalBladeVortexEndClip = 0, VaalBladeVortexLoopClip = 1, VaalBladeVortexStartClip = 2;
+    internal const double VaalBladeVortexStartSeconds = 0.791, VaalBladeVortexEndSeconds = 0.541;
 
     // Our pursuit tuning, the strongbox daemon's vortex too: the gem data supplies damage radius and hit cadence,
     // but no pursuit values.
@@ -32,6 +38,10 @@ public static partial class Game
             Action? remove = null;
             Action<int, int, float>? move = null;
             Effect(origin.X, origin.Y, "Metadata/Effects/Spells/dancing_daggers/sword_combined.ao", lifetime, radius,
+                positionedFlags0: EffectObject.FixedRotation,
+                startClip: VaalBladeVortexStartClip,
+                thenClip: (VaalBladeVortexLoopClip, ProjectileRuntime.Time(VaalBladeVortexStartSeconds)),
+                endClip: (VaalBladeVortexEndClip, ProjectileRuntime.Time(VaalBladeVortexEndSeconds)),
                 captureRemoval: action => remove = action, captureMovement: action => move = action);
             Advance(Runtime.Now + spacing);
 
@@ -73,14 +83,28 @@ public static partial class Game
                 double length = direction.Length;
                 if (length > distance || length == distance && nearest != 0 && id > nearest
                     || TraceTerrain(position, aim) is not null) continue;
-                var step = length == 0 ? position : position + direction.Unit * Math.Min(length, VaalBladeVortexSeekSpeed * seconds);
-                var cell = ((int)Math.Round(step.X), (int)Math.Round(step.Y));
-                if (!Player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) || Player.Barrier.Contains(cell)) continue;
+                var step = length == 0 ? position : TryStepVaalBladeVortex(position, direction.Unit, Math.Min(length, VaalBladeVortexSeekSpeed * seconds));
+                if (step is not { } chosen) continue;
                 distance = length;
                 nearest = id;
-                next = step;
+                next = chosen;
             }
             return next;
+        }
+
+        ProjectileVector? TryStepVaalBladeVortex(ProjectileVector position, ProjectileVector unit, double move)
+        {
+            if (WalkableStep(position + unit * move) is { } direct) return direct;
+            if (unit.X != 0 && WalkableStep(new(position.X + unit.X * move, position.Y)) is { } slideX) return slideX;
+            if (unit.Y != 0 && WalkableStep(new(position.X, position.Y + unit.Y * move)) is { } slideY) return slideY;
+            return null;
+
+            ProjectileVector? WalkableStep(ProjectileVector candidate)
+            {
+                var cell = ((int)Math.Round(candidate.X), (int)Math.Round(candidate.Y));
+                return Player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) && !Player.Barrier.Contains(cell)
+                    ? candidate : null;
+            }
         }
     }
 }
