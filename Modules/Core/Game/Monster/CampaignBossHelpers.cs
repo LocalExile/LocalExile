@@ -498,14 +498,21 @@ internal static class CampaignBossHelpers
             Flipped = at.Flipped,
             Scale = at.Scale > 0 && float.IsFinite(at.Scale) ? at.Scale : 1f,
         };
+        var startInstance = runner.Instance;
+        var startArea = runner.Area;
         if (!await SendWorldCreate(runner, id, () => GateCreate(gate),
             null, wake: true, awaitBirth: false))
             return null;
         // The instance's own record of the object, as the arena markers have (RegisterSceneMarkers).
-        SaveGateSceneObject(runner.Instance, gate);
-        PresentedGates.GetValue(runner, _ => []).Add(id);
-        foreach (var p in ActivePlayers(runner))
-            await PresentGateForPlayer(p, gate);
+        SaveGateSceneObject(startInstance, gate);
+        if (ReferenceEquals(runner.Area, startArea))
+            PresentedGates.GetValue(runner, _ => []).Add(id);
+        foreach (var p in startInstance.InGamePlayers())
+            if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent && ReferenceEquals(p.Area, startArea))
+            {
+                try { await PresentGateForPlayer(p, gate); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+            }
         return gate;
     }
 
@@ -540,20 +547,27 @@ internal static class CampaignBossHelpers
         bool startLocked, byte lockedState, byte unlockedState, string? fallbackModel = null, bool oneWay = false,
         bool relockAdopted = false)
     {
+        var startInstance = runner.Instance;
+        var startArea = runner.Area;
         string key = GateSceneKey(objectType, at.X, at.Y);
-        if (runner.Instance.World.SceneObjects.TryGetValue(key, out var existing) && existing.Id != 0
+        if (startInstance.World.SceneObjects.TryGetValue(key, out var existing) && existing.Id != 0
             && string.Equals(existing.Type, objectType, StringComparison.Ordinal))
         {
             bool existingLocked = existing.Object.TransitionState == lockedState || existing.Object.Blocked;
-            if (RestoreGate(runner.Instance, existing.Id, objectType, at, existingLocked, lockedState, unlockedState, fallbackModel) is { } restored)
+            if (RestoreGate(startInstance, existing.Id, objectType, at, existingLocked,
+                lockedState, unlockedState, fallbackModel) is { } restored)
             {
                 bool shouldSync = !startLocked ? restored.Locked : (relockAdopted && !restored.Locked);
                 if (shouldSync)
                     restored = oneWay
                         ? await SetOneWayGateLocked(runner, restored, startLocked)
                         : await SetGateLockedAndReturn(runner, restored, startLocked);
-                foreach (var p in ActivePlayers(runner))
-                    await PresentGateForPlayer(p, restored);
+                foreach (var p in startInstance.InGamePlayers())
+                    if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent && ReferenceEquals(p.Area, startArea))
+                    {
+                        try { await PresentGateForPlayer(p, restored); }
+                        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+                    }
                 return restored;
             }
         }
@@ -596,24 +610,30 @@ internal static class CampaignBossHelpers
     /// it to a joiner) or this frame already carries one for them, so no client is ever sent a second 0x02bb.</summary>
     public static async Task PresentGateForPlayer(Player player, ArenaGate gate)
     {
+        var startArea = player.Area;
+        if (player.Closed || player.LeavingArea) return;
         var presented = PresentedGates.GetValue(player, _ => []);
-        if (!presented.Contains(gate.Id) && !player.Area.Objects.Has(gate.Id)
-            && !player.Area.Delta.HasCreateFor(gate.Id, player))
+        if (!presented.Contains(gate.Id) && !startArea.Objects.Has(gate.Id)
+            && !startArea.Delta.HasCreateFor(gate.Id, player))
         {
             bool sent = false;
             await Private(player, async () =>
                 sent = await SendWorldCreate(player, gate.Id, () => GateCreate(gate),
                     null, wake: true, awaitBirth: false));
-            if (!sent) return;
+            if (!sent || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, startArea))
+                return;
             presented.Add(gate.Id);
         }
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, startArea))
+            return;
         SyncGateForPlayer(player, gate);
     }
 
     public static async Task PresentGatesForPlayer(Player player, IEnumerable<ArenaGate> gates)
     {
-        foreach (var gate in gates)
-            await PresentGateForPlayer(player, gate);
+        ArenaGate[] snapshot = [.. gates];
+        for (int i = 0; i < snapshot.Length; i++)
+            await PresentGateForPlayer(player, snapshot[i]);
     }
 
     public static Task SetGateLocked(Player runner, ArenaGate gate, bool locked) =>
@@ -654,9 +674,12 @@ internal static class CampaignBossHelpers
             await SetGateLocked(runner, gate, false);
             return gate;
         }
+        var startInstance = runner.Instance;
+        var startArea = runner.Area;
         uint oldId = gate.Id;
-        foreach (var p in ActivePlayers(runner))
+        foreach (var p in startInstance.InGamePlayers())
         {
+            if (p.Closed || p.LeavingArea || !ReferenceEquals(p.Area, startArea)) continue;
             if (SyncedGateStates.TryGetValue(p, out var map)) map.Remove(oldId);
             if (PresentedGates.TryGetValue(p, out var presented)) presented.Remove(oldId);
             ApplyGateBlocking(p, gate, locked: false);
@@ -666,13 +689,21 @@ internal static class CampaignBossHelpers
             await SendWorldRecord(runner, oldId, InstanceEntities.HideMinimapIcon(oldId, (byte)miIdx), null);
         await SendWorldRemoval(runner, oldId, null);
 
-        uint nextId = runner.TakeObjectId();
+        var viewer = LiveViewer(runner, startArea);
+        if (viewer is null) return gate;
+        uint nextId = viewer.TakeObjectId();
         var next = gate with { Id = nextId, Locked = true };
-        SaveGateSceneObject(runner.Instance, next);
-        await SendWorldCreate(runner, nextId, () => GateCreate(next), null, wake: true, awaitBirth: false);
-        PresentedGates.GetValue(runner, _ => []).Add(nextId);
-        foreach (var p in ActivePlayers(runner))
-            await PresentGateForPlayer(p, next);
+        if (!await SendWorldCreate(viewer, nextId, () => GateCreate(next), null, wake: true, awaitBirth: false))
+            return gate;
+        SaveGateSceneObject(startInstance, next);
+        if (ReferenceEquals(viewer.Area, startArea))
+            PresentedGates.GetValue(viewer, _ => []).Add(nextId);
+        foreach (var p in startInstance.InGamePlayers())
+            if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent && ReferenceEquals(p.Area, startArea))
+            {
+                try { await PresentGateForPlayer(p, next); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+            }
         return next;
     }
 

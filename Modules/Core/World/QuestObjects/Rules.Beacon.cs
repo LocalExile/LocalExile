@@ -130,15 +130,21 @@ static partial class QuestobjectsRules
         ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
         || ((ex is OperationCanceledException or InvalidOperationException) && Program.OutputEnded(player));
 
-    static Player? LiveBeaconViewer(Player preferred, List<Player> activePlayers)
+    static Player? LiveBeaconViewer(
+        Player preferred, List<Player> activePlayers, InstanceState startInstance, GameArea startArea)
     {
         if (!preferred.Closed && !preferred.LeavingArea && preferred.Connection.PlayerSent
-            && !Program.OutputEnded(preferred))
+            && !Program.OutputEnded(preferred)
+            && ReferenceEquals(preferred.Instance, startInstance)
+            && ReferenceEquals(preferred.Area, startArea))
             return preferred;
         for (int i = 0; i < activePlayers.Count; i++)
         {
             var peer = activePlayers[i];
-            if (!peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent && !Program.OutputEnded(peer))
+            if (!peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent
+                && !Program.OutputEnded(peer)
+                && ReferenceEquals(peer.Instance, startInstance)
+                && ReferenceEquals(peer.Area, startArea))
                 return peer;
         }
         return null;
@@ -166,8 +172,13 @@ static partial class QuestobjectsRules
             if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
                 || player.Layout.Id != Act6Areas.Beacon)
                 return;
+            var startInstance = player.Instance;
+            var startArea = player.Area;
             var view = BeaconViews.GetValue(player, _ => new());
             if (!view.Loaded) await CreateBeacon(player, run, view);
+            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, startInstance)
+                || !ReferenceEquals(player.Area, startArea))
+                return;
             if (!IsMonsterRunner(player) || run.Carts.Count != 2) return;
             double now = AreaTime(player);
             double seconds = Math.Max(0, now - run.LastAt);
@@ -176,7 +187,8 @@ static partial class QuestobjectsRules
             run.Escorts.Clear();
             for (int i = run.Players.Count - 1; i >= 0; i--)
             {
-                if (!run.Players[i].TryGetTarget(out var c) || c.Closed || c.LeavingArea)
+                if (!run.Players[i].TryGetTarget(out var c) || c.Closed || c.LeavingArea
+                    || !ReferenceEquals(c.Instance, startInstance) || !ReferenceEquals(c.Area, startArea))
                 {
                     run.Players.RemoveAt(i);
                     continue;
@@ -193,8 +205,8 @@ static partial class QuestobjectsRules
                 cart.Update(seconds, run.Escorts);
                 if (cart.Walk.Complete)
                 {
-                    player.Instance.Transition(Act6Objects.BeaconPayload, cart.Start.X, cart.Start.Y);
-                    player.Instance.SetState(BeaconCartFlag(cart.Start));
+                    startInstance.Transition(Act6Objects.BeaconPayload, cart.Start.X, cart.Start.Y);
+                    startInstance.SetState(BeaconCartFlag(cart.Start));
                 }
                 else
                 {
@@ -203,25 +215,27 @@ static partial class QuestobjectsRules
                 if (cart.Moving)
                 {
                     movingAt ??= cart.Walk.Position;
-                    await SpawnBeaconGuards(player, run, cart.Walk.Position);
+                    await SpawnBeaconGuards(player, run, cart.Walk.Position, startInstance, startArea);
                 }
             }
             if (movingAt is { } at && now >= run.NextEscortWave)
             {
                 run.NextEscortWave = now + 12;
-                await SpawnEscortWave(player, run, at);
+                await SpawnEscortWave(player, run, at, startInstance, startArea);
             }
             if (refueled)
             {
                 for (int i = 0; i < run.ActivePlayers.Count; i++)
                 {
                     var peer = run.ActivePlayers[i];
-                    if (peer.Closed || peer.LeavingArea || ClientHasQuestFlag(peer, BeaconRefueled)) continue;
+                    if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, startInstance)
+                        || !ReferenceEquals(peer.Area, startArea) || ClientHasQuestFlag(peer, BeaconRefueled))
+                        continue;
                     try { await SetQuestFlags(peer, [BeaconRefueled]); }
                     catch (Exception ex) when (IsBeaconOutputFailure(peer, ex)) { }
                 }
             }
-            if (LiveBeaconViewer(player, run.ActivePlayers) is { } viewer)
+            if (LiveBeaconViewer(player, run.ActivePlayers, startInstance, startArea) is { } viewer)
                 await ShowBeacon(viewer, run, run.ActivePlayers);
         }
         finally
@@ -602,7 +616,8 @@ static partial class QuestobjectsRules
         run.ShownStates[id] = state;
     }
 
-    static async Task SpawnBeaconGuards(Player player, BeaconRun run, (double X, double Y) at)
+    static async Task SpawnBeaconGuards(
+        Player player, BeaconRun run, (double X, double Y) at, InstanceState startInstance, GameArea startArea)
     {
         if (Environment.GetEnvironmentVariable("Game_MONSTERS") == "0") return;
         var rng = AreaRng(player);
@@ -613,7 +628,7 @@ static partial class QuestobjectsRules
             var trigger = controllers[ci];
             double dx = trigger.X - at.X, dy = trigger.Y - at.Y;
             if (dx * dx + dy * dy > 14 * 14) continue;
-            if (!player.Instance.Transition(trigger.Type, trigger.X, trigger.Y)) continue;
+            if (!startInstance.Transition(trigger.Type, trigger.X, trigger.Y)) continue;
             int spawnIndex = 0;
             for (int si = 0; si < spawners.Count; si++)
             {
@@ -627,7 +642,7 @@ static partial class QuestobjectsRules
                     if (dSq < nearestDistSq) { nearestDistSq = dSq; nearestIdx = ti; }
                 }
                 if (nearestIdx != ci) continue;
-                var viewer = LiveBeaconViewer(player, run.ActivePlayers);
+                var viewer = LiveBeaconViewer(player, run.ActivePlayers, startInstance, startArea);
                 if (viewer is null) return;
                 bool totem = spawn.Type.EndsWith("GhostTotemSpawner", StringComparison.Ordinal);
                 bool isRare = spawn.Type.EndsWith("Rare", StringComparison.Ordinal);
@@ -641,7 +656,7 @@ static partial class QuestobjectsRules
                         ? foundTotem : Monsters.Find(BeaconPirateVariety);
                     rarity = MonsterRarity.Normal;
                 }
-                else if (isRare && HasAvailableBeaconCaptainSlot(viewer.Instance)
+                else if (isRare && HasAvailableBeaconCaptainSlot(startInstance)
                     && Monsters.Find(BeaconCaptainVariety) is { Supported: true } captainVariety)
                 {
                     isCaptain = true;
@@ -659,7 +674,6 @@ static partial class QuestobjectsRules
                 }
                 if (variety is not { Supported: true }) continue;
                 var pos = viewer.Layout.Near((spawn.X, spawn.Y));
-                var spawnInstance = viewer.Instance;
                 await SpawnMonster(viewer, variety, 49, rarity, pos.X, pos.Y,
                     instanceOwned: true,
                     owned: (mid, m) =>
@@ -667,24 +681,27 @@ static partial class QuestobjectsRules
                         m.NoRewards = true;
                         m.Aggro = true;
                         run.EscortAdds.Add(mid);
-                        if (isCaptain) TryReserveBeaconCaptain(spawnInstance);
-                    });
+                        if (isCaptain) TryReserveBeaconCaptain(startInstance);
+                    },
+                    ownedCurrent: () => ReferenceEquals(viewer.Instance, startInstance)
+                        && ReferenceEquals(viewer.Area, startArea));
             }
             Console.WriteLine($"[gateway] Beacon encounter at ({trigger.X}, {trigger.Y})");
         }
     }
 
-    static async Task SpawnEscortWave(Player player, BeaconRun run, (double X, double Y) at)
+    static async Task SpawnEscortWave(
+        Player player, BeaconRun run, (double X, double Y) at, InstanceState startInstance, GameArea startArea)
     {
         if (Environment.GetEnvironmentVariable("Game_MONSTERS") == "0") return;
-        run.EscortAdds.RemoveWhere(id => !player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0);
+        run.EscortAdds.RemoveWhere(id => !startArea.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0);
         if (run.EscortAdds.Count >= 12) return;
         int count = Math.Min(3, 12 - run.EscortAdds.Count);
         var center = ((int)Math.Round(at.X), (int)Math.Round(at.Y));
         var rng = AreaRng(player);
         for (int i = 0; i < count; i++)
         {
-            var viewer = LiveBeaconViewer(player, run.ActivePlayers);
+            var viewer = LiveBeaconViewer(player, run.ActivePlayers, startInstance, startArea);
             if (viewer is null) return;
             string kind = i == 1 ? BeaconStatues[rng.Next(BeaconStatues.Length)] : BeaconPirateVariety;
             var variety = Monsters.Find(kind) is { Supported: true } found
@@ -695,7 +712,9 @@ static partial class QuestobjectsRules
             var pos = CampaignBossHelpers.RingSpot(viewer, center, angle, 18 + rng.Next(10));
             await SpawnMonster(viewer, variety, 49, MonsterRarity.Normal, pos.X, pos.Y,
                 instanceOwned: true,
-                owned: (mid, m) => { m.NoRewards = true; m.Aggro = true; run.EscortAdds.Add(mid); });
+                owned: (mid, m) => { m.NoRewards = true; m.Aggro = true; run.EscortAdds.Add(mid); },
+                ownedCurrent: () => ReferenceEquals(viewer.Instance, startInstance)
+                    && ReferenceEquals(viewer.Area, startArea));
         }
     }
 }

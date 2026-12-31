@@ -273,7 +273,9 @@ internal sealed class TukohamaEncounter : IEncounter
                     for (int i = 0; i < doors.Count; i++)
                         if (doors[i].X == dp.X && doors[i].Y == dp.Y) { tracked = true; break; }
                     if (tracked) continue;
-                    if (await CreateOrAdoptGate(runner, DoorType, dp,
+                    var viewer = LiveViewer(runner, area);
+                    if (viewer is null) break;
+                    if (await CreateOrAdoptGate(viewer, DoorType, dp,
                         startLocked: started && !victory, lockedState: 2, unlockedState: 1) is not { } g)
                         continue;
                     if (stopped) return;

@@ -711,9 +711,10 @@ internal sealed class AbberathEncounter : IEncounter
             }
 
             bool spawnedAny = false;
+            var startInstance = runner.Instance;
             if (pendingGauntletSpawners.Count > 0 && now >= nextGauntletWaveAt)
             {
-                gauntletAdds.RemoveWhere(id => !runner.Area.Monsters.TryGetValue(id, out var m) || !Alive(m));
+                gauntletAdds.RemoveWhere(id => !area.Monsters.TryGetValue(id, out var m) || !Alive(m));
                 int budget = Math.Min(MaxGauntletWavePerStep, MaxLivingGauntletAdds - gauntletAdds.Count);
                 if (budget > 0)
                 {
@@ -734,17 +735,20 @@ internal sealed class AbberathEncounter : IEncounter
                         }
                         if (bestIdx < 0) break;
                         var chosen = pendingGauntletSpawners[bestIdx];
-                        if (runner.Instance.HasState(chosen.Flag))
+                        if (startInstance.HasState(chosen.Flag))
                         {
                             pendingGauntletSpawners.RemoveAt(bestIdx);
                             continue;
                         }
                         if (stopped || cleaned) break;
-                        uint aid = await SpawnAdd(runner, GoatGauntlet, level, (chosen.X, chosen.Y),
-                            p2Id != 0 ? p2Id : p1Id, gauntletAdds, ownedCurrent: () => !stopped && !cleaned);
+                        var viewer = LiveViewer(runner, area);
+                        if (viewer is null) break;
+                        uint aid = await SpawnAdd(viewer, GoatGauntlet, level, (chosen.X, chosen.Y),
+                            p2Id != 0 ? p2Id : p1Id, gauntletAdds,
+                            ownedCurrent: () => !stopped && !cleaned && ReferenceEquals(viewer.Area, area));
                         if (stopped || cleaned) break;
                         if (aid == 0) { nextGauntletWaveAt = now + 1.5; break; }
-                        runner.Instance.SetState(chosen.Flag);
+                        startInstance.SetState(chosen.Flag);
                         pendingGauntletSpawners.RemoveAt(bestIdx);
                         spawnedAny = true;
                     }
@@ -1065,7 +1069,9 @@ internal sealed class AbberathEncounter : IEncounter
                 for (int i = 0; i < group.Count; i++)
                     if (group[i].X == gp.X && group[i].Y == gp.Y) { tracked = true; break; }
                 if (tracked) continue;
-                if (await CreateOrAdoptGate(runner, doorType, gp,
+                var viewer = LiveViewer(runner, area);
+                if (viewer is null) return false;
+                if (await CreateOrAdoptGate(viewer, doorType, gp,
                     startLocked: startLocked, lockedState: lockedState, unlockedState: unlockedState) is not { } g)
                     continue;
                 if (stopped) return false;
