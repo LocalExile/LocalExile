@@ -363,9 +363,20 @@ public static partial class MapEssences
         if (MonolithsOf(player, area) is not { } monoliths || index < 0 || index >= monoliths.Count) return null;
         return (id, monster) =>
         {
-            if (area.Gate.CurrentCount == 0) { monster.ReleasedFromMonolith = index; monoliths[index] = monoliths[index] with { Monster = id }; Keep(player, area); return; }
+            if (area.Gate.CurrentCount == 0)
+            {
+                monster.ReleasedFromMonolith = index;
+                monoliths[index] = monoliths[index] with { Monster = id };
+                Keep(player, area);
+                return;
+            }
             area.Gate.Wait();
-            try { monster.ReleasedFromMonolith = index; monoliths[index] = monoliths[index] with { Monster = id }; Keep(player, area); }
+            try
+            {
+                monster.ReleasedFromMonolith = index;
+                monoliths[index] = monoliths[index] with { Monster = id };
+                Keep(player, area);
+            }
             finally { area.Gate.Release(); }
         };
     }
