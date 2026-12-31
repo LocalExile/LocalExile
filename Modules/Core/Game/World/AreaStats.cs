@@ -31,9 +31,7 @@ public static partial class Game
     // sums both forms; with the player's base still in, every area skill counted it twice.
     public static Dictionary<uint, int> AreaPlayerStats(Player player) =>
         SkillArea.WithoutPlayerBase(
-            GameEvents.FinalStatsBuilding.Any
-                ? FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2)
-                : new(CharacterPlayerStats(player)),
+            FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2),
             SkillArea.BaseIncreased);
 
     // The stats every player skill's area reads: the player's stats without their base increased area (AreaPlayerStats,
@@ -221,7 +219,8 @@ public static partial class Game
             [SkillArea.BaseIncreased] = ActorScale.Saturate((long)own.GetValueOrDefault(SkillArea.BaseIncreased) + increased),
         };
 
-    // A player skill's radius in cells from baseRadius (its own active_skill_base_radius_+ added), through SkillAreaStats.
+    // A player skill's radius in cells from baseRadius (its own active_skill_base_radius_+ added), through
+    // SkillAreaStatOverlay.
     public static int SkillRadius(Player player, int baseRadius, IReadOnlyDictionary<uint, int> own, bool spell, int effect,
         IReadOnlyDictionary<uint, int>? playerStats = null) =>
         SkillArea.Radius(baseRadius, SkillAreaStatOverlay(player, own, effect, playerStats).GetValueOrDefault, spell);

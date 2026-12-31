@@ -46,6 +46,7 @@ public sealed partial class PlayerInventories
             var list = ItemsIn(row);
             list[list.IndexOf(target)] = bound;
             ItemsIn(sourceRow).Remove(donor);
+            Interlocked.Increment(ref _mutations);
             result = new(row, bound, donor, sourceRow);
         }
         Persist();
@@ -81,6 +82,7 @@ public sealed partial class PlayerInventories
             var list = ItemsIn(row);
             list[list.IndexOf(target)] = unbound;
             ItemsIn(Cursor).Add(returned);
+            Interlocked.Increment(ref _mutations);
             result = new(row, unbound, returned);
         }
         Persist();

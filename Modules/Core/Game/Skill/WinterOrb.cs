@@ -480,6 +480,29 @@ static partial class Game
     /// The hit lands when the projectile does, not when the button does, so it carries neither the channel's action nor
     /// its generation: the orb keeps firing after the release, when the player has no such action any more.
     /// </summary>
+    internal static List<((int X, int Y) At, double Distance, int Order)>? SelectWinterOrbTargets(
+        MonsterTable monsters, (int X, int Y) from, double now, double maxRange)
+    {
+        List<((int X, int Y) At, double Distance, int Order)>? targets = null;
+        int order = 0;
+        foreach (var e in monsters)
+        {
+            var m = e.Value;
+            if (!m.Hostile || m.Dead || m.Life <= 0 || m.OwnerId is not null) continue;
+            var at = m.Walk.Position(now);
+            double distance = Dist(at, from);
+            if (!double.IsFinite(distance) || !(distance <= maxRange)) continue;
+            (targets ??= []).Add((at, distance, order++));
+        }
+        if (targets is { Count: > 1 })
+            targets.Sort(static (a, b) =>
+            {
+                int cmp = a.Distance.CompareTo(b.Distance);
+                return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
+            });
+        return targets;
+    }
+
     internal static async Task WinterOrbVolley(Player player, WinterOrbRuntime runtime)
     {
         if (runtime.Stages <= 0) return;
@@ -490,25 +513,9 @@ static partial class Game
         int epoch = player.ProjectileEpoch;
         double now = ProjectileWorldTime(player);
         var from = player.Walk.Position(now);
-        double maxRange = SystemSettings.Default.ProjectileMaximumRangeCells;
-        List<((int X, int Y) At, double Distance, int Order)>? targets = null;
-        int order = 0;
-        foreach (var e in player.Area.Monsters)
-        {
-            var m = e.Value;
-            if (!m.Hostile || m.Dead || m.Life <= 0 || m.OwnerId is not null) continue;
-            var at = m.Walk.Position(now);
-            double distance = Dist(at, from);
-            if (!double.IsFinite(distance) || distance > maxRange) continue;
-            (targets ??= []).Add((at, distance, order++));
-        }
+        var targets = SelectWinterOrbTargets(player.Area.Monsters, from, now,
+            SystemSettings.Default.ProjectileMaximumRangeCells);
         if (targets is null) return;
-        if (targets.Count > 1)
-            targets.Sort(static (a, b) =>
-            {
-                int cmp = a.Distance.CompareTo(b.Distance);
-                return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
-            });
         var session = ProjectilesFor(player);
         (int X, int Y)? anchor = null;
         foreach (var target in targets)
