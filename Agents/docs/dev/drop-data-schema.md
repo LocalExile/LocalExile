@@ -117,7 +117,8 @@ renamed into `sql/updates/world/`.
 - `ItemDrops.Card` excludes disabled cards (`enabled = 0`) and boss-only cards
   (`source_kind = 'boss'`) from both map and unscoped rolls, and filters map and
   campaign pools by area, map tier and `DropLevel`. Campaign rows (`min_map_tier = 0`) are keyed by `WorldAreas.Id`;
-  map rows and `area` card sources name a `WorldAreas.Id` or an area name and apply from their `min_map_tier` up.
+  map rows and `area` card sources name a `WorldAreas.Id` or an area name and apply from their `min_map_tier`
+  (tier 1 when absent) up.
   The base map rows of `drop_card_areas` carry PoEDB area names in `area_id`; the roll turns a map's
   `WorldAreas.Id` into its name when it looks them up.
   `ItemDrops.Scarab` and
