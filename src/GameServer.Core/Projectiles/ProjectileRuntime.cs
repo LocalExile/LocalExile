@@ -858,6 +858,15 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 p.TerrainBounces--;
                 p.TerrainLeg = null;
                 p.SegmentOrigin = p.Position;
+                double maxNormal = Math.Max(Math.Abs(c.Normal.X), Math.Abs(c.Normal.Y));
+                bool validNormal = double.IsFinite(maxNormal) && maxNormal > 0;
+                ProjectileVector unitNormal = validNormal
+                    ? new ProjectileVector(c.Normal.X / maxNormal, c.Normal.Y / maxNormal).Unit
+                    : default;
+                double maxDir = Math.Max(Math.Abs(p.Direction.X), Math.Abs(p.Direction.Y));
+                ProjectileVector reverseDir = double.IsFinite(maxDir) && maxDir > 0
+                    ? new ProjectileVector(-p.Direction.X / maxDir, -p.Direction.Y / maxDir).Unit
+                    : new(1, 0);
                 if (p.BounceRandomly)
                 {
                     // a random direction in the half-plane away from the wall (the client, with no variance stat, draws
@@ -865,7 +874,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     // min(per bounce, all bounces - consumed), as Agents/docs/re/projectiles/continuation-and-memory.md
                     // §9.2 has it: the first bounce consumes nothing; a terrain bounce goes on as a clone without the
                     // baseline, so from the second one the whole travel since launch is consumed.
-                    var n = c.Normal;
+                    var n = validNormal ? unitNormal : reverseDir;
                     var remaining = p.BounceMaxTotal - (p.SawFirstBounce ? p.Distance : 0);
                     p.SawFirstBounce = true;
                     if (remaining <= 0)
@@ -890,26 +899,21 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     Publish(ProjectileEventKind.Redirect, p);
                     return;
                 }
-                double maxNormal = Math.Max(Math.Abs(c.Normal.X), Math.Abs(c.Normal.Y));
-                bool validNormal = double.IsFinite(maxNormal) && maxNormal > 0;
-                ProjectileVector unitNormal = validNormal
-                    ? new ProjectileVector(c.Normal.X / maxNormal, c.Normal.Y / maxNormal).Unit
-                    : default;
                 ProjectileVector reflected = validNormal
                     ? p.Direction - unitNormal * (2 * p.Direction.Dot(unitNormal))
-                    : p.Direction * -1;
+                    : reverseDir;
                 bool validReflected = double.IsFinite(reflected.X) && double.IsFinite(reflected.Y)
                     && double.IsFinite(reflected.Length) && reflected.Length > 0;
                 p.Direction = validReflected
                     ? reflected.Unit
-                    : (validNormal ? unitNormal : (p.Direction * -1).Unit);
-                if (validNormal)
-                    p.Position += unitNormal * .001;
+                    : (validNormal ? unitNormal : reverseDir);
+                p.Position += (validNormal ? unitNormal : p.Direction) * .001;
                 if (p.Profile.RefreshRangeOnTerrainBounce) p.Remaining = p.Profile.Range;
                 if (p.Profile.ResetHitsOnTerrainBounce)
                 {
                     p.BouncePhase++;
                     p.Contacts.Clear();
+                    p.TurnaroundTarget = null;
                 }
                 Publish(ProjectileEventKind.Redirect, p);
             }
