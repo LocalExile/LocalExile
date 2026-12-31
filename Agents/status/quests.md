@@ -199,6 +199,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `Acts/Act7.cs` … `Acts/Act11.cs` (QuestObjects module), `NPC/TownNpcs.cs`, `CharacterVoiceLines.cs`.
   Act 6–10 quest/NPC fixes cover dual Shavronne/Brutus kill, Karui blockers, prerequisite-free Strand clear, all four
   Ralakesh avatars, Nessa/Yeena post-kill NPCs, Tolman/Kira kills, and Bannon town gating (not checked live).
+  Act 6–9 boss scenes stage Sin arrivals, spectral deaths, Shavronne/Arakaali intros and bridges, and gated exits.
   Docs: [12](../docs/protocol/12-quests.md) §16–19; [act 7](../docs/game/campaign/act7.md) …
   [act 10](../docs/game/campaign/act10.md).
 - Act 11 endgame storylines (verified live in 3.29.3d): `a11q1` ("A Call to Arms") Karui Shores Helena/Kirac dialogue
