@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>Items linked in chat as they travel through a chat server: the saved form, not the client's bytes, since a chat
@@ -18,7 +19,8 @@ public static class ChatItems
     {
         try
         {
-            if (JsonSerializer.Deserialize<CharacterSaves.SavedItem>(written, Options) is not { } saved || !Possible(saved, socketable: true)) return null;
+            if (JsonSerializer.Deserialize<CharacterSaves.SavedItem>(written, Options) is not { } saved
+                || !Possible(saved, catalog, socketable: true)) return null;
             // A link from an older gateway must show the sender's jewel, even inside a socket.
             return CharacterSaves.FromSaved(Known(saved, catalog), catalog, recoverEmptyEyes: false).Wire();
         }
@@ -27,34 +29,48 @@ public static class ChatItems
     }
 
     // What FromSaved takes on trust from a save of this server.
-    static bool Possible(CharacterSaves.SavedItem item, bool socketable, int depth = 1)
+    static bool Possible(CharacterSaves.SavedItem item, ItemCatalog catalog, bool socketable, int depth = 1)
     {
         // Bound the whole item tree before Known and FromSaved walk the same children.
-        if (depth > MaxItemDepth) return false;
-        if (item.Mods?.Any(m => m is not { Id: not null, Values: not null }) == true) return false;
-        if (!CompleteComponents(item)) return false;
+        if (depth > MaxItemDepth || !Enum.IsDefined(item.Rarity)) return false;
+        if (item.Mods?.Any(m => m is not { Id: not null, Values: not null } || !Enum.IsDefined(m.Section)) == true)
+            return false;
+        if (!CompleteComponents(item, catalog)) return false;
         var sockets = item.Sockets ?? [];
         if (sockets.Count > (socketable ? MaxSockets : 0)) return false;
         if (item.Links is { } links && (links.Contains((byte)0) || links.Sum(n => n) != sockets.Count)) return false;
-        if (item.OriginalItem is { } original && !Possible(original, socketable, depth + 1)) return false;
+        if (item.OriginalItem is { } original && !Possible(original, catalog, socketable, depth + 1)) return false;
         if (item.SkinTransferSource is { } donor
             && (!socketable || donor.SkinTransferSource is not null
-                || !Possible(donor, socketable: true, depth + 1))) return false;
+                || !Possible(donor, catalog, socketable: true, depth + 1))) return false;
         return sockets.All(s => s is not null && Enum.IsDefined(s.Colour)
-            && (s.Gem is null || Possible(s.Gem, socketable: false, depth + 1)));
+            && (s.Gem is null || Possible(s.Gem, catalog, socketable: false, depth + 1)));
     }
 
     // A component may be absent, but its writer expects every required list and entry when present.
-    static bool CompleteComponents(CharacterSaves.SavedItem item)
+    static bool CompleteComponents(CharacterSaves.SavedItem item, ItemCatalog catalog)
     {
-        if (item.IncursionTemple is { Rooms: null } || item.UltimatumTrial is { Modifiers: null }) return false;
+        if (item.IncursionTemple is { Rooms: null }) return false;
+        // The client derives the reward payload size and Expedition stat counts from its tables.
+        if (item.UltimatumTrial is { } trial)
+        {
+            var rewards = ClientTables.TableOrNull("UltimatumItemisedRewards");
+            if (trial.Modifiers is null || rewards is null
+                || !rewards.By("HASH16")[trial.Reward].Any(r => r.Int("RewardType") == trial.RewardType))
+                return false;
+        }
         if (item.RitualEncounter is { } ritual
             && (ritual.Monsters is null || ritual.Monsters.Any(m => m is null))) return false;
         if (item.ExpeditionSaga is { } saga)
         {
             if (saga.Areas is null) return false;
             foreach (var area in saga.Areas)
-                if (area?.Implicits is null || area.Implicits.Any(m => m?.Values is null)) return false;
+            {
+                if (area?.Implicits is null) return false;
+                foreach (var mod in area.Implicits)
+                    if (mod?.Values is null || catalog.Mods.ByHash(mod.Hash) is not { } row
+                        || mod.Values.Count != row.Stats.Count) return false;
+            }
         }
         if (item.HeistBlueprint is { } blueprint)
         {
