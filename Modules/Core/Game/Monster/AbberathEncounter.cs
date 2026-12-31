@@ -1,3 +1,4 @@
+using System.Globalization;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
@@ -9,12 +10,14 @@ using static Program;
 /// <list type="bullet">
 /// <item><b>Phase 1 (<c>Abberath[6008]</c> in <c>bossphase1.arm</c>)</b>: Leaves <c>AbberathsFury[6744]</c> flaming
 /// hoof ground burns while moving, casts <c>AbberathMeteorUpheaval[6748]</c> and <c>AbberathLeapSlam[808]</c>. At
-/// 50% HP casts <c>AbberathHide[6753]</c> (retreating rather than dying), unlocks <c>DoorAbberathPhase1</c>, spawns a
-/// Goatmen canyon ambush (<c>GoatmanLeapSlamAbberath[237]</c> &amp; <c>GoatmanShamanAbberath[280]</c>,
-/// <c>NoRewards = true</c>), and emerges in <c>bossphase2.arm</c> as <c>Abberath2[6012]</c>.</item>
+/// 50% HP casts <c>AbberathHide[6753]</c> (retreating rather than dying), unlocks <c>DoorAbberathPhase1</c>, activates
+/// the authored <c>boss_connector.arm</c> canyon gauntlet (<c>GauntletGoatSpawner</c> →
+/// <c>GoatmanLeapSlamAbberathGauntlet[234]</c> and <c>AbberathCliffBomDaemon[6020]</c>, <c>NoRewards = true</c>), and
+/// emerges in <c>bossphase2.arm</c> as <c>Abberath2[6012]</c> preserving Phase 1's remaining life fraction.</item>
 /// <item><b>Phase 2 (<c>Abberath2[6012]</c> in <c>bossphase2.arm</c>)</b>: Sweeping
-/// <c>AbberathHellfireBarrageA..E[6140..6144]</c> meteor curtains across the arena alongside flaming hooves,
-/// upheaval, leap slam, and arena door management (<c>DoorAbberathPhase1</c>/<c>DoorAbberathPhase2</c>).</item>
+/// <c>AbberathHellfireBarrageA..E[6140..6144]</c> meteor curtains targeting authored <c>MeteorShowerAITarget1..5</c>
+/// placements alongside flaming hooves, upheaval, leap slam, and arena door management
+/// (<c>DoorAbberathExterior</c>/<c>DoorAbberathPhase1</c>/<c>DoorAbberathPhase2</c>).</item>
 /// </list>
 /// </summary>
 internal sealed class AbberathEncounter : IEncounter
@@ -22,10 +25,18 @@ internal sealed class AbberathEncounter : IEncounter
     public const string Area = "2_6_8";
     public const string Phase1 = "Metadata/Monsters/Abberath/Abberath";                       // MV 6008
     public const string Phase2 = "Metadata/Monsters/Abberath/Abberath2";                      // MV 6012
+    public const string GoatGauntlet = "Metadata/Monsters/Goatman/GoatmanLeapSlamAbberathGauntlet"; // MV 234
     public const string GoatLeaper = "Metadata/Monsters/Goatman/GoatmanLeapSlamAbberath";     // MV 237
     public const string GoatShaman = "Metadata/Monsters/Goatman/GoatmanShamanAbberath";       // MV 280
+    public const string CliffBombDaemon = "Metadata/Monsters/Daemon/AbberathCliffBomDaemon";  // MV 6020
 
     const string PhaseKey = "Abberath";
+    const string Phase2LifePercentKey = "Abberath/Phase2LifePct";
+    const int DefaultPhase2LifePercent = 49; // abberath2.ot Life.initial_life_percentage = 49
+    const int CliffBombFirestorm = 1487;     // AbberathDaemonFireStorm
+    const int MaxLivingGauntletAdds = 12;
+    const int MaxGauntletWavePerStep = 4;
+    static string GauntletSpawnerFlag((int X, int Y) spot) => Quests.InstanceFlag($"AbberathGauntlet:{spot.X}:{spot.Y}");
 
     internal static (int X, int Y) UpheavalPosition(Player player, (int X, int Y) from, (int X, int Y) aim, int index)
     {
@@ -39,12 +50,16 @@ internal sealed class AbberathEncounter : IEncounter
     static readonly int[] Phase2Effects = [406, 6744, 6748, 6751, 808, 6140, 6141, 6142, 6143, 6144];
 
     // Verified from game-files.zip .ot definitions:
+    // DoorAbberathExterior: start_blocked = false (state 2 = locked, state 1 = unlocked)
     // DoorAbberathPhase1: start_blocked = true (state 1 = locked, state 2 = unlocked)
     // DoorAbberathPhase2: start_blocked = false (state 2 = locked, state 1 = unlocked)
+    const string DoorExteriorType = "Metadata/Terrain/Act6/Area8/Objects/DoorAbberathExterior";
     const string DoorPhase1Type = "Metadata/Terrain/Act6/Area8/Objects/DoorAbberathPhase1";
     const string DoorPhase2Type = "Metadata/Terrain/Act6/Area8/Objects/DoorAbberathPhase2";
     const string JumpOutMarkerType = "Metadata/Monsters/Abberath/AbberathJumpOut";
+    const string GauntletGoatSpawnerType = "Metadata/Monsters/Abberath/GauntletGoatSpawner";
     internal const string MarkerPrefix = "AbberathMarker/";
+    const string MeteorTargetPrefix = "AbberathMeteorTarget/";
 
     const string HoofArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/abberathenragedhoof.ao";
     const string JumpOutArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/abberathjumpout.ao";
@@ -107,7 +122,8 @@ internal sealed class AbberathEncounter : IEncounter
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
     static bool HasBoss(Player player) =>
-        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Phase1 or Phase2);
+        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Phase1 or Phase2)
+        || (player.Instance.HasState(PhaseFlag(PhaseKey, 0)) && !player.Instance.HasState(PhaseFlag(PhaseKey, 1)));
 
     ArenaHazards.Exposure ExposureFor(Player player) =>
         burnExposures.TryGetValue(player, out var exposure) ? exposure : burnExposures[player] = new();
@@ -121,54 +137,84 @@ internal sealed class AbberathEncounter : IEncounter
     }
 
     sealed record BurnPatch((int X, int Y) At, double Ends, double Radius);
+    sealed class CliffDaemonState(uint id, double nextBombAt)
+    {
+        public uint Id = id;
+        public double NextBombAt = nextBombAt;
+    }
 
     sealed class Fight
     {
         readonly AbberathEncounter encounter;
         readonly GameArea area;
+        readonly InstanceWorld world;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
+        readonly List<GlyphQuest.Placement> exteriorDoors;
         readonly List<GlyphQuest.Placement> phase1Doors;
         readonly List<GlyphQuest.Placement> phase2Doors;
         readonly List<(int X, int Y)> goatSpawners;
         readonly List<(int X, int Y)> p2GoatSpawners;
+        readonly List<(int X, int Y)> gauntletGoatSpawners;
+        readonly List<(int X, int Y)> cliffBombSpots;
+        readonly List<(int X, int Y)>[] meteorAiByLane;
+        readonly List<(int X, int Y)>[] meteorMarkersByLane;
         readonly List<(int X, int Y)> meteorMarkers;
         readonly List<(int X, int Y)> arenaMiddles;
         readonly List<ArenaMarker> jumpOutMarkers;
+        readonly List<ArenaMarker> meteorAiMarkers;
 
+        readonly List<ArenaGate> exteriorGates = [];
         readonly List<ArenaGate> p1Gates = [];
         readonly List<ArenaGate> p2Gates = [];
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<BurnPatch> hoofBurns = [];
         readonly HashSet<uint> adds = [];
+        readonly HashSet<uint> gauntletAdds = [];
+        readonly HashSet<uint> gauntletDaemons = [];
+        readonly Dictionary<(int X, int Y), CliffDaemonState> cliffDaemons = [];
 
-        public IEnumerable<ArenaGate> AllGates => p1Gates.Concat(p2Gates);
+        public IEnumerable<ArenaGate> AllGates => exteriorGates.Concat(p1Gates).Concat(p2Gates);
 
         uint p1Id, p2Id;
         (int X, int Y) lastBossPos, lastP1Pos;
         byte p1Level;
-        bool gatesInit, p1Init, p1Retreated, p2Init, cleaned, stopped, p1Seen;
-        double nextChaseAt, nextHoofAt, nextUpheavalAt, nextLeapAt, nextHellfireAt, nextAddAt, nextP2SpawnAt;
+        bool gatesInit, p1Init, p1Retreated, p2Init, cleaned, stopped, p1Seen, p2Seen;
+        double nextChaseAt, nextHoofAt, nextUpheavalAt, nextLeapAt, nextHellfireAt, nextAddAt, nextP2SpawnAt, nextGauntletWaveAt;
         int hellfirePattern;
 
         public Fight(AbberathEncounter encounter, Player owner)
         {
             this.encounter = encounter;
             area = owner.Area;
+            world = owner.Instance.World;
             var placed = AreaPlacements(owner);
+            exteriorDoors = placed.Of(DoorExteriorType);
             phase1Doors = placed.Of(DoorPhase1Type);
             phase2Doors = placed.Of(DoorPhase2Type);
             goatSpawners = [.. placed.Of("Metadata/Monsters/Abberath/BossGoatSpawner")
                 .Concat(placed.Of("Metadata/Monsters/Abberath/BossGoatSpawnerCaster")).Select(p => (p.X, p.Y))];
             p2GoatSpawners = [.. placed.Of("Metadata/Monsters/Abberath/BossGoatSpawnerPhase2")
                 .Concat(placed.Of("Metadata/Monsters/Abberath/BossGoatSpawnerCasterPhase2")).Select(p => (p.X, p.Y))];
-            meteorMarkers = [.. Enumerable.Range(1, 5)
-                .SelectMany(i => placed.Of($"Metadata/Monsters/Abberath/MeteorShowerMarker{i}Target"))
-                .Select(p => (p.X, p.Y))];
+            gauntletGoatSpawners = [.. placed.Of(GauntletGoatSpawnerType).Select(p => (p.X, p.Y)).Distinct()];
+            cliffBombSpots = [.. placed.Of(CliffBombDaemon).Select(p => (p.X, p.Y)).Distinct()];
+            meteorAiByLane = new List<(int X, int Y)>[5];
+            meteorMarkersByLane = new List<(int X, int Y)>[5];
+            List<GlyphQuest.Placement> allMeteorAi = [];
+            for (int lane = 0; lane < 5; lane++)
+            {
+                var aiPlaced = placed.Of($"Metadata/Monsters/Abberath/MeteorShowerAITarget{lane + 1}");
+                allMeteorAi.AddRange(aiPlaced);
+                meteorAiByLane[lane] = [.. aiPlaced.Select(p => (p.X, p.Y)).Distinct()];
+                meteorMarkersByLane[lane] = [.. placed.Of($"Metadata/Monsters/Abberath/MeteorShowerMarker{lane + 1}Target")
+                    .Select(p => (p.X, p.Y)).Distinct()];
+            }
+            meteorMarkers = [.. meteorMarkersByLane.SelectMany(list => list)];
             arenaMiddles = [.. placed.Of("Metadata/Monsters/Abberath/ArenaMiddle").Select(p => (p.X, p.Y))];
             jumpOutMarkers = RegisterSceneMarkers(owner.Instance, MarkerPrefix, placed.Of(JumpOutMarkerType));
+            meteorAiMarkers = RegisterSceneMarkers(owner.Instance, MeteorTargetPrefix, allMeteorAi);
         }
 
         public void StopAndClear()
@@ -178,6 +224,18 @@ internal sealed class AbberathEncounter : IEncounter
                 ClearInvulnerableOnUnload(area, p1Id, m1, CannotBeDamagedBuff);
             if (p2Id != 0 && area.Monsters.TryGetValue(p2Id, out var m2))
                 ClearInvulnerableOnUnload(area, p2Id, m2, CannotBeDamagedBuff);
+            foreach (uint did in gauntletDaemons)
+                if (area.Monsters.TryGetValue(did, out var dm))
+                    ClearInvulnerableOnUnload(area, did, dm, CannotBeDamagedBuff);
+            RetireMonsters(area, world, adds.Concat(gauntletAdds).Concat(gauntletDaemons));
+            if (effects.Count > 0) ArenaHazards.RetireObjects(area, [.. effects.Select(f => f.Id)]);
+            adds.Clear();
+            gauntletAdds.Clear();
+            gauntletDaemons.Clear();
+            cliffDaemons.Clear();
+            effects.Clear();
+            hits.Clear();
+            hoofBurns.Clear();
         }
 
         public async Task Step(Player runner, double now)
@@ -187,6 +245,8 @@ internal sealed class AbberathEncounter : IEncounter
             // area broadcast once per frame and ahead of gatesInit, so a first engagement sends marker creates first.
             if (jumpOutMarkers.Count > 0)
                 await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
+            if (meteorAiMarkers.Count > 0)
+                await BindSceneMarkers(runner, meteorAiMarkers, "[Abberath] meteor AI target");
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             hoofBurns.RemoveAll(b => now >= b.Ends);
@@ -195,12 +255,17 @@ internal sealed class AbberathEncounter : IEncounter
             {
                 gatesInit = true;
                 bool alreadyRetreated = runner.Instance.HasState(PhaseFlag(PhaseKey, 0));
+                bool p2Defeated = runner.Instance.HasState(PhaseFlag(PhaseKey, 1));
+                bool started = IsStarted(runner.Instance, PhaseKey);
                 p1Retreated = alreadyRetreated;
+                foreach (var gp in exteriorDoors)
+                    if (await CreateOrAdoptGate(runner, DoorExteriorType, gp, startLocked: started && !p2Defeated, lockedState: 2, unlockedState: 1) is { } g)
+                        exteriorGates.Add(g);
                 foreach (var gp in phase1Doors)
-                    if (await CreateGate(runner, DoorPhase1Type, gp, startLocked: !alreadyRetreated, lockedState: 1, unlockedState: 2) is { } g)
+                    if (await CreateOrAdoptGate(runner, DoorPhase1Type, gp, startLocked: !alreadyRetreated && !p2Defeated, lockedState: 1, unlockedState: 2) is { } g)
                         p1Gates.Add(g);
                 foreach (var gp in phase2Doors)
-                    if (await CreateGate(runner, DoorPhase2Type, gp, startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
+                    if (await CreateOrAdoptGate(runner, DoorPhase2Type, gp, startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
                         p2Gates.Add(g);
             }
 
@@ -211,6 +276,7 @@ internal sealed class AbberathEncounter : IEncounter
             {
                 p1Id = p1Entry.Key;
                 p1Seen = true;
+                p1.NoRewards = true;
                 lastP1Pos = p1.Walk.Position(now);
                 p1Level = p1.Level;
                 if (Alive(p1))
@@ -228,18 +294,30 @@ internal sealed class AbberathEncounter : IEncounter
             if (p2Entry.Value is { } p2)
             {
                 p2Id = p2Entry.Key;
+                p2Seen = true;
+                if (p1Level == 0) p1Level = p2.Level;
                 if (Alive(p2))
                     await StepPhase2(runner, p2, now);
                 else if (!cleaned)
                     await Cleanup(runner);
+            }
+            else if (p2Seen && !cleaned)
+            {
+                await Cleanup(runner);
             }
             else if (p1Retreated && !cleaned)
             {
                 await EnsurePhase2Spawned(runner, lastP1Pos, p1Level, now);
             }
 
+            if (p1Retreated && !cleaned)
+                await StepCanyonGauntlet(runner, ResolveLevel(p1Level), now);
+
             await StepBurnGround(runner, p2Entry.Value ?? p1Entry.Value, now);
         }
+
+        static byte ResolveLevel(byte level) =>
+            level > 0 ? level : (byte)Math.Clamp(Game.Packs.For(Area)?.AreaLevel ?? 60, 1, 100);
 
         async Task StepPhase1(Player runner, SpawnedMonster boss, double now)
         {
@@ -265,6 +343,7 @@ internal sealed class AbberathEncounter : IEncounter
                 boss.Aggro = true;
                 boss.NoRewards = true;
                 MarkStarted(runner.Instance, PhaseKey);
+                foreach (var g in exteriorGates) await SetGateLocked(runner, g, true);
                 await BindEffects(runner, p1Id, boss, Phase1Effects);
                 await EnsureBossBar(runner, p1Id, boss);
                 nextHoofAt = now + 0.8;
@@ -295,7 +374,7 @@ internal sealed class AbberathEncounter : IEncounter
                 }
             }
             nextP2SpawnAt = now + 2.0;
-            if (level == 0) level = (byte)Math.Clamp(Game.Packs.For(Area)?.AreaLevel ?? 60, 1, 100);
+            level = ResolveLevel(level);
             var anchor = fromPos;
             if (anchor == default)
             {
@@ -316,8 +395,9 @@ internal sealed class AbberathEncounter : IEncounter
             if (Game.Monsters.Find(Phase2) is { Supported: true, Id: Phase2 } v2)
             {
                 var p2Spot = PickPhase2Spot(runner, anchor);
+                int p2LifePercent = SavedPhase2LifePercent(runner.Instance);
                 uint id = await Game.SpawnMonster(runner, v2, level, MonsterRarity.Unique, p2Spot.X, p2Spot.Y,
-                    lifePercent: 100, instanceOwned: true,
+                    lifePercent: p2LifePercent, instanceOwned: true,
                     owned: (_, m) => { m.Aggro = true; m.EntranceGrace = false; });
                 if (id != 0)
                 {
@@ -328,10 +408,21 @@ internal sealed class AbberathEncounter : IEncounter
             Console.WriteLine("[gateway] Abberath Phase 2 spawn failed; retrying");
         }
 
+        static int SavedPhase2LifePercent(InstanceState instance) =>
+            instance.ContentState.TryGetValue(Phase2LifePercentKey, out var raw)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pct)
+                ? Math.Clamp(pct, 1, 99)
+                : DefaultPhase2LifePercent;
+
         async Task CompletePhase1Retreat(Player runner, SpawnedMonster? boss, (int X, int Y) pos, byte level, double now, bool castHide)
         {
             if (p1Retreated) return;
             p1Retreated = true;
+            // Preserve Phase 1's remaining life fraction across the canyon handoff (persisted across reload/re-entry).
+            int lifePct = boss is { MaxLife: > 0, Life: > 0 }
+                ? Math.Clamp((int)Math.Round(boss.Life * 100.0 / boss.MaxLife), 1, 99)
+                : DefaultPhase2LifePercent;
+            runner.Instance.ContentState[Phase2LifePercentKey] = lifePct.ToString(CultureInfo.InvariantCulture);
             MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
             if (castHide && boss is not null)
             {
@@ -340,11 +431,12 @@ internal sealed class AbberathEncounter : IEncounter
                 await SpawnTimedEffect(runner, effects, pos, JumpOutArt, now + 1.6, scale: 1.3f);
             }
 
-            // Unlock canyon exit door
+            // Unlock canyon exit door; exterior doors stay locked until Phase 2 defeat.
             foreach (var g in p1Gates) await SetGateLocked(runner, g, false);
 
-            // Spawn Goatmen canyon ambush (NoRewards = true)
-            await SpawnGoatAmbush(runner, level, pos, goatSpawners, count: 5);
+            // Fallback ambush only when boss_connector.arm GauntletGoatSpawner placements are absent.
+            if (gauntletGoatSpawners.Count == 0)
+                await SpawnGoatAmbush(runner, ResolveLevel(level), pos, goatSpawners, count: 5);
 
             // Spawn Abberath2 in bossphase2.arm if not already present
             await EnsurePhase2Spawned(runner, pos, level, now);
@@ -366,7 +458,80 @@ internal sealed class AbberathEncounter : IEncounter
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
                 });
             }
-            Console.WriteLine("[gateway] Abberath Phase 1 retreated into canyon; DoorAbberathPhase1 opened & Goatmen ambush spawned");
+            Console.WriteLine($"[gateway] Abberath Phase 1 retreated at {lifePct}% HP; DoorAbberathPhase1 opened & canyon gauntlet armed");
+        }
+
+        async Task StepCanyonGauntlet(Player runner, byte level, double now)
+        {
+            if (gauntletGoatSpawners.Count == 0 && cliffBombSpots.Count == 0) return;
+            var livingPlayers = ActivePlayers(runner)
+                .Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p))
+                .Select(p => (Player: p, Pos: p.Walk.Position(now)))
+                .ToArray();
+            if (livingPlayers.Length == 0) return;
+
+            gauntletAdds.RemoveWhere(id => !runner.Area.Monsters.TryGetValue(id, out var m) || !Alive(m));
+            if (gauntletGoatSpawners.Count > 0 && now >= nextGauntletWaveAt && gauntletAdds.Count < MaxLivingGauntletAdds)
+            {
+                var dueSpawners = gauntletGoatSpawners
+                    .Where(spot => !runner.Instance.HasState(GauntletSpawnerFlag(spot)))
+                    .Select(spot => (Spot: spot, Dist: livingPlayers.Min(p => Distance(p.Pos, spot))))
+                    .Where(entry => entry.Dist <= 82)
+                    .OrderBy(entry => entry.Dist)
+                    .Take(Math.Min(MaxGauntletWavePerStep, MaxLivingGauntletAdds - gauntletAdds.Count))
+                    .ToArray();
+                if (dueSpawners.Length > 0)
+                {
+                    nextGauntletWaveAt = now + 1.5;
+                    foreach (var (spot, _) in dueSpawners)
+                    {
+                        if (stopped || cleaned) break;
+                        runner.Instance.SetState(GauntletSpawnerFlag(spot));
+                        await SpawnAdd(runner, GoatGauntlet, level, spot, p2Id != 0 ? p2Id : p1Id, gauntletAdds,
+                            ownedCurrent: () => !stopped && !cleaned);
+                    }
+                }
+            }
+
+            if (cliffBombSpots.Count == 0) return;
+            foreach (var spot in cliffBombSpots)
+            {
+                if (stopped || cleaned) break;
+                var nearest = livingPlayers.MinBy(p => Distance(p.Pos, spot));
+                double dist = Distance(nearest.Pos, spot);
+                if (dist > 85) continue;
+
+                if (!cliffDaemons.TryGetValue(spot, out var daemon)
+                    || !runner.Area.Monsters.TryGetValue(daemon.Id, out var dm) || !Alive(dm))
+                {
+                    uint did = await SpawnAdd(runner, CliffBombDaemon, level, spot, p2Id != 0 ? p2Id : p1Id,
+                        gauntletDaemons, friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !cleaned, unrisen: null, scripted: true, onAdmitted: null);
+                    if (did == 0 || !runner.Area.Monsters.TryGetValue(did, out dm)) continue;
+                    dm.ExcludedFromRemaining = true;
+                    SetInvulnerable(runner, did, dm, true, CannotBeDamagedBuff);
+                    await BindEffects(runner, did, dm, [CliffBombFirestorm]);
+                    daemon = new CliffDaemonState(did, now + 1.0 + Rng.NextDouble() * 0.8);
+                    cliffDaemons[spot] = daemon;
+                    continue;
+                }
+
+                if (dist > 72 || now < daemon.NextBombAt || !CanAct(dm, now)) continue;
+                daemon.NextBombAt = now + 3.8 + Rng.NextDouble() * 1.4;
+                var drop = RingSpot(runner, nearest.Pos, Rng.NextDouble() * Math.Tau, Rng.Next(0, 9));
+                if (await CastAction(runner, daemon.Id, dm, CliffBombFirestorm, drop, 1.8, now,
+                    "[Abberath] Cliff Bomb") is { } gen)
+                {
+                    var atk = ElementalSpellAttack(dm, DamageType.Fire, 0.85, 10);
+                    for (int s = 0; s < 3; s++)
+                    {
+                        var burst = s == 0 ? drop : RingSpot(runner, drop, Rng.NextDouble() * Math.Tau, 6);
+                        double impactAt = now + 0.65 + s * 0.4;
+                        await SpawnTimedEffect(runner, effects, burst, FireballSmallArt, impactAt + 0.1, scale: 1.0f);
+                        hits.Add(new(impactAt, daemon.Id, dm, burst, 10.0, atk, gen, CliffBombArt, 1.1f));
+                    }
+                }
+            }
         }
 
         // AbberathHide[6753] (ActionType 704, ActiveSkillTargetTypes=[15]): OnStart dereferences targetEntity+0x8
@@ -393,6 +558,7 @@ internal sealed class AbberathEncounter : IEncounter
                 lastBossPos = pos;
                 boss.Aggro = true;
                 boss.EntranceGrace = false;
+                foreach (var g in exteriorGates) await SetGateLocked(runner, g, true);
                 await BindEffects(runner, p2Id, boss, Phase2Effects);
                 await EnsureBossBar(runner, p2Id, boss);
                 nextHoofAt = now + 0.8;
@@ -424,23 +590,29 @@ internal sealed class AbberathEncounter : IEncounter
             if (now >= nextHellfireAt)
             {
                 nextHellfireAt = now + 9.5;
-                int effect = 6140 + (hellfirePattern++ % 5);
+                int lane = hellfirePattern++ % 5;
+                int effect = 6140 + lane;
                 var aim = target.Walk.Position(now);
-                // Cover the last meteor at 1.73s so the next action cannot bump ActionGeneration and drop it.
-                if (await CastAction(runner, p2Id, boss, effect, aim, 1.8, now, $"[Abberath2] Hellfire Barrage {effect}") is { } gen)
+                var laneTargets = meteorAiByLane[lane].Concat(meteorMarkersByLane[lane]).Distinct().ToList();
+                int dropCount = Math.Max(5, laneTargets.Count);
+                // Cover the last meteor so the next action cannot bump ActionGeneration and drop it.
+                double castHold = Math.Max(1.8, 0.9 + dropCount * 0.22);
+                if (await CastAction(runner, p2Id, boss, effect, aim, castHold, now, $"[Abberath2] Hellfire Barrage {effect}") is { } gen)
                 {
                     var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.15, 11);
                     double sweepAngle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
                     double perpX = -Math.Sin(sweepAngle), perpY = Math.Cos(sweepAngle);
-                    for (int i = -2; i <= 2; i++)
+                    for (int i = 0; i < dropCount; i++)
                     {
-                        var drop = meteorMarkers.Count >= 5
-                            ? meteorMarkers[(i + 2) % meteorMarkers.Count]
-                            : WalkableNear(runner, (
-                                (int)Math.Round(aim.X + perpX * (i * 9)),
-                                (int)Math.Round(aim.Y + perpY * (i * 9))));
-                        await SpawnTimedEffect(runner, effects, drop, FireballSmallArt, now + 0.9 + (i + 2) * 0.22, scale: 1.15f);
-                        hits.Add(new(now + 0.85 + (i + 2) * 0.22, p2Id, boss, drop, 10.5, atk, gen, CliffBombArt, 1.15f));
+                        var drop = i < laneTargets.Count
+                            ? laneTargets[i]
+                            : meteorMarkers.Count >= 5
+                                ? meteorMarkers[i % meteorMarkers.Count]
+                                : WalkableNear(runner, (
+                                    (int)Math.Round(aim.X + perpX * ((i - 2) * 9)),
+                                    (int)Math.Round(aim.Y + perpY * ((i - 2) * 9))));
+                        await SpawnTimedEffect(runner, effects, drop, FireballSmallArt, now + 0.9 + i * 0.22, scale: 1.15f);
+                        hits.Add(new(now + 0.85 + i * 0.22, p2Id, boss, drop, 10.5, atk, gen, CliffBombArt, 1.15f));
                     }
                     return;
                 }
@@ -562,12 +734,20 @@ internal sealed class AbberathEncounter : IEncounter
         async Task Cleanup(Player runner)
         {
             cleaned = true;
+            MarkPhaseCompleted(runner.Instance, PhaseKey, 1);
             hits.Clear();
             hoofBurns.Clear();
+            foreach (var g in exteriorGates) await SetGateLocked(runner, g, false);
             foreach (var g in p1Gates) await SetGateLocked(runner, g, false);
             foreach (var g in p2Gates) await SetGateLocked(runner, g, false);
-            await RetireMonsters(runner, adds);
+            foreach (uint did in gauntletDaemons)
+                if (runner.Area.Monsters.TryGetValue(did, out var dm))
+                    SetInvulnerable(runner, did, dm, false, CannotBeDamagedBuff);
+            await RetireMonsters(runner, adds.Concat(gauntletAdds).Concat(gauntletDaemons));
             adds.Clear();
+            gauntletAdds.Clear();
+            gauntletDaemons.Clear();
+            cliffDaemons.Clear();
             await ClearAllEffects(runner, effects);
             foreach (var p in ActivePlayers(runner))
                 if (encounter.TryExposure(p, out var e)) e.Last = double.NaN;
