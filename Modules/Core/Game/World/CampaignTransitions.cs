@@ -154,16 +154,9 @@ public static partial class Game
     static async Task CheckSilkSinsIntro(Player player)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-        if (player.Instance is not { } instance || !HasQuestObjectsModule(player)) return;
+        if (player.Instance is not { } instance) return;
         var stamp = SilkSinsIntroStamps.GetOrCreateValue(player);
         if (ReferenceEquals(stamp.SpokenInstance, instance)) return;
-        if (!ClientHasQuestFlag(player, "a7q3-SpawnSilk") || ClientHasQuestFlag(player, "a7q1-UsedKey")) return;
-        string spokenFlag = Quests.InstanceFlag($"silk-sins-intro:{CharacterName(player)}");
-        if (instance.HasState(spokenFlag))
-        {
-            stamp.SpokenInstance = instance;
-            return;
-        }
         uint silkId = 0;
         int sx = 0, sy = 0;
         lock (player.Npcs)
@@ -180,6 +173,10 @@ public static partial class Game
         if (silkId == 0) return;
         var at = player.Walk.Position(AreaTime(player));
         if (Dist(at, (sx, sy)) > Quests.SightRange) return;
+        if (!HasQuestObjectsModule(player)
+            || !ClientHasQuestFlag(player, "a7q3-SpawnSilk")
+            || ClientHasQuestFlag(player, "a7q1-UsedKey")) return;
+        string spokenFlag = Quests.InstanceFlag($"silk-sins-intro:{CharacterName(player)}");
         stamp.SpokenInstance = instance;
         if (!instance.SetState(spokenFlag)) return;
         ushort npcRow = VoiceLines.NpcRow(SilkSinsNpc) ?? SilkSinsNpcRowFallback;

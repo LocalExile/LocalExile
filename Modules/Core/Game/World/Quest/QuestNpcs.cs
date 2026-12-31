@@ -85,12 +85,23 @@ public static partial class Game
 
     static string NpcAppearanceKey(string variety) => "quest-npc-kill:" + variety;
 
-    static void TrackSinTimer(InstanceState instance, string npcType, int delta)
+    static bool TryStartSinTimer(InstanceState instance, string npcType)
     {
         var counts = ActiveSinTimers.GetOrCreateValue(instance);
         lock (counts)
         {
-            int next = counts.GetValueOrDefault(npcType) + delta;
+            if (counts.GetValueOrDefault(npcType) > 0) return false;
+            counts[npcType] = 1;
+            return true;
+        }
+    }
+
+    static void ReleaseSinTimer(InstanceState instance, string npcType)
+    {
+        if (!ActiveSinTimers.TryGetValue(instance, out var counts)) return;
+        lock (counts)
+        {
+            int next = counts.GetValueOrDefault(npcType) - 1;
             if (next <= 0) counts.Remove(npcType);
             else counts[npcType] = next;
         }
@@ -141,16 +152,83 @@ public static partial class Game
         return true;
     }
 
+    static bool TryGetPendingSin(InstanceState instance, string npcType, out long arriveUtcMs, out long completeUtcMs,
+        out string varietyId, out (int X, int Y) at)
+    {
+        arriveUtcMs = completeUtcMs = 0;
+        varietyId = "";
+        at = default;
+        return instance.ContentState.TryGetValue(SinPendingKey(npcType), out var raw)
+            && TryParsePendingSin(raw, out arriveUtcMs, out completeUtcMs, out varietyId, out at);
+    }
+
+    static Player? LiveAreaViewer(InstanceState instance, string area)
+    {
+        foreach (var viewer in instance.PlayersSnapshot)
+            if (!viewer.Closed && !viewer.LeavingArea && viewer.Connection.PlayerSent
+                && ReferenceEquals(viewer.Instance, instance) && viewer.Layout.Id == area)
+                return viewer;
+        return null;
+    }
+
+    static async Task EnsureSinAppearedForViewers(InstanceState instance, string area, string varietyId, string npcType,
+        (int X, int Y) at, bool completed, string why)
+    {
+        if (Npcs.Find(npcType) is not { Supported: true } foundNpc || foundNpc.Id != npcType) return;
+        foreach (var viewer in instance.PlayersSnapshot)
+        {
+            if (viewer.Closed || viewer.LeavingArea || !viewer.Connection.PlayerSent
+                || !ReferenceEquals(viewer.Instance, instance) || viewer.Layout.Id != area)
+                continue;
+            var rule = QuestsOf(viewer).AppearOnKill(area, varietyId).FirstOrDefault(r => r.NpcType == npcType);
+            if (rule is null) continue;
+            bool added = false;
+            lock (viewer.QuestNpcs)
+            {
+                if (!viewer.QuestNpcs.Any(c => c.Npc.Id == npcType && (c.Appears is not null || c.Id != 0)))
+                {
+                    var (x, y) = viewer.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? viewer.Layout.Near(at) : at;
+                    byte startState = completed || instance.HasState(SinEntranceCompletedFlag(npcType))
+                        ? NpcTransitionStates(foundNpc) : (byte)1;
+                    viewer.QuestNpcs.Add(AppearingNpc(area, rule, foundNpc with { TransitionState = startState }, x, y));
+                    added = true;
+                }
+            }
+            if (added)
+                await UpdateQuestNpcs(viewer, why);
+        }
+    }
+
+    static async Task CompleteSinForAllViewers(InstanceState instance, string area, string npcType, string why)
+    {
+        instance.SetState(SinEntranceCompletedFlag(npcType));
+        foreach (var viewer in instance.PlayersSnapshot)
+        {
+            if (viewer.Closed || viewer.LeavingArea || !viewer.Connection.PlayerSent
+                || !ReferenceEquals(viewer.Instance, instance) || viewer.Layout.Id != area)
+                continue;
+            uint sid = 0;
+            SpawnedNpc? spawned = null;
+            lock (viewer.Npcs)
+            {
+                foreach (var (id, s) in viewer.Npcs)
+                    if (s.Npc.Id == npcType) { sid = id; spawned = s; break; }
+            }
+            if (sid != 0 && spawned is not null)
+                await CompleteSinNpcEntrance(viewer, sid, spawned, why);
+        }
+    }
+
     /// <summary>Resumes any pending Sin arrival or entrance completion whose <see cref="AreaDelay"/> was dropped by a
     /// module hot-reload or viewer departure, using deadlines persisted in <see cref="InstanceState.ContentState"/>.</summary>
     internal static async Task ReconcilePendingSinEntrances(Player player)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Paused) return;
-        if (player.Instance is not { } instance || !instance.HasState(SinPendingAnyFlag)) return;
-        List<(string Key, string NpcType, string Raw)> pending = [];
+        if (player.Instance is not { } instance || !instance.HasState(SinPendingAnyFlag) || !IsMonsterRunner(player)) return;
+        List<(string NpcType, string Raw)> pending = [];
         foreach (var (key, raw) in instance.ContentState)
             if (key.StartsWith(SinPendingPrefix, StringComparison.Ordinal))
-                pending.Add((key, key[SinPendingPrefix.Length..], raw));
+                pending.Add((key[SinPendingPrefix.Length..], raw));
         if (pending.Count == 0)
         {
             instance.ClearState(SinPendingAnyFlag);
@@ -158,7 +236,7 @@ public static partial class Game
         }
         long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         string area = player.Layout.Id;
-        foreach (var (_, npcType, raw) in pending)
+        foreach (var (npcType, raw) in pending)
         {
             if (HasLiveSinTimer(instance, npcType)) continue;
             if (!TryParsePendingSin(raw, out long arriveUtcMs, out long completeUtcMs, out string varietyId, out var at))
@@ -169,48 +247,20 @@ public static partial class Game
             if (nowUtcMs < arriveUtcMs) continue;
             bool done = nowUtcMs >= completeUtcMs || instance.HasState(SinEntranceCompletedFlag(npcType));
             if (done) instance.SetState(SinEntranceCompletedFlag(npcType));
-            var rule = QuestsOf(player).AppearOnKill(area, varietyId).FirstOrDefault(r => r.NpcType == npcType);
-            var npc = Npcs.Find(npcType);
-            if (rule is not null && npc is { Supported: true } foundNpc && foundNpc.Id == npcType)
+            await EnsureSinAppearedForViewers(instance, area, varietyId, npcType, at, done,
+                $"{npcType.Split('/')[^1]} arrives (reconciled)");
+            if (done)
             {
-                foreach (var viewer in CampaignBossHelpers.ActivePlayers(player))
-                {
-                    if (viewer.Layout.Id != area) continue;
-                    bool added = false;
-                    lock (viewer.QuestNpcs)
-                    {
-                        if (!viewer.QuestNpcs.Any(c => c.Npc.Id == npcType && (c.Appears is not null || c.Id != 0)))
-                        {
-                            var (x, y) = viewer.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? viewer.Layout.Near(at) : at;
-                            byte startState = done ? NpcTransitionStates(foundNpc) : (byte)1;
-                            viewer.QuestNpcs.Add(AppearingNpc(area, rule, foundNpc with { TransitionState = startState }, x, y));
-                            added = true;
-                        }
-                    }
-                    if (added)
-                        await UpdateQuestNpcs(viewer, $"{foundNpc.Name} arrives (reconciled)");
-                    if (done && !viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Instance, instance))
-                    {
-                        uint sid = 0;
-                        SpawnedNpc? spawned = null;
-                        lock (viewer.Npcs)
-                        {
-                            foreach (var (id, s) in viewer.Npcs)
-                                if (s.Npc.Id == npcType) { sid = id; spawned = s; break; }
-                        }
-                        if (sid != 0 && spawned is not null)
-                            await CompleteSinNpcEntrance(viewer, sid, spawned, "Sin entrance complete (reconciled)");
-                    }
-                }
+                await CompleteSinForAllViewers(instance, area, npcType, "Sin entrance complete (reconciled)");
+                ClearPendingSin(instance, npcType);
             }
-            if (done) ClearPendingSin(instance, npcType);
         }
     }
 
     // A character's old kill flags do not mean a new instance's boss has died. Keep the death site in the instance;
     // corpses are omitted from its saved monster list. When a rule names a fallback room object (AtObject) for a
     // story-critical hand-off (SinInnocence giving a5q6), a fresh instance still places the NPC there until GoneWith
-    // is set. A later visit uses the NPC's completed entrance state.
+    // is set. A later visit uses the NPC's completed entrance state unless a pending arrival/entrance deadline is active.
     public static IEnumerable<QuestNpc> AppearedBefore(Player player, QuestObjectTypes.AreaPlacements? placed = null)
     {
         string area = player.Layout.Id;
@@ -228,6 +278,21 @@ public static partial class Game
                 || Npcs.Find(rule.NpcType) is not { Supported: true } npc || npc.Id != rule.NpcType) continue;
             if (!yielded.Add(rule.NpcType)) continue;
             var (x, y) = player.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? player.Layout.Near(at) : at;
+            if (SinEntranceTiming(rule.NpcType) is not null
+                && !player.Instance.HasState(SinEntranceCompletedFlag(rule.NpcType))
+                && TryGetPendingSin(player.Instance, rule.NpcType, out long arriveUtcMs, out long completeUtcMs, out _, out _))
+            {
+                long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (nowUtcMs < arriveUtcMs) continue;
+                if (nowUtcMs < completeUtcMs)
+                {
+                    if (npc.Components?.Contains("Transitionable") == true)
+                        npc = npc with { TransitionState = 1 };
+                    yield return AppearingNpc(area, rule, npc, x, y);
+                    continue;
+                }
+                player.Instance.SetState(SinEntranceCompletedFlag(rule.NpcType));
+            }
             if (npc.Components?.Contains("Transitionable") == true)
                 npc = npc with { TransitionState = NpcTransitionStates(npc) };
             yield return AppearingNpc(area, rule, npc, x, y);
@@ -311,14 +376,26 @@ public static partial class Game
                         continue;
                     }
                 }
-                else if (c.Appears is not null && SinEntranceTiming(c.Npc.Id) is not null
-                    && npc.TransitionState >= NpcTransitionStates(c.Npc)
-                    && c.Npc.Components?.ToList().IndexOf("InteractionAction") is int iaIdx and >= 0)
+                else if (c.Appears is not null && SinEntranceTiming(c.Npc.Id) is not null)
                 {
-                    await Private(player, () => SendWorldRecord(player, id,
-                        InstanceEntities.ComponentUpdate(id, (byte)iaIdx, [1]),
-                        $"0x02bc quest npc 0x{id:x} {c.Npc.Name} InteractionAction → 1 ({why})"));
-                    if (player.Closed || player.LeavingArea) return;
+                    if (npc.TransitionState >= NpcTransitionStates(c.Npc))
+                    {
+                        if (c.Npc.Components?.ToList().IndexOf("InteractionAction") is int iaIdx and >= 0)
+                        {
+                            await Private(player, () => SendWorldRecord(player, id,
+                                InstanceEntities.ComponentUpdate(id, (byte)iaIdx, [1]),
+                                $"0x02bc quest npc 0x{id:x} {c.Npc.Name} InteractionAction → 1 ({why})"));
+                            if (player.Closed || player.LeavingArea) return;
+                        }
+                    }
+                    else if (player.Instance.HasState(SinEntranceCompletedFlag(c.Npc.Id)))
+                    {
+                        SpawnedNpc? spawned;
+                        lock (player.Npcs) spawned = player.Npcs.GetValueOrDefault(id);
+                        if (spawned is not null)
+                            await CompleteSinNpcEntrance(player, id, spawned, "Sin entrance completed during spawn");
+                        if (player.Closed || player.LeavingArea) return;
+                    }
                 }
                 Console.WriteLine($"[gateway] {player.Connection.Remote} quest npc {c.Npc.Name} ({c.Npc.Id}) appears at ({c.X}, {c.Y}): {why}");
                 // Flags that transitioned it while it was created: their own refresh skipped the claimed candidate, so
@@ -424,44 +501,21 @@ public static partial class Game
         });
     }
 
-    static async Task CompleteSinEntranceAfterDelay(Player viewer, InstanceState instance, string area,
-        QuestNpc appearing, uint sid, double completeDelay, bool trackTimer = true)
+    static async Task CompleteSinEntranceAfterDelay(Player anchor, InstanceState instance, string area,
+        string npcType, double completeDelay, bool ownsTimer)
     {
-        bool SameSinContext() => CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
-            && ReferenceEquals(viewer.Instance, instance) && viewer.Layout.Id == area;
-        if (trackTimer) TrackSinTimer(instance, appearing.Npc.Id, +1);
         try
         {
-            await AreaDelay(viewer, completeDelay);
+            await AreaDelay(LiveAreaViewer(instance, area) ?? anchor, completeDelay);
             if (!CurrentGameWork) return;
-            instance.SetState(SinEntranceCompletedFlag(appearing.Npc.Id));
-            if (SameSinContext())
-            {
-                bool currentCandidate;
-                lock (viewer.QuestNpcs)
-                    currentCandidate = appearing.Id == sid && viewer.QuestNpcs.Contains(appearing);
-                if (currentCandidate)
-                {
-                    SpawnedNpc? spawned;
-                    lock (viewer.Npcs) spawned = viewer.Npcs.GetValueOrDefault(sid);
-                    if (spawned is not null && spawned.Npc.Id == appearing.Npc.Id)
-                        await CompleteSinNpcEntrance(viewer, sid, spawned, "Sin entrance complete");
-                }
-            }
-            bool anyRemaining = false;
-            foreach (var p in CampaignBossHelpers.ActivePlayers(viewer))
-            {
-                lock (p.Npcs)
-                    if (p.Npcs.Values.Any(n => n.Npc.Id == appearing.Npc.Id && n.State < NpcTransitionStates(n.Npc)))
-                    { anyRemaining = true; break; }
-            }
-            if (!anyRemaining) ClearPendingSin(instance, appearing.Npc.Id);
+            await CompleteSinForAllViewers(instance, area, npcType, "Sin entrance complete");
+            ClearPendingSin(instance, npcType);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
             or SocketException or OperationCanceledException) { }
         finally
         {
-            if (trackTimer) TrackSinTimer(instance, appearing.Npc.Id, -1);
+            if (ownsTimer) ReleaseSinTimer(instance, npcType);
         }
     }
 
@@ -482,7 +536,7 @@ public static partial class Game
         async Task Show(Player viewer)
         {
             string area = viewer.Layout.Id;
-            List<(QuestNpc Appearing, double CompleteDelay)>? pendingSinCompletions = null;
+            List<(string NpcType, double CompleteDelay)>? pendingSinCompletions = null;
             foreach (var rule in QuestsOf(viewer).AppearOnKill(area, variety.Id))
             {
                 if (Npcs.Find(rule.NpcType) is not { Supported: true } npc || npc.Id != rule.NpcType)
@@ -535,34 +589,30 @@ public static partial class Game
                         // Unholy Trio Sins arrive ~1 s after boss death without delaying kill commit or loot.
                         if (!instance.HasState(SinEntranceCompletedFlag(rule.NpcType)))
                             RecordPendingSin(instance, rule.NpcType, arriveDelay, completeDelay, variety.Id, at);
-                        bool SameSinContext() => CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
-                            && ReferenceEquals(viewer.Instance, instance) && viewer.Layout.Id == area;
-                        _ = StageSinAppearance();
-                        async Task StageSinAppearance()
+                        if (TryStartSinTimer(instance, rule.NpcType))
                         {
-                            TrackSinTimer(instance, rule.NpcType, +1);
-                            try
+                            _ = StageSinAppearance();
+                            async Task StageSinAppearance()
                             {
-                                await AreaDelay(viewer, arriveDelay);
-                                if (!SameSinContext()) return;
-                                bool completed = instance.HasState(SinEntranceCompletedFlag(rule.NpcType));
-                                byte initialState = completed ? NpcTransitionStates(npc) : (byte)1;
-                                var (x, y) = viewer.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? viewer.Layout.Near(at) : at;
-                                var appearing = AppearingNpc(area, rule, npc with { TransitionState = initialState }, x, y);
-                                lock (viewer.QuestNpcs)
+                                try
                                 {
-                                    if (!SameSinContext() || viewer.QuestNpcs.Any(c => c.Npc.Id == rule.NpcType && (c.Appears is not null || c.Id != 0))) return;
-                                    viewer.QuestNpcs.Add(appearing);
+                                    await AreaDelay(viewer, arriveDelay);
+                                    if (!CurrentGameWork) return;
+                                    bool completed = instance.HasState(SinEntranceCompletedFlag(rule.NpcType));
+                                    await EnsureSinAppearedForViewers(instance, area, variety.Id, rule.NpcType, at,
+                                        completed, $"{variety.Name} died ({npc.Name} arrives)");
+                                    if (completed)
+                                    {
+                                        ClearPendingSin(instance, rule.NpcType);
+                                        return;
+                                    }
+                                    await CompleteSinEntranceAfterDelay(viewer, instance, area, rule.NpcType,
+                                        completeDelay, ownsTimer: false);
                                 }
-                                await UpdateQuestNpcs(viewer, $"{variety.Name} died ({npc.Name} arrives)");
-                                uint sid;
-                                lock (viewer.QuestNpcs) sid = appearing.Id;
-                                if (sid == 0 || completed || !SameSinContext()) return;
-                                await CompleteSinEntranceAfterDelay(viewer, instance, area, appearing, sid, completeDelay, trackTimer: false);
+                                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
+                                    or SocketException or OperationCanceledException) { }
+                                finally { ReleaseSinTimer(instance, rule.NpcType); }
                             }
-                            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
-                                or SocketException or OperationCanceledException) { }
-                            finally { TrackSinTimer(instance, rule.NpcType, -1); }
                         }
                         continue;
                     }
@@ -574,9 +624,8 @@ public static partial class Game
                     {
                         if (viewer.QuestNpcs.Any(c => c.Npc.Id == rule.NpcType && (c.Appears is not null || c.Id != 0))) continue;
                         var (x, y) = viewer.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? viewer.Layout.Near(at) : at;
-                        var appearing = AppearingNpc(area, rule, npc with { TransitionState = startState }, x, y);
-                        viewer.QuestNpcs.Add(appearing);
-                        if (!alreadyDone) (pendingSinCompletions ??= []).Add((appearing, completeDelay));
+                        viewer.QuestNpcs.Add(AppearingNpc(area, rule, npc with { TransitionState = startState }, x, y));
+                        if (!alreadyDone) (pendingSinCompletions ??= []).Add((rule.NpcType, completeDelay));
                     }
                     continue;
                 }
@@ -589,12 +638,9 @@ public static partial class Game
             }
             await UpdateQuestNpcs(viewer, $"{variety.Name} died");
             if (pendingSinCompletions is not null)
-                foreach (var (appearing, completeDelay) in pendingSinCompletions)
-                {
-                    uint sid;
-                    lock (viewer.QuestNpcs) sid = appearing.Id;
-                    if (sid != 0) _ = CompleteSinEntranceAfterDelay(viewer, instance, area, appearing, sid, completeDelay);
-                }
+                foreach (var (npcType, completeDelay) in pendingSinCompletions)
+                    if (TryStartSinTimer(instance, npcType))
+                        _ = CompleteSinEntranceAfterDelay(viewer, instance, area, npcType, completeDelay, ownsTimer: true);
         }
     }
 }
