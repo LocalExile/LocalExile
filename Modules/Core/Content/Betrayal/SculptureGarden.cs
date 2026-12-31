@@ -398,13 +398,15 @@ public sealed partial class BetrayalEncounter
         foreach (var session in sessions) session.Advance();
         long release = sessions.Max(s => s.Runtime.Now);
         int shown = 0;
+        var party = new PartyShot();
         foreach (var session in sessions)
         {
             int epoch = session.Player.IncomingHitEpoch;
             session.Schedule(release, () => !body.Dead && body.Hostile && Current(session.Player)
                 && session.Player.IncomingHitEpoch == epoch && session.Player.PlayerLife > 0, () =>
             {
-                var use = MonsterProjectileUse(session, id, body, hit, shot, body.ActionGeneration,
+                var use = MonsterProjectileUse(session, id, body, party.For(hit, session.Player), shot,
+                    body.ActionGeneration,
                     orderedAim: (origin.X + 20, origin.Y), sequence: sequence, releasedFrom: origin,
                     hideVisual: Interlocked.Exchange(ref shown, 1) != 0);
                 double speed = use.Profile.Speed;

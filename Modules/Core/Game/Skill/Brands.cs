@@ -1907,10 +1907,12 @@ public static partial class Game
     // ---- 4. Wintertide Brand (Stacking Cold DoT + Wintertide's End) -----------------------------------------------------
 
     static double WintertideDpsFor(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats,
-        int stages, double now, PlacedAreaHit? placement, bool totem)
+        int stages, double now, PlacedAreaHit? placement, bool totem,
+        IReadOnlyDictionary<uint, int>? preMerged = null)
     {
-        var caster = placement is null ? playerStats : placement.Device.Offense?.Caster ?? TotemCasterStats(playerStats);
-        var merged = MergeSkillStats(caster, gem.Stats);
+        var caster = placement is null ? playerStats
+            : placement.Device.Offense?.Caster ?? PlacedCasterStats(playerStats);
+        var merged = preMerged ?? MergeSkillStats(caster, gem.Stats);
         int Get(uint key) => merged.GetValueOrDefault(key);
         int Own(string name) => BrandStat(gem.Stats, name);
         double baseDps = Get(Stat.BaseColdDamageToDealPerMinute) / 60.0;
@@ -1927,12 +1929,19 @@ public static partial class Game
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
         {
             more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Cold);
-            if (ArcaneSurgeActive(player, now))
-                more *= Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
+            int surge = gem.Stats.GetValueOrDefault(
+                Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
+            if (surge != 0 && SkillDynamic.RecordBool(SkillDynamicKey.ArcaneSurge, ArcaneSurgeActive(player, now)))
+                more *= Math.Max(0, 1 + surge / 100d);
         }
         more *= LifetapDamageOverTimeMore(player, now, gem.Stats.GetValueOrDefault);
         int inspirationMore = gem.Stats.GetValueOrDefault(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);
-        more *= 1 + Math.Max(0, inspirationMore) * (double)player.SupportGems.InspirationCharges / 100;
+        if (inspirationMore != 0)
+        {
+            int charges = SkillDynamic.RecordInt(
+                SkillDynamicKey.InspirationCharges, player.SupportGems.InspirationCharges);
+            more *= 1 + Math.Max(0, inspirationMore) * (double)charges / 100;
+        }
         if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
             more *= Math.Max(0, 1 + occultistCold / 100.0);
         if (totem)
@@ -2367,7 +2376,8 @@ public static partial class Game
         if (blocked && MonsterBlockedDamagePct(m) == 0 && !HitReaction.CanStun(m, now, blocked: true)) return;
         bool playerHit = placement is null && totem is null;
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem, totem: totem is not null) is not { } inputs) return;
-        if (!playerHit) inputs = inputs with { Caster = TotemCasterStats(inputs.Caster) };
+        if (!playerHit) inputs = inputs with
+            { Caster = totem is not null ? TotemCasterStats(inputs.Caster) : PlacedCasterStats(inputs.Caster) };
         var caster = inputs.Caster;
         if (placement is not null)
         {

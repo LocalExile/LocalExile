@@ -271,7 +271,8 @@ static partial class QuestobjectsRules
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint dropId = player.Instance.Ground.Add(ground, player);
             await SendGroundItem(player, dropId, ground,
-                $"0x02bb trick chest drops {drop.Type.Name} at ({at.X}, {at.Y})", justDropped: true);
+                $"0x02bb trick chest drops {ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name} " +
+                    $"at ({at.X}, {at.Y})", justDropped: true);
         }
     }
 

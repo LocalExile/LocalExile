@@ -744,7 +744,8 @@ public static partial class VaalSideAreas
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
             if (id == 0) continue;
-            placed.Add((id, ground, $"Vaal Vessel drops {drop.Type.Name}"));
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            placed.Add((id, ground, $"Vaal Vessel drops {name}"));
         }
         if (placed.Count > 0)
             await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds,

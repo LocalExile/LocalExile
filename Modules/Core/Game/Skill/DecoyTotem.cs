@@ -275,15 +275,26 @@ public static partial class Game
             return;
         }
         if (totem.EncounterDecoy) return;
-        await SendMonsterAction(player, id, attacker, action, () =>
+        MeleeSplashStrike? splash = null;
+        try
         {
-            double now = AreaTime(player);
-            var from = attacker.Walk.Position(now);
-            if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
-                || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence)) return null;
-            return InstanceProtocol.ActionHit(id, sequence, totem.Id, flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
-                code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
-        });
+            await SendMonsterAction(player, id, attacker, action, () =>
+            {
+                double now = AreaTime(player);
+                var from = attacker.Walk.Position(now);
+                var pending = MonsterSplashStrike(player, id, attacker, attack, totem.At, totem.Id, sequence);
+                if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
+                    || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence)) return null;
+                splash = pending;
+                return InstanceProtocol.ActionHit(id, sequence, totem.Id,
+                    flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
+                    code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
+            });
+        }
+        finally
+        {
+            await MonsterMeleeSplash(player, splash);
+        }
     }
 
     public static bool DecoyTakeHitLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
@@ -555,7 +566,8 @@ public static partial class Game
         {
             var conversions = new Dictionary<uint, int>();
             AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
-            rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+            rolled = MonsterModEffects.ConvertHit(rolled,
+                DamageStats.Conversion(conversions, Stats, attack: true));
         }
         rolled = LimitMonsterHitTypes(rolled, attack, attacker.Effects);
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
@@ -692,11 +704,14 @@ public static partial class Game
             chance = Math.Max(100, chance);
         if (chance <= 0) return;
 
+        bool spellHit = !attackHit && attack.Spell && !attack.Secondary;
         double increased = (double)Get(Stat.DamageOverTimePlusPct) + Get(Stat.BaseAilmentDamagePlusPct)
-            + (attackHit ? Get(Stat.AttackAilmentDamagePlusPct) : 0)
+            + (attackHit ? Get(Stat.AttackAilmentDamagePlusPct)
+                : spellHit ? Get(Stat.DamageOverTimePlusPctWithSpells) : 0)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.BasePoisonDamagePlusPct);
         long multiplier = (long)Get(Stat.DotMultiplierPlus) + Get(Stat.AilmentDotMultiplierPlus)
-            + (attackHit ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
+            + (attackHit ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks)
+                : spellHit ? Get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0);
         double DotFactor(uint typed, uint ailment, uint crit) =>
             Math.Max(0, 1 + (multiplier + Get(typed) + Get(ailment)
                 + (critical ? 30L + Get(Stat.CriticalAilmentDotMultiplierPlus) + Get(crit) : 0)) / 100d);

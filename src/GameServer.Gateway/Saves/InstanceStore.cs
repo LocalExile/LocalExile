@@ -106,6 +106,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
         }
         if (removed is null) return false;
         InstanceEvents.RunInstanceClosing(removed);
+        removed.ReleaseForClose();
         return true;
     }
 
@@ -203,19 +204,29 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     static void NotifyClosing(List<InstanceState>? evicted)
     {
         if (evicted is null) return;
-        foreach (var state in evicted) InstanceEvents.RunInstanceClosing(state);
+        foreach (var state in evicted)
+        {
+            InstanceEvents.RunInstanceClosing(state);
+            state.ReleaseForClose();
+        }
     }
 
     /// <summary>A connection left the instance; the lifetime starts when the last one leaves.</summary>
     public void Leave(InstanceState state)
     {
+        bool empty;
         lock (_instances)
-            if (--state.Connections == 0)
+        {
+            empty = --state.Connections == 0;
+            if (empty)
             {
                 state.EmptySince = clock.GetUtcNow();
                 // Release the ~11 MB layout pin while empty; ServerLevels.Generated provides the bounded 8-level LRU cache.
                 state.ReleasePreparedLayout();
             }
+        }
+        if (empty)
+            state.World.TrimIdle();
     }
 
     sealed class EmptyDisposable : IDisposable
@@ -562,6 +573,15 @@ public sealed partial class InstanceState
         }
     }
 
+    /// <summary>Releases retained layout, encounter snapshots and world collections after the instance
+    /// closes.</summary>
+    internal void ReleaseForClose()
+    {
+        ClearPreparedLayout();
+        ContentState.Clear();
+        World.ReleaseOnClose();
+    }
+
     /// <summary>The area stats the instance is played with, or null before its first connection composed them.</summary>
     public IReadOnlyDictionary<uint, int>? KeptAreaStats
     {
@@ -570,7 +590,7 @@ public sealed partial class InstanceState
 
     public InstanceGround Ground { get; } = new();
     /// <summary>The instance's monsters, clock and object ids, shared by every connection in it.</summary>
-    public InstanceWorld World { get; } = new();
+    public InstanceWorld World { get; }
     /// <summary>The living monsters as the last connection left them (issue #12), or null before the first connection
     /// placed the area's packs.</summary>
     public volatile List<SavedMonster>? Monsters;
@@ -1067,6 +1087,10 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
     /// planned one, its mods are not rolled and its life is full.</summary>
     public bool Planned { get; init; }
 
+    /// <summary><see cref="Life"/> is what the conversion to Energy Shield left (SpawnedMonster.LifeConvertedToShield):
+    /// the next entry converts as this says, whatever monster_es_enabled is then.</summary>
+    public bool LifeConvertedToShield { get; init; }
+
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when standalone).</summary>
     public int PackId { get; init; }
     public bool DropsAreaCard { get; init; }
@@ -1083,6 +1107,10 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
     public ushort ActorBuild { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int[]? OwnedSkillEffects { get; init; }
+
+    /// <summary>The monolith that released it (SpawnedMonster.ReleasedFromMonolith): the next entry gives it that
+    /// monolith's skills again and links the two.</summary>
+    public int? ReleasedFromMonolith { get; init; }
 
     public sealed class StateMachineSnapshotConverter : System.Text.Json.Serialization.JsonConverter<StateMachineData>
     {
@@ -1119,7 +1147,8 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
                 ExcludedFromRemaining = m.ExcludedFromRemaining, RestoreAtEntry = m.RestoreAtEntry,
                 TerrainBlocked = shown?.TerrainBlocked ?? false, Rotation = shown?.Rotation ?? 0,
                 CurrentAction = m.Scripted ? shown?.CurrentAction : null, Equipped = shown?.Equipped, ActorBuild = shown?.MercenaryBuild ?? 0,
-                OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(),
+                OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(), LifeConvertedToShield = m.LifeConvertedToShield,
+                ReleasedFromMonolith = m.ReleasedFromMonolith,
             };
         })];
     }

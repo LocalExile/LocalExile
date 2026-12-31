@@ -49,6 +49,7 @@ public static class HideoutUnlockCatalog
         IReadOnlyDictionary<string, HideoutNpcUnlock> NpcsByHideoutId,
         IReadOnlyDictionary<string, HideoutNpcUnlock> NpcsByRegularId,
         IReadOnlyList<FixedDoodadUnlock> Doodads,
+        IReadOnlyDictionary<string, FixedDoodadUnlock> DoodadsById,
         IReadOnlyDictionary<int, IReadOnlyList<AwardEntry>> AwardsByLeagueFlag,
         IReadOnlyDictionary<int, IReadOnlyList<AwardEntry>> AwardsByQuestFlag,
         IReadOnlySet<int> HideoutLeagueFlags,
@@ -97,6 +98,9 @@ public static class HideoutUnlockCatalog
 
     public static HideoutNpcUnlock? HideoutNpcByRegularId(string regularNpcId) =>
         Current.NpcsByRegularId.GetValueOrDefault(regularNpcId);
+
+    public static FixedDoodadUnlock? FixedDoodadById(string id) =>
+        Current.DoodadsById.GetValueOrDefault(id);
 
     public static IReadOnlyList<AwardEntry> AwardsForLeagueFlag(int leagueFlag) =>
         Current.AwardsByLeagueFlag.TryGetValue(leagueFlag, out var list) ? list : [];
@@ -242,6 +246,7 @@ public static class HideoutUnlockCatalog
             byHideoutId,
             byRegularId,
             doodads,
+            doodadsById,
             awardsByLqf.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<AwardEntry>)kv.Value),
             awardsByQf.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<AwardEntry>)kv.Value),
             hideoutLqfs,

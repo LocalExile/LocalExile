@@ -983,14 +983,19 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
   path reads the virtual base when the action starts. (The King crash first put down to this, `0xc0000005` at
   `0x19e37bf`, is `GeometryChannelBase::StartChannelling` reading a missing GeometryChannel row:
   [king-in-the-mists](../game/king-in-the-mists.md).)
+- **Harbinger trigger cascades** (Storm Call, Upheaval).
+  The actor's `0x1ab` aims at its target, and each spike, the first included, is a triggered `0x1ce` with its cell.
+  When the `0x1ab` is not sent, the skill lands once, as without a cascade.
+  The 3.29.3c client executes the repeats but draws no Upheaval line of its own (it reads a spike count of 0).
+  The King casts the first skill of its list that is off cooldown, so Upheaval and flameblast seldom come up.
 - **AI** (`StartMonsterAi`, `MonsterAiCadence`): decisions run at 50 ms intervals of elapsed game time.
   A late wake runs one decision and schedules the next from the current time; it never replays missed steps.
   Pause freezes game time, and disabled AI or a dead player does not accumulate work to replay afterward.
   Hostile monsters neither chase nor swing while the entry grace period still protects the player.
   Chasers take surround cells around the player (`MonsterSurround`); a negative footprint keeps its direct approach.
   A ranged chaser (its first effect a ranged attack, or a ranged weapon) stands off: its first ring lies one cell inside
-  its reach (MonsterVarieties `MaximumAttackDistance`, the Sand Spitter's 30; `MinimumAttackDistance` 6 is not read
-  yet; a ranged spell user such as the Maven keeps the larger of that and its aggro range, as the map affixes gave it:
+  its reach (MonsterVarieties `MaximumAttackDistance`, the Sand Spitter's 30;
+  a ranged spell user such as the Maven keeps the larger of that and its aggro range, as the map affixes gave it:
   between 2026-11-02 and 2026-11-03 every ranged attacker had that, and Spitters shot from 65 cells while walking)
   and a full ring sends it inward, so it stops where its attack covers the player instead of walking to the melee
   contact ring (live 2026-10-29: Spitters chasing to the contact ring came in close).
@@ -1178,6 +1183,31 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
     `MaxOrdinaryKitSkills = 16` skills, enforce `MinRange` and `CooldownGroup`, reuse cached `GrantedSkill` arrays on
     unmodified Normal spawns, and expose module-agnostic `MonsterKitHooks` (`AddEffectFilter`, `AddComboBindings`,
     `AddClipEventObserver`, `AddActionLifecycleObserver`, `AddStateTransitions`).
+
+**Revive Undead (5147):** the server stands an ordinary undead corpse up with no rewards, already risen
+(a buried kind does not wait again). A corpse a player's Desecrate or Unearth placed is left alone. When the risen
+monster dies,
+its body bursts after the skill's effect duration (`base_skill_effect_duration`) for
+`revenant_revive_explode_damage_%` of its maximum life. Reading the percentage as a share of life, the physical
+secondary damage,
+the 15-cell radius and one corpse a cast are the server's choice. The pending burst is not saved: after a module reload
+or a saved area's restore the risen monster's body does not burst. The record of which bodies revivals took or raised is
+lost too, so restless dead can stand a risen monster's body up again; its no-reward mark stays.
+
+### Monster skills cast on a consumed corpse
+
+A skill with `cast_on_corpse_consume` is no move of its own: no monster or spectre kit picks it, except Droolmaw's
+`DroolmawSummonPillar` (3460) -- the boss kits have no consumed-corpse path, so its pillar stays an ordinary boss move.
+An ordinary (non-unique) monster whose variety also has a `corpse_skill_has_triggers` skill keeps it in the kit,
+and casts its summons when that skill takes a corpse.
+Its other effects are not cast (the Bestiary Kiweth minion's geyser).
+Unique boss, summoned and spectre kits do not hold it, except Droolmaw's pillar above.
+The pairing of the two stats is inferred; no AI script was read.
+
+**Necromancer Revive (2189-2191):** raises a corpse that has `undead_description` (`MonsterNecromancerRaisable`), up to
+`necromancer_additional_rarity_levels_can_be_raised` rarity levels above normal, never a unique one.
+The least time between casts (3 s; 2 s for a unique caster, the floor its kit gives every corpse skill), full life and
+once a body are the server's choice.
 
 ## 7. The death screen
 
@@ -3421,7 +3451,8 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   have the bool ([20](20-damage.md#outgoing-chill-freeze-and-shock-on-monsters)); the buff's shown value is increased
   by +0x82 percent. The client reads the BuffDefinitions row in memory as the
   .dat row (BuffVisualsKey at +0x55). **S→C 0x1c2** (class `0x1435e8418`): object header, u16 buff instance: removes it.
-  The Buffs component has no 0x2bc update reader; its creation blob holds the same entries ([04](04-player-entity.md)).
+  The Buffs component has no 0x2bc update reader; its creation blob holds the same buffs, every field present and no
+  flags byte ([04](04-player-entity.md) §4.3).
   Guard backends also require additional-data element 0: the remaining absorption capacity (or Immortal Call's
   consumed charge count). Getter `0x141f84000` dereferences Buff `+0x80` without a null check; an empty list
   crashes the HUD. Guard definitions are not `IsRecovery`, so no inline stat values precede that list.

@@ -999,8 +999,11 @@ public static partial class Game
                     if (MonsterBlockedDamagePct(m) is > 0 and var blockedPct)
                         ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
                             MonsterHitChaosDamage(m, mitigated, false, at, damage, takenRules), at,
-                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false).WithWeapon(weapon.LocalSources).PreventsKill(m, at),
-                            meleeKill: weapon.Melee, partyScaled: true);
+                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false)
+                                .WithWeapon(weapon.LocalSources).PreventsKill(m, at),
+                            meleeKill: weapon.Melee, partyScaled: true,
+                            onAccepted: hallowingFlame is null ? null
+                                : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, contactAt));
                 }
                 else
                 {
@@ -3005,7 +3008,7 @@ public static partial class Game
         }
         else if (AuraCatalog.IsAspect(effectId) && AnyAspectActive(player))
             return false;
-        else if (IsHeraldAura(effectId) && CharacterStatSources(player).Stats.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0
+        else if (IsHeraldAura(effectId) && RawStatSourceValues(player).GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0
             && player.Auras.Values.Any(a => a.IsHerald))
             return false;
         else
@@ -3018,7 +3021,7 @@ public static partial class Game
             bool hasSource = OwnAuraRestriction.IsAura(supported.Stats);
             var (artVariation, hideVisual, sourceVisual, buffVisual) =
                 ReservationCosmeticVisuals(player, skillId, effectId, hasSource);
-            var casterStats = CharacterStatSources(player).Stats;
+            var casterStats = RawStatSourceValues(player);
             var aura = new AuraCatalog.Aura(skillId, effect, effectId, name, player.NextBuff++,
                 AuraCatalog.BuffRow(effectId, stance), reservation.ManaFlat, reservation.ManaPercent,
                 Level: level, Quality: quality, LifeFlat: reservation.LifeFlat, LifePercent: reservation.LifePercent,
@@ -3769,21 +3772,28 @@ public static partial class Game
         int flurryInterruption = player.ActionInterruptionGeneration;
         var incinerate = aimedPulse?.Incinerate;
         bool stormBurst = aimedPulse is not null && IsStormBurst(SkillsFor(player).EffectId(gem.Effect));
-        bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || deathWish is not null || scorchingRay || incinerate is not null);
+        bool firstStagePaid = snipe
+            || initialCostPaid && (flameblast is not null || deathWish is not null || incinerate is not null);
         ChargedDashChannel? dash;
         lock (LevelUpdatesFor(player).Gate) dash = CurrentChargedDash(player);
         bool OwnsChannel() => player.ChannelGeneration == generation && player.ChannelSkill == skillId && player.ActionCount == action;
         async Task EndPaidChannel(double now)
         {
             (int X, int Y)? dashLanding;
+            bool lockstep;
             lock (LevelUpdatesFor(player).Gate)
             {
                 if (!OwnsChannel()) return;
                 dashLanding = EndChannel(player, now);
                 ClearPaidChannel(player);
                 MarkPlayerStats(player, PlayerStatStep.Sources);
-                if (!player.Connection.LockstepClient) return;
-                player.LockstepSkill.Clear();
+                lockstep = player.Connection.LockstepClient;
+                if (lockstep) player.LockstepSkill.Clear();
+            }
+            if (!lockstep)
+            {
+                await EmitPredictiveChannelFinished(player, generation, channelSequence, dashLanding);
+                return;
             }
             await SendWorldRecord(player, player.Id, ChannelFinishedRecord(player, channelSequence, dashLanding),
                 $"0x01ae {gem.Name} 0x{channelSequence:x4} ended");
@@ -3808,8 +3818,17 @@ public static partial class Game
         }
         try
         {
-            if (initialCostPaid && aimedPulse is not null && !scorchingRay && incinerate is null)
-                await AimedPulse(aimedPulse, 0);
+            if (initialCostPaid && aimedPulse is not null && incinerate is null)
+            {
+                if (scorchingRay)
+                {
+                    if (SupportedChannelSeconds(player, skillId) is double startInterval)
+                        PayScorchingRayPulse(
+                            player, aimedPulse, gem.Effect, action, startInterval, 0, lycia?.Pact.DamageMore ?? 1);
+                }
+                else
+                    await AimedPulse(aimedPulse, 0);
+            }
             if (dash is not null) StartChargedDashWave(player, dash, channelStarted);
             if (IsWinterOrb(gem.Effect))
             {
@@ -3923,20 +3942,9 @@ public static partial class Game
                 else if (!PayMana(player, skillId, out cost, out lifeCost, 100, useSpell: false, triggered: true,
                              channelSeconds: now - channelStarted, upfront: false))
                 {
-                    if (dash is not null || divineIre || stormbind || incinerate is not null || stormBurst) await EndPaidChannel(now);
-                    else
-                    {
-                        lock (LevelUpdatesFor(player).Gate)
-                        {
-                            if (!OwnsChannel()) return;
-                            SnipeReleasedByInput(player, now);
-                            _ = ReleaseBladeFlurry(player, now);
-                            SetChannelSkill(player, 0, now);
-                            player.ChannelGeneration++;
-                            StartPaidChannelRecovery(player, player.PaidChannel, now);
-                            ClearPaidChannel(player);
-                        }
-                    }
+                    await EndPaidChannel(now);
+                    await SendPlayerMana(player, "channel stopped");
+                    return;
                 }
                 else
                 {
@@ -5266,7 +5274,7 @@ public static partial class Game
             breakdown = breakdown?.Scale(ratio);
         }
         int beforeEs = afterWard;
-        int lifeDamage = AnyMonsterEsState
+        int lifeDamage = AnyMonsterEsState || m.LifeConvertedToShield
             ? AbsorbMonsterEnergyShieldLocked(hitArea, m, afterWard, chaosDamage, AreaTime(player))
             : afterWard;
         if (!dot && lifeDamage != beforeEs && beforeEs > 0)
@@ -6141,6 +6149,7 @@ public static partial class Game
         uint id, SpawnedMonster m, bool playerKill, bool byHit = true, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool meleeKill = false, uint killerId = 0)
     {
+        var recipients = GameEvents.TakeKillRecipients(player, m);
         BeginPortTransition(player, id, m);
         // Capture before scheduling cleanup or awaiting callbacks: a delayed corpse burst can remove the origin.
         bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
@@ -6207,7 +6216,7 @@ public static partial class Game
         // experience, loot or quest progress of its own.
         if (KingInMists.IsFetish(variety)) return;
         var killer = PlayerOf(player);
-        var monster = ModMonster(m, at);
+        var monster = DescribeMonster(m, at, recipients);
         if (killerId != 0)
             await EmitActorOnKill(player, id, m, player.Id, killerId, KillOrder(player, killerId));
         else if (playerKill)
@@ -6227,7 +6236,8 @@ public static partial class Game
             await ApplyJewelRound5PunishmentOnKillLocked(player, CharacterPlayerStats(player), killNow);
             var killEvent = ChargesOnKillEvent(player, m, skillStats);
             if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
-                await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);
+                await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch,
+                    cause: DeathCause.LifeLostOnKill);
             else if (player.PlayerLife > 0)
             {
                 if (killEvent is not null) GainAfterKillRecovery(player, killEvent);
@@ -6269,24 +6279,20 @@ public static partial class Game
         // Kin-death charge grants (Dread Primates / Undying Grapplers) & generic CastsOnDeath skills.
         MonsterKits.GrantKinDeathChargesLocked(player.Area, id, m, now, player);
         _ = AreaFrames.Start(() => MonsterKits.ExecuteDeathSkills(player, id, m, at));
-        bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
-        if (!firstBossKill && player.Instance is { } killInstance)
-        {
-            foreach (var peer in killInstance.Presence.PlayersExcept(player.Id))
-            {
-                if (peer is not { Closed: false, LeavingArea: false } other || !other.Connection.PlayerSent
-                    || HardcoreProgressBlocked(other)) continue;
-                if (HasUnsetKillQuestFlag(other, variety.Id)) { firstBossKill = true; break; }
-            }
-        }
+        bool firstBossKill = AnyFirstKill(player, variety.Id);
         await SetQuestFlags(player, QuestFlagsOnKill(player, variety.Id));
         // The party's kill: every living player within the experience range takes their share
         // (Progression.PartyMultiplier), the killer included. The presence of a private area is the party (an area is
         // entered as the party's instance).
         var partyShares = PartyExperienceShares(player, at);
-        ShareKillCore(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient, sharedWorldMonster);
+        ShareKillCore(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient,
+            sharedWorldMonster, monster);
         if (gravebindRecipient is null)
-            await GameEvents.RunKill(new(player, m, variety.Id, at) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind });
+            await GameEvents.RunKill(new(player, m, variety.Id, at)
+            {
+                PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind,
+                RecipientsAtDeath = recipients,
+            });
         // A summoned monster whose skill says so gives neither experience nor items, and so does a boss's first stage
         // (BossMods: Malachai, Shakari and Piety's escape give no experience; their own rows say so).
         if (!MonsterGivesNoRewards(m) && player.PlayerLife > 0 && Dist(at, playerAt) <= ExperienceRange)
@@ -6305,9 +6311,10 @@ public static partial class Game
             have = player.Character.Experience;
             if (have < needed) await GainExperience(player, needed - have, $"quest: {m.Label} killed, level {level}");
         }
-        if (MonsterGrantsKillFlaskCharges(m))
+        int speciesFlaskPct = SpeciesFlaskChargesPct(player, m);
+        if (MonsterGrantsKillFlaskCharges(m, speciesFlaskPct))
             await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
-                flaskChargesPct, MarkedKillFlaskGain(player, m));
+                flaskChargesPct, MarkedKillFlaskGain(player, m), speciesFlaskPct);
         await DropLoot(player, m, at, firstBossKill);
     }
 
@@ -6330,7 +6337,10 @@ public static partial class Game
                 && await MapStrongboxes.SpawnAnimatedReward(player.Instance, player, drop, (x, y), m.Level)) continue;
             var ground = new WorldItemObject(x, y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            string log = $"0x02bb create world item 0x{id:x} {drop.Type.Name} (item level {drop.Item.ItemLevel}) dropped by {m.Label} at ({x}, {y})";
+            // The add may have turned a currency drop into another (GroundItemPreparing).
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            string log = $"0x02bb create world item 0x{id:x} {name} (item level {ground.Item.ItemLevel}) " +
+                $"dropped by {m.Label} at ({x}, {y})";
             if (deferred != null) deferred.Add((id, ground, log));
             else await PresentSharedDrop(player, id, ground, log, framed: true);
         }

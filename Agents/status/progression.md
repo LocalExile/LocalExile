@@ -9,8 +9,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   kills) and unpenalised 10% socketed gem XP carry.
   Docs: [15](../docs/protocol/15-progression.md) §1.
 - Passive Skill Tree: allocation, refunds, Orbs of Regret, Books of Skill, Regrets, Books of Reform (bandit respec)
-  and one-off free resets (0x33 bit 0 and C→S 0x38).
+  and one-off free resets (0x33 bit 0 and C→S 0x38); paused Predictive clients receive stat/skill deltas on Apply.
   Docs: [15](../docs/protocol/15-progression.md) §2.
+- Mana- and Life-as-extra Energy Shield scale from base pools with additive increased% matching client 3.29.3c.
 - Passive masteries, with Block, Fire and Wand Mastery effects. Docs: [15](../docs/protocol/15-progression.md) §2.
   Attack Mastery's attack speed per enemy in close range counts living hostile enemies within 20 cells.
 - Notables Mark the Prey, Concussive Force, Snowforged and Storm Weaver, Wildwood Blessing's Barkskin and Bitter
@@ -52,6 +53,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   migration, unallocated-node transforms for Unnatural Instinct and the scaling/conversion jewels, and jewel-allocated
   nodes in the radius pipeline) and 33 threshold rows with skill consumers; unique-jewel limits are enforced when
   socketing, loading saves and importing builds. Native tooltip and ally checks remain.
+  Passives a Timeless Jewel conquered can still be allocated through Leap, Thread of Hope or Impossible Escape.
   Docs: [radius jewels](../docs/game/radius-jewels.md), [list](../docs/game/radius-jewel-list.md).
 - Impossible Escape and Rational Doctrine. Docs: [radius jewels](../docs/game/radius-jewels.md),
   [13](../docs/protocol/13-items.md), "What some flasks and Rational Doctrine make".
@@ -162,6 +164,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   unlock in the save; switching is free.
   All 13 Bloodlines' combat notables work (including Chaos, Olroth, Saresh, Velka, Farrul's Will beast-spectre
   presences/modifiers and Breachlord's Cryogenesis); Velka crab-arm/bar UI and Delirious insanity visuals remain.
+  Descendancy nodes keep their stats under alternate primary ascendancy families (Chaos checked live under Phrecia).
   Docs: [ascendancies](../docs/game/ascendancies.md).
 
 ## Not working yet

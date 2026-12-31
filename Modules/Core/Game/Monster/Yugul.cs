@@ -125,7 +125,7 @@ public static class Yugul
                         at => CampaignBossHelpers.Distance(at, h.Spot) <= 13,
                         () => !stopped && CampaignBossHelpers.Alive(boss));
             }
-            if (now < nextLeap || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0)
+            if (now < nextLeap || boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0)
                 return;
             var pos = boss.Walk.Position(now);
             var target = CampaignBossHelpers.NearestLivingTarget(c, pos, now, 55, id);

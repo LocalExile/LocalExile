@@ -256,7 +256,7 @@ internal sealed class AvariusReassembledEncounter : IEncounter
             MarkStarted(runner.Instance, PhaseKey);
 
             if (activeNova is not null
-                || now < boss.BusyUntil
+                || boss.Busy(now)
                 || now < boss.FlinchUntil
                 || Formulas.ActionFactor(boss, now) <= 0)
                 return;
@@ -278,7 +278,7 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 await CastAction(runner, bossId, boss, BossEffects, RaiseStatuesEffect, arenaCenter, now, DamageType.Fire, 0.5, 16, "AvariusReassembled");
                 if (AbortIfStoppedOrDead(boss)) return;
                 await SpawnTimedEffect(runner, effects, arenaCenter, ActivateStatuesKitavaArt, now + 2.4,
-                    scale: 1.3f, still: () => !stopped && !cleaned);
+                    scale: 1.3f, still: () => Active(boss) && !cleaned);
                 if (AbortIfStoppedOrDead(boss)) return;
                 await SpawnGuardianPair(runner, bossId, boss.Level, activePhaseIndex, now);
                 return;
@@ -295,7 +295,7 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 {
                     if (!Active(boss)) return;
                     await SpawnTimedEffect(runner, effects, pos, DashEndSlamArt, now + 3.4,
-                        scale: 1.35f, still: () => !stopped && !cleaned);
+                        scale: 1.35f, still: () => Active(boss) && !cleaned);
                     if (!Active(boss)) return;
                     activeNova = new(bossId, boss, pos, now + 0.7, now + 3.7);
                     return;
@@ -315,7 +315,7 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                         double facing = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
                         var cleaveSpot = RingSpot(runner, pos, facing, 10);
                         await SpawnTimedEffect(runner, effects, cleaveSpot, CleaveSignalKitavaArt, now + 1.2,
-                            scale: 1.25f, still: () => !stopped && !cleaned);
+                            scale: 1.25f, still: () => Active(boss) && !cleaned);
                         if (!Active(boss)) return;
                         attacks.Add(new(now + 1.15, bossId, boss, cleave.Attack, pos, facing, cleaveSpot, 24, IsCone: true, BurstAo: CleaveKitavaArt));
                         return;
@@ -359,6 +359,8 @@ internal sealed class AvariusReassembledEncounter : IEncounter
             }
         }
 
+        // Hot-reload note: only persisted PhaseFlags advance phasesCompleted (not HP%), so a boss burst below
+        // 66%/33% while frozen before reload replays the unrecorded phase.
         void SyncSavedState(InstanceState instance, SpawnedMonster boss)
         {
             int saved = 0;
@@ -394,10 +396,10 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 int slot = (startSlot + k) % 4;
                 var spot = statueSpots[slot] ?? RingSpot(runner, arenaCenter, (Math.PI / 4.0) + slot * (Math.PI / 2.0), 30);
                 await SpawnTimedEffect(runner, effects, spot, ActivateStatuesKitavaArt, now + 1.8,
-                    scale: 1.15f, still: () => !stopped && !cleaned);
+                    scale: 1.15f, still: StillActive);
                 if (!StillActive()) return;
                 uint gid = await SpawnAdd(runner, CorruptedGuardian, level, spot, ownerId, activeGuardians,
-                    rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped && !cleaned);
+                    rarity: MonsterRarity.Unique, ownedCurrent: StillActive);
                 if (gid != 0) adds.Add(gid);
             }
 
@@ -410,7 +412,7 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 if (!StillActive()) return;
                 var cSpot = RingSpot(runner, arenaCenter, rng.NextDouble() * Math.Tau, 22);
                 string cultist = (i & 1) == 0 ? CultistDaggers : CultistKnifestick;
-                await SpawnAdd(runner, cultist, level, cSpot, ownerId, adds, ownedCurrent: () => !stopped && !cleaned);
+                await SpawnAdd(runner, cultist, level, cSpot, ownerId, adds, ownedCurrent: StillActive);
             }
             Console.WriteLine($"[gateway] Avarius, Reassembled phase {phaseIndex + 1}/2: animated {activeGuardians.Count} Corrupted Guardians + cultists");
         }
@@ -453,12 +455,16 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 attacks.RemoveAt(i);
                 if (!Alive(a.Source)) continue;
                 if (a.BurstAo is { } ao)
+                {
                     await SpawnTimedEffect(runner, effects, a.Spot, ao, now + 1.2,
-                        scale: 1.25f, still: () => !stopped && !cleaned);
+                        scale: 1.25f, still: () => !stopped && !cleaned && Alive(a.Source));
+                    if (stopped || !Game.CurrentGameWork) return;
+                }
                 if (a.IsCone)
                     await HitCone(runner, a.SourceId, a.Source, a.Attack, a.Origin, a.Facing, 0.75, a.Radius, () => !stopped && Alive(a.Source));
                 else
                     await HitCircle(runner, a.SourceId, a.Source, a.Attack, a.Spot, a.Radius, () => !stopped && Alive(a.Source));
+                if (stopped || !Game.CurrentGameWork) return;
             }
         }
 

@@ -77,6 +77,12 @@ Confirmed `0x016b` choices start a wave. Early withdrawal uses `0x016a`. The las
 because the client disables the decision buttons without a next reward.
 Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
 Monster loot is held during a fighting round and drops stacked around the altar when the round succeeds; a failed round forfeits it.
+The client sinks a dead trial member by itself (1 s wait, then the 10 s `corpse_sink_time_ms` of
+`UltimatumMonsterBase.ot`); a removal cuts the sink short, so the corpse is removed 12 s after its kill work and death
+message settle. Members still alive when a round or the trial ends are disintegrated and removed; that state
+does not sink (`SetPreventCorpseSinking`). Hostile monsters that came from a member (summons, on-death spawns, revived
+monsters, Desecrate corpses, and theirs) are treated as the trial's (whether their often non-Ultimatum types sink is
+not seen).
 
 The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
 `0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory
@@ -112,10 +118,11 @@ Survival advances on the instance clock; clearing a wave does not complete it. S
 half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
 through module reload. The HUD bar adds the seconds held in every circle. The native CaptureRune has
 no `Render` component, so the client shows only its minimap icon, whatever clip it is told to play. The circle itself is
-two effects of MiscAnimated: `UltimatumCaptureRuneRing` (`koh_altar_zone01.ao`) on the ground, scaled to the capture
-radius, and `UltimatumCaptureRuneEdgePoint` (`koh_altar01.ao`) pillars on its edge, which light up one after another
-(`light_up`, clip 3 of `koh_altar/rig.amd`) as the capture advances. A captured circle plays `fade_out` (clip 1) and is
-removed a second later, as both `.ao` files do on `completed`. The eight pillars are our number.
+two effects of MiscAnimated: `UltimatumCaptureRuneRing` (`koh_altar_zone01.ao`) on the ground, drawn at 20/21 of the
+capture radius (the rune arrow turns off within 20 cells and back on from 21), and `UltimatumCaptureRuneEdgePoint`
+(`koh_altar01.ao`) pillars on its edge, which light up one after another (`light_up`, clip 3 of `koh_altar/rig.amd`) as
+the capture advances. A captured circle plays `fade_out` (clip 1) and is removed a second later, as both `.ao` files do
+on `completed`. The eight pillars are our number.
 Altar defence uses native actor life and damaged states. All Vaal Guard varieties choose supported kit attacks, with
 death, interruption, freeze, range, taunt and the altar-damage veto checked. Ranged contacts use the ordinary projectile
 runtime; interception and terrain can end a flight before the altar. Released shots survive their caster's death,
@@ -255,8 +262,9 @@ start an arm; kills of monsters created 62 to 85 cells from a piece did, one cre
 
 3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, every kill, poewiki), so no other
 reward pool rolls them. No Abyss spawns inside a Breach Hive (3.29.2): the Breach module answers
-`GameEvents.LeagueContentBlockedAt` for the Hive's area (its purple area once placed, else the outer wall ring's reach
-round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its Abyss. A map's
+`GameEvents.LeagueContentBlockedAt` for the Hive's area (its wall/spawner footprint once placed, else the outer wall
+ring's reach round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its
+Abyss. A map's
 manual Hive whose centre is not known before placement keeps the whole map clear of Abyss (defensive fallback).
 Without a scarab, the final pit of an area of level 78 or more can open the Abyssal Depths ("rarely" on the wiki; 10%
 ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and following its monster family (Lich). Like
@@ -990,3 +998,18 @@ A Unique Relic's lines are read from its catalog definition while the run lasts 
 "The Herald of the Scourge deals / takes % more or less Damage" are final factors on her from her spawn. The First
 Crest converts the run's Aureus, with what her own room gave, when she dies: 30,000 Experience for each of the first
 10,000, before the level penalty (wiki). Its Relic and Tainted Currency variants are not in the catalog.
+
+## Allflame: Blessings of the Deep
+
+Allflame runs scatter the five Offerings to the Brine King and the Altar of the Deep (`DeepwaterAltars`).
+
+- A Blessing goes to every player in the area; the same one a second time empowers it.
+- A right-click on its icon ends it; a same-instance reload keeps it, a new login does not.
+- While held, currency a holder's drop roll makes can turn rarer (10%, 20% empowered; none in Ruthless).
+  The owner of the drop roll decides, not the recipient.
+- Their `BuffDefinitions` rows have `CancelOnDeath` 0: death and a checkpoint resurrection keep them.
+- The Altar of the Deep picks uniformly among the Blessings the clicker does not yet hold empowered, or among all
+  five when they hold them all so.
+- Guesses: the free click, placement, weights, the Altar of the Deep's uniform pick and its narrowing, one roll per
+  dropped stack, and that leaving the area ends the Blessings.
+- Not built: the wiki's "certain combinations" that also empower, and the mercenaries' Blessing rows.

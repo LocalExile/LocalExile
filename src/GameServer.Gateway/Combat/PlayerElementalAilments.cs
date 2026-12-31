@@ -20,6 +20,7 @@ public sealed class PlayerElementalAilments
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
         public bool Attack { get; init; }
+        public bool Spell { get; init; }
         public bool AllDamageCanChill { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
         public double ColdThreshold { get; init; }
@@ -73,6 +74,7 @@ public sealed class PlayerElementalAilments
         public bool ChillColdTaken { get; init; }
         public bool ChillLessDealt { get; init; }
         public int ShockSpread { get; init; }
+        public bool Reflected { get; init; }
     }
     readonly List<Effect> effects = [];
     readonly double[] protectedUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
@@ -260,15 +262,24 @@ public sealed class PlayerElementalAilments
     }
     public double Magnitude(Kind kind, double now)
     {
-        lock (effects)
-        {
-            double? highest = null;
-            foreach (var effect in effects)
-                if (effect.Kind == kind && effect.From <= now && now < effect.Until
-                    && (highest is null || effect.Magnitude.CompareTo(highest.Value) > 0))
-                    highest = effect.Magnitude;
-            return highest ?? 0;
-        }
+        lock (effects) return StrongestActive(kind, now)?.Magnitude ?? 0;
+    }
+
+    /// <summary>Whether the active effect shown by <see cref="Magnitude"/> was reflected. Ties use the first
+    /// active application. An ignite can expire before the damage callback for its last tick.</summary>
+    public bool Reflected(Kind kind, double now)
+    {
+        lock (effects) return StrongestActive(kind, now)?.Reflected ?? false;
+    }
+
+    Effect? StrongestActive(Kind kind, double now)
+    {
+        Effect? best = null;
+        foreach (var effect in effects)
+            if (effect.Kind == kind && effect.From <= now && now < effect.Until
+                && (best is null || effect.Magnitude.CompareTo(best.Magnitude) > 0))
+                best = effect;
+        return best;
     }
 
     /// <summary>When the strongest active instance of <paramref name="kind"/> ends (<see cref="double.PositiveInfinity"/>
@@ -528,17 +539,20 @@ public sealed class PlayerElementalAilments
                 double fire = 0;
                 foreach (var (type, range) in baseHit.Components)
                     if (settings.CanIgniteWith(type)) fire += range.Min;
+                bool spellHit = settings.Spell && !settings.Attack;
                 double burnPct = (settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                     + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
                     + (wasChilled ? Source(Stat.IgniteDamagePlusPctVsChilledEnemies) : 0)
                     + settings.IgniteDamageIncreasedPct + Source(Stat.DamageOverTimePlusPct)
                     + Source(Stat.BaseAilmentDamagePlusPct) + Source(Stat.FireDamageOverTimePlusPct)
-                    + (settings.Attack ? Source(Stat.AttackAilmentDamagePlusPct) : 0);
+                    + (settings.Attack ? Source(Stat.AttackAilmentDamagePlusPct)
+                        : spellHit ? Source(Stat.DamageOverTimePlusPctWithSpells) : 0);
                 int monsterIgniteFinal = (settings.MonsterIgniteDamageFinalPct ?? MonsterModEffects.InnateIgniteDamageFinalPct)
                     + (settings.SourceStats?.Invoke(Stat.MonsterIgniteDamagePlusPctFinal) ?? 0);
                 long multiplier = (long)Source(Stat.DotMultiplierPlus) + Source(Stat.AilmentDotMultiplierPlus)
                     + Source(Stat.FireDotMultiplierPlus) + Source(Stat.IgniteDotMultiplierPlus)
-                    + (settings.Attack ? Source(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
+                    + (settings.Attack ? Source(Stat.DamageOverTimeMultiplierPlusWithAttacks)
+                        : spellHit ? Source(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0);
                 if (critical)
                     multiplier += (long)Source(Stat.CriticalAilmentDotMultiplierPlus) + Source(Stat.CriticalIgniteDotMultiplierPlus);
                 double dot = Math.Max(0, (critical ? MonsterCriticalAilmentMultiplier : 1) + multiplier / 100d);
@@ -712,7 +726,10 @@ public sealed class PlayerElementalAilments
         if (kind == Kind.Freeze && freezeMinimumMs > 0) seconds = Math.Max(seconds, freezeMinimumMs / 1000d);
         if (redirect?.Invoke(magnitude, sourceSeconds) == true) return false;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source)
-            { ChillColdTaken = chillColdTaken, ChillLessDealt = chillLessDealt, ShockSpread = shockSpread });
+        {
+            ChillColdTaken = chillColdTaken, ChillLessDealt = chillLessDealt, ShockSpread = shockSpread,
+            Reflected = reflected,
+        });
         addedCounts[(int)kind]++;
         // Prevention blocks new applications. The hit that starts the window still chills or shocks.
         uint prevention = kind switch

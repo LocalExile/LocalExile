@@ -1655,8 +1655,9 @@ static partial class LegionDomain
                 var at = player.Layout.Near((state.X + (int)Math.Round(Math.Cos(angle) * radius), state.Y + (int)Math.Round(Math.Sin(angle) * radius)));
                 var ground = new WorldItemObject(at.X, at.Y, loot[i]);
                 uint id = player.Instance.Ground.Add(ground, player);
-                string name = catalog.ByHash(loot[i].TypeHash)?.Name ?? "item";
-                await global::Game.SendGroundItem(player, id, ground, $"Domain reward: {name} x{loot[i].StackSize}", justDropped: true);
+                string name = catalog.ByHash(ground.Item.TypeHash)?.Name ?? "item";
+                await global::Game.SendGroundItem(player, id, ground, $"Domain reward: {name} x{ground.Item.StackSize}",
+                    justDropped: true);
                 dropped++;
             }
         }

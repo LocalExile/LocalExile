@@ -311,9 +311,15 @@ public static partial class Game
         // Dedicated boss subgraphs reached only across a local teleport transition (e.g. Act 1 Warden's Quarters in
         // 1_1_7_2, Merveil's Lair, Vaal Apex, Dominus rooftop): they hold a boss spawn point and zero generic pack
         // points of their own, so scattered packs from the parent floor must not flood into them.
+        // Multi-room / gauntlet wings that host ordinary ground-matched packs (e.g. Act 9 The Rotting Core's
+        // Doedre/Maligaro/Shavronne wings in 2_9_10_2) remain scatterable so their ground-filtered packs spawn.
         var packRoomPoints = (layout.Level?.PackRooms ?? [])
             .SelectMany(r => r.Points)
             .ToList();
+        var requiredPackGrounds = area.Scattered
+            .SelectMany(p => p.Pack.RequiredGrounds)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var tileGrounds = layout.Level?.Grounds;
         var bossOnlySubgraphs = new List<(int X0, int Y0, int X1, int Y1)>();
         if (localTransitions.Count > 0 && layout.Level?.Records is { Count: > 1 } areaRecords)
         {
@@ -328,8 +334,13 @@ public static partial class Game
                     && AreaPopulation.BossPoint(p.Name) is not null);
                 if (!hasBossPoint) continue;
                 bool hasGenericPackPoint = packRoomPoints.Any(p => p.X >= x0 && p.Y >= y0 && p.X < x1 && p.Y < y1);
-                if (!hasGenericPackPoint)
-                    bossOnlySubgraphs.Add((x0, y0, x1, y1));
+                if (hasGenericPackPoint) continue;
+                bool isMultiRoomGauntlet = rec.Rooms.Count > 1 || Math.Max(rec.W, rec.H) >= 5;
+                if (isMultiRoomGauntlet && requiredPackGrounds.Count > 0 && tileGrounds is not null
+                    && SubgraphHasWalkableGround(
+                        tileGrounds, walkable, x0, y0, x1, y1, layout.GridW, layout.GridH, requiredPackGrounds))
+                    continue;
+                bossOnlySubgraphs.Add((x0, y0, x1, y1));
             }
         }
         bool InBossOnlySubgraph(int x, int y)
@@ -630,4 +641,46 @@ public static partial class Game
         "MapAtziri1",
         "MapAtziri2",
     };
+
+    static bool SubgraphHasWalkableGround(
+        GameServer.Data.Terrain.Generation.TileGrounds grounds,
+        Func<int, int, bool> walkable,
+        int x0, int y0, int x1, int y1,
+        int gridW, int gridH,
+        HashSet<string> requiredGrounds)
+    {
+        if (grounds.TileWidth <= 0 || grounds.TileHeight <= 0
+            || grounds.Palette.Length == 0 || gridW <= 0 || gridH <= 0)
+            return false;
+        int cx0 = Math.Clamp(x0, 0, gridW - 1);
+        int cy0 = Math.Clamp(y0, 0, gridH - 1);
+        int cx1 = Math.Clamp(x1 - 1, cx0, gridW - 1);
+        int cy1 = Math.Clamp(y1 - 1, cy0, gridH - 1);
+        int tx0 = Math.Clamp(cx0 / 23, 0, grounds.TileWidth - 1);
+        int ty0 = Math.Clamp(cy0 / 23, 0, grounds.TileHeight - 1);
+        int tx1 = Math.Clamp(cx1 / 23, tx0, grounds.TileWidth - 1);
+        int ty1 = Math.Clamp(cy1 / 23, ty0, grounds.TileHeight - 1);
+        int stride = grounds.TileWidth + 1;
+        for (int ty = ty0; ty <= ty1; ty++)
+            for (int tx = tx0; tx <= tx1; tx++)
+            {
+                bool matches = false;
+                for (int dy = 0; dy <= 1 && !matches; dy++)
+                    for (int dx = 0; dx <= 1 && !matches; dx++)
+                    {
+                        byte idx = grounds.Corners[(ty + dy) * stride + (tx + dx)];
+                        if (idx < grounds.Palette.Length && requiredGrounds.Contains(grounds.Palette[idx]))
+                            matches = true;
+                    }
+                if (!matches) continue;
+                int sx = Math.Clamp(tx * 23 + 11, cx0, cx1);
+                int sy = Math.Clamp(ty * 23 + 11, cy0, cy1);
+                if (walkable(sx, sy)) return true;
+                int px0 = Math.Clamp(tx * 23 + 4, cx0, cx1), px1 = Math.Clamp(tx * 23 + 19, cx0, cx1);
+                int py0 = Math.Clamp(ty * 23 + 4, cy0, cy1), py1 = Math.Clamp(ty * 23 + 19, cy0, cy1);
+                if (walkable(px0, py0) || walkable(px1, py0) || walkable(px0, py1) || walkable(px1, py1))
+                    return true;
+            }
+        return false;
+    }
 }

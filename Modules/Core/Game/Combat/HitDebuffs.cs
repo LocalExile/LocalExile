@@ -868,9 +868,20 @@ public static partial class Game
         [Stat.DebilitateMovementSpeedPlusPctFinal] = DebilitateMovementPct,
     };
 
-    internal static IReadOnlyList<MonsterDebuffSpec> MonsterSkillHitDebuffs(Func<uint, int> get) =>
-        get(Stat.DebilitateOnHitMs) is > 0 and var milliseconds
-            ? [new(DebilitateBuffRow, DebilitateStats, milliseconds / 1000d)] : [];
+    // BuffDefinitions "infested" grants no stats; how fast it drains flask charges is not in the client's tables.
+    static readonly IReadOnlyDictionary<uint, int> NoDebuffStats = new Dictionary<uint, int>();
+
+    internal static IReadOnlyList<MonsterDebuffSpec> MonsterSkillHitDebuffs(Func<uint, int> get)
+    {
+        List<MonsterDebuffSpec>? debuffs = null;
+        if (get(Stat.DebilitateOnHitMs) is > 0 and var milliseconds)
+            (debuffs ??= []).Add(new(DebilitateBuffRow, DebilitateStats, milliseconds / 1000d));
+        // Every client skill that names infest_on_hit_chance_% has 100.
+        if (get(Stat.InfestOnHitChancePct) >= 100 && get(Stat.InfestOnHitDurationMs) is > 0 and var infest
+            && BuffRows.Find("infested") is > 0 and var infested)
+            (debuffs ??= []).Add(new(infested, NoDebuffStats, infest / 1000d));
+        return debuffs is null ? [] : debuffs;
+    }
 
     static void ApplyPunishmentOnHitLocked(Player player, SpawnedMonster monster, double now)
     {

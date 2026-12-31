@@ -23,6 +23,14 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
     /// <summary>Rule sources already evaluated for this retained roll, including evaluations that added no modifiers.</summary>
     public IReadOnlyList<string> AppliedSources { get; init; } = [];
 
+    /// <summary>True when <see cref="Effects"/> left out a handed-over mod's stats, so its module grants them
+    /// during the
+    /// fight. False for a set that already holds them: MonsterModCatalog.CreateWithHeld, or a set built while
+    /// the module
+    /// was being replaced.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HeldBack => Effects[MonsterModEffects.FightGrowthStat] != 0;
+
     /// <summary>Area stat overrides at this spawn site, including explicit zero values.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<uint, int>? SpawnAreaStats { get; init; }
@@ -100,7 +108,8 @@ public sealed class MonsterModEffects : IHasComponents
     public readonly int AvoidDamagePct, UniqueGainOnslaughtWhenHitMs, ChillEnemyWhenHitMs, ChillEffectPlusPct,
         BlightTakenFromPlayerPct, BaseSpellSuppressionPct;
     public readonly int CurseWhenHitPctSilenceValue, EnemyGrantXRageOnStunValue;
-    public readonly int LowLifeThresholdPctValue, GainFrenzyChargePerQuarterLifeValue, BaseWardPct,
+    public readonly int LowLifeThresholdPctValue, GainFrenzyChargePerQuarterLifeValue,
+        GainPowerChargePerQuarterLifeValue, BaseWardPct,
         CorruptBloodOnHitPower, CorruptBloodOnHitDurationMs, BaseStunRecoveryPlusPct, StunThresholdPlusPct,
         EnemyDoubleStunDurationPct, MaxFireThorns, MinFireThorns;
     public readonly bool CannotBeFrozenValue, ImmuneToExposureValue, ImmuneToWitherValue;
@@ -142,6 +151,7 @@ public sealed class MonsterModEffects : IHasComponents
             BlightTakenFromPlayerPct = ids.GetValueOrDefault(Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
             BaseSpellSuppressionPct = ids.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct);
             GainFrenzyChargePerQuarterLifeValue = ids.GetValueOrDefault(Stat.GainFrenzyChargeForEachQuarterLifeRemoved);
+            GainPowerChargePerQuarterLifeValue = ids.GetValueOrDefault(Stat.GainPowerChargeForEachQuarterLifeRemoved);
             BaseWardPct = ids.GetValueOrDefault(Stat.MonsterGainBaseWardEqualToTotalMaximumLifePct);
             CorruptBloodOnHitPower = ids.GetValueOrDefault(Stat.BaseCorruptBloodWhenHitPctAverageDamageToDealPerMinutePerStack);
             CorruptBloodOnHitDurationMs = ids.GetValueOrDefault(Stat.CorruptedBloodOnHitDuration);
@@ -514,12 +524,41 @@ public sealed class MonsterModEffects : IHasComponents
                 hit = scaled.Convert(conversion).Round();
             }
         }
+        // Conversion drops which damage was physical before it, and damage gained during a fight needs that where the
+        // hit lands, so a set that holds such a mod keeps it on the hit.
+        var fromPhysical = default(GameServer.Core.World.DamageRange);
+        if (this[FightGrowthStat] != 0) hit = MarkPhysicalOrigin(hit, scaled, out fromPhysical);
         int chaos = this[Stat.NonChaosDamageToAddAsChaosDamagePct];
         if (chaos <= 0) return hit;
         double minChaos = 0, maxChaos = 0;
         foreach (var (type, range) in hit.Components)
             if (type != DamageType.Chaos) { minChaos += range.Min * chaos / 100.0; maxChaos += range.Max * chaos / 100.0; }
-        return hit.Add(DamageType.Chaos, new GameServer.Core.World.DamageRange(minChaos, maxChaos).Round());
+        var gained = new GameServer.Core.World.DamageRange(minChaos, maxChaos).Round();
+        var physicalGain = fromPhysical.Scale(chaos / 100.0).Round();
+        return hit.Add(DamageType.Chaos, new GameServer.Core.World.DamageRange(gained.Min - physicalGain.Min,
+            gained.Max - physicalGain.Max))
+            .Add(DamageType.Chaos, physicalGain, physicalOrigin: true);
+    }
+
+    // Conversion and gain start from physical damage only, so what a type holds beyond its own base came from physical.
+    static DamagePacket MarkPhysicalOrigin(DamagePacket hit, DamagePacket before,
+        out GameServer.Core.World.DamageRange fromPhysical)
+    {
+        var marked = DamagePacket.Empty;
+        fromPhysical = hit[DamageType.Physical];
+        foreach (var (type, range) in hit.Components)
+        {
+            if (type == DamageType.Physical) { marked = marked.Add(type, range); continue; }
+            var own = before[type].Round();
+            var share = new GameServer.Core.World.DamageRange(range.Min - own.Min, range.Max - own.Max)
+                .Normalized.NonNegative;
+            marked = marked.Add(type, new GameServer.Core.World.DamageRange(range.Min - share.Min,
+                range.Max - share.Max))
+                .Add(type, share, physicalOrigin: true);
+            // The caller takes this part of the non-chaos damage it gains as chaos, so the chaos share stays out.
+            if (type != DamageType.Chaos) fromPhysical = fromPhysical.Add(share);
+        }
+        return marked;
     }
 
     /// <summary>Typed damage over time uses global damage modifiers; hit conversion and gain-as-extra do not apply.</summary>
@@ -543,6 +582,15 @@ public sealed class MonsterModEffects : IHasComponents
     static readonly string[] s_monsterSpeciesExperienceBonusPctInputs = ["total_xp_pct", "innate_xp_pct"];
     static readonly string[] s_monsterExecutionerPctInputs = ["per_10_pct", "life", "max_life"];
 
+    /// <summary>Increased damage a monster gains during a fight. <see cref="Hit"/> leaves it out, because a skill's hit
+    /// may be built from these effects when the monster uses it or when it spawns; it is added to the increase of each
+    /// share of the hit where it lands and by <see cref="OverTime"/>, so it counts once. A server-only stat.</summary>
+    public static readonly uint FightDamagePlusPct = Stat.Of("monster_fight_damage_+%");
+
+    /// <summary>Set on the effects of a monster with a mod whose stats a module grants during the fight. A server-only
+    /// stat.</summary>
+    internal static readonly uint FightGrowthStat = Stat.Of("monster_holds_fight_growth");
+
     public double OverTime(double perSecond, DamageType type, int extraIncreased = 0)
     {
         int Get(uint key) => this[key];
@@ -551,7 +599,7 @@ public sealed class MonsterModEffects : IHasComponents
         string name = type.ToString().ToLowerInvariant();
         if (DamageStats.ProhibitedOverTime(type, Get)) return 0;
         double totalInc = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.Of(name + "_damage_+%"))
-            + Get(Stat.DamageOverTimePlusPct) + extraIncreased
+            + Get(Stat.DamageOverTimePlusPct) + extraIncreased + Get(FightDamagePlusPct)
             + (GameServer.Core.World.DamageTypes.IsElemental(type) ? Get(Stat.ElementalDamagePlusPct) : 0)
             + (type == DamageType.Fire ? Get(Stat.BurnDamagePlusPct) : 0)
             + (type == DamageType.Lightning ? 0 : Get(Stat.Of(name + "_damage_over_time_+%")));
@@ -575,6 +623,31 @@ public sealed class MonsterModEffects : IHasComponents
                 [perSecond, totalInc, dotMulti, rarityMore, mapMore, rarityMinus, extraMore]);
     }
 
+    /// <summary>Converts a monster's hit after <see cref="Hit"/>, keeping which damage was physical before:
+    /// <see cref="DamagePacket.Convert"/> drops it, and damage gained during a fight needs it where the hit
+    /// lands. All of
+    /// a monster's physical damage counts as from physical; the values are those of the plain conversion.</summary>
+    public static DamagePacket ConvertHit(DamagePacket hit, DamageConversion conversion)
+    {
+        // Doubling only the marked shares shows how much each type holds of them.
+        var doubled = hit.ScalePhysicalOrigin(2);
+        var fromPhysical = DamagePacket.Empty;
+        foreach (var (type, range) in hit.Components)
+            fromPhysical = fromPhysical.Add(type, type == DamageType.Physical ? range
+                : new(doubled[type].Min - range.Min, doubled[type].Max - range.Max));
+        fromPhysical = fromPhysical.Convert(conversion);
+        var marked = DamagePacket.Empty;
+        foreach (var (type, range) in hit.Convert(conversion).Components)
+        {
+            if (type == DamageType.Physical) { marked = marked.Add(type, range); continue; }
+            var share = fromPhysical[type];
+            marked = marked.Add(type, new GameServer.Core.World.DamageRange(range.Min - share.Min,
+                range.Max - share.Max))
+                .Add(type, share, physicalOrigin: true);
+        }
+        return marked;
+    }
+
     /// <summary>A hit with the "gain as extra" stats of <paramref name="extra"/> added and its damage_+% (an encounter's
     /// buffs, given after the monster's own hit was fixed at its spawn: <see cref="Hit"/>; the increase is applied on the
     /// fixed hit, not summed with the monster's own).</summary>
@@ -585,7 +658,7 @@ public sealed class MonsterModEffects : IHasComponents
             .AddGain(DamageType.Physical, DamageType.Cold, extra.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsCold))
             .AddGain(DamageType.Physical, DamageType.Lightning, extra.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightning))
             .AddGain(DamageType.Physical, DamageType.Chaos, extra.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsChaos));
-        var added = hit.Convert(gains);
+        var added = ConvertHit(hit, gains);
         if (extra.GetValueOrDefault(Stat.DamagePlusPct) is int increased and not 0) added = added.Scale(Math.Max(0, 1 + increased / 100.0));
         return added.Round();
     }
@@ -748,12 +821,24 @@ public sealed class MonsterModEffects : IHasComponents
                 [baseArmour, flatArmour, incPct, finalPct]), 0, int.MaxValue);
     }
 
+    /// <summary>Maximum life left after <c>maximum_life_%_to_convert_to_maximum_energy_shield</c> (the rogue exile
+    /// Baracus Phraxisanct), at least 1. <see cref="MaxEnergyShield"/> takes the converted part from the life before.
+    /// </summary>
+    public uint LifeAfterConversion(uint life)
+    {
+        int convertPct = Math.Min(100, this[Stat.MaximumLifePctToConvertToMaximumEnergyShield]);
+        return convertPct <= 0 ? life : (uint)Math.Max(1, life * (long)(100 - convertPct) / 100);
+    }
+
     /// <summary>Maximum energy shield from base ES (MonsterTypes.EnergyShield × 40% of base life) plus
     /// <c>maximum_life_%_to_add_as_maximum_energy_shield</c> (Resplendent, of Discipline, of Arcane Energy) scaled by
     /// <c>maximum_energy_shield_+%</c>.</summary>
-    public uint MaxEnergyShield(int baseEnergyShield, uint maxLife)
+    public uint MaxEnergyShield(int baseEnergyShield, uint maxLife) => MaxEnergyShield(baseEnergyShield, maxLife, 0);
+
+    /// <summary>As above, with <paramref name="convertPct"/> of <paramref name="maxLife"/> converted on top.</summary>
+    public uint MaxEnergyShield(int baseEnergyShield, uint maxLife, int convertPct)
     {
-        int addPct = this[Stat.MaximumLifePctToAddAsMaximumEnergyShield];
+        int addPct = Math.Max(0, this[Stat.MaximumLifePctToAddAsMaximumEnergyShield]) + Math.Clamp(convertPct, 0, 100);
         int incPct = this[Stat.MaximumEnergyShieldPlusPct];
         double addedFromLife = maxLife * Math.Max(0, addPct) / 100.0;
         double total = (Math.Max(0, baseEnergyShield) + addedFromLife) * Math.Max(0, 1 + incPct / 100.0);
@@ -957,7 +1042,8 @@ public sealed class MonsterModCatalog
         ModCatalog.Mod[] DomainAffixesSupported,
         ModCatalog.Mod[] DomainAffixesAll,
         ModCatalog.Mod[][] InnateByRarity,
-        System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone, int Level, bool Unsupported), (ModCatalog.Mod Mod, int Weight)[]> Pools,
+        System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone,
+            int Level, bool Unsupported, string? SpawnTag), (ModCatalog.Mod Mod, int Weight)[]> Pools,
         System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone), ModTagBits> VarietyTagBits,
         System.Collections.Concurrent.ConcurrentDictionary<ModTagBits, CachedMonsterNames> RareNames);
 
@@ -1169,6 +1255,8 @@ public sealed class MonsterModCatalog
         "MonsterModApplyRandomMark",
         "MonsterModStrongerMinions",
         "MonsterModFlameBeacon", "MonsterModFrostBeacon", "MonsterModLightningBeacon",
+        "MonsterModFleeing",
+        "MonsterModToxicVolatiles",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a
@@ -1234,11 +1322,18 @@ public sealed class MonsterModCatalog
         return [.. result];
     }
 
+    // spawnTag: a tag the spawn adds, which the variety's own row may lack (essence_monster, abyss_monster, an area's
+    // delve_monster); Mods.SpawnWeight_Tags weighs some affixes 0 for it.
     (ModCatalog.Mod Mod, int Weight)[] CachedPool(MonsterModTables tables, MonsterCatalog.Variety variety,
-        MonsterRarity rarity, bool alone, int level, bool unsupported) =>
-        tables.Pools.GetOrAdd((variety.Row, rarity, alone, level, unsupported), key =>
+        MonsterRarity rarity, bool alone, int level, bool unsupported, string? spawnTag = null) =>
+        tables.Pools.GetOrAdd((variety.Row, rarity, alone, level, unsupported, spawnTag), key =>
         {
             var tagBits = TagBitsOf(tables, key.VarietyRow, key.Rarity, key.Alone);
+            if (key.SpawnTag is { } tag)
+            {
+                ushort id = ModTagRegistry.Id(tag);
+                tagBits = tagBits.WithIds([id], id);
+            }
             return Pool(tables, in tagBits, key.Level, key.Unsupported);
         });
 
@@ -1288,7 +1383,9 @@ public sealed class MonsterModCatalog
         int cap = Math.Min(count, Math.Max(1, maxPrefix + maxSuffix));
         int prefixCap = Math.Max(maxPrefix, cap);
         int suffixCap = Math.Max(maxSuffix, cap);
-        var pool = CachedPool(tables, variety, MonsterRarity.Rare, alone: false, level, RollUnsupported);
+        // The carriers here are on the players' side, where of Fleeing's flight never starts.
+        var pool = Array.FindAll(CachedPool(tables, variety, MonsterRarity.Rare, alone: false, level, RollUnsupported),
+            c => c.Mod.Id != "MonsterModFleeing");
         var chosen = new List<ModCatalog.Mod>(cap);
         DrawAffixesCore(chosen, pool, prefixCap, suffixCap, cap, rng, existing: null);
         return RollSortedExplicit(chosen, rng);
@@ -1302,7 +1399,15 @@ public sealed class MonsterModCatalog
     /// not checked (the /mob_mods command).
     /// </summary>
     public MonsterModSet Roll(MonsterCatalog.Variety variety, int level, MonsterRarity rarity, Random rng, bool alone = false,
-        int? count = null, IReadOnlyList<ModCatalog.Mod>? forced = null)
+        int? count = null, IReadOnlyList<ModCatalog.Mod>? forced = null) =>
+        Roll(variety, level, rarity, rng, alone, count, forced, spawnTag: null);
+
+    /// <summary><see cref="Roll(MonsterCatalog.Variety, int, MonsterRarity, Random, bool, int?,
+    /// IReadOnlyList{ModCatalog.Mod}?)"/>
+    /// for a spawn that adds <paramref name="spawnTag"/> to the monster's tags (essence_monster, abyss_monster,
+    /// delve_monster).</summary>
+    public MonsterModSet Roll(MonsterCatalog.Variety variety, int level, MonsterRarity rarity, Random rng, bool alone,
+        int? count, IReadOnlyList<ModCatalog.Mod>? forced, string? spawnTag)
     {
         var tables = CurrentTables();
         var innateMods = (uint)rarity < (uint)tables.InnateByRarity.Length ? tables.InnateByRarity[(int)rarity] : [];
@@ -1314,7 +1419,7 @@ public sealed class MonsterModCatalog
             {
                 chosen ??= new List<ModCatalog.Mod>(target);
                 var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
-                var pool = CachedPool(tables, variety, rarity, alone, level, RollUnsupported);
+                var pool = CachedPool(tables, variety, rarity, alone, level, RollUnsupported, spawnTag);
                 DrawAffixesCore(chosen, pool, maxPrefix, maxSuffix, target, rng, existing: null);
             }
         }
@@ -1413,7 +1518,10 @@ public sealed class MonsterModCatalog
     }
 
     public MonsterModSet AddRareAffixes(MonsterModSet set, MonsterCatalog.Variety variety, int level, int count,
-        Random rng, bool alone)
+        Random rng, bool alone) => AddRareAffixes(set, variety, level, count, rng, alone, spawnTag: null);
+
+    public MonsterModSet AddRareAffixes(MonsterModSet set, MonsterCatalog.Variety variety, int level, int count,
+        Random rng, bool alone, string? spawnTag)
     {
         if (count <= 0) return set;
         var tables = CurrentTables();
@@ -1421,7 +1529,7 @@ public sealed class MonsterModCatalog
         for (int i = 0; i < set.Mods.Count; i++)
             if (mods.ByHash(set.Mods[i].Hash) is { } found) existingList.Add(found);
         var existing = existingList.Count == 0 ? null : existingList.ToArray();
-        var pool = CachedPool(tables, variety, MonsterRarity.Rare, alone, level, RollUnsupported);
+        var pool = CachedPool(tables, variety, MonsterRarity.Rare, alone, level, RollUnsupported, spawnTag);
         var (maxPrefix, maxSuffix) = MaxAffixes(MonsterRarity.Rare);
         var chosen = new List<ModCatalog.Mod>(count);
         DrawAffixesCore(chosen, pool, maxPrefix, maxSuffix, count, rng, existing);
@@ -1440,10 +1548,24 @@ public sealed class MonsterModCatalog
     /// tags, or above its level: The Coast's small Savage Crabs can be Blurred, the large one cannot); then the ones of
     /// its name and tags, rolled once. Call under a lock on <paramref name="shared"/>.
     /// </summary>
-    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety, int level, Random rng)
+    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety,
+        int level, Random rng) =>
+        SharedMagic(shared, variety, level, rng, spawnTag: null);
+
+    /// <summary><see cref="SharedMagic"/> for a spawn that adds <paramref name="spawnTag"/>: the shared sets are keyed
+    /// per tag, so a set rolled without the tag is never handed to a tagged monster of the same name, and the fits
+    /// check weighs the tag's own zero-weight affixes out.</summary>
+    public MonsterModSet SharedMagic(IDictionary<string, MonsterModSet> shared, MonsterCatalog.Variety variety,
+        int level,
+        Random rng, string? spawnTag)
     {
         var tables = CurrentTables();
         var tagBits = TagBitsOf(tables, variety.Row, MonsterRarity.Magic, alone: false);
+        if (spawnTag is { } tag)
+        {
+            ushort id = ModTagRegistry.Id(tag);
+            tagBits = tagBits.WithIds([id], id);
+        }
         bool Fits(MonsterModSet candidate)
         {
             var list = candidate.Mods;
@@ -1455,24 +1577,77 @@ public sealed class MonsterModCatalog
             }
             return true;
         }
-        if (shared.TryGetValue(variety.Name, out var set) && Fits(set)) return set;
-        var tags = TagsOf(variety, MonsterRarity.Magic, alone: false);
-        string key = variety.Name + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
-        if (!shared.TryGetValue(key, out set)) shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng);
-        shared.TryAdd(variety.Name, set);
+        string nameKey = spawnTag is null ? variety.Name : $"{variety.Name}|{spawnTag}";
+        if (shared.TryGetValue(nameKey, out var set) && Fits(set)) return set;
+        var tags = TagsOf(variety, MonsterRarity.Magic, alone: false).ToList();
+        if (spawnTag is { } spawn) tags.Add(spawn);
+        string key = nameKey + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
+        if (!shared.TryGetValue(key, out set))
+            shared[key] = set = Roll(variety, level, MonsterRarity.Magic, rng, alone: false,
+                count: null, forced: null, spawnTag);
+        shared.TryAdd(nameKey, set);
         return set;
+    }
+
+    // The mods modules handed over (HandOverHeld).
+    static volatile string[] _held = [];
+    static readonly object HeldLock = new();
+
+    /// <summary>A hand-over for modules: <see cref="Create"/> puts none of the stats of the mod
+    /// <paramref name="id"/> on
+    /// a monster, because the module grants them itself during the fight. Disposing the result takes it back.</summary>
+    public static IDisposable HandOverHeld(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        lock (HeldLock)
+        {
+            _held = [.. _held, id];
+        }
+        return new HeldHandOver(id);
+    }
+
+    sealed class HeldHandOver(string id) : IDisposable
+    {
+        int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (HeldLock)
+            {
+                int at = Array.IndexOf(_held, id);
+                if (at >= 0) _held = [.. _held[..at], .. _held[(at + 1)..]];
+            }
+        }
     }
 
     /// <summary>A set from known mods (a kept monster, a test): its effects from the mods' values, plus the rarity
     /// table's life. Without the rarity's own mods (no Mods.dat) the life and damage of the rarity still apply
     /// (MonsterCatalog.RarityLifePct / RarityAttack).</summary>
-    public MonsterModSet Create(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity, int level)
+    public MonsterModSet Create(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity,
+        int level) =>
+        Build(list, nameWords, rarity, level, grantHeld: false);
+
+    /// <summary><see cref="Create"/> with the handed-over mods' stats in full, for an actor that keeps a slain
+    /// monster's
+    /// mods (a Dominating Blow sentinel): its damage and action times are read from these effects alone.</summary>
+    public MonsterModSet CreateWithHeld(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords,
+        MonsterRarity rarity,
+        int level) => Build(list, nameWords, rarity, level, grantHeld: true);
+
+    MonsterModSet Build(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity, int level,
+        bool grantHeld)
     {
         var stats = new Dictionary<uint, int>();
         void Add(uint stat, int value) => stats[stat] = stats.GetValueOrDefault(stat) + value;
         foreach (var m in list)
             if (mods.ByHash(m.Hash) is { } mod)
             {
+                if (!grantHeld && Array.IndexOf(_held, mod.Id) >= 0)
+                {
+                    stats[MonsterModEffects.FightGrowthStat] = 1;
+                    continue;
+                }
                 bool temporal = mod.Id == "MonsterModTemporalAura";
                 for (int i = 0; i < mod.Stats.Count && i < m.Values.Count; i++)
                 {

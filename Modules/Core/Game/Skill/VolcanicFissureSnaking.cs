@@ -4,15 +4,15 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const double SnakingFissureSpeed = 150;
-    const int SnakingFissureRange = 60;
-    const double SnakingFissureContinuation = .33;
+    internal const double SnakingFissureSpeed = 150;
+    internal const int SnakingFissureRange = 60;
+    internal const double SnakingFissureContinuation = .33;
     // The VolcanicSlam contact creates the travelling action as the second detached action.
-    const byte SnakingFissureDetachId = 2;
+    internal const byte SnakingFissureDetachId = 2;
 
     internal const int MercenarySnakingFissureEffect = 12236;
 
-    static (int X, int Y) SnakingFissureEnd(Player player, (int X, int Y) start, (int X, int Y) target)
+    internal static (int X, int Y) SnakingFissureEnd(Player player, (int X, int Y) start, (int X, int Y) target)
     {
         if (Dist(start, target) > SnakingFissureRange)
         {
@@ -40,7 +40,7 @@ public static partial class Game
         return end;
     }
 
-    static List<(int X, int Y)> SnakingFissurePath(Player player, (int X, int Y) start, (int X, int Y) end)
+    internal static List<(int X, int Y)> SnakingFissurePath(Player player, (int X, int Y) start, (int X, int Y) end)
     {
         double direct = Dist(start, end);
         var points = new List<(int X, int Y)>(3) { start };
@@ -57,7 +57,7 @@ public static partial class Game
         return points;
     }
 
-    static byte[] SnakingFissureUpdate(IReadOnlyList<(int X, int Y)> path, double length)
+    internal static byte[] SnakingFissureUpdate(IReadOnlyList<(int X, int Y)> path, double length)
     {
         var writer = new BlobWriter().U8((byte)path.Count);
         foreach (var point in path)

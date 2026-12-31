@@ -337,6 +337,8 @@ public static partial class MapStrongboxes
         public string? TypeId { get; init; }
         public byte? Rarity { get; init; }
         public bool MapOwnerOnly { get; init; }
+        /// <summary>Corrupted whatever the area's mods say (a Vaal Vessel a room places).</summary>
+        public bool Corrupted { get; init; }
     }
 
     static StrongboxCatalog.Definition? PickKind(StrongboxCatalog.Contents kind, int level, bool hardMode, MapMods mods, Random random)
@@ -381,9 +383,13 @@ public static partial class MapStrongboxes
                     && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, req.Unique)
                     && boxes.Any(b => b.X == req.X && b.Y == req.Y && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, b.Unique)))
                     continue;
+                // A Deepwater run is planned again after a module reload: a room's Vaal Vessel the instance keeps,
+                // opened or not, is not made a second time.
+                if (req.TypeId == VaalVessel && boxes.Any(b => b.Type == VaalVessel && b.X == req.X && b.Y == req.Y))
+                    continue;
                 int level = Math.Clamp(req.Level, 1, 100);
                 var mods = req.Mods;
-                bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
+                bool corrupted = req.Corrupted || mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
                 Box box;
                 if (req.Unique is { } uniqueId && StrongboxCatalog.FindUnique(uniqueId) is { } fixedUnique
                     && StrongboxCatalog.All.FirstOrDefault(t => t.Row == fixedUnique.ChestRow) is { } fixedType)
@@ -394,8 +400,16 @@ public static partial class MapStrongboxes
                         Mods = Kept(StrongboxMods.RollUnique(modCatalog, fixedUnique.ModRows, mods, random)),
                     };
                 }
-                else if (req.TypeId is { } typeId && StrongboxCatalog.All.FirstOrDefault(t => t.Id == typeId) is { } fixedKind)
+                else if (req.TypeId is { } typeId)
                 {
+                    // A named type the server cannot create is not replaced by another box.
+                    if (StrongboxCatalog.All.FirstOrDefault(t => t.Id == typeId) is not { } fixedKind)
+                    {
+                        Console.WriteLine(
+                            $"[map-content] strongboxes area={player.Layout.Id}: " +
+                                $"{typeId} is not a strongbox the server can create");
+                        continue;
+                    }
                     byte rarity = req.Rarity ?? (fixedKind.Rollable ? StrongboxMods.RollRarity(mods, random) : (byte)0);
                     box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, fixedKind.Id)
                     {
@@ -547,7 +561,8 @@ public static partial class MapStrongboxes
         return boxes;
     }
 
-    const string VaalVessel = "Metadata/Chests/StrongBoxes/VaalTempleChest";
+    /// <summary>Chests 2337 "Vaal Vessel" (Strongboxes row 31).</summary>
+    internal const string VaalVessel = "Metadata/Chests/StrongBoxes/VaalTempleChest";
 
     /// <summary>Chests 2338 "Exquisite Vaal Vessel" (Strongboxes row 32), the map corruption implicit
     /// <c>map_spawn_additional_empowered_vaal_chests</c> (Mods 6233, value 1).</summary>
@@ -892,6 +907,7 @@ public static partial class MapStrongboxes
     /// <summary>The spawn column and its sound at a cell, removed when its 5 s clip is over.</summary>
     static async Task SummonEffect(Player player, int x, int y)
     {
+        var shownIn = player.Instance;
         uint id = player.TakeObjectId();
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(x, y, SummonEffectAo).Blob()),
@@ -901,7 +917,7 @@ public static partial class MapStrongboxes
             "summoned monster effect: the spawn sounds");
         SendAfter(player, SummonEffectSeconds, async () =>
         {
-            if (Survivor(player) is not { } viewer) return;
+            if (shownIn is null || Survivor(shownIn, player) is not { } viewer) return;
             await SendWorldRemoval(viewer, id, null);
         });
     }
@@ -1419,8 +1435,8 @@ public static partial class MapStrongboxes
             if (player.Closed || player.LeavingArea) break;
             bool pirate = box.WeylamGuards is not null && WeylamPirates(spawn);
             uint id = await SpawnPackMonster(0, player, variety, level, spawn.Rarity, spawn.X, spawn.Y,
-                unrisen: false, alone: false, extraMods: extraMods, bulk: true, ownedCurrent: () => wave.Current(player),
-                admit: wave.Admit, owned: (guard, monster) =>
+                unrisen: false, alone: false, extraMods: GuardMods(player, spawn.Pack, extraMods), bulk: true,
+                ownedCurrent: () => wave.Current(player), admit: wave.Admit, owned: (guard, monster) =>
                 {
                     wave.Commit(guard, pirate);
                     monster.Aggro = true;
@@ -1608,7 +1624,7 @@ public static partial class MapStrongboxes
                 && await SpawnAnimatedReward(instance, player, drop, at, (byte)Math.Clamp(level, 1, 100))) continue;
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = instance.Ground.Add(ground, player);
-            groundItems.Add((id, ground, drop.Type.Name));
+            groundItems.Add((id, ground, ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name));
         }
         Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {Label(player, box)} ({type.Kind}, {type.Items} base items) dropped {groundItems.Count} item(s)");
         return groundItems;

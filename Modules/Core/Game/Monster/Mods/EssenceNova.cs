@@ -49,7 +49,7 @@ public static partial class MapEssences
             projectile = new SkillCatalog.MonsterProjectileInfo(meta.Id, meta.Speed, false, 1)
                 { Count = count, SpreadRadians = Math.PI * 2 };
         }
-        var attack = BossKits.AttackFor(conn, monster.Variety, (byte)AreaLevel(conn), spell.Effect, 0x4000);
+        var attack = BossKits.AttackFor(conn, monster.Variety, (byte)monster.Level, spell.Effect, 0x4000);
         var session = ProjectilesFor(conn);
         var use = MonsterProjectileUse(session, monster.ObjectId, monster, attack, projectile, monster.ActionGeneration);
         // Each Wrath shell bursts into a lightning impact where it lands (the MortarLightning rig carries no impact clip of

@@ -4,6 +4,7 @@ using GameServer.Core.Projectiles;
 public static partial class Game
 {
     const string EnergyBladeEffect = "EnergyBlade";
+    const string EnergyBladeModuleDataKey = "Game.EnergyBlade";
     const string OneHandEnergyBlade = "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/StormBladeOneHand";
     const string TwoHandEnergyBlade = "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/StormBladeTwoHand";
     const string EnergyBladeImplicit = "StormBladeImplicitLocalLightningDamage_1";
@@ -66,6 +67,169 @@ public static partial class Game
         return true;
     }
 
+    static string FormatEnergyBladeIntent(ushort skill, GemSkillIds.Gem key) =>
+        $"{(byte)key.Source}:{key.Host}:{key.Socket}:{key.Effect}:{skill}";
+
+    static bool TryParseEnergyBladeIntent(string raw, out ushort skill, out GemSkillIds.Gem key)
+    {
+        skill = 0;
+        key = default;
+        var parts = raw.Split(':');
+        if (parts.Length != 5
+            || !byte.TryParse(parts[0], out byte kind)
+            || !Enum.IsDefined((GemSkillIds.SourceKind)kind)
+            || !uint.TryParse(parts[1], out uint host)
+            || !int.TryParse(parts[2], out int socket)
+            || !int.TryParse(parts[3], out int effect)
+            || !ushort.TryParse(parts[4], out skill))
+            return false;
+        key = new(host, socket, effect, (GemSkillIds.SourceKind)kind);
+        return true;
+    }
+
+    sealed class EnergyBladeIntentSlot
+    {
+        public readonly Lock Gate = new();
+        public readonly Lock WriteGate = new();
+        public string? Desired;
+        public bool HasDesired;
+        public bool Draining;
+        public bool Removed;
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, EnergyBladeIntentSlot>
+        EnergyBladeIntentSlots = new(StringComparer.Ordinal);
+    static int energyBladeIntentsRetired;
+
+    internal static void ResetEnergyBladeIntentsOnLoad() =>
+        Volatile.Write(ref energyBladeIntentsRetired, 0);
+
+    internal static void FlushEnergyBladeIntentsOnUnload()
+    {
+        Volatile.Write(ref energyBladeIntentsRetired, 1);
+        foreach (var (character, slot) in EnergyBladeIntentSlots.ToArray())
+        {
+            lock (slot.WriteGate)
+            {
+                string? next = null;
+                bool hasDesired;
+                lock (slot.Gate)
+                {
+                    hasDesired = slot.HasDesired;
+                    if (hasDesired)
+                    {
+                        next = slot.Desired;
+                        slot.HasDesired = false;
+                    }
+                }
+                if (hasDesired)
+                    WriteEnergyBladeIntent(character, next);
+                lock (slot.Gate)
+                {
+                    slot.Draining = false;
+                    slot.Removed = true;
+                    EnergyBladeIntentSlots.TryRemove(
+                        new KeyValuePair<string, EnergyBladeIntentSlot>(character, slot));
+                }
+            }
+        }
+    }
+
+    static string? ReadEnergyBladeIntent(string character)
+    {
+        if (string.IsNullOrEmpty(character)) return null;
+        if (EnergyBladeIntentSlots.TryGetValue(character, out var slot))
+            lock (slot.Gate)
+                if (!slot.Removed && (slot.Draining || slot.HasDesired))
+                    return slot.Desired;
+        return CharacterSaves.ModuleData(character, EnergyBladeModuleDataKey);
+    }
+
+    static void QueueEnergyBladeIntent(Player player, (ushort Skill, GemSkillIds.Gem Key)? intent)
+    {
+        if (Volatile.Read(ref energyBladeIntentsRetired) != 0) return;
+        string character = CharacterName(player);
+        if (string.IsNullOrEmpty(character)) return;
+        string? encoded = intent is { } active ? FormatEnergyBladeIntent(active.Skill, active.Key) : null;
+        while (true)
+        {
+            var slot = EnergyBladeIntentSlots.GetOrAdd(character, static _ => new EnergyBladeIntentSlot());
+            bool start;
+            lock (slot.Gate)
+            {
+                if (Volatile.Read(ref energyBladeIntentsRetired) != 0)
+                {
+                    slot.Removed = true;
+                    EnergyBladeIntentSlots.TryRemove(
+                        new KeyValuePair<string, EnergyBladeIntentSlot>(character, slot));
+                    return;
+                }
+                if (slot.Removed) continue;
+                slot.Desired = encoded;
+                slot.HasDesired = true;
+                start = !slot.Draining;
+                if (start) slot.Draining = true;
+            }
+            if (start && Volatile.Read(ref energyBladeIntentsRetired) == 0)
+                StartEnergyBladeIntentDrain(character, slot);
+            return;
+        }
+    }
+
+    static void StartEnergyBladeIntentDrain(string character, EnergyBladeIntentSlot slot)
+    {
+        if (!ExecutionContext.IsFlowSuppressed())
+        {
+            using var flow = ExecutionContext.SuppressFlow();
+            _ = Task.Run(() => DrainEnergyBladeIntent(character, slot));
+            return;
+        }
+        _ = Task.Run(() => DrainEnergyBladeIntent(character, slot));
+    }
+
+    static void DrainEnergyBladeIntent(string character, EnergyBladeIntentSlot slot)
+    {
+        lock (slot.WriteGate)
+        {
+            while (true)
+            {
+                string? next;
+                lock (slot.Gate)
+                {
+                    if (Volatile.Read(ref energyBladeIntentsRetired) != 0)
+                        return;
+                    if (!slot.HasDesired)
+                    {
+                        slot.Draining = false;
+                        slot.Removed = true;
+                        EnergyBladeIntentSlots.TryRemove(
+                            new KeyValuePair<string, EnergyBladeIntentSlot>(character, slot));
+                        return;
+                    }
+                    next = slot.Desired;
+                    slot.HasDesired = false;
+                }
+                WriteEnergyBladeIntent(character, next);
+            }
+        }
+    }
+
+    static void WriteEnergyBladeIntent(string character, string? next)
+    {
+        try
+        {
+            if (next is null)
+                CharacterSaves.RemoveModuleData(character, EnergyBladeModuleDataKey);
+            else
+                CharacterSaves.ChangeModuleData(character, EnergyBladeModuleDataKey,
+                    existing => existing == next ? null : next);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[skills] Energy Blade save failed for {character}: {ex.Message}");
+        }
+    }
+
     static void ReleaseEnergyBlade(Player player, ushort skill, GemSourceLifetimes.SourceLifetime source)
     {
         if (!CanUseEnergyBlade(player)) return;
@@ -75,10 +239,17 @@ public static partial class Game
             _ = PublishEnergyBlade(player);
             return;
         }
+        if (ActivateEnergyBlade(player, skill, source, persistIntent: true))
+            _ = PublishEnergyBlade(player);
+    }
+
+    static bool ActivateEnergyBlade(
+        Player player, ushort skill, GemSourceLifetimes.SourceLifetime source, bool persistIntent)
+    {
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         var gem = SupportedSkill(player, skill);
-        if (catalog.Mods.ById(EnergyBladeImplicit) is not { } implicitMod) return;
+        if (catalog.Mods.ById(EnergyBladeImplicit) is not { } implicitMod) return false;
         EnergyBladeHand? Hand(byte row)
         {
             if (items.Items(row) is not [var original, ..]) return null;
@@ -87,7 +258,7 @@ public static partial class Game
                 && catalog.ById(type!.Class == "Two Hand Sword" ? TwoHandEnergyBlade : OneHandEnergyBlade) is { } blade
                 ? new(original, blade) : null;
         }
-        if (Hand(PlayerInventories.Weapon1) is not { } main) return;
+        if (Hand(PlayerInventories.Weapon1) is not { } main) return false;
         int Read(uint stat) => gem.Stats.GetValueOrDefault(stat);
         var state = new EnergyBladeState(skill, source, main, Hand(PlayerInventories.Offhand1), implicitMod.Hash,
             Read(Stat.StormBladeEnergyShieldPlusPctFinal), Read(Stat.StormBladeGlobalAttackSpeedPlusPct),
@@ -96,12 +267,12 @@ public static partial class Game
             Read(Stat.StormBladeDamagePlusPctFinalWithTwoHandWeapon));
         var set = SelfBuffs.GetOrCreateValue(player);
         set.EnergyBlade = state;
+        if (persistIntent) QueueEnergyBladeIntent(player, (skill, source.Key));
         MarkPlayerStats(player, PlayerStatStep.Sources);
         player.Area.Buffs.Set(player.Id, new(EnergyBladeBuffRow, player.Id, skill));
         EnergyBladeChanged(player);
         state.PublishedShield = player.Pools.EnergyShield;
         state.PublishedHelmet = EnergyBladeHelmet(player);
-        _ = PublishEnergyBlade(player);
         EveryFrameAsPlayer(player, () => ReferenceEquals(set.EnergyBlade, state), async _ =>
         {
             using (ProjectileMutation(player, advance: false))
@@ -114,6 +285,46 @@ public static partial class Game
             await PublishEnergyBlade(player);
         }, needsWork: () => state.PublishedShield != player.Pools.EnergyShield
             || !ReferenceEquals(state.PublishedHelmet, EnergyBladeHelmet(player)) || !EnergyBladeCurrent(player, state));
+        return true;
+    }
+
+    internal static async Task RestoreEnergyBlade(Player player)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player)
+            || CurrentEnergyBlade(player) is not null) return;
+        string? raw = ReadEnergyBladeIntent(CharacterName(player));
+        if (string.IsNullOrEmpty(raw)) return;
+        if (!TryParseEnergyBladeIntent(raw, out _, out var expectedKey) || !CanUseEnergyBlade(player))
+        {
+            QueueEnergyBladeIntent(player, null);
+            return;
+        }
+        GemSourceLifetimes.SourceLifetime? matchedSource = null;
+        ushort matchedSkill = 0;
+        bool activated = false;
+        using (ProjectileMutation(player, advance: false))
+        {
+            foreach (var gem in GemSkillEffects(player))
+            {
+                if (SkillsFor(player).EffectId(gem.Effect) != EnergyBladeEffect
+                    || GemSkillInstanceDisabled(player, gem.Effect, gem.Id) is not null) continue;
+                if (CaptureGemSourceLifetimeLocked(player, gem.Id, gem.Effect) is { } candidate
+                    && candidate.Key == expectedKey)
+                {
+                    matchedSource = candidate;
+                    matchedSkill = gem.Id;
+                    break;
+                }
+            }
+            activated = matchedSource is not null
+                && ActivateEnergyBlade(player, matchedSkill, matchedSource, persistIntent: false);
+        }
+        if (!activated)
+        {
+            QueueEnergyBladeIntent(player, null);
+            return;
+        }
+        await PublishEnergyBlade(player);
     }
 
     static bool EnergyBladeCurrent(Player player, EnergyBladeState state)
@@ -130,12 +341,13 @@ public static partial class Game
     static bool ReconcileEnergyBlade(Player player) => CurrentEnergyBlade(player) is { } state
         && !EnergyBladeCurrent(player, state) && ClearEnergyBlade(player);
 
-    static bool ClearEnergyBlade(Player player)
+    static bool ClearEnergyBlade(Player player, bool clearIntent = true)
     {
         if (!SelfBuffs.TryGetValue(player, out var set) || set.EnergyBlade is null) return false;
         set.EnergyBlade = null;
         player.Area.Buffs.Clear(player.Id, EnergyBladeBuffRow, player.Id);
         MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (clearIntent) QueueEnergyBladeIntent(player, null);
         return true;
     }
 

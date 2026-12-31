@@ -18,10 +18,11 @@ internal sealed class BreachCheckpoint<T> where T : class
 {
     internal readonly SemaphoreSlim Gate = new(1, 1);
     readonly Dictionary<int, Action<T>> deaths = [], loot = [];
+    readonly List<Action<T>> appendedDeaths = [];
     string? saved;
     long revision;
     bool retired;
-    internal bool Dirty { get { lock (this) return deaths.Count != 0; } }
+    internal bool Dirty { get { lock (this) return deaths.Count != 0 || appendedDeaths.Count != 0; } }
 
     internal bool Save(InstanceState instance, string key, string text, bool clearLoot = false)
     {
@@ -30,18 +31,20 @@ internal sealed class BreachCheckpoint<T> where T : class
             if (retired) return false;
             instance.ContentState[key] = saved = text;
             deaths.Clear();
+            appendedDeaths.Clear();
             if (clearLoot) loot.Clear();
             revision++;
             return true;
         }
     }
 
-    internal bool Publish(int index, Action<T> apply, bool items = false)
+    internal bool Publish(int index, Action<T> apply, bool items = false, bool append = false)
     {
         lock (this)
         {
             if (retired) return false;
-            (items ? loot : deaths)[index] = apply;
+            if (!items && append) appendedDeaths.Add(apply);
+            else (items ? loot : deaths)[index] = apply;
             revision++;
             return true;
         }
@@ -56,10 +59,10 @@ internal sealed class BreachCheckpoint<T> where T : class
         {
             if (retired) return;
             retired = retire;
-            if (deaths.Count == 0 && loot.Count == 0) return;
+            if (deaths.Count == 0 && appendedDeaths.Count == 0 && loot.Count == 0) return;
             text = saved ?? instance.ContentState.GetValueOrDefault(key);
             if (text is null) return;
-            changes = [.. deaths.Values, .. loot.Values];
+            changes = [.. deaths.Values, .. appendedDeaths, .. loot.Values];
             version = ++revision;
         }
         var copy = JsonSerializer.Deserialize<T>(text, json)!;
@@ -362,6 +365,7 @@ public sealed class BreachEncounter
         public int BreachesOpened { get; set; }
         public bool EnvironmentOn { get; set; }
         [JsonIgnore] internal readonly BreachCheckpoint<Encounter> Checkpoint = new();
+        [JsonIgnore] internal double LastSavedAt = double.NegativeInfinity;
         [JsonIgnore] internal SemaphoreSlim Gate => Checkpoint.Gate;
         /// <summary>The cells a Breach's wave may stand on: reachable from its cell. Not kept: learnt again after a reload.</summary>
         [JsonIgnore] internal Dictionary<byte, bool[]?> Reach { get; } = [];
@@ -769,6 +773,8 @@ public sealed class BreachEncounter
         finally { encounter.Gate.Release(); }
     }
 
+    const double DirtyFlushSeconds = 0.25;
+
     public async Task Step(Player runner)
     {
         if (runner.Instance is not { } instance || Of(instance) is not { } encounter || !Current(runner) || runner.Paused
@@ -780,7 +786,15 @@ public sealed class BreachEncounter
             bool changed = true;
             // A tick that throws still saves what it committed (e.g. Vruun's raise cleared before his spawn).
             try { changed = await Advance(runner, encounter); }
-            finally { if (changed || encounter.Checkpoint.Dirty) Save(instance, encounter); }
+            finally
+            {
+                double now = AreaTime(runner);
+                if (changed || (encounter.Checkpoint.Dirty && now - encounter.LastSavedAt >= DirtyFlushSeconds))
+                {
+                    Save(instance, encounter);
+                    encounter.LastSavedAt = now;
+                }
+            }
         }
         finally { encounter.Gate.Release(); }
     }
@@ -809,7 +823,8 @@ public sealed class BreachEncounter
             if (indirect) breach.IndirectKills++;
             var atlas = AtlasOf(actor, encounter);
             int experience = Monsters.Find(kill.Monster.VarietyId)?.ExperienceMultiplier ?? 100;
-            await CreditKill(actor, encounter, breach, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas);
+            await CreditKill(actor, encounter, breach, id, kill.Monster.Rarity, experience,
+                (kill.Monster.X, kill.Monster.Y), atlas);
         }
         finally { encounter.Gate.Release(); }
     }
@@ -819,7 +834,8 @@ public sealed class BreachEncounter
     /// stabilisers (3.29 Unstable Breaches).</summary>
     const double StabiliserShare = 180.0 / 965 * (1 - KillStart);
 
-    async Task CreditKill(Player player, Encounter encounter, Breach breach, MonsterRarity rarity, int experience, (int X, int Y) at, BreachAtlas atlas)
+    async Task CreditKill(Player player, Encounter encounter, Breach breach, uint killId, MonsterRarity rarity,
+        int experience, (int X, int Y) at, BreachAtlas atlas)
     {
         breach.Kills++;
         // The kill bar: the variety's experience and its rarity, of the max radius (BreachTables.KillStep).
@@ -827,13 +843,12 @@ public sealed class BreachEncounter
 
         var counts = (breach.Kills, breach.IndirectKills, breach.KillRadius);
         byte index = breach.Index;
-        var credited = new HashSet<uint>(breach.CreditedDeaths);
         encounter.Checkpoint.Publish(index, copy =>
         {
             if (copy.Breaches.Find(b => b.Index == index) is not { } target) return;
             (target.Kills, target.IndirectKills, target.KillRadius) = counts;
-            target.CreditedDeaths = credited;
-        });
+            (target.CreditedDeaths ??= []).Add(killId);
+        }, append: true);
 
         // Award Hiveblood on every Breach monster kill (scaled by rarity + Atlas). Wombgifts come from completing
         // the encounter (stabilised payout), not from individual kills.
@@ -1314,7 +1329,8 @@ public sealed class BreachEncounter
                 if (!m.Dead && m.Life > 0) continue;
                 breach.CreditedDeaths.Add(id);
                 changed = true;
-                await CreditKill(runner, encounter, breach, m.Rarity, m.Variety?.ExperienceMultiplier ?? 100, m.Walk.Position(AreaTime(runner)), atlas);
+                await CreditKill(runner, encounter, breach, id, m.Rarity,
+                    m.Variety?.ExperienceMultiplier ?? 100, m.Walk.Position(AreaTime(runner)), atlas);
             }
         }
         if (breach.Uncredited.Count > breach.Monsters.Count - breach.CreditedDeaths.Count)
@@ -1595,26 +1611,38 @@ public sealed class BreachEncounter
     /// </summary>
     async Task SpawnWave(Player runner, List<Player> members, Encounter encounter, Breach breach, BreachAtlas atlas, double now)
     {
-        if (breach.TouchedAt is not { } touched || BreachTables.Packs.Count == 0) return;
-        double age = (now - touched) * atlas.TimeSpeedFactor;
-        if (age < 0 || age >= WaveSeconds) return;
+        if (breach.TouchedAt is null || breach.State != Expanding || BreachTables.Packs.Count == 0) return;
+        double age = Clock(breach, atlas, now);
+        if (age < 0) return;
+        double waveAge = Math.Min(age, WaveSeconds);
+        double mapPackSize = Math.Max(0, MapModsOf(runner)?.PackSizeFactor ?? 1.0);
         double cascade = atlas.ResonantCascadeFactor(breach.OpenedOrder);
-        double packSize = Math.Max(0, 1 + atlas.MonsterQuantityPct / 100.0);
-        int due = (int)Math.Min(int.MaxValue, Math.Floor(ExpectedWaveMembers(age) * cascade * packSize));
+        double atlasPackSize = Math.Max(0, 1 + atlas.MonsterQuantityPct / 100.0);
+        // Apply map pack size once to both the wave quota and pack footprint so larger packs spawn extra monsters
+        // instead of consuming an unscaled quota faster with fewer packs.
+        double packFactor = mapPackSize * cascade * atlasPackSize;
+        int due = (int)Math.Min(int.MaxValue, Math.Floor(ExpectedWaveMembers(waveAge) * packFactor));
         if (breach.Spawned >= due) return;
         var layout = runner.Layout;
         if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)
             encounter.Reach[breach.Index] = reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (breach.X, breach.Y));
-        double waveReach = WaveReach * Math.Min(1.0, atlas.EffectiveMaxRadius / BreachRulesets.FullRadius);
-        double activeReach = Math.Max(atlas.EffectiveMaxRadius, waveReach);
-        // The outer band reaches 320 cells. Packs created outside every player's wake zone can sleep
-        // through the entire encounter. Keep players within the hand's wake zone or active wave reach,
-        // and require each pack anchor and scattered member to land inside a participating player's wake zone.
+        double activeRing = atlas.EffectiveMaxRadius;
+        double wakeSpan = global::Game.WakeZoneTileRadius * global::Game.TileSize;
+        double maxWakeDistance = 0;
         var players = members.Where(m => m.PlayerLife > 0 && m.Area == runner.Area)
             .Select(m => m.Walk.Position(now))
-            .Where(p => global::Game.InWakeZone((breach.X, breach.Y), p)
-                || double.Hypot(p.X - breach.X, p.Y - breach.Y) <= activeReach).ToArray();
+            .Where(p =>
+            {
+                double dist = double.Hypot(p.X - breach.X, p.Y - breach.Y);
+                if (!global::Game.InWakeZone((breach.X, breach.Y), p) && dist > activeRing) return false;
+                maxWakeDistance = Math.Max(maxWakeDistance, dist + wakeSpan);
+                return true;
+            }).ToArray();
         if (players.Length == 0) return;
+        // Keep the wave band inside both the active Breach ring and participating players' wake range so packs do not
+        // miss Open() out at WaveReach (320 cells) while the player stands near the hand.
+        double waveReach = Math.Clamp(Math.Min(WaveReach * Math.Min(1.0, activeRing / BreachRulesets.FullRadius),
+            Math.Min(activeRing, maxWakeDistance)), 0, activeRing);
         bool Open(int x, int y)
         {
             if (x < 0 || y < 0 || x >= layout.GridW || y >= layout.GridH
@@ -1625,11 +1653,15 @@ public sealed class BreachEncounter
         }
         byte level = AreaLevel(runner);
         var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: breach.State == Enraged);
+        // Cap monsters spawned per tick so ultra-juiced maps drain their backlog smoothly without stuttering.
         int budget = MaxWavePerTick;
-        var (inner, outer) = WaveBand(age, waveReach);
+        int failedPlacements = 0;
+        const int maxFailedPlacements = 8;
+        var (inner, outer) = WaveBand(waveAge, waveReach);
         using (HoldMonstersRemaining(runner))
         {
-            while (!unloaded && Current(runner) && breach.Spawned < due && budget > 0)
+            while (!unloaded && Current(runner) && breach.Spawned < due
+                && budget > 0 && failedPlacements < maxFailedPlacements)
             {
                 var rng = new Random(unchecked((int)(runner.Seed * 0x9e3779b1u ^ (uint)(breach.Index * 7919) ^ (uint)(breach.Packs * 104729))));
                 breach.Packs++;
@@ -1655,11 +1687,15 @@ public sealed class BreachEncounter
                         if (Cell(angle, radius) is var at && Open(at.X, at.Y)) { centre = at; best = radius; break; }
                 }
                 if (!placed && best == 0 && !Open(centre.X, centre.Y)) break;
-                double packFactor = (MapModsOf(runner)?.PackSizeFactor ?? 1.0) * cascade * packSize;
                 var spawns = AreaPopulation.AtPacks([(pack, centre.X, centre.Y, rarity)], Open,
                     v => Monsters.Find(v.ToString()) is { Supported: true }, rng.Next(), packFactor);
-                // Failed placements spend the tick budget, but do not fill the wave quota.
-                budget -= Math.Max(1, spawns.Count);
+                if (spawns.Count == 0)
+                {
+                    failedPlacements++;
+                    continue;
+                }
+                // Debit only spawned monsters so failed placements do not starve the wave quota.
+                int spawnedThisPack = 0;
                 foreach (var spawn in spawns)
                 {
                     if (unloaded || !Current(runner)) break;
@@ -1667,6 +1703,7 @@ public sealed class BreachEncounter
                     uint id = await SpawnMonster(runner, Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
                         alone: false, extraMods: extra, bulk: true);
                     if (id == 0) continue;
+                    spawnedThisPack++;
                     breach.Spawned++;
                     breach.Monsters.Add(id);
                     breach.Uncredited.Add(id);
@@ -1674,6 +1711,8 @@ public sealed class BreachEncounter
                     encounter.OwnedMonsters[id] = breach;
                     if (runner.Area.Monsters.TryGetValue(id, out var monster)) monster.SummonerId = breach.Initiator;
                 }
+                if (spawnedThisPack == 0) failedPlacements++;
+                else budget -= spawnedThisPack;
             }
         }
         if (!unloaded && Current(runner)) await SendRemainingMonsters(runner);

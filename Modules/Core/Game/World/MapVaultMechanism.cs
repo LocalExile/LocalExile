@@ -302,7 +302,7 @@ public static class MapVaultMechanism
             }
             else if (now >= hide.CastAt && player.AiEnabled && boss.Aggro && !boss.Asleep && !boss.WorldHidden
                 && MonsterActionFactor(boss, now) > 0
-                && now >= boss.BusyUntil && now >= boss.FlinchUntil && !boss.StageRunning
+                && !boss.Busy(now) && now >= boss.FlinchUntil && !boss.StageRunning
                 && !RuntimeFor(world).Cadence.SwingPending(boss)
                 && Members(player).Any(member => InstancePresence.IsInGame(member) && member.PendingTransfer is null
                     && !member.Paused && !member.Immune && member.PlayerLife > 0 && !InGracePeriod(member)
@@ -977,7 +977,8 @@ public static class MapVaultMechanism
             var at = player.Layout.Near((pile.X + rng.Next(-3, 4), pile.Y + rng.Next(-3, 4)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"vault treasure pile drops {drop.Type.Name}", justDropped: true);
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            await SendGroundItem(player, id, ground, $"vault treasure pile drops {name}", justDropped: true);
         }
     }
 }

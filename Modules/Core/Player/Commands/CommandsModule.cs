@@ -4,8 +4,8 @@ using GameServer.Modding;
 namespace GameServer.Modules.M_commands;
 
 /// <summary>The chat commands GGG's servers have (/oos, /oosme, /passives, /atlaspassives, /played, /remaining, /deaths,
-/// /kills, /age, /itemlevel, /whois, /ladder, /invite, /afk, /dnd, /autoreply). The development and testing commands are
-/// the gm-commands mod in LocalExile-Mods.</summary>
+/// /kills, /age, /itemlevel, /whois, /ladder, /bug, /invite, /afk, /dnd, /autoreply). The development and testing
+/// commands are the gm-commands mod in LocalExile-Mods.</summary>
 public sealed class CommandsModule : IModule
 {
     /// <summary>This module's game data, built in a fixed order when it loads: before the Gateway listens, as the
@@ -99,6 +99,10 @@ public sealed class CommandsModule : IModule
                     return true;
                 case InstanceItems.DndCommand or InstanceItems.DoNotDisturbCommand:
                     await player.Commands!.Reply(ChatPresence.ToggleDnd(player, command.Argument));
+                    return true;
+                case InstanceItems.BugCommand:
+                    await BugReportService.Default.HandleCommandAsync(
+                        player, command.Argument, player.Commands!.Reply);
                     return true;
                 default:
                     return false;

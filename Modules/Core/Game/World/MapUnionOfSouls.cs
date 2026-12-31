@@ -88,17 +88,23 @@ public static partial class Game
         int stacks = pack.Deaths;
         var effects = monster.Mods.Effects;
         uint maximum = UnionOfSoulsMaximum(effects, member.BaseLife, monster.Level, stacks);
+        if (monster.LifeConvertedToShield) maximum = effects.LifeAfterConversion(maximum);
         uint previous = monster.MaxLife;
         monster.MaxLife = maximum;
         monster.Life = (uint)Math.Clamp((long)monster.Life + maximum - previous, 1, maximum);
         if (member.PartyLifePct > 0)
-            monster.MaxLifeWithoutParty = UnionOfSoulsMaximum(effects, member.BaseLife, monster.Level, stacks, member.PartyLifePct);
+        {
+            uint solo = UnionOfSoulsMaximum(effects, member.BaseLife, monster.Level, stacks, member.PartyLifePct);
+            monster.MaxLifeWithoutParty = monster.LifeConvertedToShield ? effects.LifeAfterConversion(solo) : solo;
+        }
         monster.SetTemporaryStats(UnionOfSoulsKey, new Dictionary<uint, int>
         {
             [Stat.MaximumLifePlusPct] = stacks * UnionOfSoulsLifePct,
             [Stat.MetamorphosisBossActorScalePlusPctPermyriad] = stacks * UnionOfSoulsSizePermyriad,
         });
-        int scale = UnionOfSoulsScale(effects, stacks);
+        // Berserking's size grows with the Life lost, on top of the mods' own.
+        int berserking = MonsterBerserkingStat(monster, Stat.BaseActorScalePlusPct);
+        int scale = UnionOfSoulsScale(effects.Plus(Stat.BaseActorScalePlusPct, berserking), stacks);
         area.Stats.Set(id, Stat.MaximumLife, (int)maximum);
         area.Stats.Set(id, Stat.ActorScalePlusPct, scale);
         pack.RememberView(id, (int)maximum, scale);

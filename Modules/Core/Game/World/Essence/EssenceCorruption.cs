@@ -131,7 +131,7 @@ public static partial class MapEssences
         // A forced release must break the corrupted crystal, even if its first create was declined.
         if (area.Dirty.Contains(monolith.Index)) return false;
         if (monolith.Stage >= 4 || monolith.Monster != 0 || Monsters.Find(monolith.Variety) is not { Supported: true } variety) return false;
-        byte level = (byte)AreaLevel(player);
+        byte level = UniqueMapFloors.LevelAt(player, (byte)AreaLevel(player), monolith.X);
         var mods = MapEssenceCatalog.Mods(player, variety, level, monolith.Essences, monolith.ForcedMod);
         if (monolith.ForcedRelease && ItemsFor(player).Mods.ById("RemnantOfCorruptionMonsterStats") is { } empowered)
             mods = MonsterModRolls.Create([.. mods.Mods, empowered.Roll(ModSection.Implicit, AreaRng(player))], mods.NameWords, MonsterRarity.Rare, level);
@@ -144,8 +144,9 @@ public static partial class MapEssences
             ? new([], [], new MonsterModEffects(effects)) { SpawnAreaStats = monolith.SpawnAreaStats } : null;
         uint monster = await SpawnMonster(player, variety, level, MonsterRarity.Rare,
             monolith.X, monolith.Y, mods: mods, unrisen: false, alone: false, extraKit: essenceKit, extraMods: extraMods,
-            placement: MonsterPlacement.Established, owned: (id, _) =>
+            placement: MonsterPlacement.Established, owned: (id, released) =>
             {
+                released.ReleasedFromMonolith = monolith.Index;
                 // Its summons are kept by each summon spell's own limit (MonsterSummon's Summon.Limit): the new API's
                 // summoner cap replaces the feature branch's SpawnedMonster.SummonCap.
                 area.Monoliths![monolith.Index] = monolith with { Stage = 4, Monster = id, ForcedRelease = false };

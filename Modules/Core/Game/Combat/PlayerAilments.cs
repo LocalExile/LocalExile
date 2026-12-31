@@ -573,10 +573,13 @@ public static partial class Game
         double skillSeconds = Math.Max(0, Source(Stat.BaseSkillEffectDuration)) / 1000d;
         // The hit already carries the source's generic and hit-type damage.
         // Add only ailment modifiers, with critical bonuses in the DoT multiplier.
+        bool spellHit = spell && !attack;
         double increased = (double)Source(Stat.DamageOverTimePlusPct) + Source(Stat.BaseAilmentDamagePlusPct)
-            + (attack ? Source(Stat.AttackAilmentDamagePlusPct) : 0);
+            + (attack ? Source(Stat.AttackAilmentDamagePlusPct)
+                : spellHit ? Source(Stat.DamageOverTimePlusPctWithSpells) : 0);
         long multiplier = (long)Source(Stat.DotMultiplierPlus) + Source(Stat.AilmentDotMultiplierPlus)
-            + (attack ? Source(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
+            + (attack ? Source(Stat.DamageOverTimeMultiplierPlusWithAttacks)
+                : spellHit ? Source(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0);
         double DotFactor(uint typed, uint ailment, uint crit, int conditional) =>
             Math.Max(0, 1 + (multiplier + Source(typed) + Source(ailment) + conditional
                 + (critical ? 30L + Source(Stat.CriticalAilmentDotMultiplierPlus) + Source(crit) : 0)) / 100d);

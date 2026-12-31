@@ -13,8 +13,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   from the tile placements; during the three waves the gates close and the portals show outside them, and clicking
   one walks to the portal and fade-teleports inside (co-op join past closed gates); clearing or wiping hides them
   and unlocks the gates (verified live with two clients; `artifacts/daresso-pit-coop-live-2026-12-18.log`).
-- Daresso's Dream final pit: the shut gates open as a living player approaches them (checked on a client with one
-  player at the west gate; a second player only in a server scene; [act4.md](../docs/game/campaign/act4.md)).
+- Daresso's Dream final pit: the shut gates open as an active player approaches them (single-player approach verified
+  live at the west gate; multi-player approach verified in a server scene only;
+  [act4.md](../docs/game/campaign/act4.md)).
 - Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
@@ -137,6 +138,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Local tests cover staggered entry, private replacements, replay updates, canceled travel and reload cleanup.
 
+- Viridian Wildwood: Fallen Split joins the Vivid clearing pool (not checked live).
+
 - Chests, breakables, quest containers, strongboxes, Vaal vessels, Expedition, Allflame, and Heist caches fountain
   committed loot with retail stagger; strongboxes, Vaal vessels, and Expedition open in place with unlocked `0x01bd`
   flags, while Allflame replaces the entity via `0x01b2` (not checked live).
@@ -199,18 +202,27 @@ Part of [Status](../Status.md); what to build next in this area is in
   The content, item and guard mods act; warband caches bring their warband. The daemon mods act when the box opens
   (each daemon sends its skill; the server applies its hit, ailment or ground at the area level; live: Ice Nova,
   Firestorm, Lightning Storm, a curse, corpse detonation, the torment and sandstorm streams): the summons arrive in
-  waves and guard the box, Revive raises the dead near it. An opening plays as the game's (live 2026-11-22): the
+  waves and guard the box, Revive raises the dead near it.
+  The map's monster damage and area mods apply to non-Vaal daemon skills; penetration and crit do not
+  (the storm radius and a lightning storm's damage seen live).
+  An opening plays as the game's (live 2026-11-22): the
   model's own `open` clip with its lid sounds, the rarity's `ChestEffects` glow while closed and its open effect, the
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
   frames after the click, and the items drop only once all the guards are dead.
-  Firestorm and Lightning Storm use native art and shared storm falls. Putrifying checks corpses through the last wave.
+  Firestorm and Lightning Storm hit the cells the client draws its strikes on (`ClientStorm`,
+  [03](../docs/protocol/03-area-and-world.md)); strike cells and times seen live on 3.29.3d.
+  The storm traps on a Betrayal safehouse's reward chest run the same cast (the trap call seen live, the raid
+  not checked).
+  Firestorm and Lightning Storm use native art. Putrifying checks corpses through the last wave.
+  The Maelström Cell's Lightning and Final Dario summon his Orb of Storms daemon (checked headless).
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
   3.29: Arcanist's holds no quality currency (not checked in the client).
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush.
-  The Of the Vaal and most Vaalsmithed daemons act (`StrongboxDaemonSpells.cs`).
+  The Vaalsmithed and Of the Vaal daemons act (`StrongboxDaemonSpells.cs`;
+  on 3.29.3d Volcanic Fissure's eruptions seen live, a continuous crack along its legs not clearly).
   Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
@@ -225,6 +237,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
   [03](../docs/protocol/03-area-and-world.md#strongbox-objects-metadatachestsstrongboxes).
 
+- Strongboxes: the Maelström Cell's daemon summons Void Constructs ([03](../docs/protocol/03-area-and-world.md)).
+- Strongboxes: the Maelström Cell drops its divination cards ([03](../docs/protocol/03-area-and-world.md)).
+- Strongboxes: Grandmaster's Trove and Corrupted Cache extras drop ([03](../docs/protocol/03-area-and-world.md)).
 - Lockstep is served whenever the client picks it (no server setting; the log notes Predictive is preferred). The
   player's walk, attacks, spells (holds, repeats, channels, instant skills), pick-ups and object uses, monsters'
   orders, hit recoveries, emerges and corpses, phasing and immobile monster types, and other players (copies stepped
@@ -503,7 +518,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
   Unstable Breaches, Hive and Fortress waves count indirect kills once, including shattered victims.
-  Unstable wave packs check the wake zone of nearby living players before placement.
+  Unstable wave packs scale their quota by pack size, clamp to the active ring and wake range, retry failed
+  placements without starving the wave budget, and honour map magic/rare pack modifiers.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breach wave counts and pack rarity are calibrated from official runs. Waves move outward as the ring grows,
@@ -528,7 +544,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
   Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
   Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on first completion only.
-  Hive end stages: walls explode, silent end with loot fountain at +1.0 s, and portal at +3.3 s (not checked live).
+  Hive defence starts 3.6 s after the stabiliser click; the wave counter starts at 0/Total.
+  Hive end: state 2 at the final kill, wall/spawner burst at +1.7 s, state 3 + barrier shrink 100->0 at +2.5 s,
+  env clear at +3.5 s then state 4, and MonasteryPortal 3.3 s after state 3.
   Hive walls burn cleanly without `BurnWaveArt` spam around players (kept on spawner covers); Ailith emits `0x01c7`
   voice lines and Breach uses localized `0x0018` `ClientStrings` notices instead of chat `.Tell` lines.
 
@@ -540,14 +558,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Strongboxes: the Vaalsmithed Volcanic Fissure daemon does not act ([roadmap](../roadmap/world.md), "Vaal Vessels").
+- Strongboxes: the Maelström Cell drops no extra Shaper or Elder cards ([03](../docs/protocol/03-area-and-world.md)).
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
   Exits the game opens later are mostly not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back)
   are created open, except where an encounter gates them itself or a quest rule (`DisabledTeleportRule`) opens
   them, for example in the Desert Spring map (`MapWorldsDesertSpring`, `MapAtlasOasis`), where they stay closed
   until both Shakari bosses are dead.
-  An "entranceN" with no object of its own (the portal to Highgate after Malachai, Weylam's boat) is an exit without a
-  model at its point, there from the start.
+  An "entranceN" with no object of its own (Weylam's boat at The Beacon) is an exit without a model at its point,
+  there from the start.
   Quest objects with extra components are sent as plain AreaTransition, so The Twilight Strand's gate appears without
   its animation ([12](../docs/protocol/12-quests.md) §6); the Doorman and opening tutorial force walls 1/2 are now created.
   Only quests a1q1 and a1q4 are scripted; the client builds the quest tracker from the flags.

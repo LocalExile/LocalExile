@@ -999,6 +999,9 @@ public static class InstanceItems
     /// <summary>Commands.dat row 11 (<c>ShowCursorItemLevel</c>, "/itemlevel") + 1.</summary>
     public const byte ItemLevelCommand = 12;
 
+    /// <summary>Commands.dat row 13 (<c>ReportBug</c>, "/bug") + 1.</summary>
+    public const byte BugCommand = 14;
+
     /// <summary>Commands.dat row 34 (<c>AutoReply</c>, "/autoreply") + 1.</summary>
     public const byte AutoReplyCommand = 35;
 

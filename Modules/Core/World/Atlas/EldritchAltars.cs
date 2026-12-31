@@ -623,10 +623,12 @@ public static class EldritchAltars
 
     // ---- Altar Spawning on Eldritch Pack Kills ----
 
-    public static async Task OnMonsterKilled(Player player, MonsterInfo monster)
+    public static Task OnMonsterKilled(Player player, MonsterInfo monster) =>
+        ProcessMonsterKill(player, monster, monster.RecipientsAtDeath ?? InstanceClients(player));
+
+    internal static async Task ProcessMonsterKill(Player player, MonsterInfo monster, IReadOnlyList<Player> peers)
     {
         // Always check Primordial Pinnacle / Mini-boss kills (Infinite Hunger, Black Star, Eater, Exarch).
-        var peers = InstanceClients(player);
         await EldritchInfluence.OnPrimordialBossKilled(player, monster.VarietyId, peers);
 
         var ctx = EldritchInfluence.ContextOf(player);
@@ -993,7 +995,8 @@ public static class EldritchAltars
         {
             if (m.Dead || m.Life == 0) return;
             long baseLife = m.Variety is { } variety ? global::Game.Monsters.BaseLife(variety, m.Level) ?? (long)m.MaxLife : m.MaxLife;
-            uint maximum = global::Game.ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, m.MaxLife, effects);
+            uint maximum = global::Game.ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, m.MaxLife, effects,
+                m.LifeConvertedToShield);
             global::Game.SyncMonsterMaxEnergyShieldLocked(area, id, m, maximum);
         });
     }
@@ -1088,7 +1091,9 @@ public static class EldritchAltars
         if (burning > 0)
         {
             // The chance stat does not specify fire damage. Use the attacker's base damage for the ground's DPS.
-            int damagePerMinute = (int)(60 * Math.Clamp(attacker.Attack?.Damage.MaxTotal ?? 1, 1, int.MaxValue / 60));
+            double hardest = attacker.Attack is { } swing ?
+                global::Game.WithFightDamage(attacker, swing.Damage).MaxTotal : 1;
+            int damagePerMinute = (int)(60 * Math.Clamp(hardest, 1, int.MaxValue / 60));
             TryDrop(2, burning, "Fire", Stat.BaseFireDamageTakenPerMinute, damagePerMinute);
         }
 

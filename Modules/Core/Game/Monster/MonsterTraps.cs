@@ -362,6 +362,7 @@ public static partial class Game
                 if (payload.Effect is MercenarySpectralThrowTrap or MercenarySpectralHelixTrap or MercenaryOrbitingBallTrap)
                 {
                     var trapArea = player.Area;
+                    var party = new PartyShot();
                     foreach (var peer in AreaPlayers(player))
                         if (ReferenceEquals(peer.Area, trapArea) && !peer.Closed && !peer.LeavingArea
                             && peer.PendingTransfer is null && !peer.Paused && !peer.Immune && peer.PlayerLife > 0
@@ -369,7 +370,7 @@ public static partial class Game
                             LaunchDetachedMonsterProjectile(peer, trap.Owner, trap.Monster, payload, projectile,
                                 trap.At, () => ReferenceEquals(peer.Area, trapArea)
                                     && ReferenceEquals(trapArea.Monsters.GetValueOrDefault(trap.Owner), trap.Monster)
-                                    && trap.Monster.Hostile, sequence, 0, aim);
+                                    && trap.Monster.Hostile, sequence, 0, aim, party);
                 }
                 else
                     LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, payload, projectile,
@@ -379,7 +380,7 @@ public static partial class Game
                 await MonsterDetachedAreaHit(target, trap.Owner, trap.Monster, payload, trap.At,
                     payload.AreaRadius > 0 ? payload.AreaRadius : trap.TriggerRadius, sequence, Owner);
             if (payload.Effect == ExileDesecrateTrap)
-                await DesecrateMonsterCorpses(player, trap.Monster, ExileDesecrateTrap, trap.At, Owner);
+                await DesecrateMonsterCorpses(player, trap.Owner, trap.Monster, ExileDesecrateTrap, trap.At, Owner);
             if (trap.Payload.Ground is not { ClientDrawn: true })
                 await SendWorldRemoval(player, trap.Id, $"0x0013 trap 0x{trap.Id:x} set off");
         }
@@ -414,8 +415,8 @@ public static partial class Game
         if (outcome is not null) await PresentMonsterHit(player, trap.Owner, outcome);
     }
 
-    static async Task DesecrateMonsterCorpses(Player player, SpawnedMonster owner, int effect, (int X, int Y) centre,
-        Func<bool> ownerPresent)
+    static async Task DesecrateMonsterCorpses(Player player, uint ownerId, SpawnedMonster owner, int effect,
+        (int X, int Y) centre, Func<bool> ownerPresent)
     {
         var instance = player.Instance;
         bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea
@@ -450,7 +451,7 @@ public static partial class Game
             var at = (centre.X + (int)(Math.Cos(angle) * 6), centre.Y + (int)(Math.Sin(angle) * 6));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0)) at = centre;
             await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, corpses, maximum, Current,
-                playerCreated: false);
+                playerCreated: false, spawnedBy: ownerId);
         }
     }
 }

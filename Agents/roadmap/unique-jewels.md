@@ -85,7 +85,8 @@ Full classification, mechanics, radius/ring model and reuse notes:
 
 - **Radius model:** `PassiveJewelRadii.dat` gives Small 800, Medium 1200, Large 1500, VeryLarge 2000 and Massive 2400,
   with the matching ring inner/outer values. `PassiveTree.NodesInRadius` already handles the timeless disc; add
-  `NodesInRing` for Thread of Hope. Reuse the timeless exclusions and skip conquered nodes.
+  `NodesInRing` for Thread of Hope. Reuse the timeless exclusions; stat changes skip conquered nodes,
+  allocation does not.
 - **Mechanism groups:** 6 attribute conversions, 6 damage/defence/weapon conversions, 3 notable replacements, 10 passive
   additions, 33 threshold/skill jewels, 11 per-node scaling jewels, 3 allocation/tree rules, 1 passive-effect/notable-
   suppression jewel and 5 special/global-only jewels.

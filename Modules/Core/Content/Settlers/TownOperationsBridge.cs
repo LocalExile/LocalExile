@@ -305,17 +305,29 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
     public async Task<bool> KillWorkerAsync(Player? player, string account, string league, long workerId, byte lostJobRow)
     {
         var state = StateFor(account, league);
-        int removedIdx = -1;
+        bool keepForLostMapping = lostJobRow is >= OperationsData.JobLostMappingFirst
+            and < OperationsData.JobLostMappingFirst + OperationsData.MapDeviceCount;
+        int workerIdx = -1;
         lock (state.Gate)
         {
-            removedIdx = state.Workers.FindIndex(w => w.WorkerId == workerId);
-            if (removedIdx < 0) return false;
-            state.Workers.RemoveAt(removedIdx);
+            workerIdx = state.Workers.FindIndex(w => w.WorkerId == workerId);
+            if (workerIdx < 0) return false;
+            if (keepForLostMapping)
+                state.Workers[workerIdx].AssignedJobRow = lostJobRow;
+            else
+                state.Workers.RemoveAt(workerIdx);
             VillageTownService.SaveLocked(state, _dbOverride);
             _dirty.TryRemove(state.Scope, out _);
         }
-        if (player is not null && removedIdx <= byte.MaxValue)
-            await Send(player, InstanceVillage.RemoveWorker((byte)removedIdx), $"0x02c9[0x06] village RemoveWorker({removedIdx})");
+        if (player is not null && workerIdx <= byte.MaxValue)
+        {
+            if (keepForLostMapping)
+                await Send(player, InstanceVillage.SetWorkerJob((byte)workerIdx, lostJobRow),
+                    $"0x02c9[0x07] village SetWorkerJob({workerIdx}, lost={lostJobRow})");
+            else
+                await Send(player, InstanceVillage.RemoveWorker((byte)workerIdx),
+                    $"0x02c9[0x06] village RemoveWorker({workerIdx})");
+        }
         return true;
     }
 
@@ -457,14 +469,17 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
         AddResource(account, league, (int)resource, amount);
     }
 
+    static bool OutputLive(Player player) => !player.Closed && !player.LeavingArea
+        && !Program.OutputEnded(player) && player.Connection.Ended?.Task.IsCompleted != true;
+
     /// <inheritdoc />
     public async Task SyncResourceStateAsync(Player player, string source)
     {
         var expectedInstance = player.Instance;
-        if (player.Closed || player.LeavingArea) return;
+        if (!OutputLive(player)) return;
         if (source.StartsWith("map-ore:", StringComparison.Ordinal))
             await KaruiShoresIntro.OnStrangeOreDiscoveredAsync(player, cleared: true);
-        if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, expectedInstance)
+        if (OutputLive(player) && ReferenceEquals(player.Instance, expectedInstance)
             && KaruiShoresIntro.NeedsVillageRuleset(player))
             await VillageTownService.SyncStateAsync(player);
     }

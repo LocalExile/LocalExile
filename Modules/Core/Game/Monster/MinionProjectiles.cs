@@ -31,7 +31,8 @@ public static partial class Game
         && (type.Id == EinharMonsterType
             || type.Id == "Metadata/Monsters/Mirage/RangerMirage" && m.Attack?.Effect == 12349
                 && player.Companion is { } owner && owner.EntityId == m.SummonerId
-            || type.Chain.Contains("Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase"));
+            || type.Chain.Contains("Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase")
+            || type.Chain.Contains("Metadata/NPC/League/Expedition/ExpeditionWildBase"));
 
     static bool MinionProjectileAttackCurrent(Player player, PlayerMinions.Attack attack)
     {
@@ -169,7 +170,7 @@ public static partial class Game
             ? source.SkillStats : null;
         CommitMinionHitLocked(player, contact.Target.Id, target, hit, accepted.Damage, now,
             $"minion 0x{shot.MinionId:x} ({shot.Monster.Label})",
-            stun: skill is null ? null : accepted.Stun,
+            stun: accepted.Stun,
             source: AllyNpc(player, shot.MinionId, shot.Monster) ? null : shot.Monster, skill: skill, slayer: shot.MinionId,
             fighter: hit.Life == 0 || player.Links.On(shot.MinionId) is { EffectId: "IntuitiveLink" }
                 ? OwnedFighter(player, shot.MinionId) : null);

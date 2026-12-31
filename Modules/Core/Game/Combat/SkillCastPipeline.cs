@@ -161,7 +161,8 @@ public static partial class Game
         state.MomentumTravel = player.Walk.ObserveTravel(AreaTime(player));
         var baseSkill = BaseSupportedSkill(player, skillId);
         if (SkillsFor(player).EffectId(baseSkill.Effect) is TwisterEffect or CatStealthCryEffect or KineticAnomalyEffect
-            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect
+            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect
+            or TornadoTriggeredEffect or DeathAuraEffect
             || IsCrucibleWeaponTriggerEffect(SkillsFor(player).EffectId(baseSkill.Effect)))
             return false;
         if (state.ActionToken is not null
@@ -936,7 +937,8 @@ public static partial class Game
             var at = context.TriggeredCurrent is null && summon.Family is "RagingSpirit" or "HolyRelic"
                 ? state.From : state.To;
             return await CastSummon(player, skillId, summon, at, state.TargetId, state.RecoveryGeneration, state.TotemPlacementCurrent,
-                plannedCorpse: state.PlannedCorpse);
+                plannedCorpse: state.PlannedCorpse,
+                walkTo: context.TriggeredCurrent is null && summon.Family == "RagingSpirit" ? state.To : null);
         }
         if (gem.Name is not null && !IsTotemSkill(player, skillId) && IsDesecrateEffect(SkillsFor(player).EffectId(gem.Effect)))
             return CompleteSupportedUse(await Desecrate(player, skillId, state.To, state.Current));

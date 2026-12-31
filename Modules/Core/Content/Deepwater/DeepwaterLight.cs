@@ -152,6 +152,6 @@ internal sealed class DeepwaterLight
         player.PlayerLife = 0;
         player.EnergyShield.Empty();
         await global::Game.SendWorldRecord(player, player.Id, PlayerLifeUpdate(player), "player life 0 (drowned)");
-        await PlayerDied(player, "drowned in the Fathomless Depths");
+        await PlayerDied(player, "drowned in the Fathomless Depths", cause: DeathCause.Drowned);
     }
 }

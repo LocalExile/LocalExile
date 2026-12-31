@@ -404,6 +404,10 @@ public static partial class Game
             if (h != 0 && seen.Add(h)) objects.Add(h);
         }
         AddPath(SkillsFor(player).ClassFor(GameEvents.RefreshPlayerVisualClassRow(player)).ObjectType);
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                if (!peer.Closed && !peer.LeavingArea)
+                    AddPath(VisualClassFor(peer).ObjectType);
         foreach (var (_, transition) in player.Layout.AreaTransitions) AddPath(transition.Type);
         foreach (var (_, effect) in player.Layout.Effects) AddPath(effect.Type);
         if (player.Layout.Waypoint is { } waypoint) AddPath(waypoint.Type);
@@ -552,9 +556,10 @@ public static partial class Game
         }
     }
 
-    // A monster's create and what goes with it (awake, its stance, its walk; its buffs: AreaBuffs.Join), as the area
-    // has it now: for a joining client (only), for every client when a hidden monster shows itself again, or for all
-    // but one (a player whose minions came back with it after a failed area change).
+    // A monster's create and what goes with it (awake, its stance, its walk; its buffs: AreaBuffs.Join, and in the create
+    // those that act only there: AreaBuffs.ForCreate), as the area has it now: for a joining client (only), for every
+    // client when a hidden monster shows itself again, or for all but one (a player whose minions came back with it
+    // after a failed area change).
     static void AddMonsterCreate(Player player, uint id, SpawnedMonster m, double now, Player? only = null, Player? except = null)
     {
         var area = player.Area;
@@ -589,6 +594,7 @@ public static partial class Game
             EnergyShield = zeroLifeReplay ? 0u : MonsterEnergyShieldOf(m) is { Max: > 0 } es ? es.Current : o.Object.EnergyShield,
             Team = m.TemporarilyAllied ? (ushort)0 : o.Object.Team,
             ObjectFlags = m.Asleep ? (byte)(o.Object.ObjectFlags & ~0x02) : (byte)(o.Object.ObjectFlags | 0x02),
+            CreateBuffs = area.Buffs.ForCreate(id),
         };
         // One that has risen meanwhile is created risen (targetable), not in the wait it was placed in.
         if (!zeroLifeReplay && !dormant && m.Variety is { } v && Emerges.Kind(v, m.Rarity) != EmergeKind.None

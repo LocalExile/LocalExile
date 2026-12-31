@@ -22,6 +22,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Death clears timed charges and a volley consumes its arrows once, even during party stat updates.
 - Charge spends respect raised minimums and record the loss before callbacks can grant another charge.
+- Charge gains, spends and expiry update stats at rest. See [skills](../docs/protocol/11-skills.md) §15.
 - Charge bonuses and displayed counts use the same stat inputs during overlapping party stat updates.
 
 - Party members can rebuild their charge stats concurrently during a Game module reload.
@@ -195,8 +196,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Plague Bearer displays its stored value in the native buff. Infection damage and drain use the value at the start
   of infection. It returns to incubation when depleted.
 - Corrupting Fever applies stacking Corrupted Blood on the caster's hits and refreshes after enough Life is spent.
-- Energy Blade transforms active swords and preserves their sockets. Its lightning damage follows maximum Energy
-  Shield, including fixed Life-based shield values.
+- Energy Blade transforms active swords, preserves sockets, and persists across area transitions until toggled off,
+  death, weapon swap, or gem removal. Its lightning damage follows maximum Energy Shield, including Life-based values.
 - Ambush teleports to a reachable enemy, inflicts Blind and exclusively exerts one one-handed melee attack.
 - Mana per final Strength (#287). Docs: [11](../docs/protocol/11-skills.md) Â§4.
 - Player Actor scale (#299). Docs: [04](../docs/protocol/04-player-entity.md#41a-player-actor-scale-299).
@@ -278,6 +279,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Direct-cast Raging Spirits walk toward the aim point; combat and defensive follow take over (takeover not run live).
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
@@ -349,11 +351,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Server checks cover shared cooldowns, skill modifiers, target conditions and leech (see the combat roadmap).
 
 - Minion damage per five Dexterity uses final Dexterity before the owner receives the 100% or 150% share.
+- Projectile hits from converted monsters, ally NPCs and Akoya spirits stun with the shooter
+  monster's stun stats (not checked live).
 
 - Recent Mana payments scale damage, costs, Surge and curses. Indigon caps its spell bonus at 2000%.
 
 - Map charge limits, Snakepit chains and timed combat effects have offline coverage. Live checks are pending.
 - Ailment prevention stops reapplication while the first chill or shock still affects speed or damage taken.
+- Shock Reflection returns shocks from the Minotaur's arc walls and
+  Astral-touched boss spells; a shock an ally's redirect takes is not reflected to the boss (not checked in the client).
 - Combat parity (offline verified): stun thresholds, ES 50% avoid, block recovery, and boss freeze action floor.
   Dex evasion ceiling, RT/PT crit bans, dual-wield crit/reach, post-hit Melee Splash, and 33 ms cooldowns apply.
   Weapon swaps guard 250 ms cooldown, keep Vaal souls/min charges, and clear curses; MoM bleed and EB align.
@@ -527,10 +533,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   redirects the cast to a corpse at the player's feet.
 - Lockstep corpse raises keep the selected corpse through the cast acknowledgement and held retargeting. Animated
   summons use unique and transferred item art. Smiting Guardians publish their impact and Lockstep action end.
-- Scorching Ray (one stage), Righteous Fire and Fire Trap publish their fire damage per second for the skill popup.
+- DoT skills publish intermediary per-minute DPS for the skill popup (Fire: Scorching Ray, Righteous Fire, Fire Trap,
+  Searing Bond, Flame Wall; Chaos: Essence Drain, Contagion, Blight, Bane, Soulrend, Toxic Rain, Caustic Arrow,
+  Death Aura; Physical: Exsanguinate, Reap, Corrupting Fever; Cold: Vortex, Cold Snap, Creeping Frost, Wintertide).
+  Death Aura is published in the skill list with linked supports while remaining non-manually-castable.
   The popup uses trap and Spell Totem damage rules and refreshes when timed support bonuses change.
   Fire Trap includes the Hazardous belt bonus while a mine detonation is recent.
   Righteous Fire estimates a new totem's life and shield at the caster's position.
+  Spell DoT skills and spell-inflicted damaging ailments apply Damage over Time with Spells and its multiplier.
+- Unpaid channels end cleanly through the shared release path, and Scorching Ray starts its beam at cast time.
+- Bow arrow skills publish and simulate projectile speed through `arrow_speed_+%` without double-counting base bonuses.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling and maximum-Mana > 0 gate for Arcane
   Devotion. Leaving the area ends the fire and removes its ring and monster marks from the kept instance.
   Docs: [11](../docs/protocol/11-skills.md) §12.
@@ -858,6 +870,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spells disabled (Devout of Gruthkul). Docs: [11](../docs/protocol/11-skills.md) Â§10j.
 - Passive blind aura. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Passive-granted footstep skill (Abberath's Fury). Docs: [11](../docs/protocol/11-skills.md) Â§12.
+- Resonating Shrine from gear or a timed buff raises the limits used by Ralakesh's Impatience and per-charge effects.
 - Charge gains on stun, skill use and target state, supports' own chances, Ralakesh's Impatience counts-as-max
   Current*Charges/Elusive, Malachai's Loop max-Power self-shock, loss triggers, cannot-gain and maximum-replacing
   mods (not checked live). Docs: [11](../docs/protocol/11-skills.md) §15.
@@ -1024,6 +1037,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Animated Guardian keeps its equipment on death and is unavailable in that non-hideout instance.
 - Skitterbots with The Arkhon's Tools (not checked live): the third bot, whose aura Scorches, and the bots' auras on
   their own player too, Profane Proxy's hex included.
+- Skitterbot gem bots that are defensive (e.g. Meat Shield) seek only within 30 of the player (not checked live).
+- A golem, summoned or reservation minion whose move leg is cut waits no longer than the leg (not checked live).
 - Summons: quality, source recovery, spell repeats, and enemy-seeking undamageable Skitterbots; mines and traps
   Revenants consume nearby allies, Smiting Guardians use Smite, and Slamming Zombies attack between slams.
   (including Fire Trap proxy stats, detonation aim, burning-enemy bonus, throw clamping, and lockstep timing).
@@ -1346,6 +1361,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   corpse explosion art; Exsanguinate chain range uses floating-point scaling; Divine Ire beam includes caster origin,
   Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
   untargetable chase targets.
+- Item Impending Doom (Scorn, weapon trees, Hungry Loop): Doom Blast on cast, totem, cursed-ground hexes; Scorn seen.
 - Co-op-broadcast map ground patches (burning, desecrated, chilled, shocked, and Consecrated Ground monster
   regeneration with `CannotRecoverLife` checks and `0x01b1` life updates), Doomsower and socketed-gem elemental
   resistances, Mageblood left+right union with `WithFlaskSlotEffect` and map flask Onslaught through

@@ -198,11 +198,10 @@ public static class Slayer
     /// <summary>The player tick: count the hostile enemies near the living player and those killed in the last four
     /// seconds (only with a stat that reads the count), end Headsman's buffs at their time or at death, and when a value
     /// changed rebuild the pools and send the stats and skills.</summary>
-    public static async Task Tick(Player player)
+    public static Task Tick(Player player)
     {
-        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
+        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return Task.CompletedTask;
         bool changed;
-        var packets = new List<byte[]>();
         var state = Of(player);
         double now = AreaTime(player);
         bool alive = player.PlayerLife > 0;
@@ -215,8 +214,12 @@ public static class Slayer
         bool readsKills = areaPerKill != 0 || Raw(player, MoreIfKilledRecently) != 0;
         if (!readsKills) killed = 0;
         var currentStats = PlayerStatValues(player);
-        bool otherNearby = OtherNearbyReaders.Any(n => currentStats.GetValueOrDefault(n) != 0);
-        bool otherKills = OtherKillReaders.Any(n => Raw(player, n) != 0);
+        bool otherNearby = false;
+        for (int i = 0; i < OtherNearbyReaders.Length; i++)
+            if (currentStats.GetValueOrDefault(OtherNearbyReaders[i]) != 0) { otherNearby = true; break; }
+        bool otherKills = false;
+        for (int i = 0; i < OtherKillReaders.Length; i++)
+            if (Raw(player, OtherKillReaders[i]) != 0) { otherKills = true; break; }
         int nearby = 0, close = 0, critPerEnemy = Raw(player, CritPerNearbyEnemy);
         bool countNearby = critPerEnemy != 0 || otherNearby;
         bool countClose = currentStats.GetValueOrDefault(AttackSpeedPerCloseEnemy) != 0;
@@ -241,9 +244,10 @@ public static class Slayer
             ? NearbyEffectsChanged(state.Nearby, nearby, critPerEnemy, currentStats) : state.Nearby != 0;
         changed = nearbyChanged || (Kills(killed), movement, attackSpeed, close)
             != (Kills(state.Killed), state.Movement, state.AttackSpeed, state.Close);
-        Present(player, ref state.MovementBuff, ref state.MovementShown, MovementBuffRow, movement != 0, state.MovementUntil, now, packets);
+        Present(player, ref state.MovementBuff, ref state.MovementShown, MovementBuffRow, movement != 0,
+            state.MovementUntil, now);
         Present(player, ref state.AttackSpeedBuff, ref state.AttackSpeedShown, AttackSpeedBuffRow, attackSpeed != 0,
-            state.AttackSpeedUntil, now, packets);
+            state.AttackSpeedUntil, now);
         if (changed)
             (state.Nearby, state.Killed, state.Movement, state.AttackSpeed, state.Close) = (nearby, killed, movement, attackSpeed, close);
         if (changed)
@@ -254,15 +258,14 @@ public static class Slayer
             Console.WriteLine($"[gateway] Slayer: {nearby} nearby enemies, {killed} killed recently, Headsman +{movement}% "
                 + $"movement +{attackSpeed}% attack speed, {close} enemies in close range; crit multiplier {player.Pools.CriticalStrikeMultiplier}%, "
                 + $"area +{Stat(global::Stat.SkillAreaOfEffectPlusPct)}%");
+            return SendCharacterStats(player, PlayerStatChange.Sources);
         }
-        foreach (var packet in packets) await Send(player, packet, null);
-        if (changed) await SendCharacterStats(player, PlayerStatChange.Sources);
+        return Task.CompletedTask;
     }
 
     // A Headsman buff: shown for its time left while on, shown again when a kill moved its deadline, taken off when it
     // ends. Its stats are in PlayerStats, not in the buff.
-    static void Present(Player player, ref ushort buff, ref double shown, ushort row, bool on, double until, double now,
-        List<byte[]> packets)
+    static void Present(Player player, ref ushort buff, ref double shown, ushort row, bool on, double until, double now)
     {
         if (buff != 0 && (!on || shown != until))
         {

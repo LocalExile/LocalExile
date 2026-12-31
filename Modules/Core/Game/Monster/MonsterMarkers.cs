@@ -285,7 +285,7 @@ public static partial class Game
         }
     }
 
-    const ushort ScaleOverTimeTaskId = 0xe6d1;
+    internal const ushort ScaleOverTimeTaskId = 0xe6d1;
 
     internal static byte[] ScaleOverTimeData(float startScale, float endScale, float elapsedSeconds, float durationSeconds)
     {

@@ -22,12 +22,12 @@ sealed class LegionFormation
     }
 
     /// <summary>The gap between the two armies' front edges, in spacings: each front stands half of it from the contact line (tune after live check).</summary>
-    const double FrontGapSpacings = 1.5;
+    const double FrontGapSpacings = 2.4;
     /// <summary>Centre-to-centre spacing of rows: max(minimum, ObjectSize x factor) cells. ObjectSize is the collision size; the drawn
     /// soldier with its crystal coat is 6-8 cells across (tune after live check).</summary>
-    const double GridSpacingMin = 15, GridSpacingPerBody = 5.6;
+    const double GridSpacingMin = 20, GridSpacingPerBody = 6.8;
     /// <summary>Minimum distance of two loose members: max(minimum, mean of the two ObjectSizes x factor) cells (tune after live check).</summary>
-    const double LooseSpacingMin = 16, LooseSpacingPerBody = 6.2;
+    const double LooseSpacingMin = 22, LooseSpacingPerBody = 7.5;
     /// <summary>Each loose member draws its minimum distance factor in this range, so the gaps differ (tune after live check).</summary>
     const double LooseFactorMin = 0.85, LooseFactorMax = 1.4;
     /// <summary>A body's size in cells is its variety's ObjectSize, clamped here (tune after live check).</summary>
@@ -36,7 +36,7 @@ sealed class LegionFormation
     const double WidthOverDepth = 1.75;
     /// <summary>Cell area per member, in squares of the spacing: a loose group needs room for random sampling (the packing
     /// limit is about 1.4); a grid needs just over 1 (tune after live check).</summary>
-    const double RandomArea = 2.2, GridArea = 1.15;
+    const double RandomArea = 2.8, GridArea = 1.45;
     /// <summary>The shallowest block, in cells (tune after live check).</summary>
     const double MinDepth = 10;
     /// <summary>Random spots tried per member before the member is skipped, and the nearby cells tried around a blocked grid slot.</summary>

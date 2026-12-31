@@ -441,6 +441,8 @@ public static class GameEventOwners
 /// CommittedOutput instead requires handlers to commit gameplay synchronously and append primitive output there.</summary>
 public sealed record KillContext(Player Player, SpawnedMonster Monster, string VarietyId, (int X, int Y) At)
 {
+    /// <summary>Optional party snapshot taken before kill notifications or shared credit can be deferred.</summary>
+    public IReadOnlyList<Player>? RecipientsAtDeath { get; init; }
     // Attributed owned kills still dispatch league content; only owner-specific triggers filter this flag.
     public bool PlayerKill { get; init; } = true;
     public bool CreditedByGravebind { get; init; }
@@ -832,6 +834,44 @@ public static class GameEvents
         return sum;
     }
 
+    /// <summary>Snapshot a specific encounter's recipients synchronously at death. Subscribers run while combat
+    /// holds the <c>Monsters</c> / <c>ProjectileMutation</c> locks, so they must be fast, non-blocking, and lock-free.
+    /// Return null for unrelated varieties. The first matching provider supplies both kill notifications.</summary>
+    public static readonly GameEvent<Func<Player, string, IReadOnlyList<Player>?>> KillRecipients = new();
+
+    // Distinguish an unrelated kill from a tracked encounter with no eligible recipients.
+    static readonly IReadOnlyList<Player> UntrackedKill = new List<Player>();
+
+    public static void FreezeKillRecipients(Player player, SpawnedMonster monster) =>
+        monster.PendingKillRecipients = CaptureKillRecipients(player, monster) ?? UntrackedKill;
+
+    public static IReadOnlyList<Player>? TakeKillRecipients(Player player, SpawnedMonster monster)
+    {
+        var pending = Interlocked.Exchange(ref monster.PendingKillRecipients, null);
+        if (ReferenceEquals(pending, UntrackedKill)) return null;
+        // Scripted kills can enter the kill pipeline directly without a lethal combat hit.
+        return pending ?? CaptureKillRecipients(player, monster);
+    }
+
+    static IReadOnlyList<Player>? CaptureKillRecipients(Player player, SpawnedMonster monster)
+    {
+        if (monster.Variety is not { } variety) return null;
+        foreach (var (owner, run) in KillRecipients.SubscribersArray(player))
+        {
+            try
+            {
+                if (run(player, variety.Id) is { } recipients)
+                    return recipients.Count == 0 ? [] : [.. recipients];
+            }
+            catch (Exception ex)
+            {
+                GameEventOwners.Failed(owner, nameof(KillRecipients), ex);
+                continue;
+            }
+        }
+        return null;
+    }
+
     /// <summary>A hostile monster died by the player's hand, after its kill was committed (<see cref="Kill"/> runs inside the commit).</summary>
     public static readonly GameEvent<Func<MonsterKill, Task>> MonsterKilled = new();
 
@@ -906,15 +946,22 @@ public static class GameEvents
     /// <summary>A newly generated ground item's final contents, before publication, for kills and containers alike.</summary>
     public static readonly GameEvent<Func<Player, Item, Item>> GroundItemPreparing = new();
 
+    // What preparation answered: a caller that prepares before InstanceGround.Add must not roll the same drop again.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, object> PreparedDrops = new();
+
+    /// <summary>Runs <see cref="GroundItemPreparing"/> once per drop: an item it has already answered with is returned
+    /// as it is (a converted currency is never converted again).</summary>
     public static Item PrepareGroundItem(Player player, Item item)
     {
         var subs = GroundItemPreparing.SubscribersArray(player);
+        if (subs.Length == 0 || PreparedDrops.TryGetValue(item, out _)) return item;
         for (int i = 0; i < subs.Length; i++)
         {
             var (owner, run) = subs[i];
             try { item = run(player, item); }
             catch (Exception ex) { GameEventOwners.Failed(owner, nameof(GroundItemPreparing), ex); }
         }
+        PreparedDrops.AddOrUpdate(item, PreparedDrops);
         return item;
     }
 
@@ -1695,6 +1742,25 @@ public static class GameEvents
     /// what it runs (the Pantheon's "pantheon").</summary>
     public static readonly GameEvent<Action<Player, System.Text.Json.Nodes.JsonObject>> StateBuilding = new();
     public static readonly GameEvent<Func<Player, Dictionary<uint, int>, Dictionary<uint, int>>> PlayerStatSources = new();
+    /// <summary>Modifiers a player holds that count like an allocated passive's: a subscriber adds them while the
+    /// equipment and passive stats are summed (the attributes and equipment checks do not read what it adds),
+    /// so conditional ids are resolved and the conditions read from stats
+    /// (Elusive) see them, which <see cref="PlayerStatSources"/> is too late for. The sum is cached: when a
+    /// subscriber's answer changes, it bumps <see cref="SourceRevisionClock"/> and invalidates the player's stat
+    /// sources.</summary>
+    public static readonly GameEvent<Action<Player, Dictionary<uint, int>>> PlayerModifiers = new();
+    /// <summary>Runs <see cref="PlayerModifiers"/> on the sum being built; a subscriber that throws is
+    /// skipped.</summary>
+    public static void AddPlayerModifiers(Player player, Dictionary<uint, int> modifiers)
+    {
+        var subscribers = PlayerModifiers.SubscribersArray(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var (owner, run) = subscribers[i];
+            try { run(player, modifiers); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(PlayerModifiers), ex); }
+        }
+    }
     /// <summary>The stat sources the player's pools (life, mana, energy shield) are about to be built from, with the final
     /// attributes: a module turns its own per-attribute stats into the ordinary pool stats they are, on the sources. Only the
     /// pools take the change.</summary>
@@ -1785,6 +1851,12 @@ public static class GameEvents
     public static readonly GameEvent<Action<CompanionRuleCheck>> CompanionRules = new();
     /// <summary>Allows modules or mods to inspect, waive unique checks for, or refuse a companion item equip.</summary>
     public static readonly GameEvent<Action<CompanionEquipCheck>> CompanionEquip = new();
+    /// <summary>Allows modules or mods to contribute derived stats (e.g. conditional gear effects) to a companion's
+    /// stats.</summary>
+    public static readonly GameEvent<
+        Func<CompanionStatContext, Dictionary<uint, int>, Dictionary<uint, int>>> CompanionStatSources = new();
+    /// <summary>Allows modules or mods to sync derived visual/status buffs onto a live companion entity.</summary>
+    public static readonly GameEvent<Action<CompanionBuffSync>> CompanionBuffEffects = new();
     /// <summary>Inspects the active mercenary encounter in <c>player</c>'s current instance (implemented by the Mercenary module).</summary>
     public static readonly GameEvent<Func<Player, MercenaryEncounterInfo?>> MercenaryEncounterInspect = new();
     /// <summary>Requests a mercenary encounter duel choice (e.g. Hire or Custom such as Exile) with an authoritative typed result.</summary>
@@ -2008,6 +2080,9 @@ public static class GameEvents
     /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
+    /// <summary>Fired under the combat lock after a hit that is not a monster's own is applied to a player: reflected
+    /// and thorns damage, a released impale, or self-damage. A player already dead does not raise it.</summary>
+    public static readonly GameEvent<Action<SelfHitTaken>> SelfHitTaken = new();
     /// <summary>Damage over time a player takes (ailments, degens, grounds), by type, after resistances and damage taken
     /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock. Legacy ground
     /// sources that only supply an aggregate amount can report their physical share but cannot identify the other types.</summary>
@@ -2109,6 +2184,19 @@ public static class GameEvents
             if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
+        }
+    }
+
+    public static void RunSelfHitTaken(SelfHitTaken hit)
+    {
+        var snapshot = SelfHitTaken.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(hit.Player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, hit.Player)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(SelfHitTaken), ex); }
         }
     }
 
@@ -2504,6 +2592,28 @@ public static class GameEvents
         foreach (var (owner, run) in CompanionEquip.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(CompanionEquip), () => run(check));
         return check;
+    }
+
+    public static Dictionary<uint, int> ApplyCompanionStatSources(Player owner, Dictionary<uint, int> stats,
+        uint entityId = 0, bool affectedByFlasks = false, Func<ushort, bool>? hasExistingBuff = null)
+    {
+        if (!CompanionStatSources.Any) return stats;
+        var context = new CompanionStatContext(owner, entityId, affectedByFlasks, hasExistingBuff);
+        foreach (var (subscriber, run) in CompanionStatSources.Subscribers(owner))
+            GameEventOwners.Guard(subscriber, nameof(CompanionStatSources), () =>
+            {
+                if (run(context, stats) is { } next) stats = next;
+            });
+        return stats;
+    }
+
+    public static void SyncCompanionBuffEffects(Player owner, uint entityId, IReadOnlyDictionary<uint, int> stats,
+        Func<ushort, bool>? hasExistingBuff = null, bool affectedByFlasks = false)
+    {
+        if (!CompanionBuffEffects.Any || entityId == 0) return;
+        var sync = new CompanionBuffSync(owner, entityId, stats, affectedByFlasks, hasExistingBuff);
+        foreach (var (subscriber, run) in CompanionBuffEffects.Subscribers(owner))
+            GameEventOwners.Guard(subscriber, nameof(CompanionBuffEffects), () => run(sync));
     }
 
     public static MercenaryEncounterInfo? InspectMercenaryEncounter(Player player)

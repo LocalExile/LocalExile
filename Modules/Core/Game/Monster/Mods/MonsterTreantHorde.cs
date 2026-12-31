@@ -16,8 +16,7 @@ public static partial class Game
     static Dictionary<AreaPopulation.Spawn, MonsterModSet>? TreantHordeMods(Player player, List<AreaPopulation.Spawn> population,
         byte level, Func<AreaPopulation.Spawn, MonsterModSet?> given)
     {
-        // Below the mod's minimum level, leave distant rares unrolled until their first spawn.
-        if (MonsterModRolls.Mods.ById("MonsterModTreantHorde") is not { } horde || level < horde.Level
+        if (MonsterModRolls.Mods.ById("MonsterModTreantHorde") is not { } horde
             || Monsters.Find(TreantSaplingRow) is null) return null;
         Dictionary<AreaPopulation.Spawn, MonsterModSet>? rolled = null;
         HashSet<int>? packs = null;
@@ -25,11 +24,17 @@ public static partial class Game
         {
             if (spawn.Rarity != MonsterRarity.Rare || spawn.PackId == 0 || spawn.AdditionalSource == MapStatMonsters.TricksterSource) continue;
             var mods = given(spawn);
-            if (mods is null)
+            byte ownLevel = UniqueMapFloors.LevelAt(player, level, spawn.X);
+            // Below the mod's minimum level, leave this rare unrolled until its first spawn. ownLevel is never below
+            // level, so an area that reaches the mod's level rolls every rare. Given mods are what the rare spawns with
+            // (a mirrored group's were rolled in its first spawn's room), so the saplings follow them.
+            if (mods is null && ownLevel >= horde.Level)
             {
-                mods = MonsterModsFor(player, Monsters.Find(spawn.Variety)!, level, MonsterRarity.Rare, null, alone: false);
+                mods = MonsterModsFor(player, Monsters.Find(spawn.Variety)!,
+                    ownLevel, MonsterRarity.Rare, null, alone: false);
                 (rolled ??= [])[spawn] = mods;
             }
+            if (mods is null) continue;
             if (mods.Effects[Stat.RarePackMinionsAreReplacedWithSaplings] > 0) (packs ??= []).Add(spawn.PackId);
         }
         if (packs is not null)

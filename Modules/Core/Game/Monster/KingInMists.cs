@@ -850,7 +850,7 @@ public static partial class KingInMists
         readonly uint?[] _fetishes = new uint?[3];
         readonly bool[] _fetishUsed = new bool[3];
         uint? _centralShrine;
-        StateMachineData? _centralShrineStates;
+        RitualPillarObject? _centralShrineObject;
         double _nextSlam, _nextCascade, _nextProjectile, _nextEffigy, _nextBomb, _nextRend, _nextChase;
         double _nextPunishment, _graceUntil, _nextBlink, _nextStrafe, _nextApproach, _nextBackward, _nextStep;
         double _nextRitualAt, _nextHex;
@@ -924,7 +924,10 @@ public static partial class KingInMists
                 else
                 {
                     await FindOrSpawnFetishes();
+                    // A player who left meanwhile gets no shrine in their new area.
+                    if (!Present()) return;
                     await SpawnCentralShrine();
+                    if (!Present()) return;
                 }
                 // The arena room objects (platform shield, descension object, RitualBossPortal) need their own component
                 // layouts; the generic EffectObject blob aborted the client on entry (0xe0000001 in KERNELBASE, live
@@ -944,6 +947,7 @@ public static partial class KingInMists
                     SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]); Note($"0x01b3 King in the Mists 0x{id:x} hides its overhead life bar during the intro");
                     await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 3, 1f),
                         $"0x01b2 King in the Mists 0x{id:x} channels (call_loop_01)");
+                    if (!Present()) return;
                     // The .ot's CTS1BossFightStart bark (TheKingInTheMists_ProximityEncounterRandom): the official
                     // client shows it as the King's chat line at spawn.
                     await Program.Send(player,
@@ -997,6 +1001,7 @@ public static partial class KingInMists
                         _barShown = true;
                         boss.BossBarShown = true;   // ShowBossLifeBar sends only a bar that is meant to show
                         await ShowBossLifeBar(id, boss, player);
+                        if (!Present()) return;
                     }
                     if (_phase == 1 && now < _graceUntil) continue;
                     if (_phase == 1 && boss.KingGrace) boss.KingGrace = false;
@@ -1009,7 +1014,7 @@ public static partial class KingInMists
                     // The start is being rebuilt step by step: after the intro the actor stays alive and damageable but
                     // makes no AI decision (no attack, teleport, ritual, effigy or phase transition).
                     if (!AiEnabled) continue;
-                    if (now < boss.FlinchUntil || now < boss.BusyUntil || boss.StageRunning) continue;
+                    if (now < boss.FlinchUntil || boss.Busy(now) || boss.StageRunning) continue;
                     if (_phase == 3)
                     {
                         await PhaseThree(now, distance, px, py);
@@ -1457,6 +1462,7 @@ public static partial class KingInMists
             ushort clip = _phase == 3 ? (ushort)20 : (ushort)11;
             await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 1f),
                 $"0x01b2 King in the Mists ritual hex clip {clip}");
+            if (!Present()) return;
             // Official hex barks: 0x4007 (no standing allowed) is "Keep running!", 0x4006 "You are seen!".
             await Say(move ? "You are seen!" : "Keep running!");
             await Wait(0.7);
@@ -1772,6 +1778,7 @@ public static partial class KingInMists
                 // the player. The official 0x400e targets the fetish and its beam goes into it.
                 await Game.SendWorldRecord(player, id, InstanceProtocol.Orientation(id, Facing(x, y, fx, fy), locked: true),
                     $"0x01b9 King in the Mists faces Mystic Fetish {which + 1}");
+                if (!Present()) return;
                 // The ritual bark belongs to the start of call_start_01, not to the teleport: Client.txt 11:45:27
                 // "Bid the darkness!" and 11:45:50 "Nothingness approaches!" both land on clip 4.
                 await Say(RitualBarks[ritualIndex % RitualBarks.Length]);
@@ -1794,7 +1801,13 @@ public static partial class KingInMists
                     // ritual fails (no hazard, no Portent) but the King's immunity/cast remains readable.
                     if (boss.Dead || !FetishAlive(which)) interrupted = true;
                 }
-                if (!interrupted) await CastFetish(which);
+                if (!interrupted)
+                {
+                    await AdvanceCentralShrine();
+                    if (!Present()) return;
+                    await CastFetish(which);
+                    if (!Present()) return;
+                }
                 // The action's end has the client play the channel's end (ChannelEnd: call_end_01), unless a hit reaction
                 // owns the actor (the flinch ends it).
                 bool ritualFlinching;
@@ -1815,6 +1828,8 @@ public static partial class KingInMists
                 while (Present() && AreaTime(player) < boss.FlinchUntil) await Wait(0.05);
                 if (!Present()) return;
                 await ReturnToCentre();
+                // It returns early for a departed player and cannot say so.
+                if (!Present()) return;
             }
             finally
             {
@@ -1844,7 +1859,9 @@ public static partial class KingInMists
             {
                 await Say("The darkness, exultant!");
                 await Wait(0.5);
+                if (!Present()) return;
                 await Say("Nothingness approaches!");
+                if (!Present()) return;
             }
             _nextRitualAt = AreaTime(player) + 2.0;
             player.KingPortentStacks = Math.Min(3, player.KingPortentStacks + 1);
@@ -1885,6 +1902,7 @@ public static partial class KingInMists
             boss.Walk.Teleport(cx, cy, movedAt);
             await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, cx, cy, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 King in the Mists returns to the arena centre at ({cx}, {cy})");
+            if (!Present()) return;
             var (px, py) = player.Walk.Position(AreaTime(player));
             await Game.SendWorldRecord(player, id, InstanceProtocol.Orientation(id, Facing(cx, cy, px, py), locked: false),
                 "0x01b9 King in the Mists unlocks its facing after the ritual");
@@ -1919,32 +1937,67 @@ public static partial class KingInMists
 
         // The central HugeRitualShrine01_01.ao actor is a room object, not a doodad: the official server creates
         // RitualPillar2 at the arena.arm object point (mapboss-relative (0, -12)). Its active_pillars state is the
-        // number of completed fetish rituals, so its first update is the shrine's start animation.
+        // number of completed fetish rituals, so its first update is the shrine's start
+        // animation. The shrine outlives a fight (form swap, re-entry, reload): the area's
+        // retained create holds the value, and a new fight takes it over.
         async Task SpawnCentralShrine()
         {
             if (_centralShrine is not null) return;
             var (x, y) = player.Layout.Near((_origin.X, _origin.Y - 12));
+            var obj = new RitualPillarObject(x, y, 0f, CentralShrineModel,
+                new StateMachineData([0], 0, ["active_pillars"]));
+            uint type = InstanceEntities.ObjectTypeHash(CentralShrine);
+            var shrineTypes = new HashSet<uint> { type };
+            foreach (var (kept, keptType, blob) in player.Area.Objects.SnapshotCreates())
+            {
+                // Where it was built, not where this fight would put it: without a KingOrigin
+                // the origin follows the boss.
+                if (keptType != type || player.Area.Objects.StaticPosition(kept, shrineTypes) is not { } at)
+                    continue;
+                for (int value = 0; value <= 3; value++)
+                {
+                    var held = obj with { GridX = at.X, GridY = at.Y };
+                    if (value > 0) held = held with { States = obj.States.Set("active_pillars", value) };
+                    if (!blob.AsSpan().SequenceEqual(held.Blob())) continue;
+                    (_centralShrine, _centralShrineObject) = (kept, held);
+                    // A hot reload emptied the area's collision table; registering again is harmless otherwise.
+                    await Game.RegisterStationaryCollision(player, kept, CentralShrine, at.X, at.Y, 0);
+                    return;
+                }
+            }
             uint shrineId = player.TakeObjectId();
-            var states = new StateMachineData([0], 0, ["active_pillars"]);
-            _centralShrine = shrineId;
-            _centralShrineStates = states;
-            var obj = new RitualPillarObject(x, y, 0f, CentralShrineModel, states);
-            await Game.SendWorldCreate(player, shrineId,
-                InstanceEntities.CreateObject(shrineId, InstanceEntities.ObjectTypeHash(CentralShrine), obj.Blob()),
-                $"0x02bb create central HugeRitualShrine 0x{shrineId:x} at ({x}, {y}), state active_pillars = 0");
-            await Game.SendWorldRecord(player, shrineId, InstanceProtocol.EnterWakeZone(shrineId),
-                $"0x01a9 central HugeRitualShrine 0x{shrineId:x} enters wake zone");
+            // The wake is admitted with the create, so a runner who leaves during the send cannot leave the shrine
+            // unwoken. A refused create leaves no shrine to wake or advance.
+            if (!await Game.SendWorldCreate(player, shrineId,
+                () => InstanceEntities.CreateObject(shrineId, type, obj.Blob()),
+                $"0x02bb+0x01a9 create central HugeRitualShrine 0x{shrineId:x} at ({x}, {y}), state active_pillars = 0",
+                afterCreation: () => [InstanceProtocol.EnterWakeZone(shrineId)]))
+                return;
+            (_centralShrine, _centralShrineObject) = (shrineId, obj);
+            // Registered in the player's area of the moment, so not after they left.
+            if (!Present()) return;
             await Game.RegisterStationaryCollision(player, shrineId, CentralShrine, x, y, 0);
         }
 
         async Task AdvanceCentralShrine()
         {
-            if (_centralShrine is not { } shrineId || _centralShrineStates is not { } states) return;
-            int value = Math.Min(3, states.SharedStates[0] + 1);
-            states = states.Set("active_pillars", value);
-            _centralShrineStates = states;
-            await Game.SendWorldRecord(player, shrineId, InstanceEntities.StateMachineUpdate(shrineId, RitualPillarObject.StateMachineComponentIndex, states),
-                $"0x02bc central HugeRitualShrine 0x{shrineId:x} active_pillars = {value}");
+            // Still re-reads Present(): the ritual awaits before this call (the channel loop),
+            // so the player may have left the area meanwhile.
+            if (!Present() || _centralShrine is not { } shrineId || _centralShrineObject is not { } obj) return;
+            // At the cap there is nothing new to send.
+            if (obj.States.SharedStates[0] >= 3) return;
+            int value = obj.States.SharedStates[0] + 1;
+            obj = obj with { States = obj.States.Set("active_pillars", value) };
+            var area = player.Area;
+            var update = InstanceEntities.StateMachineUpdate(shrineId,
+                RitualPillarObject.StateMachineComponentIndex, obj.States);
+            // The count moves only with an accepted update.
+            if (!await Game.SendWorldRecord(player, shrineId, () => update,
+                $"0x02bc central HugeRitualShrine 0x{shrineId:x} active_pillars = {value}"))
+                return;
+            _centralShrineObject = obj;
+            area.Objects.ReplaceCreate(shrineId,
+                InstanceEntities.CreateObject(shrineId, InstanceEntities.ObjectTypeHash(CentralShrine), obj.Blob()));
         }
 
         // The three Mystic Fetishes are room objects of arena.arm (not doodads), so the server has to create them. They
@@ -1976,11 +2029,16 @@ public static partial class KingInMists
             for (int i = 0; i < _fetishes.Length; i++)
             {
                 if (_fetishes[i] is not null) continue;
+                if (!Present()) return;
                 var (x, y) = FetishPoint(i);
-                _fetishes[i] = await SpawnMonster(player, variety, boss.Level,
+                // The admission callback makes the spawn ask Present() at its create gate, as in SummonAt.
+                uint made = await SpawnPackMonster(0, player, variety, boss.Level,
                     MonsterRarity.Normal, x, y, friendly: false, log: true, alone: true, unrisen: false,
-                    rotation: FetishRotations[i]);
+                    rotation: FetishRotations[i], ownedAdmission: Present, onAdmission: static (_, _) => { });
+                // A refused spawn leaves the slot empty.
+                if (made != 0) _fetishes[i] = made;
             }
+            if (!Present()) return;
             // The fetish is immune until the King's ritual reaches it: the same invisible cannot_be_damaged buff and
             // hidden overhead bar as the humanoid's intro (also for fetishes restored with a saved instance). The
             // controller clears both in MakeFetishVulnerable.
@@ -2111,6 +2169,8 @@ public static partial class KingInMists
                 };
                 for (int i = 0; i < 3; i++)
                 {
+                    // The ground takes the player's area of the call, so look again before each.
+                    if (!Present()) return;
                     var at = player.Layout.Near((px + (i - 1) * 7, py + (i % 2 == 0 ? 5 : -5)));
                     await PlaceHostileGround(player, fetishId, blood, damage, at, radius, duration);
                 }
@@ -2400,12 +2460,12 @@ public static partial class KingInMists
                 double at = AreaTime(player);
                 await RefreshAffliction(at);
                 // The captured maze taunts: the wisps line ~8 s after the entry, the Draiocht line later on.
-                if (!saidWisps && at - mazeAt >= 8)
+                if (!saidWisps && at - mazeAt >= 8 && Present())
                 {
                     saidWisps = true;
                     await Say("Ata... ore Wisps maah!");
                 }
-                if (!saidDraiocht && at - mazeAt >= 30)
+                if (!saidDraiocht && at - mazeAt >= 30 && Present())
                 {
                     saidDraiocht = true;
                     await Say("The Draiocht cannot help you here!");
@@ -2470,7 +2530,8 @@ public static partial class KingInMists
                 _portentBuff = null;
                 player.Area.Buffs.ClearRow(player.Id, PortentVaporsRow);
             }
-            await Say("The Wildwood's power... is mine!");
+            // The boss was just replaced, so Present() is false here: ask only whether the player is still in.
+            if (AvailableIn(player, _instance)) await Say("The Wildwood's power... is mine!");
             return true;
         }
 
@@ -2479,9 +2540,12 @@ public static partial class KingInMists
             if (Monsters.Find(varietyId) is not { Supported: true } variety) return;
             for (int i = 0; i < count; i++)
             {
+                // The callers and the spawn before this one await, and a spawn takes the player's area of the moment.
+                if (!Present()) return;
                 var at = player.Layout.Near((x + 6 + i * 4, y + 6 - i * 3));
-                await SpawnMonster(player, variety, boss.Level, MonsterRarity.Normal,
-                    at.X, at.Y, log: false, alone: true);
+                // An admission callback makes the spawn ask Present() again at its create gate, after the type send.
+                await SpawnPackMonster(0, player, variety, boss.Level, MonsterRarity.Normal,
+                    at.X, at.Y, log: false, alone: true, ownedAdmission: Present, onAdmission: static (_, _) => { });
             }
         }
 

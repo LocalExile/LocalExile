@@ -181,8 +181,13 @@ public sealed partial class BetrayalEncounter
     // A field mission owns its adds. Safehouse defenders remain in their rooms.
     static async Task ClearGuards(Player player, Live live)
     {
-        if (live.Waves is not { Length: > 0 } waves) return;
+        var waves = live.Waves;
         live.Waves = [];
+        uint taserNetId = live.InterventionTaserNetId;
+        live.InterventionTaserNetId = 0;
+        var pulseTotems = live.ResearchPulseTotemIds;
+        live.ResearchPulseTotemIds = [];
+        if (waves.Length == 0 && taserNetId == 0 && pulseTotems.Length == 0) return;
         List<uint> removed = [];
         using (ProjectileMutation(player))
         {
@@ -199,6 +204,31 @@ public sealed partial class BetrayalEncounter
                     player.Instance.World.MonsterOrigins.TryRemove(guard.Id, out _);
                     removed.Add(guard.Id);
                 }
+            if (taserNetId != 0)
+            {
+                if (player.Area.Monsters.TryGetValue(taserNetId, out var taser))
+                {
+                    taser.Dead = true;
+                    taser.Life = 0;
+                    taser.ActionGeneration++;
+                    player.Area.Monsters.Remove(taserNetId);
+                }
+                player.Instance.World.MonsterOrigins.TryRemove(taserNetId, out _);
+                removed.Add(taserNetId);
+            }
+            foreach (uint totemId in pulseTotems)
+            {
+                if (totemId == 0) continue;
+                if (player.Area.Monsters.TryGetValue(totemId, out var totem))
+                {
+                    totem.Dead = true;
+                    totem.Life = 0;
+                    totem.ActionGeneration++;
+                    player.Area.Monsters.Remove(totemId);
+                }
+                player.Instance.World.MonsterOrigins.TryRemove(totemId, out _);
+                removed.Add(totemId);
+            }
             if (removed.Count != 0) player.Area.MonstersVersion++;
         }
         foreach (uint id in removed) await SendWorldRemoval(player, id, "Betrayal guard withdraws");

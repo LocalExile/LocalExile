@@ -12,7 +12,11 @@ namespace GameServer.Modules.Deepwater;
 /// counts, size mix, weights and amounts are guesses (marked G) where the client data gives none.</summary>
 internal static class DeepwaterLoot
 {
-    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop, WealthyBarrel }
+    public enum Kind
+    {
+        Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker,
+        DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop, WealthyBarrel, Altar,
+    }
 
     /// <summary>A node, chest or interactable of the run: its type and place, its object id now (an opened chest is created
     /// again under a new id, as Chest has no update reader), a node's Sulphur, and whether it was collected or used.</summary>
@@ -127,6 +131,9 @@ internal static class DeepwaterLoot
         (Kind.GoldenLantern, Objects + "DeepwaterGoldenLantern", "deepwater_weight_golden_lantern", false),
         (Kind.SoothingCoral, Objects + "DeepwaterFlaskRefill", "deepwater_weight_soothing_coral", false),
         (Kind.Kindling, Objects + "DeepwaterLanternReplenishEncounter", "deepwater_weight_allflame_kindling", true),
+        // The Offerings to the Brine King (DeepwaterAltars); where and how often is a guess (G).
+        .. DeepwaterAltars.OfferingTypes.Select(t => (Kind.Altar, t, "deepwater_weight_altar_offering", false)),
+        (Kind.Altar, DeepwaterAltars.AltarOfTheDeep, "deepwater_weight_altar_of_the_deep", false),
     ];
 
     /// <summary>A world.db <c>system_settings</c> value (0-10000); 0 without its row.</summary>
@@ -297,9 +304,21 @@ internal static class DeepwaterLoot
         var monoliths = new List<MapEssences.DetailedMonolithRequest>();
         var notes = new List<string>();
         var barrelRequests = new List<(DeepwaterBoard.Cell Cell, int Count)>();
+        var vessels = new List<MapStrongboxes.SpawnRequest>();
 
         foreach (var o in layout.Level?.RoomObjects ?? [])
         {
+            // Lost Ruins' rooms (CoralForest_VaalRuins_01 / _02) place seven Vaal Vessels each (the wiki: "Contains
+            // many Vaal Vessel strongboxes"), corrupted as a map's (their type's dropped_items_are_corrupted).
+            if (o.Type == MapStrongboxes.VaalVessel)
+            {
+                if (run.Board.CellAt((o.X, o.Y)) is not { } ruins) continue;
+                vessels.Add(new MapStrongboxes.SpawnRequest(o.X, o.Y, null, run.Level,
+                    new MapMods(run.Plan?.Effective(ruins.Index) ?? []), ruins.BiomeArea)
+                    { TypeId = o.Type, Corrupted = true });
+                taken.Add((o.X, o.Y));
+                continue;
+            }
             Kind kind;
             string type = o.Type;
             if (o.Type == RotmothersStashType) kind = Kind.RotmothersStash;
@@ -434,6 +453,11 @@ internal static class DeepwaterLoot
             run.Things.AddRange(things);
             run.SulphurCap = things.Where(t => t.Kind == Kind.Node).Sum(t => t.Sulphur);
         }
+        // After the chart's boxes, so those still roll their rarity and mods first. The vessels' places are taken from
+        // the start and `random` is one stream for every cell: once a spot they block is drawn again, everything drawn
+        // after it, later cells' too, can differ from a plan without them (node and object counts, kinds and places,
+        // chart box places, the Sulphur total).
+        strongboxes.AddRange(vessels);
         log($"Allflame loot: {things.Count(t => t.Kind == Kind.Node)} Sulphur nodes ({run.SulphurCap} Sulphur at level {run.Level}, balance {BalanceAt(run.Level)}), "
             + string.Join(", ", things.Where(t => t.Kind != Kind.Node).GroupBy(t => t.Kind).Select(g => $"{g.Count()} {g.Key}"))
             + (strongboxes.Count > 0 ? $", {strongboxes.Count} strongboxes" : "")
@@ -530,7 +554,7 @@ internal static class DeepwaterLoot
     /// <summary>A Sulphur corpse (ResourceChestSmall/Base/Large/Huge), whose script reads <c>this.RandomNumber</c>.</summary>
     static bool IsCorpse(string type) => type.StartsWith(Objects + "ResourceChest", StringComparison.Ordinal);
 
-    static byte[]? Blob(Thing thing, QuestObjectTypes.Info info)
+    static byte[]? Blob(Thing thing, QuestObjectTypes.Info info, bool hardMode)
     {
         var states = States.GetValueOrDefault(thing.Type);
         if (states is not null)
@@ -542,6 +566,7 @@ internal static class DeepwaterLoot
                     .Set("collected", thing.Done ? 1 : 0);
         var obj = new QuestObject(thing.X, thing.Y, info.Components, thing.Rotation, null, thing.Model,
             TransitionState: (byte)(thing.Done ? info.States : 1), Opened: thing.Done) { StateMachine = states };
+        if (thing.Kind == Kind.Altar) obj = DeepwaterAltars.Describe(obj, thing.Type, hardMode);
         if (IsCorpse(thing.Type))
             obj = obj with { IntVariables = new Dictionary<uint, int> { [DeepwaterConstants.RandomNumberVariable] = thing.Pose } };
         else if (thing.Type == BarnacleController)
@@ -551,7 +576,7 @@ internal static class DeepwaterLoot
 
     static async Task Create(Player player, Thing thing, uint id)
     {
-        if (Info(thing.Type) is not { } info || Blob(thing, info) is not { } blob) return;
+        if (Info(thing.Type) is not { } info || Blob(thing, info, LeagueFor(player).HardMode) is not { } blob) return;
         var modPlayer = PlayerOf(player);
         if (!await global::Game.SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(thing.Type), blob),
             $"0x02bb Allflame {thing.Kind} 0x{id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}){(thing.Done ? " (used)" : "")}")) return;
@@ -958,6 +983,9 @@ internal static class DeepwaterLoot
                 await SendGoldenBuff(player, stacks);
                 break;
             }
+            case Kind.Altar:
+                await DeepwaterAltars.Offer(module, player, thing.Type);
+                break;
             case Kind.SoothingCoral:
                 await Refill(player);
                 break;
@@ -1170,7 +1198,9 @@ internal static class DeepwaterLoot
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
             uint id = player.Instance.Ground.Add(ground, player);
             if (id == 0) continue;
-            placed.Add((id, ground, $"{label} drops {drops[i].Type.Name} ×{drops[i].Item.StackSize}"));
+            // The add may have turned a currency drop into another (GroundItemPreparing).
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drops[i].Type.Name;
+            placed.Add((id, ground, $"{label} drops {name} ×{ground.Item.StackSize}"));
         }
         await global::Game.PresentDrops(player, placed, delaySeconds, staggerSeconds);
     }

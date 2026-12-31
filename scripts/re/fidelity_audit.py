@@ -39,6 +39,9 @@ import time
 import zipfile
 from typing import Any
 
+sys.path.append(_SCRIPT_DIR)  # last, so the stdlib `dis` still wins
+from ot_components import strip_comments  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CLIENT_DB = os.path.join(REPO, "data", "client.db")
 GAME_FILES_ZIP = os.path.join(REPO, "data", "game-files.zip")
@@ -218,6 +221,7 @@ def _decode_game_text(raw: bytes) -> str:
 def _iter_named_blocks(text: str) -> list[tuple[str, str]]:
     """Extract top-level `Name { ... }` or Allman-style `Name\\n{ ... }` blocks from PoE .ot/.ao/.it text."""
     blocks: list[tuple[str, str]] = []
+    text = strip_comments(text)
     n = len(text)
     i = 0
 

@@ -142,6 +142,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   carts, route encounters, staged refuelling and separate ignition/flag use (live 2026-11-06); the escort uses the payload's displayed ring and current rail leg. Encounter counts still need comparison with the original server. The Brine King now has a separate staged controller
    (75/50/25% life gates, flood, tide, storm, defensive stance, minions and boss life bar): all three floods,
    tide buff entry/exit, combat and the post-kill Act 7 transition were verified live 2026-11-06.
+   The arena locks its exit until the king dies; Weylam's ship follows each kill, Sin only a character's first.
    A party member can finish while the instance host stays at the entrance or dies; late joins retain valid packets.
   The Belly side doors and the wall to The Harvest open in place with their animation and stay open (when used, after
   Piety's talk); the four arena doors go when their guardian dies. Malachai's
@@ -158,8 +159,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `WatchesClear` areas emit live `0x0018` countdown messages at `5..0` monsters remaining.
   `MudFlatsKaruiDoor` and `FortressKaruiDoor` blockers use radius `3` (`object_size - 1`).
   Control Blocks spawns `DestroyedOriathObstructions` after `a5q4-KilledBoss`.
-  The Grand Arena's four in-area arena exits are usable from area entry in LocalExile (observed server behavior;
-  original-game parity not verified).
+  The Grand Arena reverse arena exits are created at state 2 and usable from area entry.
+  Original-game parity is not verified.
   Original-server timing and damage comparison remain pending. Driver: `scripts/dev/campaign/quests/a[456]q*.py`.
   Code: `Acts/Act4.cs`, `Acts/Act5.cs`, `Acts/Act6.cs` (QuestObjects module), Highgate's two Diallas in `NPC/TownNpcs.cs`.
   Docs: [12](../docs/protocol/12-quests.md) §13–15; [act 4](../docs/game/campaign/act4.md),

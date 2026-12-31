@@ -362,12 +362,9 @@ public static class BestiaryOutcomes
             if (slot.Rarity != ItemRarity.Unique || !slot.Synthesised || type is null
                 || ItemModStats.IsLockedByCorruption(slot, ctx.Catalog.Mods) || slot.Mirrored || !slot.Identified)
                 return Result.Refused("Place an identified, uncorrupted, unmirrored Synthesised unique item in the Blood Altar.", wrongBaseType: true);
-            var tags = ctx.Rolls.TagsWith(type, slot.Influences);
-            var pool = ctx.Catalog.Mods.All.Where(m => m.Id.StartsWith("SynthesisImplicit", StringComparison.Ordinal))
-                .Select(m => (m, m.WeightFor(tags))).Where(p => p.Item2 > 0).ToList();
-            if (pool.Count == 0)
-                pool = [.. UniqueCatalog.SynthesisImplicitsFor(ctx.Catalog.Mods, type.Class, Math.Max(slot.ItemLevel, (byte)1))
-                    .Select(m => (m, 1))];
+            var pool = UniqueCatalog.SynthesisImplicitsFor(
+                ctx.Catalog.Mods, type.Class, Math.Max(slot.ItemLevel, (byte)1))
+                .Select(m => (m, 1)).ToList();
             var implicits = slot.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Implicit).ToList();
             if (pool.Count == 0 || implicits.Count == 0) return Result.Refused("This item has no Synthesis implicit to reroll.");
             var (replaced, at) = implicits[ctx.Random.Next(implicits.Count)];
@@ -502,7 +499,7 @@ public static class BestiaryOutcomes
         if (slot is null) return Result.Refused(NeedItem);
         var type = Type(ctx, slot);
         bool utility = recipe.Category == "AddModToUtilityFlask";
-        bool flask = type?.Class is { } c && (utility ? c is "UtilityFlask" or "UtilityFlaskCritical" : c is "LifeFlask" or "ManaFlask" or "HybridFlask");
+        bool flask = type?.Class is { } c && BestiaryCrafts.Fits(recipe.Category, c);
         if (!flask || slot.Rarity == ItemRarity.Unique || !ctx.Rolls.Modifiable(slot))
             return Result.Refused(utility ? "Place a utility flask in the Blood Altar." : "Place a Life or Mana flask in the Blood Altar.", wrongBaseType: true);
         if (!slot.Identified) return Result.Refused("Identify the flask first.");
@@ -531,11 +528,10 @@ public static class BestiaryOutcomes
     static Result Aspect(BestiaryRecipes.Recipe recipe, Item? slot, Context ctx)
     {
         if (slot is null) return Result.Refused(NeedItem);
-        string d = recipe.Description;
-        string beast = Has(d, "Cat") ? "Cat" : Has(d, "Avian") ? "Bird" : Has(d, "Spider") ? "Spider" : Has(d, "Crab") ? "Crab" : "";
-        string id = $"Grants{beast}AspectCrafted" + (Has(d, "Level 30") ? "30" : "");
-        if (beast.Length == 0 || ctx.Catalog.Mods.ById(id) is not { } mod) return Result.Refused($"Unknown aspect \"{recipe.Text}\".");
-        if (slot.Rarity == ItemRarity.Unique || !ctx.Rolls.Modifiable(slot) || !ItemDrops.EquipmentClasses.Contains(Type(ctx, slot)?.Class ?? ""))
+        if (BestiaryCrafts.AspectModId(recipe.Description) is not { } id || ctx.Catalog.Mods.ById(id) is not { } mod)
+            return Result.Refused($"Unknown aspect \"{recipe.Text}\".");
+        if (slot.Rarity == ItemRarity.Unique || !ctx.Rolls.Modifiable(slot)
+            || !BestiaryCrafts.Fits(recipe.Category, Type(ctx, slot)?.Class ?? ""))
             return Result.Refused("Place a non-unique weapon, armour or jewellery item in the Blood Altar.", wrongBaseType: true);
         if (!slot.Identified) return Result.Refused("Identify the item first.");
         var aspects = slot.Mods.Where(m => ctx.Catalog.Mods.ByHash(m.Hash)?.Id.Contains("AspectCrafted", StringComparison.Ordinal) == true).ToList();

@@ -211,7 +211,7 @@ public static partial class Game
         ClearLinkedPeerFlasks(player);
         EndVaalArcticArmour(player);
         EndVaalRighteousFire(player);
-        ClearEnergyBlade(player);
+        ClearEnergyBlade(player, clearIntent: false);
         ClearAmbush(player);
         ClearConvergence(player);
         ClearRetributionConflux(player);
@@ -244,7 +244,7 @@ public static partial class Game
             foreach (var (player, _) in VaalArcticArmours) EndVaalArcticArmour(player);
             foreach (var (player, state) in VaalRighteousFires) EndVaalRighteousFire(player, state);
             foreach (var (player, _) in SelfBuffs)
-                if (ClearEnergyBlade(player))
+                if (ClearEnergyBlade(player, clearIntent: false))
                 {
                     EnergyBladeChanged(player);
                     _ = PublishEnergyBlade(player);

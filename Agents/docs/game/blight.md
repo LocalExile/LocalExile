@@ -5,7 +5,19 @@ Server implementation of Path of Exile 3.29.3c Blight (`Modules/Core/Content/Bli
 ## Architecture & data notes
 
 - **Blighted / Blight-ravaged Map launch (`AtlasNode 144`, `DungeonLayout.cs`, `BlightEncounter.cs`):**
-  - The 3.29 client activates Blighted/Blight-ravaged maps on `AtlasNode 144` (`BlightedMap`, `HASH16 = 0xf0bc`, `MapDeviceLayout = 4`) and only accepts extra fragments with `MapFragmentMods.__col8 == 1` (Sacrifice/Mortal fragments; Scarabs are rejected).
+  - The 3.29 client activates Blighted/Blight-ravaged maps on `AtlasNode 144` (`BlightedMap`, `HASH16 = 0xf0bc`,
+    `MapDeviceLayout = 4`). The client itself takes any fragment there and leaves Activate on.
+  - What does not go with a Blighted map (`BlightedMapRules.cs`; live 2026-12-28): Scarabs and every other fragment
+    without `MapFragmentMods.__col8` (Sacrifice, Mortal, Guardian and Conqueror fragments have it).
+    `InventoryPlacementRefusal` keeps them out of a device that holds a Blighted map. While the player holds one, the
+    device's inventory is sent as not writable (S→C `0xc2`), which the client draws as red slots. One that was in
+    before the map greys out Activate: the client does that itself (`0x141d53480`) for any fragment beside a map while
+    `map_device_cannot_augment_maps_with_fragments` is in its active Atlas tree, so the server shows Unwavering Vision
+    (`atlas_keystone_nofragments_1`) as allocated, with the shortest way to it (the client drops a node that is not
+    reached from the start), and sends the real tree again once one of them is taken out.
+  - Content that mods add to every map through `MapOpening` (Idols' strongboxes, for one) is taken out of a Blighted
+    map's area stats (`GameHooks.AreaStatsComposed`), told by the stats' names (`BlightedMapRules.Content`). Any other
+    stat, and Blight's own, stay.
   - `ExtraTerrainFeatures.cs` emits `("BlightEncounter", 7)` for `is_blighted_map` (matching the real client); `DungeonLayout.cs` ports `0x1421347c0`'s partial forward Fisher-Yates shuffle when `share < waiting.Count` so layouts stay in sync with the client without throwing.
   - `BlightEncounter.Place` selects **one** pump closest to the walkable center (falling back to a central walkable cell when a layout places 0 `BlightPump` rooms), and `MakePlan` falls back to standard `BlightTopologies` if tight indoor geometry cannot lay `BlightedMapTree1`.
   - `BlightChests.MakeBlightedMap` populates `MapKey.Area` on `MapKeyTier1..16` Blighted/Blight-ravaged drops so the tooltip names the layout and `OnMapOpening` opens that layout with `UsesAtlas = false`, `BossOption = 0`, and `map_item_level_override = 85` for `UberInfectedMap__`. Natural map monsters are suppressed whenever `Stat.MapNukeEverything` (`10209`) is present (`Monsters.cs` / `Monsters.Population.cs`).
@@ -23,13 +35,70 @@ Server implementation of Path of Exile 3.29.3c Blight (`Modules/Core/Content/Bli
 - **Tower skill pipeline (`BlightEncounter.cs`, `BlightTowers.cs`):**
   - Towers register `GrantedEffects` at `0x4100+` (disjoint from the `0x4000..0x401f` monster kits) indexed by Empowering tier `0..3` (`base` / `_buff1..3`).
   - `EmptyAction*` combo towers (`Fireball Mk I..III` `8080`, `Freezebolt` `8081`) start their parent clip via `S→C 0x01cd` and dispatch their tier-matched child projectile via `S→C 0x01ce` (`InstantAction(..., triggered: true)`). `LightningStormTower` fires its primary tiered skills (`1505..1508`) directly with no dangling `EmptyActionSkillId`.
+  - Attack visuals (`BlightTowerVisuals.cs`, live 2026-12-28): the client draws nothing for a tower's `ActionStarted`.
+    It draws Shock Nova for a triggered `InstantAction` (`0x01ce`) of the same skill. The other attacks are server
+    objects with the towers' own art: `BlightLightningArc` and `BlightIceSiphonBeam` beams (`MiscBeams`),
+    `BlightFireball` and `BlightFreezeProjectile` projectiles, `BlightPhysCascadeTrapGround`/`Explosion`,
+    `BlightFireFlamethrower`, `BlightFireballExplosion`, `BlightFireStorm` and `BlightLightningStorm`
+    (`MiscAnimated`), effect objects for the rings of aura towers (as wide as the aura reaches), a tower gathering
+    power and what the minions fire, and the `petrified` buff on Stone Gaze's targets. The fireball's art has no
+    default animation: it needs an animation update (index 1) to fly from the tower. Glacial Cage's ring of Frost Wall
+    pieces is a stand-in. At most 200 of them exist at once, near players.
+  - Seismic cascades: `GrantedEffectStatSets` 10740–10751 give 3 cascades an interval and one more per Empowering tier.
+    The ring anoint's additional cascade (`BlightSeismicTowerAdditionalCascadesPlus`) comes within the same interval.
+    It covers more ground: an interval strikes an enemy once, however many of its cascades reach it.
   - Damage towers hit with their damage skill's `GrantedEffectStatSetsPerLevel` damage at the area level (`BlightTowers.DamageSkills`, scaled by `GolemData.TrySkill`): Fireball Tower Mk III explodes for 44,477–66,716 at level 68. Fireball Towers cast every 3 s (`EmptyActionBlightFireballTower` cast time).
+  - Cast speed (the Empowering aura and anoints) only shortens a cast, never a cooldown (`BlightTowers.BaseInterval`).
+    On Glacial Cage, Stone Gaze, Freezebolt and the minion towers (Summoning 3 s, Scout 8 s, Sentinel 10 s), which
+    pace on a client cooldown, it touches only the cast-time floor. Cooldown recovery shortens Glacial Cage and Stone
+    Gaze, but only down to their cast time (0.35 s and 1.5 s); cast speed shortens that floor.
+    Chilling and Seismic are paced by the server's pulse and cascade intervals, which cast speed leaves alone, not by
+    their 4 s client cooldown.
+    Lightning Storm keeps its 10 s client cooldown, but the Empowering aura shortens its 3 s cast
+    (`BlightTowers.StartLightningStorm`).
   - `BlightTowerSummonedAirSupportRank4` sets `visible = 1`; Unique Blight Bosses set `blight_boss = 1`; failed encounters set `encounter_failed = 1`; lane monsters keep `shape = null` and `March` respects `BusyUntil`. Lane monsters have no leash anchor (`SpawnAnchor = default`), and a last-leg monster stopped short of the pump walks on to it (`NextLaneStep`).
+- **Lane monsters and players (`WalksOn`):** one that noticed a player but stood 2 s without an action walks its lane
+  on until its next attack, and one that fought 10 s from one place walks on between its attacks (both ESTIMATED).
+  Before, one that could neither reach nor lose the player stood there for good and the defence never ended.
+- **No Soul Conduit on lanes:** a lane's Rares carry `monster_raises_after_death -1` against the modifier's 1, and
+  `QueueSoulConduit` raises only above 0: what the modifier raised belonged to no lane, so no tower shot at it and it
+  outlived the defence. The client has a `no_soul_conduit` tag, but the Blight varieties do not carry it, so whether
+  the official game raises them is not known.
 - **Same-type lane resistance:** Cold, Lightning, Physical, and Fire lanes take `-99%` less damage and ignore control from matching tower families (`Mods 21478..21481`), bypassed by Freezebolt (`10585`), Shock Nova (`10591`), and Flamethrower (`10649`) ring anoints, and by Meteor Burning Ground (`12350`).
 - **After the defence:** every foundation and tower left gets the `BlightTower.ot` shared state `encounter_done = 1`
   (a tower still rising stands built, and no raising step follows), so the client offers no build or upgrade menu once
   the pump has won or lost.
-- **Tower chests vs reward chests (`BlightChests.cs`):** `BlightTowerChestRank1..4` (`Chests 1772..1775`) fall back to `Metadata/Chests/BlightTowerChest` (8 components, no `Transitionable`) and are spawned only by Atlas notable **Templar Ingenuity** (`map_blight_towers_are_chests`). Regular `"Blight"` lanes use `BlightMushrunes` / `MushrunesUber` / `MushrunesBlightRavaged` / `BlightInfectedMapsT1..T16` (`1750..1771`) with `TransitionState` clamped to `info.States`. A reward chest's rolled loot goes through `GameEvents.ChestDrops` (kind `chest`, the chest's type id) before it is placed, as other containers' does. Opening a reward chest also opens every unopened Blight chest within 1.5 m (15 cells; 3.27.0 change), each rolling its own loot and Epidemiology re-open roll.
+- **Tower chests vs reward chests (`BlightChests.cs`):** `BlightTowerChestRank1..4` (`Chests 1772..1775`) fall back to
+  `Metadata/Chests/BlightTowerChest` (8 components, no `Transitionable`) and are spawned only by Atlas notable
+  **Templar Ingenuity** (`map_blight_towers_are_chests`). A lane's chest type is picked by weight (next points), with
+  `TransitionState` clamped to `info.States`. A reward chest's rolled loot goes through `GameEvents.ChestDrops` (kind
+  `chest`, the chest's type id) before it is placed, as other containers' does. Opening a reward chest also opens
+  every unopened Blight chest within 1.5 m (15 cells; 3.27.0 change), each rolling its own loot and Epidemiology
+  re-open roll.
+- **Blighted map waves (`BlightEncounter.WaveTime`):** every lane sends its monsters in 10 waves over the map's whole
+  timer (300 s, less with Teal Oils), the last one 2 s before its end; 120 a lane, 150 in a Blight-ravaged map. Waves
+  and numbers are ESTIMATED. `map_blight_encounter_spawn_rate_+%` shortens the 300 s schedule, so faster lanes
+  end before the timer does; Teal Oil's shorter timer only caps it. The defence is won with its last lane; what the
+  lanes' monsters summoned dies then.
+- **When reward chests come (`BlightChests.SpawnLaneChests`):** at a lane's portal as soon as its last monster is
+  resolved, while the other lanes fight on, and they stay after a defeat (poewiki, Blight: "Once all enemies from each
+  portal/lane are defeated, reward chests will spawn at the location of each portal. These chests remain once spawned
+  even if the pump is destroyed"). The HUD shows such a lane's chest state from then on. A victory brings the last
+  lanes' chests, the Blightheart's giant chest and Templar Ingenuity's tower chests. A slain Blight boss's additional
+  chest (Blightspawn) goes to its own lane. The number per lane: the base × (1 + map item quantity / 4), / 2 in a
+  Blight-ravaged map, plus the additional ones; 3.28.0 brought the quantity to regular maps, their share is ESTIMATED.
+- **What reward chests hold (`BlightChestLoot`):** the chest's type names it (`BlightGems15To20Quality`,
+  `BlightArmour6Linked`, `BlightTrinketsVeiled`, `BlightMapsCorruptedRare8Mods`, …); the first item carries the
+  name's property, the rest come plain. Weights per type (`drop_reward_pools` pool `blight_chest_types`), gem levels
+  and the currency tiers (the rarest of 2, 4 or 10 rolls) are ESTIMATED: neither the client nor poewiki gives any.
+  Armour, weapon and trinket chests carry the client's `chest_item_rarity_+%` 2000. Divination chests hold one
+  Stacked Deck. An oil chest holds 1–3 oils, 3–5 in a Blight-ravaged map (ESTIMATED, unchanged), and a Blighted map in
+  15% (poewiki: "~15%"), times the Atlas passives' "more chance".
+  Everything rolls through the live drop tables with a container's context, so items that modules or mods add for
+  containers (`DropPoolOverlays`, `GameEvents.ChestDrops`) drop from the matching chests at their own weights.
+- **Uniques of Blighted maps (`BlightChests.BankPumpUniques`):** they drop from the pump on completing a Blighted or
+  Blight-ravaged map, untouched by item quantity (poewiki), Stranglegasp only in the latter. ESTIMATED: 15%, 40% and
+  10%; no source publishes rates.
 - **Minimap lane markers (`BlightEncounter.LanePortals`, `PathSegments`, `BlightObjects.cs`):** starting a defence
   reserves one `BlightPortal` per lane end (`portal_type` 1..5 for Cold/Lightning/Physical/Minion/Fire lanes, 0 =
   generic `BlightSpawner`; visual 1 opens) and `BlightPathway` beam pieces along every lane path, shared where lanes
@@ -91,4 +160,7 @@ Pending `Client/Game.exe` RE and live capture (`scripts/dev/live.ps1` + `logs\`)
 3. Done on 3.29.3d (2026-12-28, isolated live client): the mycelium pieces, the open portals and their minimap dots
    and icons show at `pending` 2, at the start, for delayed lanes and after Fast-Forward. Open: a retail capture to
    measure the lane shapes, the side lanes' length and a foundation's distance from its lane.
-4. Remaining tower-family cast/buff visuals (live-verified on 3.29.3d: Hideout/wild Cassia, `0x007b kind 0x28` + `0x026b` Amulet/Map anointing, `0x0071` Oil Extractor, `AtlasNode 144` `0xf0bc` Blighted Beach/Cells `.dgr` & Blight-ravaged Beach launches, `Fireball`/`Shock Nova` towers, and regular map + `Blight Scarab` full victory + `Blight Cyst` oil drops).
+4. Glacial Cage's own art and the towers' cast clips (live-verified on 3.29.3d: Hideout/wild Cassia, `0x007b kind
+   0x28` + `0x026b` Amulet/Map anointing, `0x0071` Oil Extractor, `AtlasNode 144` `0xf0bc` Blighted Beach/Cells `.dgr`
+   & Blight-ravaged Beach launches, all attack towers' visuals, and regular map + `Blight Scarab` full victory +
+   `Blight Cyst` oil drops).

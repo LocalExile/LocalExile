@@ -62,7 +62,8 @@ public static partial class Game
         int ownIncrease = (int)Math.Round(DamageStats.GlobalDamageIncrease(Own)
             + Own(Stat.FireDamagePlusPct) + Own(Stat.ElementalDamagePlusPct)
             + Own(Stat.DamageOverTimePlusPct) + Own(Stat.FireDamageOverTimePlusPct) + Own(Stat.BurnDamagePlusPct));
-        int extraIncrease = ownIncrease + (int)Math.Round(Get(Stat.AreaDamagePlusPct)
+        int extraIncrease = ownIncrease + (int)Math.Round((double)Get(Stat.AreaDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPctWithSpells)
             + (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0));
         int Burn(uint stat)
         {
@@ -70,7 +71,8 @@ public static partial class Game
             if (basis <= 0) return 0;
             double dps = effects.OverTime(basis, DamageType.Fire, extraIncrease)
                 * OverTimeDotCorrection(effects, DamageType.Fire,
-                    (double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus));
+                    (double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
+                    + Get(Stat.DamageOverTimeMultiplierPlusWithSpells));
             double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
             foreach (uint key in FireGroundMore)
                 more *= Math.Max(0, 1 + Own(key) / 100d);

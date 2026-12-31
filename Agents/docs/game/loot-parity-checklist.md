@@ -83,7 +83,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
 |---|---|---|---|---|---|---|---|---|
 | Legion | `LegionRewards` | splinters, chests, hoards | literals (GUESS) + icons | `loot_constants` (`legion.*`), `legion_reward_icons` | unknown-source | partial | `LegionTests` | none |
-| Blight chests | `BlightChests.RollChestItems` | category rewards | literals | `loot_constants` (`blight.chest.*`, `blight.unique.*`), `drop_reward_pools` (`blight_chest_categories`, `_hardmode`) | unknown-source | data | none | none |
+| Blight chests | `BlightChestLoot.Roll`, `BlightChests.BankPumpUniques` | by chest type; pump uniques | weights per type; 15%/40%/10% | `loot_constants` (`blight.chest.*`, `blight.pump.*`), `drop_reward_pools` (`blight_chest_categories`, `_hardmode`, `blight_chest_types`) | poewiki (contents, 15% maps); rates unknown-source | data | none | none |
 | Blight oils | `BlightChests.RollOil` | oils | 6%/5%/30% | `loot_constants` (`blight.oil.*`), `blight_oils` (pool) | unknown-source | data | none | none |
 | Blight monsters | `BlightEncounter.OnDrops` | kills | ×1.5 qty/rarity | `loot_constants` (`blight.enhanced_monster.*`, `blight.ravaged_map.*`) | unknown-source | data | none | none |
 | Anointing | `BlightAnointing` | anointed jewellery | 50/50 | `loot_constants` (`blight.anoint.*`) | unknown-source | data | `BlightAnointingAndSporesTests` | none |
@@ -134,11 +134,11 @@ who spawn in no area yet. The other 170, matched to each unique's poewiki page (
 
 The 2026-12-23 drop-pool audit took encounter-only uniques off the random-unique cards, the last enabled world.db source
 of 48 names. 27 of them are drop-disabled in 3.29 (the nine Demigod's, nine Replicas, Talisman of the Victor, That Which
-Was Taken, ...), and 11 are made by module code (the Warband uniques, Hyperboreus, Vivinsect, Pearl of Tsoatha, ...). The
-3.29 source of the other 10 is not built:
+Was Taken, ...), and 12 are made by module code (the Warband uniques, Hyperboreus, Vivinsect, Pearl of Tsoatha, The
+Retch's vendor recipe, ...). The 3.29 source of the other 9 is not built:
 - Blightwell, Natural Hierarchy and Night's Hold: Spirit Beasts, The Black Mórrigan's beastcraft.
 - Rotblood Promise, The Hateful Accuser, The Queller of Minds and The Selfish Shepherd: tier 3 Ritual rewards.
-- Screams of the Desiccated: Saresh. The Retch: a vendor recipe.
+- Screams of the Desiccated: Saresh.
 - Angler's Plait: rare monsters with a corrupted Slitherpinch equipped, Baited Expectations at an unpublished rate.
 
 Boss rows: a `drop_boss_items` unique with no chance rolls only for a boss without `drop_boss_pools` uniques

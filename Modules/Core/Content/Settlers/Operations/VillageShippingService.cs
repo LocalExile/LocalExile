@@ -532,6 +532,41 @@ public sealed class VillageShippingService(IOperationsHost host)
         return true;
     }
 
+    readonly ConcurrentDictionary<(string Account, string League, int ShipIndex), WeakReference<InstanceState>>
+        _piratePortalInstances = new();
+
+    public static string PiratePortalKey(string account, string league, int shipIdx) =>
+        $"settlers.pirate.portal.{account}\0{league}\0{shipIdx}";
+
+    void ClearPiratePortalGuard(Player player, string account, string league, int shipIdx)
+    {
+        string portalKey = PiratePortalKey(account, league, shipIdx);
+        player.Instance?.ContentState.TryRemove(portalKey, out _);
+        if (_piratePortalInstances.TryRemove((account, league, shipIdx), out var hubRef)
+            && hubRef.TryGetTarget(out var hubInstance))
+            hubInstance.ContentState.TryRemove(portalKey, out _);
+    }
+
+    /// <summary>Clears stale pirate rescue portal guards for this player's scope on a Kingsmarch hub.</summary>
+    public void ReconcilePortalGuards(Player player)
+    {
+        if (player.Instance is not { } inst) return;
+        var (account, league) = VillageStore.ScopeOf(player);
+        var snap = host.ReadSnapshot(account, league);
+        for (int i = 0; i < OperationsData.ShipCount; i++)
+        {
+            bool commandeered = snap?.Ships.Any(s =>
+                s.ShipIndex == i && s.BossPending && s.State == ShipStateCommandeered) == true;
+            if (!commandeered)
+            {
+                inst.ContentState.TryRemove(PiratePortalKey(account, league, i), out _);
+                if (_piratePortalInstances.TryGetValue((account, league, i), out var hubRef)
+                    && (!hubRef.TryGetTarget(out var hub) || ReferenceEquals(hub, inst)))
+                    _piratePortalInstances.TryRemove((account, league, i), out _);
+            }
+        }
+    }
+
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x08</c>: RescueCommandeeredShip (opens Sailor's Folly portal to Admiral Valerius).</summary>
     public async Task<bool> HandleRescueShipAsync(Player player)
     {
@@ -539,10 +574,23 @@ public sealed class VillageShippingService(IOperationsHost host)
         int shipIdx = FindCommandeeredShip(account, league);
         if (shipIdx < 0) return true;
         // Guard against spawning multiple rescue portals for the same kidnapping in one Kingsmarch instance.
-        string portalKey = $"settlers.pirate.portal.{shipIdx}";
-        if (player.Instance?.ContentState.ContainsKey(portalKey) == true) return true;
-        if (await host.OpenPirateBossPortalAsync(player, shipIdx) && player.Instance is not null)
-            player.Instance.ContentState[portalKey] = "open";
+        var startInstance = player.Instance;
+        if (startInstance is null) return true;
+        string portalKey = PiratePortalKey(account, league, shipIdx);
+        if (!startInstance.ContentState.TryAdd(portalKey, "open")) return true;
+        bool opened = false;
+        try
+        {
+            opened = await host.OpenPirateBossPortalAsync(player, shipIdx);
+            if (opened)
+                _piratePortalInstances[(account, league, shipIdx)] =
+                    new WeakReference<InstanceState>(startInstance);
+        }
+        finally
+        {
+            if (!opened)
+                startInstance.ContentState.TryRemove(portalKey, out _);
+        }
         return true;
     }
 
@@ -590,6 +638,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             return (snap with { Ships = ships }, true);
         }, persistNow: true);
 
+        ClearPiratePortalGuard(player, account, league, shipIdx);
         await Send(player, IdleShipUpdate((byte)shipIdx),
             $"0x02c9 village ShipUpdate(ship={shipIdx}, abandoned)");
         await host.SyncFullVillageStateAsync(player);
@@ -730,12 +779,12 @@ public sealed class VillageShippingService(IOperationsHost host)
             }, persistNow: true);
 
             if (OperationsSubsystem.IsVillageArea(player))
-            {
                 await Send(player, InstanceVillage.ShipUpdate((byte)ship.ShipIndex, (byte)ship.PortId, 1, cargo),
                     $"0x02c9 village ShipUpdate(ship={ship.ShipIndex}, commandeered)");
-                await Send(player, InstanceVillage.ToastNotificationA(1, (byte)ship.ShipIndex, 1),
-                    "0x02c9 village ToastNotificationA(ShipCommandeered)");
-            }
+            await Send(player,
+                InstanceVillage.ToastNotificationA(
+                    (byte)InstanceVillage.ToastKind.ShipCommandeered, (byte)ship.ShipIndex, 1),
+                "0x02c9 village ToastNotificationA(ShipCommandeered)");
             return;
         }
 
@@ -915,7 +964,12 @@ public sealed class VillageShippingService(IOperationsHost host)
                 ReleaseTownShipping(entry, reservation);
                 reservation = null;
                 if (goldSpentAfter is uint left) onPlayerGoldSpent?.Invoke(left);
-                player.Instance?.ContentState.TryRemove($"settlers.pirate.portal.{shipIdx}", out _);
+                ClearPiratePortalGuard(player, account, league, shipIdx);
+                if (rescueBonus)
+                    await Send(player,
+                        InstanceVillage.ToastNotificationA(
+                            (byte)InstanceVillage.ToastKind.RescuedShip, (byte)shipIdx, 0),
+                        "0x02c9 village ToastNotificationA(RescuedShip)");
                 await SendFinalizedShipmentAsync(player, committed);
                 return true;
             }
@@ -1072,17 +1126,43 @@ public sealed class VillageShippingService(IOperationsHost host)
     {
         if (OperationsSubsystem.IsVillageArea(player))
         {
-            byte wireFail = result.FailureRow > 0 ? (byte)result.FailureRow : InstanceVillage.NoneRow;
-            await Send(player, InstanceVillage.ShipUpdate((byte)result.Ship.ShipIndex, result.WirePort, wireFail, result.WireCargo),
-                $"0x02c9 village ShipUpdate(ship={result.Ship.ShipIndex}, {(result.HasRewards ? "returned-rewards" : "idle")}, port={result.WirePort}, fail={wireFail})");
-            if (result.UpdatedQuotas is not null && result.Ship.PortId is >= 1 and <= OperationsData.PortCount)
-            {
-                await Send(player, InstanceVillage.PortQuotas((byte)(result.Ship.PortId - 1), BuildQuotaWireSlots(result.UpdatedQuotas)),
-                    $"0x02c9 village PortQuotas(portIdx={result.Ship.PortId - 1}, updated)");
-            }
-            await host.SyncFullVillageStateAsync(player);
-            await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
+            await SendFinalizedShipmentToAsync(player, result);
+            return;
         }
+        await host.SyncFullVillageStateAsync(player);
+        var (account, league) = VillageStore.ScopeOf(player);
+        foreach (var peer in Town.VillageTownService.OnlinePlayersInScope(Town.TownScope.Of(account, league)))
+        {
+            if (ReferenceEquals(peer, player) || peer.Closed || peer.LeavingArea
+                || !OperationsSubsystem.IsVillageArea(peer))
+                continue;
+            try
+            {
+                await SendFinalizedShipmentToAsync(peer, result);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+            {
+            }
+        }
+    }
+
+    async Task SendFinalizedShipmentToAsync(Player player, CommittedShipmentResult result)
+    {
+        byte wireFail = result.FailureRow > 0 ? (byte)result.FailureRow : InstanceVillage.NoneRow;
+        string shipState = result.HasRewards ? "returned-rewards" : "idle";
+        string shipLog = $"0x02c9 village ShipUpdate(ship={result.Ship.ShipIndex}, {shipState}, " +
+            $"port={result.WirePort}, fail={wireFail})";
+        await Send(player,
+            InstanceVillage.ShipUpdate((byte)result.Ship.ShipIndex, result.WirePort, wireFail, result.WireCargo),
+            shipLog);
+        if (result.UpdatedQuotas is not null && result.Ship.PortId is >= 1 and <= OperationsData.PortCount)
+        {
+            await Send(player,
+                InstanceVillage.PortQuotas((byte)(result.Ship.PortId - 1), BuildQuotaWireSlots(result.UpdatedQuotas)),
+                $"0x02c9 village PortQuotas(portIdx={result.Ship.PortId - 1}, updated)");
+        }
+        await host.SyncFullVillageStateAsync(player);
+        await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);
     }
 
     /// <summary>Called when the last shipping reward item for <paramref name="shipIndex"/> is claimed or discarded — returns the ship to Docked/Idle.</summary>

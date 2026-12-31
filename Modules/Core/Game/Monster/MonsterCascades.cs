@@ -14,7 +14,7 @@ public static partial class Game
             - count * NativeMonsterStat(stats, Stat.TriggerCascadeB) - NativeMonsterStat(stats, Stat.TriggerCascadeC);
     }
 
-    static (int X, int Y) CascadeCell((int X, int Y) centre, double x, double y, double distance) =>
+    internal static (int X, int Y) CascadeCell((int X, int Y) centre, double x, double y, double distance) =>
         (centre.X + (int)Math.Floor(.5 + x * distance), centre.Y + (int)Math.Floor(.5 + y * distance));
 
     // The bubble burst skill (0x141a40070) scatters cluster_burst_spawn_amount bursts around the trigger: up to 10 cells
@@ -110,12 +110,13 @@ public static partial class Game
         return cells;
     }
 
-    // Ralakesh's Oak and Alira archers: the cascade rains arrows once per spike, ms_between_spikes apart, the first one
-    // such interval after the contact of its clip, as the client places its spikes. In a kit that builds the cascade
-    // the rain is its child and never a cast of its own; a summoned or raised archer (BossKits.SummonKit) still casts
-    // the rain directly, without the cascade. The client's rain action lands its arrows 0.8 / (1 +
-    // arrow_rain_fall_speed_+% / 100) seconds after the trigger (0x1419ff850). These rains are sent no fall speed, so
-    // the server hits 0.8 s after each trigger.
+    // Ralakesh's Greust, Oak and Alira archers: the cascade rains arrows once per spike, ms_between_spikes apart, the
+    // first one such interval after the contact of its clip, as the client places its spikes. In a kit that builds the
+    // cascade the rain is its child and never a cast of its own; a summoned or raised archer (BossKits.SummonKit) still
+    // casts the rain directly, without the cascade. These rains are sent no fall speed. The client's rain action lands
+    // its arrows 0.8 / (1 + arrow_rain_fall_speed_+% / 100) seconds after the trigger (0x1419ff850): Oak's and Alira's
+    // hit 0.8 s after. Greust's is a BlastRain (ActionTypes 404): a spike's first arrow lands at BlastRainFirstImpact
+    // and each next one BlastRainInterval later (BlastRain.cs), as a monster's Blast Rain does.
     const double ArcherRainFallSeconds = .8;
     internal static async Task RunArcherCascade(Player player, uint id, SpawnedMonster monster, int cascade,
         int action, ushort seq, double contact, (int X, int Y) aim, MonsterAttack rain)
@@ -125,6 +126,18 @@ public static partial class Game
         var cells = SweepCascadeCells(stats, id, seq, aim, at => player.Layout.WalkableFor(at.X, at.Y, 0));
         var scaled = rain with { AreaRadius = rain.AreaRadius * monster.Effects.AreaScaleFactor };
         var (instance, area) = (player.Instance, player.Area);
+        // A rain with additional arrows (Greust's) scatters them around each spike as a monster's Blast Rain does.
+        var rainStats = NativeMonsterSkillStats(SkillsFor(player), rain.Effect ?? -1, monster.Level);
+        long extra = (long)NativeMonsterStat(rainStats, Stat.NumberOfAdditionalArrows)
+            + monster.Effects.AdditionalProjectiles;
+        // Bounded as the Artillery Ballista's arrows are (MonsterBlastRain.cs): each arrow of each spike is a marker.
+        int perSpike = (int)Math.Clamp(1 + extra, 1, 256);
+        double scatter = extra > 0 && ActionClasses.OfEffect(rain.Effect ?? -1)?.BaseRadius is int baseRadius and > 0
+            ? scaled.AreaRadius / (double)baseRadius : 0;
+        bool greust = rain.Effect == MonsterCandidateCues.GreustRain;
+        double fall = greust ? BlastRainFirstImpact(0, rain.Seconds) : ArcherRainFallSeconds;
+        double spacing = greust
+            ? BlastRainInterval(NativeMonsterStat(rainStats, Stat.BlastRainArrowDelayMs)) : 0;
         for (int i = 0; i < cells.Count; i++)
         {
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
@@ -150,8 +163,17 @@ public static partial class Game
             if (instance is null ? !ReferenceEquals(player.Area, area)
                 : !ContinueAsLivingViewer(ref player, instance, area)) return;
             // The arrows are in the air from here: a delayed strike, so a later action does not take it back.
-            await PlaceMonsterMarker(player, id, monster, scaled,
-                new(ArcherRainFallSeconds, null, null, 0, false), cells[i], sequence: seq);
+            var arrows = scatter > 0
+                ? BlastRainCells(player, cells[i], perSpike, scatter, seq, id).ToList()
+                : [(cells[i], 0)];
+            foreach (var (cell, step) in arrows)
+            {
+                // A send can outlast its player: the next arrow needs one that is still there.
+                if (instance is null ? !ReferenceEquals(player.Area, area)
+                    : !ContinueAsLivingViewer(ref player, instance, area)) return;
+                await PlaceMonsterMarker(player, id, monster, scaled,
+                    new(fall + step * spacing, null, null, 0, false), cell, sequence: seq);
+            }
         }
     }
 

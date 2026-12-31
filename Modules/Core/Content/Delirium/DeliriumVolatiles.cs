@@ -843,6 +843,7 @@ public static class DeliriumVolatiles
         cm.Aggro = false;
         cm.ActionGeneration++;
         cm.Walk.Teleport(at.X, at.Y, now);
+        using (ProjectileMutation(player, advance: false)) MonsterSoulEaterDeathLocked(player.Area, core.Id, cm, now);
 
         // The runner can leave during either await: the blast and the cleanup belong to where the core stood.
         var area = player.Area;

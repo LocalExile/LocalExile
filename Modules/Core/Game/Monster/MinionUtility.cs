@@ -374,7 +374,8 @@ static partial class Game
         player.EnergyShield.Empty();
         player.Frames.Area?.Life.Changed(player);
         int deathEpoch = player.IncomingHitEpoch;
-        ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from expired Death Offering", deathEpoch));
+        ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player,
+            "death from expired Death Offering", deathEpoch, cause: DeathCause.ExpiredOffering));
     }
 
     /// <summary>A minion that takes no damage: undamageable by kind (Agony Crawler, Skitterbots), flagged "cannot be

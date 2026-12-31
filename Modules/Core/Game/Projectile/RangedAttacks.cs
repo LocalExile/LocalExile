@@ -155,7 +155,8 @@ public static partial class Game
         }
         if (projectileId == OrdinaryRangedAttack.Wand)
             Console.WriteLine($"[gateway] WARNING: missing native wand variation metadata for {ao}; using approximate attack1 release");
-        return (AttackContactDelay(player, attackSeconds, approach: false), Animations.AttackContactPoint(ao, profile));
+        double fallbackDelay = AttackTiming.ContactDelay(attackSeconds, Animations.AttackContact(ao, profile), 0);
+        return (fallbackDelay, Animations.AttackContactPoint(ao, profile));
     }
 
     // Ranged release has no walk-in offset or melee early-hit clamp: the shot is scheduled on the projectile runtime

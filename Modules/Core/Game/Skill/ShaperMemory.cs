@@ -148,7 +148,7 @@ public static partial class Game
                     AdditionalMeleePhysicalMorePct = Get(Stat.UniqueLionsRoarMeleePhysicalDamagePlusPctFinal),
                     MaximumMore = (DamageTypeHistory.Physical, Get(Stat.MaximumPhysicalAttackDamagePlusPctFinal)),
                     AttackMorePct = Get(NonInstantAttackMore),
-                });
+                }).Scale(CoveredInSpidersMore(Get(Stat.CoveredInSpidersDamagePlusPctFinal)));
             var hit = Resolve(raw);
             var ailmentStats = weapon.ItemClass is not null
                 ? WithWeaponHandDebuffStats(own, playerStats, weapon.LocalSources, weaponClass: weapon.ItemClass) ?? own
@@ -293,10 +293,13 @@ public static partial class Game
                     more *= Math.Max(0, 1 + BrandStat(own, stat) / 100d);
                 }
                 double amount = GolemStat(own, term) / 600d * Math.Max(0, 1 + (DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get)
-                    + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+                    + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
+                    + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
                     + Get(increased)) / 100d)
-                    * Math.Max(0, 1 + Get(Stat.DotMultiplierPlus) / 100d) * more
-                    * Game.SupportedDotMore(type, Get);
+                    * Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus)
+                        + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d) * more
+                    * Game.SupportedDotMore(type, Get)
+                    * CoveredInSpidersMore(Get(Stat.CoveredInSpidersDamagePlusPctFinal));
                 packet = packet.Add(type, new(amount, amount));
             }
             for (long at = finish + step; at <= until; at += step)

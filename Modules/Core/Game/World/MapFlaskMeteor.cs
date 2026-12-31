@@ -36,7 +36,8 @@ public static partial class Game
         var native = BossKits.AttackFor(player, variety, level, effect, (ushort)(action & 0x3fff));
         var conversion = new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
             ArenaHazards.Stat(player, effect, level, Stat.SkillPhysicalDamagePctToConvertToFire));
-        var attack = native with { Damage = native.Damage.Convert(conversion), Spell = true, Scripted = true };
+        var attack = native with { Damage = MonsterModEffects.ConvertHit(native.Damage, conversion),
+            Spell = true, Scripted = true };
         double minionFactor = Math.Max(0, 1 + ArenaHazards.Stat(player, effect, level,
             Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
         double afterContact = Math.Max(0, native.Seconds - FlaskMeteorContactSeconds);

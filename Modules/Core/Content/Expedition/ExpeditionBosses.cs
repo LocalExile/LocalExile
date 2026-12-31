@@ -1335,7 +1335,7 @@ public static class ExpeditionBosses
             }
         }
 
-        if (now < s.NextSkillAt || now < boss.BusyUntil) return dirty;
+        if (now < s.NextSkillAt || boss.Busy(now)) return dirty;
 
         var pos = boss.Walk.Position(now);
         var tPos = target.Walk.Position(now);
@@ -1470,7 +1470,7 @@ public static class ExpeditionBosses
             }
         }
 
-        if (now < s.NextSkillAt || now < boss.BusyUntil) return false;
+        if (now < s.NextSkillAt || boss.Busy(now)) return false;
 
         var pos = boss.Walk.Position(now);
         var tPos = target.Walk.Position(now);
@@ -1638,7 +1638,7 @@ public static class ExpeditionBosses
             return false;
         }
 
-        if (challenger is null || now < u.NextSkillAt || now < boss.BusyUntil) return false;
+        if (challenger is null || now < u.NextSkillAt || boss.Busy(now)) return false;
 
         var pos = boss.Walk.Position(now);
         var tPos = challenger.Walk.Position(now);
@@ -2055,7 +2055,7 @@ public static class ExpeditionBosses
             return;
         }
 
-        if (now < o.NextSkillAt || now < boss.BusyUntil) return;
+        if (now < o.NextSkillAt || boss.Busy(now)) return;
 
         var bPos = boss.Walk.Position(now);
         var pPos = target.Walk.Position(now);

@@ -1264,7 +1264,7 @@ public static partial class DeepwaterVelka
         int nextPool = a.CressiePool == 2 ? 1 : 2;
         var dest = nextPool == 1 ? a.LeftPool : a.RightPool;
         if (!player.Area.Monsters.TryGetValue(a.CressieId, out var cressie) || cressie.Dead || cressie.Invulnerable) return;
-        if (cressie.BusyUntil > now)
+        if (cressie.Busy(now))
         {
             // Mid-swing: try again shortly rather than cut the swing.
             a.NextPoolSwapAt = Math.Min(a.NextPoolSwapAt, now + 1.0);
@@ -1512,8 +1512,8 @@ public static partial class DeepwaterVelka
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
             // Quest items stay private to each eligible player (matching DeepwaterFairgraves.DropAllflame).
             uint id = member.Instance.Ground.Add(ground, member, shared: false);
-            await SendGroundItem(member, id, ground,
-                $"Velka quest drop {drops[i].Type.Name}", justDropped: true);
+            string name = ItemsFor(member).ByHash(ground.Item.TypeHash)?.Name ?? drops[i].Type.Name;
+            await SendGroundItem(member, id, ground, $"Velka quest drop {name}", justDropped: true);
         }
     }
 

@@ -845,6 +845,11 @@ public static class MercenaryEquipment
         var conditions = new Dictionary<string, bool>
         {
             ["_while_no_life_is_reserved"] = true,
+            // Mercenaries cannot use flasks and never inherit their owner's flask state.
+            ["_if_affected_by_no_flasks"] = true,
+            ["_while_using_flask"] = false,
+            ["_during_flask_effect"] = false,
+            [StatConditions.DuringAnyFlaskEffect] = false,
             [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
             [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
         };
@@ -1176,7 +1181,16 @@ public static class MercenaryEquipment
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
         bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges,
-        IReadOnlySet<string> recent, Wearer wearer = Wearer.None)
+        IReadOnlySet<string> recent, Wearer wearer = Wearer.None) =>
+        ComputeInCombat(player, kind, build, mercLevel, areaLevel, items, isPermanent, skills, receivedAuras,
+            esRecharging, nearby, charges, recent, wearer, hasExistingBuff: null);
+
+    internal static ComputedStats ComputeInCombat(Player player, MercenaryTables.Class kind,
+        MercenaryTables.Build build, byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items,
+        bool isPermanent, IReadOnlyList<MercenaryTables.RolledSkill>? skills,
+        IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging, Presence nearby,
+        (int Endurance, int Frenzy, int Power) charges, IReadOnlySet<string> recent, Wearer wearer,
+        Func<ushort, bool>? hasExistingBuff)
     {
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
@@ -1267,6 +1281,21 @@ public static class MercenaryEquipment
         if (gearEvasion > 0) stats[Stat.BaseEvasionRating] = stats.GetValueOrDefault(Stat.BaseEvasionRating) + gearEvasion;
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
+
+        var area = MapStatsOf(player);
+        var shrine = isPermanent ? MonsterModSet.None : EncounterShrine(player, area, 0, MonsterModSet.None);
+        foreach (var (key, value) in shrine.Effects.Ids)
+            stats[key] = key == Stat.HasShrineEffect ? Math.Max(stats.GetValueOrDefault(key), value)
+                : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
+        // Apply module-owned companion gear effects (e.g. Screams of the Desiccated, Blunderbore, The Gull) before
+        // charge caps/scaling so Resonating shrine's max charges flow into charge limits and per-charge items.
+        Func<ushort, bool>? existingShrine = shrine.ShrineBuffRows is { Count: > 0 } encounterRows
+            ? hasExistingBuff is not null
+                ? row => encounterRows.Contains(row) || hasExistingBuff(row)
+                : encounterRows.Contains
+            : hasExistingBuff;
+        stats = GameEvents.ApplyCompanionStatSources(
+            player, stats, affectedByFlasks: false, hasExistingBuff: existingShrine);
 
         if (stats.GetValueOrDefault(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
         {
@@ -1407,12 +1436,7 @@ public static class MercenaryEquipment
             clientStats[Stat.IsPermanentMercenary] = 0;
         }
 
-        var area = MapStatsOf(player);
         AddMapMercenaryStats(stats, area, foundInMap: !isPermanent, allied: true);
-        var shrine = isPermanent ? MonsterModSet.None : EncounterShrine(player, area, 0, MonsterModSet.None);
-        foreach (var (key, value) in shrine.Effects.Ids)
-            stats[key] = key == Stat.HasShrineEffect ? Math.Max(stats.GetValueOrDefault(key), value)
-                : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
 
         // Compute effective Life, Mana, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);

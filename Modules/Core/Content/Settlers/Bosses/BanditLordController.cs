@@ -428,7 +428,7 @@ public static class BanditLordController
                 return;
             }
 
-            if (now < boss.BusyUntil) return;
+            if (boss.Busy(now)) return;
             await ActCombat(player, arena, boss, target, now);
         }
         finally { arena.Gate.Release(); }

@@ -1304,6 +1304,8 @@ Mods flag bit 3 `disable_mirrored_visuals` (retail: kept half flags `0x000a`, cu
 flips the art only for mirrored and not bit 3, `0x141572510`), saved in the item's content data
 (`MirroredVisualsDisabled`). The Base component's u8 +0xc0 also differs on retail (0x35 on the original and kept
 half, 0x01 on the copy); ours sends 0 on every item, meaning unknown.
+The item crafter's `reflect` option builds the kept half through the same code (`ItemRolls.ReflectHalf`), with the
+multiplier and each mod's sign chosen instead of rolled ([item-crafter](../dev/item-crafter.md)).
 
 ### Hinekora's Lock (2026-10-31, server rules verified live)
 
@@ -2045,8 +2047,9 @@ stats are re-sent when the bar changes.
   character's `flask_charges_used_+%`), floored; maximum = base + `local_extra_max_charges` (Path of Building Item.lua).
 - **Kills** give every flask 1 charge × (1 + the monster rarity mod's `monster_slain_flask_charges_granted_+%`: Mods.dat
   MonsterMagic6 +250, MonsterRare6 +500, MonsterUnique6 +1000), that is 1 / 3.5 / 6 / 11 as poewiki gives them. Acts 6
-  to 10 and maps give fewer (poewiki) by an amount the tables don't give; that is not applied, nor are single monsters'
-  own `monster_slain_flask_charges_granted_+%` from their .ot files.
+  to 10 and maps give fewer (poewiki) by an amount the tables don't give; that is not applied. A variety's own
+  positive `monster_slain_flask_charges_granted_+%` (its Mods.dat rows) adds to the rarity's and gives charges even
+  without experience and items (`KaomArcherEmerge`). Negative rows and values in monsters' .ot files are not applied.
 - **Every gain** is × (1 + the character's `flask_charges_gained_+%`) × (1 + the flask's `local_charges_added_+%`,
   "increased Charge Recovery"), which "stack multiplicatively"; partial charges are kept to two decimals per flask
   (`FlaskCharges.Carry`, for the connection: they are not saved).

@@ -134,8 +134,8 @@ public static class MapScarabPacks
         foreach (var group in population.Where(s => s.MirroredRare).GroupBy(s => s.PackId))
         {
             var first = group.First();
-            var mods = Game.MonsterModsFor(player, Game.Monsters.Find(first.Variety.ToString())!, level,
-                MonsterRarity.Rare, null, alone: false);
+            var mods = Game.MonsterModsFor(player, Game.Monsters.Find(first.Variety.ToString())!,
+                UniqueMapFloors.LevelAt(player, level, first.X), MonsterRarity.Rare, null, alone: false);
             if (Game.MonsterModRolls.Mods.ById("MonsterTagMirrored") is { } tag)
                 mods = mods with { Mods = [.. mods.Mods, new ItemMod(ModSection.Implicit, tag.Hash, [])] };
             foreach (var spawn in group) (result ??= [])[spawn] = mods;

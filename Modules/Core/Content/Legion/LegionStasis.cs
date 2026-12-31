@@ -189,13 +189,28 @@ static class LegionStasis
         int life = (int)Math.Min(int.MaxValue, monster.MaxLife);
         player.Area.Stats.Set(id, Stat.MaximumLife, life);
         if (player.Instance?.World.MonsterOrigins is { } origins && origins.TryGetValue(id, out var origin))
-            origins[id] = origin with
+        {
+            var existing = origin.Object.Stats;
+            if (existing is null || existing.Count == 0)
             {
-                Object = origin.Object with
-                {
-                    Stats = [.. (origin.Object.Stats ?? []).Where(s => s.Key != Stat.MaximumLife), (Stat.MaximumLife, life)],
-                },
-            };
+                origins[id] = origin with { Object = origin.Object with { Stats = [(Stat.MaximumLife, life)] } };
+                return;
+            }
+            for (int i = 0; i < existing.Count; i++)
+            {
+                if (existing[i].Key != Stat.MaximumLife) continue;
+                if (existing[i].Value == life) return;
+                var updated = new (uint Key, int Value)[existing.Count];
+                for (int j = 0; j < existing.Count; j++) updated[j] = existing[j];
+                updated[i] = (Stat.MaximumLife, life);
+                origins[id] = origin with { Object = origin.Object with { Stats = updated } };
+                return;
+            }
+            var grown = new (uint Key, int Value)[existing.Count + 1];
+            for (int j = 0; j < existing.Count; j++) grown[j] = existing[j];
+            grown[existing.Count] = (Stat.MaximumLife, life);
+            origins[id] = origin with { Object = origin.Object with { Stats = grown } };
+        }
     }
 
     public static void ScaleFrozen(Player player, uint id, SpawnedMonster monster, IReadOnlyDictionary<uint, int> stats, bool refill = true)
@@ -690,6 +705,16 @@ static class LegionStasis
         var w = new BlobWriter().I32(props.Count).U8(state).U32(percent).F32(0).F32(0);
         foreach (var (row, animation) in props) animation.Write(w.U32((uint)row));
         return new ActorAction(ActionSkill, sequence) { Animation = new AnimationControllerState(AttackClip(player, variety, sequence)), Payload = w.ToArray() };
+    }
+
+    /// <summary>Builds S->C 0x2c8 bytes for the member's action: payload <c>i8 state, u32 percent</c>
+    /// (R11 section 2).</summary>
+    public static byte[] StatePacket(uint id, ushort sequence, byte state, uint percent)
+    {
+        Span<byte> payload = stackalloc byte[5];
+        payload[0] = state;
+        BinaryPrimitives.WriteUInt32LittleEndian(payload[1..], percent);
+        return InstanceProtocol.ActionData(id, ActionType, ActionSkill, sequence, 0, payload);
     }
 
     /// <summary>S->C 0x2c8 for the member's action: its payload <c>i8 state, u32 percent</c> (R11 section 2). The sub-id is 0.</summary>

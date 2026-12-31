@@ -220,7 +220,9 @@ public static partial class Game
                 && MonsterAreaAlive(area, caster, monster) && monster.Hostile;
             var hitAttack = attack with
             {
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                Damage = MonsterModEffects.ConvertHit(attack.Damage,
+                    new DamageConversion().AddSkill(DamageType.Physical,
+                    DamageType.Chaos,
                     Own(Stat.SkillPhysicalDamagePctToConvertToChaos))),
             };
             ReleaseVoidSphere(caster, new VoidSpherePattern(duration, interval, radius, hinder, 0, default, false), centre, Current, (at, reach, _) =>

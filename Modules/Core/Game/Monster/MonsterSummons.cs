@@ -34,7 +34,10 @@ public static partial class Game
         foreach (var (id, child) in player.Area.Monsters.Concat(player.Area.DormantRoster))
             if (!child.Dead && child.Life > 0 && child.SummonerId == elreonId
                 && child.Variety?.Row is 7513 or 7514 or 7516)
+            {
                 EndMonsterSummonLocked(player, id, child, now);
+                MonsterSoulEaterDeathLocked(player.Area, id, child, now);
+            }
     }
 
     public static void RegisterMonsterSummonLocked(SpawnedMonster child, uint id, SpawnedMonster parent,
@@ -152,6 +155,7 @@ public static partial class Game
                 continue;
             }
             EndMonsterSummonLocked(player, id, child, now);
+            MonsterSoulEaterDeathLocked(player.Area, id, child, AreaTime(player));
             (retired ??= []).Add(id);
             ended++;
         }
@@ -332,7 +336,8 @@ public static partial class Game
                     viewer = null;
                 foreach (var (id, child) in world.Area.Monsters.Concat(world.Area.DormantRoster))
                     if (!child.Dead && (MonsterSummonParents.TryGetValue(child, out _)
-                        || IsEssenceExplosiveInsect(child.Variety?.Id) && child.SummonerId is not null))
+                        || (IsEssenceExplosiveInsect(child.Variety?.Id) || child.Variety?.Id == ToxicVolatile)
+                            && child.SummonerId is not null))
                         EndMonsterSummonLocked(viewer, id, child, world.Clock.Elapsed.TotalSeconds, world);
             }
         }

@@ -7,7 +7,7 @@ public static partial class Game
     internal const int MercenaryChaoticShot = 8887, MercenaryChaoticBurst = 6943;
 
     internal static DamagePacket ChaoticShotDamage(DamagePacket damage, Func<uint, int> get) =>
-        damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+        MonsterModEffects.ConvertHit(damage, new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
             get(Stat.SkillPhysicalDamagePctToConvertToChaos)));
 
     // GeometryAttack row 93, column __col6 = 16 cells. Read once: the arrow can release many bursts in a session.
@@ -36,7 +36,7 @@ public static partial class Game
     }
 
     static Func<(int X, int Y), Task> ChaoticBurst(Player player, GameArea area, uint id, SpawnedMonster monster,
-        MonsterCatalog.Variety variety, ushort skill, ushort sequence, int poisonChance)
+        MonsterCatalog.Variety variety, ushort skill, ushort sequence, int poisonChance, object? sharedShot = null)
     {
         var stats = GolemData.Skill(SkillsFor(player), MercenaryChaoticBurst, monster.Level).Stats;
         double radius = SkillArea.Radius(ChaoticBurstRadius.Value, stats.GetValueOrDefault, spell: false)
@@ -45,6 +45,7 @@ public static partial class Game
         attack = attack with
         {
             Effect = MercenaryChaoticBurst, AreaRadius = radius, Ranged = true, Projectile = null,
+            SharedShot = sharedShot,
             Damage = ChaoticShotDamage(attack.Damage, stats.GetValueOrDefault),
             PoisonChance = Math.Max(attack.PoisonChance, poisonChance),
         };

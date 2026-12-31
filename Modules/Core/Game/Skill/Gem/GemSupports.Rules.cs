@@ -78,16 +78,18 @@ public static partial class Game
                 || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
                 || IsDeepwaterItemSkillEffect(g.EffectId)
                 || IsCrucibleWeaponTriggerEffect(g.EffectId)
-                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
+                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect or DeathAuraEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (EffectRules.Enabled && RuleTriggeredGrant(player, g) || ItemEffectRules.Enabled && ItemEffectRules.For(player).Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
-                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
+                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect
+                    or DeathAuraEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
                 || g.EffectId is SnipeEffect or SpiritBurstEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or BreachHandTrapEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect
+                    or DoomBlastEffect or RoyaleDoomBlastEffect
                     or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
@@ -1570,6 +1572,8 @@ public static partial class Game
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
             * Math.Max(.01, 1 + Get(Stat.EchoingShrineAttackSpeedPlusPctFinal) / 100d)
+            // Covered in Spiders is on the player: an attack totem (the proxy) keeps its speed.
+            * (proxy ? 1.0 : Math.Max(.01, 1 + Get(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) / 100d))
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)
             * Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100.0)
             // Pulverise: "15% less Attack Speed".
@@ -1895,6 +1899,14 @@ public static partial class Game
             caster = copy;
         }
         IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        // Covered in Spiders is on the player: a totem skill's hit and ailments take none of its less damage.
+        if (casterReads.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal) != 0
+            && (totem || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0))
+        {
+            caster = new(caster);
+            caster.Remove(Stat.CoveredInSpidersDamagePlusPctFinal);
+            casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        }
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);

@@ -2194,7 +2194,9 @@ public static partial class Game
                         MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules), at,
                         allyAt: owned ? RoundCell(contact.Projectile.Use.Origin) : null, bypassesShell: shot.BypassesSomaticShell,
                         cannotKill: (critical ? contactCache.CullCrit : contactCache.CullNormal).PreventsKill(target, at),
-                        byMinion: owned, byTotem: shot.FromTotem, skillStats: shot.SkillStats);
+                        byMinion: owned, byTotem: shot.FromTotem, skillStats: shot.SkillStats,
+                        onAccepted: hallowingFlame is null ? null
+                            : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
                 }
                 return ProjectileHitResult.Blocked;
             }
@@ -2673,6 +2675,7 @@ public static partial class Game
             {
                 if (endShot.OnEndReason is { } onEndReason) Enqueue(() => onEndReason((x, y), endReason));
                 else if (endShot.OnEnd is { } onEnd) Enqueue(() => onEnd((x, y)));
+                if (endShot.OnStop is { } onStop) Enqueue(() => onStop(value.Position));
             }
             if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense spine
                 && UsesBreachBatSpines(spine.Monster.Variety, spine.Attack.Effect)
@@ -2680,7 +2683,8 @@ public static partial class Game
                 && reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Landing)
             {
                 var area = Player.Area;
-                Enqueue(() => ImpactBreachBatSpine(Player, area, spine, (x, y), reason));
+                var from = LobbedBurstFrom(Player, value.Position, p.Direction, OwnFlight(p, value.Position));
+                Enqueue(() => ImpactBreachBatSpine(Player, area, spine, (x, y), from, reason));
             }
             // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (CausticGround.cs) using the
             // real multi-piece GroundArt and rig clips; only non-CausticArrow callers use CausticClouds directly.
@@ -3202,7 +3206,7 @@ public static partial class Game
     }
 
     // A newly created session starts at zero, even when the encounter is already in progress.
-    static ProjectileSession EncounterProjectiles(Player player)
+    internal static ProjectileSession EncounterProjectiles(Player player)
     {
         if (player.ProjectileRuntime is { Active: true } current) return current;
         var session = ProjectilesFor(player);

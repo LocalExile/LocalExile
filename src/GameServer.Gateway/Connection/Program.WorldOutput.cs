@@ -897,6 +897,8 @@ public partial class Program
 
     /// <summary>Ends the connection's frame: its own records, the area's delta (AreaDelta: the records about what is awake on
     /// its client, in their world order with its own), then S→C 0x2b7, in one write.</summary>
+    static readonly byte[] FrameEndPacket = InstanceProtocol.FrameEnd();
+
     public static Task<bool> EndWorldFrame(Player player, (double Start, double End) next, IReadOnlyList<AreaDelta.Record>? delta = null) =>
         EndWorldFrame(player, next, delta, monsterCreates: null);
 
@@ -921,10 +923,14 @@ public partial class Program
             // The frame's records and its end in one write. Prepend S→C 0x0023 for any unseen non-monster object types
             // introduced mid-instance (matching retail's preload-before-create and accumulating them for re-entry v1).
             var records = FrameRecords(player, ref frame, delta);
-            var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 2);
+            var packets = player.Connection.FramePacketsScratch
+                ??= new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 2);
+            packets.Clear();
+            if (packets.Capacity < records.Count + 2) packets.Capacity = records.Count + 2;
             AppendUnseenObjectPreloads(player, records, packets, ref bytes, monsterCreates);
-            foreach (var packet in records)
+            for (int i = 0; i < records.Count; i++)
             {
+                var packet = records[i];
                 bytes += packet.Bytes.Length;
                 packets.Add((packet.Bytes, packet.Log, packet));
             }
@@ -934,7 +940,7 @@ public partial class Program
                 bytes += probe.Length;
                 packets.Add((probe, null, null));
             }
-            packets.Add((InstanceProtocol.FrameEnd(), null, null));
+            packets.Add((FrameEndPacket, null, null));
             // Frame-synced Pong (0x001c) rides immediately after 0x02b7 in the same write with real serverDelay (0..FrameMs)
             // and coalesced ackIndex (N - 1), computed atomically with HNC under WireGates to guarantee strict FIFO order.
             long slowTickReadAt = 0;
@@ -965,7 +971,12 @@ public partial class Program
             return true;
         }
         catch { if (committed) FailWorldOutput(player); throw; }
-        finally { gate.Release(); }
+        finally
+        {
+            player.Connection.FramePacketsScratch?.Clear();
+            player.Connection.FrameSharedScratch?.Clear();
+            gate.Release();
+        }
     }
 
     static void FrameWritten(Connection connection, WorldOutput.Frame frame, bool frameEnded = true)
@@ -994,7 +1005,9 @@ public partial class Program
         connection.DeferredAreaRecords = null;
         if (delta is not { Count: > 0 } && frame.Births.Count == 0 && delayed is null) return own;
         delta ??= [];
-        var shared = new List<WorldOutput.Packet>(delta.Count);
+        var shared = connection.FrameSharedScratch ??= new List<WorldOutput.Packet>(delta.Count);
+        shared.Clear();
+        if (shared.Capacity < delta.Count) shared.Capacity = delta.Count;
         List<WorldObject>? births = null, removals = null;
         Dictionary<uint, List<WorldOutput.Packet>>? beforeCreate = null;
         Dictionary<uint, long>? fenced = null;
@@ -1231,14 +1244,21 @@ public partial class Program
                 return;
             }
             committed = true;
-            var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 5);
+            var packets = player.Connection.FramePacketsScratch
+                ??= new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 5);
+            packets.Clear();
+            if (packets.Capacity < records.Count + 5) packets.Capacity = records.Count + 5;
             int pausedPreloadBytes = 0;
             AppendUnseenObjectPreloads(player, records, packets, ref pausedPreloadBytes, monsterCreates);
             packets.Add((InstanceProtocol.FrameLength(0), "0x02b8 frame length 0 ms (paused)", null));
-            foreach (var packet in records) packets.Add((packet.Bytes, packet.Log, packet));
+            for (int i = 0; i < records.Count; i++)
+            {
+                var packet = records[i];
+                packets.Add((packet.Bytes, packet.Log, packet));
+            }
             if (probe is not null)
                 packets.Add((probe, null, null));
-            packets.Add((InstanceProtocol.FrameEnd(), null, null));
+            packets.Add((FrameEndPacket, null, null));
             packets.Add((InstanceProtocol.FrameLength(FrameMs), null, null));
             // As in EndWorldFrame: the probe is armed when this paused frame takes it into its WritePackets call.
             if (probe is not null) Volatile.Write(ref player.Connection.LockstepProbeSentAt, Stopwatch.GetTimestamp());
@@ -1247,7 +1267,47 @@ public partial class Program
             FrameWritten(player.Connection, frame);
         }
         catch { if (committed) FailWorldOutput(player); throw; }
-        finally { gate.Release(); }
+        finally
+        {
+            player.Connection.FramePacketsScratch?.Clear();
+            player.Connection.FrameSharedScratch?.Clear();
+            gate.Release();
+        }
+    }
+
+    // Predictive clients do not use Lockstep 0x02b8/0x02b7 framing: send paused stat/skill/buff/life records directly.
+    internal static async Task SendPausedDelta(Player player, IReadOnlyList<AreaDelta.Record>? delta,
+        IReadOnlySet<uint>? monsterCreates)
+    {
+        var wire = player.Connection.Session;
+        var gate = SendGates.GetValue(wire.Ciphers, _ => new(1, 1));
+        await gate.WaitAsync();
+        bool committed = false;
+        try
+        {
+            if (player.Closed || player.Connection.WorldOutput.Closed
+                || !player.Paused || !player.Connection.WorldOutput.Started) return;
+            var frame = player.Connection.WorldOutput.TakeFrame();
+            var records = FrameRecords(player, ref frame, delta);
+            if (records.Count == 0)
+            {
+                FrameWritten(player.Connection, frame, frameEnded: false);
+                return;
+            }
+            committed = true;
+            var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 2);
+            int pausedPreloadBytes = 0;
+            AppendUnseenObjectPreloads(player, records, packets, ref pausedPreloadBytes, monsterCreates);
+            foreach (var packet in records) packets.Add((packet.Bytes, packet.Log, packet));
+            await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets);
+            FrameWritten(player.Connection, frame, frameEnded: false);
+        }
+        catch { if (committed) FailWorldOutput(player); throw; }
+        finally
+        {
+            player.Connection.FrameSharedScratch?.Clear();
+            gate.Release();
+        }
     }
 
     static void AppendUnseenObjectPreloads(Player player, IReadOnlyList<WorldOutput.Packet> records,
@@ -1302,7 +1362,10 @@ public partial class Program
             }
         }
         catch { if (committed) FailWorldOutput(player); throw; }
-        finally { gate.Release(); }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     static void FailWorldOutput(Player player)
