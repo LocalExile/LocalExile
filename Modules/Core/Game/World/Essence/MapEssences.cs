@@ -334,15 +334,15 @@ public static partial class MapEssences
     internal static async Task<(IReadOnlyList<MonsterKitSkill>? Kit, Action<uint, SpawnedMonster>? Rejoin)>
         Restored(Player player, MonsterCatalog.Variety variety, SavedMonster saved)
     {
-        if (player.Instance is null || saved.ReleasedFromMonolith is not { } index) return default;
-        var area = Areas.GetValue(player.Instance, _ => new());
-        if (await MonolithsOf(player.Instance, area) is not { } monoliths || index < 0 || index >= monoliths.Count)
+        if (player.Instance is not { } instance || saved.ReleasedFromMonolith is not { } index) return default;
+        var area = Areas.GetValue(instance, _ => new());
+        if (await MonolithsOf(instance, area) is not { } monoliths || index < 0 || index >= monoliths.Count)
             return default;
         var kit = EssenceKit(player, variety, saved.Level, monoliths[index].Essences, saved.Mods);
         return (kit, (id, monster) =>
         {
             monster.ReleasedFromMonolith = index;
-            _ = LinkRestored(player.Instance, area, index, id);
+            _ = LinkRestored(instance, area, index, id);
         });
     }
 
