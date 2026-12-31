@@ -64,17 +64,18 @@ public static class AncientSculptorStatues
 
     public static async Task Tick(Player player)
     {
+        var watch = Watches.GetOrCreateValue(player.Area);
         if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused
-            || !IsMonsterRunner(player) || player.Layout.Level is not { } level || Settled(player))
+            || !IsMonsterRunner(player) || player.Layout.Level is not { } level || Settled(player, watch))
             return;
         var instance = player.Instance;
-        var watch = Watches.GetOrCreateValue(player.Area);
         foreach (var statue in Statues)
         {
             if (!StillRuns(player, instance)) return;
             if (!instance.World.SceneObjects.ContainsKey(statue.Spawner))
                 await Place(player, instance, level, watch, statue.Spawner);
         }
+        if (!StillRuns(player, instance)) return;
         if (!instance.ContentState.TryGetValue(Woken, out var woken) && (woken = Wake(player, watch)) is null) return;
         foreach (var statue in Statues)
         {
@@ -87,12 +88,16 @@ public static class AncientSculptorStatues
     static bool StillRuns(Player player, InstanceState instance) => CurrentGameWork && !player.Closed
         && !player.LeavingArea && ReferenceEquals(player.Instance, instance) && IsMonsterRunner(player);
 
-    static bool Settled(Player player)
+    // Done when each spawner is Open, or Missing (Place has looked for both types).
+    static bool Settled(Player player, Watch watch)
     {
         foreach (var statue in Statues)
+        {
+            if (watch.Missing.Contains(statue.Spawner)) continue;
             if (!player.Instance.World.SceneObjects.TryGetValue(statue.Spawner, out var entry)
                 || entry.Object.TransitionState != LabyrinthTrials.Open)
                 return false;
+        }
         return true;
     }
 
@@ -179,6 +184,7 @@ public static class AncientSculptorStatues
             // It steps down from the pedestal (the Labyrinth statues' wake).
             if (Emerges.ClipIndex(variety) is uint clip)
                 await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 0), null);
+            if (!StillRuns(player, instance)) return;
             if (Emerges.SkillId is ushort emerge)
             {
                 await SendWorldRecord(player, id,
