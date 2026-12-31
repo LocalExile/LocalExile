@@ -870,6 +870,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spells disabled (Devout of Gruthkul). Docs: [11](../docs/protocol/11-skills.md) Â§10j.
 - Passive blind aura. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Passive-granted footstep skill (Abberath's Fury). Docs: [11](../docs/protocol/11-skills.md) Â§12.
+- Resonating Shrine from gear or a timed buff raises the limits used by Ralakesh's Impatience and per-charge effects.
 - Charge gains on stun, skill use and target state, supports' own chances, Ralakesh's Impatience counts-as-max
   Current*Charges/Elusive, Malachai's Loop max-Power self-shock, loss triggers, cannot-gain and maximum-replacing
   mods (not checked live). Docs: [11](../docs/protocol/11-skills.md) §15.

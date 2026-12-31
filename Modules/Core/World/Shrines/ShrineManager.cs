@@ -767,7 +767,7 @@ public static class ShrineManager
         }
     }
 
-    /// <summary>The claimed shrines' buff stats in the character's sum (<see cref="GameEvents.PlayerStatSources"/>), and
+    /// <summary>The claimed shrines' buff stats in the character's sum (<see cref="GameHooks.BeforeCharges"/>), and
     /// nothing for a shrine that is unclaimed, spent or gone.</summary>
     public static Dictionary<uint, int> AddStats(Player player, Dictionary<uint, int> stats)
     {

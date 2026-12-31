@@ -94,7 +94,7 @@ public static partial class Game
     // The revisions a Sources step output depends on beyond the conditions the stat graph marks itself.
     internal static long PlayerSourceInputRevision(Player player) =>
         GameEvents.Stats.Revision + GameEvents.PlayerStatSources.Revision + GameEvents.PoolSources.Revision
-        + GameEvents.PlayerModifiers.Revision
+        + GameEvents.PlayerModifiers.Revision + GameHooks.BeforeCharges.Revision
         + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision + GameEvents.GrantedPassives.Revision
         + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
         + GameEvents.EquipmentHandRules.Revision + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision
