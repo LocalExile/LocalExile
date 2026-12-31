@@ -620,8 +620,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   weapon's time, damage, critical chance, accuracy and local mods; a hand the skill's weapon list excludes never
   swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once.
   Local stun threshold reduction, and a Mirage Warrior hit's stun and critical multiplier, follow the swinging weapon.
-  Shield hits take no weapon value, and both-hand hits still use the main hand's, unless only the off hand
-  landed. Details: [Juggernaut](../docs/game/juggernaut.md).
+  Shield hits take no weapon value, and a both-hand hit's stun still uses the main hand's, unless only the off
+  hand landed. Details: [Juggernaut](../docs/game/juggernaut.md).
   Not checked live.
   Docs: [11](../docs/protocol/11-skills.md) Â§4.
 - Holy Sweep's hammers hit, with the client's draws: Hammerfalls' waves fall where the client draws them and follow
