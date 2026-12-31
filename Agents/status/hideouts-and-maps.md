@@ -70,7 +70,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   so the client ends on it; the lists are sorted; the budget adds node-granted points (Unwavering Vision). A refund
   spends one respec point (`atlas.respec`, starting at 0) and an Orb of Unmaking (Kirac's shop) grants one
   ([15](../docs/protocol/15-progression.md) §2; not yet tried live). Trees II and III unlock at 50 and 100 completed
-  bonus objectives through league flags 329-332, per character; a locked tab is refused. A map's area stats take the active preset's
+  bonus objectives (the 100 regular maps; not checked live) through league flags 329-332, per character; a locked
+  tab is refused. A map's area stats take the active preset's
   nodes (HardMode vectors in a HardMode league) composed by the tree's own rules (`AtlasStats`: Wandering Path, Grand
   Design, Unfettered Concentration, mod effect per mod and per fragment), with rarity-gated packs and Meticulous
   Appraiser resolved in the list; the vital/deadly keystones' monster life and damage, the map's card and scarab
@@ -298,8 +299,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
   witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
-  Unique and Nightmare maps no longer count as Atlas Objectives ("107/100") or toward the tree unlocks
-  ([hideouts](../docs/protocol/21-hideouts.md); not checked live).
   Eldritch Altars add packs, scale experience and settle boss rewards on the last kill.
   Altars open their choice UI at any click distance and accept `0x028e` without a range check.
   Altar combat downsides reach later-spawned and held-back monsters: random charge removal, covered in frost, hostile

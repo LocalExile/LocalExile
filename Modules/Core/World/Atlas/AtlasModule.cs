@@ -975,7 +975,12 @@ public static class AtlasFeature
         // The presets in the player batch were built before the budget above changed or a locked active tree fell back
         // to tree I: send them again so the tree's counter and active tab follow on this login.
         if (pointsChanged || activeReset)
-            foreach (var message in global::Game.AtlasPresetMessages(player, pointsChanged ? "after the map points" : "after the tree fell back"))
+            foreach (var message in global::Game.AtlasPresetMessages(player, (pointsChanged, activeReset) switch
+            {
+                (true, true) => "after the map points and the tree fell back",
+                (true, false) => "after the map points",
+                _ => "after the tree fell back",
+            }))
                 yield return message;
     }
 
@@ -1693,10 +1698,12 @@ public static class AtlasFeature
         int refunded = nodes.Count;
         nodes.Clear();
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0040 Atlas refund all preset {preset}: {refunded} node(s), {totalCost} gold paid");
+        int activeBefore = ActivePresetOr(player, preset);
         await SyncTreeFlags(player);
         if (totalCost > 0)
             await Send(player, InstanceEntities.Gold(goldLeft), $"0x02aa gold: {goldLeft} (Atlas refund all, {totalCost} paid)");
         await SendAtlasSlots(player, "Atlas refund all");
+        RunPresetChanged(player, preset, activeBefore);
         await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
             InstanceProtocol.BackendErrorId.FullAtlasPassiveSkillRefund),
             "0x0018 full Atlas passive skill refund");
@@ -1735,8 +1742,10 @@ public static class AtlasFeature
         int refunded = nodes.Count;
         nodes.Clear();
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0041 Atlas free reset preset {preset}: {refunded} node(s) cleared");
+        int activeBefore = ActivePresetOr(player, preset);
         await SyncTreeFlags(player);
         await SendAtlasSlots(player, "Atlas free reset");
+        RunPresetChanged(player, preset, activeBefore);
     }
 
     // C→S 0x3e/0x3f: a click in the Atlas passive tree. Validate the node, the budget and the respec points (or gold
@@ -1755,7 +1764,7 @@ public static class AtlasFeature
             return;
         }
         var nodes = player.Character.AtlasPassives[preset];
-        int active = preset;
+        int activeBefore = ActivePresetOr(player, preset), active = preset;
         var activeClusters = AtlasClusterPassives.ActiveJewels(player, nodes);
         var passive = AtlasPassiveNodes.Find((ushort)node) ?? AtlasClusterPassives.FindClusterNode(activeClusters, (ushort)node, ItemsFor(player), LeagueFor(player));
         if (passive is null || passive.Id == "atlas_start_node")
@@ -1874,7 +1883,7 @@ public static class AtlasFeature
             {
                 await SyncTreeFlags(player);
                 // Refunding a locked tree's last node moves the active preset back to tree I.
-                if (Saves.IsOpen) active = AtlasActivePreset(player);
+                active = ActivePresetOr(player, preset);
             }
         }
         player.Character.AtlasPreset = active;
@@ -1884,7 +1893,19 @@ public static class AtlasFeature
         if (goldCost > 0)
             await Send(player, InstanceEntities.Gold(goldLeft), $"0x02aa gold: {goldLeft} (Atlas respec, {goldCost} paid)");
         await SendAtlasSlots(player, "Atlas changed");
-        GameEvents.RunAtlasPresetChanged(player, active);
+        RunPresetChanged(player, preset, activeBefore);
+    }
+
+    /// <summary>The saved active preset, or <paramref name="fallback"/> with saves closed.</summary>
+    static int ActivePresetOr(Player player, int fallback) => Saves.IsOpen ? AtlasActivePreset(player) : fallback;
+
+    /// <summary>Fires <see cref="GameEvents.AtlasPresetChanged"/> for the preset whose allocations changed, then for
+    /// the active preset when emptying a locked tree moved it away from <paramref name="activeBefore"/>.</summary>
+    static void RunPresetChanged(Player player, int changed, int activeBefore)
+    {
+        GameEvents.RunAtlasPresetChanged(player, changed);
+        if (ActivePresetOr(player, activeBefore) is var active && active != activeBefore && active != changed)
+            GameEvents.RunAtlasPresetChanged(player, active);
     }
 
     static string VoidstoneScopeKey(Player player) =>
