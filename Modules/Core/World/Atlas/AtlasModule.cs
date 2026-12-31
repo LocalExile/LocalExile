@@ -965,7 +965,10 @@ public static class AtlasFeature
         foreach (int slot in slots.Order())
             yield return ($"0x01a5 Atlas voidstone entry: slot {slot} (region bit {AtlasProgress.RegionBit(slot)}) = 1",
                 AtlasProgress.VoidstoneDeltaMessage(slot, socketed: true));
-        yield return ($"0x01a3 Atlas progress, {completed.Count} map(s) completed, {AtlasProgress.BonusObjectives(data)} bonus objective(s), {witnessed.Count} Maven witnessed, voidstones 0x{stones:X2} ({slots.Count}), tangle {tangle}, cleansing {cleansing}, lines {memoryLines.Count}, shaped {shapedRegions.Count}",
+        yield return ($"0x01a3 Atlas progress, {completed.Count} map(s) completed, "
+                + $"{AtlasProgress.BonusObjectives(data)} bonus objective(s), {witnessed.Count} Maven witnessed, "
+                + $"voidstones 0x{stones:X2} ({slots.Count}), tangle {tangle}, cleansing {cleansing}, "
+                + $"lines {memoryLines.Count}, shaped {shapedRegions.Count}",
             AtlasProgress.FullMessage(completed, bonusCompleted, stones, tangle, cleansing, AtlasProgress.ScryPairs(data),
                 witnessedAreas: witnessed,
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
@@ -985,7 +988,8 @@ public static class AtlasFeature
     }
 
     /// <summary>Completed bonus objectives needed for Atlas trees I, II and III (<c>AtlasTrees.UnlockObjective</c>:
-    /// "Unlocked at 50 / 100 bonus Atlas objectives completed"), counted by <see cref="AtlasProgress.BonusObjectives"/>.</summary>
+    /// "Unlocked at 50 / 100 bonus Atlas objectives completed"), counted by
+    /// <see cref="AtlasProgress.BonusObjectives"/>.</summary>
     internal static readonly int[] TreeUnlockMaps = [0, 50, 100];
 
     /// <summary>AtlasTrees' flag columns for trees II and III: Unlocked (329, 331) and Active (330, 332).</summary>
@@ -1219,7 +1223,8 @@ public static class AtlasFeature
         }
         if (!TreeUnlocked(player, preset))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas tree tab {preset} refused: locked (needs {TreeUnlockMaps[preset]} bonus objectives)");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas tree tab {preset} refused: locked "
+                + $"(needs {TreeUnlockMaps[preset]} bonus objectives)");
             await SendAtlasSlots(player, "Atlas tab locked");
             return;
         }
@@ -1902,7 +1907,8 @@ public static class AtlasFeature
     static int ActivePresetOr(Player player, int fallback) => Saves.IsOpen ? AtlasActivePreset(player) : fallback;
 
     /// <summary>Fires <see cref="GameEvents.AtlasPresetChanged"/> for the preset whose allocations changed, then for
-    /// the active preset when emptying a locked tree moved it away from <paramref name="activeBefore"/>.</summary>
+    /// the active preset when the change moved it away from <paramref name="activeBefore"/> (a locked tree fell back,
+    /// or the cleared preset was the unsaved default).</summary>
     static void RunPresetChanged(Player player, int changed, int activeBefore)
     {
         GameEvents.RunAtlasPresetChanged(player, changed);
@@ -2178,7 +2184,9 @@ public static class AtlasFeature
                 witnessedAreas: witnessed,
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
                 shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null),
-            $"0x01a3 Atlas voidstones 0x{stones:X2} ({slots.Count} socketed), tangle {tangle}, cleansing {cleansing}, {completed.Count} completed, {AtlasProgress.BonusObjectives(data)} bonus objective(s), {witnessed.Count} witnessed, lines {memoryLines.Count}, shaped {shapedRegions.Count}");
+            $"0x01a3 Atlas voidstones 0x{stones:X2} ({slots.Count} socketed), tangle {tangle}, cleansing {cleansing}, "
+                + $"{completed.Count} completed, {AtlasProgress.BonusObjectives(data)} bonus objective(s), "
+                + $"{witnessed.Count} witnessed, lines {memoryLines.Count}, shaped {shapedRegions.Count}");
         foreach (var (log, message) in ReplayCompletions(completed, bonusCompleted, tangle, cleansing, excludeReplay))
             await Send(player, message, log);
     }

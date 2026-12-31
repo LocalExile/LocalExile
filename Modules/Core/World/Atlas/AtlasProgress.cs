@@ -28,7 +28,8 @@ public static class AtlasProgress
         public bool RequiresSpecificItem { get; init; }
         public bool IsNightmareMap { get; init; }
         /// <summary>The node has a bonus objective (<c>AtlasNode.__col29</c>, the 100 regular maps). The client counts
-        /// every node in its bonus set as an Atlas Objective (0x1409938b0), so only these are sent as bonus-completed.</summary>
+        /// every node in its bonus set as an Atlas Objective (0x1409938b0), so only these are sent as
+        /// bonus-completed.</summary>
         public bool HasBonusObjective { get; init; }
         /// <summary>True when Maven can witness this Atlas node for Atlas1..5 invitations (<c>AtlasNode.__col28</c>).</summary>
         public bool IsWitnessable { get; init; }
@@ -496,7 +497,8 @@ public static class AtlasProgress
     public const byte NodePointFlag = 0x01;
 
     /// <summary>S→C 0x1a4: u16 BE AtlasNode HASH16, u8 tangleCount (+0xc408), u8 cleansingCount (+0xc409),
-    /// u8 flags (bit 0: <see cref="NodePointFlag"/>, bit 1: bonus completed, only on a <see cref="Node.HasBonusObjective"/> node, bit 2: Maven witnessed).</summary>
+    /// u8 flags (bit 0: <see cref="NodePointFlag"/>, bit 1: bonus completed, only on a
+    /// <see cref="Node.HasBonusObjective"/> node, bit 2: Maven witnessed).</summary>
     public static byte[] NodeMessage(Node node, bool bonus = true, bool witnessed = false, byte tangleCount = 0, byte cleansingCount = 0) =>
         [0x01, 0xa4, (byte)(node.Hash16 >> 8), (byte)node.Hash16, tangleCount, cleansingCount,
             (byte)((bonus && node.HasBonusObjective ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
