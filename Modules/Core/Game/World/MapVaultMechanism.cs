@@ -951,7 +951,7 @@ public static class MapVaultMechanism
         var league = LeagueFor(player);
         var rules = league.Rules;
         var mapRun = MapRunOf(player);
-        string cardArea = mapRun?.Area.DivinationCardArea ?? areaId;
+        string cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, mapRun, mapMods, rng);
         string? secondaryCardArea = mapRun?.Area.SecondaryDivinationCardArea;
         var context = DropContext.Container(areaId: areaId, leagueId: league.Id, hardMode: league.HardMode);
 
