@@ -742,7 +742,7 @@ public sealed class ItemDrops
             if (row.SourceKind.Equals("area", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(row.SourceId))
             {
                 mapExclusive.Add(row.CardId);
-                AddMap(row.SourceId, row.CardId, 1);
+                AddMap(row.SourceId, row.CardId, row.MinMapTier ?? 1);
             }
             if (row.SourceKind.Equals("league", StringComparison.OrdinalIgnoreCase)
                 && row.SourceId.Equals("Beyond", StringComparison.OrdinalIgnoreCase))
