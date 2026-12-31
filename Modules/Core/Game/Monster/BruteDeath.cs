@@ -23,11 +23,22 @@ static class BruteDeath
 
     const string ShavronneTowerDeath = "Metadata/Effects/Spells/monsters_effects/brute_death_tower/ShavronneTowerDeath";
     const string Maligaro2Death = "Metadata/Monsters/Maligaro/Maligaro2Death";
-    const string DoedreSewerDeath = "Metadata/Monsters/Doedre/DoedreSewer/DoedreSewerDeath";
+    internal const string DoedreSewerDeath = "Metadata/Monsters/Doedre/DoedreSewer/DoedreSewerDeath";
 
     const string PendingSpectralPrefix = "spectral-pending:";
     internal static readonly string PendingSpectralFlag = Quests.InstanceFlag("spectral-death-pending");
     static readonly RuleTable<InstanceState, HashSet<string>> ActiveSpectralTimers = new();
+
+    internal static string SpectralDeathClaimFlag(string objectType) =>
+        Quests.InstanceFlag("spectral-death:" + objectType);
+
+    static string BodyRemovedFlag(string objectType) =>
+        Quests.InstanceFlag("spectral-body-removed:" + objectType);
+
+    internal static bool HasDoedreDeathEvidence(InstanceState instance) =>
+        instance.HasState(SpectralDeathClaimFlag(DoedreSewerDeath))
+        || instance.HasState(BodyRemovedFlag(DoedreSewerDeath))
+        || instance.ContentState.ContainsKey(PendingSpectralKey(DoedreSewerDeath));
 
     sealed record SpectralDeathSpec(string ObjectType, double DelaySeconds, bool RemoveBody);
 
@@ -87,10 +98,12 @@ static class BruteDeath
                 && ReferenceEquals(live.Area, area) && !live.Connection.WorldOutput.Closed
                 ? live : null;
 
-    static async Task RemoveDeadBody(Player player, GameArea area, InstanceState instance, AreaFrames frames, SpawnedMonster monster)
+    static async Task RemoveDeadBody(Player player, GameArea area, InstanceState instance, AreaFrames frames,
+        SpawnedMonster monster, string spectralType)
     {
         uint bodyId = area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, monster)).Key;
         if (bodyId == 0 || !monster.Dead) return;
+        instance.SetState(BodyRemovedFlag(spectralType));
         monster.CorpseConsumed = true;
         area.Monsters.Remove(bodyId);
         instance.World.MonsterOrigins.TryRemove(bodyId, out _);
@@ -112,6 +125,16 @@ static class BruteDeath
         {
             area.Objects.RecordDirect(bodyId, InstanceProtocol.RemoveObject(bodyId), AreaDelta.Kind.Remove, player);
         }
+    }
+
+    static SpawnedMonster? FindDeadBodyForSpectral(GameArea area, string areaId, string spectralType)
+    {
+        foreach (var (_, monster) in area.Monsters)
+            if (monster.Dead && monster.Variety is { } v
+                && SpectralDeathOf(areaId, v.Id) is { RemoveBody: true } spec
+                && string.Equals(spec.ObjectType, spectralType, StringComparison.OrdinalIgnoreCase))
+                return monster;
+        return null;
     }
 
     static float DeathFacing(SpawnedMonster monster, double now)
@@ -136,11 +159,18 @@ static class BruteDeath
         SpawnedMonster? monster, (int X, int Y) at, float facing, string type, QuestObjectTypes.Info info, bool removeBody)
     {
         if (!CurrentGameWork || !QuestObject.CanSerialize(info.Components)) return;
-        ClearPendingSpectral(instance, type);
-        string claimFlag = Quests.InstanceFlag("spectral-death:" + type);
-        if (!instance.SetState(claimFlag)) return;
-        if (removeBody && monster is not null)
-            await RemoveDeadBody(player, area, instance, frames, monster);
+        string claimFlag = SpectralDeathClaimFlag(type);
+        if (!instance.SetState(claimFlag))
+        {
+            ClearPendingSpectral(instance, type);
+            return;
+        }
+        if (removeBody)
+        {
+            var body = monster ?? FindDeadBodyForSpectral(area, player.Layout.Id, type);
+            if (body is not null)
+                await RemoveDeadBody(player, area, instance, frames, body, type);
+        }
 
         uint id = instance.World.TakeObjectId();
         uint typeHash = InstanceEntities.ObjectTypeHash(type);
@@ -157,16 +187,21 @@ static class BruteDeath
                 bool created = await SendWorldCreate(viewer, id,
                     () => InstanceEntities.CreateObject(id, typeHash, state1.Blob()),
                     $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) ({label} died)", wake: true);
+                if (!created)
+                {
+                    instance.ClearState(claimFlag);
+                    return;
+                }
                 int transitionable = QuestObject.TransitionableIndex(info.Components);
-                if (created && transitionable >= 0 && CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
+                if (transitionable >= 0 && CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
                     && ReferenceEquals(viewer.Area, area))
                 {
                     await SendWorldRecord(viewer, id, InstanceEntities.TransitionableUpdate(id, (byte)transitionable, 2),
                         $"0x02bc {type} 0x{id:x} spectral hover");
                 }
-                if (created)
-                    area.Objects.ReplaceCreate(id, state2Create,
-                        $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) (spectral hover idle)");
+                area.Objects.ReplaceCreate(id, state2Create,
+                    $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) (spectral hover idle)");
+                ClearPendingSpectral(instance, type);
             }
             finally { Program.ViewOf.Value = previousView; }
         }
@@ -174,11 +209,13 @@ static class BruteDeath
         {
             area.Objects.RecordSharedCreate(id, state2Create,
                 $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) (spectral hover idle)");
+            ClearPendingSpectral(instance, type);
         }
     }
 
-    /// <summary>Spawns any delayed spectral death hover whose <see cref="AreaDelay"/> was dropped by a module hot-reload,
-    /// using the deadline, cell, and facing persisted in <see cref="InstanceState.ContentState"/>.</summary>
+    /// <summary>Spawns any delayed spectral death hover whose <see cref="AreaDelay"/> or <c>kill.Later</c> was dropped
+    /// by a module hot-reload or output rejection, using the deadline, cell, and facing persisted in
+    /// <see cref="InstanceState.ContentState"/>.</summary>
     internal static async Task ReconcilePendingSpectralDeaths(Player player)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Paused) return;
@@ -198,7 +235,7 @@ static class BruteDeath
             if (ActiveSpectralTimers.TryGetValue(instance, out var active))
                 lock (active) if (active.Contains(type)) continue;
             string[] parts = raw.Split('|');
-            if (parts.Length != 4
+            if ((parts.Length != 4 && parts.Length != 5)
                 || !long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long dueUtcMs)
                 || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x)
                 || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y)
@@ -207,6 +244,7 @@ static class BruteDeath
                 ClearPendingSpectral(instance, type);
                 continue;
             }
+            bool removeBody = parts.Length == 5 && parts[4] == "1";
             if (nowUtcMs < dueUtcMs) continue;
             if (Resolve(type) is not var (resolvedType, info))
             {
@@ -214,7 +252,7 @@ static class BruteDeath
                 continue;
             }
             await SpawnSpectralScene(player, player.Area, instance, player.Frames, null, (x, y),
-                float.IsFinite(facing) ? facing : 0f, resolvedType, info, removeBody: false);
+                float.IsFinite(facing) ? facing : 0f, resolvedType, info, removeBody);
         }
     }
 
@@ -251,16 +289,19 @@ static class BruteDeath
             var frames = player.Frames;
             var monster = kill.Monster;
             float facing = DeathFacing(monster, AreaTime(player));
+            // Persist deadline, cell, facing, and body-removal intent synchronously on kill so hot-reload before
+            // kill.Later runs (e.g. projectile kills) still reconciles the spectral hover and Doedre defeat evidence.
+            long dueUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                + (long)Math.Round(spectral.DelaySeconds * 1000);
+            instance.ContentState.TryAdd(PendingSpectralKey(spectralType),
+                string.Create(CultureInfo.InvariantCulture, $"{dueUtcMs}|{at.X}|{at.Y}|{facing:R}|{(spectral.RemoveBody ? 1 : 0)}"));
+            instance.SetState(PendingSpectralFlag);
             kill.Later(async () =>
             {
                 if (!CurrentGameWork) return;
-                if (spectral.DelaySeconds > 0)
+                double remaining = (dueUtcMs - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000.0;
+                if (remaining > 0)
                 {
-                    long dueUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-                        + (long)Math.Round(spectral.DelaySeconds * 1000);
-                    instance.ContentState.TryAdd(PendingSpectralKey(spectralType),
-                        string.Create(CultureInfo.InvariantCulture, $"{dueUtcMs}|{at.X}|{at.Y}|{facing:R}"));
-                    instance.SetState(PendingSpectralFlag);
                     _ = SpawnDelayed();
                     async Task SpawnDelayed()
                     {
@@ -268,7 +309,7 @@ static class BruteDeath
                         lock (active) active.Add(spectralType);
                         try
                         {
-                            await AreaDelay(player, spectral.DelaySeconds);
+                            await AreaDelay(player, remaining);
                             await SpawnSpectralScene(player, area, instance, frames, monster, at, facing,
                                 spectralType, spectralInfo, spectral.RemoveBody);
                         }

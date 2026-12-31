@@ -107,10 +107,15 @@ public static class DoedreSewers
             foreach (var pair in Exposures) _ = Clear(pair.Key);
         }
     }
+    static bool IsDefeated(InstanceState instance) =>
+        instance.HasState(FinishedFlag)
+        || BruteDeath.HasDoedreDeathEvidence(instance)
+        || instance.RememberedPosition("quest-npc-kill:" + Boss) is not null;
+
     static async Task EnsureCompletedScene(Player c)
     {
         var instance = c.Instance;
-        if (!instance.HasState(FinishedFlag) && instance.RememberedPosition("quest-npc-kill:" + Boss) is null) return;
+        if (!IsDefeated(instance)) return;
         instance.SetState(FinishedFlag);
         var restore = RestoredCompleted.GetOrCreateValue(instance);
         if (restore.Done) return;
@@ -131,58 +136,92 @@ public static class DoedreSewers
                     // DoedreSewerFaceDoor is absent from object_types, so build directly with the fallback info (matching Fight).
                     string gateKey = $"ArenaGate/{placed.Type}:{placed.X},{placed.Y}";
                     string? doorModel = info.OwnModel ? null : (string.IsNullOrEmpty(placed.Model) ? info.Model : placed.Model);
+                    var openDoor = new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z,
+                        doorModel, TransitionState: 3, Blocked: false);
                     if (instance.World.SceneObjects.TryGetValue(gateKey, out var existingGate)
                         && existingGate.Id != 0 && c.Area.Objects.Has(existingGate.Id))
                     {
-                        var openDoor = new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z,
-                            doorModel, TransitionState: 3, Blocked: false);
                         if (existingGate.Object.TransitionState != 3 || existingGate.Object.Blocked)
                         {
                             int trIdx = QuestObject.TransitionableIndex(info.Components);
                             var previousViewDoor = Program.ViewOf.Value;
                             Program.ViewOf.Value = null;
+                            bool doorOk = true;
                             try
                             {
-                                if (trIdx >= 0)
-                                    await SendWorldRecord(c, existingGate.Id,
-                                        InstanceEntities.TransitionableUpdate(existingGate.Id, (byte)trIdx, 3),
+                                if (trIdx >= 0 && existingGate.Object.TransitionState != 3)
+                                {
+                                    var trBytes = InstanceEntities.TransitionableUpdate(existingGate.Id, (byte)trIdx, 3);
+                                    doorOk &= await SendWorldRecord(c, existingGate.Id, () => trBytes,
                                         "[Doedre] restore FaceDoor open");
-                                await SendWorldRecord(c, existingGate.Id,
-                                    InstanceEntities.BlockageUpdate(existingGate.Id, false),
-                                    "[Doedre] restore FaceDoor unblocked");
+                                }
+                                if (doorOk && existingGate.Object.Blocked)
+                                {
+                                    var blkBytes = InstanceEntities.BlockageUpdate(existingGate.Id, false);
+                                    doorOk &= await SendWorldRecord(c, existingGate.Id, () => blkBytes,
+                                        "[Doedre] restore FaceDoor unblocked");
+                                }
                             }
                             finally { Program.ViewOf.Value = previousViewDoor; }
-                            instance.World.SceneObjects[gateKey] = (existingGate.Id, placed.Type, openDoor);
-                            c.Area.Objects.ReplaceCreate(existingGate.Id,
-                                InstanceEntities.CreateObject(existingGate.Id, InstanceEntities.ObjectTypeHash(placed.Type), openDoor.Blob()));
+                            if (doorOk)
+                            {
+                                instance.World.SceneObjects[gateKey] = (existingGate.Id, placed.Type, openDoor);
+                                c.Area.Objects.ReplaceCreate(existingGate.Id,
+                                    InstanceEntities.CreateObject(existingGate.Id, InstanceEntities.ObjectTypeHash(placed.Type), openDoor.Blob()));
+                            }
+                            else allRestored = false;
                         }
                         continue;
                     }
                     uint doorId = c.TakeObjectId();
-                    var doorObj = new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z,
-                        doorModel, TransitionState: 3, Blocked: false);
                     var previousViewCreate = Program.ViewOf.Value;
                     Program.ViewOf.Value = null;
                     bool doorCreated;
                     try
                     {
                         doorCreated = await SendWorldCreate(c, doorId,
-                            () => InstanceEntities.CreateObject(doorId, InstanceEntities.ObjectTypeHash(placed.Type), doorObj.Blob()),
+                            () => InstanceEntities.CreateObject(doorId, InstanceEntities.ObjectTypeHash(placed.Type), openDoor.Blob()),
                             "[Doedre] restore completed FaceDoor", wake: true, awaitBirth: false);
                     }
                     finally { Program.ViewOf.Value = previousViewCreate; }
-                    if (doorCreated) instance.World.SceneObjects[gateKey] = (doorId, placed.Type, doorObj);
+                    if (doorCreated) instance.World.SceneObjects[gateKey] = (doorId, placed.Type, openDoor);
                     else allRestored = false;
                     continue;
                 }
                 string key = SceneObjectKey(placed.Type, placed.X, placed.Y);
-                if (instance.World.SceneObjects.TryGetValue(key, out var existing)
-                    && existing.Id != 0 && c.Area.Objects.Has(existing.Id))
-                    continue;
-                uint objId = c.TakeObjectId();
                 byte targetState = name == "DoedreCauldronValve" ? (byte)3 : (byte)1;
                 string? model = info.OwnModel ? null : placed.Model ?? info.Model;
                 var qo = new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z, model, targetState);
+                if (instance.World.SceneObjects.TryGetValue(key, out var existing)
+                    && existing.Id != 0 && c.Area.Objects.Has(existing.Id))
+                {
+                    if (existing.Object.TransitionState != targetState)
+                    {
+                        int trIdx = QuestObject.TransitionableIndex(info.Components);
+                        bool updated = true;
+                        if (trIdx >= 0)
+                        {
+                            var previousViewUpdate = Program.ViewOf.Value;
+                            Program.ViewOf.Value = null;
+                            try
+                            {
+                                var trBytes = InstanceEntities.TransitionableUpdate(existing.Id, (byte)trIdx, targetState);
+                                updated = await SendWorldRecord(c, existing.Id, () => trBytes,
+                                    $"[Doedre] restore completed {name} state {targetState}");
+                            }
+                            finally { Program.ViewOf.Value = previousViewUpdate; }
+                        }
+                        if (updated)
+                        {
+                            instance.World.SceneObjects[key] = (existing.Id, placed.Type, qo);
+                            c.Area.Objects.ReplaceCreate(existing.Id,
+                                InstanceEntities.CreateObject(existing.Id, InstanceEntities.ObjectTypeHash(placed.Type), qo.Blob()));
+                        }
+                        else allRestored = false;
+                    }
+                    continue;
+                }
+                uint objId = c.TakeObjectId();
                 var previousView = Program.ViewOf.Value;
                 Program.ViewOf.Value = null;
                 bool created;
@@ -208,8 +247,7 @@ public static class DoedreSewers
             var found = c.Area.Monsters.FirstOrDefault(p => IsBoss(p.Value.Variety));
             if (found.Value is null)
             {
-                if ((c.Instance.HasState(FinishedFlag) || c.Instance.RememberedPosition("quest-npc-kill:" + Boss) is not null)
-                    && IsMonsterRunner(c))
+                if (IsDefeated(c.Instance) && IsMonsterRunner(c))
                     await EnsureCompletedScene(c);
                 return;
             }
@@ -254,6 +292,7 @@ public static class DoedreSewers
     {
         public readonly SemaphoreSlim Gate = new(1);
         readonly uint id; readonly SpawnedMonster boss;
+        readonly InstanceState instance;
         readonly GameArea area;
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [], actors = [];
@@ -273,7 +312,7 @@ public static class DoedreSewers
         double ready, nextHazard, nextWarp, nextBurst, nextGround, nextCloudMove, nextChase;
         public Fight(uint objectId, SpawnedMonster monster, Player c)
         {
-            id = objectId; boss = monster; area = c.Area; speed = boss.Walk.Speed;
+            id = objectId; boss = monster; instance = c.Instance; area = c.Area; speed = boss.Walk.Speed;
             var catalog = Game.SkillsFor(c);
             cloudDps = catalog.EffectStats(744, catalog.MaxLevelAt(744, boss.Level))
                 .Where(s => s.Item1 == Stat.BaseChaosDamageToDealPerMinute).Sum(s => s.Item2) / 60d;
@@ -282,7 +321,7 @@ public static class DoedreSewers
             centre = boss.Walk.Position(now);
             boss.LifePhases ??= new([]);
 
-            finished = boss.Dead || boss.Life == 0 || c.Instance.HasState(FinishedFlag);
+            finished = boss.Dead || boss.Life == 0 || IsDefeated(c.Instance);
             bool restoredStarted = !finished && (CampaignBossHelpers.IsStarted(c.Instance, PhaseKey)
                 || (boss.MaxLife > 0 && boss.Life > 0 && boss.Life < boss.MaxLife));
             if (restoredStarted)
@@ -429,12 +468,26 @@ public static class DoedreSewers
         {
             foreach (var s in scene.Where(s => !s.Type.EndsWith("FaceDoor") && s.Info.Components.Contains("Transitionable")))
             {
-                await AllRecord(s.Id, InstanceEntities.TransitionableUpdate(s.Id, (byte)QuestObject.TransitionableIndex(s.Info.Components), State(s)));
+                byte state = State(s);
+                await AllRecord(s.Id, InstanceEntities.TransitionableUpdate(s.Id, (byte)QuestObject.TransitionableIndex(s.Info.Components), state));
                 if (s.Info.Components.Contains("TriggerableBlockage"))
                     await AllRecord(s.Id, InstanceEntities.BlockageUpdate(s.Id, !finished));
+                string? model = s.Info.OwnModel ? null : s.At.Model ?? s.Info.Model;
+                var qo = new QuestObject(s.At.X, s.At.Y, s.Info.Components, s.At.Rotation, s.At.Z, model, state);
+                instance.World.SceneObjects[SceneObjectKey(s.Type, s.At.X, s.At.Y)] = (s.Id, s.Type, qo);
+                area.Objects.ReplaceCreate(s.Id, InstanceEntities.CreateObject(s.Id, InstanceEntities.ObjectTypeHash(s.Type), qo.Blob()));
             }
             foreach (var gate in gates)
-                await CampaignBossHelpers.SetGateLocked(runner, gate, !finished);
+            {
+                if (await CampaignBossHelpers.TrySetGateLocked(runner, gate, !finished))
+                {
+                    var blob = new QuestObject(gate.X, gate.Y, gate.Components, gate.Rotation, gate.Z, gate.Model,
+                        TransitionState: gate.Locked ? gate.LockedState : gate.UnlockedState,
+                        Blocked: gate.HasBlockage && gate.Locked).Blob();
+                    area.Objects.ReplaceCreate(gate.Id,
+                        InstanceEntities.CreateObject(gate.Id, InstanceEntities.ObjectTypeHash(gate.Type), blob));
+                }
+            }
         }
         void PersistPhase(InstanceState inst, int activePhase)
         {
@@ -740,28 +793,32 @@ public static class DoedreSewers
         }
         public void Stop()
         {
-            stopped = true; boss.EntranceGrace = false;
-            boss.Walk.SetSpeed(speed, area.Time);
-            boss.LifePhases!.DamageTakenPercent = 100;
-            CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss);
-            var present = Present.ToArray();
-            foreach (var p in present)
-            {
-                CampaignBossHelpers.ReleaseGatesForPlayer(p, gates);
-                foreach (ushort row in (ushort[])[835, 836, 837]) p.Area.Buffs.Clear(id, row);
-            }
-            if (present.FirstOrDefault() is { } any)
-            {
-                foreach (uint add in adds.ToArray())
-                {
-                    if (any.Area.Monsters.Remove(add, out var m)) { m.Dead = true; m.Life = 0; m.NoRewards = true; }
-                    any.Instance.World.MonsterOrigins.TryRemove(add, out _);
-                    _ = SendWorldRemoval(any, add, null);
-                }
-                foreach (var s in scene) _ = SendWorldRemoval(any, s.Id, null);
-                foreach (var h in hazards) _ = SendWorldRemoval(any, h.Id, null);
-            }
+            stopped = true;
+            var gatesSnapshot = gates.ToArray();
+            var addsSnapshot = adds.ToArray();
             adds.Clear();
+            var sceneSnapshot = scene.Select(s => s.Id).ToArray();
+            var hazardsSnapshot = hazards.Select(h => h.Id).ToArray();
+            hazards.Clear();
+            contacts.Clear();
+            void Retire(GameArea current)
+            {
+                boss.EntranceGrace = false;
+                boss.Walk.SetSpeed(speed, current.Time);
+                boss.LifePhases!.DamageTakenPercent = 100;
+                CampaignBossHelpers.ClearInvulnerableOnUnload(current, id, boss);
+                if (gatesSnapshot.Length > 0)
+                    CampaignBossHelpers.ReleaseGatesForArea(current, gatesSnapshot);
+                foreach (ushort row in (ushort[])[835, 836, 837]) current.Buffs.Clear(id, row);
+                if (addsSnapshot.Length > 0)
+                    CampaignBossHelpers.RetireMonsters(current, instance.World, addsSnapshot);
+                foreach (uint sid in sceneSnapshot)
+                    current.Delta.RemoveSharedObject(sid, InstanceProtocol.RemoveObject(sid));
+                foreach (uint hid in hazardsSnapshot)
+                    current.Delta.RemoveSharedObject(hid, InstanceProtocol.RemoveObject(hid));
+            }
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
         }
         static (int X, int Y) Floor(Player c, (int X, int Y) at) => c.Layout.Walkable is { } walk && !walk(at.X, at.Y) ? c.Layout.Near(at) : at;
         static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));

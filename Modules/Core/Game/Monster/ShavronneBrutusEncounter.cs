@@ -110,6 +110,8 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
     EncounterMath Formulas => context.Formulas;
     EncounterRng Rng => context.Rng;
 
+    public bool NeedsBind => false;
+
     public async Task Bind(Player viewer)
     {
         if (!Current(viewer)) return;
@@ -350,8 +352,11 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         {
             if (stopped || !Current(viewer)) return;
             await EnsureGates(viewer);
-            if (activeGates.Length > 0 && gatesPresented.Add(viewer))
+            if (activeGates.Length > 0 && !gatesPresented.Contains(viewer))
+            {
                 await PresentGatesForPlayer(viewer, activeGates);
+                if (!stopped && Current(viewer)) gatesPresented.Add(viewer);
+            }
             if (boundPlayers.Add(viewer))
                 await SyncManifestoForViewer(viewer, cleaned || viewer.Instance.HasState(ManifestoUnlockedFlag));
         }
@@ -369,23 +374,47 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             stopped = true;
             boundPlayers.Clear();
             gatesPresented.Clear();
-            if (activeGates.Length > 0)
-                ReleaseGatesForArea(area, activeGates);
-            ClearEmpowerment();
             RetireShots();
-            ArenaHazards.RetireObjects(area, effects.Concat(spellEffects).Select(fx => fx.Id).ToArray());
-            if (beamId != 0) ArenaHazards.RetireObjects(area, [beamId]);
-            RetireMonsters(area, world, books);
-            if (brutusId != 0 && area.Monsters.TryGetValue(brutusId, out var br))
+            var gatesSnapshot = activeGates;
+            uint empoweredSnapshot = empoweredActor;
+            empoweredActor = 0;
+            uint[] effectsSnapshot = [.. effects.Select(fx => fx.Id), .. spellEffects.Select(fx => fx.Id)];
+            effects.Clear();
+            spellEffects.Clear();
+            uint beamSnapshot = beamId;
+            beamId = 0;
+            uint[] booksSnapshot = [.. books];
+            books.Clear();
+            hits.Clear();
+            arcs.Clear();
+            bookExpiry.Clear();
+            uint brutusSnapshot = brutusId;
+            uint shavSnapshot = shavId;
+            void Retire(GameArea current)
             {
-                ClearInvulnerableOnUnload(area, brutusId, br, CannotBeDamagedBuff);
-                ClearBossBarProtection(area, brutusId);
+                if (gatesSnapshot.Length > 0)
+                    ReleaseGatesForArea(current, gatesSnapshot);
+                if (empoweredSnapshot != 0)
+                    current.Buffs.Clear(empoweredSnapshot, EmpoweredBuff, empoweredSnapshot);
+                if (effectsSnapshot.Length > 0)
+                    ArenaHazards.RetireObjects(current, effectsSnapshot);
+                if (beamSnapshot != 0)
+                    ArenaHazards.RetireObjects(current, [beamSnapshot]);
+                if (booksSnapshot.Length > 0)
+                    RetireMonsters(current, world, booksSnapshot);
+                if (brutusSnapshot != 0 && current.Monsters.TryGetValue(brutusSnapshot, out var br))
+                {
+                    ClearInvulnerableOnUnload(current, brutusSnapshot, br, CannotBeDamagedBuff);
+                    ClearBossBarProtection(current, brutusSnapshot);
+                }
+                if (shavSnapshot != 0 && current.Monsters.TryGetValue(shavSnapshot, out var sh))
+                {
+                    ClearInvulnerableOnUnload(current, shavSnapshot, sh, CannotBeDamagedBuff);
+                    ClearBossBarProtection(current, shavSnapshot);
+                }
             }
-            if (shavId != 0 && area.Monsters.TryGetValue(shavId, out var sh))
-            {
-                ClearInvulnerableOnUnload(area, shavId, sh, CannotBeDamagedBuff);
-                ClearBossBarProtection(area, shavId);
-            }
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
         }
 
         public async Task Step(Player runner, double now)
@@ -394,7 +423,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             await EnsureGates(runner);
             foreach (var p in runner.Instance.PlayersSnapshot)
                 if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent && ReferenceEquals(p.Instance, runner.Instance)
-                    && !boundPlayers.Contains(p))
+                    && (!boundPlayers.Contains(p) || (activeGates.Length > 0 && !gatesPresented.Contains(p))))
                     await Bind(p);
             await ExpireEffects(runner, effects, now);
 
