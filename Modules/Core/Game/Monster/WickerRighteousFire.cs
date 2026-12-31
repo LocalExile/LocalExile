@@ -5,7 +5,8 @@ public static partial class Game
 {
     const int WickerRighteousFireEffect = 718;
 
-    sealed record WickerBurn(SpawnedMonster Monster, MonsterPlacedObjects.Ground Aura, int Rate);
+    sealed record WickerBurn(SpawnedMonster Monster, MonsterPlacedObjects.Ground Aura, int Rate,
+        MonsterModEffects Effects, int FightDamagePlusPct);
     static readonly RuleTable<GameArea, ConcurrentDictionary<uint, WickerBurn>> WickerBurns = new();
 
     internal static bool IsWickerRighteousFire(MonsterCatalog.Variety? variety, int? effect) =>
@@ -29,7 +30,8 @@ public static partial class Game
         // Ground is only the held debuff here. Sample the live source position each frame.
         var aura = new MonsterPlacedObjects.Ground(id, id, RighteousFireAuraBuffRow, stats, default,
             attack.AreaRadius * monster.Effects.AreaScaleFactor, double.PositiveInfinity, false);
-        WickerBurns.GetOrCreateValue(player.Area)[id] = new(monster, aura, rate);
+        WickerBurns.GetOrCreateValue(player.Area)[id] = new(monster, aura, rate, monster.Mods.Effects,
+            monster.Effects[MonsterModEffects.FightDamagePlusPct]);
         player.Area.Buffs.Set(id, new(RighteousFireBuffRow, id, attack.SkillId));
     }
 
@@ -48,12 +50,17 @@ public static partial class Game
             }
             if (!exposed || !monster.Hostile || MonsterDamageSuppressed(monster, now)) continue;
             var aura = burn.Aura;
-            if (WickerBurnDamage(monster, burn.Rate) is int damage
-                && damage != aura.Stats[Stat.BaseFireDamageTakenPerMinute])
+            if (!ReferenceEquals(monster.Mods.Effects, burn.Effects)
+                || monster.Effects[MonsterModEffects.FightDamagePlusPct] != burn.FightDamagePlusPct)
             {
-                var stats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damage };
-                aura = aura with { Stats = stats };
-                burns[id] = new(monster, aura, burn.Rate);
+                int damage = WickerBurnDamage(monster, burn.Rate);
+                if (damage != aura.Stats[Stat.BaseFireDamageTakenPerMinute])
+                {
+                    var stats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damage };
+                    aura = aura with { Stats = stats };
+                }
+                burns[id] = new(monster, aura, burn.Rate, monster.Mods.Effects,
+                    monster.Effects[MonsterModEffects.FightDamagePlusPct]);
             }
             var at = monster.Walk.Position(now);
             if (Dist(playerAt, at) > aura.Radius) continue;
