@@ -566,11 +566,17 @@ internal sealed class GruthkulEncounter : IEncounter
             }
 
             // Spawn a lingering dark fissure at an authored BearCrack (BearCracks transition to state 2 on death).
-            var activeCracks = crackObjects.Where(c => c.Active).ToList();
-            var pool = activeCracks.Count > 0 ? activeCracks : crackObjects;
-            if (pool.Count > 0)
+            if (crackObjects.Count > 0)
             {
-                var chosen = pool[Rng.Next(pool.Count)];
+                CrackObject? chosen = null;
+                int activeCount = 0;
+                for (int i = 0; i < crackObjects.Count; i++)
+                {
+                    var candidate = crackObjects[i];
+                    if (!candidate.Active) continue;
+                    if (Rng.Next(++activeCount) == 0) chosen = candidate;
+                }
+                chosen ??= crackObjects[Rng.Next(crackObjects.Count)];
                 await SpawnTimedEffect(runner, effects, chosen.At, CrackArt, now + 7.5, scale: 1.15f);
                 fissures.Add(new(chosen.At, now + 7.5, 10.0));
             }
@@ -641,13 +647,22 @@ internal sealed class GruthkulEncounter : IEncounter
                             if (stopped || cleaned || !Alive(boss)) break;
                         }
                         uint fx = await SpawnTimedEffect(runner, effects, release.From, OrbProjArt,
-                            now + release.TravelSeconds, scale: 1.05f);
+                            now + release.TravelSeconds, scale: 1.05f,
+                            still: () => !stopped && !cleaned && Alive(boss));
                         if (stopped || cleaned || !Alive(boss)) break;
                         if (fx != 0)
                         {
-                            await Output.SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, release.To.X,
-                                release.To.Y, (float)release.TravelSeconds, InstanceProtocol.FollowTerrain), null);
-                            if (stopped || cleaned || !Alive(boss)) break;
+                            bool moved = await Game.SendWorldRecord(runner, fx,
+                                () => InstanceProtocol.MoveTo(fx, release.To.X, release.To.Y,
+                                    (float)release.TravelSeconds, InstanceProtocol.FollowTerrain),
+                                null, still: () => !stopped && !cleaned && Alive(boss));
+                            if (!moved || stopped || cleaned || !Alive(boss))
+                            {
+                                effects.RemoveAll(e => e.Id == fx);
+                                ArenaHazards.RetireObjects(area, [fx]);
+                                if (stopped || cleaned || !Alive(boss)) break;
+                                continue;
+                            }
                             orbs.Add(new(fx, release.From, release.To, now, now + release.TravelSeconds));
                         }
                     }

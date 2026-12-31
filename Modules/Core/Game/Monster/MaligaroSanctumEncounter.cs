@@ -500,7 +500,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                 await Combat.SetWorldHidden(runner, maligaroId, maligaro, false);
 
             // Trigger 75% (Black Death) and 50% (Fidelitas) Vanish intermissions
-            if (!vanished && !phases!.Active && phases.Completed < 2 && phases.Begin(maligaro.Life, maligaro.MaxLife))
+            if (!vanished && phases!.Completed < 2 && (phases.Active || phases.Begin(maligaro.Life, maligaro.MaxLife)))
             {
                 int sub = phases.Completed == 0 ? 1 : 2;
                 await BeginVanish(runner, maligaro, sub, now);
@@ -586,85 +586,108 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
 
         async Task BeginVanish(Player runner, SpawnedMonster maligaro, int sub, double now)
         {
-            vanished = true;
-            activeSubBoss = sub;
-            subBossReady = false;
-            runner.Instance.SetState(VanishFlag(sub));
-            // Enforce full invulnerability before awaiting the vanish cast so no hit, projectile, or ailment can
-            // damage Maligaro during the transition window.
+            // Enforce full invulnerability during staging so no hit, projectile, or ailment can damage Maligaro
+            // across awaits; keep vanish state unarmed until the sub-boss is staged so an output throw rolls back
+            // cleanly and retries on the next tick instead of soft-locking invulnerability and arena doors.
             SetInvulnerable(runner, maligaroId, maligaro, true, CannotBeDamagedBuff);
             var pos = maligaro.Walk.Position(now);
             maligaro.Walk.Cancel(now);
             maligaro.Walk.Teleport(pos.X, pos.Y, now);
 
-            if (sub == 1)
+            bool armed = false;
+            try
             {
-                // Preserve pre-placed Black Death's authored position; publish in state 1 (portal_emerge_01 paused),
-                // invulnerable and immobile until the ~0.7s Emerge handoff completes.
-                var existing = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == BlackDeath && Alive(p.Value));
-                if (existing.Value is { } bd)
+                if (sub == 1)
                 {
-                    blackDeathId = existing.Key;
-                    await PublishSubBossForVanish(runner, blackDeathId, bd);
+                    // Preserve pre-placed Black Death's authored position; publish in state 1
+                    // (portal_emerge_01 paused), invulnerable and immobile until the ~0.7s Emerge handoff completes.
+                    var existing = runner.Area.Monsters.FirstOrDefault(
+                        p => p.Value.Variety?.Id == BlackDeath && Alive(p.Value));
+                    if (existing.Value is { } bd)
+                    {
+                        blackDeathId = existing.Key;
+                        await PublishSubBossForVanish(runner, blackDeathId, bd);
+                        if (stopped || cleaned) return;
+                    }
+                    else if (Game.Monsters.Find(BlackDeath) is { Supported: true, Id: BlackDeath } bdVar)
+                    {
+                        var spot = WalkableNear(runner, arenaCenter);
+                        blackDeathId = await Game.SpawnMonster(runner, bdVar, maligaro.Level, MonsterRarity.Unique,
+                            spot.X, spot.Y, instanceOwned: true, shape: o => o with { TransitionState = 1 },
+                            owned: (_, m) => { m.Aggro = false; m.EntranceGrace = true; m.NoRewards = false; },
+                            ownedCurrent: () => !stopped && !cleaned);
+                        if (stopped || cleaned) return;
+                        if (blackDeathId != 0 && runner.Area.Monsters.TryGetValue(blackDeathId, out var spawnedBd))
+                            SetInvulnerable(runner, blackDeathId, spawnedBd, true, CannotBeDamagedBuff);
+                    }
+                    if (blackDeathId != 0 && runner.Area.Monsters.TryGetValue(blackDeathId, out var bdActor))
+                    {
+                        await BindEffects(runner, blackDeathId, bdActor, BlackDeathEffects);
+                        if (stopped || cleaned) return;
+                    }
+                    nextMortarAt = now + 2.5;
+                    nextCausticNovaAt = now + 5.0;
+                    Console.WriteLine(
+                        $"[gateway] Maligaro 0x{maligaroId:x}: Vanished -> Black Death 0x{blackDeathId:x} staged");
                 }
-                else if (Game.Monsters.Find(BlackDeath) is { Supported: true, Id: BlackDeath } bdVar)
-                {
-                    var spot = WalkableNear(runner, arenaCenter);
-                    blackDeathId = await Game.SpawnMonster(runner, bdVar, maligaro.Level, MonsterRarity.Unique, spot.X, spot.Y,
-                        instanceOwned: true, shape: o => o with { TransitionState = 1 },
-                        owned: (_, m) => { m.Aggro = false; m.EntranceGrace = true; m.NoRewards = false; },
-                        ownedCurrent: () => !stopped && !cleaned);
-                    if (blackDeathId != 0 && runner.Area.Monsters.TryGetValue(blackDeathId, out var spawnedBd))
-                        SetInvulnerable(runner, blackDeathId, spawnedBd, true, CannotBeDamagedBuff);
-                }
-                if (blackDeathId != 0 && runner.Area.Monsters.TryGetValue(blackDeathId, out var bdActor))
-                    await BindEffects(runner, blackDeathId, bdActor, BlackDeathEffects);
-                nextMortarAt = now + 2.5;
-                nextCausticNovaAt = now + 5.0;
-                Console.WriteLine(
-                    $"[gateway] Maligaro 0x{maligaroId:x}: Vanished -> Black Death 0x{blackDeathId:x} staged");
-            }
-            else
-            {
-                // Preserve pre-placed Fidelitas's authored position; publish in state 1 (portal_emerge_01 paused),
-                // invulnerable and immobile until the ~0.7s Emerge handoff completes.
-                var existing = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Fidelitas && Alive(p.Value));
-                if (existing.Value is { } fid)
-                {
-                    fidelitasId = existing.Key;
-                    await PublishSubBossForVanish(runner, fidelitasId, fid);
-                }
-                else if (Game.Monsters.Find(Fidelitas) is { Supported: true, Id: Fidelitas } fidVar)
-                {
-                    var spot = WalkableNear(runner, arenaCenter);
-                    fidelitasId = await Game.SpawnMonster(runner, fidVar, maligaro.Level, MonsterRarity.Unique, spot.X, spot.Y,
-                        instanceOwned: true, shape: o => o with { TransitionState = 1 },
-                        owned: (_, m) => { m.Aggro = false; m.EntranceGrace = true; m.NoRewards = true; },
-                        ownedCurrent: () => !stopped && !cleaned);
-                    if (fidelitasId != 0 && runner.Area.Monsters.TryGetValue(fidelitasId, out var spawnedFid))
-                        SetInvulnerable(runner, fidelitasId, spawnedFid, true, CannotBeDamagedBuff);
-                }
-                if (fidelitasId != 0 && runner.Area.Monsters.TryGetValue(fidelitasId, out var fidActor))
-                    await BindEffects(runner, fidelitasId, fidActor, FidelitasEffects);
-                nextRapidSlamAt = now + 3.0;
-                nextVortexAt = now + 5.5;
-                Console.WriteLine(
-                    $"[gateway] Maligaro 0x{maligaroId:x}: Vanished -> Fidelitas 0x{fidelitasId:x} staged");
-            }
-
-            // MaligaroVanish[6426] (ActionType 636, tgt=[4]): target the published sub-boss entity id AND its authored
-            // coordinates once its 0x02bb create has landed on clients; fall back to Maligaro if absent.
-            uint subId = sub == 1 ? blackDeathId : fidelitasId;
-            if (subId != 0 && runner.Area.Monsters.TryGetValue(subId, out var subActor) && !subActor.WorldHidden)
-            {
-                if (runner.Area.Delta.HasCreateFor(subId, runner))
-                    pendingVanishTargetId = subId;
                 else
-                    await EmitMaligaroVanish(runner, maligaro, subId, subActor.Walk.Position(now), now);
+                {
+                    // Preserve pre-placed Fidelitas's authored position; publish in state 1
+                    // (portal_emerge_01 paused), invulnerable and immobile until the ~0.7s Emerge handoff completes.
+                    var existing = runner.Area.Monsters.FirstOrDefault(
+                        p => p.Value.Variety?.Id == Fidelitas && Alive(p.Value));
+                    if (existing.Value is { } fid)
+                    {
+                        fidelitasId = existing.Key;
+                        await PublishSubBossForVanish(runner, fidelitasId, fid);
+                        if (stopped || cleaned) return;
+                    }
+                    else if (Game.Monsters.Find(Fidelitas) is { Supported: true, Id: Fidelitas } fidVar)
+                    {
+                        var spot = WalkableNear(runner, arenaCenter);
+                        fidelitasId = await Game.SpawnMonster(runner, fidVar, maligaro.Level, MonsterRarity.Unique,
+                            spot.X, spot.Y, instanceOwned: true, shape: o => o with { TransitionState = 1 },
+                            owned: (_, m) => { m.Aggro = false; m.EntranceGrace = true; m.NoRewards = true; },
+                            ownedCurrent: () => !stopped && !cleaned);
+                        if (stopped || cleaned) return;
+                        if (fidelitasId != 0 && runner.Area.Monsters.TryGetValue(fidelitasId, out var spawnedFid))
+                            SetInvulnerable(runner, fidelitasId, spawnedFid, true, CannotBeDamagedBuff);
+                    }
+                    if (fidelitasId != 0 && runner.Area.Monsters.TryGetValue(fidelitasId, out var fidActor))
+                    {
+                        await BindEffects(runner, fidelitasId, fidActor, FidelitasEffects);
+                        if (stopped || cleaned) return;
+                    }
+                    nextRapidSlamAt = now + 3.0;
+                    nextVortexAt = now + 5.5;
+                    Console.WriteLine(
+                        $"[gateway] Maligaro 0x{maligaroId:x}: Vanished -> Fidelitas 0x{fidelitasId:x} staged");
+                }
+
+                // MaligaroVanish[6426] (ActionType 636, tgt=[4]): arm vanish state + pendingVanishTargetId together
+                // BEFORE emitting so an output throw in EmitMaligaroVanish retries cleanly on the next Step tick.
+                uint subId = sub == 1 ? blackDeathId : fidelitasId;
+                SpawnedMonster? subActor = null;
+                bool hasSubTarget = subId != 0
+                    && runner.Area.Monsters.TryGetValue(subId, out subActor) && !subActor.WorldHidden;
+                uint vanishTarget = hasSubTarget ? subId : maligaroId;
+
+                vanished = true;
+                activeSubBoss = sub;
+                subBossReady = false;
+                pendingVanishTargetId = vanishTarget;
+                runner.Instance.SetState(VanishFlag(sub));
+                armed = true;
+
+                if (!hasSubTarget)
+                    await EmitMaligaroVanish(runner, maligaro, maligaroId, pos, now);
+                else if (!runner.Area.Delta.HasCreateFor(subId, runner))
+                    await EmitMaligaroVanish(runner, maligaro, subId, subActor!.Walk.Position(now), now);
             }
-            else
+            finally
             {
-                await EmitMaligaroVanish(runner, maligaro, maligaroId, pos, now);
+                if (!armed && !stopped && !cleaned && !vanished)
+                    SetInvulnerable(runner, maligaroId, maligaro, false, CannotBeDamagedBuff);
             }
         }
 

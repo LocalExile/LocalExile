@@ -599,12 +599,27 @@ static partial class QuestobjectsRules
     {
         if (Environment.GetEnvironmentVariable("Game_MONSTERS") == "0") return;
         var rng = AreaRng(player);
-        foreach (var trigger in run.Controllers.Where(p => Math.Pow(p.X - at.X, 2) + Math.Pow(p.Y - at.Y, 2) <= 14 * 14))
+        var controllers = run.Controllers;
+        var spawners = run.Spawners;
+        for (int ci = 0; ci < controllers.Count; ci++)
         {
+            var trigger = controllers[ci];
+            double dx = trigger.X - at.X, dy = trigger.Y - at.Y;
+            if (dx * dx + dy * dy > 14 * 14) continue;
             if (!player.Instance.Transition(trigger.Type, trigger.X, trigger.Y)) continue;
             int spawnIndex = 0;
-            foreach (var spawn in run.Spawners.Where(p => ReferenceEquals(run.Controllers.MinBy(t => Math.Pow(t.X - p.X, 2) + Math.Pow(t.Y - p.Y, 2)), trigger)))
+            for (int si = 0; si < spawners.Count; si++)
             {
+                var spawn = spawners[si];
+                int nearestIdx = -1;
+                double nearestDistSq = double.PositiveInfinity;
+                for (int ti = 0; ti < controllers.Count; ti++)
+                {
+                    double sdx = controllers[ti].X - spawn.X, sdy = controllers[ti].Y - spawn.Y;
+                    double dSq = sdx * sdx + sdy * sdy;
+                    if (dSq < nearestDistSq) { nearestDistSq = dSq; nearestIdx = ti; }
+                }
+                if (nearestIdx != ci) continue;
                 bool totem = spawn.Type.EndsWith("GhostTotemSpawner", StringComparison.Ordinal);
                 bool isRare = spawn.Type.EndsWith("Rare", StringComparison.Ordinal);
                 bool isMagic = spawn.Type.EndsWith("Magic", StringComparison.Ordinal);

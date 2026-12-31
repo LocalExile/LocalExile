@@ -152,6 +152,7 @@ internal sealed class AbberathEncounter : IEncounter
     {
         public uint Id = id;
         public double NextBombAt = nextBombAt;
+        public bool EffectsBound;
     }
 
     sealed class Fight
@@ -187,6 +188,7 @@ internal sealed class AbberathEncounter : IEncounter
         readonly HashSet<uint> adds = [];
         readonly HashSet<uint> gauntletAdds = [];
         readonly HashSet<uint> gauntletDaemons = [];
+        readonly HashSet<uint> retreatDaemons = [];
         readonly Dictionary<(int X, int Y), CliffDaemonState> cliffDaemons = [];
         readonly List<(int X, int Y)> livingPlayerPositions = [];
 
@@ -253,16 +255,18 @@ internal sealed class AbberathEncounter : IEncounter
             if (savedP1 != 0) invulnIds.Add(savedP1);
             if (savedP2 != 0) invulnIds.Add(savedP2);
             invulnIds.AddRange(gauntletDaemons);
-            if (savedHellfire != 0) invulnIds.Add(savedHellfire);
+            invulnIds.AddRange(retreatDaemons);
+            if (savedHellfire != 0 && !retreatDaemons.Contains(savedHellfire)) invulnIds.Add(savedHellfire);
             if (savedRetiringP1 != 0 && savedRetiringP1 != savedP1) invulnIds.Add(savedRetiringP1);
-            List<uint> toRetire = [.. adds, .. gauntletAdds, .. gauntletDaemons];
-            if (savedHellfire != 0) toRetire.Add(savedHellfire);
+            List<uint> toRetire = [.. adds, .. gauntletAdds, .. gauntletDaemons, .. retreatDaemons];
+            if (savedHellfire != 0 && !retreatDaemons.Contains(savedHellfire)) toRetire.Add(savedHellfire);
             if (savedRetiringP1 != 0) toRetire.Add(savedRetiringP1);
             uint[] effectIds = effects.Count > 0 ? [.. effects.Select(f => f.Id)] : [];
 
             adds.Clear();
             gauntletAdds.Clear();
             gauntletDaemons.Clear();
+            retreatDaemons.Clear();
             cliffDaemons.Clear();
             hellfireDaemonId = 0;
             p1RetiringId = 0;
@@ -473,6 +477,7 @@ internal sealed class AbberathEncounter : IEncounter
                     hellfireDaemonId = 0;
                     if (hid != 0)
                     {
+                        retreatDaemons.Remove(hid);
                         if (area.Monsters.TryGetValue(hid, out var dm))
                             SetInvulnerable(viewer, hid, dm, false, CannotBeDamagedBuff);
                         await RetireMonsters(viewer, [hid]);
@@ -631,22 +636,22 @@ internal sealed class AbberathEncounter : IEncounter
                 if (stopped || cleaned) return;
 
                 // Spawn AbberathHellfireDaemon (MV 6019) casting AbberathFireBombBarrage[6137] during retreat.
-                uint hid = await SpawnAdd(runner, HellfireDaemon, resolvedLevel, pos, retiringP1, track: null,
-                    friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
+                uint hid = await SpawnAdd(runner, HellfireDaemon, resolvedLevel, pos, retiringP1,
+                    track: retreatDaemons, friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
                     ownedCurrent: () => !stopped && !cleaned, unrisen: null, scripted: true,
                     onAdmitted: mid =>
                     {
+                        hellfireDaemonId = mid;
+                        hellfireDaemonRetireAt = now + 2.2;
                         if (area.Monsters.TryGetValue(mid, out var admitted))
                         {
                             admitted.ExcludedFromRemaining = true;
                             admitted.NonTargetable = admitted.ProjectileUntargetable = true;
                         }
                     });
+                if (stopped || cleaned) return;
                 if (hid != 0 && area.Monsters.TryGetValue(hid, out var hdm))
                 {
-                    hellfireDaemonId = hid;
-                    hellfireDaemonRetireAt = now + 2.2;
-                    if (stopped || cleaned) return;
                     hdm.ExcludedFromRemaining = true;
                     hdm.NonTargetable = hdm.ProjectileUntargetable = true;
                     SetInvulnerable(runner, hid, hdm, true, CannotBeDamagedBuff);
@@ -777,21 +782,30 @@ internal sealed class AbberathEncounter : IEncounter
                         ownedCurrent: () => !stopped && !cleaned, unrisen: null, scripted: true,
                         onAdmitted: mid =>
                         {
+                            cliffDaemons[spot] = new CliffDaemonState(mid, now + 1.0 + Rng.NextDouble() * 0.8);
                             if (area.Monsters.TryGetValue(mid, out var admitted))
                             {
                                 admitted.ExcludedFromRemaining = true;
                                 admitted.NonTargetable = admitted.ProjectileUntargetable = true;
                             }
                         });
+                    if (stopped || cleaned) break;
                     if (did == 0 || !runner.Area.Monsters.TryGetValue(did, out dm)) continue;
                     dm.ExcludedFromRemaining = true;
                     dm.NonTargetable = dm.ProjectileUntargetable = true;
                     SetInvulnerable(runner, did, dm, true, CannotBeDamagedBuff);
                     await BindEffects(runner, did, dm, [CliffBombFirestorm]);
                     if (stopped || cleaned) break;
-                    cliffDaemons[spot] = new CliffDaemonState(did, now + 1.0 + Rng.NextDouble() * 0.8);
+                    if (cliffDaemons.TryGetValue(spot, out var spawned)) spawned.EffectsBound = true;
                     daemonActed = true;
                     continue;
+                }
+                if (!daemon.EffectsBound)
+                {
+                    SetInvulnerable(runner, daemon.Id, dm, true, CannotBeDamagedBuff);
+                    await BindEffects(runner, daemon.Id, dm, [CliffBombFirestorm]);
+                    if (stopped || cleaned) break;
+                    daemon.EffectsBound = true;
                 }
 
                 if (nearestDist > 72 || now < daemon.NextBombAt || !CanAct(dm, now)) continue;
@@ -1073,15 +1087,21 @@ internal sealed class AbberathEncounter : IEncounter
             hits.Clear();
             hoofBurns.Clear();
             doorsUnlocked = await UnlockAllGates(runner);
-            List<uint> toRetire = [.. adds, .. gauntletAdds, .. gauntletDaemons];
+            List<uint> toRetire = [.. adds, .. gauntletAdds, .. gauntletDaemons, .. retreatDaemons];
             foreach (uint did in gauntletDaemons)
                 if (runner.Area.Monsters.TryGetValue(did, out var dm))
                     SetInvulnerable(runner, did, dm, false, CannotBeDamagedBuff);
+            foreach (uint rid in retreatDaemons)
+                if (runner.Area.Monsters.TryGetValue(rid, out var rdm))
+                    SetInvulnerable(runner, rid, rdm, false, CannotBeDamagedBuff);
             if (hellfireDaemonId != 0)
             {
-                if (runner.Area.Monsters.TryGetValue(hellfireDaemonId, out var hdm))
-                    SetInvulnerable(runner, hellfireDaemonId, hdm, false, CannotBeDamagedBuff);
-                toRetire.Add(hellfireDaemonId);
+                if (!retreatDaemons.Contains(hellfireDaemonId))
+                {
+                    if (runner.Area.Monsters.TryGetValue(hellfireDaemonId, out var hdm))
+                        SetInvulnerable(runner, hellfireDaemonId, hdm, false, CannotBeDamagedBuff);
+                    toRetire.Add(hellfireDaemonId);
+                }
                 hellfireDaemonId = 0;
             }
             uint retiringP1 = p1RetiringId;
@@ -1107,6 +1127,7 @@ internal sealed class AbberathEncounter : IEncounter
             adds.Clear();
             gauntletAdds.Clear();
             gauntletDaemons.Clear();
+            retreatDaemons.Clear();
             cliffDaemons.Clear();
             await ClearAllEffects(runner, effects);
             foreach (var p in runner.Frames.Players())

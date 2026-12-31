@@ -1222,53 +1222,52 @@ internal sealed class RalakeshEncounter : IEncounter
 
             var rng = Rng;
             List<uint> waveSpawned = new(needed);
-            for (int i = 0; i < archers; i++)
+            bool committed = false;
+            try
             {
-                if (stopped || cleaned || !Alive(boss))
+                for (int i = 0; i < archers; i++)
                 {
-                    await AbortPartialGreustWave(runner, waveSpawned);
-                    return false;
+                    if (stopped || cleaned || !Alive(boss)) return false;
+                    var spot = archerSpawners.Count > 0
+                        ? archerSpawners[(waveIndex * 3 + i) % archerSpawners.Count]
+                        : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 22);
+                    uint sid = await SpawnAdd(runner, GreustArcher, boss.Level, spot, bossId, adds,
+                        friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !cleaned && Alive(boss), unrisen: null, scripted: false,
+                        onAdmitted: mid => waveSpawned.Add(mid));
+                    if (sid == 0) return false;
                 }
-                var spot = archerSpawners.Count > 0
-                    ? archerSpawners[(waveIndex * 3 + i) % archerSpawners.Count]
-                    : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 22);
-                uint sid = await SpawnAdd(runner, GreustArcher, boss.Level, spot, bossId, adds,
-                    ownedCurrent: () => !stopped && !cleaned && Alive(boss));
-                if (sid == 0)
+                for (int i = 0; i < melee; i++)
                 {
-                    await AbortPartialGreustWave(runner, waveSpawned);
-                    return false;
+                    if (stopped || cleaned || !Alive(boss)) return false;
+                    var spot = banditSpawners.Count > 0
+                        ? banditSpawners[(waveIndex * 3 + i) % banditSpawners.Count]
+                        : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 18);
+                    uint sid = await SpawnAdd(runner, GreustBandit, boss.Level, spot, bossId, adds,
+                        friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !cleaned && Alive(boss), unrisen: null, scripted: false,
+                        onAdmitted: mid => waveSpawned.Add(mid));
+                    if (sid == 0) return false;
                 }
-                waveSpawned.Add(sid);
+                if (stopped || cleaned || !Alive(boss)) return false;
+                runner.Instance.SetState(flag);
+                committed = true;
+                return true;
             }
-            for (int i = 0; i < melee; i++)
+            finally
             {
-                if (stopped || cleaned || !Alive(boss))
-                {
-                    await AbortPartialGreustWave(runner, waveSpawned);
-                    return false;
-                }
-                var spot = banditSpawners.Count > 0
-                    ? banditSpawners[(waveIndex * 3 + i) % banditSpawners.Count]
-                    : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 18);
-                uint sid = await SpawnAdd(runner, GreustBandit, boss.Level, spot, bossId, adds,
-                    ownedCurrent: () => !stopped && !cleaned && Alive(boss));
-                if (sid == 0)
-                {
-                    await AbortPartialGreustWave(runner, waveSpawned);
-                    return false;
-                }
-                waveSpawned.Add(sid);
+                if (!committed && waveSpawned.Count > 0)
+                    AbortPartialGreustWave(waveSpawned);
             }
-            runner.Instance.SetState(flag);
-            return true;
         }
 
-        async Task AbortPartialGreustWave(Player runner, List<uint> waveSpawned)
+        void AbortPartialGreustWave(List<uint> waveSpawned)
         {
             if (waveSpawned.Count == 0) return;
-            foreach (uint sid in waveSpawned) adds.Remove(sid);
-            await RetireMonsters(runner, waveSpawned);
+            uint[] toRetire = [.. waveSpawned];
+            foreach (uint sid in toRetire) adds.Remove(sid);
+            if (area.Driven && !area.Owned) area.Defer(current => RetireMonsters(current, world, toRetire));
+            else RetireMonsters(area, world, toRetire);
         }
 
         async Task Cleanup(Player runner, SpawnedMonster? boss, double now)
