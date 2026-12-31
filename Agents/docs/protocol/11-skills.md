@@ -3693,7 +3693,10 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   2% spell block for each 1% of attack block above the reduced maximum (uncapped attack block minus maximum), also in
   the base before the multipliers (PoB's BASE `PerStat` mod). **Glancing
   Blows** (`keystone_glancing_blows`) doubles both chances, a 100% more before the maxima (PoB ModParser), and adds its
-  65% to the blocked share. Projectile block and other on-block triggers are not modelled. Lucky block
+  65% to the blocked share. The projectile rows are on the character panel: the attack row adds
+  `additional_block_chance_against_projectiles_%` before the multipliers, and the spell row adds
+  `base_spell_projectile_block_%` and scales it by the same block increased and more multipliers (PoB's #10142 rule
+  applied to the bonus), capped at the maximum. Other on-block triggers are not modelled. Lucky block
   (`base_block_luck`, `attack_block_luck`, `spell_block_luck`) uses `1 - (1 - p)²` (PoB CalcDefence); Svalinn's unique
   item modifiers themselves are not supported yet.
   A shield's local `local_additional_block_chance_%` adds to its `ShieldTypes.Block` base, and `local_no_block_chance`

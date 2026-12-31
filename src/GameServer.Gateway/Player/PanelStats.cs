@@ -542,6 +542,11 @@ public static class PanelStats
         return result;
     }
 
+    /// <summary>Spell block plus the flat projectile bonus, scaled by the block multipliers and capped.</summary>
+    internal static int SpellProjectileBlock(CharacterStats.Pools pools, int bonus) => (int)Math.Clamp(
+        Math.Round(pools.SpellBlockChance + bonus * pools.BlockFactor, MidpointRounding.AwayFromZero), 0,
+        pools.SpellBlockChanceMax);
+
     /// <summary>
     /// The rows that combine a pool with a stat: block against projectiles (attack block + <c>additional_block_chance_against_projectiles_%</c>,
     /// spell block + <c>base_spell_projectile_block_%</c>, each capped at its maximum; the spell row shows when
@@ -565,7 +570,7 @@ public static class PanelStats
         if (spellProjectileBlock != 0)
         {
             result.Add((Stat.SpellProjectileBlockPct, pools.SpellBlockAtMaximum ? pools.SpellBlockChanceMax
-                : Math.Clamp(pools.SpellBlockChance + spellProjectileBlock, 0, pools.SpellBlockChanceMax)));
+                : SpellProjectileBlock(pools, spellProjectileBlock)));
             result.Add((Stat.SpellBlockDiffersAgainstProjectiles, 1));
         }
         bool zeroChaos = get(Stat.ZeroChaosResistance) != 0;

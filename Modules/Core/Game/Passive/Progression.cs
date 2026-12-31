@@ -3060,6 +3060,7 @@ public static partial class Game
             BlockChanceBase = shieldBlock,
             BlockChanceUncapped = Math.Max(0, totalAttack),
             AttackBlockBeforeMultipliers = (rawAttack, blockFactor),
+            BlockFactor = blockFactor,
             AttackBlockAtMaximum = attackAtMaximum,
             SpellBlockAtMaximum = spellAtMaximum,
             BlockChance = attackAtMaximum
