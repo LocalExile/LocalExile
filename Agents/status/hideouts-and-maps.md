@@ -82,10 +82,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Atlas progress (2026-11-29): killing the map's final WorldAreas boss completes its AtlasNode, shared per
   account and league (migrated from legacy saves); S→C 0x1a4 and one chat line mark it the first time only. Area entry
   sends one 0x1a3 carrying saved completed
-  maps in the revealed mask and bonus-completed maps in the bonus mask so uncompleted maps stay fogged and uncounted
-  (only the 100 nodes with a bonus objective, `AtlasNode.__col29`: the client counts every bonus-mask node as an Atlas
-  Objective, so unique and Nightmare maps there showed "107/100"; Atlas trees II and III unlock at 50 and 100 of
-  them; not checked live),
+  maps in the revealed mask and bonus-completed maps in the bonus mask so uncompleted maps stay fogged and uncounted,
   with each Voidstone corner revealed by an adjacent completion or a socketed stone (Eater and Exarch verified live),
   along with the 0x3d presets and 0x3c tree names before 0x21, so login does not announce every saved map. First map
   completion also grants league quest flag 295 (`CompletedMap`) so the Atlas opens zoomed out to scale 0.5. A completion
@@ -301,6 +298,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
   witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
+  Only the 100 regular maps count as Atlas Objectives and unlock trees II and III at 50 and 100, so unique and
+  Nightmare maps no longer show "107/100" ([hideouts](../docs/protocol/21-hideouts.md); not checked live).
   Eldritch Altars add packs, scale experience and settle boss rewards on the last kill.
   Altars open their choice UI at any click distance and accept `0x028e` without a range check.
   Altar combat downsides reach later-spawned and held-back monsters: random charge removal, covered in frost, hostile

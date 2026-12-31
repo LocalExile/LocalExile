@@ -48,7 +48,7 @@ public sealed class AtlasModule : IModule
             if (!bonus.Contains(node.Id)) continue;
             if (node.IsNightmareMap) nightmare++;
             else if (node.IsUniqueMap) unique++;
-            else if (node.IsNormalMap && !node.RequiresSpecificItem) normal++;
+            else if (node.HasBonusObjective) normal++;
         }
         int mapPoints = AtlasPointRules.Points(AtlasPointRules.Source.NormalMaps, Math.Min(MapCompletionPoints, normal))
             + AtlasPointRules.Points(AtlasPointRules.Source.UniqueMaps, Math.Min(AtlasFeature.UniqueMapPointsCap, unique))
@@ -1006,6 +1006,15 @@ public static class AtlasFeature
         // Snapshot stash flags and active preset before locking LeagueQuestFlags so stash I/O never runs under the character lock.
         var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
         int active = AtlasActivePreset(player);
+        bool Unlocked(int tree) => tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
+            && (player.Character.AtlasPassives[tree].Count > 0 || bonusCount >= TreeUnlockMaps[tree]);
+        // A tree that locks again (an old save that counted unique maps, or its last node refunded) cannot stay the
+        // active one: allocation there is refused, so fall back to tree I.
+        if (active > 0 && !Unlocked(active) && Saves.IsOpen)
+        {
+            SetAtlasActivePreset(player, 0);
+            active = 0;
+        }
         lock (player.Character.LeagueQuestFlags)
         {
             changed |= completedCount > 0
@@ -1026,8 +1035,7 @@ public static class AtlasFeature
                 : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked6thMapDeviceSlot);
             for (int tree = 1; tree < TreeFlags.Length; tree++)
             {
-                bool unlocked = tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
-                    && (player.Character.AtlasPassives[tree].Count > 0 || bonusCount >= TreeUnlockMaps[tree]);
+                bool unlocked = Unlocked(tree);
                 changed |= unlocked ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Unlocked) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Unlocked);
                 bool on = unlocked && active == tree;
                 changed |= on ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Active) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Active);
@@ -1204,7 +1212,7 @@ public static class AtlasFeature
         }
         if (!TreeUnlocked(player, preset))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas tree tab {preset} refused: locked (needs {TreeUnlockMaps[preset]} completed maps)");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas tree tab {preset} refused: locked (needs {TreeUnlockMaps[preset]} bonus objectives)");
             await SendAtlasSlots(player, "Atlas tab locked");
             return;
         }
