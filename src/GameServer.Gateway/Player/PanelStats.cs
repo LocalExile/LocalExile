@@ -555,7 +555,8 @@ public static class PanelStats
         if (projectileBlock != 0)
         {
             double uncapped = pools.AttackBlockBeforeMultipliers is { } block
-                ? Math.Round(Math.Max(0L, (long)block.Base + projectileBlock) * block.Factor)
+                ? Math.Round(Math.Max(0L, (long)block.Base + projectileBlock) * block.Factor,
+                    MidpointRounding.AwayFromZero)
                 : (long)pools.BlockChanceUncapped + projectileBlock;
             result.Add((Stat.ProjectileAttackBlockPct, pools.AttackBlockAtMaximum ? pools.BlockChanceMax
                 : (int)Math.Clamp(uncapped, 0, pools.BlockChanceMax)));

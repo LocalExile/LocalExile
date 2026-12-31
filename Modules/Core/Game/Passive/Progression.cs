@@ -3026,6 +3026,73 @@ public static partial class Game
     public static AttributeModifiers AttributeInputs(IReadOnlyDictionary<uint, long> raw) =>
         AttributeModifiers.FromWide(name => raw.GetValueOrDefault(name));
 
+    // Spell block before the maximum: the base plus the flat gains that Path of Building keeps in the same BASE pool
+    // ("+1% per 5% attack block", floored, and Versatile Combatant's "+2% per 1% overcapped attack block"), then the
+    // block multipliers. Players, minions, golems and companions all use this order.
+    // Computed in long so that a huge overcap cannot wrap around to a negative gain.
+    internal static long SpellBlockFlatGain(long attackBlock, int per5, long attackOvercap)
+        => (per5 != 0 && attackBlock > 0 ? attackBlock / 5 * per5 : 0) + (attackOvercap > 0 ? attackOvercap * 2 : 0);
+
+    // Path of Building rounds with floor(x + 0.5), so an exact half goes up (Math.Round alone rounds it to even).
+    internal static long BlockRound(double value)
+        => (long)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0, int.MaxValue);
+
+    // The flat "against projectiles" block bonus belongs to the projectile row only: the conversions that read the
+    // attack block (the per-5 and Versatile Combatant spell gains) read PoB's BlockChance, which does not include it.
+    internal static long ProjectileBlockBonus(bool projectileContact, bool readForSpellConversion, int bonus)
+        => projectileContact && !readForSpellConversion ? bonus : 0;
+
+    internal static int SpellBlockBeforeCap(int spellBase, int attackBlock, int per5, double blockFactor,
+        int attackOvercap = 0)
+        => (int)BlockRound(Math.Max(0, spellBase + SpellBlockFlatGain(attackBlock, per5, attackOvercap)) * blockFactor);
+
+    // The block pools in their order: attack block (multipliers, cap, Bulwark Link override), then spell block as the
+    // base plus the flat gains from the final attack block, times the same multipliers, capped last (as in PoB).
+    internal static CharacterStats.Pools ResolveBlock(CharacterStats.Pools pools, int shieldBlock, int rawAttack,
+        double blockIncrease, double blockMorePct, int? staffBlock, bool attackAtMaximum, bool spellAtMaximum,
+        int bastionSpellBlock, (int Block, int Max)? bulwark)
+    {
+        double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + blockMorePct / 100.0);
+        if (staffBlock is { } staff) blockFactor *= Math.Max(0, 1 + staff / 100.0);
+        int totalAttack = (int)BlockRound(Math.Max(0, rawAttack) * blockFactor);
+        pools = pools with
+        {
+            BlockChanceBase = shieldBlock,
+            BlockChanceUncapped = Math.Max(0, totalAttack),
+            AttackBlockBeforeMultipliers = (rawAttack, blockFactor),
+            AttackBlockAtMaximum = attackAtMaximum,
+            SpellBlockAtMaximum = spellAtMaximum,
+            BlockChance = attackAtMaximum
+                ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax)
+        };
+        if (bulwark is var (linkedBlock, linkedMax))
+            pools = pools with
+            {
+                BlockChance = linkedBlock,
+                BlockChanceUncapped = linkedBlock,
+                AttackBlockBeforeMultipliers = null,
+                BlockChanceMax = linkedMax,
+                AttackBlockAtMaximum = false,
+            };
+        // "+1% Chance to Block Spell Damage per 5% Chance to Block Attack Damage": the attack value is the final capped
+        // chance, with the shield base (floored per 5). Like Path of Building, the result joins the spell base
+        // before the block "more" multipliers (Mana-Infused Staff, Glancing Blows; PoB #10132); the cap is last.
+        // Versatile Combatant: +2% spell block for each 1% of attack block above its (keystone-reduced) maximum;
+        // PoB's SpellBlockChance BASE PerStat mod, so it sits in the same pool as the conversion above.
+        int overcap = pools.VersatileCombatant ? Math.Max(0, pools.BlockChanceUncapped - pools.BlockChanceMax) : 0;
+        int totalSpell = SpellBlockBeforeCap(pools.SpellBlockChance + bastionSpellBlock, pools.BlockChance,
+            pools.SpellBlockPer5AttackBlock, blockFactor, overcap);
+        pools = pools with
+        {
+            SpellBlockChanceUncapped = Math.Max(0, totalSpell),
+            SpellBlockChance = Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
+        };
+        // The source's condition has already been evaluated from the captured blocked history. The Replica's
+        // retained value 75 is an unscalable flag, not a chance to add or a replacement for the current maximum.
+        if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };
+        return pools;
+    }
+
     public static CharacterStats.Pools PoolsFor(Player player, int level)
     {
         {
@@ -3586,10 +3653,6 @@ public static partial class Game
             int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
             int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
                 + Math.Max(0, localShieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
-            double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
-            double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
-            if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
-                blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
             int tribunalBlock = 0;
             if (player.ReceivedAuras.Count > 0)
                 foreach (var received in player.ReceivedAuras.Values)
@@ -3601,53 +3664,15 @@ public static partial class Game
                     foreach (var (key, value) in sentinel.Stats)
                         if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
             rawAttack += tribunalBlock;
-            int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
-            int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
-            pools = pools with
-            {
-                BlockChanceBase = shieldBlock,
-                BlockChanceUncapped = Math.Max(0, totalAttack),
-                AttackBlockBeforeMultipliers = (rawAttack, blockFactor),
-                AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
-                SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
-                BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
-                    ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax),
-                SpellBlockChanceUncapped = Math.Max(0, totalSpell),
-                SpellBlockChance = Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
-            };
-            if (sources.GetValueOrDefault(Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock) != 0)
-            {
-                int linkedBlock = sources.GetValueOrDefault(Stat.OverrideAttackBlockPctFromBulwarkLink);
-                pools = pools with
-                {
-                    BlockChance = linkedBlock,
-                    BlockChanceUncapped = linkedBlock,
-                    AttackBlockBeforeMultipliers = null,
-                    BlockChanceMax = sources.GetValueOrDefault(Stat.OverrideMaximumAttackBlockPctFromBulwarkLink),
-                    AttackBlockAtMaximum = false,
-                };
-            }
-            // "+1% Chance to Block Spell Damage per 5% Chance to Block Attack Damage": the attack value is the final capped
-            // chance, including the shield's base. The effect stacks additively and is capped by the spell block maximum.
-            if (pools.SpellBlockPer5AttackBlock != 0 && pools.BlockChance > 0)
-                pools = pools with
-                {
-                    SpellBlockChance = Math.Min(pools.SpellBlockChance + pools.BlockChance / 5 * pools.SpellBlockPer5AttackBlock,
-                        pools.SpellBlockChanceMax)
-                };
-            // Versatile Combatant: +2% spell block for each 1% of attack block above its (keystone-reduced) maximum.
-            if (pools.VersatileCombatant)
-            {
-                int overcap = Math.Max(0, pools.BlockChanceUncapped - pools.BlockChanceMax);
-                if (overcap > 0)
-                    pools = pools with
-                    {
-                        SpellBlockChance = Math.Min(pools.SpellBlockChance + 2 * overcap, pools.SpellBlockChanceMax)
-                    };
-            }
-            // The source's condition has already been evaluated from the captured blocked history. The Replica's
-            // retained value 75 is an unscalable flag, not a chance to add or a replacement for the current maximum.
-            if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };
+            pools = ResolveBlock(pools, shieldBlock, rawAttack,
+                bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0),
+                bonus.BlockChanceMore,
+                activeWeapon.Staff && ManaStaffAura(player) is { } staff ? ManaStaffGrants(staff).Block : null,
+                EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
+                EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0, bastionSpellBlock,
+                sources.GetValueOrDefault(Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock) != 0
+                    ? (sources.GetValueOrDefault(Stat.OverrideAttackBlockPctFromBulwarkLink),
+                        sources.GetValueOrDefault(Stat.OverrideMaximumAttackBlockPctFromBulwarkLink)) : null);
             if (EquipmentInput(Stat.NeverBlock) != 0)
                 pools = pools with { BlockChance = 0, SpellBlockChance = 0 };
         }
