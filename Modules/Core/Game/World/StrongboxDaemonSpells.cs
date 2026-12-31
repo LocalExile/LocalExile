@@ -421,23 +421,6 @@ public static partial class MapStrongboxes
                     Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: " +
                         $"{ex.GetType().Name}: {ex.Message}");
                 }
-=======
-            // The thrown weapons leave at the action's contact, half way through the cast, and their action ends with the
-            // cast (beside the loop below).
-            // Showing the daemon can wait on a send, and its opener may leave meanwhile: the wait is on a runner's clock.
-            if (Runner() is not { } caster) return;
-            await Delay(caster, thrown ? cast / 2 : cast);
-            if (Runner() is not { } runner) return;
-            // Read on the box's area clock, while the runner is still in it (a corpse explosion's record needs it).
-            double castEnd = AreaTime(runner);
-            if (!thrown) await EndAction(runner, shown);
-            // Ending the cast can wait on a send, and a shared daemon's opener may leave meanwhile: its runner is read
-            // again. A corpse explosion goes on without one, to register its record for the box's fight.
-            if (shared)
-            {
-                if (Runner() is { } current) runner = current;
-                else if (needsLife) return;
->>>>>>> 9441d153a8 (fix(strongbox): shared daemons read their runner again after their casts and waits)
             }
             switch (skill)
             {
