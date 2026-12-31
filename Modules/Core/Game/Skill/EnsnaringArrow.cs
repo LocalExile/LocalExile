@@ -223,6 +223,7 @@ public static partial class Game
             // Reentrant Lock: ClearEnsnares already holds it, so this nests safely. No await inside.
             lock (LevelUpdatesFor(Player).Gate)
             {
+                if (rope.Ended) return;
                 rope.Ended = true;
                 hostileSnares.Remove(rope);
                 if (!Active)
