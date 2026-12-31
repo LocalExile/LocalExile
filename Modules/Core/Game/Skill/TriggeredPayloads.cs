@@ -602,7 +602,8 @@ public static partial class Game
                         && (!fromPlacement || Dist(m.Walk.Position(now), aim) <= 60 && !m.Asleep && !m.Invulnerable))
                     .OrderBy(m => Dist(m.Walk.Position(now), aim)).ThenBy(m => m.ObjectId).FirstOrDefault();
                 if (target is not null)
-                    ApplyCurseLocked(player, target, id, now, false, gem, playerStats, 0, 1, fromPlacement, endTrigger: doomBlast);
+                    ApplyCurseLocked(player, target, id, now, false, gem, playerStats, 0, 1,
+                            fromPlacement, endTrigger: doomBlast);
             }
             else
             {
@@ -612,7 +613,8 @@ public static partial class Game
                 foreach (var monster in nearby)
                     if (Dist(monster.Walk.Position(now), aim) <= radius && !monster.NonTargetable
                         && (!fromPlacement || monster is { OwnerId: null, Asleep: false, Invulnerable: false }))
-                        ApplyCurseLocked(player, monster, id, now, false, gem, playerStats, 0, 1, fromPlacement, endTrigger: doomBlast);
+                        ApplyCurseLocked(player, monster, id, now, false, gem, playerStats, 0, 1,
+                            fromPlacement, endTrigger: doomBlast);
             }
         }
         else if (!fromPlacement && IsBaneEffect(effect))
