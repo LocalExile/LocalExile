@@ -255,8 +255,8 @@ public static class MavenWitnessing
         public volatile bool LootFailureLogged, DeviceSyncFailureLogged;
         // The device's create went out (CreateForArena), so an entry sends it its state instead of a second create. A
         // framed create reaches the area's objects only at the frame's end, so two entries in one frame cannot tell by
-        // those. Under the gate; cleared with the device.
-        public bool DeviceCreated;
+        // those. Written under the gate; cleared with the device. The hub tick reads it outside the gate.
+        public volatile bool DeviceCreated;
         public (int X, int Y) LootAt;
         // Who has had the completion's flags or the claim's: locked on itself (the completion and the claim both add).
         public readonly HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
@@ -1055,19 +1055,23 @@ public static class MavenWitnessing
             return async (p, _) =>
             {
                 if (p.Closed || p.LeavingArea || _unloaded) return;
-                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Initialized)
+                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Initialized || !state.DeviceCreated)
                 {
                     // The module was reloaded under a player standing in an arena whose fight had ended: no entry
                     // comes to set it up again, so the tick does, and each second again until one set-up went
                     // through (the player it ran for may have left on the way, with others still standing there).
-                    if (!p.Instance.ContentState.ContainsKey(SavedCrucibleKey)) return;
+                    // Likewise an arena whose centre object's create reached nobody, after a reload or on an entry:
+                    // the tick makes it again. Never waiting for the gate: an entry may hold it.
+                    if (state is not { Initialized: true } && !p.Instance.ContentState.ContainsKey(SavedCrucibleKey)) return;
                     state ??= CrucibleStates.GetValue(p.Instance, static instance => new CrucibleState(instance));
                     double at = global::Game.AreaTime(p);
-                    if (at < Volatile.Read(ref state.SetUpRetryAt)) return;
-                    Volatile.Write(ref state.SetUpRetryAt, at + CrucibleRetrySeconds);
-                    try { await SetUpCrucible(p, state); }
-                    catch (Exception ex) { Console.WriteLine($"[maven] Crucible set-up after a module reload failed: {ex}"); }
-                    return;
+                    if (at >= Volatile.Read(ref state.SetUpRetryAt))
+                    {
+                        Volatile.Write(ref state.SetUpRetryAt, at + CrucibleRetrySeconds);
+                        try { await SetUpCrucible(p, state, skipIfBusy: true); }
+                        catch (Exception ex) { Console.WriteLine($"[maven] Crucible set-up from the hub tick failed: {ex}"); }
+                    }
+                    if (!state.Initialized) return;
                 }
                 if (!state.Started) return;
                 await CrucibleTick(p, state, global::Game.AreaTime(p));
@@ -1519,14 +1523,16 @@ public static class MavenWitnessing
 
     /// <summary>Decides the arena's fight once and gives the arena its centre object, or sends its state when it is
     /// there. False when the player is no longer in the arena. On an entry, and from the hub tick for a player who
-    /// stood in a finished arena while the module was reloaded (<see cref="RestoreCrucible"/>).</summary>
-    static async Task<bool> SetUpCrucible(Player player, CrucibleState state)
+    /// stood in a finished arena while the module was reloaded (<see cref="RestoreCrucible"/>) or whose arena has no
+    /// centre object yet; the tick passes <paramref name="skipIfBusy"/>, so a taken gate leaves it to a later tick.</summary>
+    static async Task<bool> SetUpCrucible(Player player, CrucibleState state, bool skipIfBusy = false)
     {
         var run = global::Game.MapRunOf(player);
         // Under the gate: an unload meanwhile retires the device at this hold's release instead of leaving a stray one,
         // and two players entering together decide the fight and the arena's middle once, before either makes the device.
         bool entered = false;
-        await state.Gate.WaitAsync();
+        if (skipIfBusy) { if (!state.Gate.Wait(0)) return false; }
+        else await state.Gate.WaitAsync();
         try
         {
             if (!state.Retired && InArena(player, state)())
@@ -1804,11 +1810,13 @@ public static class MavenWitnessing
         // A peer's send that failed with more than a lost connection leaves the sync owed (the hub tick's catch-up tries again), logged once per state like that retry.
         // So does a peer that has just joined, before its first frame brings it the device: the area keeps only the
         // updates a send reached, so with nobody else in the arena its first frame would bring the state before this one.
+        // The retry time is read before the sends: the runner may have left for another area by the time one returns.
+        double retryAt = CrucibleRetryTime(runner, state);
         await ForArenaPeers(runner, state, "device state", peer =>
             {
                 if (InArena(peer, state)() && !ClientHas(peer, deviceId))
                 {
-                    Volatile.Write(ref state.DeviceSyncRetryAt, global::Game.AreaTime(runner) + CrucibleRetrySeconds);
+                    Volatile.Write(ref state.DeviceSyncRetryAt, retryAt);
                     state.DeviceSyncWaiting = true;
                     return Task.FromResult(false);
                 }
@@ -1817,7 +1825,7 @@ public static class MavenWitnessing
             (peer, ex) =>
             {
                 // A failure swallowed here never reaches the tick's catch, so the retry wait is set here too.
-                Volatile.Write(ref state.DeviceSyncRetryAt, global::Game.AreaTime(runner) + CrucibleRetrySeconds);
+                Volatile.Write(ref state.DeviceSyncRetryAt, retryAt);
                 state.DeviceSyncWaiting = true;
                 if (state.DeviceSyncFailureLogged) return;
                 state.DeviceSyncFailureLogged = true;
@@ -1955,6 +1963,11 @@ public static class MavenWitnessing
 
     // How long a tick job that threw waits before its next try (not a client value).
     const double CrucibleRetrySeconds = 1.0;
+
+    /// <summary>When a tick job is next due, on the arena's own clock (<see cref="CrucibleRunner"/>): a player who has
+    /// left stands on another area's clock, which may run far ahead of the arena's. Nobody in the arena: at once.</summary>
+    static double CrucibleRetryTime(Player preferred, CrucibleState state) =>
+        CrucibleRunner(preferred, state) is { } runner ? global::Game.AreaTime(runner) + CrucibleRetrySeconds : 0;
 
     static async Task CrucibleTickWork(Player p, CrucibleState state, double now)
     {
@@ -2146,40 +2159,46 @@ public static class MavenWitnessing
                 // maker still stands in the arena, since a maker who has gone on would make the boss where they are now.
                 HashSet<Player> tried = [];
                 while (spawned == 0 && Current() && StagingSpawner(player, state, tried) is { } spawner)
-                    await OnAreaFrame(spawner, () => !InArena(spawner, state)() || !ReferenceEquals(spawner.Area, player.Area)
-                        ? Task.CompletedTask
-                        : global::Game.SpawnMonster(spawner, variety, state.AreaLevel,
-                        MonsterRarity.Unique, pos.X, pos.Y,
-                        placement: global::Game.MonsterPlacement.Established, rotation: facing,
-                        currentAction: null, log: true, alone: false, unrisen: false, ownedCurrent: Current,
-                        noBodyUntilReleased: true,
-                        // The stasis shader (cosmic_morph, MavenStasisOrbData) draws each vertex at origin + scale * (pos -
-                        // origin), moved offset world units behind the entity (local +Y); the client reads both from these two
-                        // variables (0x141632270) and nothing else sets them (unset, the boss collapses to a point). The
-                        // shrink that fits the boss in its orb goes here, not in its actor scale; the orb is raised to its
-                        // middle. Held without its worn armour (HeldGear), given back at the break-out.
-                        shape: o => o with { Variables = [.. o.Variables, EntityVariable.Float("stasis_orb_offset", offset),
-                            EntityVariable.Float("stasis_monster_scale", HeldBossStasisScale(variety,
-                                o.Stats?.FirstOrDefault(stat => stat.Key == Stat.ActorScalePlusPct).Value ?? 0))],
-                            Equipped = HeldGear(o.Equipped) },
-                        // Made under the gate: even a boss made as the module unloads goes on StagedBosses, where the
-                        // retirement at this gate's release takes it off again.
-                        owned: (id, boss) =>
-                        {
-                            spawned = id;
-                            state.StagedBosses.Add(slot, (id, boss.EntranceGrace, 0, orb));
-                            boss.EntranceGrace = true;
-                            boss.ScriptHeld = true;
-                            boss.BusyUntil = double.PositiveInfinity;
-                            boss.NonTargetable = true;
-                            // No visual override: maven_boss_stasis's buff class (BuffDefinitions Id2 MavenBossStasisVisual)
-                            // is built into the client, which hides the boss's own mesh and draws it with
-                            // stasis_pod/monster_stasis.epk (screen-projected starfield, no stretching on sharp meshes). Set
-                            // here, it goes in the boss's create and in every create sent again (InCreate): the class builds
-                            // that look only at the entity's activation.
-                            spawner.Area.Buffs.Set(id, new(AtlasBosses.MavenStasisBuffRow, id) { InCreate = true });
-                            global::Game.SetStats(spawner, id, HeldBossStats);
-                        }));
+                    try
+                    {
+                        await OnAreaFrame(spawner, () => !InArena(spawner, state)() || !ReferenceEquals(spawner.Area, player.Area)
+                            ? Task.CompletedTask
+                            : global::Game.SpawnMonster(spawner, variety, state.AreaLevel,
+                            MonsterRarity.Unique, pos.X, pos.Y,
+                            placement: global::Game.MonsterPlacement.Established, rotation: facing,
+                            currentAction: null, log: true, alone: false, unrisen: false, ownedCurrent: Current,
+                            noBodyUntilReleased: true,
+                            // The stasis shader (cosmic_morph, MavenStasisOrbData) draws each vertex at origin + scale * (pos -
+                            // origin), moved offset world units behind the entity (local +Y); the client reads both from these two
+                            // variables (0x141632270) and nothing else sets them (unset, the boss collapses to a point). The
+                            // shrink that fits the boss in its orb goes here, not in its actor scale; the orb is raised to its
+                            // middle. Held without its worn armour (HeldGear), given back at the break-out.
+                            shape: o => o with { Variables = [.. o.Variables, EntityVariable.Float("stasis_orb_offset", offset),
+                                EntityVariable.Float("stasis_monster_scale", HeldBossStasisScale(variety,
+                                    o.Stats?.FirstOrDefault(stat => stat.Key == Stat.ActorScalePlusPct).Value ?? 0))],
+                                Equipped = HeldGear(o.Equipped) },
+                            // Made under the gate: even a boss made as the module unloads goes on StagedBosses, where the
+                            // retirement at this gate's release takes it off again.
+                            owned: (id, boss) =>
+                            {
+                                spawned = id;
+                                state.StagedBosses.Add(slot, (id, boss.EntranceGrace, 0, orb));
+                                boss.EntranceGrace = true;
+                                boss.ScriptHeld = true;
+                                boss.BusyUntil = double.PositiveInfinity;
+                                boss.NonTargetable = true;
+                                // No visual override: maven_boss_stasis's buff class (BuffDefinitions Id2 MavenBossStasisVisual)
+                                // is built into the client, which hides the boss's own mesh and draws it with
+                                // stasis_pod/monster_stasis.epk (screen-projected starfield, no stretching on sharp meshes). Set
+                                // here, it goes in the boss's create and in every create sent again (InCreate): the class builds
+                                // that look only at the entity's activation.
+                                spawner.Area.Buffs.Set(id, new(AtlasBosses.MavenStasisBuffRow, id) { InCreate = true });
+                                global::Game.SetStats(spawner, id, HeldBossStats);
+                            }));
+                    }
+                    // Another player made it and their connection ended on the way: the next maker tries, the
+                    // entering player last. The entering player's own failure ends the staging as before.
+                    catch (Exception ex) when (!ReferenceEquals(spawner, player) && IsOutputFailure(spawner, ex)) { }
                 if (spawned != 0 && Current() && state.StagedBosses.TryGetValue(slot, out var staged) && staged.Id == spawned)
                 {
                     RetireStagedPod(player, state, slot);
@@ -2947,7 +2966,7 @@ public static class MavenWitnessing
             {
                 // Waiting until the tick has seen every item in the area's records (ShowCrucibleLoot), and not before
                 // the caller has shown them itself.
-                Volatile.Write(ref state.LootRetryAt, global::Game.AreaTime(runner) + CrucibleRetrySeconds);
+                Volatile.Write(ref state.LootRetryAt, CrucibleRetryTime(runner, state));
                 state.LootWaiting = true;
                 SaveCrucible(state);
             }
@@ -2989,7 +3008,7 @@ public static class MavenWitnessing
             if (drops.Count == 0) { LootSettled(state); return; }
             // The records take a create in the area's frame: the tick looks again a second on, and by then finds these
             // there (nothing more to do) or shows them once more.
-            Volatile.Write(ref state.LootRetryAt, global::Game.AreaTime(viewer) + CrucibleRetrySeconds);
+            Volatile.Write(ref state.LootRetryAt, CrucibleRetryTime(viewer, state));
             state.LootWaiting = true;
             // A connection that ended under the send: PresentDrops has given the rest to the area before it throws, or
             // they stay in LootUnshown for the tick.
@@ -3087,8 +3106,9 @@ public static class MavenWitnessing
                     {
                         if (peer.Character.LeagueQuestFlags.Contains(fight!.CompleteLeagueFlag))
                         {
-                            ushort nextRespec = (ushort)Math.Min(ushort.MaxValue, global::Game.AtlasRespecPoints(peer) + 2);
-                            global::Game.SetAtlasRespecPoints(peer, nextRespec);
+                            // The read and the write are one saved step, so a grant made in between is not lost.
+                            Saves.Atomically(() => global::Game.SetAtlasRespecPoints(peer,
+                                (ushort)Math.Min(ushort.MaxValue, global::Game.AtlasRespecPoints(peer) + 2)));
                             // Told here, so a flag send that failed does not leave the client without its points.
                             try { await AtlasModule.SyncAtlasPassivePoints(peer, $"Maven Crucible {fight.Id} claimed"); }
                             catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
