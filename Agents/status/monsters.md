@@ -297,7 +297,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   shot's flight was not checked in the client.
 - Necromancers revive fallen monsters that they can raise (3.29.3d: five revived seen).
   Docs: [11](../docs/protocol/11-skills.md) §6.
-- Monster Melee Splash hits the players and minions around the struck target (headless checks only).
+- Monster Melee Splash hits the players and minions around the struck target (not checked in the client).
 - Berserking monsters grow faster, tougher, bigger and stronger as they lose Life
   (3.29.3d: rare charge and body size seen; toughness and damage were not observed).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.

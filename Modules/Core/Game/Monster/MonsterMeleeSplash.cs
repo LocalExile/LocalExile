@@ -95,8 +95,11 @@ public static partial class Game
                 }
             }
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
-            catch (Exception ex) { Console.WriteLine($"[gateway] {peer.Connection.Remote} monster splash hit failed: "
-                + GameServer.Core.Diagnostics.ServerLog.Describe(ex)); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.WriteLine($"[gateway] {peer.Connection.Remote} monster splash hit failed: "
+                    + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
+            }
         }
     }
 }

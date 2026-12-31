@@ -252,7 +252,7 @@ public static partial class Game
                         phantasm.Aggro = true;
                     });
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 Console.WriteLine($"[map-content] soul eater phantasm source=0x{parentId:x} failed: "
                     + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
