@@ -2540,7 +2540,7 @@ public static partial class Game
             int Get(uint n) => GolemStat(placed.Own, n) + GolemStat(playerStats, n);
             var damage = PlacedBurnDamage(player, placed.Own, playerStats,
                 placed.Offense?.Caster ?? PlacedCasterStats(playerStats),
-                placed.Mine, fireTrap, skitterMore, damageMore, now);
+                placed.Mine, fireTrap, skitterMore, damageMore, now, spell: CastingSpell(player, placed.Effect));
             int baseDuration = Get(Stat.BaseSkillEffectDuration);
             double seconds = SkillDurationModifiers.Seconds(baseDuration > 0 ? baseDuration : 1750,
                 n => GolemStat(playerStats, n), n => GolemStat(placed.Own, n), DurationKinds(player, placed.Effect));
@@ -2557,12 +2557,13 @@ public static partial class Game
 
     static DamageOverTime PlacedBurnDamage(Player player, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> caster,
-        bool mine, bool fireTrap, double skitterMore, double damageMore, double now)
+        bool mine, bool fireTrap, double skitterMore, double damageMore, double now, bool spell = true)
     {
         double Combined(uint n) => (double)GolemStat(own, n) + GolemStat(playerStats, n);
         int Get(uint n) => ActorScale.Saturate((long)Combined(n));
         double increased = new[] { Stat.DamagePlusPct, Stat.OnWeaponGlobalDamagePlusPct, Stat.FireDamagePlusPct, Stat.ElementalDamagePlusPct, Stat.DamageOverTimePlusPct,
-            Stat.FireDamageOverTimePlusPct, Stat.BurnDamagePlusPct, Stat.AreaDamagePlusPct }.Sum(Combined);
+            Stat.FireDamageOverTimePlusPct, Stat.BurnDamagePlusPct, Stat.AreaDamagePlusPct }.Sum(Combined)
+            + (spell ? Combined(Stat.DamageOverTimePlusPctWithSpells) : 0);
         increased += Combined(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Combined(Stat.TrapOrMineDamagePlusPct);
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double groundMore = new[] { "damage_+%_final", "fire_damage_+%_final", "elemental_damage_+%_final",
@@ -2574,10 +2575,11 @@ public static partial class Game
             groundMore *= Math.Max(0, 1 + GolemStat(own, stat) / 100d);
         groundMore *= Math.Max(0, 1 + Combined(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d);
         double dps = Combined(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
-            * Math.Max(0, 1 + (Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
+            * Math.Max(0, 1 + (Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus)
+                + (spell ? Combined(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0)) / 100d) * groundMore * skitterMore * damageMore
             * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
         if (fireTrap) dps *= LifetapDamageOverTimeMore(player, now, own.GetValueOrDefault);
-        return new SkillDamageContext(SkillHitKind.Spell, caster)
+        return new SkillDamageContext(spell ? SkillHitKind.Spell : SkillHitKind.Attack, caster)
             .OverTime(new(DamageType.Fire, dps, 1));
     }
 

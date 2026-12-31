@@ -106,7 +106,10 @@ public static partial class Game
         int increased = own(Stat.ChaosDamageOverTimePlusPct)
             + AreaStat(Stat.DamageOverTimePlusPctWithSpells) + AreaStat(Stat.SoulrendDamagePlusPct);
         if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += AreaStat(Stat.SpellDamagePlusPct);
-        double perMinute = effects.OverTime(own(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased);
+        double perMinute = effects.OverTime(own(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased)
+            * OverTimeDotCorrection(effects, DamageType.Chaos,
+                (double)AreaStat(Stat.DotMultiplierPlus) + AreaStat(Stat.ChaosDotMultiplierPlus)
+                + AreaStat(Stat.DamageOverTimeMultiplierPlusWithSpells));
         if (radius <= 0 || seconds <= 0 || perMinute <= 0) return (profile, null);
 
         var pulse = new ProjectilePulseRecipe(SoulrendPulseStage, radius, ProjectileRuntime.TickQuanta)

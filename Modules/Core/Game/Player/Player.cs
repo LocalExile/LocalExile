@@ -2731,6 +2731,7 @@ public static partial class Game
         if (DamageStats.ProhibitedOverTime(DamageType.Fire, Own)) return 0;
         double increased = Combined(Stat.DamagePlusPct) + Combined(Stat.OnWeaponGlobalDamagePlusPct) + Combined(Stat.FireDamagePlusPct) + Combined(Stat.ElementalDamagePlusPct)
             + Combined(Stat.DamageOverTimePlusPct) + Combined(Stat.FireDamageOverTimePlusPct) + Combined(Stat.BurnDamagePlusPct)
+            + Combined(Stat.DamageOverTimePlusPctWithSpells)
             + Combined(Stat.AreaDamagePlusPct) + Combined(Stat.RighteousFireDamagePlusPct);
         double spellMore = 1;
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
@@ -2747,7 +2748,8 @@ public static partial class Game
             dps = Quantities.OfDouble("righteous_fire_burn_dps", dps, RighteousFireBurnDpsInputs,
                 [basis, increased, spellMore]);
         foreach (uint stat in RighteousFireSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
-        double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus);
+        double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus)
+            + Combined(Stat.DamageOverTimeMultiplierPlusWithSpells);
         dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;
         return dps
             * DamageStats.ElementalMore(playerStats.GetValueOrDefault(Stat.CombinedElementalDamagePlusPctFinal))

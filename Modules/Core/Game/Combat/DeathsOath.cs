@@ -169,7 +169,8 @@ public static partial class Game
                 ? stats.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPctWhileLinked) : 0)
             + ChaosDamageAuraEffectPct(stats);
         double increased = Get(Stat.DamagePlusPct) + Get(Stat.OnWeaponGlobalDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct);
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
+            + Get(Stat.AreaDamagePlusPct);
         double dps = basis * Math.Max(0, 100 + auraEffect) / 100 * Math.Max(0, 100 + increased) / 100;
         if (Quantities.HasOverrides)
             dps = Quantities.OfDouble("death_aura_scaled_dps", dps, DeathAuraScaledDpsInputs,
@@ -178,7 +179,8 @@ public static partial class Game
         dps *= SupportedDotMore(DamageType.Chaos, Combined, spell: false, includeCharges: true, lifetap: false);
         if (lifetapActive && Own(Lifetap.DamageStat) is int lifetap and not 0)
             dps *= Math.Max(0, 1 + lifetap / 100d);
-        return dps * Math.Max(0, 100 + Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100;
+        return dps * Math.Max(0, 100 + Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100;
     }
 
     // GameEvents.MonsterKilled: the killer wearing Death's Oath takes its chaos degeneration for its duration.

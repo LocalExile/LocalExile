@@ -1240,7 +1240,7 @@ public static partial class Game
                     CorruptedBloodDps(player, caster, own,
                         own.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute), now,
                         ActorScale.Saturate((long)caster.GetValueOrDefault(Stat.CorruptingFeverDamagePlusPct)
-                            + own.GetValueOrDefault(Stat.CorruptingFeverDamagePlusPct))));
+                            + own.GetValueOrDefault(Stat.CorruptingFeverDamagePlusPct)), spell: true));
                 return;
             case "Vortex" or "VortexRoyale"
                 or "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale" or "VaalColdSnap"

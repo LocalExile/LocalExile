@@ -47,7 +47,8 @@ public static partial class Game
         if (DamageStats.ProhibitedOverTime(DamageType.Cold, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct)
             + get(Stat.ElementalDamagePlusPct) + get(Stat.AreaDamagePlusPct)
-            + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct);
+            + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct)
+            + (spell ? get(Stat.DamageOverTimePlusPctWithSpells) : 0);
         double more = ColdGroundMore.Aggregate(1d, (value, stat) => value * Math.Max(0, 1 + own(stat) / 100d));
         if (spell && own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
         {
@@ -64,7 +65,8 @@ public static partial class Game
         if (totem) increased += get(Stat.TotemDamagePlusPct);
         if (mine || trap)
             more *= Math.Max(0, 1 + get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
-        double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
+        double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)
+            + (spell ? get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
             * Game.SupportedDotMore(DamageType.Cold, get)
             * DamageStats.ElementalMore(get(Stat.OccultistColdDamagePlusPctFinal))

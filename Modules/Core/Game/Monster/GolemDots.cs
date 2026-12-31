@@ -679,10 +679,11 @@ public static partial class Game
 
         // The hit already carries the source's generic and hit-type damage.
         // Add only ailment modifiers, with critical bonuses in the DoT multiplier.
+        bool isSpell = spellHit && !attack;
         double increased = (double)Get(Stat.DamageOverTimePlusPct) + Get(Stat.BaseAilmentDamagePlusPct)
-            + (attack ? Get(Stat.AttackAilmentDamagePlusPct) : 0);
+            + (attack ? Get(Stat.AttackAilmentDamagePlusPct) : isSpell ? Get(Stat.DamageOverTimePlusPctWithSpells) : 0);
         long multiplier = (long)Get(Stat.DotMultiplierPlus) + Get(Stat.AilmentDotMultiplierPlus)
-            + (attack ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
+            + (attack ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : isSpell ? Get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0);
         double DotFactor(uint typed, uint ailment, uint crit, int conditional) =>
             Math.Max(0, 1 + (multiplier + Get(typed) + Get(ailment) + conditional
                 + (critical ? 30L + Get(Stat.CriticalAilmentDotMultiplierPlus) + Get(crit) : 0)) / 100d);
