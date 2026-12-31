@@ -39,6 +39,7 @@ public static partial class BestiaryTables
     static IReadOnlyList<RedKind> redPool = [];
     static HashSet<ushort> capturable = [];
     static Dictionary<uint, string> modDaemons = [];
+    static Dictionary<uint, IReadOnlyList<string>> modDaemonLists = [];
     static IReadOnlyList<(ushort Row, int Weight)> fallback = [];
 
     /// <summary>Wild Einhar's NPCs row (<c>Metadata/Monsters/Masters/Einhar</c>, row 173), resolved by Id.</summary>
@@ -126,6 +127,7 @@ public static partial class BestiaryTables
             .Where(m => m.Flag == 1 && m.Weight > 0 && capturable.Contains(m.Row))
             .GroupBy(m => m.Row).Select(g => (g.Key, g.Sum(m => m.Weight)))];
         modDaemons = [];
+        modDaemonLists = [];
         foreach (var r in ClientTables.TableOrEmpty("Mods"))
         {
             if (r.TextOrNull("MonsterMetadata") is not { Length: > 0 } daemon) continue;
@@ -133,6 +135,15 @@ public static partial class BestiaryTables
                 modDaemons.TryAdd((uint)hash16, daemon);
             if (r.LongOrNull("HASH32") is long hash32 and > ushort.MaxValue and <= uint.MaxValue)
                 modDaemons.TryAdd((uint)hash32, daemon);
+
+            string modId = r.TextOrNull("Id") ?? "";
+            if (!modId.StartsWith("BestiaryMod", StringComparison.Ordinal)) continue;
+            if (Monsters.Find(daemon) is not { Supported: true } primary) continue;
+            IReadOnlyList<string> list = [primary.Id];
+            if (r.IntOrNull("HASH16") is int h16 and >= 0 and <= ushort.MaxValue)
+                modDaemonLists.TryAdd((uint)h16, list);
+            if (r.LongOrNull("HASH32") is long h32 and > ushort.MaxValue and <= uint.MaxValue)
+                modDaemonLists.TryAdd((uint)h32, list);
         }
         LoadVoices();
         LoadScarabData();
@@ -204,6 +215,27 @@ public static partial class BestiaryTables
 
     /// <summary>The daemon MonsterVarieties path a Bestiary modifier's MonsterMetadata names, or null.</summary>
     public static string? DaemonMetadata(uint modHash) => modDaemons.GetValueOrDefault(modHash);
+
+    /// <summary>All supported 3.29 companion daemon MonsterVarieties paths resolved for a Bestiary modifier hash.</summary>
+    public static IReadOnlyList<string> DaemonsForMod(uint modHash) =>
+        modDaemonLists.TryGetValue(modHash, out var list) ? list : [];
+
+    /// <summary>Distinct supported 3.29 Bestiary mod daemon MonsterVarieties paths for <paramref name="beast"/>.</summary>
+    public static IReadOnlyList<string> DaemonsForBeast(SpawnedMonster beast)
+    {
+        List<string>? result = null;
+        foreach (var mod in beast.Mods.Mods)
+        {
+            var daemons = DaemonsForMod(mod.Hash);
+            for (int i = 0; i < daemons.Count; i++)
+            {
+                result ??= new List<string>(4);
+                if (!result.Contains(daemons[i], StringComparer.Ordinal))
+                    result.Add(daemons[i]);
+            }
+        }
+        return result ?? (IReadOnlyList<string>)[];
+    }
 
     /// <summary>Whether a variety row is in BestiaryCapturableMonsters (and not disabled).</summary>
     public static bool IsCapturable(ushort variety) => capturable.Contains(variety);
