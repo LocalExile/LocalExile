@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static CampaignBossHelpers;
@@ -38,13 +37,13 @@ public static class AncientSculptorStatues
     // The area's Sculptors, noted as they are admitted, so that no tick searches the monsters for them.
     sealed class Watch
     {
-        public SpawnedMonster[] Bosses = [];
+        public uint[] Bosses = [];
         public bool Searched;
         public readonly HashSet<string> Reported = [];
     }
 
     // Weakly keyed by the area: nothing to remove when it ends.
-    static readonly ConditionalWeakTable<GameArea, Watch> Watches = new();
+    static readonly RuleTable<GameArea, Watch> Watches = new();
 
     /// <summary>GameHooks.MonsterSpawned.</summary>
     public static void Spawned(Player player, uint id, SpawnedMonster monster)
@@ -52,7 +51,7 @@ public static class AncientSculptorStatues
         if (monster.Variety?.Id != Sculptor) return;
         var watch = Watches.GetOrCreateValue(player.Area);
         lock (watch)
-            if (Array.IndexOf(watch.Bosses, monster) < 0) watch.Bosses = [.. watch.Bosses, monster];
+            if (Array.IndexOf(watch.Bosses, id) < 0) watch.Bosses = [.. watch.Bosses, id];
     }
 
     public static async Task Tick(Player player)
@@ -110,8 +109,9 @@ public static class AncientSculptorStatues
             watch.Searched = true;
             foreach (var (id, monster) in player.Area.Monsters) Spawned(player, id, monster);
         }
-        foreach (var boss in watch.Bosses)
-            if (boss.Hostile && !boss.Dead && boss.Life > 0 && (ulong)boss.Life * 2 <= boss.MaxLife)
+        foreach (var bossId in watch.Bosses)
+            if (player.Area.Monsters.TryGetValue(bossId, out var boss) && boss.Hostile && !boss.Dead && boss.Life > 0
+                && (ulong)boss.Life * 2 <= boss.MaxLife)
                 return player.Instance.ContentState.GetOrAdd(Woken, boss.Level.ToString(CultureInfo.InvariantCulture));
         return null;
     }
