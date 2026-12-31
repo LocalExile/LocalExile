@@ -529,6 +529,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
                 var charge = HybridAttack(boss, DamageType.Cold, 0.75, 0.8, 14) with
                 {
                     StunThresholdReductionPct = MonsterSkills.ChargeStunReduction(chargeStats, pos, dest),
+                    CannotStun = (chargeStats?.GetValueOrDefault(Stat.ShieldChargeRemoveStunAndKnockback) ?? 0) != 0,
                 };
                 hits.Add(new(now + 0.55, entry.Key, boss, dest, 14, charge, null, IonCannonArt, 1.15f));
             }

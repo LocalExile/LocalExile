@@ -173,16 +173,28 @@ public static partial class Game
     }
 
     /// <summary>The gore burst a corpse destroyed on hit kill leaves where it was, for as long as Deathrattle's corpse
-    /// explosion shows the same art (<see cref="CorpseExplosionAo"/>): without it the monster only vanished.</summary>
+    /// explosion shows the same art (<see cref="CorpseExplosionAo"/>): without it the monster only vanished. A send
+    /// that fails is logged, not thrown: the caller still has the corpse's removal to send.</summary>
     public static async Task SendDestroyedCorpseArt(Player player, (int X, int Y) at)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         uint effect = player.TakeObjectId();
-        if (!await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(at.X, at.Y, CorpseExplosionAo).Blob()),
-                $"0x02bb create effect 0x{effect:x} {CorpseExplosionAo} at ({at.X}, {at.Y}) (corpse destroyed on hit kill)",
-                wake: true, awaitBirth: false))
+        try
+        {
+            if (!await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect,
+                    InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(at.X, at.Y, CorpseExplosionAo).Blob()),
+                    $"0x02bb create effect 0x{effect:x} {CorpseExplosionAo} at ({at.X}, {at.Y}) "
+                    + "(corpse destroyed on hit kill)",
+                    wake: true, awaitBirth: false))
+                return;
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            Console.WriteLine(
+                $"[gateway] {player.Connection.Remote} corpse art 0x{effect:x} not delivered: {ex.Message}");
             return;
+        }
         var area = player.Area;
         SendAfter(player, CorpseExplosionArtMs / 1000.0, async () =>
         {
