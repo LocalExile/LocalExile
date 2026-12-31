@@ -28,8 +28,27 @@ public sealed class BreachHive
     /// <summary>A map Hive's waves: 6 to 8 (3.27 Keepers guides: "4-5 waves in Acts and 6-8 in maps"); Protracted Siege
     /// adds its waves on top. The roll inside the range is ESTIMATED (uniform).</summary>
     const int MapWavesMin = 6, MapWavesMax = 8;
-    /// <summary>A campaign Hive's waves: 4 to 5 (the same guides). The roll inside the range is ESTIMATED.</summary>
-    const int ActWavesMin = 4, ActWavesMax = 5;
+    /// <summary>Campaign Hive waves: Act 6 runs 4–5 waves (retail 2_6_13 observed 5); Act 7+ scales to 5–7 waves
+    /// (retail 2_7_11 observed 7). The roll inside each range is ESTIMATED (uniform).</summary>
+    const int Act6WavesMin = 4, Act6WavesMax = 5;
+    const int Act7PlusWavesMin = 5, Act7PlusWavesMax = 7;
+
+    static (int Min, int Max) CampaignWaveRange(string areaId) =>
+        CampaignActOf(areaId) >= 7 ? (Act7PlusWavesMin, Act7PlusWavesMax) : (Act6WavesMin, Act6WavesMax);
+
+    static int CampaignActOf(string areaId)
+    {
+        if (ClientTables.TableOrNull("WorldAreas") is { Count: > 0 } areas
+            && areas.First("Id", areaId)?.IntOrNull("Act") is int act and > 0)
+            return act;
+        if (areaId.StartsWith("2_", StringComparison.Ordinal))
+        {
+            int sep = areaId.IndexOf('_', 2);
+            if (sep > 2 && int.TryParse(areaId.AsSpan(2, sep - 2), out int parsed))
+                return parsed;
+        }
+        return 6;
+    }
     /// <summary>Ailith's health: 20 segments, one lost per hit (3.27 Keepers guides) [community data].</summary>
     public const int MaxAilithHits = 20;
     /// <summary>The waves advance on kills, not on time: a wave's kills before the next one starts. ESTIMATED.</summary>
@@ -449,9 +468,16 @@ public sealed class BreachHive
             ailithCell = layout.Near((spot.X, spot.Y + 12));
         }
 
-        int totalWaves = MapDevices.IsMapArea(layout.Hash)
-            ? Math.Clamp(rng.Next(MapWavesMin, MapWavesMax + 1) + atlas.HivesAdditionalWaves, 3, 14)
-            : rng.Next(ActWavesMin, ActWavesMax + 1);
+        int totalWaves;
+        if (MapDevices.IsMapArea(layout.Hash))
+        {
+            totalWaves = Math.Clamp(rng.Next(MapWavesMin, MapWavesMax + 1) + atlas.HivesAdditionalWaves, 3, 14);
+        }
+        else
+        {
+            var (minWaves, maxWaves) = CampaignWaveRange(layout.Id);
+            totalWaves = rng.Next(minWaves, maxWaves + 1);
+        }
         var hive = new HiveState
         {
             CentreX = centre.X,
