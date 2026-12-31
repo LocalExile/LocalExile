@@ -167,6 +167,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Essences, Voltaxic Sulphite deposits and Act 6–10 Smuggler's Caches spawn across Acts 1–10 (not checked live);
   `CampaignDoors` also spawns ordinary supported doors (such as `thinwall_door.ao`) in `MapWorldsDungeon`
   (checked live) and `MapAtlasDungeon` (not checked live).
+- Campaign league visuals and props spawn across Acts 6–10 and Epilogue towns (not checked live).
+  This covers Breach Coast barrier extras, Monastery props and Act 7+ Hive waves, Expedition town doodads and
+  `TownStash`, Magic campaign Abyss chests, indoor Smuggler's Caches, Fellshrine Sanctum entrance objects, Bestiary
+  beast-mod daemons, Act 7 Causeway dart traps, Act 8 pus bubbles and Act 6/8 secret doors.
 - HUD mission timers (S→C 0x163) and countdown timers (S→C 0x162): protocol encoders implemented and wired into
   Allflame lantern collapse (`Deepwater`) and Survivors stage countdowns (`Generic`); not yet checked live.
 - Life-0 `0x2bb` dead-pose bytes and `0x2bc` updates for shrines, ground effects and beams (not checked live).
