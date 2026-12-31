@@ -676,10 +676,12 @@ public static partial class Game
                     log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
                     extraMods: saved.Mods.Mods.Count == 0 && saved.Mods.Effects.Ids.Count > 0 ? saved.Mods : null,
                     dropsAreaCard: saved.DropsAreaCard, planned: true)
-                : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y), saved.Level, saved.Mods)
+                : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y),
+                    saved.Level, saved.Mods)
                 : SpawnPackMonsterRestoring(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                     friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
-                    unrisen: saved.Unrisen, rotation: saved.Rotation, placement: MonsterPlacement.Established, bulk: bulk,
+                    unrisen: saved.Unrisen, rotation: saved.Rotation,
+                        placement: MonsterPlacement.Established, bulk: bulk,
                     savedConversion: saved.LifeConvertedToShield,
                     scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
                     nonBlocking: mapAgony || IsValdoRuinGhost(saved.Variety),
@@ -691,7 +693,8 @@ public static partial class Game
                     onAdmission: admission,
                     shape: o => o with
                     {
-                        StateMachine = RestoredStates(o.StateMachine, saved.States), CurrentAction = saved.CurrentAction,
+                        StateMachine = RestoredStates(o.StateMachine, saved.States),
+                            CurrentAction = saved.CurrentAction,
                         MercenaryBuild = saved.ActorBuild, TerrainBlocked = saved.TerrainBlocked,
                     },
                     ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects
