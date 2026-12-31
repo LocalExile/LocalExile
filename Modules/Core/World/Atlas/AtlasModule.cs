@@ -1303,7 +1303,8 @@ public static class AtlasFeature
     internal static byte[]? VaultPassMessage(Player player)
     {
         if (ActiveBattlePassId.Length == 0) return null;
-        int bonus = AtlasProgress.BonusCompleted(WorldOf(PlayerOf(player)).AccountData).Count;
+        // BattlePasses.MapCompletionCount is 100 since BattlePassTwelve: the regular maps with a bonus objective.
+        int bonus = AtlasProgress.BonusObjectives(WorldOf(PlayerOf(player)).AccountData);
         return InstanceMapDevice.AtlasVaultPass((ushort)Math.Clamp(bonus, 0, ushort.MaxValue), ActiveBattlePassId,
             purchased: false, active: true);
     }
