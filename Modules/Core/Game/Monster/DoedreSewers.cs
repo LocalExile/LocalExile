@@ -98,13 +98,35 @@ public static class DoedreSewers
         c.Area.Buffs.Set(c.Id, new(EffluentRow(index), Stacks: (ushort)count));
         await Refresh(c);
     }
+    static void ClearOnUnload(Player c)
+    {
+        if (!Exposures.TryGetValue(c, out var e)) return;
+        var area = c.Area;
+        void ClearInFrame(GameArea current)
+        {
+            bool changed = e.Red != 0 || e.Green != 0 || e.Purple != 0 || e.Dps != 0;
+            c.Degens[e] = 0;
+            e.Dps = 0; e.Red = e.Green = e.Purple = 0; e.NextStack = 0;
+            for (int i = 0; i < e.Buffs.Length; i++)
+                if (e.Buffs[i] != 0)
+                {
+                    e.Buffs[i] = 0;
+                    changed = true;
+                    current.Buffs.Clear(c.Id, EffluentRow(i));
+                }
+            if (changed && !c.Closed && !c.LeavingArea && ReferenceEquals(c.Area, current))
+                _ = Refresh(c);
+        }
+        if (area.Driven && !area.Owned) area.Defer(ClearInFrame);
+        else ClearInFrame(area);
+    }
     public static IDisposable CleanupOnUnload() => new Cleanup();
     sealed class Cleanup : IDisposable
     {
         public void Dispose()
         {
             foreach (var pair in Fights) pair.Value.Stop();
-            foreach (var pair in Exposures) _ = Clear(pair.Key);
+            foreach (var pair in Exposures) ClearOnUnload(pair.Key);
         }
     }
     static bool IsDefeated(InstanceState instance) =>
@@ -308,7 +330,8 @@ public static class DoedreSewers
         public (int X, int Y) ValveAt;
         uint cauldronId;
         int phase = -1;
-        bool started, draining, finished, stopped, sceneBroadcast;
+        bool started, draining, finished, finishStatesDone, stopped, sceneBroadcast;
+        readonly HashSet<uint> finishSceneDone = [];
         double ready, nextHazard, nextWarp, nextBurst, nextGround, nextCloudMove, nextChase;
         public Fight(uint objectId, SpawnedMonster monster, Player c)
         {
@@ -453,10 +476,11 @@ public static class DoedreSewers
                 if (phase >= 0) c.Area.Buffs.Set(id, new((ushort)(phase == 0 ? 835 : phase == 1 ? 837 : 836)));
             }
         }
-        async Task AllRecord(uint targetId, byte[] packet, bool actor = false)
+        async Task<bool> AllRecord(uint targetId, byte[] packet, bool actor = false)
         {
             if (Present.FirstOrDefault(p => !actor || Awake(p)) is { } p)
-                await SendWorldRecord(p, targetId, [.. packet], null, still: () => !stopped && !p.Closed && !p.LeavingArea);
+                return await SendWorldRecord(p, targetId, () => !stopped && !p.Closed && !p.LeavingArea ? [.. packet] : null, null);
+            return false;
         }
         async Task AllRemove(uint targetId)
         {
@@ -464,21 +488,34 @@ public static class DoedreSewers
             if (Present.FirstOrDefault() is { } p)
                 await SendWorldRemoval(p, targetId, null, still: () => !stopped && !p.Closed && !p.LeavingArea);
         }
-        async Task States(Player runner)
+        async Task<bool> States(Player runner)
         {
+            bool allOk = true;
             foreach (var s in scene.Where(s => !s.Type.EndsWith("FaceDoor") && s.Info.Components.Contains("Transitionable")))
             {
+                if (finished && finishSceneDone.Contains(s.Id)) continue;
                 byte state = State(s);
-                await AllRecord(s.Id, InstanceEntities.TransitionableUpdate(s.Id, (byte)QuestObject.TransitionableIndex(s.Info.Components), state));
-                if (s.Info.Components.Contains("TriggerableBlockage"))
-                    await AllRecord(s.Id, InstanceEntities.BlockageUpdate(s.Id, !finished));
-                string? model = s.Info.OwnModel ? null : s.At.Model ?? s.Info.Model;
-                var qo = new QuestObject(s.At.X, s.At.Y, s.Info.Components, s.At.Rotation, s.At.Z, model, state);
-                instance.World.SceneObjects[SceneObjectKey(s.Type, s.At.X, s.At.Y)] = (s.Id, s.Type, qo);
-                area.Objects.ReplaceCreate(s.Id, InstanceEntities.CreateObject(s.Id, InstanceEntities.ObjectTypeHash(s.Type), qo.Blob()));
+                bool ok = await AllRecord(s.Id, InstanceEntities.TransitionableUpdate(s.Id, (byte)QuestObject.TransitionableIndex(s.Info.Components), state));
+                bool hasBlockage = s.Info.Components.Contains("TriggerableBlockage");
+                if (ok && hasBlockage)
+                    ok = await AllRecord(s.Id, InstanceEntities.BlockageUpdate(s.Id, !finished));
+                if (ok)
+                {
+                    string? model = s.Info.OwnModel ? null : s.At.Model ?? s.Info.Model;
+                    var qo = new QuestObject(s.At.X, s.At.Y, s.Info.Components, s.At.Rotation, s.At.Z, model, state,
+                        Blocked: hasBlockage && !finished);
+                    instance.World.SceneObjects[SceneObjectKey(s.Type, s.At.X, s.At.Y)] = (s.Id, s.Type, qo);
+                    area.Objects.ReplaceCreate(s.Id, InstanceEntities.CreateObject(s.Id, InstanceEntities.ObjectTypeHash(s.Type), qo.Blob()));
+                    if (finished) finishSceneDone.Add(s.Id);
+                }
+                else
+                {
+                    allOk = false;
+                }
             }
             foreach (var gate in gates)
             {
+                if (finished && !gate.Locked) continue;
                 if (await CampaignBossHelpers.TrySetGateLocked(runner, gate, !finished))
                 {
                     var blob = new QuestObject(gate.X, gate.Y, gate.Components, gate.Rotation, gate.Z, gate.Model,
@@ -487,7 +524,12 @@ public static class DoedreSewers
                     area.Objects.ReplaceCreate(gate.Id,
                         InstanceEntities.CreateObject(gate.Id, InstanceEntities.ObjectTypeHash(gate.Type), blob));
                 }
+                else
+                {
+                    allOk = false;
+                }
             }
+            return allOk;
         }
         void PersistPhase(InstanceState inst, int activePhase)
         {
@@ -539,8 +581,12 @@ public static class DoedreSewers
                     CampaignBossHelpers.SetInvulnerable(c, id, boss, false);
                     await ClearHazards(c);
                     foreach (var p in Present) await Clear(p);
-                    await States(c);
+                    finishStatesDone = await States(c);
                     Console.WriteLine("[gateway] Doedre: defeated, valve disabled, FaceDoor opened, effluent cleared");
+                }
+                else if (!finishStatesDone)
+                {
+                    finishStatesDone = await States(c);
                 }
                 return;
             }

@@ -502,12 +502,15 @@ public static partial class Game
     }
 
     static async Task CompleteSinEntranceAfterDelay(Player anchor, InstanceState instance, string area,
-        string npcType, double completeDelay, bool ownsTimer)
+        string varietyId, string npcType, (int X, int Y) at, double completeDelay, bool ownsTimer)
     {
         try
         {
             await AreaDelay(LiveAreaViewer(instance, area) ?? anchor, completeDelay);
             if (!CurrentGameWork) return;
+            instance.SetState(SinEntranceCompletedFlag(npcType));
+            await EnsureSinAppearedForViewers(instance, area, varietyId, npcType, at,
+                completed: true, $"{npcType.Split('/')[^1]} arrives (entrance complete)");
             await CompleteSinForAllViewers(instance, area, npcType, "Sin entrance complete");
             ClearPendingSin(instance, npcType);
         }
@@ -606,8 +609,8 @@ public static partial class Game
                                         ClearPendingSin(instance, rule.NpcType);
                                         return;
                                     }
-                                    await CompleteSinEntranceAfterDelay(viewer, instance, area, rule.NpcType,
-                                        completeDelay, ownsTimer: false);
+                                    await CompleteSinEntranceAfterDelay(viewer, instance, area, variety.Id,
+                                        rule.NpcType, at, completeDelay, ownsTimer: false);
                                 }
                                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
                                     or SocketException or OperationCanceledException) { }
@@ -640,7 +643,7 @@ public static partial class Game
             if (pendingSinCompletions is not null)
                 foreach (var (npcType, completeDelay) in pendingSinCompletions)
                     if (TryStartSinTimer(instance, npcType))
-                        _ = CompleteSinEntranceAfterDelay(viewer, instance, area, npcType, completeDelay, ownsTimer: true);
+                        _ = CompleteSinEntranceAfterDelay(viewer, instance, area, variety.Id, npcType, at, completeDelay, ownsTimer: true);
         }
     }
 }

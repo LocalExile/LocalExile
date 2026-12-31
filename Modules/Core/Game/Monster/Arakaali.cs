@@ -39,9 +39,19 @@ public static class Arakaali
     {
         public uint FoxId;
         public bool Walking;
+        public bool Retired;
         public double TransformAt = double.NaN;
         public double FinishAt = double.NaN;
         public (int X, int Y) Dest;
+    }
+    static readonly Func<bool> AlwaysStill = static () => true;
+
+    static bool HasYeenaFox(GameArea area)
+    {
+        foreach (var (_, monster) in area.Monsters)
+            if (monster.Variety?.Id == YeenaFoxVariety)
+                return true;
+        return false;
     }
     // VaalSpiderGod/rig.amd: phase_01_transition_silk_01, index 10, 6333 ms.
     internal const uint SilkClip = 10;
@@ -194,6 +204,7 @@ public static class Arakaali
         GlyphQuest.Placement? yeenaMarkerPlacement, Func<bool> still)
     {
         var outro = YeenaOutros.GetOrCreateValue(instance);
+        if (outro.Retired) return true;
         if (instance.HasState(YeenaArrivedFlag))
         {
             List<uint>? leftoverFoxes = null;
@@ -203,7 +214,8 @@ public static class Arakaali
             if (leftoverFoxes is not null)
                 await CampaignBossHelpers.RetireMonsters(c, leftoverFoxes);
             outro.FoxId = 0;
-            return true;
+            if (!HasYeenaFox(area)) outro.Retired = true;
+            return outro.Retired;
         }
 
         bool sinDone = instance.HasState(SinEntranceCompletedFlag(SinArakaaliType));
@@ -285,14 +297,18 @@ public static class Arakaali
             }
         }
 
-        var retiringFoxes = area.Monsters.Where(p => p.Value.Variety?.Id == YeenaFoxVariety).Select(p => p.Key).ToArray();
-        if (retiringFoxes.Length > 0)
+        List<uint>? retiringFoxes = null;
+        foreach (var (mid, monster) in area.Monsters)
+            if (monster.Variety?.Id == YeenaFoxVariety)
+                (retiringFoxes ??= []).Add(mid);
+        if (retiringFoxes is not null)
             await CampaignBossHelpers.RetireMonsters(c, retiringFoxes);
         outro.FoxId = 0;
         instance.SetState(YeenaArrivedFlag);
         foreach (var p in CampaignBossHelpers.ActivePlayers(c))
             await UpdateQuestNpcs(p, "Yeena transforms after Arakaali");
-        return true;
+        if (!HasYeenaFox(area)) outro.Retired = true;
+        return outro.Retired;
     }
 
     static async Task EnsurePostFightScene(Player c)
@@ -343,7 +359,7 @@ public static class Arakaali
         }
 
         bool yeenaReady = await StepYeenaOutro(c, c.Area, instance, AreaTime(c),
-            placed.Of(YeenaPositionMarkerType).FirstOrDefault(), () => true);
+            placed.Of(YeenaPositionMarkerType).FirstOrDefault(), AlwaysStill);
         if (bridgeOk && archOk && yeenaReady)
             instance.SetState(PostFightRestoredFlag);
     }
@@ -415,11 +431,13 @@ public static class Arakaali
         bool hideUsedNative;
         double nextRelocate, nextEgg, nextWeb, nextSpecial, nextWebCheck, nextBasic, nextChaseAt;
         int cornerIndex, castStep;
-        bool engaged, stopped, cleaned;
+        bool engaged, stopped, cleaned, yeenaOutroDone;
+        readonly Func<bool> fightAlive;
 
         public Fight(uint objectId, SpawnedMonster monster, Player owner)
         {
             id = objectId; boss = monster; instance = owner.Instance; area = owner.Area;
+            fightAlive = () => !stopped;
             var placed = CampaignBossHelpers.AreaPlacements(owner);
             List<GlyphQuest.Placement> markerPlacements = [];
             for (int n = 1; n <= 4; n++)
@@ -605,8 +623,11 @@ public static class Arakaali
                 }
             }
 
-            if (await StepYeenaOutro(c, area, instance, now, yeenaMarkerPlacement, () => !stopped))
+            if (!yeenaOutroDone && await StepYeenaOutro(c, area, instance, now, yeenaMarkerPlacement, fightAlive))
+            {
                 yeenaFoxId = 0;
+                yeenaOutroDone = true;
+            }
         }
 
         public async Task Bind(Player c)

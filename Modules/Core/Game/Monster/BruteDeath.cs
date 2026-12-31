@@ -28,6 +28,19 @@ static class BruteDeath
     const string PendingSpectralPrefix = "spectral-pending:";
     internal static readonly string PendingSpectralFlag = Quests.InstanceFlag("spectral-death-pending");
     static readonly RuleTable<InstanceState, HashSet<string>> ActiveSpectralTimers = new();
+    static readonly RuleTable<InstanceState, HashSet<string>> InFlightSpectral = new();
+
+    static bool TryEnterInFlight(InstanceState instance, string type)
+    {
+        var set = InFlightSpectral.GetOrCreateValue(instance);
+        lock (set) return set.Add(type);
+    }
+
+    static void ExitInFlight(InstanceState instance, string type)
+    {
+        if (InFlightSpectral.TryGetValue(instance, out var set))
+            lock (set) set.Remove(type);
+    }
 
     internal static string SpectralDeathClaimFlag(string objectType) =>
         Quests.InstanceFlag("spectral-death:" + objectType);
@@ -160,57 +173,66 @@ static class BruteDeath
     {
         if (!CurrentGameWork || !QuestObject.CanSerialize(info.Components)) return;
         string claimFlag = SpectralDeathClaimFlag(type);
-        if (!instance.SetState(claimFlag))
+        if (instance.HasState(claimFlag))
         {
             ClearPendingSpectral(instance, type);
             return;
         }
-        if (removeBody)
+        if (!TryEnterInFlight(instance, type)) return;
+        try
         {
-            var body = monster ?? FindDeadBodyForSpectral(area, player.Layout.Id, type);
-            if (body is not null)
-                await RemoveDeadBody(player, area, instance, frames, body, type);
-        }
-
-        uint id = instance.World.TakeObjectId();
-        uint typeHash = InstanceEntities.ObjectTypeHash(type);
-        var state2 = new QuestObject(at.X, at.Y, info.Components, Rotation: facing, TransitionState: 2) { Awake = true };
-        byte[] state2Create = InstanceEntities.CreateObject(id, typeHash, state2.Blob());
-        string label = monster?.Label ?? type.Split('/')[^1];
-        if (LiveViewer(player, area, instance) is { } viewer)
-        {
-            var previousView = Program.ViewOf.Value;
-            Program.ViewOf.Value = null;
-            try
+            if (instance.HasState(claimFlag))
             {
-                var state1 = new QuestObject(at.X, at.Y, info.Components, Rotation: facing, TransitionState: 1) { Awake = true };
-                bool created = await SendWorldCreate(viewer, id,
-                    () => InstanceEntities.CreateObject(id, typeHash, state1.Blob()),
-                    $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) ({label} died)", wake: true);
-                if (!created)
+                ClearPendingSpectral(instance, type);
+                return;
+            }
+            if (removeBody)
+            {
+                var body = monster ?? FindDeadBodyForSpectral(area, player.Layout.Id, type);
+                if (body is not null)
+                    await RemoveDeadBody(player, area, instance, frames, body, type);
+            }
+
+            uint id = instance.World.TakeObjectId();
+            uint typeHash = InstanceEntities.ObjectTypeHash(type);
+            var state2 = new QuestObject(at.X, at.Y, info.Components, Rotation: facing, TransitionState: 2) { Awake = true };
+            byte[] state2Create = InstanceEntities.CreateObject(id, typeHash, state2.Blob());
+            string label = monster?.Label ?? type.Split('/')[^1];
+            if (LiveViewer(player, area, instance) is { } viewer)
+            {
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = null;
+                try
                 {
-                    instance.ClearState(claimFlag);
-                    return;
+                    var state1 = new QuestObject(at.X, at.Y, info.Components, Rotation: facing, TransitionState: 1) { Awake = true };
+                    bool created = await SendWorldCreate(viewer, id,
+                        () => InstanceEntities.CreateObject(id, typeHash, state1.Blob()),
+                        $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) ({label} died)", wake: true);
+                    if (!created)
+                        return;
+                    instance.SetState(claimFlag);
+                    area.Objects.ReplaceCreate(id, state2Create,
+                        $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) (spectral hover idle)");
+                    ClearPendingSpectral(instance, type);
+                    int transitionable = QuestObject.TransitionableIndex(info.Components);
+                    if (transitionable >= 0 && CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
+                        && ReferenceEquals(viewer.Area, area))
+                    {
+                        await SendWorldRecord(viewer, id, InstanceEntities.TransitionableUpdate(id, (byte)transitionable, 2),
+                            $"0x02bc {type} 0x{id:x} spectral hover");
+                    }
                 }
-                int transitionable = QuestObject.TransitionableIndex(info.Components);
-                if (transitionable >= 0 && CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
-                    && ReferenceEquals(viewer.Area, area))
-                {
-                    await SendWorldRecord(viewer, id, InstanceEntities.TransitionableUpdate(id, (byte)transitionable, 2),
-                        $"0x02bc {type} 0x{id:x} spectral hover");
-                }
-                area.Objects.ReplaceCreate(id, state2Create,
+                finally { Program.ViewOf.Value = previousView; }
+            }
+            else
+            {
+                area.Objects.RecordSharedCreate(id, state2Create,
                     $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) (spectral hover idle)");
+                instance.SetState(claimFlag);
                 ClearPendingSpectral(instance, type);
             }
-            finally { Program.ViewOf.Value = previousView; }
         }
-        else
-        {
-            area.Objects.RecordSharedCreate(id, state2Create,
-                $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) (spectral hover idle)");
-            ClearPendingSpectral(instance, type);
-        }
+        finally { ExitInFlight(instance, type); }
     }
 
     /// <summary>Spawns any delayed spectral death hover whose <see cref="AreaDelay"/> or <c>kill.Later</c> was dropped
