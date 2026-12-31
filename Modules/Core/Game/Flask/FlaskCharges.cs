@@ -109,17 +109,23 @@ public static partial class Game
     // every-3-seconds gains and the flask uses run on their own tasks, and the client must see their revisions in order,
     // each with the flask's latest charges. `change` makes the change and returns what to send (removed ids and the changed
     // items), or null for nothing.
+    readonly record struct FlaskBarChange(
+        uint[] Removed,
+        List<InventoryItem> Changed,
+        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? FullCandidates = null,
+        IReadOnlyDictionary<uint, int>? Stats = null);
+
     public static Task ChangeFlaskBar(Player player,
         Func<PlayerInventories, (uint[] Removed, List<InventoryItem> Changed)?> change, Func<List<InventoryItem>, string> log,
         bool retainOutput = false) =>
-        ChangeFlaskBar(player, change, log, retainOutput, fullCandidates: null, getStats: null);
+        ChangeFlaskBar(player,
+            items => change(items) is { } done ? new FlaskBarChange(done.Removed, done.Changed) : null,
+            log, retainOutput);
 
     static async Task ChangeFlaskBar(Player player,
-        Func<PlayerInventories, (uint[] Removed, List<InventoryItem> Changed)?> change,
+        Func<PlayerInventories, FlaskBarChange?> change,
         Func<List<InventoryItem>, string> log,
-        bool retainOutput,
-        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates,
-        Func<IReadOnlyDictionary<uint, int>?>? getStats)
+        bool retainOutput)
     {
         await player.FlaskBarGate.WaitAsync();
         try
@@ -133,7 +139,7 @@ public static partial class Game
             FlaskOutput? previous;
             lock (packets) previous = packets.LastOrDefault();
             var result = change(items);
-            var fullTriggers = fullCandidates;
+            var fullTriggers = result?.FullCandidates;
             if (result is { Changed.Count: > 0 } changedResult)
                 foreach (var changed in changedResult.Changed)
                     if (before.TryGetValue(changed.Id, out var prevItem) && changed.Item.Charges > prevItem.Item.Charges
@@ -151,7 +157,7 @@ public static partial class Game
             {
                 if (fullTriggers.Count > 1)
                     fullTriggers.Sort((a, b) => a.Flask.X.CompareTo(b.Flask.X));
-                var stats = getStats?.Invoke();
+                var stats = result?.Stats;
                 foreach (var (flask, local) in fullTriggers)
                     QueueFullFlaskIfMatching(player, flask, local, ref stats);
             }
@@ -323,10 +329,10 @@ public static partial class Game
         int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + killIncrease);
         var resolved = character ??= PlayerStatValues(player);
         int Get(uint key) => resolved.GetValueOrDefault(key);
-        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)> fullCandidates = [];
         await ChangeFlaskBar(player, items =>
         {
             List<InventoryItem> changed = [];
+            List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates = null;
             var bar = items.Items(PlayerInventories.Flask);
             foreach (var candidate in gaining)
             {
@@ -349,7 +355,7 @@ public static partial class Game
                 if (!double.IsFinite(scaled) || scaled <= 0) continue;
                 if (flask.Item.Charges >= charges.MaxCharges)
                 {
-                    fullCandidates.Add((flask, local));
+                    (fullCandidates ??= []).Add((flask, local));
                     continue;
                 }
                 int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
@@ -359,10 +365,13 @@ public static partial class Game
                     changed.Add(done);
                 }
             }
-            return ([.. changed.Select(c => c.Id)], changed);
+            return changed.Count == 0 && fullCandidates is null
+                ? null
+                : new FlaskBarChange(changed.Count == 0 ? [] : [.. changed.Select(c => c.Id)],
+                    changed, fullCandidates, resolved);
         }, changed =>
             $"0x00c6 flasks: {string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}"))} charges ({why})",
-            retainOutput: false, fullCandidates, () => resolved);
+            retainOutput: false);
     }
 
     const uint ChaliceBlocksCharges = Stat.LocalUniqueOverflowingChaliceFlaskCannotGainFlaskChargesDuringFlaskEffect;

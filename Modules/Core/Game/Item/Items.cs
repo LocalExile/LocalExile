@@ -1889,14 +1889,13 @@ public static partial class Game
     public static Task GainFlaskCharges(Player player, int charges, string why)
     {
         if (charges != int.MaxValue) return GainFlaskCharges(player, (_, _) => charges, why);
-        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)> fullCandidates = [];
-        IReadOnlyDictionary<uint, int>? stats = null;
         return ChangeFlaskBar(player, items =>
         {
             var catalog = ItemsFor(player);
-            stats = PlayerStatValues(player);
+            var stats = PlayerStatValues(player);
             var changed = Flasks.Fill(items, catalog, charges, saveNow: false,
                 canGain: flask => CanGainFlaskCharges(player, flask, null, stats));
+            List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates = null;
             foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
             {
                 if (changed.Any(c => c.Id == flask.Id)) continue;
@@ -1905,12 +1904,15 @@ public static partial class Game
                 var local = FlaskLocalStats(player, flask.Item);
                 if (flask.Item.Charges >= FlaskCharges.Of(baseCharges, local).MaxCharges
                     && CanGainFlaskCharges(player, flask, local, stats))
-                    fullCandidates.Add((flask, local));
+                    (fullCandidates ??= []).Add((flask, local));
             }
-            return changed.Count > 0 ? ([.. changed.Select(c => c.Id)], changed) : null;
+            return changed.Count == 0 && fullCandidates is null
+                ? null
+                : new FlaskBarChange(changed.Count == 0 ? [] : [.. changed.Select(c => c.Id)],
+                    changed, fullCandidates, stats);
         }, changed =>
             $"0x00c6 flasks: {string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}"))} charges ({why})",
-            retainOutput: false, fullCandidates, () => stats);
+            retainOutput: false);
     }
 
     // A new character's class weapon lies on the ground a few cells from where it appears, as on the real game's Twilight

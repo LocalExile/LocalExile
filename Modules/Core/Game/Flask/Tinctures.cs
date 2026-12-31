@@ -622,17 +622,16 @@ public static partial class Game
     {
         if (grants is not { Count: > 0 }) return;
         var catalog = ItemsFor(player);
-        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)> fullCandidates = [];
-        IReadOnlyDictionary<uint, int>? character = null;
         await ChangeFlaskBar(player, items =>
         {
             var totals = new Dictionary<byte, int>();
             foreach (var (slot, charges) in grants)
                 if (charges > 0) totals[slot] = ActorScale.Saturate((long)totals.GetValueOrDefault(slot) + charges);
-            character = PlayerStatValues(player);
+            var character = PlayerStatValues(player);
             int Get(uint stat) => character.GetValueOrDefault(stat);
             int areaIncrease = MapFlaskChargeGain(player);
             List<InventoryItem> changed = [];
+            List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates = null;
             foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X).ToArray())
             {
                 if (flask.X > byte.MaxValue || !totals.TryGetValue((byte)flask.X, out int amount) || amount <= 0)
@@ -646,7 +645,7 @@ public static partial class Game
                 if (!double.IsFinite(scaled) || scaled <= 0) continue;
                 if (flask.Item.Charges >= charges.MaxCharges)
                 {
-                    fullCandidates.Add((flask, local));
+                    (fullCandidates ??= []).Add((flask, local));
                     continue;
                 }
                 int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
@@ -654,9 +653,13 @@ public static partial class Game
                     PlayerInventories.Flask, flask.Id, i => Flasks.Gain(i, charges, whole)) is { } done)
                     changed.Add(done);
             }
-            return changed.Count == 0 ? null : ([.. changed.Select(c => c.Id)], changed);
-        }, changed => $"0x00c6 adjacent tincture flask charges: {string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}"))}",
-            retainOutput: true, fullCandidates, () => character);
+            return changed.Count == 0 && fullCandidates is null
+                ? null
+                : new FlaskBarChange(changed.Count == 0 ? [] : [.. changed.Select(c => c.Id)],
+                    changed, fullCandidates, character);
+        }, changed => "0x00c6 adjacent tincture flask charges: "
+            + string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}")),
+            retainOutput: true);
     }
 
     // Extra flask effect granted by Nature's Concoction / Tincture Mastery 4 to flasks adjacent to an active tincture

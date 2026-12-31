@@ -974,16 +974,15 @@ public static partial class Game
             if (!Current() || player.Closed || player.LeavingArea || state.FlaskRewards.Count == 0) break;
             if (HardcoreProgressBlocked(player)) { state.FlaskRewards.Clear(); break; }
             reward = state.FlaskRewards[0];
-            List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)> fullCandidates = [];
-            IReadOnlyDictionary<uint, int>? playerStats = null;
             await ChangeFlaskBar(player, items =>
             {
                 if (player.Closed || player.LeavingArea || state.FlaskRewards.Count == 0 || !ReferenceEquals(state.FlaskRewards[0], reward)) return null;
                 state.FlaskRewards.RemoveAt(0);
-                playerStats = CharacterPlayerStats(player);
+                var playerStats = CharacterPlayerStats(player);
                 int Get(uint key) => playerStats.GetValueOrDefault(key);
                 int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + reward.KillGainIncrease);
                 var changed = new List<InventoryItem>();
+                List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates = null;
                 foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
                 {
                     if (ItemsFor(player).ByHash(flask.Item.TypeHash) is not { } type
@@ -998,7 +997,7 @@ public static partial class Game
                     if (!double.IsFinite(scaled) || scaled <= 0) continue;
                     if (flask.Item.Charges >= charges.MaxCharges)
                     {
-                        fullCandidates.Add((flask, local));
+                        (fullCandidates ??= []).Add((flask, local));
                         continue;
                     }
                     int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
@@ -1006,9 +1005,11 @@ public static partial class Game
                         PlayerInventories.Flask, flask.Id, item => Flasks.Gain(item, charges, whole)) is { } done)
                         changed.Add(done);
                 }
-                return ([.. changed.Select(i => i.Id)], changed);
-            }, _ => "0x00c6 flask charges (accepted minion kill)",
-                retainOutput: true, fullCandidates, () => playerStats);
+                return changed.Count == 0 && fullCandidates is null
+                    ? null
+                    : new FlaskBarChange(changed.Count == 0 ? [] : [.. changed.Select(i => i.Id)],
+                        changed, fullCandidates, playerStats);
+            }, _ => "0x00c6 flask charges (accepted minion kill)", retainOutput: true);
             if (!Current() || state.FlaskRewards.Count > 0 && ReferenceEquals(state.FlaskRewards[0], reward)) return;
         }
         long revision, account;
