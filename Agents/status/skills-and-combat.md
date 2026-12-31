@@ -22,6 +22,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Death clears timed charges and a volley consumes its arrows once, even during party stat updates.
 - Charge spends respect raised minimums and record the loss before callbacks can grant another charge.
+- Charge gains, spends and expiry update stats at rest. See [skills](../docs/protocol/11-skills.md) §15.
 - Charge bonuses and displayed counts use the same stat inputs during overlapping party stat updates.
 
 - Party members can rebuild their charge stats concurrently during a Game module reload.

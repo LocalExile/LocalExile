@@ -288,7 +288,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Rose Petals stay scoped to the Memory map instance, never showing in Hideouts, Towns or non-Memory maps.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
   Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112; the Brine King checked live,
-  Varhesh and The Hollow Lady in a scripted client run; other bosses and claiming the reward not checked live),
+  Varhesh and The Hollow Lady in a scripted client run, the Crucible's held bosses and releases live; other bosses,
+  claiming the reward and the Crucible in a party not checked live),
   Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
   Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement; the Zealot's Vault offers
@@ -483,8 +484,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Client checks cover Farric Hellion fire spray, the Farric Ursa ambush and Saqawine Retch corpse consumption.
   In Craiceann's Cove the boss burrows between path markers, emerges, roars and summons up to six
   rewardless minions. The shared burrow state seals the Cove entrance until the boss surfaces.
-  The regular cave exit stays available. Killing the boss drains the pool and opens the shortcut
-  for the instance. The seal and drain timing are estimates.
+  The cave's way back stays available and its unpaired disabled gate stays hidden.
+  Killing the boss drains the pool for the instance.
+  The seal and drain timing are estimates.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),

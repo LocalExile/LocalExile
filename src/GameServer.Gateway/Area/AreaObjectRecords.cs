@@ -406,6 +406,17 @@ public sealed class AreaObjectRecords(GameArea area)
                 return;
             }
             if (!objects.TryGetValue(entity, out var records)) return;
+            // An update reaching a client that has not had this lifetime's create (one written to a player who entered
+            // before the area's replay brought them the object) still goes into the replay, but does not count that
+            // player as having the object: Join would then leave its create out. A framed create counts through its
+            // WorldObject before the frame publishes it, as in the check above.
+            if ((target?.AreaSequence ?? recipient.Connection.AreaCreateOf(entity)) != records[0].CreateSequence
+                && directRecipients.GetValueOrDefault(entity)?.Contains(recipient) != true)
+            {
+                if (!initial || records.Initializer == target?.Sequence)
+                    StoreLocked(records, record, fromAreaDelta: false, initial);
+                return;
+            }
             RememberLocked(recipient, records[0].CreateSequence, copy);
             BumpDirectKeys(recipient, entity, copy);
             if (initial) recipient.Connection.NoteInitialPresented(entity, records[0].CreateSequence);

@@ -12,12 +12,16 @@ public static class BestiaryCove
     const string Pool = "Metadata/MiscellaneousObjects/Bestiary/BestiaryCrabBossWaterBlockage";
     static readonly string Drained = Quests.InstanceFlag("bestiary:cove-drained");
 
-    // crab_1.tgr marks the cave's transition_up as teleport3disabled. The paired exit stays usable.
+    // crab_1.tgr gives the cave a third gate, teleport3disabled, with no gate it pairs with; no opener is known (none
+    // in crab_1.tgr or the Bestiary .ot files). The cave's way back up is teleport1. A disabled gate is shown unless a
+    // rule keeps it shut; this flag is never set, so the third gate stays hidden. The rule hides every disabled gate in
+    // the area, and this is the Cove's only one.
+    static readonly string CaveGateNeverSet = Quests.InstanceFlag("bestiary:cove-cave-gate");
     internal sealed class Gates : Quests.Act
     {
         public override int Number => 1;
         public override IReadOnlyList<Quests.Quest> Table { get; } =
-            [new Quests.Quest("bestiary-cove") { new Quests.DisabledTeleportRule(AreaId, Drained) }];
+            [new Quests.Quest("bestiary-cove") { new Quests.DisabledTeleportRule(AreaId, CaveGateNeverSet) }];
     }
 
     sealed class View(uint id, int x, int y, byte component, SpawnedMonster? boss)
@@ -106,7 +110,6 @@ public static class BestiaryCove
         view.Faded = true;
         await Private(p, () => SendWorldRecord(p, view.Id,
             InstanceEntities.TransitionableUpdate(view.Id, view.Component, 2), "Craiceann pool fadeout"));
-        await UpdateShownTransitions(p, "Craiceann defeated");
     }
 
     public static void Clear()
@@ -138,30 +141,25 @@ public static class BestiaryCove
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Layout.Id != AreaId) return false;
         var gates = player.Layout.AreaTransitions;
         var (_, self) = gates.FirstOrDefault(g => g.Id == use.TargetId);
-        if (self?.TeleportTo is null) return false;
-        // teleport2 is the arena mouth. teleport3 has no partner and otherwise returns to its own room.
-        // The cave's regular return (teleport1) and the raft never depend on the water.
-        bool entering = self.TeleportNumber == 2;
-        if (!entering && (!self.LayoutDisabled || self.TeleportNumber != 3)) return false;
+        // teleport2 is the arena mouth, sealed while the boss is under the sand. The cave's way back (teleport1) and
+        // the raft never depend on the water.
+        if (self?.TeleportTo is null || self.TeleportNumber != 2) return false;
         if (!TransitionShown(player, use.TargetId, self)) return true;
-        Views.TryGetValue(player, out var pool);
-        if (pool is not null && !pool.Faded) ResolveBoss(player, pool);
-        if (entering && (pool is null || pool.Faded)) return false;
-        bool Closed() => entering && pool is { Sealed: true };
+        if (!Views.TryGetValue(player, out var pool) || pool.Faded) return false;
+        ResolveBoss(player, pool);
+        bool Closed() => pool.Sealed;
         if (Closed()) return true;
-        var exit = entering ? self : gates.FirstOrDefault(g => g.Transition.TeleportNumber == 1).Transition;
-        if (exit?.TeleportTo is null) return false;
         var near = player.Layout.Near((self.GridX, self.GridY));
         if (!TryBeginObjectWalk(player, at, near.X, near.Y, 13, out var walk)) return true;
         if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
         if (!PlayerWalk.InWalkUpRange(walk.Stop, near, 13)) return true;
-        var (tx, ty) = GateArrival(player.Layout, exit);
+        var (tx, ty) = GateArrival(player.Layout, self);
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea || player.PlayerLife == 0
                 || !PlayerActionCurrent(player, walk.Action) || Closed()) return true;
             player.Walk.Teleport(tx, ty, ProjectileWorldTime(player));
-            RememberLocalGateCheckpoint(player, exit, walk.Stop, (tx, ty));
+            RememberLocalGateCheckpoint(player, self, walk.Stop, (tx, ty));
         }
         await SendTransitionFade(player, (tx, ty), $"Craiceann's Cove gate 0x{use.TargetId:x}");
         if (player.Connection.WorldOutput.Closed) return true;
