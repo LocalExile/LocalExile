@@ -747,7 +747,8 @@ public static partial class MapStrongboxes
                         if (Runner() is not { } mover) break;
                         current = mover;
                         double wait = deadline - AreaTime(current);
-                        if (wait > 0) await Delay(current, wait);                        if (!SourceLive()) break;
+                        if (wait > 0) await Delay(current, wait);
+                        if (!SourceLive()) break;
                         // Read the runner again after the wait: the opener may have left and a peer become the
                         // runner, so the member list and the seek follow the new one.
                         if (Runner() is not { } after) break;
@@ -791,7 +792,8 @@ public static partial class MapStrongboxes
                         {
                             if (active.Phase == 1) area.Explosions[box.Index] = (box.Cycle, explosion);
                             // The corpses are the box's area's: not those of wherever an opener went during the wait.
-                            if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);                        }
+                            if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);
+                        }
                     }
                     finally { area.Gate.Release(); }
                     break;
@@ -1259,7 +1261,6 @@ public static partial class MapStrongboxes
                 }
             }
         }
-
 
         if (runner() is { } opening) await AreaDelay(opening, VaalFissureFirstLegDelay, stopping);
         for (int leg = 0; leg <= repeats; leg++)
