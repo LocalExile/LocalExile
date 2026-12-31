@@ -81,8 +81,15 @@ This flag remains set at zero effective cost, zero capacity and zero current sou
 Removing or explicitly zeroing an override does not change the flag or refill the resource.
 The property defaults false; ordinary Fireball, default attacks and support records retain their existing bytes.
 No extraction dependency or generated file changes, so the extraction manifest needs no version bump.
-Native construction `0x141eeddf2..0x141eede14` sets base cost, raw stored uses and the selected multiplier.
-Getter `0x141eeef80` reads the following keys, whose names come from the Stats table:
+Native construction `0x141eeddf2..0x141eede14` sets base cost (`+0xe8`), raw stored uses (`+0xec`), and caches the
+selected multiplier (`+0xf0`, read from `[rbp+0xb8]` at `0x14219df86..0x14219dfa9`). Getter `0x141eeef80` reads `+0xf0`
+rather than re-reading keys 19748/19749 from the stat map; only 14270 (`NoSouls`) and 14089 (`FinalPercent`) are read
+dynamically from `[this+0x138]`. `SkillStatDeltasAtGate` forces a `0x20` replacement whenever `15801` or the selected
+multiplier (`19749` for aura, `19748` for non-aura) changes so `+0xf0` and `0x141eeef80` stay current. When the
+effective multiplier is `<= -100` (e.g. legacy Soul Catcher), `0x20` alone cleared `SOULS: 0/0` (confirming
+`0x141eeef80` returned `0`) yet casting remained blocked by `[Not enough souls]`; projecting `14270 = 1` also clears
+that separate (still-unmapped) client cast check (#2792).
+Keys involved (names from the Stats table):
 
 - 14270: `virtual_vaal_skill_require_no_souls_per_use`.
 - 19748: `virtual_non_aura_vaal_skill_soul_requirement_multipler`.
@@ -106,7 +113,8 @@ The server uses long arithmetic for the first stage and a widened product for th
 It saturates the result and the capacity to `int.MaxValue` instead of emulating signed native overflow.
 Native parity is not claimed for out-of-range developer inputs.
 Only these proved cost inputs are combined from current character and resolved skill/support stats.
-Explicit developer values, including zero, retain final precedence and are also published on the skill record.
+Explicit developer values, including zero, retain final precedence and are also published on the skill record
+(exception: an absent or explicit `0` on `14270` is projected as `1` when the effective multiplier is `<= -100`, #2792).
 The aura selector uses each instance's ActiveSkills Aura type and accepted support AddedActiveSkillTypes.
 It does not require an ordinary stat-set entry and does not inherit the caster's global selector.
 An explicit developer selector replacement deliberately applies to every instance, including explicit zero.
