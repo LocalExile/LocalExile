@@ -574,6 +574,7 @@ public static partial class MapTorment
         var (mods, stats) = grip ? RollGrip(player, spirit, Random.Shared) : TormentCatalog.Roll(spirit.Touch, Random.Shared);
         if (grip) LoseSoulsOnPossession(player.Area, id, m, now);
         var before = m.Effects;
+        var beforeMods = m.Mods.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
         InvalidateRemnantAuraRoster(player.Area);
         Show(player, area, id, m, mark =>
@@ -587,11 +588,11 @@ public static partial class MapTorment
             foreach (uint stat in DropStatIds)
                 if (stats.GetValueOrDefault(stat) is int value and not 0) mark.DropStats[stat] = mark.DropStats.GetValueOrDefault(stat) + value;
         }, refresh: true);
-        QueueDerivedStats(player, area, id, m, before, now);
+        QueueDerivedStats(player, area, id, m, before, beforeMods, now);
         Console.WriteLine($"[torment] {(grip ? "possessed" : "touched")} 0x{id:x} {m.Variety?.Id} ({m.Rarity}) by {spirit.Variety}");
     }
 
-    static void QueueDerivedStats(Player player, Area area, uint id, SpawnedMonster monster, MonsterModEffects before, double appliedAt)
+    static void QueueDerivedStats(Player player, Area area, uint id, SpawnedMonster monster, MonsterModEffects before, MonsterModEffects beforeMods, double appliedAt)
     {
         if (PendingDerivedStats.TryGetValue(monster, out _)) return;
         PendingDerivedStats.GetValue(monster, static _ => new object());
@@ -610,9 +611,9 @@ public static partial class MapTorment
                 monster.Life = (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)monster.MaxLife / Math.Max(1, oldMaximum)), 1, monster.MaxLife);
                 world.Life.Changed(id, InstanceProtocol.LifeReasonHit);
             }
-            if (after.MovementPct != before.MovementPct)
-                monster.Walk.SetSpeed(monster.Walk.Speed * (100.0 + after.MovementPct)
-                    / Math.Max(1, 100.0 + before.MovementPct), ReferenceEquals(player.Area, world) ? AreaTime(player) : appliedAt);
+            if (monster.Mods.Effects.MovementPct != beforeMods.MovementPct)
+                monster.Walk.SetSpeed(monster.Walk.Speed * (100.0 + monster.Mods.Effects.MovementPct)
+                    / Math.Max(1, 100.0 + beforeMods.MovementPct), ReferenceEquals(player.Area, world) ? AreaTime(player) : appliedAt);
             if (oldScale != newScale || after[Stat.MaximumLifePctToAddAsMaximumEnergyShield] != before[Stat.MaximumLifePctToAddAsMaximumEnergyShield]
                 || after[Stat.MaximumEnergyShieldPlusPct] != before[Stat.MaximumEnergyShieldPlusPct])
             {
