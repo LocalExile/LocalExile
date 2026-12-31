@@ -1317,8 +1317,6 @@ static partial class QuestobjectsRules
                     || live is null || !ReferenceEquals(live.Area, startArea))
                 {
                     RetirePusBubbleInArea(startArea, instance, id, "retired after stale spawn");
-                    if (!ReferenceEquals(player.Area, startArea))
-                        RetirePusBubbleInArea(player.Area, instance, id, "retired after stale spawn");
                     return;
                 }
 
