@@ -29,6 +29,11 @@ public sealed class HeistCacheEncounter
         public string Stage = "closed";
         /// <summary>The instance's persisted monster pack. Zero means no guards have been placed.</summary>
         public int GuardPack;
+        /// <summary>Chest metadata path (<see cref="HeistCacheTables.IndoorPath"/> indoors,
+        /// <see cref="HeistCacheTables.Path"/> outdoors, or <see cref="HeistCacheTables.RampartsPath"/> in 2_8_1).</summary>
+        public string Path = HeistCacheTables.Path;
+        /// <summary>Facing angle in radians (e.g. Ramparts authored cache rotation from <c>secret_1.arm</c>).</summary>
+        public float Rotation;
         /// <summary>The area this box was last created in, so a re-made area is shown it again.</summary>
         public object? Shown;
     }
@@ -52,11 +57,13 @@ public sealed class HeistCacheEncounter
             foreach (var part in text.Split(';', StringSplitOptions.RemoveEmptyEntries))
             {
                 var f = part.Split(',');
-                if (f.Length is 5 or 6 && uint.TryParse(f[0], out uint id) && int.TryParse(f[1], out int x)
+                if (f.Length is >= 5 and <= 8 && uint.TryParse(f[0], out uint id) && int.TryParse(f[1], out int x)
                     && int.TryParse(f[2], out int y) && int.TryParse(f[3], out int level))
                 {
-                    int guard = f.Length == 6 && int.TryParse(f[5], out int pack) ? pack : 0;
-                    state.Boxes.Add(new Box { Id = id, Cell = (x, y), Level = level, Stage = f[4], GuardPack = guard });
+                    int guard = f.Length >= 6 && int.TryParse(f[5], out int pack) ? pack : 0;
+                    string path = f.Length >= 7 && !string.IsNullOrEmpty(f[6]) ? f[6] : HeistCacheTables.Path;
+                    float rotation = f.Length >= 8 && float.TryParse(f[7], System.Globalization.CultureInfo.InvariantCulture, out float rot) ? rot : 0f;
+                    state.Boxes.Add(new Box { Id = id, Cell = (x, y), Level = level, Stage = f[4], GuardPack = guard, Path = path, Rotation = rotation });
                 }
             }
         if (state.Boxes.Count > 0) state.Placed = true;
@@ -77,9 +84,11 @@ public sealed class HeistCacheEncounter
     /// <summary>Whether this instance has any Smuggler's Cache (placed now or restored from its kept state).</summary>
     public bool Present(Player player) => Existing(player) is { Boxes.Count: > 0 };
 
+    static string ResolvePath(Box box) => string.IsNullOrEmpty(box.Path) ? HeistCacheTables.Path : box.Path;
+
     void Save(Player player, State state) =>
         player.Instance.ContentState[StateKey] = string.Join(";", state.Boxes.Select(
-            b => $"{b.Id},{b.Cell.X},{b.Cell.Y},{b.Level},{b.Stage},{b.GuardPack}"));
+            b => $"{b.Id},{b.Cell.X},{b.Cell.Y},{b.Level},{b.Stage},{b.GuardPack},{ResolvePath(b)},{b.Rotation.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}"));
 
     static int GuaranteedCaches(Player player) => MapModsOf(player)?.Get(Stat.MapSpawnHeistSmugglersCache) ?? 0;
     static bool GuardedCaches(Player player) => MapModsOf(player)?.Get(Stat.MapSupporterHeistCache) > 0;
@@ -146,11 +155,28 @@ public sealed class HeistCacheEncounter
     {
         var player = area.Player;
         var takenCells = area.Taken.ToList();
-        for (int i = 0; i < count; i++)
+        int remaining = count;
+
+        // Act 8 Sarn Ramparts (2_8_1) authors a Smuggler's Cache in secret_1.arm (Chests row 2046).
+        if (remaining > 0 && player.Layout.Id == RampartsAreaId
+            && player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == HeistCacheTables.RampartsPath) is { } authored)
+        {
+            var authoredCell = (authored.X, authored.Y);
+            takenCells.Add(authoredCell);
+            var box = new Box { Cell = authoredCell, Level = area.Level, Path = HeistCacheTables.RampartsPath, Rotation = authored.Rotation };
+            state.Boxes.Add(box);
+            await Present(player, box);
+            if (GuardedCaches(player)) await SpawnGuards(player, state, box);
+            Save(player, state);
+            remaining--;
+        }
+
+        string cachePath = HeistCacheTables.PathForArea(player.Layout.Id);
+        for (int i = 0; i < remaining; i++)
         {
             if (AreaPopulation.EncounterSpot(area, takenCells, rng, HeistCacheTables.PlaceApart) is not { } cell) break;
             takenCells.Add(cell);
-            var box = new Box { Cell = cell, Level = area.Level };
+            var box = new Box { Cell = cell, Level = area.Level, Path = cachePath };
             state.Boxes.Add(box);
             await Present(player, box);
             if (GuardedCaches(player)) await SpawnGuards(player, state, box);
@@ -229,10 +255,13 @@ public sealed class HeistCacheEncounter
     /// ObjectMagicProperties 08 00 00 00; 36: 01 InteractionAction; 37: 00 MinimapIcon; 38: 00 tasks. No StateMachine
     /// segment: the cache's own component list has none, and a create that lists more would shift every later field.
     /// </summary>
-    public static byte[] CreateBody((int X, int Y) cell, int level, bool opened)
+    public static byte[] CreateBody((int X, int Y) cell, int level, bool opened) =>
+        CreateBody(cell, level, opened, 0f);
+
+    public static byte[] CreateBody((int X, int Y) cell, int level, bool opened, float rotation)
     {
         var w = new BlobWriter().U8(0).U8(0);
-        w.I32(cell.X).I32(cell.Y).F32(0).U16(0).U8(0x01).U8(0x00); // Positioned: 0x01 at offset 16 [measured]
+        w.I32(cell.X).I32(cell.Y).F32(rotation).U16(0).U8(0x01).U8(0x00); // Positioned: 0x01 at offset 16 [measured]
         w.U8(0x00);                                               // Animated: the type's own model
         w.U8(opened ? (byte)1 : (byte)0).U8((byte)Math.Clamp(level, 0, 255)).U8(0); // Chest: opened@19, level@20
         w.U8(0x00).U32(0).U32(0x40400000).U8(0x01);               // Stats: 0 pairs + tail [measured]
@@ -251,12 +280,13 @@ public sealed class HeistCacheEncounter
         player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true,
             collisionRadius: null, blocks: null, phased: true);
         bool opened = box.Stage == "open";
+        string path = ResolvePath(box);
         // CreateInWakeZone already appends the wake bytes, so no wake: true here or the wake goes out twice. The factory
         // builds the bytes afresh for each client.
         await SendWorldCreate(player, box.Id, () =>
-            InstanceEntities.CreateInWakeZone(box.Id, InstanceEntities.ObjectTypeHash(HeistCacheTables.Path),
-                CreateBody(box.Cell, box.Level, opened)),
-            $"Smuggler's Cache 0x{box.Id:x} level {box.Level} at {box.Cell} ({box.Stage})");
+            InstanceEntities.CreateInWakeZone(box.Id, InstanceEntities.ObjectTypeHash(path),
+                CreateBody(box.Cell, box.Level, opened, box.Rotation)),
+            $"Smuggler's Cache ({path.Split('/')[^1]}) 0x{box.Id:x} level {box.Level} at {box.Cell} ({box.Stage})");
         box.Shown = player.Area;
     }
 
@@ -325,7 +355,13 @@ public sealed class HeistCacheEncounter
         {
             // The icon's index in the type's component list (6 is InteractionAction: the client crashed with a
             // Buffer Underflow on the click).
-            int miIdx = QuestObjectTypes.Find(HeistCacheTables.Path)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
+            string path = ResolvePath(box);
+            string parentPath = path == HeistCacheTables.RampartsPath
+                ? HeistCacheTables.RampartsParentPath
+                : HeistCacheTables.ParentPath;
+            int miIdx = (QuestObjectTypes.Find(path) ?? QuestObjectTypes.Find(parentPath)
+                ?? QuestObjectTypes.Find(HeistCacheTables.ParentPath))
+                ?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
             if (miIdx >= 0)
                 await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, (byte)miIdx), null);
             await ChestAnimations.Open(player, box.Id);
@@ -435,7 +471,7 @@ public sealed class HeistCacheEncounter
 
         ramparts = isCampaign && player.Layout.Id == RampartsAreaId && !player.Character.HasQuestFlag(RampartsCacheFlag);
 
-        GameEvents.RunChestDrops(player, "heist_cache", HeistCacheTables.Path, drops);
+        GameEvents.RunChestDrops(player, "heist_cache", ResolvePath(box), drops);
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();
         foreach (var drop in ItemDrops.Stacked(drops))
         {
