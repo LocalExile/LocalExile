@@ -207,7 +207,7 @@ public sealed class ExpeditionModule : IModule
                 uint id = player.TakeObjectId();
                 string? model = string.IsNullOrEmpty(o.Model) || o.Model == stashInfo.AnimatedModel ? null : o.Model;
                 var blob = new QuestObject(o.X, o.Y, stashInfo.Components, o.Rotation,
-                    float.IsNaN(o.Z) ? null : o.Z, model)
+                    !float.IsFinite(o.Z) ? null : o.Z, model)
                 {
                     StateMachine = TownStashStates.Set("interactable", 0),
                     InteractionFlags = 1,
@@ -256,7 +256,7 @@ public sealed class ExpeditionModule : IModule
             uint doodadId = player.TakeObjectId();
             string? doodadModel = string.IsNullOrEmpty(o.Model) || o.Model == info.AnimatedModel ? null : o.Model;
             var doodadBlob = new QuestObject(o.X, o.Y, info.Components, o.Rotation,
-                float.IsNaN(o.Z) ? null : o.Z, doodadModel)
+                !float.IsFinite(o.Z) ? null : o.Z, doodadModel)
             {
                 Scale = float.IsFinite(o.Scale) && o.Scale > 0f ? o.Scale : 1f,
                 Flipped = o.Mirrored,

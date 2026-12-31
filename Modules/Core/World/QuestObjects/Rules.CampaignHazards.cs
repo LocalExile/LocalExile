@@ -365,7 +365,9 @@ static partial class QuestobjectsRules
             if (f.Length == 10 && uint.TryParse(f[0], out uint id) && int.TryParse(f[1], out int x)
                 && int.TryParse(f[2], out int y)
                 && float.TryParse(f[3], System.Globalization.CultureInfo.InvariantCulture, out float rot)
+                && float.IsFinite(rot)
                 && float.TryParse(f[4], System.Globalization.CultureInfo.InvariantCulture, out float scale)
+                && float.IsFinite(scale) && scale > 0f
                 && byte.TryParse(f[6], out byte trIdx) && int.TryParse(f[8], out int miIdx)
                 && ReferenceEquals(player.Area.Delta.ViewerOf(id, player), player))
             {
@@ -482,7 +484,7 @@ static partial class QuestobjectsRules
                 string? model = string.IsNullOrEmpty(sw.Model) || sw.Model == switchInfo.AnimatedModel
                     ? null : sw.Model;
                 var blob = new QuestObject(sw.X, sw.Y, switchInfo.Components, sw.Rotation,
-                    float.IsNaN(sw.Z) ? null : sw.Z, model, TransitionState: state)
+                    !float.IsFinite(sw.Z) ? null : sw.Z, model, TransitionState: state)
                 {
                     InteractionFlags = opened ? (byte)0 : (byte)1,
                     HideMinimapIcon = opened,
@@ -524,7 +526,7 @@ static partial class QuestobjectsRules
                     ? null : effectiveModel;
                 float scale = float.IsFinite(door.Scale) && door.Scale > 0f ? door.Scale : 1f;
                 var blob = new QuestObject(door.X, door.Y, doorInfo.Components, door.Rotation,
-                    float.IsNaN(door.Z) ? null : door.Z, wireModel, TransitionState: state, Blocked: !opened)
+                    !float.IsFinite(door.Z) ? null : door.Z, wireModel, TransitionState: state, Blocked: !opened)
                 {
                     InteractionFlags = 0,
                     HideMinimapIcon = opened,
@@ -707,6 +709,9 @@ static partial class QuestobjectsRules
         }
     }
 
+    const int MaxPendingCausewayCascades = 64;
+    const double CausewayCascadeSlotCooldownSeconds = 0.5;
+
     static (Dictionary<int, List<int>> Outgoing, HashSet<int> HasIncoming) BuildCausewayCascadeGraph(
         List<PlacedLink> links, Dictionary<int, int> byRoomIndex)
     {
@@ -716,7 +721,8 @@ static partial class QuestobjectsRules
         {
             if (link.Name is not ("delay" or "delayed" or "next")) continue;
             if (!byRoomIndex.TryGetValue(link.From, out int fromSlot)
-                || !byRoomIndex.TryGetValue(link.To, out int toSlot))
+                || !byRoomIndex.TryGetValue(link.To, out int toSlot)
+                || fromSlot == toSlot)
                 continue;
             if (!outgoing.TryGetValue(fromSlot, out var targets)) outgoing[fromSlot] = targets = [];
             if (!targets.Contains(toSlot)) targets.Add(toSlot);
@@ -918,14 +924,26 @@ static partial class QuestobjectsRules
             }
 
             var pendingCascade = new List<(int Slot, double FireAt)>();
+            var cascadeQueuedUntil = new double[placed.Count];
             var proximityReadyAt = new double[placed.Count];
 
             void EnqueueCascade(int sourceSlot, double firedAt)
             {
                 if (!outgoing.TryGetValue(sourceSlot, out var nextSlots)) return;
-                foreach (int targetSlot in nextSlots)
-                    if (placed[targetSlot].Trap.Type == CausewayTriggeredArrowTrap)
-                        pendingCascade.Add((targetSlot, firedAt + CausewayCascadeDelaySeconds));
+                double fireAt = firedAt + CausewayCascadeDelaySeconds;
+                for (int i = 0; i < nextSlots.Count; i++)
+                {
+                    int targetSlot = nextSlots[i];
+                    if (targetSlot == sourceSlot
+                        || placed[targetSlot].Trap.Type != CausewayTriggeredArrowTrap)
+                        continue;
+                    if (pendingCascade.Count >= MaxPendingCausewayCascades)
+                        break;
+                    if (fireAt < cascadeQueuedUntil[targetSlot])
+                        continue;
+                    cascadeQueuedUntil[targetSlot] = fireAt + CausewayCascadeSlotCooldownSeconds;
+                    pendingCascade.Add((targetSlot, fireAt));
+                }
             }
 
             double start = AreaTime(player) + 1.0;

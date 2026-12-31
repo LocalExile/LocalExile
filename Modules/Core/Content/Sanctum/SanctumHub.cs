@@ -264,17 +264,22 @@ public sealed class SanctumHub
     async Task EnsureFellshrineEntranceAsync(Player player)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        var startArea = player.Area;
+        var startInstance = player.Instance;
+        bool StillInArea() => !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
+            && ReferenceEquals(player.Area, startArea) && ReferenceEquals(player.Instance, startInstance);
+
         int open = IsFellshrineSanctumOpen(player) ? 1 : 0;
-        var state = new FellshrineState { Area = new WeakReference<GameArea>(player.Area), Open = open };
+        var state = new FellshrineState { Area = new WeakReference<GameArea>(startArea), Open = open };
         _fellshrine.AddOrUpdate(player, state);
-        player.Instance?.ContentState.TryRemove(FellshrineBlockerKeyPrefix + player.Id, out _);
+        startInstance?.ContentState.TryRemove(FellshrineBlockerKeyPrefix + player.Id, out _);
 
         var roomObjects = player.Layout.Level?.RoomObjects;
         if (roomObjects is null || roomObjects.Count == 0) return;
 
         foreach (var o in roomObjects)
         {
-            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+            if (!StillInArea()) return;
             bool isBlocker = o.Type == FellshrineBlockerType;
             if (!isBlocker && o.Type is not (FellshrineMarkerType or FellshrineMarker2Type)) continue;
             if (QuestObjectTypes.Find(o.Type) is not { } info
@@ -285,7 +290,7 @@ public sealed class SanctumHub
             string? model = isBlocker && !string.IsNullOrEmpty(o.Model) && o.Model != info.AnimatedModel
                 ? o.Model : null;
             var obj = new QuestObject(o.X, o.Y, info.Components, o.Rotation,
-                float.IsNaN(o.Z) ? null : o.Z, model)
+                !float.IsFinite(o.Z) ? null : o.Z, model)
             {
                 StateMachine = isBlocker ? FellshrineBlockerStates.Set("open", open) : null,
                 Scale = float.IsFinite(o.Scale) && o.Scale > 0f ? o.Scale : 1f,
@@ -303,11 +308,12 @@ public sealed class SanctumHub
                 sent = await SendWorldCreate(player, id, () => packet, label, wake: true, awaitBirth: false);
             }
             finally { Program.ViewOf.Value = prevView; }
+            if (!StillInArea()) return;
             if (sent && isBlocker)
             {
                 state.BlockerId = id;
                 state.Open = open;
-                if (player.Instance is { } inst)
+                if (startInstance is { } inst)
                     inst.ContentState[FellshrineBlockerKeyPrefix + player.Id] = $"{id},{open}";
             }
         }
@@ -352,6 +358,8 @@ public sealed class SanctumHub
 
     static async Task SendFellshrineOpenAsync(Player player, FellshrineState state, int want)
     {
+        var startArea = player.Area;
+        var startInstance = player.Instance;
         var info = QuestObjectTypes.Find(FellshrineBlockerType);
         int smIndex = info is null ? 3 : ComponentIndex(info.Components, "StateMachine");
         byte[] packet = InstanceEntities.StateMachineUpdate(state.BlockerId, (byte)Math.Max(0, smIndex),
@@ -365,10 +373,11 @@ public sealed class SanctumHub
                 $"0x02bc SanctumFellshrineBlocker 0x{state.BlockerId:x} open={want}");
         }
         finally { Program.ViewOf.Value = prevView; }
-        if (admitted)
+        if (admitted && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
+            && ReferenceEquals(player.Area, startArea) && ReferenceEquals(player.Instance, startInstance))
         {
             state.Open = want;
-            if (player.Instance is { } inst)
+            if (startInstance is { } inst)
                 inst.ContentState[FellshrineBlockerKeyPrefix + player.Id] = $"{state.BlockerId},{want}";
         }
     }
