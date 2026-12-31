@@ -105,18 +105,6 @@ public sealed partial class RyslathaEncounter : IEncounter
         return false;
     }
 
-    static Player? LiveViewer(Player preferred, GameArea area)
-    {
-        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
-            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
-            return preferred;
-        foreach (var p in preferred.Instance.PlayersSnapshot)
-            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
-                && p.Connection.PlayerSent && !Program.OutputEnded(p))
-                return p;
-        return null;
-    }
-
     ArenaHazards.Exposure ExposureFor(Player player) =>
         chaosExposures.TryGetValue(player, out var exposure) ? exposure : chaosExposures[player] = new();
 
@@ -194,6 +182,8 @@ public sealed partial class RyslathaEncounter : IEncounter
             effects.Clear();
             hits.Clear();
             pools.Clear();
+            livingNests.Clear();
+            livingPlayers.Clear();
 
             void Retire(GameArea current)
             {
@@ -660,48 +650,52 @@ public sealed partial class RyslathaEncounter : IEncounter
         {
             if (eggs.Count == 0) return;
             livingPlayers.Clear();
-            foreach (var p in runner.Frames.Players())
+            try
             {
-                if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
-                    || !ReferenceEquals(p.Instance, runner.Instance))
-                    continue;
-                if (p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p))
-                    livingPlayers.Add(p);
-            }
-            for (int i = eggs.Count - 1; i >= 0; i--)
-            {
-                var egg = eggs[i];
-                if (!runner.Area.Monsters.TryGetValue(egg.Id, out var em) || !Alive(em))
+                foreach (var p in runner.Frames.Players())
                 {
+                    if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
+                        || !ReferenceEquals(p.Instance, runner.Instance))
+                        continue;
+                    if (p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p))
+                        livingPlayers.Add(p);
+                }
+                for (int i = eggs.Count - 1; i >= 0; i--)
+                {
+                    var egg = eggs[i];
+                    if (!runner.Area.Monsters.TryGetValue(egg.Id, out var em) || !Alive(em))
+                    {
+                        eggs.RemoveAt(i);
+                        continue;
+                    }
+                    bool close = false;
+                    for (int pi = 0; pi < livingPlayers.Count; pi++)
+                    {
+                        if (Distance(livingPlayers[pi].Walk.Position(now), egg.At) <= 7)
+                        {
+                            close = true;
+                            break;
+                        }
+                    }
+                    if (!close && now < egg.DetonateAt) continue;
                     eggs.RemoveAt(i);
-                    continue;
-                }
-                bool close = false;
-                for (int pi = 0; pi < livingPlayers.Count; pi++)
-                {
-                    if (Distance(livingPlayers[pi].Walk.Position(now), egg.At) <= 7)
+                    await RetireMonsters(runner, [egg.Id]);
+                    await SpawnTimedEffect(runner, effects, egg.At, EggExplodeArt, now + 1.2, scale: 1.2f);
+                    pools.Add(new(egg.At, now + 5.5, 8.0));
+                    var atk = Infesting(runner, boss, 6894, ElementalSpellAttack(boss, DamageType.Chaos, 1.15, 11));
+                    for (int pi = 0; pi < livingPlayers.Count; pi++)
                     {
-                        close = true;
-                        break;
+                        var p = livingPlayers[pi];
+                        try
+                        {
+                            await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, egg.At) <= 11,
+                                () => !Stopped && Alive(boss));
+                        }
+                        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
                     }
-                }
-                if (!close && now < egg.DetonateAt) continue;
-                eggs.RemoveAt(i);
-                await RetireMonsters(runner, [egg.Id]);
-                await SpawnTimedEffect(runner, effects, egg.At, EggExplodeArt, now + 1.2, scale: 1.2f);
-                pools.Add(new(egg.At, now + 5.5, 8.0));
-                var atk = Infesting(runner, boss, 6894, ElementalSpellAttack(boss, DamageType.Chaos, 1.15, 11));
-                for (int pi = 0; pi < livingPlayers.Count; pi++)
-                {
-                    var p = livingPlayers[pi];
-                    try
-                    {
-                        await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, egg.At) <= 11,
-                            () => !Stopped && Alive(boss));
-                    }
-                    catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
                 }
             }
+            finally { livingPlayers.Clear(); }
         }
 
         // The authored spit (2069) and egg burst (SpellNovaRyslathaEgg, 6894) keep their skills' Infested debuff.

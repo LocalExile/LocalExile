@@ -109,18 +109,6 @@ internal sealed class TukohamaEncounter : IEncounter
         return false;
     }
 
-    static Player? LiveViewer(Player preferred, GameArea area)
-    {
-        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
-            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
-            return preferred;
-        foreach (var p in preferred.Instance.PlayersSnapshot)
-            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
-                && p.Connection.PlayerSent && !Program.OutputEnded(p))
-                return p;
-        return null;
-    }
-
     sealed record PendingWaveSpawn(double At, bool IsSlam, (int X, int Y) Spot);
     sealed class SunderTotemState(uint id, double nextFireAt, double expireAt)
     {
@@ -273,13 +261,20 @@ internal sealed class TukohamaEncounter : IEncounter
 
             if (!doorsInit)
             {
-                doorsInit = true;
                 bool started = IsStarted(runner.Instance, PhaseKey);
                 bool victory = runner.Instance.HasState(PhaseFlag(PhaseKey, 1)) || !Alive(boss);
                 foreach (var dp in doorPlacements)
+                {
                     if (await CreateOrAdoptGate(runner, DoorType, dp,
-                        startLocked: started && !victory, lockedState: 2, unlockedState: 1) is { } g)
-                        doors.Add(g);
+                        startLocked: started && !victory, lockedState: 2, unlockedState: 1) is not { } g)
+                        continue;
+                    bool exists = false;
+                    for (int i = 0; i < doors.Count; i++)
+                        if (doors[i].Id == g.Id) { exists = true; break; }
+                    if (!exists) doors.Add(g);
+                }
+                if (doors.Count >= doorPlacements.Count)
+                    doorsInit = true;
             }
 
             if (!Alive(boss))

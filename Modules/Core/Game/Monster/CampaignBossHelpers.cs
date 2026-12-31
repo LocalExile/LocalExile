@@ -20,6 +20,20 @@ internal static class CampaignBossHelpers
                 guards.Add(child);
     }
 
+    public static Player? LiveViewer(Player preferred, GameArea area)
+    {
+        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
+            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
+            return preferred;
+        var instance = preferred.Instance;
+        if (instance is null) return null;
+        foreach (var p in instance.PlayersSnapshot)
+            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
+                && p.Connection.PlayerSent && !Program.OutputEnded(p))
+                return p;
+        return null;
+    }
+
     public const string InvulnerableStatKey = "campaign_boss_invulnerable";
     public static readonly IReadOnlyDictionary<uint, int> CannotBeDamagedStats =
         new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };

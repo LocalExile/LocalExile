@@ -114,18 +114,6 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
         return false;
     }
 
-    static Player? LiveViewer(Player preferred, GameArea area)
-    {
-        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
-            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
-            return preferred;
-        foreach (var p in preferred.Instance.PlayersSnapshot)
-            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
-                && p.Connection.PlayerSent && !Program.OutputEnded(p))
-                return p;
-        return null;
-    }
-
     ArenaHazards.Exposure ExposureFor(Player player) =>
         causticExposures.TryGetValue(player, out var exposure) ? exposure : causticExposures[player] = new();
 
@@ -371,11 +359,8 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                     vanishTarget = 0;
                 else
                     vanishPos = subActor.Walk.Position(now);
-                if (vanishTarget != 0)
-                {
-                    pendingVanishTargetId = 0;
-                    await EmitMaligaroVanish(runner, maligaro, vanishTarget, vanishPos, now);
-                }
+                if (vanishTarget != 0 && LiveViewer(runner, area) is { } vanishViewer)
+                    await EmitMaligaroVanish(vanishViewer, maligaro, vanishTarget, vanishPos, now);
             }
 
             // Sequence sub-boss Emerge + Transitionable -> 2 (~0.7s after Vanish), then state 3 (~1.0s) and hide.
@@ -784,12 +769,15 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
         {
             await CastAction(runner, maligaroId, maligaro, 6426, targetPos, 1.0, now,
                 "[Maligaro] Vanish", targetObjectId: targetEntityId);
+            if (stopped || cleaned) return;
             // Stage sub-boss Emerge (~0.7s), Maligaro state 3 + boss_life_bar = 0 (~1.0s), then WorldHidden (~1.25s)
-            // on the serialized encounter tick (no unlocked background task).
+            // on the serialized encounter tick (no unlocked background task), clearing pendingVanishTargetId only
+            // after the timers are armed so an output throw retries cleanly instead of soft-locking invulnerability.
             double t = Game.AreaTime(runner);
             subBossEmergeAt = t + 0.7;
             maligaroTransition3At = t + 1.0;
             hideAt = t + 1.25;
+            pendingVanishTargetId = 0;
         }
 
         // The bar update is once per area. A new viewer or a recreated actor gets its bar from the create instead.
@@ -807,18 +795,12 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             };
         }
 
-        async Task ReturnFromVanish(Player runner, SpawnedMonster maligaro, LifePhaseGate phases, double now, string reason)
+        async Task ReturnFromVanish(Player runner, SpawnedMonster maligaro, LifePhaseGate phases, double now,
+            string reason)
         {
             var viewer = LiveViewer(runner, area);
             if (viewer is null) return;
             bool enteredState3 = maligaroTransition3At == double.PositiveInfinity;
-            vanished = false;
-            activeSubBoss = 0;
-            subBossReady = false;
-            pendingVanishTargetId = 0;
-            subBossEmergeAt = double.PositiveInfinity;
-            maligaroTransition3At = double.PositiveInfinity;
-            hideAt = double.PositiveInfinity;
             byte returnState = phases.Completed == 0 ? (byte)2 : (byte)4;
             maligaro.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
             // Update MonsterOrigins BEFORE unhiding so AddMonsterCreate creates Maligaro in returnState (2 or 4)
@@ -826,21 +808,48 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             // runs EnableRendering). If a sub-boss died after state 3 but before the hide elapsed, force
             // remove+recreate for both returnState 2 and returnState 4 so rendering and collidability restore cleanly.
             if (enteredState3 && !maligaro.WorldHidden)
+            {
                 await Combat.SetWorldHidden(viewer, maligaroId, maligaro, true);
+                if (stopped || cleaned || !maligaro.WorldHidden) return;
+            }
+            viewer = LiveViewer(runner, area);
+            if (viewer is null) return;
             bool recreate = maligaro.WorldHidden;
             if (recreate)
             {
                 maligaro.States = maligaro.States?.Set("boss_life_bar", 1);
                 RememberVisibleState(viewer, maligaro, returnState);
                 await Combat.SetWorldHidden(viewer, maligaroId, maligaro, false);
+                if (stopped || cleaned || maligaro.WorldHidden) return;
             }
-            await Output.SendWorldRecord(viewer, maligaroId, InstanceProtocol.Teleport(maligaroId, arenaCenter.X,
-                arenaCenter.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
-            await SetMonsterTransition(viewer, maligaroId, maligaro, returnState,
-                $"0x02bc Maligaro 0x{maligaroId:x} returns (Transitionable -> {returnState})");
+            viewer = LiveViewer(runner, area);
+            if (viewer is null) return;
+            if (!await Game.SendWorldRecord(viewer, maligaroId,
+                () => InstanceProtocol.Teleport(maligaroId, arenaCenter.X, arenaCenter.Y,
+                    worldZ: InstanceProtocol.FollowTerrainZ), null))
+                return;
+            if (stopped || cleaned) return;
+            viewer = LiveViewer(runner, area);
+            if (viewer is null) return;
+            if (!await SetMonsterTransition(viewer, maligaroId, maligaro, returnState,
+                $"0x02bc Maligaro 0x{maligaroId:x} returns (Transitionable -> {returnState})"))
+                return;
+            if (stopped || cleaned) return;
             // A quick Fidelitas kill leaves the existing actor in place. Show its bar after transition 4.
             if (!recreate)
+            {
+                viewer = LiveViewer(runner, area);
+                if (viewer is null) return;
                 await Game.SetMonsterStateAsync(viewer, maligaroId, maligaro, "boss_life_bar", 1);
+                if (stopped || cleaned) return;
+            }
+            vanished = false;
+            activeSubBoss = 0;
+            subBossReady = false;
+            pendingVanishTargetId = 0;
+            subBossEmergeAt = double.PositiveInfinity;
+            maligaroTransition3At = double.PositiveInfinity;
+            hideAt = double.PositiveInfinity;
             SetInvulnerable(viewer, maligaroId, maligaro, false, CannotBeDamagedBuff);
             MarkPhaseCompleted(viewer.Instance, PhaseKey, phases.Completed);
             phases.Finish();

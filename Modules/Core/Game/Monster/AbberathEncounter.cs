@@ -135,18 +135,6 @@ internal sealed class AbberathEncounter : IEncounter
             && !player.Instance.HasState(PhaseFlag(PhaseKey, 1));
     }
 
-    static Player? LiveViewer(Player preferred, GameArea area)
-    {
-        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
-            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
-            return preferred;
-        foreach (var p in preferred.Instance.PlayersSnapshot)
-            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
-                && p.Connection.PlayerSent && !Program.OutputEnded(p))
-                return p;
-        return null;
-    }
-
     ArenaHazards.Exposure ExposureFor(Player player) =>
         burnExposures.TryGetValue(player, out var exposure) ? exposure : burnExposures[player] = new();
 
@@ -450,6 +438,9 @@ internal sealed class AbberathEncounter : IEncounter
                 if (LiveViewer(runner, area) is { } viewer)
                 {
                     bool allUnlocked = true;
+                    foreach (var g in exteriorGates)
+                        if (!await TrySetGateLocked(viewer, g, false))
+                            allUnlocked = false;
                     foreach (var g in p1Gates)
                         if (!await TrySetGateLocked(viewer, g, false))
                             allUnlocked = false;
@@ -466,6 +457,7 @@ internal sealed class AbberathEncounter : IEncounter
                     p1RetiringId = 0;
                     if (retiring != 0)
                     {
+                        if (p1Id == retiring) p1Id = 0;
                         if (area.Monsters.TryGetValue(retiring, out var m))
                             SetInvulnerable(viewer, retiring, m, false, CannotBeDamagedBuff);
                         await RetireMonsters(viewer, [retiring]);
@@ -581,7 +573,9 @@ internal sealed class AbberathEncounter : IEncounter
                 int p2LifePercent = SavedPhase2LifePercent(runner.Instance);
                 uint id = await Game.SpawnMonster(runner, v2, level, MonsterRarity.Unique, p2Spot.X, p2Spot.Y,
                     lifePercent: p2LifePercent, instanceOwned: true,
-                    owned: (_, m) => { m.Aggro = true; m.EntranceGrace = false; });
+                    owned: (_, m) => { m.Aggro = true; m.EntranceGrace = false; },
+                    ownedCurrent: () => !stopped && !cleaned && ReferenceEquals(runner.Area, area));
+                if (stopped || cleaned) return;
                 if (id != 0)
                 {
                     p2Id = id;
@@ -600,7 +594,8 @@ internal sealed class AbberathEncounter : IEncounter
                 ? Math.Clamp(pct, 1, 99)
                 : DefaultPhase2LifePercent;
 
-        async Task CompletePhase1Retreat(Player runner, SpawnedMonster? boss, (int X, int Y) pos, byte level, double now, bool castHide)
+        async Task CompletePhase1Retreat(Player runner, SpawnedMonster? boss, (int X, int Y) pos, byte level,
+            double now, bool castHide)
         {
             if (p1Retreated) return;
             p1Retreated = true;
@@ -611,17 +606,32 @@ internal sealed class AbberathEncounter : IEncounter
             runner.Instance.ContentState[Phase2LifePercentKey] = lifePct.ToString(CultureInfo.InvariantCulture);
             MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
 
-            byte resolvedLevel = ResolveLevel(level);
-            if (castHide && boss is not null)
+            // Arm unlock and retirement timers BEFORE any awaits so an output throw mid-retreat cannot soft-lock
+            // DoorAbberathPhase1 or leave Phase 1 stranded in the canyon.
+            uint retiringP1 = p1Id;
+            bool stagedHide = castHide && boss is not null;
+            p1DoorUnlockAt = stagedHide ? now + 0.6 : now;
+            if (retiringP1 != 0)
             {
-                SetInvulnerable(runner, p1Id, boss, true, CannotBeDamagedBuff);
-                await SetMonsterTransition(runner, p1Id, boss, 3,
-                    $"0x02bc Abberath Phase 1 0x{p1Id:x} retreats (Transitionable -> 3)");
-                await CastHideRetreat(runner, boss, pos, now);
+                p1RetiringId = retiringP1;
+                p1RetireAt = stagedHide ? now + 0.8 : now;
+                p1Id = 0;
+            }
+
+            byte resolvedLevel = ResolveLevel(level);
+            if (stagedHide)
+            {
+                SetInvulnerable(runner, retiringP1, boss!, true, CannotBeDamagedBuff);
+                await SetMonsterTransition(runner, retiringP1, boss!, 3,
+                    $"0x02bc Abberath Phase 1 0x{retiringP1:x} retreats (Transitionable -> 3)");
+                if (stopped || cleaned) return;
+                await CastHideRetreat(runner, boss!, pos, now);
+                if (stopped || cleaned) return;
                 await SpawnTimedEffect(runner, effects, pos, JumpOutArt, now + 1.6, scale: 1.3f);
+                if (stopped || cleaned) return;
 
                 // Spawn AbberathHellfireDaemon (MV 6019) casting AbberathFireBombBarrage[6137] during retreat.
-                uint hid = await SpawnAdd(runner, HellfireDaemon, resolvedLevel, pos, p1Id, track: null,
+                uint hid = await SpawnAdd(runner, HellfireDaemon, resolvedLevel, pos, retiringP1, track: null,
                     friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
                     ownedCurrent: () => !stopped && !cleaned, unrisen: null, scripted: true,
                     onAdmitted: mid =>
@@ -635,43 +645,50 @@ internal sealed class AbberathEncounter : IEncounter
                 if (hid != 0 && area.Monsters.TryGetValue(hid, out var hdm))
                 {
                     hellfireDaemonId = hid;
+                    hellfireDaemonRetireAt = now + 2.2;
+                    if (stopped || cleaned) return;
                     hdm.ExcludedFromRemaining = true;
                     hdm.NonTargetable = hdm.ProjectileUntargetable = true;
                     SetInvulnerable(runner, hid, hdm, true, CannotBeDamagedBuff);
                     await BindEffects(runner, hid, hdm, [HellfireDaemonBarrage]);
+                    if (stopped || cleaned) return;
                     await CastAction(runner, hid, hdm, HellfireDaemonBarrage, pos, 1.5, now,
                         "[Abberath] Retreat Hellfire Daemon", targetObjectId: hid, attackInPlace: true);
-                    hellfireDaemonRetireAt = now + 2.2;
+                    if (stopped || cleaned) return;
                 }
 
-                // Stage DoorAbberathPhase1 unlock and Phase 1 retirement on the encounter tick (no background task).
-                foreach (var g in exteriorGates) await SetGateLocked(runner, g, false);
-                p1DoorUnlockAt = now + 0.6;
-                p1RetiringId = p1Id;
-                p1RetireAt = now + 0.8;
-                p1Id = 0;
+                foreach (var g in exteriorGates)
+                {
+                    await TrySetGateLocked(runner, g, false);
+                    if (stopped || cleaned) return;
+                }
             }
             else
             {
-                foreach (var g in exteriorGates) await SetGateLocked(runner, g, false);
-                bool allP1Unlocked = true;
-                foreach (var g in p1Gates)
-                    if (!await TrySetGateLocked(runner, g, false)) allP1Unlocked = false;
-                if (!allP1Unlocked) p1DoorUnlockAt = now;
-                if (p1Id != 0)
+                bool allUnlocked = true;
+                foreach (var g in exteriorGates)
                 {
-                    p1RetiringId = p1Id;
-                    p1RetireAt = now;
-                    p1Id = 0;
+                    if (!await TrySetGateLocked(runner, g, false)) allUnlocked = false;
+                    if (stopped || cleaned) return;
                 }
+                foreach (var g in p1Gates)
+                {
+                    if (!await TrySetGateLocked(runner, g, false)) allUnlocked = false;
+                    if (stopped || cleaned) return;
+                }
+                if (allUnlocked) p1DoorUnlockAt = double.PositiveInfinity;
             }
 
             // Fallback ambush only when boss_connector.arm GauntletGoatSpawner placements are absent.
             if (!hasAuthoredGauntlet)
+            {
                 await SpawnGoatAmbush(runner, resolvedLevel, pos, goatSpawners, count: 5);
+                if (stopped || cleaned) return;
+            }
 
             // Spawn Abberath2 in bossphase2.arm if not already present.
             await EnsurePhase2Spawned(runner, pos, resolvedLevel, now);
+            if (stopped || cleaned) return;
 
             Console.WriteLine(
                 $"[gateway] Abberath Phase 1 retreated at {lifePct}% HP; retreat daemon & canyon gauntlet armed");
@@ -721,11 +738,17 @@ internal sealed class AbberathEncounter : IEncounter
                         }
                         if (bestIdx < 0) break;
                         var chosen = pendingGauntletSpawners[bestIdx];
-                        pendingGauntletSpawners.RemoveAt(bestIdx);
-                        if (!runner.Instance.SetState(chosen.Flag)) continue;
+                        if (runner.Instance.HasState(chosen.Flag))
+                        {
+                            pendingGauntletSpawners.RemoveAt(bestIdx);
+                            continue;
+                        }
                         if (stopped || cleaned) break;
-                        await SpawnAdd(runner, GoatGauntlet, level, (chosen.X, chosen.Y), p2Id != 0 ? p2Id : p1Id,
-                            gauntletAdds, ownedCurrent: () => !stopped && !cleaned);
+                        uint aid = await SpawnAdd(runner, GoatGauntlet, level, (chosen.X, chosen.Y),
+                            p2Id != 0 ? p2Id : p1Id, gauntletAdds, ownedCurrent: () => !stopped && !cleaned);
+                        if (aid == 0) { nextGauntletWaveAt = now + 1.5; break; }
+                        runner.Instance.SetState(chosen.Flag);
+                        pendingGauntletSpawners.RemoveAt(bestIdx);
                         spawnedAny = true;
                     }
                     if (spawnedAny) nextGauntletWaveAt = now + 1.5;

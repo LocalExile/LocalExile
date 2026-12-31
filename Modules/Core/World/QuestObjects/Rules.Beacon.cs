@@ -120,6 +120,7 @@ static partial class QuestobjectsRules
         public readonly Dictionary<uint, ((int X, int Y) Target, bool Moving, bool RollingBack)> ShownMoves = [];
         public readonly Dictionary<uint, byte> ShownStates = [];
         public readonly HashSet<uint> EscortAdds = [];
+        public readonly HashSet<int> SpawnedRailIndices = [];
         public List<GlyphQuest.Placement> GearPlacements = [], Controllers = [], Spawners = [];
         public double LastAt, NextEscortWave;
         public bool Loaded;
@@ -162,6 +163,9 @@ static partial class QuestobjectsRules
         await run.Gate.WaitAsync();
         try
         {
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                || player.Layout.Id != Act6Areas.Beacon)
+                return;
             var view = BeaconViews.GetValue(player, _ => new());
             if (!view.Loaded) await CreateBeacon(player, run, view);
             if (!IsMonsterRunner(player) || run.Carts.Count != 2) return;
@@ -220,7 +224,11 @@ static partial class QuestobjectsRules
             if (LiveBeaconViewer(player, run.ActivePlayers) is { } viewer)
                 await ShowBeacon(viewer, run, run.ActivePlayers);
         }
-        finally { run.Gate.Release(); }
+        finally
+        {
+            run.ActivePlayers.Clear();
+            run.Gate.Release();
+        }
     }
 
     static async Task CreateBeacon(Player player, BeaconRun run, BeaconView view)
@@ -240,25 +248,39 @@ static partial class QuestobjectsRules
         if (!run.Loaded)
         {
             var rails = placed.Of(LabyrinthTrials.VisibleRail);
-            if (player.Instance.SetState(BeaconRailsState))
+            if (!player.Instance.HasState(BeaconRailsState))
             {
                 // Spawn the server-only rail corners, ends, cogs and ramp segments (Rail_Visible) once per instance
                 // as shared area objects (ViewOf = null) so co-op peers and re-entrants receive them via Area.Objects.
+                bool allRailsCreated = true;
                 var prevView = Program.ViewOf.Value;
                 Program.ViewOf.Value = null;
                 try
                 {
-                    foreach (var rail in rails)
+                    for (int ri = 0; ri < rails.Count; ri++)
                     {
-                        if (string.IsNullOrEmpty(rail.Model)) continue;
+                        if (run.SpawnedRailIndices.Contains(ri)) continue;
+                        var rail = rails[ri];
+                        if (string.IsNullOrEmpty(rail.Model)) { run.SpawnedRailIndices.Add(ri); continue; }
+                        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                            || Program.OutputEnded(player))
+                        {
+                            allRailsCreated = false;
+                            break;
+                        }
                         uint railId = player.Instance.World.TakeObjectId();
-                        await global::Game.SendWorldCreate(player, railId,
+                        bool created = await global::Game.SendWorldCreate(player, railId,
                             () => InstanceEntities.CreateObject(railId, InstanceEntities.ObjectTypeHash(rail.Type),
-                                LabyrinthTrials.RailBlob(rail.X, rail.Y, rail.Rotation, rail.Model, rail.Z, rail.Flipped)),
+                                LabyrinthTrials.RailBlob(rail.X, rail.Y, rail.Rotation, rail.Model, rail.Z,
+                                    rail.Flipped)),
                             null, wake: true, awaitBirth: false);
+                        if (!created) { allRailsCreated = false; break; }
+                        run.SpawnedRailIndices.Add(ri);
                     }
                 }
                 finally { Program.ViewOf.Value = prevView; }
+                if (!allRailsCreated) return;
+                player.Instance.SetState(BeaconRailsState);
             }
             var paths = LabyrinthTrials.RoombaPaths([.. rails.Select(p => (p.X, p.Y))], [.. starts.Select(p => (p.X, p.Y, p.Rotation))]);
             for (int i = 0; i < starts.Count; i++)
@@ -285,13 +307,16 @@ static partial class QuestobjectsRules
                 run.Carts.Add(new(start, walk) { End = points[^1] });
             }
             run.GearPlacements = placed.Of(BeaconTimerGears);
-            await CreateBeaconTimerGears(player, run, run.GearPlacements);
             run.Controllers = placed.Of("Metadata/QuestObjects/Act6/BeaconPayload_SpawnController");
-            foreach (string suffix in new[] { "GhostPirateSpawner", "GhostPirateSpawnerMagic", "GhostPirateSpawnerRare", "GhostTotemSpawner" })
+            foreach (string suffix in new[]
+            {
+                "GhostPirateSpawner", "GhostPirateSpawnerMagic", "GhostPirateSpawnerRare", "GhostTotemSpawner",
+            })
                 run.Spawners.AddRange(placed.Of("Metadata/QuestObjects/Act6/BeaconPayload_" + suffix));
             run.LastAt = AreaTime(player);
             run.NextEscortWave = run.LastAt + 6;
             run.Loaded = true;
+            await CreateBeaconTimerGears(player, run, run.GearPlacements);
             Console.WriteLine(
                 $"[gateway] Beacon: {run.Carts.Count}/2 fuel carts, {run.TimerGears.Count} timer gears, " +
                 $"{run.Controllers.Count} encounter triggers");
@@ -379,24 +404,31 @@ static partial class QuestobjectsRules
                         peer.QuestObjects[id] = (o.Rule, o.At with { X = cell.Item1, Y = cell.Item2 }, o.Info);
             }
             var movement = (cart.CommandTarget, cart.Moving, cart.RollingBack);
-            if (!run.ShownMoves.TryGetValue(id, out var shown) || shown != movement)
+            var prevCartView = Program.ViewOf.Value;
+            Program.ViewOf.Value = null;
+            try
             {
-                var target = cart.CommandTarget;
-                bool inMotion = cart.InMotion;
-                float seconds = inMotion ? (float)Math.Max(0.05, cart.CommandSeconds) : 0.05f;
-                var move = InstanceProtocol.MoveTo(id, target.Item1, target.Item2, seconds, InstanceProtocol.FollowTerrain);
-                // Keep the cart facing forward along the rail both while advancing and while rolling back.
-                float heading = cart.RollingBack
-                    ? (float)Math.Atan2(at.X - target.Item1, target.Item2 - at.Y)
-                    : (float)Math.Atan2(target.Item1 - at.X, at.Y - target.Item2);
-                string verb = cart.Moving ? "moving" : cart.RollingBack ? "rolling back" : "stopped";
-                if (await global::Game.SendWorldRecordsResult(runner, id, () => inMotion
-                    ? [InstanceProtocol.Orientation(id, heading), move]
-                    : [move],
-                    $"[Beacon] cart {i + 1} {verb} at {cell}, target {target}"))
-                    run.ShownMoves[id] = movement;
+                if (!run.ShownMoves.TryGetValue(id, out var shown) || shown != movement)
+                {
+                    var target = cart.CommandTarget;
+                    bool inMotion = cart.InMotion;
+                    float seconds = inMotion ? (float)Math.Max(0.05, cart.CommandSeconds) : 0.05f;
+                    var move = InstanceProtocol.MoveTo(id, target.Item1, target.Item2, seconds,
+                        InstanceProtocol.FollowTerrain);
+                    // Keep the cart facing forward along the rail both while advancing and while rolling back.
+                    float heading = cart.RollingBack
+                        ? (float)Math.Atan2(at.X - target.Item1, target.Item2 - at.Y)
+                        : (float)Math.Atan2(target.Item1 - at.X, at.Y - target.Item2);
+                    string verb = cart.Moving ? "moving" : cart.RollingBack ? "rolling back" : "stopped";
+                    if (await global::Game.SendWorldRecordsResult(runner, id, () => inMotion
+                        ? [InstanceProtocol.Orientation(id, heading), move]
+                        : [move],
+                        $"[Beacon] cart {i + 1} {verb} at {cell}, target {target}"))
+                        run.ShownMoves[id] = movement;
+                }
+                await BeaconState(runner, run, id, (byte)(cart.Walk.Complete ? 2 : 1));
             }
-            await BeaconState(runner, run, id, (byte)(cart.Walk.Complete ? 2 : 1));
+            finally { Program.ViewOf.Value = prevCartView; }
         }
         run.ObjectBuffer.Clear();
         lock (runner.QuestObjects)

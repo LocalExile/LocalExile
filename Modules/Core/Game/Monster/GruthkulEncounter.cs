@@ -118,18 +118,6 @@ internal sealed class GruthkulEncounter : IEncounter
         return false;
     }
 
-    static Player? LiveViewer(Player preferred, GameArea area)
-    {
-        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
-            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
-            return preferred;
-        foreach (var p in preferred.Instance.PlayersSnapshot)
-            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
-                && p.Connection.PlayerSent && !Program.OutputEnded(p))
-                return p;
-        return null;
-    }
-
     ArenaHazards.Exposure FissureExposureFor(Player player) =>
         fissureExposures.TryGetValue(player, out var exposure) ? exposure : fissureExposures[player] = new();
 
@@ -249,6 +237,7 @@ internal sealed class GruthkulEncounter : IEncounter
             orbDaemons.Clear();
             pendingDaemonRetires.Clear();
             effects.Clear();
+            livingPlayers.Clear();
 
             void Retire(GameArea current)
             {
@@ -639,13 +628,17 @@ internal sealed class GruthkulEncounter : IEncounter
                             });
                         if (did != 0 && area.Monsters.TryGetValue(did, out var dm))
                         {
+                            // Enqueue retirement immediately upon spawn so an output throw during BindEffects or
+                            // CastAction cannot leak an invulnerable daemon.
+                            pendingDaemonRetires.Add(new(did, now + 0.9));
                             dm.ExcludedFromRemaining = true;
                             dm.NonTargetable = dm.ProjectileUntargetable = true;
                             SetInvulnerable(runner, did, dm, true, CannotBeDamagedBuff);
                             await BindEffects(runner, did, dm, [DaemonOrbSpell]);
+                            if (stopped || cleaned || !Alive(boss)) break;
                             await CastAction(runner, did, dm, DaemonOrbSpell, release.To, 0.65, now,
                                 "[Gruthkul] Projectile Daemon Spell", attackInPlace: true);
-                            pendingDaemonRetires.Add(new(did, now + 0.9));
+                            if (stopped || cleaned || !Alive(boss)) break;
                         }
                         uint fx = await SpawnTimedEffect(runner, effects, release.From, OrbProjArt,
                             now + release.TravelSeconds, scale: 1.05f);
@@ -658,43 +651,47 @@ internal sealed class GruthkulEncounter : IEncounter
             }
             if (orbs.Count == 0) return;
             livingPlayers.Clear();
-            foreach (var p in runner.Frames.Players())
+            try
             {
-                if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
-                    || !ReferenceEquals(p.Instance, runner.Instance))
-                    continue;
-                if (p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p))
-                    livingPlayers.Add(p);
-            }
-            var orbAtk = HybridAttack(boss, DamageType.Chaos, 0.45, 0.85, 8, spell: true);
-            for (int i = orbs.Count - 1; i >= 0; i--)
-            {
-                var orb = orbs[i];
-                var cur = orb.Position(now);
-                bool hitAny = false;
-                for (int pi = 0; pi < livingPlayers.Count; pi++)
+                foreach (var p in runner.Frames.Players())
                 {
-                    var p = livingPlayers[pi];
-                    if (orb.Hit.Contains(p)) continue;
-                    if (Distance(p.Walk.Position(now), cur) <= 7.5)
+                    if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
+                        || !ReferenceEquals(p.Instance, runner.Instance))
+                        continue;
+                    if (p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p))
+                        livingPlayers.Add(p);
+                }
+                var orbAtk = HybridAttack(boss, DamageType.Chaos, 0.45, 0.85, 8, spell: true);
+                for (int i = orbs.Count - 1; i >= 0; i--)
+                {
+                    var orb = orbs[i];
+                    var cur = orb.Position(now);
+                    bool hitAny = false;
+                    for (int pi = 0; pi < livingPlayers.Count; pi++)
                     {
-                        orb.Hit.Add(p);
-                        hitAny = true;
-                        try
+                        var p = livingPlayers[pi];
+                        if (orb.Hit.Contains(p)) continue;
+                        if (Distance(p.Walk.Position(now), cur) <= 7.5)
                         {
-                            await Combat.AddPlayerDebuff(p, SlowDebuffRow, bossId, DespairSlowStats, 2.5);
-                            await ArenaHazards.Hit(p, bossId, boss, orbAtk, at => Distance(at, cur) <= 9,
-                                () => !stopped && Alive(boss));
+                            orb.Hit.Add(p);
+                            hitAny = true;
+                            try
+                            {
+                                await Combat.AddPlayerDebuff(p, SlowDebuffRow, bossId, DespairSlowStats, 2.5);
+                                await ArenaHazards.Hit(p, bossId, boss, orbAtk, at => Distance(at, cur) <= 9,
+                                    () => !stopped && Alive(boss));
+                            }
+                            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
                         }
-                        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+                    }
+                    if (now >= orb.Ends || hitAny)
+                    {
+                        orbs.RemoveAt(i);
+                        await SpawnTimedEffect(runner, effects, cur, OrbSurgeArt, now + 0.9, scale: 1.0f);
                     }
                 }
-                if (now >= orb.Ends || hitAny)
-                {
-                    orbs.RemoveAt(i);
-                    await SpawnTimedEffect(runner, effects, cur, OrbSurgeArt, now + 0.9, scale: 1.0f);
-                }
             }
+            finally { livingPlayers.Clear(); }
         }
 
         async Task StepFissures(Player runner, SpawnedMonster boss, double now)

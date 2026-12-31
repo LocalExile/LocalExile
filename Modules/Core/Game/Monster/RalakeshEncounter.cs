@@ -155,18 +155,6 @@ internal sealed class RalakeshEncounter : IEncounter
             && !player.Instance.HasState(RalakeshDeadFlag);
     }
 
-    static Player? LiveViewer(Player preferred, GameArea area)
-    {
-        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
-            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
-            return preferred;
-        foreach (var p in preferred.Instance.PlayersSnapshot)
-            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
-                && p.Connection.PlayerSent && !Program.OutputEnded(p))
-                return p;
-        return null;
-    }
-
     static void ReplaceRalakeshAreaCreate(GameArea targetArea, uint id, QuestObject state2Obj)
     {
         var createBytes = InstanceEntities.CreateObject(
