@@ -327,12 +327,12 @@ public static partial class MapEssences
         finally { area.Gate.Release(); }
     }
 
-    /// <summary>The essence spells of a saved released monster, for its re-creation, and the callback that links
-    /// the re-created monster, which has a new id, to its monolith again as it enters the area. RestoreMonster
-    /// awaits the link after the monster is admitted; the link is written only when the area gate is released and
-    /// the game rules are still current, so a save taken before then does not keep it: the essence casts, buffs
-    /// and drops find it by that id. <c>default</c> for any other monster.</summary>
-    internal static async Task<(IReadOnlyList<MonsterKitSkill>? Kit, Func<uint, SpawnedMonster, Task>? Rejoin)>
+    /// <summary>The essence spells of a saved released monster, for its re-creation. Mark sets the monolith
+    /// index on the re-created monster as it is admitted; RestoreMonster calls Link with the new id after the
+    /// spawn call is over, also when a later send throws; the link is written under the area gate and only
+    /// while the game rules are current. The essence casts, buffs and drops find the monster by that id.
+    /// <c>default</c> for any other monster.</summary>
+    internal static async Task<(IReadOnlyList<MonsterKitSkill>? Kit, Action<SpawnedMonster>? Mark, Func<uint, Task>? Link)>
         Restored(Player player, MonsterCatalog.Variety variety, SavedMonster saved)
     {
         if (player.Instance is not { } instance || saved.ReleasedFromMonolith is not { } index) return default;
@@ -340,11 +340,7 @@ public static partial class MapEssences
         if (await MonolithsOf(instance, area) is not { } monoliths || index < 0 || index >= monoliths.Count)
             return default;
         var kit = EssenceKit(player, variety, saved.Level, monoliths[index].Essences, saved.Mods);
-        return (kit, (id, monster) =>
-        {
-            monster.ReleasedFromMonolith = index;
-            return LinkRestored(instance, area, index, id);
-        });
+        return (kit, monster => monster.ReleasedFromMonolith = index, id => LinkRestored(instance, area, index, id));
     }
 
     static async Task LinkRestored(InstanceState instance, Area area, int index, uint id)

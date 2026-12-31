@@ -663,12 +663,15 @@ public static partial class Game
         } : null;
         var instance = player.Instance;
         var area = player.Area;
-        var (kit, rejoin) = await MapEssences.Restored(player, variety, saved);
+        var (kit, mark, link) = await MapEssences.Restored(player, variety, saved);
         if (!ReferenceEquals(player.Instance, instance) || !ReferenceEquals(player.Area, area)) return 0;
-        Task? link = null;
-        Action<uint, SpawnedMonster>? admission = marks is null && rejoin is null ? null
-            : (id, m) => { marks?.Invoke(id, m); link = rejoin?.Invoke(id, m); };
-        uint monster = await (saved.Planned
+        uint admitted = 0;
+        Action<uint, SpawnedMonster>? admission = marks is null && mark is null ? null
+            : (id, m) => { marks?.Invoke(id, m); mark?.Invoke(m); admitted = id; };
+        uint monster;
+        try
+        {
+            monster = await (saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
                 extraMods: saved.Mods.Mods.Count == 0 && saved.Mods.Effects.Ids.Count > 0 ? saved.Mods : null,
@@ -694,7 +697,13 @@ public static partial class Game
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects
                     ? OwnedKit(player, variety, saved.Level, effects, saved.Mods.Effects) : null,
                 extraKit: kit));
-        if (link is not null) await link;
+        }
+        finally
+        {
+            // The link takes the area gate, so it runs after the create's send locks. A send that throws after admission
+            // leaves the monster in the area.
+            if (link is not null && admitted != 0) await link(admitted);
+        }
         return monster;
     }
 

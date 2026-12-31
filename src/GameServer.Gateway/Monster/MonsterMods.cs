@@ -1598,22 +1598,26 @@ public sealed class MonsterModCatalog
     /// a monster, because the module grants them itself during the fight. Disposing the result takes it back.</summary>
     public static IDisposable HandOverHeld(string id)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
         lock (HeldLock)
         {
-            if (Array.IndexOf(_held, id) >= 0) return new HeldHandOver(null);
             _held = [.. _held, id];
         }
         return new HeldHandOver(id);
     }
 
-    sealed class HeldHandOver(string? id) : IDisposable
+    sealed class HeldHandOver(string id) : IDisposable
     {
         int _disposed;
 
         public void Dispose()
         {
-            if (id is null || Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            lock (HeldLock) _held = [.. _held.Where(held => held != id)];
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (HeldLock)
+            {
+                int at = Array.IndexOf(_held, id);
+                if (at >= 0) _held = [.. _held[..at], .. _held[(at + 1)..]];
+            }
         }
     }
 
