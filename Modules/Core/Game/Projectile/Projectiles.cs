@@ -182,6 +182,9 @@ public static partial class Game
             public readonly uint Id = id;
             // The area can outlive its original driver and replay this create to new viewers.
             public readonly GameArea Area = area!;
+            /// <summary>When non-null, this projectile visual belongs to one private viewer (e.g. a private dart trap)
+            /// and must be created/updated/retired under <see cref="Program.ViewOf"/> instead of broadcasting.</summary>
+            public Player? Viewer;
             public bool GroundEffect;
             public Player.ProjectileRegistration? Registration;
             // Either the output queue or teardown owns the removal. The registration
@@ -1009,25 +1012,38 @@ public static partial class Game
         // predictive client gets both records in one write. Neither waits for the birth: a lockstep create is written
         // at the next frame end, and holding the session's queue for every object was what left the presentation of a
         // 130 ms volley about a quarter of a second behind the simulation.
-        public void CreateFlight(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log = null)
+        public void CreateFlight(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log = null) =>
+            CreateFlight(id, create, glide, log, viewer: null);
+
+        void CreateFlight(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log, Player? viewer)
         {
             var registration = Player.ProjectileRegistrationFor(id);
-            Enqueue(() => CreateFlightNow(id, create, glide, log, registration));
+            Enqueue(() => CreateFlightNow(id, create, glide, log, registration, viewer));
         }
 
         async Task CreateFlightNow(uint id, Func<byte[]?> create, Func<byte[][]?> glide, string? log,
-            Player.ProjectileRegistration? registration)
+            Player.ProjectileRegistration? registration, Player? viewer)
         {
             while (Active && ReferenceEquals(registration, Player.ProjectileRegistrationFor(id)))
             {
                 bool completed = false;
-                // The shared create path also retains predictive out-of-frame flights for joining viewers.
-                await SendOwnCreate(id, registration, () =>
+                var prevView = Program.ViewOf.Value;
+                if (viewer is not null) Program.ViewOf.Value = viewer;
+                try
                 {
-                    if (!Active || Player.Paused) return null;
-                    completed = true;
-                    return create();
-                }, log, wake: false, afterCreation: glide);
+                    // The shared create path also retains predictive out-of-frame flights for joining viewers;
+                    // private emitter flights stay scoped to their sole viewer.
+                    await SendOwnCreate(id, registration, () =>
+                    {
+                        if (!Active || Player.Paused) return null;
+                        completed = true;
+                        return create();
+                    }, log, wake: false, afterCreation: glide);
+                }
+                finally
+                {
+                    if (viewer is not null) Program.ViewOf.Value = prevView;
+                }
                 if (completed || Player.Connection.WorldOutput.Closed) return;
                 await AreaDelay(Player, 0.016);
             }
@@ -1174,31 +1190,41 @@ public static partial class Game
                     if (kept is { Count: 0 }) return null;
                     return kept is null ? records : [.. kept];
                 }
-                if (create)
-                    await SendOwnCreate(id, registration, () => Project() is { } records ? records.Single() : null, log, wake);
-                else if (remove)
+                Player? viewer = origin?.Viewer ?? (unremoved.TryGetValue(id, out var vis) ? vis.Viewer : null);
+                var prevView = Program.ViewOf.Value;
+                if (viewer is not null) Program.ViewOf.Value = viewer;
+                try
                 {
-                    bool sent = false;
-                    var area = Player.Area;
-                    long generation = area.DriverGeneration;
-                    try { sent = await SendWorldRecordsEndingInRemoval(Player, id, Project, log); }
-                    finally
+                    if (create)
+                        await SendOwnCreate(id, registration, () => Project() is { } records ? records.Single() : null, log, wake);
+                    else if (remove)
                     {
-                        if (!sent && !completed && !paused && registration?.MatchesOutput(Player) == false)
+                        bool sent = false;
+                        var area = Player.Area;
+                        long generation = area.DriverGeneration;
+                        try { sent = await SendWorldRecordsEndingInRemoval(Player, id, Project, log); }
+                        finally
                         {
-                            // A replacement can also invalidate the handle while this send waits
-                            // at the gate, in which case the projection never ran.
-                            if (Player.UntrackProjectileObject(id, registration)) registration.Retire(area, generation, log);
-                            if (removed is not null) unremoved.TryRemove(new(id, removed));
+                            if (!sent && !completed && !paused && registration?.MatchesOutput(Player) == false)
+                            {
+                                // A replacement can also invalidate the handle while this send waits
+                                // at the gate, in which case the projection never ran.
+                                if (Player.UntrackProjectileObject(id, registration) && viewer is null) registration.Retire(area, generation, log);
+                                if (removed is not null) unremoved.TryRemove(new(id, removed));
+                            }
+                            else if (!sent && claimed && viewer is null) RemoveFromArea(removed!);
+                            else if (!sent && completed && origin is null && viewer is null && registration?.PublishedThrough is { } sequence
+                                && Player.ProjectileRegistrationFor(id) is null)
+                                area.Objects.RetireShared(id, null, generation, log, sequence);
                         }
-                        else if (!sent && claimed) RemoveFromArea(removed!);
-                        else if (!sent && completed && origin is null && registration?.PublishedThrough is { } sequence
-                            && Player.ProjectileRegistrationFor(id) is null)
-                            area.Objects.RetireShared(id, null, generation, log, sequence);
                     }
+                    else
+                        await SendWorldRecords(Player, id, Project, log);
                 }
-                else
-                    await SendWorldRecords(Player, id, Project, log);
+                finally
+                {
+                    if (viewer is not null) Program.ViewOf.Value = prevView;
+                }
                 if (completed && removed is not null) unremoved.TryRemove(new(id, removed));
                 // Only a pause is a retryable refusal for a terminal intent. Rejected lifetimes
                 // and permanently disconnected sessions must not stall the serial output reader.
@@ -2770,7 +2796,10 @@ public static partial class Game
                     : IsTerrainFollowingProjectile(p)
                         ? ProjectileHeight.Terrain
                         : FlightHeightAt(Height(x, y), presentation);
-                var visual = new Visual(id, height, Player.Area) { SpawnedAt = value.Position };
+                Player? viewer = p.Use.Payload is ObjectProjectileOffense
+                    ? Player.Area.Delta.ViewerOf(p.Use.Emitter.Id, Player)
+                    : null;
+                var visual = new Visual(id, height, Player.Area) { SpawnedAt = value.Position, Viewer = viewer };
                 visual.Registration = Player.RegisterProjectileObject(id);
                 visuals[p.Id] = unremoved[id] = visual;
                 if (p.Profile.Lobbed) BeginArc(p, visual);
@@ -2822,7 +2851,7 @@ public static partial class Game
                     }
                     if (anim is null) return moves;
                     return moves is { Length: > 0 } ? [anim, .. moves] : [anim];
-                });
+                }, log: null, viewer: viewer);
                 // No 0x1a9: the projectile blob's first-byte flag 0x02 puts it in the client's wake zone already, and a
                 // second entry ("ObjectInWakeZone ... already in the wake zone", every projectile since 2026-11-01, thousands of
                 // Poison Arrow Trap bolts in The Upper Sceptre of God) broke its object list until it crashed at 0x1401297ca
