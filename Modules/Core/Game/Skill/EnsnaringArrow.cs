@@ -184,7 +184,7 @@ public static partial class Game
                     if (rope.Ended)
                         await ReleasePlayerDebuff(Player, rope);
                 }
-                else if (!rope.Ended)
+                else if (Active && !rope.Ended)
                     RemoveHostileSnare(rope);
             });
 
@@ -219,18 +219,23 @@ public static partial class Game
 
         void RemoveHostileSnare(HostileSnare rope)
         {
-            rope.Ended = true;
-            hostileSnares.Remove(rope);
-            if (!Active)
+            // Serialize against Advance/Invalidate (both hold the gate); the Enqueue lambda reaches here off it.
+            // Reentrant Lock: ClearEnsnares already holds it, so this nests safely. No await inside.
+            lock (LevelUpdatesFor(Player).Gate)
             {
-                _ = AreaFrames.Start(() => ReleasePlayerDebuff(Player, rope));
-                RetireSkillEffectObject(rope.Anchor);
-                RetireSkillEffectObject(rope.Beam);
-                return;
+                rope.Ended = true;
+                hostileSnares.Remove(rope);
+                if (!Active)
+                {
+                    _ = AreaFrames.Start(() => ReleasePlayerDebuff(Player, rope));
+                    RetireSkillEffectObject(rope.Anchor);
+                    RetireSkillEffectObject(rope.Beam);
+                    return;
+                }
+                Enqueue(() => ReleasePlayerDebuff(Player, rope));
+                RemoveTrackedObject(rope.Beam);
+                RemoveTrackedObject(rope.Anchor);
             }
-            Enqueue(() => ReleasePlayerDebuff(Player, rope));
-            RemoveTrackedObject(rope.Beam);
-            RemoveTrackedObject(rope.Anchor);
         }
 
         void ClearEnsnares()

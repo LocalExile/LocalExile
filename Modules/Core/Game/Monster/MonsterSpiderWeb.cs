@@ -49,7 +49,7 @@ public static partial class MonsterSkills
         // Each spider in this web, with the tag of this web's buff on it: another web's buff stays when it
         // leaves this one.
         var inside = new Dictionary<uint, (SpawnedMonster Spider, ushort Tag)>();
-        await Check();
+        MonsterAreaAfter(viewer, area, 0, Check);
 
         async Task Check()
         {
