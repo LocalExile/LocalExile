@@ -642,10 +642,14 @@ internal sealed class GruthkulEncounter : IEncounter
                         }
                         uint fx = await SpawnTimedEffect(runner, effects, release.From, OrbProjArt,
                             now + release.TravelSeconds, scale: 1.05f);
+                        if (stopped || cleaned || !Alive(boss)) break;
                         if (fx != 0)
+                        {
                             await Output.SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, release.To.X,
                                 release.To.Y, (float)release.TravelSeconds, InstanceProtocol.FollowTerrain), null);
-                        orbs.Add(new(fx, release.From, release.To, now, now + release.TravelSeconds));
+                            if (stopped || cleaned || !Alive(boss)) break;
+                            orbs.Add(new(fx, release.From, release.To, now, now + release.TravelSeconds));
+                        }
                     }
                 }
             }

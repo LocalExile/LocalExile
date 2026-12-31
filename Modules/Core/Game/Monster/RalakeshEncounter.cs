@@ -326,14 +326,9 @@ internal sealed class RalakeshEncounter : IEncounter
                     uint sceneId = ralakeshSceneId != 0 ? ralakeshSceneId : entry.Id;
                     if (sceneId != 0)
                         ReplaceRalakeshAreaCreate(area, sceneId, updated);
-                    ralakeshDead = true;
-                    leaving.Instance.SetState(RalakeshDeadFlag);
                 }
-                else if (ralakeshPlacement is null)
-                {
-                    ralakeshDead = true;
-                    leaving.Instance.SetState(RalakeshDeadFlag);
-                }
+                ralakeshDead = true;
+                leaving.Instance.SetState(RalakeshDeadFlag);
             }
         }
 

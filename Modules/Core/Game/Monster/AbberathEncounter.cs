@@ -625,7 +625,7 @@ internal sealed class AbberathEncounter : IEncounter
                 await SetMonsterTransition(runner, retiringP1, boss!, 3,
                     $"0x02bc Abberath Phase 1 0x{retiringP1:x} retreats (Transitionable -> 3)");
                 if (stopped || cleaned) return;
-                await CastHideRetreat(runner, boss!, pos, now);
+                await CastHideRetreat(runner, retiringP1, boss!, pos, now);
                 if (stopped || cleaned) return;
                 await SpawnTimedEffect(runner, effects, pos, JumpOutArt, now + 1.6, scale: 1.3f);
                 if (stopped || cleaned) return;
@@ -788,6 +788,7 @@ internal sealed class AbberathEncounter : IEncounter
                     dm.NonTargetable = dm.ProjectileUntargetable = true;
                     SetInvulnerable(runner, did, dm, true, CannotBeDamagedBuff);
                     await BindEffects(runner, did, dm, [CliffBombFirestorm]);
+                    if (stopped || cleaned) break;
                     cliffDaemons[spot] = new CliffDaemonState(did, now + 1.0 + Rng.NextDouble() * 0.8);
                     daemonActed = true;
                     continue;
@@ -799,13 +800,16 @@ internal sealed class AbberathEncounter : IEncounter
                 if (await CastAction(runner, daemon.Id, dm, CliffBombFirestorm, drop, 1.8, now,
                     "[Abberath] Cliff Bomb") is { } gen)
                 {
+                    if (stopped || cleaned) break;
                     daemonActed = true;
                     var atk = ElementalSpellAttack(dm, DamageType.Fire, 0.85, 10);
                     for (int s = 0; s < 3; s++)
                     {
+                        if (stopped || cleaned) break;
                         var burst = s == 0 ? drop : RingSpot(runner, drop, Rng.NextDouble() * Math.Tau, 6);
                         double impactAt = now + 0.65 + s * 0.4;
                         await SpawnTimedEffect(runner, effects, burst, FireballSmallArt, impactAt + 0.1, scale: 1.0f);
+                        if (stopped || cleaned) break;
                         hits.Add(new(impactAt, daemon.Id, dm, burst, 10.0, atk, gen, CliffBombArt, 1.1f));
                     }
                 }
@@ -817,17 +821,18 @@ internal sealed class AbberathEncounter : IEncounter
 
         // AbberathHide[6753] (ActionType 704, ActiveSkillTargetTypes=[15]): OnStart dereferences targetEntity+0x8
         // (ObjectType) unchecked to collect matching AbberathJumpOut markers. Only send 6753 with a bound marker id.
-        async Task CastHideRetreat(Player runner, SpawnedMonster boss, (int X, int Y) pos, double now)
+        async Task CastHideRetreat(Player runner, uint actorId, SpawnedMonster boss, (int X, int Y) pos, double now)
         {
-            if (jumpOutMarkers.Count == 0) return;
+            if (actorId == 0 || jumpOutMarkers.Count == 0) return;
             if (!jumpOutMarkersBound)
                 jumpOutMarkersBound = await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
+            if (stopped || cleaned) return;
             // Do not emit 0x01ab (WorldOrder.First) targeting a marker created in the same lockstep frame (0x02bb WorldOrder.Last).
             var marker = jumpOutMarkers
                 .Where(m => Game.Scenes(runner).Contains(m.Id) && !runner.Area.Delta.HasCreateFor(m.Id, runner))
                 .MinBy(m => Distance(pos, (m.X, m.Y)));
             if (marker is null) return;
-            await CastAction(runner, p1Id, boss, 6753, (marker.X, marker.Y), 1.0, now,
+            await CastAction(runner, actorId, boss, 6753, (marker.X, marker.Y), 1.0, now,
                 "[Abberath] Hide & retreat", targetObjectId: marker.Id);
         }
 
