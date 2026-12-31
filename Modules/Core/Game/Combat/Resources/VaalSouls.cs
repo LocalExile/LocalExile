@@ -54,7 +54,8 @@ public static partial class Game
         return value;
     }
 
-    // Only the proved native getter inputs are projected. Explicit development values win, including zero.
+    // Only the proved native getter inputs are projected. Explicit development values win, including zero,
+    // except that an absent or explicit 0 on 14270 is projected as 1 when effective mult <= -100 (#2792).
     public static int VaalSoulInput(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> own, uint key)
     {
@@ -73,9 +74,9 @@ public static partial class Game
                 value = (100 + value) / 5 - 100;
             }
         }
-        // Native 0x141eeef80 checks virtual_vaal_skill_require_no_souls_per_use (14270) dynamically from [this+0x138],
-        // whereas 0x14219df86..0x14219dfa9 reads 19748/19749 from [rbp+0xb8] into skill+0xf0 at construction
-        // (0x141eeddd0); project 14270 = 1 when mult <= -100% so 0-cost Vaal skills stay castable live (#2792).
+        // 0x20 updates cached skill+0xf0 (0x141eeef80, read from [rbp+0xb8] at 0x14219df86..0x14219dfa9), which
+        // clears the tooltip counter, while 14270 = 1 (read dynamically from [this+0x138]) is also needed to clear
+        // the separate, still-unmapped client [Not enough souls] cast check when mult <= -100 (#2792).
         if (key == VaalSoulCost.NoSouls && value == 0)
         {
             uint multKey = own.GetValueOrDefault(VaalSoulCost.Aura) != 0
