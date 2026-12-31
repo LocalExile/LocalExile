@@ -77,10 +77,6 @@ public static partial class MonsterSkills
         }
     }
 
-    // The client's walker is told what the server's collision reads, so a monster that phases by itself keeps it.
-    // The stat graph steps once a frame, so the phasing is published after the step that carries the buff, in the
-    // gateway assembly (LivingCollision.PublishPhasing) so no module lambda is pinned by the unload path.
-
     static void LeaveSpiderWeb(GameArea area, uint id, SpawnedMonster spider, uint casterId, ushort tag)
     {
         if (spider.Dead) return;

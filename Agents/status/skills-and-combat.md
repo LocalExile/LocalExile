@@ -555,8 +555,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Embrace Madness from Beacon of Madness and the Delirious bloodline. Losing its active source clears Glorious Madness
   and the Touched debuffs. Self Vulnerability (#504). Docs: [11](../docs/protocol/11-skills.md).
   The Delirious Bloodline's Mania pulses on nearby enemies while affected by Glorious Madness.
-- Totem skills with totem_ignores_cooldown ignore their cooldown when cast manually, and
-  totem_ignores_vaal_skill_cost makes that totem's Vaal use cost no souls.
 - Incoming bleed/poison and qualified Elusive (#504). Docs: [20](../docs/protocol/20-damage.md).
 - Divine Blessing (including March of the Legion) pays a one-time cost and grants one temporary Blessing;
   Vaal Haste has a soul-paid temporary aura. Smite/SmiteAltX/Vaal Smite apply area more damage, support strike-spirit
@@ -740,6 +738,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cadence uses the swinging hand's radius and requires two compatible weapons.
 - Consecrated Path and its Endurance variant select a target near the aim, land at contact, and create timed ground.
   The ground radius scales with the skill's area of effect (not checked live).
+  The gem's added base radius is left out of that ground.
 - Earthshatter and both variants resolve travelling fissures and spikes triggered by slams, warcries or the timer.
 - Bonespire Support raises bone spires on supported self-used warcries.
   The player's slams detonate the spires and inflict bleeding.
