@@ -5,7 +5,7 @@ public static partial class Game
 {
     const int WickerRighteousFireEffect = 718;
 
-    sealed record WickerBurn(SpawnedMonster Monster, MonsterPlacedObjects.Ground Aura);
+    sealed record WickerBurn(SpawnedMonster Monster, MonsterPlacedObjects.Ground Aura, int Rate);
     static readonly RuleTable<GameArea, ConcurrentDictionary<uint, WickerBurn>> WickerBurns = new();
 
     internal static bool IsWickerRighteousFire(MonsterCatalog.Variety? variety, int? effect) =>
@@ -15,18 +15,21 @@ public static partial class Game
         WickerBurns.TryGetValue(area, out var burns) && burns.TryGetValue(monster.ObjectId, out var burn)
         && ReferenceEquals(burn.Monster, monster);
 
+    static int WickerBurnDamage(SpawnedMonster monster, int rate) =>
+        (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(rate, DamageType.Fire,
+            monster.Effects[MonsterModEffects.FightDamagePlusPct])), 0, int.MaxValue);
+
     static void ArmWickerRighteousFire(Player player, uint id, SpawnedMonster monster, MonsterAttack attack)
     {
         int rate = GolemData.Skill(SkillsFor(player), WickerRighteousFireEffect, monster.Level).Stats
             .GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
-        int damage = (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(rate, DamageType.Fire,
-            monster.Effects[MonsterModEffects.FightDamagePlusPct])), 0, int.MaxValue);
+        int damage = WickerBurnDamage(monster, rate);
         if (damage == 0 || !MonsterPresent(player, id, monster)) return;
         var stats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damage };
         // Ground is only the held debuff here. Sample the live source position each frame.
         var aura = new MonsterPlacedObjects.Ground(id, id, RighteousFireAuraBuffRow, stats, default,
             attack.AreaRadius * monster.Effects.AreaScaleFactor, double.PositiveInfinity, false);
-        WickerBurns.GetOrCreateValue(player.Area)[id] = new(monster, aura);
+        WickerBurns.GetOrCreateValue(player.Area)[id] = new(monster, aura, rate);
         player.Area.Buffs.Set(id, new(RighteousFireBuffRow, id, attack.SkillId));
     }
 
@@ -44,11 +47,19 @@ public static partial class Game
                 continue;
             }
             if (!exposed || !monster.Hostile || MonsterDamageSuppressed(monster, now)) continue;
+            var aura = burn.Aura;
+            if (WickerBurnDamage(monster, burn.Rate) is int damage
+                && damage != aura.Stats[Stat.BaseFireDamageTakenPerMinute])
+            {
+                var stats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damage };
+                aura = aura with { Stats = stats };
+                burns[id] = new(monster, aura, burn.Rate);
+            }
             var at = monster.Walk.Position(now);
-            if (Dist(playerAt, at) > burn.Aura.Radius) continue;
+            if (Dist(playerAt, at) > aura.Radius) continue;
             if (standing.GetValueOrDefault(RighteousFireAuraBuffRow) is not { } best
-                || burn.Aura.Stats[Stat.BaseFireDamageTakenPerMinute] > best.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute))
-                standing[RighteousFireAuraBuffRow] = burn.Aura;
+                || aura.Stats[Stat.BaseFireDamageTakenPerMinute] > best.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute))
+                standing[RighteousFireAuraBuffRow] = aura;
         }
     }
 }
