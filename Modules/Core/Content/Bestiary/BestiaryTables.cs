@@ -216,11 +216,12 @@ public static partial class BestiaryTables
     /// <summary>The daemon MonsterVarieties path a Bestiary modifier's MonsterMetadata names, or null.</summary>
     public static string? DaemonMetadata(uint modHash) => modDaemons.GetValueOrDefault(modHash);
 
-    /// <summary>All supported 3.29 companion daemon MonsterVarieties paths resolved for a Bestiary modifier hash.</summary>
+    /// <summary>All supported 3.29 companion daemon MonsterVarieties paths for a Bestiary modifier hash.</summary>
     public static IReadOnlyList<string> DaemonsForMod(uint modHash) =>
         modDaemonLists.TryGetValue(modHash, out var list) ? list : [];
 
-    /// <summary>Distinct supported 3.29 Bestiary mod daemon MonsterVarieties paths for <paramref name="beast"/>.</summary>
+    /// <summary>Distinct supported 3.29 Bestiary mod daemon MonsterVarieties paths for <paramref name="beast"/>.
+    /// </summary>
     public static IReadOnlyList<string> DaemonsForBeast(SpawnedMonster beast)
     {
         List<string>? result = null;

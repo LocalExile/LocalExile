@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core;
@@ -22,7 +24,8 @@ public static class BreachHub
     const string MudFlatsBlockerExtrasNoBurnType = "Metadata/MiscellaneousObjects/Brequel/MudFlatsBlockerExtrasNoBurn";
     const string MudFlatsBlockerExtrasType = "Metadata/MiscellaneousObjects/Brequel/MudFlatsBlockerExtras";
     const string OutdoorBrazierOffType = "Metadata/MiscellaneousObjects/Brequel/OutdoorBrazierOff";
-    static readonly string[] MudFlatsBlockerExtrasFallbackComponents = ["Positioned", "BaseEvents", "Animated", "StateMachine"];
+    static readonly string[] MudFlatsBlockerExtrasFallbackComponents =
+        ["Positioned", "BaseEvents", "Animated", "StateMachine"];
     static readonly string[] BrazierEasterEggLines =
     [
         "EasterEggLineOne", "EasterEggLineTwo", "EasterEggLineThree", "EasterEggLineFour",
@@ -126,6 +129,16 @@ public static class BreachHub
         PlayerInventories.Cursor,
     ];
 
+    sealed record AcolytePlacement(
+        uint Id, string Type, int Lqf, int X, int Y, float Rotation, float? Z, string? Model);
+
+    sealed record AcolyteEntry(
+        uint Id, string Type, int Lqf, int X, int Y, float Rotation, float? Z, string? Model, int Exists);
+
+    sealed record CoastBlockerEntry(
+        uint Id, string Type, int X, int Y, float Rotation, float? Z,
+        string? Model, float Scale, bool Flipped, bool Blocking);
+
     sealed class HubAreaState
     {
         public uint TreeId;
@@ -139,7 +152,7 @@ public static class BreachHub
         public int BrazierReach;
         public int BrazierCollisionRegistered;
         public volatile (uint Id, int X, int Y)[]? BackDoorBlockers;
-        public volatile (uint Id, string Type, int Lqf, int X, int Y, float Rotation, float? Z, string? Model)[]? Acolytes;
+        public volatile AcolytePlacement[]? Acolytes;
     }
 
     sealed class HubState
@@ -158,7 +171,7 @@ public static class BreachHub
         public bool IsHideoutLocker;
         public WeakReference<GameArea>? AcolyteArea;
         public readonly List<uint> BackDoorBlockerIds = [];
-        public readonly List<(uint Id, string Type, int Lqf, int X, int Y, float Rotation, float? Z, string? Model, int Exists)> Acolytes = [];
+        public readonly List<AcolyteEntry> Acolytes = [];
     }
 
     sealed class HideoutState { public uint LockerId; }
@@ -169,7 +182,7 @@ public static class BreachHub
         public readonly Dictionary<uint, uint> NpcByPlayer = [];
         public (int X, int Y) NpcAt;
         public (int X, int Y) BarrierAt;
-        public readonly List<(uint Id, string Type, int X, int Y, float Rotation, float? Z, string? Model, float Scale, bool Flipped, bool Blocking)> Blockers = [];
+        public readonly List<CoastBlockerEntry> Blockers = [];
         public readonly HashSet<uint> BlockerSentTo = [];
         public bool BlockersInitialized;
     }
@@ -180,7 +193,8 @@ public static class BreachHub
     static readonly ConditionalWeakTable<InstanceState, PortalState> MonasteryPortals = new();
     static readonly ConditionalWeakTable<GameArea, CoastIntroState> CoastIntros = new();
     static readonly ConditionalWeakTable<Player, SemaphoreSlim> CoastNpcGates = new();
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> BrazierLineByCharacter = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, int> BrazierLineByCharacter =
+        new(StringComparer.OrdinalIgnoreCase);
 
     static StateMachineData? TreeStates, LockerStates, HideoutLockerStates, MudFlatsBlockerStates;
     static StateMachineData? MudFlatsBlockerExtrasNoBurnStates, MudFlatsBlockerExtrasStates, OutdoorBrazierOffStates;
@@ -422,7 +436,7 @@ public static class BreachHub
         if (areaState.TreeId == 0 && areaState.LockerId == 0 && areaState.BrazierId == 0)
         {
             var roomObjects = player.Layout.Level?.RoomObjects ?? [];
-            bool adoptedBrazier = AdoptSharedHubObjects(player, areaState);
+            AdoptSharedHubObjects(player, areaState);
 
             // 1. Genesis Tree (TreeTree) at (402, 221).
             if (areaState.TreeId == 0)
@@ -431,7 +445,8 @@ public static class BreachHub
                 var (tx, ty, trot, tz, tmodel) = treeObj is not null
                     ? (treeObj.X, treeObj.Y, treeObj.Rotation, treeObj.Z, treeObj.Model)
                     : TreePlacement;
-                if (await SpawnObjectAsync(module, player, TreeTreeType, tx, ty, trot, tz, tmodel, TreeStates, "door_open", backDoorOpen ? 1 : 0) is { } tree)
+                if (await SpawnObjectAsync(module, player, TreeTreeType, tx, ty, trot, tz, tmodel,
+                        TreeStates, "door_open", backDoorOpen ? 1 : 0) is { } tree)
                     (areaState.TreeId, areaState.TreeAt, areaState.TreeReach) = (tree.Id, (tx, ty), tree.Reach);
             }
 
@@ -442,28 +457,37 @@ public static class BreachHub
                 var (lx, ly, lrot, lz, lmodel) = lockerObj is not null
                     ? (lockerObj.X, lockerObj.Y, lockerObj.Rotation, lockerObj.Z, lockerObj.Model)
                     : LockerPlacement;
-                if (await SpawnObjectAsync(module, player, BreachLocker.GraftLockerType, lx, ly, lrot, lz, lmodel, LockerStates, "open", 0) is { } locker)
-                    (areaState.LockerId, areaState.LockerAt, areaState.LockerReach) = (locker.Id, (lx, ly), locker.Reach);
+                if (await SpawnObjectAsync(module, player, BreachLocker.GraftLockerType, lx, ly, lrot, lz, lmodel,
+                        LockerStates, "open", 0) is { } locker)
+                {
+                    areaState.LockerId = locker.Id;
+                    areaState.LockerAt = (lx, ly);
+                    areaState.LockerReach = locker.Reach;
+                }
             }
 
-            // 2b. Courtyard Strange Flame brazier (OutdoorBrazierOff, server_only = true, blocking = true, static = true) at (219, 256).
+            // 2b. Courtyard Strange Flame brazier (OutdoorBrazierOff, server_only/blocking/static) at (219, 256).
             var brazierObj = roomObjects.FirstOrDefault(o => o.Type == OutdoorBrazierOffType);
             var (brx, bry, brrot, brz, brmodel) = brazierObj is not null
-                ? (brazierObj.X, brazierObj.Y, brazierObj.Rotation, float.IsNaN(brazierObj.Z) ? (float?)null : brazierObj.Z, brazierObj.Model)
+                ? (brazierObj.X, brazierObj.Y, brazierObj.Rotation,
+                    float.IsNaN(brazierObj.Z) ? (float?)null : brazierObj.Z, brazierObj.Model)
                 : BrazierPlacement;
             if (areaState.BrazierId == 0)
             {
-                if (await SpawnObjectAsync(module, player, OutdoorBrazierOffType, brx, bry, brrot, brz, brmodel, OutdoorBrazierOffStates, "", 0) is { } brazier)
+                if (await SpawnObjectAsync(module, player, OutdoorBrazierOffType, brx, bry, brrot, brz, brmodel,
+                        OutdoorBrazierOffStates, "", 0) is { } brazier)
                 {
-                    (areaState.BrazierId, areaState.BrazierAt, areaState.BrazierReach) = (brazier.Id, (brx, bry), brazier.Reach);
+                    areaState.BrazierId = brazier.Id;
+                    areaState.BrazierAt = (brx, bry);
+                    areaState.BrazierReach = brazier.Reach;
                 }
             }
-            _ = adoptedBrazier;
         }
         if (areaState.BrazierId != 0)
             await EnsureBrazierCollisionAsync(player, areaState);
 
-        // 3. HubBackDoorBlocker (6 cells along y=279) & AcolyteMeditateGather01..03 (per-player exists from ChayulaTreeJuiced1/3/7).
+        // 3. HubBackDoorBlocker (6 cells along y=279) & AcolyteMeditateGather01..03 (per-player exists from
+        //    ChayulaTreeJuiced1/3/7).
         var backDoorBlockers = areaState.BackDoorBlockers;
         var acolytes = areaState.Acolytes;
         if (backDoorBlockers is null || acolytes is null)
@@ -483,15 +507,17 @@ public static class BreachHub
                 if (acolytes is null)
                 {
                     var roomObjects = player.Layout.Level?.RoomObjects ?? [];
-                    var list = new List<(uint Id, string Type, int Lqf, int X, int Y, float Rotation, float? Z, string? Model)>(AcolyteMeditateSpecs.Length);
+                    var list = new List<AcolytePlacement>(AcolyteMeditateSpecs.Length);
                     foreach (var spec in AcolyteMeditateSpecs)
                     {
                         var found = roomObjects.Where(o => o.Type == spec.Type).ToArray();
                         if (found.Length > 0)
                             foreach (var o in found)
-                                list.Add((player.TakeObjectId(), spec.Type, spec.Lqf, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, o.Model));
+                                list.Add(new(player.TakeObjectId(), spec.Type, spec.Lqf, o.X, o.Y, o.Rotation,
+                                    float.IsNaN(o.Z) ? null : o.Z, o.Model));
                         else
-                            list.Add((player.TakeObjectId(), spec.Type, spec.Lqf, spec.X, spec.Y, spec.Rot, null, spec.Model));
+                            list.Add(new(player.TakeObjectId(), spec.Type, spec.Lqf, spec.X, spec.Y,
+                                spec.Rot, null, spec.Model));
                     }
                     acolytes = [.. list];
                     areaState.Acolytes = acolytes;
@@ -532,7 +558,8 @@ public static class BreachHub
         // OutdoorBrazierOff.ot is static=true, blocking=true; RegisterStationaryCollision on create/reload-adopt
         // replays its authored BreachHubBrazier_01.ao static hull to every entrant without overwriting it.
         if (state.BrazierId != 0 && HasLeagueFlag(player, LqfBackroomTreeSeen))
-            await CallPrivateFunctionAsync(player, state.BrazierId, "PerClientActivation", FunctionArg.Objects(player.Id));
+            await CallPrivateFunctionAsync(player, state.BrazierId, "PerClientActivation",
+                FunctionArg.Objects(player.Id));
 
         // Spawn AcolyteMeditateGather01..03 privately with each player's ChayulaTreeJuiced1/3/7 exists state.
         // PlayerEntered fires on every fresh client area load (private objects are not replayed across area entries),
@@ -544,8 +571,9 @@ public static class BreachHub
             foreach (var a in acolytes)
             {
                 int exists = HasLeagueFlag(player, a.Lqf) ? 1 : 0;
-                if (await SpawnPrivateAcolyteAsync(player, a.Id, a.Type, a.Lqf, a.X, a.Y, a.Rotation, a.Z, a.Model, exists))
-                    state.Acolytes.Add((a.Id, a.Type, a.Lqf, a.X, a.Y, a.Rotation, a.Z, a.Model, exists));
+                if (await SpawnPrivateAcolyteAsync(player, a.Id, a.Type, a.Lqf, a.X, a.Y,
+                        a.Rotation, a.Z, a.Model, exists))
+                    state.Acolytes.Add(new(a.Id, a.Type, a.Lqf, a.X, a.Y, a.Rotation, a.Z, a.Model, exists));
             }
         }
         PersistAcolytes(player, state);
@@ -589,24 +617,24 @@ public static class BreachHub
             {
                 usedRoomIdx.Add(matchIdx);
                 var o = roomObjects[matchIdx];
-                state.Acolytes.Add((id, type, spec.Lqf, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, o.Model, exists));
+                state.Acolytes.Add(new(id, type, spec.Lqf, o.X, o.Y, o.Rotation,
+                    float.IsNaN(o.Z) ? null : o.Z, o.Model, exists));
             }
             else
             {
-                state.Acolytes.Add((id, type, spec.Lqf, spec.X, spec.Y, spec.Rot, null, spec.Model, exists));
+                state.Acolytes.Add(new(id, type, spec.Lqf, spec.X, spec.Y, spec.Rot, null, spec.Model, exists));
             }
         }
         if (state.Acolytes.Count > 0)
             state.AcolyteArea = new WeakReference<GameArea>(player.Area);
     }
 
-    static bool AdoptSharedHubObjects(Player player, HubAreaState areaState)
+    static void AdoptSharedHubObjects(Player player, HubAreaState areaState)
     {
         var roomObjects = player.Layout.Level?.RoomObjects ?? [];
         uint treeHash = InstanceEntities.ObjectTypeHash(TreeTreeType);
         uint lockerHash = InstanceEntities.ObjectTypeHash(BreachLocker.GraftLockerType);
         uint brazierHash = InstanceEntities.ObjectTypeHash(OutdoorBrazierOffType);
-        bool adoptedBrazier = false;
         foreach (var (id, typeHash, _) in player.Area.Objects.SnapshotCreates())
         {
             if (areaState.TreeId == 0 && typeHash == treeHash)
@@ -620,39 +648,45 @@ public static class BreachHub
             {
                 var lockerObj = roomObjects.FirstOrDefault(o => o.Type == BreachLocker.GraftLockerType);
                 int reach = (QuestObjectTypes.Find(BreachLocker.GraftLockerType)?.Size ?? 3) + 4;
-                (areaState.LockerId, areaState.LockerAt, areaState.LockerReach) =
-                    (id, lockerObj is not null ? (lockerObj.X, lockerObj.Y) : (LockerPlacement.X, LockerPlacement.Y), reach);
+                var lockerAt = lockerObj is not null
+                    ? (lockerObj.X, lockerObj.Y) : (LockerPlacement.X, LockerPlacement.Y);
+                (areaState.LockerId, areaState.LockerAt, areaState.LockerReach) = (id, lockerAt, reach);
             }
             else if (areaState.BrazierId == 0 && typeHash == brazierHash)
             {
                 var brazierObj = roomObjects.FirstOrDefault(o => o.Type == OutdoorBrazierOffType);
                 int reach = (QuestObjectTypes.Find(OutdoorBrazierOffType)?.Size ?? 2) + 4;
-                (areaState.BrazierId, areaState.BrazierAt, areaState.BrazierReach) =
-                    (id, brazierObj is not null ? (brazierObj.X, brazierObj.Y) : (BrazierPlacement.X, BrazierPlacement.Y), reach);
-                adoptedBrazier = true;
+                var brazierAt = brazierObj is not null
+                    ? (brazierObj.X, brazierObj.Y) : (BrazierPlacement.X, BrazierPlacement.Y);
+                (areaState.BrazierId, areaState.BrazierAt, areaState.BrazierReach) = (id, brazierAt, reach);
             }
         }
-        return adoptedBrazier;
     }
 
     static async Task EnsureBrazierCollisionAsync(Player player, HubAreaState areaState)
     {
-        if (areaState.BrazierId == 0 || Interlocked.Exchange(ref areaState.BrazierCollisionRegistered, 1) != 0)
+        if (player.Closed || player.LeavingArea || areaState.BrazierId == 0
+            || Interlocked.Exchange(ref areaState.BrazierCollisionRegistered, 1) != 0)
             return;
+        var prevView = Program.ViewOf.Value;
+        Program.ViewOf.Value = null;
         try
         {
             var roomObjects = player.Layout.Level?.RoomObjects ?? [];
             var brazierObj = roomObjects.FirstOrDefault(o => o.Type == OutdoorBrazierOffType);
             var (brx, bry, brrot, _, brmodel) = brazierObj is not null
-                ? (brazierObj.X, brazierObj.Y, brazierObj.Rotation, float.IsNaN(brazierObj.Z) ? (float?)null : brazierObj.Z, brazierObj.Model)
+                ? (brazierObj.X, brazierObj.Y, brazierObj.Rotation,
+                    float.IsNaN(brazierObj.Z) ? (float?)null : brazierObj.Z, brazierObj.Model)
                 : BrazierPlacement;
             await RegisterStationaryCollision(player, areaState.BrazierId, OutdoorBrazierOffType, brx, bry, brrot,
                 model: string.IsNullOrEmpty(brmodel) ? null : brmodel);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+            or InvalidOperationException or OperationCanceledException)
         {
             Interlocked.Exchange(ref areaState.BrazierCollisionRegistered, 0);
         }
+        finally { Program.ViewOf.Value = prevView; }
     }
 
     static HubState? ResolveHubState(Player player)
@@ -728,7 +762,7 @@ public static class BreachHub
         // under lock, then send 0x02bb privately (Program.ViewOf scoped to player) to every co-op / re-entering player
         // without ChayulaNPCBarrierBurned. Only MudFlatsBlocker and MudFlatsBlockerExtras carry walk blockers;
         // MudFlatsBlockerExtrasNoBurn is visual-only (its .ot Positioned block has no blocking flag).
-        (uint Id, string Type, int X, int Y, float Rotation, float? Z, string? Model, float Scale, bool Flipped, bool Blocking)[] blockers;
+        CoastBlockerEntry[] blockers;
         bool needSendCreate = false;
         bool barrierBurned = player.Character.HasQuestFlag(QfBarrierBurned);
         lock (areaState.Gate)
@@ -736,16 +770,18 @@ public static class BreachHub
             if (!areaState.BlockersInitialized)
             {
                 var blockerLocators = roomObjects.Where(o =>
-                    o.Type is BreachTables.MudFlatsBlockerType or MudFlatsBlockerExtrasNoBurnType or MudFlatsBlockerExtrasType).ToArray();
+                    o.Type is BreachTables.MudFlatsBlockerType
+                        or MudFlatsBlockerExtrasNoBurnType or MudFlatsBlockerExtrasType).ToArray();
                 if (areaState.BarrierAt == default && blockerLocators.Length > 0)
                 {
-                    var main = blockerLocators.FirstOrDefault(o => o.Type == BreachTables.MudFlatsBlockerType) ?? blockerLocators[0];
+                    var main = blockerLocators.FirstOrDefault(
+                        o => o.Type == BreachTables.MudFlatsBlockerType) ?? blockerLocators[0];
                     areaState.BarrierAt = (main.X, main.Y);
                 }
                 foreach (var b in blockerLocators)
                 {
                     bool blocking = b.Type != MudFlatsBlockerExtrasNoBurnType;
-                    areaState.Blockers.Add((player.TakeObjectId(), b.Type, b.X, b.Y, b.Rotation,
+                    areaState.Blockers.Add(new(player.TakeObjectId(), b.Type, b.X, b.Y, b.Rotation,
                         float.IsNaN(b.Z) ? null : b.Z, b.Model, b.Scale, b.Mirrored, blocking));
                 }
                 areaState.BlockersInitialized = true;
@@ -778,8 +814,9 @@ public static class BreachHub
                         Program.ViewOf.Value = player;
                         try
                         {
+                            uint typeHash = InstanceEntities.ObjectTypeHash(b.Type);
                             sent = await SendWorldCreate(player, b.Id,
-                                () => InstanceEntities.CreateObject(b.Id, InstanceEntities.ObjectTypeHash(b.Type), blob),
+                                () => InstanceEntities.CreateObject(b.Id, typeHash, blob),
                                 $"0x02bb {b.Type.Split('/')[^1]} 0x{b.Id:x} at ({b.X}, {b.Y})",
                                 wake: true, awaitBirth: false);
                         }
@@ -843,7 +880,8 @@ public static class BreachHub
             EnsureCoastNpcRecovered(player, existing);
             return existing;
         }
-        if (player.Instance is not { } instance || !instance.ContentState.TryGetValue(CoastIntroStateKey, out var saved))
+        if (player.Instance is not { } instance
+            || !instance.ContentState.TryGetValue(CoastIntroStateKey, out var saved))
             return null;
         var parts = saved.Split('|');
         if (parts.Length != 3) return null;
@@ -883,12 +921,12 @@ public static class BreachHub
                     {
                         usedRoomIdx.Add(matchIdx);
                         var o = roomObjects[matchIdx];
-                        recovered.Blockers.Add((id, type, o.X, o.Y, o.Rotation,
+                        recovered.Blockers.Add(new(id, type, o.X, o.Y, o.Rotation,
                             float.IsNaN(o.Z) ? null : o.Z, o.Model, o.Scale, o.Mirrored, blocking));
                     }
                     else
                     {
-                        recovered.Blockers.Add((id, type, x, y, 0f, null, null, 1f, false, blocking));
+                        recovered.Blockers.Add(new(id, type, x, y, 0f, null, null, 1f, false, blocking));
                     }
                 }
                 recovered.BlockersInitialized = true;
@@ -953,11 +991,13 @@ public static class BreachHub
     {
         if (player.Closed || player.LeavingArea || PlayerOf(player).AreaId != HubAreaId) return;
         if (ResolveHubState(player) is not { } state || state.Acolytes.Count == 0) return;
-        if (state.AcolyteArea is null || !state.AcolyteArea.TryGetTarget(out var area) || !ReferenceEquals(area, player.Area))
+        if (state.AcolyteArea is null || !state.AcolyteArea.TryGetTarget(out var area)
+            || !ReferenceEquals(area, player.Area))
             return;
         bool changed = false;
         for (int i = 0; i < state.Acolytes.Count; i++)
         {
+            if (player.Closed || player.LeavingArea) break;
             var a = state.Acolytes[i];
             int want = HasLeagueFlag(player, a.Lqf) ? 1 : 0;
             if (want == a.Exists) continue;
@@ -971,25 +1011,29 @@ public static class BreachHub
                     $"0x02bd remove {a.Type.Split('/')[^1]} 0x{a.Id:x}");
             }
             finally { Program.ViewOf.Value = prevView; }
+            if (player.Closed || player.LeavingArea) break;
             player.RemoveBlocker(a.Id);
             uint freshId = player.TakeObjectId();
-            if (await SpawnPrivateAcolyteAsync(player, freshId, a.Type, a.Lqf, a.X, a.Y, a.Rotation, a.Z, a.Model, want))
+            if (await SpawnPrivateAcolyteAsync(player, freshId, a.Type, a.Lqf, a.X, a.Y,
+                    a.Rotation, a.Z, a.Model, want))
             {
-                state.Acolytes[i] = (freshId, a.Type, a.Lqf, a.X, a.Y, a.Rotation, a.Z, a.Model, want);
+                state.Acolytes[i] = new(freshId, a.Type, a.Lqf, a.X, a.Y, a.Rotation, a.Z, a.Model, want);
                 changed = true;
             }
         }
         if (changed) PersistAcolytes(player, state);
     }
 
-    static async Task CallPrivateFunctionAsync(Player player, uint id, string function, params FunctionArg[] args)
+    static async Task<bool> CallPrivateFunctionAsync(
+        Player player, uint id, string function, params FunctionArg[] args)
     {
-        if (id == 0 || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        if (id == 0 || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return false;
+        byte[] packet = InstanceEntities.CallFunction(id, function, args);
         var prevView = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
         try
         {
-            await SendWorldRecord(PlayerOf(player), id, InstanceEntities.CallFunction(id, function, args),
+            return await SendWorldRecord(player, id, () => packet,
                 $"0x0285 OutdoorBrazierOff 0x{id:x} {function}");
         }
         finally { Program.ViewOf.Value = prevView; }
@@ -1137,7 +1181,7 @@ public static class BreachHub
             return true;
         }
 
-        // 4. Monastery courtyard Strange Flame brazier (OutdoorBrazierOff): cycles EasterEggLineOne..Seven, then disables.
+        // 4. Courtyard Strange Flame brazier (OutdoorBrazierOff): cycles EasterEggLineOne..Seven, then disables.
         // OutdoorBrazierOff.ot disables targeting until PerClientActivation (LQF 638 ChayulaBackroomTreeSeen).
         if (state.BrazierId != 0 && use.TargetId == state.BrazierId)
         {
@@ -1147,9 +1191,23 @@ public static class BreachHub
             if (!state.BrazierUsed)
             {
                 state.BrazierUsed = true;
-                int line = BrazierLineByCharacter.AddOrUpdate(modPlayer.Character, 0, (_, prev) => (prev + 1) % BrazierEasterEggLines.Length);
-                await CallPrivateFunctionAsync(player, state.BrazierId, BrazierEasterEggLines[line], FunctionArg.Objects(player.Id));
-                await CallPrivateFunctionAsync(player, state.BrazierId, "disable");
+                bool sent = false;
+                try
+                {
+                    int line = BrazierLineByCharacter.TryGetValue(modPlayer.Character, out int prev)
+                        ? (prev + 1) % BrazierEasterEggLines.Length : 0;
+                    sent = await CallPrivateFunctionAsync(player, state.BrazierId,
+                        BrazierEasterEggLines[line], FunctionArg.Objects(player.Id));
+                    if (sent)
+                    {
+                        BrazierLineByCharacter[modPlayer.Character] = line;
+                        await CallPrivateFunctionAsync(player, state.BrazierId, "disable");
+                    }
+                }
+                finally
+                {
+                    if (!sent) state.BrazierUsed = false;
+                }
             }
             return true;
         }
@@ -1218,51 +1276,51 @@ public static class BreachHub
     /// proximity / barrier-burn triggers.</summary>
     public static async Task TickAsync(Player player)
     {
-        if (PlayerOf(player).AreaId == BreachEncounter.CoastAreaId && ResolveCoastIntro(player) is { } coast)
+        if (player.Layout.Id == BreachEncounter.CoastAreaId
+            && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
+            && player.PlayerLife != 0 && !player.Character.HardcoreDeathRecorded)
         {
-            if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent
-                && player.PlayerLife != 0 && !player.Character.HardcoreDeathRecorded)
+            bool seen = player.Character.HasQuestFlag(QfNpcSeen);
+            bool burned = player.Character.HasQuestFlag(QfBarrierBurned);
+            if ((!seen || !burned) && ResolveCoastIntro(player) is { } coast)
             {
-                bool seen = player.Character.HasQuestFlag(QfNpcSeen);
-                bool burned = player.Character.HasQuestFlag(QfBarrierBurned);
-                if (!seen || !burned)
+                uint npcId;
+                (int X, int Y) npcAt, barrierAt;
+                lock (coast.Gate)
                 {
-                    uint npcId;
-                    (int X, int Y) npcAt, barrierAt;
+                    coast.NpcByPlayer.TryGetValue(player.Id, out npcId);
+                    npcAt = coast.NpcAt;
+                    barrierAt = coast.BarrierAt;
+                }
+                var pos = player.Walk.Position(AreaTime(player));
+                long ndx = pos.X - npcAt.X, ndy = pos.Y - npcAt.Y;
+                if (npcId != 0 && !seen && ndx * ndx + ndy * ndy <= 85L * 85L
+                    && !HardcoreProgressBlocked(player))
+                {
+                    await SetTutorialFlagAsync(player, QfNpcSeen);
+                    await BreachTables.CallNpcFunction(player, npcId, "FirstWildCallout",
+                        FunctionArg.Objects(player.Id));
+                }
+                long bdx = pos.X - barrierAt.X, bdy = pos.Y - barrierAt.Y;
+                if (barrierAt != default && player.Character.HasQuestFlag(QfPowerGiven)
+                    && !burned && bdx * bdx + bdy * bdy <= 22L * 22L
+                    && !HardcoreProgressBlocked(player))
+                {
+                    (uint Id, string Type, bool Blocking)[] blockerEntries;
                     lock (coast.Gate)
+                        blockerEntries = [.. coast.Blockers.Select(b => (b.Id, b.Type, b.Blocking))];
+                    await SetTutorialFlagAsync(player, QfBarrierBurned);
+                    await SetTutorialFlagAsync(player, QfGraftWildHeard);
+                    if (npcId != 0)
+                        await BreachTables.CallNpcFunction(player, npcId, "AilithBarrierBurnedComment",
+                            FunctionArg.Objects(player.Id));
+                    // Setting tutorial_complete=1 privately triggers doodad_firstfade.epk on MudFlatsBlocker and
+                    // DisableRendering() on all MudFlatsBlockerExtras* pieces per player.
+                    foreach (var (bid, btype, blocking) in blockerEntries)
                     {
-                        coast.NpcByPlayer.TryGetValue(player.Id, out npcId);
-                        npcAt = coast.NpcAt;
-                        barrierAt = coast.BarrierAt;
-                    }
-                    var pos = player.Walk.Position(AreaTime(player));
-                    long ndx = pos.X - npcAt.X, ndy = pos.Y - npcAt.Y;
-                    if (npcId != 0 && !seen && ndx * ndx + ndy * ndy <= 85L * 85L
-                        && !HardcoreProgressBlocked(player))
-                    {
-                        await SetTutorialFlagAsync(player, QfNpcSeen);
-                        await BreachTables.CallNpcFunction(player, npcId, "FirstWildCallout", FunctionArg.Objects(player.Id));
-                    }
-                    long bdx = pos.X - barrierAt.X, bdy = pos.Y - barrierAt.Y;
-                    if (barrierAt != default && player.Character.HasQuestFlag(QfPowerGiven)
-                        && !burned && bdx * bdx + bdy * bdy <= 22L * 22L
-                        && !HardcoreProgressBlocked(player))
-                    {
-                        (uint Id, string Type, bool Blocking)[] blockerEntries;
-                        lock (coast.Gate)
-                            blockerEntries = [.. coast.Blockers.Select(b => (b.Id, b.Type, b.Blocking))];
-                        await SetTutorialFlagAsync(player, QfBarrierBurned);
-                        await SetTutorialFlagAsync(player, QfGraftWildHeard);
-                        if (npcId != 0)
-                            await BreachTables.CallNpcFunction(player, npcId, "AilithBarrierBurnedComment", FunctionArg.Objects(player.Id));
-                        // Setting tutorial_complete=1 privately triggers doodad_firstfade.epk on MudFlatsBlocker and
-                        // DisableRendering() on all MudFlatsBlockerExtras* pieces per player.
-                        foreach (var (bid, btype, blocking) in blockerEntries)
-                        {
-                            if (blocking) player.RemoveBlocker(bid);
-                            await SetStateAsync(player, bid, btype, BlockerStateMachine(btype),
-                                "tutorial_complete", 1, privateView: true);
-                        }
+                        if (blocking) player.RemoveBlocker(bid);
+                        await SetStateAsync(player, bid, btype, BlockerStateMachine(btype),
+                            "tutorial_complete", 1, privateView: true);
                     }
                 }
             }
@@ -1405,12 +1463,13 @@ public static class BreachHub
             return true;
         }
 
-        // 6. The Dreamer (NPC #779) backroom lore -> marks ChayulaBackroomTreeSeen (LQF 638) and lights the Strange Flame brazier.
+        // 6. The Dreamer (NPC #779) backroom lore -> marks ChayulaBackroomTreeSeen (LQF 638) and lights the brazier.
         if (talk.Npc == NpcDreamer && !HasLeagueFlag(player, LqfBackroomTreeSeen))
         {
             await SetLeagueQuestFlags(player, [LqfBackroomTreeSeen]);
             if (ResolveHubState(player) is { BrazierId: not 0 } hubState)
-                await CallPrivateFunctionAsync(player, hubState.BrazierId, "PerClientActivation", FunctionArg.Objects(player.Id));
+                await CallPrivateFunctionAsync(player, hubState.BrazierId, "PerClientActivation",
+                    FunctionArg.Objects(player.Id));
             return true;
         }
 

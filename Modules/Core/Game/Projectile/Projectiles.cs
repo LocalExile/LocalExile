@@ -183,7 +183,7 @@ public static partial class Game
             // The area can outlive its original driver and replay this create to new viewers.
             public readonly GameArea Area = area!;
             /// <summary>When non-null, this projectile visual belongs to one private viewer (e.g. a private dart trap)
-            /// and must be created/updated/retired under <see cref="Program.ViewOf"/> instead of broadcasting.</summary>
+            /// and stays scoped under <see cref="Program.ViewOf"/> instead of broadcasting.</summary>
             public Player? Viewer;
             public bool GroundEffect;
             public Player.ProjectileRegistration? Registration;
@@ -728,13 +728,17 @@ public static partial class Game
 
         static bool RemoveFromArea(Visual visual, string? log = null)
         {
-            if (visual.Viewer is { } viewer && visual.Registration is { PublishedThrough: not null } reg)
+            if (visual.Viewer is { } viewer)
             {
+                if (visual.Registration is not { } reg) return false;
                 var area = visual.Area;
                 void RetirePrivate(GameArea a)
                 {
-                    if (!reg.MatchesOutput(viewer)) return;
-                    a.Delta.Add(new AreaDelta.Record(visual.Id, InstanceProtocol.RemoveObject(visual.Id, uint.MaxValue, 0),
+                    if (viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, a)
+                        || !reg.MatchesOutput(viewer) || a.Delta.ViewerOf(visual.Id, viewer) is null)
+                        return;
+                    a.Delta.Add(new AreaDelta.Record(
+                        visual.Id, InstanceProtocol.RemoveObject(visual.Id, uint.MaxValue, 0),
                         log, WorldOrder.Last, AreaDelta.Kind.Remove, Only: viewer));
                 }
                 if (area.Driven && !area.Owned)
@@ -1223,7 +1227,8 @@ public static partial class Game
                 try
                 {
                     if (create)
-                        await SendOwnCreate(id, registration, () => Project() is { } records ? records.Single() : null, log, wake);
+                        await SendOwnCreate(id, registration,
+                            () => Project() is { } records ? records.Single() : null, log, wake);
                     else if (remove)
                     {
                         bool sent = false;
@@ -1236,11 +1241,13 @@ public static partial class Game
                             {
                                 // A replacement can also invalidate the handle while this send waits
                                 // at the gate, in which case the projection never ran.
-                                if (Player.UntrackProjectileObject(id, registration) && viewer is null) registration.Retire(area, generation, log);
+                                if (Player.UntrackProjectileObject(id, registration) && viewer is null)
+                                    registration.Retire(area, generation, log);
                                 if (removed is not null) unremoved.TryRemove(new(id, removed));
                             }
-                            else if (!sent && claimed && viewer is null) RemoveFromArea(removed!);
-                            else if (!sent && completed && origin is null && viewer is null && registration?.PublishedThrough is { } sequence
+                            else if (!sent && claimed) RemoveFromArea(removed!);
+                            else if (!sent && completed && origin is null && viewer is null
+                                && registration?.PublishedThrough is { } sequence
                                 && Player.ProjectileRegistrationFor(id) is null)
                                 area.Objects.RetireShared(id, null, generation, log, sequence);
                         }

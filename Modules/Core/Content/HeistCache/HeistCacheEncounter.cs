@@ -30,7 +30,8 @@ public sealed class HeistCacheEncounter
         /// <summary>The instance's persisted monster pack. Zero means no guards have been placed.</summary>
         public int GuardPack;
         /// <summary>Chest metadata path (<see cref="HeistCacheTables.IndoorPath"/> indoors,
-        /// <see cref="HeistCacheTables.Path"/> outdoors, or <see cref="HeistCacheTables.RampartsPath"/> in 2_8_1).</summary>
+        /// <see cref="HeistCacheTables.Path"/> outdoors, or <see cref="HeistCacheTables.RampartsPath"/> in 2_8_1).
+        /// </summary>
         public string Path = HeistCacheTables.Path;
         /// <summary>Facing angle in radians (e.g. Ramparts authored cache rotation from <c>secret_1.arm</c>).</summary>
         public float Rotation;
@@ -62,8 +63,13 @@ public sealed class HeistCacheEncounter
                 {
                     int guard = f.Length >= 6 && int.TryParse(f[5], out int pack) ? pack : 0;
                     string path = f.Length >= 7 && !string.IsNullOrEmpty(f[6]) ? f[6] : HeistCacheTables.Path;
-                    float rotation = f.Length >= 8 && float.TryParse(f[7], System.Globalization.CultureInfo.InvariantCulture, out float rot) ? rot : 0f;
-                    state.Boxes.Add(new Box { Id = id, Cell = (x, y), Level = level, Stage = f[4], GuardPack = guard, Path = path, Rotation = rotation });
+                    var inv = System.Globalization.CultureInfo.InvariantCulture;
+                    float rotation = f.Length >= 8 && float.TryParse(f[7], inv, out float rot) ? rot : 0f;
+                    state.Boxes.Add(new Box
+                    {
+                        Id = id, Cell = (x, y), Level = level, Stage = f[4],
+                        GuardPack = guard, Path = path, Rotation = rotation,
+                    });
                 }
             }
         if (state.Boxes.Count > 0) state.Placed = true;
@@ -86,9 +92,13 @@ public sealed class HeistCacheEncounter
 
     static string ResolvePath(Box box) => string.IsNullOrEmpty(box.Path) ? HeistCacheTables.Path : box.Path;
 
-    void Save(Player player, State state) =>
+    void Save(Player player, State state)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
         player.Instance.ContentState[StateKey] = string.Join(";", state.Boxes.Select(
-            b => $"{b.Id},{b.Cell.X},{b.Cell.Y},{b.Level},{b.Stage},{b.GuardPack},{ResolvePath(b)},{b.Rotation.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}"));
+            b => $"{b.Id},{b.Cell.X},{b.Cell.Y},{b.Level},{b.Stage},{b.GuardPack},"
+                + $"{ResolvePath(b)},{b.Rotation.ToString("R", inv)}"));
+    }
 
     static int GuaranteedCaches(Player player) => MapModsOf(player)?.Get(Stat.MapSpawnHeistSmugglersCache) ?? 0;
     static bool GuardedCaches(Player player) => MapModsOf(player)?.Get(Stat.MapSupporterHeistCache) > 0;
@@ -159,11 +169,16 @@ public sealed class HeistCacheEncounter
 
         // Act 8 Sarn Ramparts (2_8_1) authors a Smuggler's Cache in secret_1.arm (Chests row 2046).
         if (remaining > 0 && player.Layout.Id == RampartsAreaId
-            && player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == HeistCacheTables.RampartsPath) is { } authored)
+            && player.Layout.Level?.RoomObjects.FirstOrDefault(
+                o => o.Type == HeistCacheTables.RampartsPath) is { } authored)
         {
             var authoredCell = (authored.X, authored.Y);
             takenCells.Add(authoredCell);
-            var box = new Box { Cell = authoredCell, Level = area.Level, Path = HeistCacheTables.RampartsPath, Rotation = authored.Rotation };
+            var box = new Box
+            {
+                Cell = authoredCell, Level = area.Level,
+                Path = HeistCacheTables.RampartsPath, Rotation = authored.Rotation,
+            };
             state.Boxes.Add(box);
             await Present(player, box);
             if (GuardedCaches(player)) await SpawnGuards(player, state, box);
@@ -283,11 +298,11 @@ public sealed class HeistCacheEncounter
         string path = ResolvePath(box);
         // CreateInWakeZone already appends the wake bytes, so no wake: true here or the wake goes out twice. The factory
         // builds the bytes afresh for each client.
-        await SendWorldCreate(player, box.Id, () =>
+        if (await SendWorldCreate(player, box.Id, () =>
             InstanceEntities.CreateInWakeZone(box.Id, InstanceEntities.ObjectTypeHash(path),
                 CreateBody(box.Cell, box.Level, opened, box.Rotation)),
-            $"Smuggler's Cache ({path.Split('/')[^1]}) 0x{box.Id:x} level {box.Level} at {box.Cell} ({box.Stage})");
-        box.Shown = player.Area;
+            $"Smuggler's Cache ({path.Split('/')[^1]}) 0x{box.Id:x} level {box.Level} at {box.Cell} ({box.Stage})"))
+            box.Shown = player.Area;
     }
 
     // ---- the click ----------------------------------------------------------------------------------------------------

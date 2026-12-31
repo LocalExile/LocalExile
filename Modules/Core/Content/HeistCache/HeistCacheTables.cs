@@ -33,7 +33,7 @@ public static class HeistCacheTables
     sealed record IndoorAreasCache(ClientTable? Areas, ClientTable? Tags, HashSet<string> IndoorIds);
     static IndoorAreasCache? _indoorAreas;
 
-    /// <summary>Whether <paramref name="areaId"/> carries the <c>indoors_area</c> tag in <c>WorldAreas.Tags</c>.</summary>
+    /// <summary>Whether <paramref name="areaId"/> carries <c>indoors_area</c> in <c>WorldAreas.Tags</c>.</summary>
     public static bool IsIndoorArea(string? areaId)
     {
         if (string.IsNullOrEmpty(areaId)) return false;

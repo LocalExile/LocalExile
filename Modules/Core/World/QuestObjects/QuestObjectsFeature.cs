@@ -18,11 +18,15 @@ static class QuestObjectsFeature
             TransitionStates: 2, ObjectSize: 2, Model: "Metadata/NPC/Act4/MerveilYoung.ao"),
         // Act 6 Coral Hideout & Act 8 Sarn Ramparts secret doors/switches (absent from 3.29 client.db object_types).
         new("Metadata/Terrain/Act6/Area13/Objects/Door_Hideout",
-            ["Positioned", "InteractionAction", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage", "MinimapIcon"],
+            [
+                "Positioned", "InteractionAction", "BaseEvents", "Animated",
+                "Transitionable", "TriggerableBlockage", "MinimapIcon",
+            ],
             TransitionStates: 2, ObjectSize: 4, Blocking: false, Model: "Metadata/Terrain/Cave/Features/coraldoor.ao"),
         new("Metadata/Terrain/Act6/Area13/Objects/Switch_Hideout",
             ["Positioned", "Transitionable", "BaseEvents", "Animated", "NPC", "MinimapIcon", "InteractionAction"],
-            TransitionStates: 2, ObjectSize: 4, Blocking: false, Model: "Metadata/Terrain/Doodads/IncaDungeon/VaalSwitch_01.ao", Static: true),
+            TransitionStates: 2, ObjectSize: 4, Blocking: false,
+            Model: "Metadata/Terrain/Doodads/IncaDungeon/VaalSwitch_01.ao", Static: true),
         new("Metadata/Terrain/Act8/Area1/Objects/HiddenDoor_Switch",
             ["Positioned", "Transitionable", "BaseEvents", "Animated", "InteractionAction"],
             TransitionStates: 2, ObjectSize: 8, Blocking: false),

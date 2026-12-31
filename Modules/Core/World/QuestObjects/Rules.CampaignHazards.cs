@@ -16,7 +16,8 @@ static partial class QuestobjectsRules
 
     const string Act8HiddenSwitchType = "Metadata/Terrain/Act8/Area1/Objects/HiddenDoor_Switch";
     const string Act8HiddenDoorType = "Metadata/Terrain/Act8/Area1/Objects/HiddenDoor";
-    const string Act8HiddenDoorFallbackModel = "Metadata/Terrain/Act8/Area1/Tiles/ramparts_straight_hiddendoor_01_falsewall.ao";
+    const string Act8HiddenDoorFallbackModel =
+        "Metadata/Terrain/Act8/Area1/Tiles/ramparts_straight_hiddendoor_01_falsewall.ao";
     const string Act8HiddenDoorStateKey = "act8.rampartsHiddenDoorOpen";
 
     const string SecretDoorViewKeyPrefix = "campaign.secretDoorView.";
@@ -42,9 +43,11 @@ static partial class QuestobjectsRules
     const double PusBubbleMoveDistance = 14.0;
     const int PusBubbleMaxActivePerInstance = 4;
 
+    static readonly (double Turn, double At)[] CausewaySingleShot = [(0, 0)];
+
     sealed record SecretSwitchBinding(uint Id, int X, int Y, int Size, byte TransitionableIndex, int MinimapIconIndex);
-    sealed record SecretDoorBinding(uint Id, int X, int Y, float Rotation, float Scale, bool Mirrored, string? EffectiveModel,
-        byte TransitionableIndex, bool HasTriggerableBlockage, int MinimapIconIndex);
+    sealed record SecretDoorBinding(uint Id, int X, int Y, float Rotation, float Scale, bool Mirrored,
+        string? EffectiveModel, byte TransitionableIndex, bool HasTriggerableBlockage, int MinimapIconIndex);
 
     sealed class SecretDoorView
     {
@@ -256,7 +259,8 @@ static partial class QuestobjectsRules
         {
             CausewayTrapState? trapState = null;
             if (CausewayDartTraps.TryGetValue(player, out var existing)
-                && existing.Area is { } areaRef && areaRef.TryGetTarget(out var area) && ReferenceEquals(area, player.Area))
+                && existing.Area is { } areaRef && areaRef.TryGetTarget(out var area)
+                && ReferenceEquals(area, player.Area))
                 trapState = existing;
             else if (cInst.ContentState.TryGetValue(CausewayTrapViewKeyPrefix + player.Id, out var trapSaved)
                 && RestoreCausewayTraps(player, trapSaved) is { } restored)
@@ -270,7 +274,8 @@ static partial class QuestobjectsRules
         }
     }
 
-    internal static Task OnCampaignHazardsTransferResolvedAsync(Player player, PendingTransfer transfer, ControlResponse result)
+    internal static Task OnCampaignHazardsTransferResolvedAsync(
+        Player player, PendingTransfer transfer, ControlResponse result)
     {
         _ = transfer;
         if (!result.Ok && !player.Closed) return Task.CompletedTask;
@@ -295,12 +300,22 @@ static partial class QuestobjectsRules
         _ => null,
     };
 
+    static int HazardComponentIndex(IReadOnlyList<string> components, string name)
+    {
+        for (int i = 0; i < components.Count; i++)
+            if (components[i] == name) return i;
+        return -1;
+    }
+
     static void SaveSecretDoorView(Player player, SecretDoorView view)
     {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
         string swPart = string.Join(";", view.Switches.Select(s =>
             $"{s.Id},{s.X},{s.Y},{s.Size},{s.TransitionableIndex},{s.MinimapIconIndex}"));
         string doorPart = string.Join(";", view.Doors.Select(d =>
-            $"{d.Id},{d.X},{d.Y},{d.Rotation.ToString("R", System.Globalization.CultureInfo.InvariantCulture)},{d.Scale.ToString("R", System.Globalization.CultureInfo.InvariantCulture)},{(d.Mirrored ? 1 : 0)},{d.TransitionableIndex},{(d.HasTriggerableBlockage ? 1 : 0)},{d.MinimapIconIndex},{d.EffectiveModel ?? ""}"));
+            $"{d.Id},{d.X},{d.Y},{d.Rotation.ToString("R", inv)},{d.Scale.ToString("R", inv)},"
+                + $"{(d.Mirrored ? 1 : 0)},{d.TransitionableIndex},{(d.HasTriggerableBlockage ? 1 : 0)},"
+                + $"{d.MinimapIconIndex},{d.EffectiveModel ?? ""}"));
         player.Instance.ContentState[SecretDoorViewKeyPrefix + player.Id] = $"{view.StateKey}|{swPart}|{doorPart}";
     }
 
@@ -351,7 +366,8 @@ static partial class QuestobjectsRules
             HashSet<(int X, int Y)> cells = [];
             if (!string.IsNullOrEmpty(door.EffectiveModel))
             {
-                foreach (var c in ServerLevels.ModelWalkCells(door.EffectiveModel, door.X, door.Y, door.Rotation, door.Scale, door.Mirrored))
+                foreach (var c in ServerLevels.ModelWalkCells(
+                    door.EffectiveModel, door.X, door.Y, door.Rotation, door.Scale, door.Mirrored))
                     if (walk(c.X, c.Y)) cells.Add(c);
             }
             if (cells.Count == 0)
@@ -371,6 +387,7 @@ static partial class QuestobjectsRules
     internal static async Task SpawnCampaignSecretDoorsAsync(Player player)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || player.Instance is not { } instance
             || SecretDoorConfig(player.Layout.Id) is not var (switchType, doorType, stateKey))
             return;
 
@@ -378,6 +395,7 @@ static partial class QuestobjectsRules
         // same GameArea), so always create fresh private switch/door bindings for this visit.
         var view = new SecretDoorView { Area = new WeakReference<GameArea>(player.Area), StateKey = stateKey };
         CampaignSecretDoors.AddOrUpdate(player, view);
+        instance.ContentState.TryRemove(SecretDoorViewKeyPrefix + player.Id, out _);
 
         var level = player.Layout.Level ?? ServerLevels.For(player.Layout.Id, player.Seed);
         if (level is null) return;
@@ -389,17 +407,18 @@ static partial class QuestobjectsRules
             .ToList();
         if (switches.Count == 0 && doors.Count == 0) return;
 
-        bool opened = player.Instance.HasState(stateKey);
+        bool opened = instance.HasState(stateKey);
         byte state = opened ? (byte)2 : (byte)1;
 
         if (QuestObjectTypes.Find(switchType) is { } switchInfo && QuestObject.CanSerialize(switchInfo.Components))
         {
-            int trIdx = switchInfo.Components.ToList().IndexOf("Transitionable");
-            int miIdx = switchInfo.Components.ToList().IndexOf("MinimapIcon");
+            int trIdx = HazardComponentIndex(switchInfo.Components, "Transitionable");
+            int miIdx = HazardComponentIndex(switchInfo.Components, "MinimapIcon");
             foreach (var sw in switches)
             {
                 uint id = player.TakeObjectId();
-                string? model = string.IsNullOrEmpty(sw.Model) || sw.Model == switchInfo.AnimatedModel ? null : sw.Model;
+                string? model = string.IsNullOrEmpty(sw.Model) || sw.Model == switchInfo.AnimatedModel
+                    ? null : sw.Model;
                 var blob = new QuestObject(sw.X, sw.Y, switchInfo.Components, sw.Rotation,
                     float.IsNaN(sw.Z) ? null : sw.Z, model, TransitionState: state)
                 {
@@ -429,9 +448,9 @@ static partial class QuestobjectsRules
 
         if (QuestObjectTypes.Find(doorType) is { } doorInfo && QuestObject.CanSerialize(doorInfo.Components))
         {
-            int trIdx = doorInfo.Components.ToList().IndexOf("Transitionable");
-            bool hasBlockage = doorInfo.Components.Contains("TriggerableBlockage");
-            int miIdx = doorInfo.Components.ToList().IndexOf("MinimapIcon");
+            int trIdx = HazardComponentIndex(doorInfo.Components, "Transitionable");
+            bool hasBlockage = HazardComponentIndex(doorInfo.Components, "TriggerableBlockage") >= 0;
+            int miIdx = HazardComponentIndex(doorInfo.Components, "MinimapIcon");
             foreach (var door in doors)
             {
                 uint id = player.TakeObjectId();
@@ -471,20 +490,26 @@ static partial class QuestobjectsRules
             SaveSecretDoorView(player, view);
     }
 
-    internal static async Task<bool> UseCampaignSecretDoorAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    static SecretDoorView? ResolveSecretDoorView(Player player)
     {
-        if (!CampaignSecretDoors.TryGetValue(player, out var view)
-            || view.Area is null || !view.Area.TryGetTarget(out var viewArea) || !ReferenceEquals(viewArea, player.Area))
+        if (CampaignSecretDoors.TryGetValue(player, out var view)
+            && view.Area is { } areaRef && areaRef.TryGetTarget(out var viewArea)
+            && ReferenceEquals(viewArea, player.Area))
+            return view;
+        if (SecretDoorConfig(player.Layout.Id) is not null && player.Instance is { } instance
+            && instance.ContentState.TryGetValue(SecretDoorViewKeyPrefix + player.Id, out var saved)
+            && RestoreSecretDoorView(player, instance, saved) is { } restored)
         {
-            if (SecretDoorConfig(player.Layout.Id) is not null
-                && player.Instance.ContentState.TryGetValue(SecretDoorViewKeyPrefix + player.Id, out var saved)
-                && RestoreSecretDoorView(player, player.Instance, saved) is { } restored)
-            {
-                view = restored;
-                CampaignSecretDoors.AddOrUpdate(player, view);
-            }
-            else return false;
+            CampaignSecretDoors.AddOrUpdate(player, restored);
+            return restored;
         }
+        return null;
+    }
+
+    internal static async Task<bool> UseCampaignSecretDoorAsync(
+        Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (ResolveSecretDoorView(player) is not { } view) return false;
 
         if (view.Doors.Any(d => d.Id == use.TargetId))
             return true;
@@ -499,8 +524,9 @@ static partial class QuestobjectsRules
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
             await global::Game.SendWorldRecord(player, player.Id,
-                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, sw.X, sw.Y, use.SkillId, use.Sequence, use.Flags,
-                    targetObjectId: use.TargetId), null, still: () => PlayerActionCurrent(player, action));
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, sw.X, sw.Y,
+                    use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
+                null, still: () => PlayerActionCurrent(player, action));
         try
         {
             if (arrive > now) await AreaDelay(player, arrive - now);
@@ -551,7 +577,8 @@ static partial class QuestobjectsRules
                         InstanceEntities.HideMinimapIcon(door.Id, (byte)door.MinimapIconIndex), null);
             }
         }
-        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException) { }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+            or InvalidOperationException or OperationCanceledException) { }
         finally { Program.ViewOf.Value = prevView; }
     }
 
@@ -561,7 +588,7 @@ static partial class QuestobjectsRules
         foreach (var peer in instance.PlayersExcept(triggerer.Id).Prepend(triggerer).Distinct())
         {
             if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance)) continue;
-            if (!CampaignSecretDoors.TryGetValue(peer, out var view) || view.StateKey != stateKey) continue;
+            if (ResolveSecretDoorView(peer) is not { } view || view.StateKey != stateKey) continue;
             await ReplaySecretDoorOpenToPlayerAsync(peer, view);
         }
     }
@@ -576,10 +603,12 @@ static partial class QuestobjectsRules
         {
             "CausewayArrowTrap" => new(LabyrinthTrials.ArrowVolleySeconds, 0,
                 [.. Enumerable.Range(0, 4).Select(k => (k * Math.PI / 2, 0.0))]),
-            "CausewayArrowTrap_Single" => new(LabyrinthTrials.ArrowVolleySeconds, 0, [(0, 0)]),
-            "CausewayArrowTrap_Delayed" => new(LabyrinthTrials.ArrowVolleySeconds, LabyrinthTrials.ArrowVolleySeconds / 2, [(0, 0)]),
-            "CausewayArrowTrap_SingleSlow" => new(LabyrinthTrials.ArrowVolleySeconds * 2, 0, [(0, 0)]),
-            "CausewayArrowTrap_SingleSlowOffset" => new(LabyrinthTrials.ArrowVolleySeconds * 2, LabyrinthTrials.ArrowVolleySeconds, [(0, 0)]),
+            "CausewayArrowTrap_Single" => new(LabyrinthTrials.ArrowVolleySeconds, 0, CausewaySingleShot),
+            "CausewayArrowTrap_Delayed" => new(LabyrinthTrials.ArrowVolleySeconds,
+                LabyrinthTrials.ArrowVolleySeconds / 2, CausewaySingleShot),
+            "CausewayArrowTrap_SingleSlow" => new(LabyrinthTrials.ArrowVolleySeconds * 2, 0, CausewaySingleShot),
+            "CausewayArrowTrap_SingleSlowOffset" => new(LabyrinthTrials.ArrowVolleySeconds * 2,
+                LabyrinthTrials.ArrowVolleySeconds, CausewaySingleShot),
             _ => null,
         };
 
@@ -591,12 +620,13 @@ static partial class QuestobjectsRules
             LabyrinthTrials.ArrowTrapProjectileHalf, LabyrinthTrials.ArrowTrapProjectileHalf));
         if (trap.Type == CausewayArrowTrapPrefix)
         {
-            string? model = string.IsNullOrEmpty(trap.Model) ? "Metadata/Terrain/Labyrinth/Traps/statueturret_circlevine.ao" : trap.Model;
+            string? model = string.IsNullOrEmpty(trap.Model)
+                ? "Metadata/Terrain/Labyrinth/Traps/statueturret_circlevine.ao" : trap.Model;
             BarStaticHull(player, id, trap.Type, model, trap.X, trap.Y, trap.Angle, 1f);
         }
         else
         {
-            // Nonstatic blocking Causeway trap variants carry ordinary Positioned bodies, so phasing passes through them.
+            // Nonstatic blocking Causeway trap variants carry ordinary Positioned bodies, so phasing passes through.
             player.SetObjectBlocker(id, trap.X, trap.Y, CausewayBlockingTrapSize, false,
                 collisionRadius: null, blocks: null, phased: true);
         }
@@ -610,7 +640,8 @@ static partial class QuestobjectsRules
         foreach (var link in links)
         {
             if (link.Name is not ("delay" or "delayed" or "next")) continue;
-            if (!byRoomIndex.TryGetValue(link.From, out int fromSlot) || !byRoomIndex.TryGetValue(link.To, out int toSlot))
+            if (!byRoomIndex.TryGetValue(link.From, out int fromSlot)
+                || !byRoomIndex.TryGetValue(link.To, out int toSlot))
                 continue;
             if (!outgoing.TryGetValue(fromSlot, out var targets)) outgoing[fromSlot] = targets = [];
             if (!targets.Contains(toSlot)) targets.Add(toSlot);
@@ -699,16 +730,18 @@ static partial class QuestobjectsRules
         player.Instance.ContentState[CausewayTrapViewKeyPrefix + player.Id] =
             string.Join(";", trapState.Placed.Select(t => $"{t.Id},{t.RoomIndex}"));
 
-        Console.WriteLine($"[gateway] {player.Connection.Remote} Act 7 Causeway dart traps: {trapState.Placed.Count} placed");
+        Console.WriteLine(
+            $"[gateway] {player.Connection.Remote} Act 7 Causeway dart traps: {trapState.Placed.Count} placed");
         StartCausewayTrapLoop(player, trapState, Volatile.Read(ref CampaignHazardsGeneration));
     }
 
-    static ProjectileHitResult CausewayArrowHit(ProjectileSession session, ProjectileDamage contact, uint id, AreaPopulation.RoomObject trap)
+    static ProjectileHitResult CausewayArrowHit(
+        ProjectileSession session, ProjectileDamage contact, uint id, AreaPopulation.RoomObject trap)
     {
         var player = session.Player;
         if (contact.Target.Id != player.Id || InGracePeriod(player)) return ProjectileHitResult.Miss;
         double now = Math.Max(contact.At / (double)ProjectileRuntime.QuantaPerSecond, AreaTime(player));
-        // CausewayArrowTrap (GE 5462 / StatSet 5470): same 15% life / 9% ES / +33% vs players physical hit as LbArrowTrap,
+        // CausewayArrowTrap (GE 5462 / StatSet 5470): same 15% life / 9% ES / +33% vs players hit as LbArrowTrap,
         // but with global_maim_on_hit (3876) instead of Labyrinth poison + slow.
         if (LabyrinthTrials.ArrowDamage(player.PlayerMaxLife, player.EnergyShield.Maximum) is not int share)
             return ProjectileHitResult.Miss;
@@ -720,77 +753,97 @@ static partial class QuestobjectsRules
         if (TrapHitLocked(player, damage, now) is not uint life) return ProjectileHitResult.Miss;
         session.Enqueue(async () =>
         {
-            if (await PresentTrapHit(player, id, $"Causeway dart trap 0x{id:x} at ({trap.X}, {trap.Y})", damage, life))
-                await global::Game.AddPlayerDebuff(player, global::Game.MaimedBuffRow, id, CausewayMaimStats, global::Game.MaimSeconds);
+            if (await PresentTrapHit(player, id,
+                    $"Causeway dart trap 0x{id:x} at ({trap.X}, {trap.Y})", damage, life))
+                await global::Game.AddPlayerDebuff(
+                    player, global::Game.MaimedBuffRow, id, CausewayMaimStats, global::Game.MaimSeconds);
         });
         return ProjectileHitResult.Hit;
     }
 
-    static async Task RunCausewayDartTrapsAsync(Player player, CausewayTrapState trapState, long generation, long loopVersion)
+    static async Task RunCausewayDartTrapsAsync(
+        Player player, CausewayTrapState trapState, long generation, long loopVersion)
     {
-        var skills = SkillsFor(player);
-        double speed = ProjectileSpeed.CellsPerSecond(skills.Projectile(LabyrinthTrials.ArrowProjectile)?.Speed ?? 0, _ => 0, _ => 0);
-        if (speed <= 0) return;
-
-        var placed = trapState.Placed;
-        var outgoing = trapState.Outgoing;
-        var hasIncoming = trapState.HasIncoming;
-        var presentation = (MonsterProjectilePresentation(skills.Clips(LabyrinthTrials.ArrowProjectile), 1) ?? new())
-            with { LaunchHeight = LabyrinthTrials.ArrowLaunchHeight };
-
         bool Alive() => !player.Closed && !player.LeavingArea && !player.RageRetired
             && Volatile.Read(ref CampaignHazardsGeneration) == generation
-            && Volatile.Read(ref trapState.LoopVersion) == loopVersion;
-
-        async Task FireTrapAsync(uint id, AreaPopulation.RoomObject trap, IEnumerable<(double Turn, double At)> shots)
-        {
-            var prevView = Program.ViewOf.Value;
-            Program.ViewOf.Value = player;
-            try
-            {
-                await global::Game.SendWorldRecord(player, id, InstanceProtocol.ActorAnimation(id, 1, LabyrinthTrials.CastAnimation), null);
-            }
-            finally { Program.ViewOf.Value = prevView; }
-
-            var session = ProjectilesFor(player);
-            session.Advance();
-            foreach (var (turn, at) in shots)
-            {
-                double a = trap.Angle + turn;
-                var direction = new ProjectileVector(Math.Sin(a), -Math.Cos(a));
-                var origin = new ProjectileVector(trap.X, trap.Y) + direction * LabyrinthTrials.ArrowForwardCells;
-                var owner = new ProjectileActorKey(id);
-                var profile = new ProjectileProfile(LabyrinthTrials.ArrowProjectile) { Speed = speed, Radius = 1, Count = 1 };
-                session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(at), Alive,
-                    () => new ProjectileUse(profile, owner, owner, 2, origin, origin + direction * 10)
-                    {
-                        Payload = new ObjectProjectileOffense($"Causeway dart trap 0x{id:x}",
-                            (shot, contact) => CausewayArrowHit(shot, contact, id, trap)) { Presentation = presentation, Quiet = true },
-                    });
-            }
-        }
-
-        var timed = new List<(int Slot, LabyrinthTrials.DartVolley Volley)>();
-        var proximity = new List<int>();
-        for (int slot = 0; slot < placed.Count; slot++)
-        {
-            if (CausewayVolley(placed[slot].Trap.Type) is { } volley) timed.Add((slot, volley));
-            else if (placed[slot].Trap.Type == CausewayTriggeredArrowTrap && !hasIncoming.Contains(slot)) proximity.Add(slot);
-        }
-
-        var pendingCascade = new List<(int Slot, double FireAt)>();
-        var proximityReadyAt = new double[placed.Count];
-
-        void EnqueueCascade(int sourceSlot, double firedAt)
-        {
-            if (!outgoing.TryGetValue(sourceSlot, out var nextSlots)) return;
-            foreach (int targetSlot in nextSlots)
-                if (placed[targetSlot].Trap.Type == CausewayTriggeredArrowTrap)
-                    pendingCascade.Add((targetSlot, firedAt + CausewayCascadeDelaySeconds));
-        }
+            && Volatile.Read(ref trapState.LoopVersion) == loopVersion
+            && trapState.Area is { } areaRef && areaRef.TryGetTarget(out var area)
+            && ReferenceEquals(player.Area, area);
 
         try
         {
+            if (!Alive()) return;
+            var skills = SkillsFor(player);
+            double speed = ProjectileSpeed.CellsPerSecond(
+                skills.Projectile(LabyrinthTrials.ArrowProjectile)?.Speed ?? 0, _ => 0, _ => 0);
+            if (speed <= 0) return;
+
+            var placed = trapState.Placed;
+            var outgoing = trapState.Outgoing;
+            var hasIncoming = trapState.HasIncoming;
+            var presentation = (MonsterProjectilePresentation(
+                    skills.Clips(LabyrinthTrials.ArrowProjectile), 1) ?? new())
+                with { LaunchHeight = LabyrinthTrials.ArrowLaunchHeight };
+            var profile = new ProjectileProfile(LabyrinthTrials.ArrowProjectile)
+            {
+                Speed = speed, Radius = 1, Count = 1,
+            };
+
+            async Task FireTrapAsync(
+                uint id, AreaPopulation.RoomObject trap, IReadOnlyList<(double Turn, double At)> shots)
+            {
+                byte[] anim = InstanceProtocol.ActorAnimation(id, 1, LabyrinthTrials.CastAnimation);
+                bool admitted;
+                var prevView = Program.ViewOf.Value;
+                Program.ViewOf.Value = player;
+                try
+                {
+                    admitted = await global::Game.SendWorldRecord(player, id, () => anim, null, still: Alive);
+                }
+                finally { Program.ViewOf.Value = prevView; }
+                if (!admitted || !Alive()) return;
+
+                var session = ProjectilesFor(player);
+                session.Advance();
+                for (int s = 0; s < shots.Count; s++)
+                {
+                    var (turn, at) = shots[s];
+                    double a = trap.Angle + turn;
+                    var direction = new ProjectileVector(Math.Sin(a), -Math.Cos(a));
+                    var origin = new ProjectileVector(trap.X, trap.Y) + direction * LabyrinthTrials.ArrowForwardCells;
+                    var owner = new ProjectileActorKey(id);
+                    session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(at), Alive,
+                        () => new ProjectileUse(profile, owner, owner, 2, origin, origin + direction * 10)
+                        {
+                            Payload = new ObjectProjectileOffense($"Causeway dart trap 0x{id:x}",
+                                (shot, contact) => CausewayArrowHit(shot, contact, id, trap))
+                            {
+                                Presentation = presentation, Quiet = true,
+                            },
+                        });
+                }
+            }
+
+            var timed = new List<(int Slot, LabyrinthTrials.DartVolley Volley)>();
+            var proximity = new List<int>();
+            for (int slot = 0; slot < placed.Count; slot++)
+            {
+                if (CausewayVolley(placed[slot].Trap.Type) is { } volley) timed.Add((slot, volley));
+                else if (placed[slot].Trap.Type == CausewayTriggeredArrowTrap && !hasIncoming.Contains(slot))
+                    proximity.Add(slot);
+            }
+
+            var pendingCascade = new List<(int Slot, double FireAt)>();
+            var proximityReadyAt = new double[placed.Count];
+
+            void EnqueueCascade(int sourceSlot, double firedAt)
+            {
+                if (!outgoing.TryGetValue(sourceSlot, out var nextSlots)) return;
+                foreach (int targetSlot in nextSlots)
+                    if (placed[targetSlot].Trap.Type == CausewayTriggeredArrowTrap)
+                        pendingCascade.Add((targetSlot, firedAt + CausewayCascadeDelaySeconds));
+            }
+
             double start = AreaTime(player) + 1.0;
             var nextTimed = timed.Select(t => start + t.Volley.Delay).ToArray();
             while (Alive())
@@ -804,7 +857,8 @@ static partial class QuestobjectsRules
                     var (slot, volley) = timed[i];
                     nextTimed[i] = Math.Max(nextTimed[i] + volley.Period, now);
                     var (id, _, trap) = placed[slot];
-                    if (Math.Abs(trap.X - here.X) > CausewayActiveRange || Math.Abs(trap.Y - here.Y) > CausewayActiveRange)
+                    if (Math.Abs(trap.X - here.X) > CausewayActiveRange
+                        || Math.Abs(trap.Y - here.Y) > CausewayActiveRange)
                         continue;
                     await FireTrapAsync(id, trap, volley.Shots);
                     EnqueueCascade(slot, now);
@@ -818,9 +872,10 @@ static partial class QuestobjectsRules
                         if (now < fireAt) continue;
                         pendingCascade.RemoveAt(i);
                         var (id, _, trap) = placed[slot];
-                        if (Math.Abs(trap.X - here.X) > CausewayActiveRange || Math.Abs(trap.Y - here.Y) > CausewayActiveRange)
+                        if (Math.Abs(trap.X - here.X) > CausewayActiveRange
+                            || Math.Abs(trap.Y - here.Y) > CausewayActiveRange)
                             continue;
-                        await FireTrapAsync(id, trap, [(0, 0)]);
+                        await FireTrapAsync(id, trap, CausewaySingleShot);
                         EnqueueCascade(slot, now);
                     }
                 }
@@ -837,7 +892,7 @@ static partial class QuestobjectsRules
                     if (forward >= 2 && forward <= 45 && lateral <= 6)
                     {
                         proximityReadyAt[slot] = now + CausewayProximityCooldownSeconds;
-                        await FireTrapAsync(id, trap, [(0, 0)]);
+                        await FireTrapAsync(id, trap, CausewaySingleShot);
                         EnqueueCascade(slot, now);
                     }
                 }
@@ -845,10 +900,12 @@ static partial class QuestobjectsRules
                 await AreaDelay(player, 0.05);
             }
         }
-        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+            or InvalidOperationException or OperationCanceledException)
         {
             if (!player.Closed)
-                Console.WriteLine($"[gateway] {player.Connection.Remote} Causeway dart traps stopped: {ServerLog.Describe(ex)}");
+                Console.WriteLine(
+                    $"[gateway] {player.Connection.Remote} Causeway dart traps stopped: {ServerLog.Describe(ex)}");
         }
     }
 
@@ -914,22 +971,58 @@ static partial class QuestobjectsRules
                 if (daemon.Dead || daemon.ActionGeneration != action
                     || !ReferenceEquals(area.Monsters.GetValueOrDefault(daemonId), daemon))
                     return;
-                await global::Game.MonsterAreaHit(livePlayer, daemonId, daemon, burstAttack, action, (bx, by), radius, seq);
+                await global::Game.MonsterAreaHit(
+                    livePlayer, daemonId, daemon, burstAttack, action, (bx, by), radius, seq);
             }
         }
-        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException) { }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+            or InvalidOperationException or OperationCanceledException) { }
     }
 
-    internal static async Task TickPusBubblesAsync(Player player, double seconds)
+    static bool IsNearLivingDoedre(GameArea area, (int X, int Y) pos, double now)
+    {
+        foreach (var m in area.Monsters.Values)
+            if (!m.Dead && m.Variety?.Id == Act8Monsters.Doedre
+                && double.Hypot(m.Walk.Position(now).X - pos.X, m.Walk.Position(now).Y - pos.Y) <= 45)
+                return true;
+        return false;
+    }
+
+    static bool TryClaimPusBubbleTrigger(
+        Player runner, Player member, PusBubbleState state, double now, out (int X, int Y) pos)
+    {
+        pos = default;
+        if (member.Closed || member.LeavingArea || !member.Connection.PlayerSent
+            || member.PlayerLife == 0 || InGracePeriod(member))
+            return false;
+        pos = member.Walk.Position(now);
+        lock (state.Gate)
+        {
+            if (!state.ByPlayer.TryGetValue(member.Id, out var prev))
+            {
+                state.ByPlayer[member.Id] = (pos, now + 2.0);
+                return false;
+            }
+            if (now < prev.NextAt
+                || double.Hypot(pos.X - prev.LastPos.X, pos.Y - prev.LastPos.Y) < PusBubbleMoveDistance)
+                return false;
+            var rng = AreaRng(runner);
+            double cooldown = PusBubbleCooldownMinSeconds
+                + rng.NextDouble() * (PusBubbleCooldownMaxSeconds - PusBubbleCooldownMinSeconds);
+            state.ByPlayer[member.Id] = (pos, now + cooldown);
+            return true;
+        }
+    }
+
+    internal static Task TickPusBubblesAsync(Player player, double seconds)
     {
         _ = seconds;
+        string areaId = player.Layout.Id;
+        if (areaId is not (Act8ToxicConduitsAreaId or Act8Areas.DoedresCesspool)) return Task.CompletedTask;
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
             || !IsMonsterRunner(player) || player.Instance is not { } instance
             || Environment.GetEnvironmentVariable("Game_MONSTERS") == "0")
-            return;
-
-        string areaId = player.Layout.Id;
-        if (areaId is not (Act8ToxicConduitsAreaId or Act8Areas.DoedresCesspool)) return;
+            return Task.CompletedTask;
 
         var state = PusBubbles.GetOrCreateValue(instance);
         double now = AreaTime(player);
@@ -953,6 +1046,25 @@ static partial class QuestobjectsRules
             activeCount = state.Active.Count;
         }
 
+        List<(int X, int Y)>? triggered = null;
+        if (activeCount < PusBubbleMaxActivePerInstance && player.Layout.Walkable is not null)
+        {
+            if (TryClaimPusBubbleTrigger(player, player, state, now, out var pos))
+                (triggered ??= []).Add(pos);
+            var peers = instance.PlayersExcept(player.Id);
+            for (int i = 0; i < peers.Length; i++)
+                if (TryClaimPusBubbleTrigger(player, peers[i], state, now, out var peerPos))
+                    (triggered ??= []).Add(peerPos);
+        }
+
+        if (expired is null && triggered is null) return Task.CompletedTask;
+        return ProcessPusBubblesAsync(player, instance, areaId, state, now, activeCount, expired, triggered);
+    }
+
+    static async Task ProcessPusBubblesAsync(Player player, InstanceState instance, string areaId,
+        PusBubbleState state, double now, int activeCount,
+        List<PusBubbleEntry>? expired, List<(int X, int Y)>? triggered)
+    {
         if (expired is not null)
         {
             foreach (var e in expired)
@@ -964,64 +1076,40 @@ static partial class QuestobjectsRules
                 instance.World.MonsterOrigins.TryRemove(e.Id, out _);
                 if (shown || dormant)
                 {
+                    var recipient = global::Game.LiveAreaPlayer(player, instance) ?? player;
                     try
                     {
-                        await SendWorldRemoval(player, e.Id, $"0x02bd DaemonExplodingPusBubbles 0x{e.Id:x} retired");
+                        await SendWorldRemoval(recipient, e.Id,
+                            $"0x02bd DaemonExplodingPusBubbles 0x{e.Id:x} retired");
                     }
-                    catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+                    catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+                        or InvalidOperationException or OperationCanceledException) { }
                 }
             }
         }
 
-        if (activeCount >= PusBubbleMaxActivePerInstance) return;
-        if (Monsters.Find(PusBubbleDaemonType) is not { Supported: true } variety) return;
-
+        if (triggered is null || activeCount >= PusBubbleMaxActivePerInstance) return;
         var layout = player.Layout;
-        if (layout.Walkable is null) return;
+        if (layout.Walkable is null || Monsters.Find(PusBubbleDaemonType) is not { Supported: true } variety) return;
 
         byte areaLevel = (byte)Math.Clamp(ServerLevels.PlayedLevel(areaId, player.Seed), 1, 100);
         var rng = AreaRng(player);
-        var members = instance.PlayersExcept(player.Id).Prepend(player)
-            .Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent && p.PlayerLife > 0 && !InGracePeriod(p))
-            .Distinct()
-            .ToArray();
-
         long generation = Volatile.Read(ref CampaignHazardsGeneration);
-        foreach (var member in members)
-        {
-            if (activeCount >= PusBubbleMaxActivePerInstance) break;
-            var pos = member.Walk.Position(now);
-            bool trigger = false;
-            lock (state.Gate)
-            {
-                if (!state.ByPlayer.TryGetValue(member.Id, out var prev))
-                {
-                    state.ByPlayer[member.Id] = (pos, now + 2.0);
-                }
-                else if (now >= prev.NextAt
-                    && double.Hypot(pos.X - prev.LastPos.X, pos.Y - prev.LastPos.Y) >= PusBubbleMoveDistance)
-                {
-                    double cooldown = PusBubbleCooldownMinSeconds
-                        + rng.NextDouble() * (PusBubbleCooldownMaxSeconds - PusBubbleCooldownMinSeconds);
-                    state.ByPlayer[member.Id] = (pos, now + cooldown);
-                    trigger = true;
-                }
-            }
-            if (!trigger) continue;
+        // ActiveSkills#1029 (ClusterBurst / GE 6443) carries Triggered flag 36, so BossKits.KitFromEffects
+        // filters it out and scripted spawns ignore ownedKit. Build GE 6443 via AttackFor + SkillsOf on 0x4000.
+        var pusAttack = BossKits.AttackFor(player, variety, areaLevel, PusBubbleEffectRow, 0x4000)
+            with { Effect = PusBubbleEffectRow };
+        var pusSkills = BossKits.SkillsOf(
+            player, variety, areaLevel, [new MonsterKitSkill(PusBubbleEffectRow, pusAttack, 0)]);
 
+        for (int t = 0; t < triggered.Count && activeCount < PusBubbleMaxActivePerInstance; t++)
+        {
+            var pos = triggered[t];
             // Skip spawning corridor pus bubbles right on top of Doedre inside her boss arena.
-            if (areaId == Act8Areas.DoedresCesspool
-                && player.Area.Monsters.Values.Any(m => !m.Dead && m.Variety?.Id == Act8Monsters.Doedre
-                    && double.Hypot(m.Walk.Position(now).X - pos.X, m.Walk.Position(now).Y - pos.Y) <= 45))
+            if (areaId == Act8Areas.DoedresCesspool && IsNearLivingDoedre(player.Area, pos, now))
                 continue;
 
             int burstCount = Math.Min(rng.Next(1, 3), PusBubbleMaxActivePerInstance - activeCount);
-            // ActiveSkills#1029 (ClusterBurst / GE 6443) carries Triggered flag 36, so BossKits.KitFromEffects filters
-            // it out and scripted spawns ignore ownedKit. Build GE 6443 directly via AttackFor + SkillsOf on slot 0x4000.
-            var pusAttack = BossKits.AttackFor(player, variety, areaLevel, PusBubbleEffectRow, 0x4000)
-                with { Effect = PusBubbleEffectRow };
-            var pusSkills = BossKits.SkillsOf(player, variety, areaLevel, [new MonsterKitSkill(PusBubbleEffectRow, pusAttack, 0)]);
-
             for (int i = 0; i < burstCount; i++)
             {
                 (int X, int Y)? cell = null;

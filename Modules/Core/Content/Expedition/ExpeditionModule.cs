@@ -92,7 +92,13 @@ public sealed class ExpeditionModule : IModule
     }
 
     sealed class HideoutState { public uint Locker; }
-    sealed class TownPropState { public WeakReference<GameArea>? Area; public uint StashId; public (int X, int Y) StashAt; public int StashSize; }
+    sealed class TownPropState
+    {
+        public WeakReference<GameArea>? Area;
+        public uint StashId;
+        public (int X, int Y) StashAt;
+        public int StashSize;
+    }
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
     readonly ConditionalWeakTable<GameArea, HideoutState> _hideouts = new();
     readonly ConditionalWeakTable<Player, TownPropState> _townProps = new();
@@ -153,7 +159,9 @@ public sealed class ExpeditionModule : IModule
                 centreRange: true, tolerance: tolerance))
             return false;
         if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
-        if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, walk.Action)) return false;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || !PlayerActionCurrent(player, walk.Action))
+            return false;
         var pos = player.Walk.Position(AreaTime(player));
         double dist = double.Hypot(pos.X - at.X, pos.Y - at.Y);
         return Math.Max(dist - tolerance, 0) <= TownStashInteractionRange;
@@ -168,6 +176,7 @@ public sealed class ExpeditionModule : IModule
         // same town GameArea), so create fresh private TownStash and TownDoodad* objects for this visit.
         var state = new TownPropState { Area = new WeakReference<GameArea>(player.Area) };
         _townProps.AddOrUpdate(player, state);
+        player.Instance?.ContentState.TryRemove(TownStashStateKeyPrefix + player.Id, out _);
 
         var roomObjects = player.Layout.Level?.RoomObjects;
         if (roomObjects is null || roomObjects.Count == 0) return;
@@ -217,7 +226,8 @@ public sealed class ExpeditionModule : IModule
                     state.StashId = id;
                     state.StashAt = (o.X, o.Y);
                     state.StashSize = size;
-                    player.Instance.ContentState[TownStashStateKeyPrefix + player.Id] = $"{id},{o.X},{o.Y},{size}";
+                    if (player.Instance is { } inst)
+                        inst.ContentState[TownStashStateKeyPrefix + player.Id] = $"{id},{o.X},{o.Y},{size}";
                 }
                 continue;
             }

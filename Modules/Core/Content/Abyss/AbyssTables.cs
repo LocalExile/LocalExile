@@ -63,12 +63,14 @@ public static class AbyssTables
     /// family-specific reward pools, and Abyssal Skitterlocks stay on the separate Skittering Darkness replacement
     /// (<c>RollSkitterlock</c>, 25% ESTIMATED) so scarabs cannot roll without that Atlas passive.</summary>
     internal static string RollFinalChest(Random rng, string family, bool hardMode) =>
-        RollWeighted(rng, RewardChestFor(family), hardMode ? CurrencyChestHardModePath : CurrencyChestPath, CurrencyChestPath, hardMode);
+        RollWeighted(rng, RewardChestFor(family),
+            hardMode ? CurrencyChestHardModePath : CurrencyChestPath, CurrencyChestPath, hardMode);
 
     /// <summary>Rolls a campaign final pit's Magic-tier Abyssal Trove or Abyssal Coffer (<c>FinalChestMagic*</c>,
     /// HardMode currency variant when <paramref name="hardMode"/> is set).</summary>
     internal static string RollCampaignFinalChest(Random rng, string family, bool hardMode) =>
-        RollWeighted(rng, LesserChestFor(family), hardMode ? MagicCurrencyChestHardModePath : MagicCurrencyChestPath, MagicCurrencyChestPath, hardMode);
+        RollWeighted(rng, LesserChestFor(family),
+            hardMode ? MagicCurrencyChestHardModePath : MagicCurrencyChestPath, MagicCurrencyChestPath, hardMode);
 
     /// <summary>Rolls a campaign non-final pit's Magic-tier <c>AbyssPitChestBase</c> reward (<c>ChestMagic</c>,
     /// <c>ChestMagic&lt;Family&gt;</c>, or <c>ChestMagicCurrency[HardMode]</c>).</summary>
@@ -89,7 +91,8 @@ public static class AbyssTables
         return familyChest;
     }
 
-    static string RollWeighted(Random rng, string familyChest, string currencyPath, string normalCurrencyPath, bool hardMode)
+    static string RollWeighted(Random rng, string familyChest, string currencyPath,
+        string normalCurrencyPath, bool hardMode)
     {
         var candidates = new List<FinalReward>(2);
         if (FinalRow(familyChest) is { } familyRow) candidates.Add(familyRow);
