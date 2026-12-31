@@ -251,7 +251,7 @@ public static class MavenWitnessing
         public volatile bool DeviceSyncWaiting;
         // A tick's retry of the loot or the device send that threw: not tried again before this (arena time), and logged
         // once per state, so a failure that keeps coming back neither floods the log nor holds up the rest of the tick.
-        public double LootRetryAt, DeviceSyncRetryAt;
+        public double LootRetryAt, DeviceSyncRetryAt, SetUpRetryAt;
         public volatile bool LootFailureLogged, DeviceSyncFailureLogged;
         // The device's create went out (CreateForArena), so an entry sends it its state instead of a second create. A
         // framed create reaches the area's objects only at the frame's end, so two entries in one frame cannot tell by
@@ -314,6 +314,8 @@ public static class MavenWitnessing
             }))
         {
             Console.WriteLine($"[maven] Crucible state kept on the instance is not readable, the fight is taken up as finished with nothing owed: '{saved}'");
+            state.Fight = null;
+            state.AreaLevel = CrucibleAreaLevel(null);
             state.PendingBosses = [];
             Volatile.Write(ref state.Reward, RewardNone);
             state.Started = true;
@@ -1053,12 +1055,16 @@ public static class MavenWitnessing
             return async (p, _) =>
             {
                 if (p.Closed || p.LeavingArea || _unloaded) return;
-                if (!CrucibleStates.TryGetValue(p.Instance, out var state))
+                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Initialized)
                 {
                     // The module was reloaded under a player standing in an arena whose fight had ended: no entry
-                    // comes to set it up again, so the first tick does (once: the state exists from here on).
+                    // comes to set it up again, so the tick does, and each second again until one set-up went
+                    // through (the player it ran for may have left on the way, with others still standing there).
                     if (!p.Instance.ContentState.ContainsKey(SavedCrucibleKey)) return;
-                    state = CrucibleStates.GetValue(p.Instance, static instance => new CrucibleState(instance));
+                    state ??= CrucibleStates.GetValue(p.Instance, static instance => new CrucibleState(instance));
+                    double at = global::Game.AreaTime(p);
+                    if (at < Volatile.Read(ref state.SetUpRetryAt)) return;
+                    Volatile.Write(ref state.SetUpRetryAt, at + CrucibleRetrySeconds);
                     try { await SetUpCrucible(p, state); }
                     catch (Exception ex) { Console.WriteLine($"[maven] Crucible set-up after a module reload failed: {ex}"); }
                     return;
@@ -2966,7 +2972,7 @@ public static class MavenWitnessing
         {
             List<(uint Id, string Log)> pending;
             lock (state.LootUnshown) pending = [.. state.LootUnshown];
-            if (pending.Count == 0) { if (!state.LootOwed) state.LootWaiting = false; return; }
+            if (pending.Count == 0) { LootSettled(state); return; }
             // Nobody there: the hub tick of whoever enters next shows them.
             if (CrucibleRunner(preferred, state) is not { } viewer) { state.LootWaiting = true; return; }
             var ground = state.Instance.Ground;
@@ -2980,7 +2986,7 @@ public static class MavenWitnessing
                     state.LootUnshown.RemoveAll(e => pending.Exists(p => p.Id == e.Id) && !drops.Exists(d => d.Id == e.Id));
                 SaveCrucible(state);
             }
-            if (drops.Count == 0) { if (!state.LootOwed) state.LootWaiting = false; return; }
+            if (drops.Count == 0) { LootSettled(state); return; }
             // The records take a create in the area's frame: the tick looks again a second on, and by then finds these
             // there (nothing more to do) or shows them once more.
             Volatile.Write(ref state.LootRetryAt, global::Game.AreaTime(viewer) + CrucibleRetrySeconds);
@@ -2991,6 +2997,14 @@ public static class MavenWitnessing
             catch (Exception ex) when (IsOutputFailure(viewer, ex)) { }
         }
         finally { Volatile.Write(ref state.LootShowing, 0); }
+    }
+
+    /// <summary>No tick need look at the loot again once nothing is owed and nothing waits to be shown. Read with the
+    /// list held: an item put down under a show pass keeps the tick looking.</summary>
+    static void LootSettled(CrucibleState state)
+    {
+        lock (state.LootUnshown)
+            if (state.LootUnshown.Count == 0 && !state.LootOwed) state.LootWaiting = false;
     }
 
     /// <summary>What the completion drops at <paramref name="at"/>, rolled from <paramref name="runner"/>, a player standing
