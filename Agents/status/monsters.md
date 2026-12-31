@@ -300,7 +300,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
   and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client
   (3.29.3d); the later waves were not run.
-- Hybrid Widow webs give spiders movement speed and phasing (headless checks only).
+- Hybrid Widow webs give spiders movement speed and phasing. On 3.29.3d the web art appeared and faded;
+  the speed and the phasing were checked headless only.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard
@@ -336,7 +337,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
   Minion attacks always hit, use ailment thresholds, keep +30% crit DoT multi, and carry across combat areas.
 - A web spider's web attach ropes the player with Webbed: 3 web ropes at most, 10 s, and walking away breaks them.
-  Seen headless only; the rope, the decal and the slower walk are not yet seen in the client.
+  On 3.29.3d the attach line and the `spider_web_tether` debuff (1, then 2, 10 s) were seen; the lasting rope beam,
+  the ground decal, breaking it by walking and the slow were not seen.
 - League encounters: each area rolls every CoreLeagues mechanic at its WorldAreaLeagueChances chance as the client does
   (the HardMode rows in Ruthless, flagged in 0x1d), and modules place theirs after the packs.
   Anarchy: wild Rogue Exiles (5% in campaign and map areas), unique, with their

@@ -1344,7 +1344,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Both mirages' area-tagged Strikes also hit the approached target beyond the sweep radius
   but within the approach's start reach.
   Not applied: Molten Strike's fifth attack and extra Strike targets (both), Reave stages (Mirage Warriors).
-  Not checked live. Docs: [11](../docs/protocol/11-skills.md), "Brands, Snipe and General's Cry".
+  On 3.29.3d a General's Cry Mirage Warrior launched the Molten Strike of the Zenith balls; nothing else here was
+  checked live. Docs: [11](../docs/protocol/11-skills.md), "Brands, Snipe and General's Cry".
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.
