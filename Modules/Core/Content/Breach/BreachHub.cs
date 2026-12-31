@@ -1415,6 +1415,8 @@ public static class BreachHub
             && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
             && player.PlayerLife != 0 && !player.Character.HardcoreDeathRecorded)
         {
+            var startArea = player.Area;
+            bool InCoastArea() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, startArea);
             bool seen = player.Character.HasQuestFlag(QfNpcSeen);
             bool burned = player.Character.HasQuestFlag(QfBarrierBurned);
             if ((!seen || !burned) && ResolveCoastIntro(player) is { } coast)
@@ -1433,8 +1435,10 @@ public static class BreachHub
                     && !HardcoreProgressBlocked(player))
                 {
                     await SetTutorialFlagAsync(player, QfNpcSeen);
+                    if (!InCoastArea()) return;
                     await BreachTables.CallNpcFunction(player, npcId, "FirstWildCallout",
                         FunctionArg.Objects(player.Id));
+                    if (!InCoastArea()) return;
                 }
                 long bdx = pos.X - barrierAt.X, bdy = pos.Y - barrierAt.Y;
                 if (barrierAt != default && player.Character.HasQuestFlag(QfPowerGiven)
@@ -1445,14 +1449,20 @@ public static class BreachHub
                     lock (coast.Gate)
                         blockerEntries = [.. coast.Blockers.Select(b => (b.Id, b.Type, b.Blocking))];
                     await SetTutorialFlagAsync(player, QfBarrierBurned);
+                    if (!InCoastArea()) return;
                     await SetTutorialFlagAsync(player, QfGraftWildHeard);
+                    if (!InCoastArea()) return;
                     if (npcId != 0)
+                    {
                         await BreachTables.CallNpcFunction(player, npcId, "AilithBarrierBurnedComment",
                             FunctionArg.Objects(player.Id));
+                        if (!InCoastArea()) return;
+                    }
                     // Setting tutorial_complete=1 privately triggers doodad_firstfade.epk on MudFlatsBlocker and
                     // DisableRendering() on all MudFlatsBlockerExtras* pieces per player.
                     foreach (var (bid, btype, blocking) in blockerEntries)
                     {
+                        if (!InCoastArea()) return;
                         if (blocking) player.RemoveBlocker(bid);
                         await SetStateAsync(player, bid, btype, BlockerStateMachine(btype),
                             "tutorial_complete", 1, privateView: true);

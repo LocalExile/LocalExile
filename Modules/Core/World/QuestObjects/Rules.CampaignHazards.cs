@@ -1091,6 +1091,7 @@ static partial class QuestobjectsRules
         uint daemonId, SpawnedMonster daemon, (int X, int Y) origin, MonsterAttack attack, long generation)
     {
         var activePlayer = player;
+        var startLayout = player.Layout;
         try
         {
             int action = daemon.ActionGeneration;
@@ -1105,9 +1106,9 @@ static partial class QuestobjectsRules
                 () => InstanceProtocol.InstantAction(daemonId, attack.SkillId, origin.X, origin.Y, origin,
                     sequence: seq, triggered: true),
                 $"0x01ce DaemonExplodingPusBubbles 0x{daemonId:x} DoedreBubbleBurstPus at {origin}, seq {seq}");
-            if (!triggered) return;
+            if (!triggered || Volatile.Read(ref CampaignHazardsGeneration) != generation) return;
 
-            var bursts = ComputePusBubbleBursts(origin, burstCount, scatter, daemonId, seq, player.Layout);
+            var bursts = ComputePusBubbleBursts(origin, burstCount, scatter, daemonId, seq, startLayout);
             if (bursts.Count == 0) return;
 
             double radius = Math.Max(8.0, attack.AreaRadius) * daemon.Effects.AreaScaleFactor;
@@ -1234,21 +1235,8 @@ static partial class QuestobjectsRules
         {
             foreach (var e in expired)
             {
-                bool shown = startArea.Monsters.Remove(e.Id, out var m);
-                bool dormant = startArea.DormantRoster.Remove(e.Id, out var dm);
-                if (m is not null) { m.Dead = true; m.Life = 0; m.ActionGeneration++; }
-                if (dm is not null) { dm.Dead = true; dm.Life = 0; dm.ActionGeneration++; }
-                instance.World.MonsterOrigins.TryRemove(e.Id, out _);
-                if (shown || dormant)
-                {
-                    var recipient = global::Game.LiveAreaPlayer(player, instance) ?? player;
-                    try
-                    {
-                        await SendWorldRemoval(recipient, e.Id,
-                            $"0x02bd DaemonExplodingPusBubbles 0x{e.Id:x} retired");
-                    }
-                    catch (Exception ex) when (IsHazardOutputFailure(recipient, ex)) { }
-                }
+                var targetArea = e.Area.TryGetTarget(out var entryArea) ? entryArea : startArea;
+                RetirePusBubbleInArea(targetArea, instance, e.Id, "retired");
             }
         }
 

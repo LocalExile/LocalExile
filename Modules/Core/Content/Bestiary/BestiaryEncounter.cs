@@ -377,7 +377,11 @@ public sealed partial class BestiaryEncounter
             return at;
         }
         var run = new BestiaryRun { MissionId = plan.Mission.Id, Level = area.Level };
-        var live = new Live(run, rng) { StayAfterMission = stats.GetValueOrDefault(Stat.MapEinharIgnoresMissionCompletion) > 0 };
+        var live = new Live(run, rng)
+        {
+            StayAfterMission = stats.GetValueOrDefault(Stat.MapEinharIgnoresMissionCompletion) > 0,
+            Area = new WeakReference<GameArea>(player.Area),
+        };
         // A real map's saved area stats already include the opener's Atlas bonuses.
         var mapSources = MapRunOf(player) is not null && instance.KeptAreaStats is { Count: > 0 } mapStats
             ? mapStats : stats;

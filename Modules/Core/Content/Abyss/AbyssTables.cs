@@ -25,7 +25,6 @@ public static class AbyssTables
     /// components, the same list the captured create has.</summary>
     public const string RewardChest = "Metadata/Chests/LeagueAbyss/FinalChestRareJewellery";
     public const string ChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestTrove";
-    public const string PitChestParentType = "Metadata/Chests/Abyss/AbyssPitChestBase";
     public const string ScarabChest = "Metadata/Chests/LeagueAbyss/FinalChestRareScarabs";
     public const string LesserScarabChest = "Metadata/Chests/LeagueAbyss/FinalChestMagicScarabs";
     public const string ScarabChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestBase";
