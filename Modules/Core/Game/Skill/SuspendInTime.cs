@@ -226,7 +226,7 @@ public static partial class Game
             var mirage = new SuspendedMirage(grant, from, aim, variety, skill, replay);
             var waiting = suspendedMirages ??= [];
             waiting.Add(mirage);
-            // A rate of 0 never recovers. Time takes finite seconds only, and no cooldown at that rate would be 0 / 0.
+            // Time takes finite seconds only; the rate has a floor above 0, and the cap bounds a very slow one.
             int cooldownMs = catalog.CooldownMs(grant.Effect, grant.Level);
             nextSuspendedMirage = Runtime.Now + ProjectileRuntime.Time(cooldownMs <= 0 ? 0
                 : Math.Min(1e9, cooldownMs / 1000d / TriggerRecoveryRate(Player, source.Owner)));
