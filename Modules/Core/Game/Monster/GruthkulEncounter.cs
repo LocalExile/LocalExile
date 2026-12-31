@@ -20,6 +20,9 @@ internal sealed class GruthkulEncounter : IEncounter
     public const string Boss = "Metadata/Monsters/DespairBear/DespairBear"; // MV 6047
 
     const string PhaseKey = "Gruthkul";
+    const string BearCrackType = "Metadata/Monsters/DespairBear/BearCrack";
+    const string BearCrackInertType = "Metadata/Monsters/DespairBear/BearCrackInert";
+    const string CrackScenePrefix = "GruthkulCrack/";
     static readonly int[] PhaseThresholds = [50];
     static readonly int[] BossEffects = [420, 6763, 6765, 6774, 6775, 6776, 6777];
 
@@ -134,11 +137,25 @@ internal sealed class GruthkulEncounter : IEncounter
         }
     }
 
+    sealed class CrackObject(uint id, string key, bool active, int trIdx, (int X, int Y) at)
+    {
+        public readonly uint Id = id;
+        public readonly string Key = key;
+        public readonly bool Active = active;
+        public readonly int TransitionableIndex = trIdx;
+        public readonly (int X, int Y) At = at;
+        public bool Ignited;
+    }
+
     sealed class Fight
     {
         readonly GruthkulEncounter encounter;
         readonly GameArea area;
+        readonly InstanceWorld world;
+        readonly List<GlyphQuest.Placement> crackPlacements;
+        readonly List<GlyphQuest.Placement> inertCrackPlacements;
         readonly List<(int X, int Y)> crackSpots;
+        readonly List<CrackObject> crackObjects = [];
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
@@ -151,18 +168,20 @@ internal sealed class GruthkulEncounter : IEncounter
         readonly List<PendingOrb> pendingOrbs = [];
 
         uint bossId;
-        bool initialized, enraged, cleaned, stopped, bossSeen;
+        bool initialized, enraged, cleaned, stopped, bossSeen, cracksBound, preFightStateSet;
+        byte currentTransitionState;
         double nextChaseAt, nextWaveAt, nextUpheavalAt, nextQuakeAt;
-        int waveCursor;
+        int curtainAngleCursor;
 
         public Fight(GruthkulEncounter encounter, Player owner)
         {
             this.encounter = encounter;
             area = owner.Area;
+            world = owner.Instance.World;
             var placed = AreaPlacements(owner);
-            crackSpots = [.. placed.Of("Metadata/Monsters/DespairBear/BearCrack")
-                .Concat(placed.Of("Metadata/Monsters/DespairBear/BearCrackInert"))
-                .Select(p => (p.X, p.Y))];
+            crackPlacements = placed.Of(BearCrackType);
+            inertCrackPlacements = placed.Of(BearCrackInertType);
+            crackSpots = [.. crackPlacements.Concat(inertCrackPlacements).Select(p => (p.X, p.Y))];
         }
 
         public void StopAndClear()
@@ -219,6 +238,8 @@ internal sealed class GruthkulEncounter : IEncounter
             var phases = boss.LifePhases!;
             var pos = boss.Walk.Position(now);
 
+            await EnsureBearCracks(runner);
+
             // Sub-50% HP enrage before the target gate
             if (!enraged && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
             {
@@ -233,7 +254,17 @@ internal sealed class GruthkulEncounter : IEncounter
             await StepFissures(runner, boss, now);
 
             var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
-            if (target is null) return;
+            if (target is null)
+            {
+                if (!initialized && !IsStarted(runner.Instance, PhaseKey) && !preFightStateSet)
+                {
+                    preFightStateSet = true;
+                    currentTransitionState = 1;
+                    await SetMonsterTransition(runner, bossId, boss, 1,
+                        $"0x02bc Gruthkul 0x{bossId:x} untriggered (Transitionable -> 1)");
+                }
+                return;
+            }
 
             if (!initialized)
             {
@@ -243,6 +274,7 @@ internal sealed class GruthkulEncounter : IEncounter
                 await BindEffects(runner, bossId, boss, BossEffects);
                 await EnsureBossBar(runner, bossId, boss);
                 if (boss.LifePhases!.Completed > 0) ApplyEnrage(runner, boss);
+                await SyncLifePhaseTransition(runner, boss);
                 nextWaveAt = now + 4.5;
                 nextUpheavalAt = now + 3.5;
                 nextQuakeAt = now + 7.5;
@@ -252,6 +284,7 @@ internal sealed class GruthkulEncounter : IEncounter
             {
                 boss.Target = target;
                 await EnsureBossBar(runner, bossId, boss);
+                await SyncLifePhaseTransition(runner, boss);
             }
 
             if (!CanAct(boss, now)) return;
@@ -259,16 +292,18 @@ internal sealed class GruthkulEncounter : IEncounter
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
 
-            // Despair Shadow-Orb Wave Curtain — rotates all 4 TriggerSpawnersDespairBearProjectiles1..4 [6774..6777]
+            // Despair Shadow-Orb Wave Curtain — selects TriggerSpawnersDespairBearProjectiles1..4 [6774..6777]
+            // by DespairBear.ot's 4 health bands (>75%, 50..75%, 25..50%, <=25%).
             if (now >= nextWaveAt)
             {
                 nextWaveAt = now + (enraged ? 6.5 : 9.5);
-                int pattern = waveCursor++ % 4;
-                int effect = 6774 + pattern;
-                if (await CastAction(runner, bossId, boss, effect, aim, 1.35, now, $"[Gruthkul] Despair Wave {pattern + 1}") is not null)
+                int band = LifePhaseBand(boss);
+                int effect = 6774 + band;
+                int angleSlot = curtainAngleCursor++ % 4;
+                if (await CastAction(runner, bossId, boss, effect, aim, 1.35, now, $"[Gruthkul] Despair Wave {band + 1}") is not null)
                 {
                     await SpawnTimedEffect(runner, effects, pos, RoomPulseArt, now + 1.4, scale: 1.3f);
-                    await LaunchShadowOrbCurtain(runner, boss, aim, pattern, effect, now);
+                    await LaunchShadowOrbCurtain(runner, boss, aim, angleSlot, effect, now);
                     return;
                 }
             }
@@ -319,6 +354,81 @@ internal sealed class GruthkulEncounter : IEncounter
             nextChaseAt = await StepChaseOrMelee(runner, bossId, boss, target, now, nextChaseAt, hits, meleeScale: enraged ? 1.2 : 1.05, meleeEffect: 420);
         }
 
+        // DespairBear.ot phases: >75% -> 0 (6774, state 2), 50..75% -> 1 (6775, state 3),
+        // 25..50% -> 2 (6776, state 4), <=25% -> 3 (6777, state 5).
+        static int LifePhaseBand(SpawnedMonster boss)
+        {
+            if (boss.MaxLife == 0) return 0;
+            ulong life = boss.Life, max = boss.MaxLife;
+            if (life * 4 > max * 3) return 0;
+            if (life * 2 > max) return 1;
+            if (life * 4 > max) return 2;
+            return 3;
+        }
+
+        async Task SyncLifePhaseTransition(Player runner, SpawnedMonster boss)
+        {
+            byte desired = (byte)(2 + LifePhaseBand(boss));
+            if (currentTransitionState == desired) return;
+            currentTransitionState = desired;
+            await SetMonsterTransition(runner, bossId, boss, desired,
+                $"0x02bc Gruthkul 0x{bossId:x} phase {desired - 1} (Transitionable -> {desired})");
+        }
+
+        async Task EnsureBearCracks(Player runner)
+        {
+            if (cracksBound) return;
+            cracksBound = true;
+            await BindCrackPlacements(runner, BearCrackType, crackPlacements, active: true);
+            await BindCrackPlacements(runner, BearCrackInertType, inertCrackPlacements, active: false);
+        }
+
+        async Task BindCrackPlacements(Player runner, string objectType, List<GlyphQuest.Placement> placements, bool active)
+        {
+            if (placements.Count == 0
+                || QuestObjectTypes.Find(objectType) is not { } info
+                || !QuestObject.CanSerialize(info.Components))
+                return;
+            int trIdx = QuestObject.TransitionableIndex(info.Components);
+            foreach (var p in placements)
+            {
+                string key = $"{CrackScenePrefix}{objectType}:{p.X},{p.Y}";
+                if (world.SceneObjects.TryGetValue(key, out var existing))
+                {
+                    var obj = new CrackObject(existing.Id, key, active, trIdx, (existing.Object.GridX, existing.Object.GridY))
+                    {
+                        Ignited = existing.Object.TransitionState >= 2,
+                    };
+                    crackObjects.Add(obj);
+                    if (!Game.Scenes(runner).Contains(existing.Id) && !runner.Area.Objects.Has(existing.Id))
+                    {
+                        if (await Game.SendWorldCreate(runner, existing.Id,
+                            () => InstanceEntities.CreateObject(existing.Id, InstanceEntities.ObjectTypeHash(existing.Type), existing.Object.Blob()),
+                            "[Gruthkul] BearCrack", wake: true, awaitBirth: false))
+                            Game.Scenes(runner).Add(existing.Id);
+                    }
+                    else
+                    {
+                        Game.Scenes(runner).Add(existing.Id);
+                    }
+                    continue;
+                }
+                string? model = info.OwnModel ? null : (string.IsNullOrEmpty(p.Model) ? info.Model : p.Model);
+                uint id = world.TakeObjectId();
+                var sceneObj = new QuestObject(p.X, p.Y, info.Components, p.Rotation, p.Z, model, TransitionState: 1)
+                {
+                    Flipped = p.Flipped,
+                    Scale = p.Scale > 0 && float.IsFinite(p.Scale) ? p.Scale : 1f,
+                };
+                world.SceneObjects[key] = (id, objectType, sceneObj);
+                crackObjects.Add(new(id, key, active, trIdx, (p.X, p.Y)));
+                if (await Game.SendWorldCreate(runner, id,
+                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(objectType), sceneObj.Blob()),
+                    "[Gruthkul] BearCrack", wake: true, awaitBirth: false))
+                    Game.Scenes(runner).Add(id);
+            }
+        }
+
         void ApplyEnrage(Player runner, SpawnedMonster boss)
         {
             enraged = true;
@@ -355,8 +465,25 @@ internal sealed class GruthkulEncounter : IEncounter
                     : Rng.Next(minDelay, maxDelay + 1)) / 1000d;
             }
 
-            // Also ignite a cached BearCrack spot if present
-            if (crackSpots.Count > 0)
+            // Ignite an authored BearCrack scene object (transitioning state 1 -> 2) or fall back to cached coords.
+            var activeCracks = crackObjects.Where(c => c.Active).ToList();
+            var pool = activeCracks.Count > 0 ? activeCracks : crackObjects;
+            if (pool.Count > 0)
+            {
+                var chosen = pool[Rng.Next(pool.Count)];
+                if (!chosen.Ignited && chosen.TransitionableIndex >= 0)
+                {
+                    chosen.Ignited = true;
+                    if (world.SceneObjects.TryGetValue(chosen.Key, out var entry))
+                        world.SceneObjects[chosen.Key] = (entry.Id, entry.Type, entry.Object with { TransitionState = 2 });
+                    await Output.SendWorldRecord(runner, chosen.Id,
+                        InstanceEntities.TransitionableUpdate(chosen.Id, (byte)chosen.TransitionableIndex, 2),
+                        $"0x02bc Gruthkul BearCrack 0x{chosen.Id:x} ignited");
+                }
+                await SpawnTimedEffect(runner, effects, chosen.At, CrackArt, now + 7.5, scale: 1.15f);
+                fissures.Add(new(chosen.At, now + 7.5, 10.0));
+            }
+            else if (crackSpots.Count > 0)
             {
                 var crack = crackSpots[Rng.Next(crackSpots.Count)];
                 await SpawnTimedEffect(runner, effects, crack, CrackArt, now + 7.5, scale: 1.15f);
