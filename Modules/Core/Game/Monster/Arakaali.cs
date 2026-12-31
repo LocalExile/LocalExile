@@ -619,6 +619,16 @@ public static class Arakaali
             Program.ViewOf.Value = null;
             try
             {
+                if (!silkDevourSent)
+                {
+                    var silkComponents = (silkNpcInfo ?? Npcs.Find(SilkArakaaliType))?.Components;
+                    int miIdx = silkComponents?.ToList().IndexOf("MinimapIcon") ?? -1;
+                    if (miIdx >= 0)
+                    {
+                        var hideIcon = InstanceEntities.HideMinimapIcon(removing, (byte)miIdx);
+                        await SendWorldRecord(runner, removing, hideIcon, "[Arakaali] hide Silk minimap icon");
+                    }
+                }
                 await SendWorldRemoval(runner, removing, $"0x02bd remove SilkArakaali 0x{removing:x}");
             }
             finally { Program.ViewOf.Value = previousView; }
