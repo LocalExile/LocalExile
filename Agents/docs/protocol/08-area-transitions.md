@@ -403,7 +403,7 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
    transition room's arch). `entranceNloot` (Descent's loot rooms) is not an exit.
 3. Slots, first the arrivals: a numbered room point (`entrance2`, `telepad1`) holds its own number; otherwise the k-th
    generic `entrance` point holds the node's k-th enabled `entranceN` (enabled first: The Control Blocks'
-   "entrance2disabled" "entrance1") and the k-th generic `telepad`/`teleport` point the `telepadN` of k-th lowest number
+   "entrance2disabled" "entrance1") and the k-th generic `telepad`/`teleport` point the k-th lowest `telepadN` left
    (not the node's order: The Ivory Temple's bossentry "telepad3" "telepad1"). Then the gates: a gate stands beside the
    arrival from the place it leads to, so `teleportM` takes the slot of the room's `telepadK` whose `teleportK` stands
    in the room of `telepadM` (K ≠ M). The Harvest's boss1 ("telepad7" "teleport8" "teleport9" "telepad10"): the gate
@@ -423,7 +423,9 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
 5. A gate is an AreaTransition of type 1 (Teleport); it takes the player ([09](09-area-change.md): `TeleportTo`, then
    `AreaLayout.Near`) beside the gate back: in the room of `telepadN`, the gate (another number's) whose own telepad is
    in the gate's room, at its object (The Hall of Grandmasters' main.arm: eight arrivals at "telepad" points that
-   repeat, each beside the door back to its arena); without one, the telepad's slot. Its destination is the label:
+   repeat, each beside the door back to its arena); within one room an open gate's gate back is an open one when there
+   is one (The Pen's entry), and a shut gate's gate back may be open or shut (the Museum boss room's arena door lands
+   beside its open way back); without a single gate back, the telepad's slot. Its destination is the label:
    the description's ClientStrings key as variant 1 (HASH32 from the `ClientStrings` table, e.g.
    BrutusAreaName 0x169BA21A "The Warden's Quarters", MerveilArenaName "Merveil's Lair"), else (`%areaname%`, no key,
    no table) the area itself as variant 2; no compact int (type 1). `teleportNdisabled` gates (an arena's way in or a

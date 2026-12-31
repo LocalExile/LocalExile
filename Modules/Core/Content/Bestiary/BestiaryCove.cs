@@ -141,8 +141,8 @@ public static class BestiaryCove
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Layout.Id != AreaId) return false;
         var gates = player.Layout.AreaTransitions;
         var (_, self) = gates.FirstOrDefault(g => g.Id == use.TargetId);
-        // teleport2 is the arena mouth, sealed while the boss is under the sand. The cave's way back (teleport1) and the
-        // raft never depend on the water.
+        // teleport2 is the arena mouth, sealed while the boss is under the sand. The cave's way back (teleport1) and
+        // the raft never depend on the water.
         if (self?.TeleportTo is null || self.TeleportNumber != 2) return false;
         if (!TransitionShown(player, use.TargetId, self)) return true;
         if (!Views.TryGetValue(player, out var pool) || pool.Faded) return false;
