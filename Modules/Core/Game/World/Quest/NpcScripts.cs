@@ -678,11 +678,24 @@ public static partial class Game
     // instance (the Rapture Device, NPCTalk 534); their rule's own flag keeps that state on later visits.
     public static async Task QuestObjectTransition(Player player, string type, string why)
     {
-        List<(uint Id, QuestObjectTypes.Info Info)> objects;
-        lock (player.QuestObjects) objects = [.. player.QuestObjects.Where(o => o.Value.Rule.ObjectType == type).Select(o => (o.Key, o.Value.Info))];
-        foreach (var (id, info) in objects)
+        List<(uint Id, Quests.ObjectRule Rule, QuestObjectTypes.Info Info)> objects;
+        lock (player.QuestObjects)
+            objects = [.. player.QuestObjects.Where(o => o.Value.Rule.ObjectType == type)
+                .Select(o => (o.Key, o.Value.Rule, o.Value.Info))];
+        foreach (var (id, rule, info) in objects)
+        {
+            byte target = (byte)info.States;
+            // Skip script-driven transitions when the flag pass already transitioned the object to its final state
+            // (e.g. NPCTalk 1042 setting a7q7-DeliveredItems before ArakaaliTempleEntranceBlock DirtyTransition).
+            if (QuestObjectTransitioned(player, rule)
+                && (rule.TransitionedTo is null || rule.TransitionedTo >= target || rule.ThenFinalState))
+                continue;
             if (GameServer.Core.Protocol.Instance.QuestObject.TransitionableIndex(info.Components) is int index and >= 0)
-                await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, (byte)info.States),
-                    $"0x02bc quest object 0x{id:x} {type.Split('/')[^1]} Transitionable → {info.States} ({why})"));
+            {
+                var trPacket = InstanceEntities.TransitionableUpdate(id, (byte)index, target);
+                await Private(player, () => SendWorldRecord(player, id, trPacket,
+                    $"0x02bc quest object 0x{id:x} {type.Split('/')[^1]} Transitionable → {target} ({why})"));
+            }
+        }
     }
 }

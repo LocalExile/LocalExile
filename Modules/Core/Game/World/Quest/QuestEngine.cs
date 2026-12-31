@@ -643,6 +643,8 @@ public static partial class Game
         string? model = at.VirtualModel ? at.Model : info.Model ?? (info.OwnModel ? null : roomModel);
         return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done)
         {
+            InteractionFlags = !done && rule.ObjectType == "Metadata/QuestObjects/Sewers/SewersGrate"
+                ? (byte)1 : (byte)0,
             Scale = at.Scale,
             Flipped = at.Flipped,
         }.Blob();
@@ -885,6 +887,10 @@ public static partial class Game
                 }
                 else if (QuestObject.TransitionableIndex(info.Components) is int index and >= 0)
                 {
+                    if (done && rule.ObjectType == "Metadata/QuestObjects/Sewers/SewersGrate"
+                        && info.Components.ToList().IndexOf("InteractionAction") is int iaIdx and >= 0)
+                        await SendWorldRecord(player, id, InstanceEntities.ComponentUpdate(id, (byte)iaIdx, [0]),
+                            $"0x02bc quest object 0x{id:x} SewersGrate InteractionAction → 0");
                     byte target = done ? (rule.TransitionedTo ?? (byte)info.States) : (byte)1;
                     await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, target),
                         $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} Transitionable → {target}");
