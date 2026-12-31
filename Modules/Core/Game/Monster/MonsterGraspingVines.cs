@@ -46,8 +46,11 @@ public static partial class Game
     internal static Task TickInextricableFate(Player player, double _)
     {
         if (player.PlayerLife <= 0 || player.Closed || player.LeavingArea || InTown(player)
-            || PlayerStat(player, Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) <= 0
-            || ItemsOf(player).Items(PlayerInventories.Boots) is not [var boots, ..] || IsInactive(player, boots.Id))
+            || ItemsOf(player).Items(PlayerInventories.Boots) is not [var boots, ..] || IsInactive(player, boots.Id)
+            || (!StatsPublishedByFrame(player) && boots.Item.Rarity != ItemRarity.Unique
+                && PlainItemSum(boots.Item, ItemsFor(player).Mods).GetValueOrDefault(
+                    Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) <= 0)
+            || PlayerStat(player, Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) <= 0)
         {
             InextricableFatePulses.Remove(player);
             return Task.CompletedTask;

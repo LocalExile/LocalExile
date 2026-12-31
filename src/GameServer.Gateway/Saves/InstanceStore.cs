@@ -106,6 +106,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
         }
         if (removed is null) return false;
         InstanceEvents.RunInstanceClosing(removed);
+        removed.ReleaseForClose();
         return true;
     }
 
@@ -203,19 +204,29 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     static void NotifyClosing(List<InstanceState>? evicted)
     {
         if (evicted is null) return;
-        foreach (var state in evicted) InstanceEvents.RunInstanceClosing(state);
+        foreach (var state in evicted)
+        {
+            InstanceEvents.RunInstanceClosing(state);
+            state.ReleaseForClose();
+        }
     }
 
     /// <summary>A connection left the instance; the lifetime starts when the last one leaves.</summary>
     public void Leave(InstanceState state)
     {
+        bool empty;
         lock (_instances)
-            if (--state.Connections == 0)
+        {
+            empty = --state.Connections == 0;
+            if (empty)
             {
                 state.EmptySince = clock.GetUtcNow();
                 // Release the ~11 MB layout pin while empty; ServerLevels.Generated provides the bounded 8-level LRU cache.
                 state.ReleasePreparedLayout();
             }
+        }
+        if (empty)
+            state.World.TrimIdle();
     }
 
     sealed class EmptyDisposable : IDisposable
@@ -562,6 +573,15 @@ public sealed partial class InstanceState
         }
     }
 
+    /// <summary>Releases retained layout, encounter snapshots and world collections after the instance
+    /// closes.</summary>
+    internal void ReleaseForClose()
+    {
+        ClearPreparedLayout();
+        ContentState.Clear();
+        World.ReleaseOnClose();
+    }
+
     /// <summary>The area stats the instance is played with, or null before its first connection composed them.</summary>
     public IReadOnlyDictionary<uint, int>? KeptAreaStats
     {
@@ -570,7 +590,7 @@ public sealed partial class InstanceState
 
     public InstanceGround Ground { get; } = new();
     /// <summary>The instance's monsters, clock and object ids, shared by every connection in it.</summary>
-    public InstanceWorld World { get; } = new();
+    public InstanceWorld World { get; }
     /// <summary>The living monsters as the last connection left them (issue #12), or null before the first connection
     /// placed the area's packs.</summary>
     public volatile List<SavedMonster>? Monsters;

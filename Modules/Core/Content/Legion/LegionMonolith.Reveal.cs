@@ -112,7 +112,7 @@ static partial class LegionMonolith
                 monster.States = states;
                 if (player.Instance.World.MonsterOrigins.TryGetValue(m.Id, out var origin))
                     player.Instance.World.MonsterOrigins[m.Id] = origin with { Object = origin.Object with { StateMachine = states } };
-                component = monster.Variety?.ComponentsOrBase.ToList().IndexOf("StateMachine") ?? -1;
+                component = StateMachineComponentIndex(monster);
             }
             // The action origin stays in state 0: a joiner is created hidden and gets the 0 -> 2 change as a 0x2c8 (LegionStasis.Present), as live viewers did.
             done.Add((m, states, component));

@@ -106,7 +106,7 @@ public sealed class InstancePresence
     void DiscardTransfer(Player player)
     {
         if (_transferring.TryRemove(new KeyValuePair<uint, Player>(player.Id, player)))
-            player.Frames.Area?.ReleaseEntity(player);
+            player.Frames.Area?.ReleaseEntity(player, transferEnded: true);
     }
 
     // Teardown may run after removal. It can still clean up the old id until a new owner takes it.
@@ -398,7 +398,11 @@ public sealed partial class InstanceState : IHasComponents
     public Components Components { get; } = new();
 
     public InstanceState() : this(null) { }
-    public InstanceState(InstancePresence? presence) => Presence = presence ?? new();
+    public InstanceState(InstancePresence? presence)
+    {
+        Presence = presence ?? new();
+        World = new InstanceWorld(() => Volatile.Read(ref Connections) == 0);
+    }
 
     public InstancePresence Presence { get; }
     public void AddPlayer(Player player) => Presence.AddPlayer(player);

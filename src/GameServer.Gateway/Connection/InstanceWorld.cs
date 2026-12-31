@@ -4,6 +4,10 @@
 /// </summary>
 public sealed class InstanceWorld
 {
+    readonly Func<bool>? _isEmpty;
+
+    public InstanceWorld(Func<bool>? isEmpty = null) => _isEmpty = isEmpty;
+
     /// <summary>Module-owned static scene snapshots that survive rule reloads, keyed by their owner and placement.</summary>
     public readonly Dictionary<string, (uint Id, string Type, GameServer.Core.Protocol.Instance.QuestObject Object)> SceneObjects = new(StringComparer.Ordinal);
     /// <summary>The instance's area: its monsters and everything its frame owns. Seeded by the first player who comes.</summary>
@@ -25,7 +29,8 @@ public sealed class InstanceWorld
 
     /// <summary>The instance's frames: one driver ends every connection's frames and steps every connection's loops on the
     /// Clock's grid, while someone is here (AreaFrames).</summary>
-    public AreaFrames Frames => Volatile.Read(ref frames) ?? LazyInitializer.EnsureInitialized(ref frames, () => new AreaFrames(() => Clock));
+    public AreaFrames Frames => Volatile.Read(ref frames)
+        ?? LazyInitializer.EnsureInitialized(ref frames, () => new AreaFrames(() => Clock, TrimIdle));
     AreaFrames? frames;
 
     /// <summary>While the area steps its walkers (one pass of the area's movement, in the area's frame): what stands in
@@ -80,6 +85,39 @@ public sealed class InstanceWorld
     /// <summary>The connection the monsters' walks were last built for: the area's view (AreaFrames.View), whose loops step
     /// them in the area's frame; before the frames start, the first one in.</summary>
     public Player? Runner;
+
+    /// <summary>Releases purely transient runtime caches while this instance has no active connections, without
+    /// lazily creating <see cref="AreaFrames"/> or discarding any state needed for clean re-entry.</summary>
+    internal void TrimIdle()
+    {
+        if (_isEmpty is { } isEmpty && !isEmpty()) return;
+        if (Volatile.Read(ref frames) is { } current)
+            current.TrimIdle(this, _isEmpty);
+        else
+            AreaBodies = null;
+    }
+
+    /// <summary>Releases heavy world state once the owning instance has been evicted and closed.</summary>
+    internal void ReleaseOnClose()
+    {
+        if (Volatile.Read(ref frames) is { } current)
+            current.ReleaseOnClose(ClearStateOnClose);
+        else
+            ClearStateOnClose();
+    }
+
+    void ClearStateOnClose()
+    {
+        Runner = null;
+        PausedBy = null;
+        Populating = null;
+        AreaBodies = null;
+        SceneObjects.Clear();
+        LaterFormPoints.Clear();
+        HeldBackMonsters.Clear();
+        HeldBackMonsters.TrimExcess();
+        MonsterOrigins.Clear();
+    }
 }
 
 /// <summary>Monsters lying in wait for a player to come near, besides the buried ones (DormantMonsters), and whether a
