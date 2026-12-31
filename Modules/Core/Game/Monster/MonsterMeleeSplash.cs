@@ -60,7 +60,7 @@ public static partial class Game
     {
         var (instance, area, id, m, attack, radius, centre, struck, sequence) = strike;
         // Liveness from the captured instance/area/monster only: the striking player may have left.
-        bool Still() => CurrentGameWork
+        bool Still() => CurrentGameRules
             && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
         if (!Still() || instance is null) return;
         foreach (var peer in AreaPlayersIn(instance, area))
@@ -77,14 +77,20 @@ public static partial class Game
             try
             {
                 if (ReferenceEquals(peer, player) && !player.Closed && !player.LeavingArea)
+                {
                     await MonsterDetachedAreaHit(player, id, m, attack, centre, radius, sequence,
                         () => Still() && !player.Closed && !player.LeavingArea,
                         pathFrom: null, reaveFrom: null, hitOnce: [struck], covers: Covers, onTargetHit: Struck);
+                    if (minionHit) await PublishMinionOutcomes(player);
+                }
                 else
+                {
                     await MonsterPeerAreaHit(peer, area, id, m, attack, centre, radius, sequence, hitOnce: [struck],
                         covers: Covers, onTargetHit: Struck,
-                        current: () => CurrentGameWork && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m));
-                if (minionHit) await PublishMinionOutcomes(peer);
+                        current: () => CurrentGameRules && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m));
+                    if (minionHit && peer.PlayerUpdatesState is PlayerUpdatesState updates)
+                        await AsPlayer(peer, updates, () => PublishMinionOutcomes(peer));
+                }
             }
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
             catch (Exception ex) { Console.WriteLine($"[gateway] {peer.Connection.Remote} monster splash hit failed: "

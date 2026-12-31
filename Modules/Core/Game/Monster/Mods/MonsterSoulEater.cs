@@ -84,7 +84,7 @@ public static partial class Game
     {
         if (SoulEaterCarriers.TryGetValue(area, out var carriers)) return carriers;
         carriers = SoulEaterCarriers.GetValue(area, static _ => []);
-        foreach (var (id, m) in area.Monsters)
+        foreach (var (id, m) in area.Monsters.Concat(area.DormantRoster))
             if (!m.Dead && m.Life > 0 && IsMonsterSoulEater(m, modHash))
             {
                 carriers.Add(id);
@@ -126,13 +126,15 @@ public static partial class Game
         if (Items?.Mods.ById(MonsterSoulEaterMod) is not { } mod || m.Dead || m.Life == 0
             || !IsMonsterSoulEater(m, mod.Hash)) return;
         MonsterSoulEaters.GetValue(m, static _ => new());
+        SeedSoulEaterCarriersLocked(area, mod.Hash);
         ListSoulEaterCarrierLocked(area, id, m);
     }
 
     static void ListSoulEaterCarrierLocked(GameArea area, uint id, SpawnedMonster m)
     {
         var carriers = SoulEaterCarriers.GetValue(area, static _ => []);
-        carriers.RemoveAll(c => c == id || area.Monsters.GetValueOrDefault(c) is not { } live || live.Dead);
+        carriers.RemoveAll(c => c == id || (area.Monsters.GetValueOrDefault(c)
+            ?? area.DormantRoster.GetValueOrDefault(c)) is not { } live || live.Dead);
         if (!carriers.Contains(id)) carriers.Add(id);
     }
 
