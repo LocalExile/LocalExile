@@ -49,9 +49,9 @@ public static partial class Game
     // its side, leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
-        // Every monster's death comes through here: without the mod it allocates nothing (no lambda over a
-        // parameter). Asked of the mod, not of the state table: a module reload empties the table and leaves
-        // the body's rows, so a missing carrier entry is seeded here, before the first step can run.
+        // Every monster's death comes through here, so no lambda over a parameter; the area's carrier list is
+        // built once, when its entry is missing. Asked of the mod, not of the state table: a module reload empties
+        // the table and leaves the body's rows, so the entry is seeded here, before the first step can run.
         var mod = Items?.Mods.ById(MonsterSoulEaterMod);
         List<uint>? carriers = mod is null
             ? SoulEaterCarriers.TryGetValue(area, out var existing) ? existing : null
