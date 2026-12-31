@@ -18,6 +18,8 @@ internal sealed class GruthkulEncounter : IEncounter
 {
     public const string Area = "2_7_9";
     public const string Boss = "Metadata/Monsters/DespairBear/DespairBear"; // MV 6047
+    const string ProjectileDaemon = "Metadata/Monsters/DespairBear/DespairBearProjectileDaemon"; // MV 6053
+    const int DaemonOrbSpell = 6767; // DespairBearProjectileSpell
 
     const string PhaseKey = "Gruthkul";
     const string BearCrackType = "Metadata/Monsters/DespairBear/BearCrack";
@@ -137,15 +139,8 @@ internal sealed class GruthkulEncounter : IEncounter
         }
     }
 
-    sealed class CrackObject(uint id, string key, bool active, int trIdx, (int X, int Y) at)
-    {
-        public readonly uint Id = id;
-        public readonly string Key = key;
-        public readonly bool Active = active;
-        public readonly int TransitionableIndex = trIdx;
-        public readonly (int X, int Y) At = at;
-        public bool Ignited;
-    }
+    sealed record CrackObject(uint Id, string Key, string Type, bool Active, int TransitionableIndex, (int X, int Y) At);
+    sealed record TimedDaemonRetire(uint Id, double At);
 
     sealed class Fight
     {
@@ -166,6 +161,8 @@ internal sealed class GruthkulEncounter : IEncounter
         readonly List<DarkFissure> fissures = [];
         readonly List<ShadowOrb> orbs = [];
         readonly List<PendingOrb> pendingOrbs = [];
+        readonly HashSet<uint> orbDaemons = [];
+        readonly List<TimedDaemonRetire> pendingDaemonRetires = [];
 
         uint bossId;
         bool initialized, enraged, cleaned, stopped, bossSeen, cracksBound, preFightStateSet;
@@ -197,6 +194,15 @@ internal sealed class GruthkulEncounter : IEncounter
             orbs.Clear();
             pendingOrbs.Clear();
             fissures.Clear();
+            if (orbDaemons.Count > 0)
+            {
+                foreach (uint id in orbDaemons)
+                    if (area.Monsters.TryGetValue(id, out var dm))
+                        ClearInvulnerableOnUnload(area, id, dm, CannotBeDamagedBuff);
+                RetireMonsters(area, world, orbDaemons);
+                orbDaemons.Clear();
+            }
+            pendingDaemonRetires.Clear();
             if (effects.Count > 0) ArenaHazards.RetireObjects(area, [.. effects.Select(f => f.Id)]);
             effects.Clear();
         }
@@ -292,7 +298,7 @@ internal sealed class GruthkulEncounter : IEncounter
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
 
-            // Despair Shadow-Orb Wave Curtain — selects TriggerSpawnersDespairBearProjectiles1..4 [6774..6777]
+            // Despair Shadow-Orb Wave Curtain — self-targets TriggerSpawnersDespairBearProjectiles1..4 [6774..6777]
             // by DespairBear.ot's 4 health bands (>75%, 50..75%, 25..50%, <=25%).
             if (now >= nextWaveAt)
             {
@@ -300,7 +306,8 @@ internal sealed class GruthkulEncounter : IEncounter
                 int band = LifePhaseBand(boss);
                 int effect = 6774 + band;
                 int angleSlot = curtainAngleCursor++ % 4;
-                if (await CastAction(runner, bossId, boss, effect, aim, 1.35, now, $"[Gruthkul] Despair Wave {band + 1}") is not null)
+                if (await CastAction(runner, bossId, boss, effect, pos, 1.35, now, $"[Gruthkul] Despair Wave {band + 1}",
+                    targetObjectId: bossId, attackInPlace: true) is not null)
                 {
                     await SpawnTimedEffect(runner, effects, pos, RoomPulseArt, now + 1.4, scale: 1.3f);
                     await LaunchShadowOrbCurtain(runner, boss, aim, angleSlot, effect, now);
@@ -395,11 +402,7 @@ internal sealed class GruthkulEncounter : IEncounter
                 string key = $"{CrackScenePrefix}{objectType}:{p.X},{p.Y}";
                 if (world.SceneObjects.TryGetValue(key, out var existing))
                 {
-                    var obj = new CrackObject(existing.Id, key, active, trIdx, (existing.Object.GridX, existing.Object.GridY))
-                    {
-                        Ignited = existing.Object.TransitionState >= 2,
-                    };
-                    crackObjects.Add(obj);
+                    crackObjects.Add(new(existing.Id, key, existing.Type, active, trIdx, (existing.Object.GridX, existing.Object.GridY)));
                     if (!Game.Scenes(runner).Contains(existing.Id) && !runner.Area.Objects.Has(existing.Id))
                     {
                         if (await Game.SendWorldCreate(runner, existing.Id,
@@ -421,7 +424,7 @@ internal sealed class GruthkulEncounter : IEncounter
                     Scale = p.Scale > 0 && float.IsFinite(p.Scale) ? p.Scale : 1f,
                 };
                 world.SceneObjects[key] = (id, objectType, sceneObj);
-                crackObjects.Add(new(id, key, active, trIdx, (p.X, p.Y)));
+                crackObjects.Add(new(id, key, objectType, active, trIdx, (p.X, p.Y)));
                 if (await Game.SendWorldCreate(runner, id,
                     () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(objectType), sceneObj.Blob()),
                     "[Gruthkul] BearCrack", wake: true, awaitBirth: false))
@@ -465,21 +468,12 @@ internal sealed class GruthkulEncounter : IEncounter
                     : Rng.Next(minDelay, maxDelay + 1)) / 1000d;
             }
 
-            // Ignite an authored BearCrack scene object (transitioning state 1 -> 2) or fall back to cached coords.
+            // Spawn a lingering dark fissure at an authored BearCrack location (BearCracks transition to state 2 on death).
             var activeCracks = crackObjects.Where(c => c.Active).ToList();
             var pool = activeCracks.Count > 0 ? activeCracks : crackObjects;
             if (pool.Count > 0)
             {
                 var chosen = pool[Rng.Next(pool.Count)];
-                if (!chosen.Ignited && chosen.TransitionableIndex >= 0)
-                {
-                    chosen.Ignited = true;
-                    if (world.SceneObjects.TryGetValue(chosen.Key, out var entry))
-                        world.SceneObjects[chosen.Key] = (entry.Id, entry.Type, entry.Object with { TransitionState = 2 });
-                    await Output.SendWorldRecord(runner, chosen.Id,
-                        InstanceEntities.TransitionableUpdate(chosen.Id, (byte)chosen.TransitionableIndex, 2),
-                        $"0x02bc Gruthkul BearCrack 0x{chosen.Id:x} ignited");
-                }
                 await SpawnTimedEffect(runner, effects, chosen.At, CrackArt, now + 7.5, scale: 1.15f);
                 fissures.Add(new(chosen.At, now + 7.5, 10.0));
             }
@@ -493,12 +487,44 @@ internal sealed class GruthkulEncounter : IEncounter
 
         async Task StepShadowOrbs(Player runner, SpawnedMonster boss, double now)
         {
+            if (pendingDaemonRetires.Count > 0)
+            {
+                List<uint>? retired = null;
+                for (int i = pendingDaemonRetires.Count - 1; i >= 0; i--)
+                {
+                    if (pendingDaemonRetires[i].At > now) continue;
+                    uint did = pendingDaemonRetires[i].Id;
+                    pendingDaemonRetires.RemoveAt(i);
+                    orbDaemons.Remove(did);
+                    if (area.Monsters.TryGetValue(did, out var dm))
+                    {
+                        SetInvulnerable(runner, did, dm, false, CannotBeDamagedBuff);
+                        (retired ??= []).Add(did);
+                    }
+                }
+                if (retired is { Count: > 0 }) await RetireMonsters(runner, retired);
+            }
             if (pendingOrbs.Count > 0)
             {
                 var due = pendingOrbs.Where(orb => orb.At <= now).OrderBy(orb => orb.At).ToArray();
                 pendingOrbs.RemoveAll(orb => orb.At <= now);
                 foreach (var release in due)
                 {
+                    if (stopped || cleaned || !Alive(boss)) break;
+                    // Spawn native DespairBearProjectileDaemon[6053] casting DespairBearProjectileSpell[6767];
+                    // hit resolution stays solely on the tracked ShadowOrb below so damage is never duplicated.
+                    uint did = await SpawnAdd(runner, ProjectileDaemon, boss.Level, release.From, bossId, orbDaemons,
+                        friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !cleaned && Alive(boss), unrisen: null, scripted: true, onAdmitted: null);
+                    if (did != 0 && area.Monsters.TryGetValue(did, out var dm))
+                    {
+                        dm.ExcludedFromRemaining = true;
+                        SetInvulnerable(runner, did, dm, true, CannotBeDamagedBuff);
+                        await BindEffects(runner, did, dm, [DaemonOrbSpell]);
+                        await CastAction(runner, did, dm, DaemonOrbSpell, release.To, 0.65, now,
+                            "[Gruthkul] Projectile Daemon Spell", attackInPlace: true);
+                        pendingDaemonRetires.Add(new(did, now + 0.9));
+                    }
                     uint fx = await SpawnTimedEffect(runner, effects, release.From, OrbProjArt, now + release.TravelSeconds, scale: 1.05f);
                     await Output.SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, release.To.X, release.To.Y,
                         (float)release.TravelSeconds, InstanceProtocol.FollowTerrain), null);
@@ -586,6 +612,7 @@ internal sealed class GruthkulEncounter : IEncounter
         async Task Cleanup(Player runner, SpawnedMonster? boss)
         {
             cleaned = true;
+            await EnsureBearCracks(runner);
             if (boss is null && bossId != 0) area.Monsters.TryGetValue(bossId, out boss);
             if (boss is not null)
             {
@@ -593,13 +620,39 @@ internal sealed class GruthkulEncounter : IEncounter
                 boss.RebuildStats();
             }
             runner.Area.Buffs.Clear(bossId, EnrageBuffRow, bossId);
+            // Retail B41:1622723-1622757: transition every BearCrack and BearCrackInert to state 2 on Gruthkul's death
+            // and replace their retained Area.Objects create so re-entrants see them cleared directly.
+            foreach (var crack in crackObjects)
+            {
+                if (crack.TransitionableIndex < 0) continue;
+                if (world.SceneObjects.TryGetValue(crack.Key, out var entry))
+                {
+                    var updated = entry.Object with { TransitionState = 2 };
+                    world.SceneObjects[crack.Key] = (entry.Id, entry.Type, updated);
+                    runner.Area.Objects.ReplaceCreate(crack.Id,
+                        InstanceEntities.CreateObject(crack.Id, InstanceEntities.ObjectTypeHash(entry.Type), updated.Blob()),
+                        $"0x02bb Gruthkul {crack.Type} 0x{crack.Id:x} replaced create (TransitionState=2)");
+                }
+                await Output.SendWorldRecord(runner, crack.Id,
+                    InstanceEntities.TransitionableUpdate(crack.Id, (byte)crack.TransitionableIndex, 2),
+                    $"0x02bc Gruthkul {crack.Type} 0x{crack.Id:x} cleared on death (Transitionable -> 2)");
+            }
+            if (orbDaemons.Count > 0)
+            {
+                foreach (uint id in orbDaemons)
+                    if (area.Monsters.TryGetValue(id, out var dm))
+                        SetInvulnerable(runner, id, dm, false, CannotBeDamagedBuff);
+                await RetireMonsters(runner, orbDaemons);
+                orbDaemons.Clear();
+            }
+            pendingDaemonRetires.Clear();
             hits.Clear();
             orbs.Clear();
             pendingOrbs.Clear();
             fissures.Clear();
             await encounter.ResetExposures(runner);
             await ClearAllEffects(runner, effects);
-            Console.WriteLine("[gateway] Gruthkul defeated; shadow orbs and fissures cleared");
+            Console.WriteLine("[gateway] Gruthkul defeated; BearCracks transitioned, daemons, orbs and fissures cleared");
         }
     }
 }
