@@ -7,7 +7,7 @@ static partial class QuestobjectsRules
     const string BeaconRailsState = "BeaconRailsSpawned";
     const string BeaconTimerGears = "Metadata/Terrain/Labyrinth/Objects/Puzzle_Parts/TimerGears";
     const string BeaconTotemVariety = "Metadata/Monsters/Totems/MonsterTotemBeacon";              // MV 219
-    const string BeaconPirateVariety = "Metadata/Monsters/GhostPirates/GhostPirateBeacon";        // MV 209
+    const string BeaconPirateVariety = "Metadata/Monsters/GhostPirates/GhostPirateBeacon";        // MV 210
     const string BeaconCaptainVariety = "Metadata/Monsters/GhostPirates/GhostPirateBeaconBoss";   // MV 211
     static readonly string[] BeaconStatues =
     [
@@ -354,11 +354,23 @@ static partial class QuestobjectsRules
         {
             byte state = (byte)(cartIndex >= 0 && cartIndex < run.Carts.Count && run.Carts[cartIndex].Walk.Complete ? 2 : 1);
             if (run.ShownStates.TryGetValue(gearId, out var prev) && prev == state) continue;
-            if (runner.Instance.World.SceneObjects.TryGetValue(sceneKey, out var entry))
-                runner.Instance.World.SceneObjects[sceneKey] = (entry.Id, entry.Type, entry.Object with { TransitionState = state });
-            await global::Game.SendWorldRecord(runner, gearId,
-                InstanceEntities.TransitionableUpdate(gearId, (byte)trIdx, state),
-                $"[Beacon] TimerGears 0x{gearId:x} state {state}");
+            var prevGearView = Program.ViewOf.Value;
+            Program.ViewOf.Value = null;
+            try
+            {
+                if (runner.Instance.World.SceneObjects.TryGetValue(sceneKey, out var entry))
+                {
+                    var updated = entry.Object with { TransitionState = state };
+                    runner.Instance.World.SceneObjects[sceneKey] = (entry.Id, entry.Type, updated);
+                    runner.Area.Objects.ReplaceCreate(gearId,
+                        InstanceEntities.CreateObject(gearId, InstanceEntities.ObjectTypeHash(BeaconTimerGears), updated.Blob()),
+                        $"[Beacon] TimerGears 0x{gearId:x} create state {state}");
+                }
+                await global::Game.SendWorldRecord(runner, gearId,
+                    InstanceEntities.TransitionableUpdate(gearId, (byte)trIdx, state),
+                    $"[Beacon] TimerGears 0x{gearId:x} state {state}");
+            }
+            finally { Program.ViewOf.Value = prevGearView; }
             run.ShownStates[gearId] = state;
         }
     }
@@ -395,8 +407,19 @@ static partial class QuestobjectsRules
                 string sceneKey = BeaconTimerGearSceneKey(gear);
                 if (player.Instance.World.SceneObjects.TryGetValue(sceneKey, out var existing))
                 {
+                    var objToUse = existing.Object.TransitionState == state
+                        ? existing.Object
+                        : existing.Object with { TransitionState = state };
+                    if (!ReferenceEquals(objToUse, existing.Object))
+                        player.Instance.World.SceneObjects[sceneKey] = (existing.Id, existing.Type, objToUse);
+                    if (!player.Area.Objects.Has(existing.Id))
+                    {
+                        await global::Game.SendWorldCreate(player, existing.Id,
+                            () => InstanceEntities.CreateObject(existing.Id, InstanceEntities.ObjectTypeHash(BeaconTimerGears), objToUse.Blob()),
+                            $"[Beacon] TimerGears at ({gear.X}, {gear.Y})", wake: true, awaitBirth: false);
+                    }
                     run.TimerGears.Add((existing.Id, sceneKey, cartIndex, trIdx));
-                    run.ShownStates[existing.Id] = existing.Object.TransitionState;
+                    run.ShownStates[existing.Id] = objToUse.TransitionState;
                     continue;
                 }
 
