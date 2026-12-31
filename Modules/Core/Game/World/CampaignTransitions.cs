@@ -123,15 +123,17 @@ public static partial class Game
             type => { _ = token; return CampaignTransitionMinimapIcon(type); });
         var tick = GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) =>
             HasPendingCampaignTransitions(player) ? RetryPendingCampaignTransitions(player) : Task.CompletedTask));
-        return new CompositeCampaignTransitionRegistration(hooks, tick);
+        var silkSins = GameEvents.AreaTick.Add(ownerId, GameEvents.InArea("2_7_5_1", CheckSilkSinsIntro));
+        return new CompositeCampaignTransitionRegistration(hooks, tick, silkSins);
     }
 
-    sealed class CompositeCampaignTransitionRegistration(IDisposable hooks, IDisposable tick) : IDisposable
+    sealed class CompositeCampaignTransitionRegistration(IDisposable hooks, IDisposable tick, IDisposable silkSins) : IDisposable
     {
         int disposed;
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            silkSins.Dispose();
             tick.Dispose();
             hooks.Dispose();
         }

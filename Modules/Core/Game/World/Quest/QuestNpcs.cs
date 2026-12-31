@@ -47,7 +47,74 @@ public static partial class Game
         return found;
     }
 
+    internal const double PantheonSinEntranceSeconds = 13.02;
+    const double UnholyTrioSinEntranceSeconds = 6.73;
+
+    const string SilkSinsArea = "2_7_5_1";
+    const string SilkSinsNpc = "Metadata/NPC/Act7/SilkSins";
+    const ushort SilkSinsNpcRowFallback = 230;
+    const ushort SilkSinsIntroAudioRowFallback = 1561;
+
+    internal static string SinEntranceCompletedFlag(string npcType) =>
+        Quests.InstanceFlag("sin-entrance-done:" + npcType);
+
+    static (double ArriveDelaySeconds, double CompleteAfterCreateSeconds)? SinEntranceTiming(string npcType) => npcType switch
+    {
+        // Unholy Trio Sins (SinBossNoPantheon.ot: entrance_no_soul_01, 6.73 s after creation).
+        "Metadata/NPC/Act6/SinShavronne" => (0.86, UnholyTrioSinEntranceSeconds),
+        "Metadata/NPC/Act7/SinMaligaro" => (1.02, UnholyTrioSinEntranceSeconds),
+        "Metadata/NPC/Act8/SinDoedre" => (1.02, UnholyTrioSinEntranceSeconds),
+        // Pantheon god Sins (SinBossDeathParent.ot: entrance_01 + absorb.ao + SinFinisher1/2, 13.02 s after creation).
+        "Metadata/NPC/Act6/SinTukohama"
+            or "Metadata/NPC/Act6/SinAbberath"
+            or "Metadata/NPC/Act6/SinRyslatha"
+            or "Metadata/NPC/Act6/SinBrineKing"
+            or "Metadata/NPC/Act7/SinRalakesh"
+            or "Metadata/NPC/Act7/SinGruthkul"
+            or "Metadata/NPC/Act7/SinArakaali"
+            or "Metadata/NPC/Act8/SinYugul"
+            or "Metadata/NPC/Act8/SinSolarisLunaris"
+            or "Metadata/NPC/Act9/SinGarukhan"
+            or "Metadata/NPC/Act9/SinShakari" => (0.0, PantheonSinEntranceSeconds),
+        _ => null,
+    };
+
     static string NpcAppearanceKey(string variety) => "quest-npc-kill:" + variety;
+
+    static string SilkSinsIntroFlag(string characterName) =>
+        Quests.InstanceFlag($"silk-sins-intro:{characterName}");
+
+    /// <summary>Chamber of Sins Level 1 (2_7_5_1): plays Silk's greeting (<c>SilkIntro</c>, NPCTextAudio 1561) once per
+    /// player per instance when Silk is present (<c>a7q3-SpawnSilk</c> and not <c>a7q1-UsedKey</c>) and within sight.</summary>
+    internal static async Task CheckSilkSinsIntro(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        if (player.Layout.Id != SilkSinsArea || player.Instance is not { } instance || !HasQuestObjectsModule(player)) return;
+        if (!ClientHasQuestFlag(player, "a7q3-SpawnSilk") || ClientHasQuestFlag(player, "a7q1-UsedKey")) return;
+        string spokenFlag = SilkSinsIntroFlag(CharacterName(player));
+        if (instance.HasState(spokenFlag)) return;
+        uint silkId = 0;
+        int sx = 0, sy = 0;
+        lock (player.Npcs)
+        {
+            foreach (var (id, npc) in player.Npcs)
+            {
+                if (!string.Equals(npc.Npc.Id, SilkSinsNpc, StringComparison.Ordinal)) continue;
+                silkId = id;
+                sx = npc.X;
+                sy = npc.Y;
+                break;
+            }
+        }
+        if (silkId == 0) return;
+        var at = player.Walk.Position(AreaTime(player));
+        if (Dist(at, (sx, sy)) > Quests.SightRange) return;
+        if (!instance.SetState(spokenFlag)) return;
+        ushort npcRow = VoiceLines.NpcRow(SilkSinsNpc) ?? SilkSinsNpcRowFallback;
+        ushort audioRow = VoiceLines.Row("SilkIntro") ?? SilkSinsIntroAudioRowFallback;
+        await Send(player, InstanceNpcs.TextAudio(silkId, npcRow, audioRow, delayMs: 0, mode: 2),
+            $"0x01c7 SilkSins intro 0x{silkId:x} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+    }
 
     // A character's old kill flags do not mean a new instance's boss has died. Keep the death site in the instance;
     // corpses are omitted from its saved monster list. When a rule names a fallback room object (AtObject) for a
@@ -153,6 +220,15 @@ public static partial class Game
                         continue;
                     }
                 }
+                else if (c.Appears is not null && SinEntranceTiming(c.Npc.Id) is not null
+                    && npc.TransitionState >= NpcTransitionStates(c.Npc)
+                    && c.Npc.Components?.ToList().IndexOf("InteractionAction") is int iaIdx and >= 0)
+                {
+                    await Private(player, () => SendWorldRecord(player, id,
+                        InstanceEntities.ComponentUpdate(id, (byte)iaIdx, [1]),
+                        $"0x02bc quest npc 0x{id:x} {c.Npc.Name} InteractionAction → 1 ({why})"));
+                    if (player.Closed || player.LeavingArea) return;
+                }
                 Console.WriteLine($"[gateway] {player.Connection.Remote} quest npc {c.Npc.Name} ({c.Npc.Id}) appears at ({c.X}, {c.Y}): {why}");
                 // Flags that transitioned it while it was created: their own refresh skipped the claimed candidate, so
                 // it moves on here. Without such a flag it stays where its creation or its one entrance step put it.
@@ -236,6 +312,49 @@ public static partial class Game
             area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
     }
 
+    static async Task CompleteSinNpcEntrance(Player viewer, uint sid, SpawnedNpc spawned, string why)
+    {
+        byte last = NpcTransitionStates(spawned.Npc);
+        lock (viewer.Npcs)
+        {
+            if (spawned.State >= last) return;
+            spawned.State = last;
+        }
+        int ia = spawned.Npc.Components?.ToList().IndexOf("InteractionAction") ?? -1;
+        int tr = spawned.Npc.Components?.ToList().IndexOf("Transitionable") ?? -1;
+        await Private(viewer, async () =>
+        {
+            if (ia >= 0)
+                await SendWorldRecord(viewer, sid, InstanceEntities.ComponentUpdate(sid, (byte)ia, [1]),
+                    $"0x02bc quest npc 0x{sid:x} {spawned.Npc.Name} InteractionAction → 1 ({why})");
+            if (tr >= 0)
+                await SendWorldRecord(viewer, sid, InstanceEntities.TransitionableUpdate(sid, (byte)tr, last),
+                    $"0x02bc quest npc 0x{sid:x} {spawned.Npc.Name} transitions to state {last} ({why})");
+        });
+    }
+
+    static async Task CompleteSinEntranceAfterDelay(Player viewer, InstanceState instance, string area,
+        QuestNpc appearing, uint sid, double completeDelay)
+    {
+        bool SameSinContext() => CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
+            && ReferenceEquals(viewer.Instance, instance) && viewer.Layout.Id == area;
+        try
+        {
+            await AreaDelay(viewer, completeDelay);
+            if (!CurrentGameWork) return;
+            instance.SetState(SinEntranceCompletedFlag(appearing.Npc.Id));
+            if (!SameSinContext()) return;
+            lock (viewer.QuestNpcs)
+                if (appearing.Id != sid || !viewer.QuestNpcs.Contains(appearing)) return;
+            SpawnedNpc? spawned;
+            lock (viewer.Npcs) spawned = viewer.Npcs.GetValueOrDefault(sid);
+            if (spawned is not null && spawned.Npc.Id == appearing.Npc.Id)
+                await CompleteSinNpcEntrance(viewer, sid, spawned, "Sin entrance complete");
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
+            or SocketException or OperationCanceledException) { }
+    }
+
     // A monster died: the NPCs that appear where it fell (Quests.AppearsRule: Sin beside each god).
     public static async Task QuestNpcsAppear(Player player,
         MonsterCatalog.Variety variety, (int X, int Y) at)
@@ -253,6 +372,7 @@ public static partial class Game
         async Task Show(Player viewer)
         {
             string area = viewer.Layout.Id;
+            List<(QuestNpc Appearing, double CompleteDelay)>? pendingSinCompletions = null;
             foreach (var rule in QuestsOf(viewer).AppearOnKill(area, variety.Id))
             {
                 if (Npcs.Find(rule.NpcType) is not { Supported: true } npc || npc.Id != rule.NpcType)
@@ -298,6 +418,52 @@ public static partial class Game
                     }
                     continue;
                 }
+                if (SinEntranceTiming(rule.NpcType) is var (arriveDelay, completeDelay))
+                {
+                    if (arriveDelay > 0)
+                    {
+                        // Unholy Trio Sins arrive ~1 s after boss death without delaying kill commit or loot.
+                        bool SameSinContext() => CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
+                            && ReferenceEquals(viewer.Instance, instance) && viewer.Layout.Id == area;
+                        _ = StageSinAppearance();
+                        async Task StageSinAppearance()
+                        {
+                            try
+                            {
+                                await AreaDelay(viewer, arriveDelay);
+                                if (!SameSinContext()) return;
+                                bool completed = instance.HasState(SinEntranceCompletedFlag(rule.NpcType));
+                                byte initialState = completed ? NpcTransitionStates(npc) : (byte)1;
+                                var (x, y) = viewer.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? viewer.Layout.Near(at) : at;
+                                var appearing = AppearingNpc(area, rule, npc with { TransitionState = initialState }, x, y);
+                                lock (viewer.QuestNpcs)
+                                {
+                                    if (!SameSinContext() || viewer.QuestNpcs.Any(c => c.Npc.Id == rule.NpcType && (c.Appears is not null || c.Id != 0))) return;
+                                    viewer.QuestNpcs.Add(appearing);
+                                }
+                                await UpdateQuestNpcs(viewer, $"{variety.Name} died ({npc.Name} arrives)");
+                                uint sid;
+                                lock (viewer.QuestNpcs) sid = appearing.Id;
+                                if (sid == 0 || completed || !SameSinContext()) return;
+                                await CompleteSinEntranceAfterDelay(viewer, instance, area, appearing, sid, completeDelay);
+                            }
+                            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
+                                or SocketException or OperationCanceledException) { }
+                        }
+                        continue;
+                    }
+                    bool alreadyDone = instance.HasState(SinEntranceCompletedFlag(rule.NpcType));
+                    byte startState = alreadyDone ? NpcTransitionStates(npc) : (byte)1;
+                    lock (viewer.QuestNpcs)
+                    {
+                        if (viewer.QuestNpcs.Any(c => c.Npc.Id == rule.NpcType && (c.Appears is not null || c.Id != 0))) continue;
+                        var (x, y) = viewer.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? viewer.Layout.Near(at) : at;
+                        var appearing = AppearingNpc(area, rule, npc with { TransitionState = startState }, x, y);
+                        viewer.QuestNpcs.Add(appearing);
+                        if (!alreadyDone) (pendingSinCompletions ??= []).Add((appearing, completeDelay));
+                    }
+                    continue;
+                }
                 lock (viewer.QuestNpcs)
                 {
                     if (viewer.QuestNpcs.Any(c => c.Npc.Id == rule.NpcType && (c.Appears is not null || c.Id != 0))) continue;
@@ -306,6 +472,13 @@ public static partial class Game
                 }
             }
             await UpdateQuestNpcs(viewer, $"{variety.Name} died");
+            if (pendingSinCompletions is not null)
+                foreach (var (appearing, completeDelay) in pendingSinCompletions)
+                {
+                    uint sid;
+                    lock (viewer.QuestNpcs) sid = appearing.Id;
+                    if (sid != 0) _ = CompleteSinEntranceAfterDelay(viewer, instance, area, appearing, sid, completeDelay);
+                }
         }
     }
 }
