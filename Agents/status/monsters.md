@@ -309,7 +309,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Soul Eater monsters eat dying allies' souls and summon Shackled Phantasms
   (3.29.3d: grows and shrinks with souls, phantasm seen):
   [14](../docs/protocol/14-monster-packs.md).
-- Ancient Sculptor (Bazaar) wakes its two large statues at half life (headless only).
 - Ancient Sculptor (the four Bazaar areas) wakes its two large statues at half life; they stand on their spawners until
   then (headless only; not seen in the client).
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod

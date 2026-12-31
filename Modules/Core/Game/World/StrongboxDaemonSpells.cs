@@ -395,16 +395,11 @@ public static partial class MapStrongboxes
             // Read on the box's area clock, while the runner is still in it (a corpse explosion's record needs it).
             double castEnd = AreaTime(runner);
             if (!fissure && !thrown && !boxStorm) await EndAction(runner, shown);
-            // Ending the cast can wait on a send, and a shared daemon's opener may leave meanwhile: its runner is read
-            // again. A corpse explosion goes on without one, to register its record for the box's fight.
-            if (shared)
-            {
-                if (Runner() is { } current) runner = current;
-                else if (needsLife) return;
-            }
-            // Every step below asks again after an await: the opener can die or leave during it.
-            if (Runner() is not { } ready) return;
-            runner = ready;
+            // Ending the cast can wait on a send, and the opener can die or leave meanwhile: the runner is read again,
+            // and every step below asks again after an await. A shared corpse explosion goes on without one, to
+            // register its record for the box's fight.
+            if (Runner() is { } ready) runner = ready;
+            else if (needsLife || !shared) return;
             // Ends the action at its own time, beside the hits that have begun by then: a send that fails or waits
             // here holds none of them back.
             async Task EndAt(double ends, Func<bool> live)

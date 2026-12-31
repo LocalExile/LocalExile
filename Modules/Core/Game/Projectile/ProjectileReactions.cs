@@ -340,6 +340,7 @@ public static partial class Game
             var corpseInstance = player.Instance;
             AreaFrames.Start(async () =>
             {
+                if (!CurrentGameWork) return;
                 bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
                 if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
                     await SendDestroyedCorpseArt(artActor, position);
