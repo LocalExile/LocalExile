@@ -51,6 +51,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
     const string LadderTmdPath = "Art/Models/Terrain/PrisonDungeon/prison_ladder_v02_01.tmd";
     const string LadderTransitionModelSuffix = "prison_ladder_v02_01_area_transition.ao";
     const string BlockerGateType = "Metadata/MiscellaneousObjects/GenericBlockerDisable";
+    const string CradleType = "Metadata/Monsters/Brute/BruteCradlePart2";
     const string ManifestoType = "Metadata/NPC/Info/ShavronneManifesto";
 
     static readonly string IntroSpeechFlag = Quests.InstanceFlag($"{PhaseKey}-intro-speech");
@@ -167,9 +168,11 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         readonly GlyphQuest.Placement? blockerPlacement;
         readonly GlyphQuest.Placement? manifestoPlacement;
         readonly HashSet<Player> boundPlayers = [];
+        readonly HashSet<Player> gatesPresented = [];
         ArenaGate? clawGate;
         ArenaGate? blockerGate;
-        bool gatesInitialized;
+        ArenaGate? cradleGate;
+        ArenaGate[] activeGates = [];
 
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
@@ -180,7 +183,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         Levitation? slam;
         readonly HashSet<uint> books = [];
 
-        uint shavId, brutusId, bubbleId, cradleId;
+        uint shavId, brutusId, bubbleId;
         (int X, int Y) circleSpot;
         double releaseAt;
         double bubbleGoneAt;
@@ -201,17 +204,21 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             else if (owner.Instance.HasState(PhaseFlag(PhaseKey, 0))) phase = Phase.ShavronneActive;
             var placed = AreaPlacements(owner);
             markerSpots = [.. placed.Of("Metadata/MiscellaneousObjects/TeleportMarker").Select(p => (p.X, p.Y)).Distinct()];
-            cradle = placed.Of("Metadata/Monsters/Brute/BruteCradlePart2").FirstOrDefault();
+            cradle = placed.Of(CradleType).FirstOrDefault();
             cachedMiddle = placed.Of("Metadata/Monsters/Shavronne/ShavronneArenaMiddle").FirstOrDefault() is { } m ? (m.X, m.Y) : null;
             clawPlacement = ResolveClawPlacement(owner, placed);
             blockerPlacement = placed.Of(BlockerGateType).FirstOrDefault();
             manifestoPlacement = placed.Of(ManifestoType).FirstOrDefault();
         }
 
-        IEnumerable<ArenaGate> ActiveGates()
+        void RefreshActiveGates()
         {
-            if (clawGate is not null) yield return clawGate;
-            if (blockerGate is not null) yield return blockerGate;
+            List<ArenaGate> list = [];
+            if (clawGate is not null) list.Add(clawGate);
+            if (blockerGate is not null) list.Add(blockerGate);
+            if (cradleGate is not null) list.Add(cradleGate);
+            activeGates = [.. list];
+            gatesPresented.Clear();
         }
 
         static void ReplaceGateCreate(GameArea area, ArenaGate gate)
@@ -225,25 +232,45 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
 
         async Task EnsureGates(Player runner)
         {
-            if (gatesInitialized) return;
-            gatesInitialized = true;
             bool started = IsStarted(runner.Instance, PhaseKey);
             bool fightDone = cleaned || runner.Instance.HasState(ManifestoUnlockedFlag);
-            if (clawPlacement is { } cp)
+            bool changed = false;
+            if (clawGate is null && clawPlacement is { } cp)
             {
                 clawGate = await CreateOrAdoptGate(runner, ClawGateType, cp,
                     startLocked: started && !fightDone, lockedState: 2, unlockedState: 1,
                     fallbackModel: ClawGateModel, oneWay: false, relockAdopted: started && !fightDone);
-                if (clawGate is not null && !clawGate.Locked) ReplaceGateCreate(area, clawGate);
+                if (clawGate is not null)
+                {
+                    if (!clawGate.Locked) ReplaceGateCreate(area, clawGate);
+                    changed = true;
+                }
             }
-            if (blockerPlacement is { } bp)
+            if (blockerGate is null && blockerPlacement is { } bp)
             {
                 bool blockerLocked = !fightDone && phase is Phase.Reassembled or Phase.ShavronneActive or Phase.Possessing;
                 blockerGate = await CreateOrAdoptGate(runner, BlockerGateType, bp,
                     startLocked: blockerLocked, lockedState: 1, unlockedState: 2,
                     fallbackModel: BubbleArt, oneWay: true);
-                if (blockerGate is not null && !blockerGate.Locked) ReplaceGateCreate(area, blockerGate);
+                if (blockerGate is not null)
+                {
+                    if (!blockerGate.Locked) ReplaceGateCreate(area, blockerGate);
+                    changed = true;
+                }
             }
+            if (cradleGate is null && cradle is { } cr)
+            {
+                // BruteCradlePart2.ot: state 1 = restrained (clip 1), on_transition -> 2 = release (clip 0),
+                // create_transitioned (state 2) = clip 0 end.
+                cradleGate = await CreateOrAdoptGate(runner, CradleType, cr,
+                    startLocked: !started && !fightDone, lockedState: 1, unlockedState: 2, oneWay: true);
+                if (cradleGate is not null)
+                {
+                    if (!cradleGate.Locked) ReplaceGateCreate(area, cradleGate);
+                    changed = true;
+                }
+            }
+            if (changed) RefreshActiveGates();
         }
 
         async Task UnlockBlockerGate(Player runner)
@@ -323,8 +350,8 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         {
             if (stopped || !Current(viewer)) return;
             await EnsureGates(viewer);
-            await PresentGatesForPlayer(viewer, ActiveGates());
-            boundPlayers.RemoveWhere(p => p.Closed || p.LeavingArea || !ReferenceEquals(p.Area, area));
+            if (activeGates.Length > 0 && gatesPresented.Add(viewer))
+                await PresentGatesForPlayer(viewer, activeGates);
             if (boundPlayers.Add(viewer))
                 await SyncManifestoForViewer(viewer, cleaned || viewer.Instance.HasState(ManifestoUnlockedFlag));
         }
@@ -332,14 +359,18 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         public void Leaving(Player player)
         {
             boundPlayers.Remove(player);
-            ReleaseGatesForPlayer(player, ActiveGates());
+            gatesPresented.Remove(player);
+            if (activeGates.Length > 0)
+                ReleaseGatesForPlayer(player, activeGates);
         }
 
         public void StopAndClear()
         {
             stopped = true;
             boundPlayers.Clear();
-            ReleaseGatesForArea(area, ActiveGates());
+            gatesPresented.Clear();
+            if (activeGates.Length > 0)
+                ReleaseGatesForArea(area, activeGates);
             ClearEmpowerment();
             RetireShots();
             ArenaHazards.RetireObjects(area, effects.Concat(spellEffects).Select(fx => fx.Id).ToArray());
@@ -361,8 +392,9 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await EnsureGates(runner);
-            foreach (var p in ActivePlayers(runner))
-                if (!boundPlayers.Contains(p))
+            foreach (var p in runner.Instance.PlayersSnapshot)
+                if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent && ReferenceEquals(p.Instance, runner.Instance)
+                    && !boundPlayers.Contains(p))
                     await Bind(p);
             await ExpireEffects(runner, effects, now);
 
@@ -587,9 +619,6 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                     ? (origin.Object.GridX, origin.Object.GridY) : shav.Walk.Position(now);
                 if (blockerGate is null)
                     bubbleId = await SpawnTimedEffect(runner, effects, circleSpot, BubbleArt, double.PositiveInfinity, scale: 0.7f);
-                if (cradle is not null)
-                    cradleId = await SpawnTimedEffect(runner, effects, (cradle.X, cradle.Y), cradle.Model,
-                        double.PositiveInfinity, rotation: cradle.Rotation);
                 // This stationary pose overlaps the table hull. Snapping to a walkable cell
                 // puts her hand pulses out of reach. She warps to the shield before combat.
                 var beside = (X: foot.X + (body.X - foot.X) * 2 / 5 + (circleSpot.X - foot.X) / 10,
@@ -633,9 +662,8 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             await SetMonsterTransition(runner, brutusId, brutus, 2, "[Brutus] Intro transition");
             await Reposition(runner, shavId, shav, circleSpot, now, "[Shavronne] Enter circle");
             // The two cradle_emerge tracks and Shavronne's intro_02 share a six-second timeline.
-            if (cradleId != 0)
-                await Output.SendWorldRecord(runner, cradleId, InstanceProtocol.AnimationUpdate(cradleId, 0, 0),
-                    "[Brutus] Release restraints");
+            if (cradleGate is { Locked: true } && await TrySetGateLocked(runner, cradleGate, false))
+                ReplaceGateCreate(area, cradleGate);
             await Output.SendWorldRecord(runner, brutusId, InstanceProtocol.AnimationUpdate(brutusId, 0, 3),
                 "[Brutus] Cradle emergence");
             await Output.SendWorldRecord(runner, shavId,
@@ -953,6 +981,8 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             await ClearAllEffects(runner, effects);
             if (clawGate is not null && await TrySetGateLocked(runner, clawGate, false))
                 ReplaceGateCreate(area, clawGate);
+            if (cradleGate is { Locked: true } && await TrySetGateLocked(runner, cradleGate, false))
+                ReplaceGateCreate(area, cradleGate);
             await UnlockBlockerGate(runner);
             foreach (var p in ActivePlayers(runner))
                 await SyncManifestoForViewer(p, unlocked: true);

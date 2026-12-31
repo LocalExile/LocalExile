@@ -16,8 +16,12 @@ public static class DoedreSewers
     static readonly string[] Colours = ["Red", "Purple", "Green"];
     static readonly Store<InstanceState, Fight> Fights = new();
     static readonly Store<Player, Exposure> Exposures = new();
+    static readonly RuleTable<InstanceState, CompletedRestore> RestoredCompleted = new();
     static string SavedPhaseFlag(int p) => Quests.InstanceFlag($"{PhaseKey}-colour-{p}");
     static readonly string FinishedFlag = Quests.InstanceFlag($"{PhaseKey}-finished");
+
+    sealed class CompletedRestore { public bool Done; }
+    static string SceneObjectKey(string type, int x, int y) => $"DoedreScene/{type}:{x},{y}";
 
     sealed class Exposure
     {
@@ -103,6 +107,98 @@ public static class DoedreSewers
             foreach (var pair in Exposures) _ = Clear(pair.Key);
         }
     }
+    static async Task EnsureCompletedScene(Player c)
+    {
+        var instance = c.Instance;
+        if (!instance.HasState(FinishedFlag) && instance.RememberedPosition("quest-npc-kill:" + Boss) is null) return;
+        instance.SetState(FinishedFlag);
+        var restore = RestoredCompleted.GetOrCreateValue(instance);
+        if (restore.Done) return;
+        var placements = CampaignBossHelpers.AreaPlacements(c);
+        bool allRestored = true;
+        foreach (string name in new[] { "DoedreCauldronValve", "DoedreSewersCauldron", "DoedreSewerFaceDoor" })
+            foreach (var at in placements.Of(Objects + name))
+            {
+                var info = QuestObjectTypes.Find(at.Type) ?? (name == "DoedreSewerFaceDoor"
+                    ? new QuestObjectTypes.Info(at.Type, ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"], 3, 3, false, null) { OwnModel = false } : null);
+                if (info is null || !QuestObject.CanSerialize(info.Components)) continue;
+                var placed = at;
+                if (name == "DoedreCauldronValve" && ServerLevels.For(Area, c.Seed)?.RoomObjects
+                    .FirstOrDefault(o => o.Type == at.Type && o.X == at.X && o.Y == at.Y) is { } roomValve)
+                    placed = at with { Z = roomValve.Z };
+                if (name == "DoedreSewerFaceDoor")
+                {
+                    // DoedreSewerFaceDoor is absent from object_types, so build directly with the fallback info (matching Fight).
+                    string gateKey = $"ArenaGate/{placed.Type}:{placed.X},{placed.Y}";
+                    string? doorModel = info.OwnModel ? null : (string.IsNullOrEmpty(placed.Model) ? info.Model : placed.Model);
+                    if (instance.World.SceneObjects.TryGetValue(gateKey, out var existingGate)
+                        && existingGate.Id != 0 && c.Area.Objects.Has(existingGate.Id))
+                    {
+                        var openDoor = new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z,
+                            doorModel, TransitionState: 3, Blocked: false);
+                        if (existingGate.Object.TransitionState != 3 || existingGate.Object.Blocked)
+                        {
+                            int trIdx = QuestObject.TransitionableIndex(info.Components);
+                            var previousViewDoor = Program.ViewOf.Value;
+                            Program.ViewOf.Value = null;
+                            try
+                            {
+                                if (trIdx >= 0)
+                                    await SendWorldRecord(c, existingGate.Id,
+                                        InstanceEntities.TransitionableUpdate(existingGate.Id, (byte)trIdx, 3),
+                                        "[Doedre] restore FaceDoor open");
+                                await SendWorldRecord(c, existingGate.Id,
+                                    InstanceEntities.BlockageUpdate(existingGate.Id, false),
+                                    "[Doedre] restore FaceDoor unblocked");
+                            }
+                            finally { Program.ViewOf.Value = previousViewDoor; }
+                            instance.World.SceneObjects[gateKey] = (existingGate.Id, placed.Type, openDoor);
+                            c.Area.Objects.ReplaceCreate(existingGate.Id,
+                                InstanceEntities.CreateObject(existingGate.Id, InstanceEntities.ObjectTypeHash(placed.Type), openDoor.Blob()));
+                        }
+                        continue;
+                    }
+                    uint doorId = c.TakeObjectId();
+                    var doorObj = new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z,
+                        doorModel, TransitionState: 3, Blocked: false);
+                    var previousViewCreate = Program.ViewOf.Value;
+                    Program.ViewOf.Value = null;
+                    bool doorCreated;
+                    try
+                    {
+                        doorCreated = await SendWorldCreate(c, doorId,
+                            () => InstanceEntities.CreateObject(doorId, InstanceEntities.ObjectTypeHash(placed.Type), doorObj.Blob()),
+                            "[Doedre] restore completed FaceDoor", wake: true, awaitBirth: false);
+                    }
+                    finally { Program.ViewOf.Value = previousViewCreate; }
+                    if (doorCreated) instance.World.SceneObjects[gateKey] = (doorId, placed.Type, doorObj);
+                    else allRestored = false;
+                    continue;
+                }
+                string key = SceneObjectKey(placed.Type, placed.X, placed.Y);
+                if (instance.World.SceneObjects.TryGetValue(key, out var existing)
+                    && existing.Id != 0 && c.Area.Objects.Has(existing.Id))
+                    continue;
+                uint objId = c.TakeObjectId();
+                byte targetState = name == "DoedreCauldronValve" ? (byte)3 : (byte)1;
+                string? model = info.OwnModel ? null : placed.Model ?? info.Model;
+                var qo = new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z, model, targetState);
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = null;
+                bool created;
+                try
+                {
+                    created = await SendWorldCreate(c, objId,
+                        () => InstanceEntities.CreateObject(objId, InstanceEntities.ObjectTypeHash(placed.Type), qo.Blob()),
+                        $"[Doedre] restore completed {name}", wake: true, awaitBirth: false);
+                }
+                finally { Program.ViewOf.Value = previousView; }
+                if (created) instance.World.SceneObjects[key] = (objId, placed.Type, qo);
+                else allRestored = false;
+            }
+        if (allRestored) restore.Done = true;
+    }
+
     public static async Task Tick(Player c)
     {
         if (c.Layout.Id != Area || !c.Connection.PlayerSent || c.Closed || c.LeavingArea) return;
@@ -110,7 +206,13 @@ public static class DoedreSewers
         if (!Fights.TryGetValue(c.Instance, out var fight))
         {
             var found = c.Area.Monsters.FirstOrDefault(p => IsBoss(p.Value.Variety));
-            if (found.Value is null) return;
+            if (found.Value is null)
+            {
+                if ((c.Instance.HasState(FinishedFlag) || c.Instance.RememberedPosition("quest-npc-kill:" + Boss) is not null)
+                    && IsMonsterRunner(c))
+                    await EnsureCompletedScene(c);
+                return;
+            }
             fight = Fights.GetValue(c.Instance, _ => new(found.Key, found.Value, c));
         }
         await fight.Gate.WaitAsync();
@@ -228,6 +330,13 @@ public static class DoedreSewers
                             placed = at with { Z = roomValve.Z };
                         scene.Add(new(obj, at.Type, placed, info));
                         if (name == "DoedreCauldronValve") { ValveId = obj; ValveAt = (at.X, at.Y); }
+                        if (name != "DoedreSewerFaceDoor")
+                        {
+                            string? model = info.OwnModel ? null : placed.Model ?? info.Model;
+                            byte initState = name == "DoedreCauldronValve" ? (byte)(finished ? 3 : 2) : (byte)1;
+                            c.Instance.World.SceneObjects[SceneObjectKey(at.Type, placed.X, placed.Y)] =
+                                (obj, at.Type, new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z, model, initState));
+                        }
                         if (name == "DoedreSewerFaceDoor")
                         {
                             string? model = info.OwnModel ? null : (string.IsNullOrEmpty(placed.Model) ? info.Model : placed.Model);
