@@ -582,7 +582,8 @@ public static partial class MapStrongboxes
                         ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
                             MonsterActionSequence);
                         // The daemon stays while its arrows fly: their hits name it. The wavy path is longer than the range.
-                        if (Runner() is { } flying) await Delay(flying, 1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
+                        if (Runner() is { } flying) await Delay(flying,
+                            1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
                             / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(arrow.Speed, _ => 0, GetKey)));
                         break;
                     }
