@@ -403,7 +403,7 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
    transition room's arch). `entranceNloot` (Descent's loot rooms) is not an exit.
 3. Slots, first the arrivals: a numbered room point (`entrance2`, `telepad1`) holds its own number; otherwise the k-th
    generic `entrance` point holds the node's k-th enabled `entranceN` (enabled first: The Control Blocks'
-   "entrance2disabled" "entrance1") and the k-th generic `telepad`/`teleport` point the k-th `telepadN`. Then the
+   "entrance2disabled" "entrance1") and the k-th generic `telepad`/`teleport` point the `telepadN` of k-th lowest number (not the node's order: The Ivory Temple's bossentry "telepad3" "telepad1"). Then the
    gates: a gate stands beside the arrival from the place it leads to, so `teleportM` takes the slot of the room's
    `telepadK` whose `teleportK` stands in the room of `telepadM` (K ≠ M). The Harvest's boss1 ("telepad7" "teleport8"
    "teleport9" "telepad10"): the gate back to the core stands at telepad7 (the arrival from the core), the gate to

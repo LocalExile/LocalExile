@@ -62,7 +62,7 @@ public sealed record EntrancePoint(int Number, bool Enabled, int X, int Y, bool 
 /// exits: "entranceN" leads to WorldAreas Connections[N − 1] ("…disabled": an arrival point only), "teleportN[-label]"
 /// within the area to "telepadN", which may be in another room or the same one.
 /// <para>A room places them at its named points ("slots"), in order: the k-th generic "telepad"/"teleport" point holds the
-/// node's k-th "teleportN" (the gate) and its k-th "telepadN" (the arrival), the k-th "entrance" point its k-th
+/// node's "telepadN" of k-th lowest number (the arrival), the k-th "entrance" point its k-th
 /// "entranceN"; a numbered point ("entrance2", "telepad1") holds its own number. So every arrival is next to the gate
 /// back (The Harvest's boss1: "telepad7" "teleport8" "teleport9" "telepad10", point 0 = the arrival from the core and the
 /// gate back, point 1 = the gate to boss2 and the arrival from it). Each slot takes the nearest object of the room;
@@ -379,14 +379,14 @@ public static class AreaExits
         public RoomPoint? SlotOf(Description d) => _slots.GetValueOrDefault(d);
 
         // Slots: numbered points by number; then the k-th generic point of a kind for the k-th description of that kind
-        // (teleports and telepads each count from the first "telepad"/"teleport" point); then points left over, in order.
+        // (telepads by ascending number, gates beside their arrival, Phase 1 and 2); then points left over, in order.
         int Number(RoomPoint p, Regex r) => r.Match(p.Name).Groups[1].Value is { Length: > 0 } n ? int.Parse(n) : 0;
         List<RoomPoint> EntrancePoints => [.. Points.Where(p => EntrancePointName.IsMatch(p.Name))];
         List<RoomPoint> TeleportPoints => [.. Points.Where(p => TeleportPointName.IsMatch(p.Name))];
 
         // Phase 1, the room alone: entrances (numbered points by number, then the k-th generic "entrance" point for the
         // k-th enabled one: a disabled one is only an arrival point, The Control Blocks' "entrance2disabled"
-        // "entrance1") and telepads (by number, then the k-th generic "telepad"/"teleport" point).
+        // "entrance1") and telepads (by number, then the k-th generic "telepad"/"teleport" point for the k-th lowest number).
         internal void PlaceArrivals()
         {
             void Place(IEnumerable<Description> descriptions, List<RoomPoint> points, Regex name)
@@ -400,24 +400,11 @@ public static class AreaExits
                     if (k < generic.Count) _slots[d] = generic[k++];
             }
             Place(Descriptions.Where(d => d.Kind == ExitKind.Entrance).OrderBy(d => d.Enabled ? 0 : 1), EntrancePoints, EntrancePointName);
-            var telepads = Descriptions.Where(d => d.IsTelepad);
-            // Rooms whose generic "telepad" points are authored in ascending telepad-number order while their graph node
-            // lists them descending:
-            // - Act 8 The Cauldron (doedre_boss_room_1.arm): telepad2 (tunnel grate), then telepad3 (face door).
-            // - Act 6 Prisoner's Gate & Summit map Abberath Phase 1 (bossphase1.arm / bossphase1_gauntlet.arm):
-            //   telepad1 (east entrance beside DoorAbberathExterior), then telepad4 (west exit beside locked DoorAbberathPhase1).
-            if (HasAscendingGenericTelepads(Room.Room.Path, Name))
-                telepads = telepads.OrderBy(d => d.Number);
-            Place(telepads, TeleportPoints, TeleportPointName);
+            // Generic "telepad" points go to the telepads by number, not in the graph node's order: The Rotting Core's
+            // boss_2.arm ("telepad6" "telepad7" "telepad8" "telepad1": each portal beside its boss's arrival), The Ivory
+            // Temple's bossentry.arm ("telepad3" "telepad1": stairs to the arena, garden gate to the passage).
+            Place(Descriptions.Where(d => d.IsTelepad).OrderBy(d => d.Number), TeleportPoints, TeleportPointName);
         }
-
-        static bool HasAscendingGenericTelepads(string path, string name) =>
-            (path.StartsWith("Metadata/Terrain/Act8/Area2Level2/", StringComparison.OrdinalIgnoreCase)
-                && name.Equals("doedre_boss_room_1.arm", StringComparison.OrdinalIgnoreCase))
-            || ((path.StartsWith("Metadata/Terrain/Act6/Area8/", StringComparison.OrdinalIgnoreCase)
-                    || path.StartsWith("Metadata/Terrain/EndGame/MapSummit/", StringComparison.OrdinalIgnoreCase))
-                && (name.Equals("bossphase1.arm", StringComparison.OrdinalIgnoreCase)
-                    || name.Equals("bossphase1_gauntlet.arm", StringComparison.OrdinalIgnoreCase)));
 
         // Phase 2, with every room's telepads: a gate stands beside the arrival from the place it leads to: "teleportM"
         // takes the slot of this room's "telepadK" whose "teleportK" stands in the room of "telepadM" (K ≠ M). The
