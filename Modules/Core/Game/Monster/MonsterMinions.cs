@@ -166,7 +166,8 @@ public static partial class Game
     /// <summary>The Maelström Cell boss's golems: SummonedSpecificMonsters 305-307 name no monster. Their
     /// GameObjectRegisterKeys (68-70) are those of the Cell daemon's 290, 292 and 294 (fire, cold, lightning), so that
     /// element's Void Constructs stand in (OUR choice, as for the daemon's waves).</summary>
-    static SkillCatalog.MonsterSummonInfo? MaelstromGolemSummon(SkillCatalog catalog, int effect, byte level, string daemonSkill)
+    static SkillCatalog.MonsterSummonInfo? MaelstromGolemSummon(SkillCatalog catalog, int effect, byte level,
+        string daemonSkill)
     {
         var stats = catalog.EffectStats(effect, level);
         int Get(uint key) => stats.FirstOrDefault(stat => stat.Item1 == key).Item2;

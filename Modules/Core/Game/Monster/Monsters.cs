@@ -5561,7 +5561,8 @@ public static partial class Game
         var (from, playerAt) = (m.Walk.Position(now), player.Walk.Position(now));
         double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy), ahead = summon.Offset / WorldUnits.PerCell;
         at = summon.AtCaster ? from
-            : aim is { } landing ? (exactAim ? landing : player.Layout.Near(landing)) : summon.AtTarget ? player.Layout.Near(playerAt)
+            : aim is { } landing ? (exactAim ? landing : player.Layout.Near(landing))
+            : summon.AtTarget ? player.Layout.Near(playerAt)
             : length < 1 ? from : ((int)Math.Round(from.X + dx / length * ahead), (int)Math.Round(from.Y + dy / length * ahead));
         surplus = SurplusMinionsLocked(player, id, summon, summon.Count);
         expires = now + summon.Lifetime;
@@ -5609,7 +5610,8 @@ public static partial class Game
         if (summon.LifeMorePct != 0)
         {
             modifiers ??= MonsterModSet.None;
-            modifiers = modifiers with { Effects = modifiers.Effects.Plus(MonsterModCatalog.EncounterLifeStat, summon.LifeMorePct) };
+            modifiers = modifiers with
+            { Effects = modifiers.Effects.Plus(MonsterModCatalog.EncounterLifeStat, summon.LifeMorePct) };
         }
         if (summon.ActorScalePct != 0)
         {
