@@ -36,9 +36,9 @@ public static partial class Game
         if (m.Variety is not { } variety || !DeathBursts.Bursts(variety.Id)) return;
         var area = player.Area;
         var instance = player.Instance;
-        SendAfter(player, DeathBursts.Seconds, async () =>
+        // Not under the killer's output guard: those still here take the burst after the killer leaves.
+        StagedAttack.After(player, DeathBursts.Seconds, async () =>
         {
-            if (!CurrentGameWork) return;
             // shortcut: if everyone leaves the area within the 1.166 s, the corpse stays upright there on re-entry;
             // upgrade by bursting without a player when retained areas need it.
             bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);

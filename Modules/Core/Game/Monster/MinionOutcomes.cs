@@ -376,7 +376,11 @@ public static partial class Game
             var corpseInstance = player.Instance;
             AreaFrames.Start(async () =>
             {
-                if (!CurrentGameWork) return;
+                // Not the killer's updates or queue guard: they must not drop sends meant for who is still here.
+                AreaUpdateContext.Value = null;
+                Program.ActingPlayer.Value = null;
+                Program.ProjectileOutputGuard.Value = null;
+                if (!CurrentGameRules) return;
                 bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
                 if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
                     await SendDestroyedCorpseArt(artActor, at);
