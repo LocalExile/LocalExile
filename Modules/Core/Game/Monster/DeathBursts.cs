@@ -68,8 +68,11 @@ public static partial class Game
         }
         if (!removed) return;
         instance?.World.MonsterOrigins.TryRemove(id, out _);
-        if (!Here(actor)) return;
-        await SendDestroyedCorpseArt(actor, at);
-        await SendWorldRemoval(actor, id, $"0x02bd corpse 0x{id:x} ({m.Label}) bursts");
+        // re-select the corpse-burst actor before every send: the one holding the queue may have left
+        // the area in between, or mid art/removal send, and the art plus 0x02bd removal must reach a player still here.
+        if (DeathBursts.Actor(actor, instance?.PlayersExcept(actor.Id) ?? [], Here) is not { } artActor) return;
+        await SendDestroyedCorpseArt(artActor, at);
+        if (DeathBursts.Actor(actor, instance?.PlayersExcept(actor.Id) ?? [], Here) is not { } removeActor) return;
+        await SendWorldRemoval(removeActor, id, $"0x02bd corpse 0x{id:x} ({m.Label}) bursts");
     }
 }
