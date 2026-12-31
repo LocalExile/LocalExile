@@ -261,7 +261,8 @@ static class DelveTerrain
                 if (terrain[at] == 1) entrance ??= origin;
                 else other ??= origin;
             }
-        (int X, int Y, byte Biome)? chosen = entrance is not null ? (destination ? other : entrance) : (destination ? last : first);
+        (int X, int Y, byte Biome)? chosen = entrance is not null
+            ? (destination ? other : entrance) : (destination ? last : first);
         if (chosen is { } c)
         {
             biome = c.Biome;

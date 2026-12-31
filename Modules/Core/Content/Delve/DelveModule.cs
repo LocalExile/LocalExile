@@ -1331,7 +1331,8 @@ public sealed partial class DelveModule : IModule
         if (hubGate is null && mineGate is null) return false;
         (int X, int Y)? fallback = null;
         byte startBiome = byte.MaxValue;
-        if (hubGate is not null && mineGate is null) fallback = DelveMineStartFallback(context.Level, context.Seed, out startBiome);
+        if (hubGate is not null && mineGate is null)
+            fallback = DelveMineStartFallback(context.Level, context.Seed, out startBiome);
         foreach (var e in context.Exits)
         {
             var o = e.Object;
@@ -1370,12 +1371,14 @@ public sealed partial class DelveModule : IModule
             // (biome 0); other biomes' tilesets do not register its virtual .ao, so the client rejects the object
             // with Resource::Exception. The hub entrance .ao is loaded in every Delve_Main instead.
             string syntheticModel = startBiome == 0 ? mineModel : placedHub.Model!;
-            context.Placed.Add(new AreaTransitionObject(mine.X, mine.Y, context.AreaHash, syntheticModel, Type: AreaTransitionObject.MetadataPath)
+            context.Placed.Add(new AreaTransitionObject(mine.X, mine.Y, context.AreaHash, syntheticModel,
+                Type: AreaTransitionObject.MetadataPath)
             {
                 TeleportTo = (placedHub.GridX, placedHub.GridY), Kind = 1,
                 SourceType = AreaTransitionObject.MetadataPath,
             });
-            context.Notes.Add($"{syntheticModel.Split('/')[^1]} at ({mine.X}, {mine.Y}): synthetic mine-side pair to hub gate at ({placedHub.GridX}, {placedHub.GridY})");
+            context.Notes.Add($"{syntheticModel.Split('/')[^1]} at ({mine.X}, {mine.Y}): "
+                + $"synthetic mine-side pair to hub gate at ({placedHub.GridX}, {placedHub.GridY})");
         }
         return false;
     }
@@ -1387,7 +1390,8 @@ public sealed partial class DelveModule : IModule
     {
         startBiome = byte.MaxValue;
         (int X, int Y)? node = null;
-        if (ServerLevels.DelveTerrain(seed) is { } terrain && DelveTerrain.Anchor(terrain, destination: false, out startBiome) is { } cell)
+        if (ServerLevels.DelveTerrain(seed) is { } terrain
+            && DelveTerrain.Anchor(terrain, destination: false, out startBiome) is { } cell)
             node = level.RoomObjects
                 .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
                 .Where(o => o.X >= cell.X && o.X < cell.X + 575 && o.Y >= cell.Y && o.Y < cell.Y + 575)
