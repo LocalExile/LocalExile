@@ -60,7 +60,7 @@ public static partial class Game
     {
         var (instance, area, id, m, attack, radius, centre, struck, sequence) = strike;
         // Liveness from the captured instance/area/monster only: the striking player may have left.
-        bool Still() => CurrentGameWork && instance is not null
+        bool Still() => CurrentGameWork
             && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
         if (!Still() || instance is null) return;
         foreach (var peer in AreaPlayersIn(instance, area))
