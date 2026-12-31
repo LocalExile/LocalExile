@@ -1,4 +1,6 @@
 using GameServer.Core.Protocol.Instance;
+using ChargeSource = System.Func<Player, System.Collections.Generic.Dictionary<uint, int>,
+    System.Collections.Generic.Dictionary<uint, int>>;
 
 /// <summary>
 /// Game-module modding hooks whose signatures reference <c>Game</c>-module types (<see cref="GemSupports.Applied"/>,
@@ -9,13 +11,31 @@ public static class GameHooks
 {
     /// <summary>Dynamic sources that must contribute to charge limits and per-charge effects.
     /// Ordinary PlayerStatSources subscribers still see the expanded charge stats.</summary>
-    public static readonly GameEvent<Func<Player, Dictionary<uint, int>, Dictionary<uint, int>>> BeforeCharges = new();
+    public static readonly GameEvent<ChargeSource> BeforeCharges = new();
 
     internal static Dictionary<uint, int> ApplyBeforeCharges(Player player, Dictionary<uint, int> sources)
     {
-        foreach (var (owner, apply) in BeforeCharges.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(BeforeCharges), () => sources = apply(player, sources) ?? sources);
+        if (!BeforeCharges.Any) return sources;
+        // Index the cached league list without boxing an enumerator. Per-player overrides are lazy.
+        var subscribers = BeforeCharges.Subscribers(player);
+        if (subscribers is IReadOnlyList<(string, ChargeSource)> cached)
+        {
+            for (int i = 0; i < cached.Count; i++) Apply(cached[i]);
+        }
+        else
+        {
+            foreach (var subscriber in subscribers) Apply(subscriber);
+        }
         return sources;
+
+        void Apply((string Owner, ChargeSource Run) subscriber)
+        {
+            try { sources = subscriber.Run(player, sources) ?? sources; }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[events] {subscriber.Owner} {nameof(BeforeCharges)} failed (skipped): {ex}");
+            }
+        }
     }
 
     /// <summary>Presentation accompanying an ActorOnKill record, including nonlethal releases.</summary>
