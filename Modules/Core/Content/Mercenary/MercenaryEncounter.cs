@@ -452,7 +452,7 @@ public sealed partial class MercenaryModule
         var dataToken = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         while (true)
         {
-            TaskCompletionSource<bool>? inFlight = null;
+            TaskCompletionSource<bool> inFlight;
             lock (sentEncounterData)
             {
                 if (!sentEncounterData.TryGetValue(player, out var current))
@@ -460,8 +460,7 @@ public sealed partial class MercenaryModule
                     sentEncounterData.Add(player, dataToken);
                     break;
                 }
-                inFlight = current as TaskCompletionSource<bool>;
-                if (inFlight is null) break;
+                inFlight = current;
             }
             if (await inFlight.Task) return;
             if (!still()) return;
