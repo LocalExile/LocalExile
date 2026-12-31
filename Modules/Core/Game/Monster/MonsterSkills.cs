@@ -2688,10 +2688,11 @@ public static partial class MonsterSkills
                     .Select(b => (b.Row, b.Caster, b.Buff)).ToArray();
                 LivingCollision.ClearBuffRows(area, id, rows);
             }
-            bool webbed = buffs.Active.Exists(b => b.Effect == AtlasSpiderWebEffect);
             buffs.Active.Clear();
             monster.BuffStats = null;
-            if (webbed && monster.ActiveArea is { } webArea && monster.ObjectId != 0)
+            // A web buff can have expired with its phasing still published (the web's next check does that), so
+            // every monster that held a buff publishes its own value again.
+            if (monster.ActiveArea is { } webArea && monster.ObjectId != 0)
                 LivingCollision.RetirePhasing(webArea, monster.ObjectId, monster);
         }
         MonsterBuffs.Clear();

@@ -17,9 +17,9 @@ public static class LivingCollision
     public static bool Phases(SpawnedMonster m) => m.Variety?.Phases == true || m.Effects[Stat.PhaseThroughObjects] != 0;
 
     /// <summary>Publishes a monster's phasing stats to the area after its stat graph steps. On a driven area this
-    /// thread does not own (a module unload runs off-frame), the write is deferred to the area's next frame so the
-    /// frame-owned stats are not changed on the calling thread. The lambdas live in this gateway assembly, not the
-    /// unloading module. A monster which phases by itself keeps its phasing.</summary>
+    /// thread does not own, the write is deferred to the area's next frame so the frame-owned stats are not changed
+    /// on the calling thread. The lambdas live in this gateway assembly, not the unloading module. A monster which
+    /// phases by itself keeps its phasing.</summary>
     public static void PublishPhasing(GameArea area, uint id, SpawnedMonster monster)
     {
         void Publish(GameArea world)
