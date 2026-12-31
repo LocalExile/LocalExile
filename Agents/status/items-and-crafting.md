@@ -373,7 +373,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   crafts guard flasks, tinctures, `Unmodifiable` bases, unidentified items and socketed gems; weapon swap preserves
   per-set skill bars; currency refuses unidentified targets, respects Jeweller's ilvl cap and Fusing guards, and
   supports Delve Resonators; "of Warding" removes curses, "of Interference/Obstruction/Occlusion" applies Hinder, and
-  town/hideout equip refills flasks; stash operations require an open panel (except backpack source roll-over); cluster socket placement/connectivity,
+  town/hideout equip refills flasks; stash operations require an open panel (except source roll-over);
+  cluster socket placement/connectivity,
   3.29 Gold Respec (5× Ascendancy / 1× Descendancy) and Pantheon soul league flags are wired.
   Code: `Rules.VendorEquipmentRecipes.cs`, `Rules.VendorRecipes.cs`, `Gambling.cs`, `BenchCrafting.cs`,
   `CurrencyEffects.cs`, `SkillBarLayout.cs`, `Items.cs`, `Stash.cs`, `RecoveryAdmission.cs`, `PassiveTree.cs`,
@@ -382,7 +383,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   ground gold `WorldPopupIcon` (`entityId = 0`), vendor sale lock flags/`0x00b8`/`0x00c1` teardown, `0x00c0`
   flags (`0x04`/`0x08`/`0x20`/`0x40`) + `0x00bf` Map Device blocked-rect, Unique `FlavourText` HASH16, `SkillGem`
   `+0x40`, `WorldItem` `InteractionAction = 1`, and Mageblood `0x0263` `0x04b3`.
-- Harvest `0x0276`, `0x0072` source cell, Tainted full sockets, Runegraft refund. An emptied backpack cell or usable stash tab cell rolls over to the next stack, whatever stash panel is open. [13](../docs/protocol/13-items.md)
+- Harvest `0x0276`, `0x0072` source cell, Tainted full sockets, Runegraft refund. [13](../docs/protocol/13-items.md)
+- A spent currency cell (backpack or usable stash tab) rolls over to the next stack under any stash panel.
 
 ## Not working yet
 
