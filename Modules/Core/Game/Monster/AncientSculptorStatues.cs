@@ -6,31 +6,38 @@ using static Game;
 using static Program;
 
 /// <summary>
-/// Ancient Sculptor (Bazaar map boss): its skills TriggerSpawnersMapMaleStatue [6024] and TriggerSpawnersMapFemaleStatue
-/// [6025] wake one large statue each. Their trigger_spawners_override_row (12 and 13) is the client's TriggerSpawners row,
-/// one based: rows 11 and 12 of data/triggerspawners.datc64 name the two spawner objects the arena's tiles place (client.db
-/// keeps only the string offsets of that column). Each spawner draws the .ao of the MapBoss statue variety beside it below.
-/// The spawners are server objects (StatueSpawner.ot), so they are sent here as the Labyrinth's are, and transitioned once
-/// the monster stands (the instance keeps that as the statue spent). Unlike the Labyrinth's they stand whole until then,
-/// and are sent unblocked: the server keeps no walk block for them.
-/// Half life is poewiki's "about 50%"; the statues are normal monsters without rewards, outside the remaining count (ours).
+/// Ancient Sculptor (Bazaar map boss): its skills TriggerSpawnersMapMaleStatue [6024] and
+/// TriggerSpawnersMapFemaleStatue [6025] wake one large statue each. Their trigger_spawners_override_row
+/// (12 and 13) is the client's TriggerSpawners row, one based: rows 11 and 12 of
+/// data/triggerspawners.datc64 name the two spawner objects the arena's tiles place (client.db keeps
+/// only the string offsets of that column). Each spawner draws the .ao of the MapBoss statue variety
+/// beside it below. The spawners are server objects (StatueSpawner.ot), so they are sent here as the
+/// Labyrinth's are, and transitioned once the monster stands (the instance keeps that as the statue
+/// spent). Unlike the Labyrinth's they stand whole until then, and are sent unblocked: the server
+/// keeps no walk block for them.
+/// Half life is poewiki's "about 50%"; the statues are normal monsters without rewards, outside the
+/// remaining count (ours).
 /// </summary>
 public static class AncientSculptorStatues
 {
     public static readonly string[] Areas = ["MapWorldsBazaar", "MapAtlasBazaar", "MapTier10_3", "Map2Tier10_3"];
     public const string Sculptor = "Metadata/Monsters/Undying/CityStalkerMaleMapBossBazaar";
 
-    // ContentState: set by the tick that sees a Sculptor at half life, to its level. The statues then come even if it dies.
+    // ContentState: set by the tick that sees a Sculptor at half life, to its level. The statues then
+    // come even if it dies.
     const string Woken = "AncientSculptor.Woken";
 
     // StatueSpawner.ot's components (LabyrinthTrials.Blob).
-    static readonly string[] Components = ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"];
+    static readonly string[] Components = ["Positioned", "BaseEvents", "Animated", "Transitionable",
+        "TriggerableBlockage"];
 
     static readonly (int Effect, int Row, string Spawning, string Spawner, string Statue)[] Statues =
     [
-        (6024, 12, "ancient-sculptor-statue-6024", "Metadata/Monsters/Statue/MaleLarge/Spawner_StoneStatueLargeMaleMapBoss",
+        (6024, 12, "ancient-sculptor-statue-6024",
+            "Metadata/Monsters/Statue/MaleLarge/Spawner_StoneStatueLargeMaleMapBoss",
             "Metadata/Monsters/Statue/StoneStatueLargeBossMaleMapBoss"),
-        (6025, 13, "ancient-sculptor-statue-6025", "Metadata/Monsters/Statue/FemaleLarge/Spawner_GoldStatueLargeFemaleMapBoss",
+        (6025, 13, "ancient-sculptor-statue-6025",
+            "Metadata/Monsters/Statue/FemaleLarge/Spawner_GoldStatueLargeFemaleMapBoss",
             "Metadata/Monsters/Statue/GoldStatueLargeBossFemaleMapBoss"),
     ];
 
@@ -62,7 +69,8 @@ public static class AncientSculptorStatues
         var instance = player.Instance;
         var watch = Watches.GetOrCreateValue(player.Area);
         foreach (var statue in Statues)
-            if (!instance.World.SceneObjects.ContainsKey(statue.Spawner)) await Place(player, level, watch, statue.Spawner);
+            if (!instance.World.SceneObjects.ContainsKey(statue.Spawner))
+                await Place(player, level, watch, statue.Spawner);
         if (!instance.ContentState.TryGetValue(Woken, out var woken) && (woken = Wake(player, watch)) is null) return;
         foreach (var statue in Statues)
         {
@@ -72,8 +80,8 @@ public static class AncientSculptorStatues
         }
     }
 
-    static bool StillRuns(Player player, InstanceState instance) => CurrentGameWork && !player.Closed && !player.LeavingArea
-        && ReferenceEquals(player.Instance, instance) && IsMonsterRunner(player);
+    static bool StillRuns(Player player, InstanceState instance) => CurrentGameWork && !player.Closed
+        && !player.LeavingArea && ReferenceEquals(player.Instance, instance) && IsMonsterRunner(player);
 
     static bool Settled(Player player)
     {
@@ -88,13 +96,15 @@ public static class AncientSculptorStatues
     {
         if (level.TileMonsterObjects.FirstOrDefault(o => o.Type == spawner) is not { } at)
         {
-            if (watch.Reported.Add(spawner)) Console.WriteLine($"[gateway] Ancient Sculptor: no {spawner} in {player.Layout.Id}");
+            if (watch.Reported.Add(spawner))
+                Console.WriteLine($"[gateway] Ancient Sculptor: no {spawner} in {player.Layout.Id}");
             return;
         }
         uint id = player.TakeObjectId();
-        byte[] blob = LabyrinthTrials.Blob(Components, at.Model, at.X, at.Y, at.Rotation, at.Scale, LabyrinthTrials.Closed,
-            at.Z == 0 ? null : at.Z, blockage: true, blocked: false);
-        if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(spawner), blob),
+        byte[] blob = LabyrinthTrials.Blob(Components, at.Model, at.X, at.Y, at.Rotation, at.Scale,
+            LabyrinthTrials.Closed, at.Z == 0 ? null : at.Z, blockage: true, blocked: false);
+        if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(spawner), blob),
                 $"0x02bb statue spawner 0x{id:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
             player.Instance.World.SceneObjects[spawner] = (id, spawner,
                 new(at.X, at.Y, [], at.Rotation, at.Z, TransitionState: LabyrinthTrials.Closed));
@@ -116,8 +126,8 @@ public static class AncientSculptorStatues
         return null;
     }
 
-    static async Task Step(Player player, Watch watch, (int Effect, int Row, string Spawning, string Spawner, string Statue) statue,
-        string level)
+    static async Task Step(Player player, Watch watch,
+        (int Effect, int Row, string Spawning, string Spawner, string Statue) statue, string level)
     {
         var instance = player.Instance;
         var scenes = instance.World.SceneObjects;
@@ -125,20 +135,24 @@ public static class AncientSculptorStatues
         var at = pedestal.Object;
         if (!instance.Transitioned(statue.Spawner, at.GridX, at.GridY))
         {
-            if (NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), statue.Effect, 1), Stat.TriggerSpawnersOverrideRow) != statue.Row
+            if (NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), statue.Effect, 1),
+                Stat.TriggerSpawnersOverrideRow) != statue.Row
                 || Monsters.Find(statue.Statue) is not { Supported: true } variety)
             {
-                if (watch.Reported.Add(statue.Statue)) Console.WriteLine($"[gateway] Ancient Sculptor: {statue.Statue} cannot be created");
+                if (watch.Reported.Add(statue.Statue))
+                    Console.WriteLine($"[gateway] Ancient Sculptor: {statue.Statue} cannot be created");
                 return;
             }
-            // Two states: being created (here, one runner at a time) and standing (the spawner's Transition, at admission).
+            // Two states: being created (here, one runner at a time) and standing (the spawner's
+            // Transition, at admission).
             if (!instance.SetState(statue.Spawning)) return;
             var spot = WalkableNear(player, (at.GridX, at.GridY));
             uint id = 0;
             try
             {
-                id = await SpawnMonster(player, variety, byte.Parse(level, CultureInfo.InvariantCulture), MonsterRarity.Normal,
-                    spot.X, spot.Y, unrisen: false, rotation: at.Rotation, ownedCurrent: () => ReferenceEquals(player.Instance, instance),
+                id = await SpawnMonster(player, variety, byte.Parse(level, CultureInfo.InvariantCulture),
+                    MonsterRarity.Normal, spot.X, spot.Y, unrisen: false, rotation: at.Rotation,
+                    ownedCurrent: () => ReferenceEquals(player.Instance, instance),
                     owned: (_, monster) =>
                     {
                         instance.Transition(statue.Spawner, at.GridX, at.GridY);
@@ -157,15 +171,17 @@ public static class AncientSculptorStatues
                 await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 0), null);
             if (Emerges.SkillId is ushort emerge)
             {
-                await SendWorldRecord(player, id, InstanceProtocol.ActionStarted(id, spot.X, spot.Y, spot.X, spot.Y, emerge,
-                    0xffff, player.MonsterOrderFlags), null);
+                await SendWorldRecord(player, id,
+                    InstanceProtocol.ActionStarted(id, spot.X, spot.Y, spot.X, spot.Y, emerge,
+                        0xffff, player.MonsterOrderFlags), null);
                 await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), null);
             }
         }
         // The stone goes once its monster stands. A runner that left in between leaves this to the next one.
         if (at.TransitionState == LabyrinthTrials.Open || !StillRuns(player, instance)) return;
         await SendWorldRecord(player, pedestal.Id, InstanceEntities.TransitionableUpdate(pedestal.Id,
-            LabyrinthTrials.TransitionableIndex(statue.Spawner), LabyrinthTrials.Open), $"0x02bc statue spawner 0x{pedestal.Id:x} opens");
+            LabyrinthTrials.TransitionableIndex(statue.Spawner), LabyrinthTrials.Open),
+            $"0x02bc statue spawner 0x{pedestal.Id:x} opens");
         scenes[statue.Spawner] = (pedestal.Id, statue.Spawner, at with { TransitionState = LabyrinthTrials.Open });
     }
 }
