@@ -123,9 +123,7 @@ public static partial class Game
                     throw new InvalidDataException($"Imported cluster passive {node} does not exist in any imported socketed cluster jewel.");
             }
         }
-        var ascendancyDefinition = ascendancy.Selection is { } selection ? Ascendancies.Find(selection) : null;
-        var bypass = AllocationBypassNodes(allocated, jewels, Items.Mods, Passives, newlyAllocated: allocated, cls,
-            ascendancyDefinition);
+        var bypass = AllocationBypassNodes(allocated, jewels, Items.Mods, Passives);
         OrdinaryPassives.Validate(cls, ascendancy.Selection?.Family ?? AscendancyFamily.Normal, ordinary, ascendancy.Allocated,
             bypass.Keys.ToHashSet(), bypass);
         var tattoos = save.Tattoos ?? [];
