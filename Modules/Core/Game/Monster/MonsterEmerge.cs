@@ -74,7 +74,7 @@ public sealed class MonsterEmerge
 
     /// <summary>Unique monsters whose emergence is controlled by their own encounter script rather than proximity rise.</summary>
     static bool IsScriptedUniqueEmerge(MonsterCatalog.Variety v) =>
-        v.Id == IzaroGoddess.Variety;
+        v.Id == IzaroGoddess.Variety || v.Id == RyslathaEncounter.Boss;
 
     /// <summary>How a monster of this variety and rarity starts (see <see cref="EmergeKind"/>). Ordinary monsters use
     /// both <see cref="EmergeKind.Buried"/> and <see cref="EmergeKind.Lurking"/>; unique monsters use

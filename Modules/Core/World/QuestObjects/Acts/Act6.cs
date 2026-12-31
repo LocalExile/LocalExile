@@ -186,11 +186,10 @@ sealed class Act6 : Act
                 On.Chest(TidalIslandAct6, Act6Objects.BestelChest, Act6Items.BestelsManuscript),
             },
             // a6q6 "The Puppet Mistress": Ryslatha in The Wetlands (bossfight.arm mapboss): her Pantheon unlock, and Sin
-            // (1000). Her three nests form the boss at the arena marker. Tarkleigh's
-            // "Puppet Mistress Reward" (offer 44) is a Book of Skill.
+            // (1000). Ryslatha spawns submerged alongside her three nests and emerges once all three nests die
+            // (RyslathaEncounter). Tarkleigh's "Puppet Mistress Reward" (offer 44) is a Book of Skill.
             new Quest("a6q6")
             {
-                On.Forms(WetlandsAct6, [RyslathaEncounter.Nest], Act6Monsters.Ryslatha),
                 On.Seen(WetlandsAct6, Act6Monsters.Ryslatha, "a6q6-SeenBoss"),
                 On.Killed(WetlandsAct6, Act6Monsters.Ryslatha, "a6q6-KilledBoss"),
                 On.Appears(WetlandsAct6, Act6Monsters.Ryslatha, Act6Npcs.SinRyslatha, "SinRyslathaReward", stayAfterReward: true),
