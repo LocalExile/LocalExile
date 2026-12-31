@@ -699,7 +699,9 @@ public static partial class Game
         var nodeStats = new Dictionary<ushort, IReadOnlyList<(uint Key, int Value)>>();
         foreach (ushort node in nodes)
             if (tree.Find(node) is { } passive)
-                nodeStats[node] = passive.IsAscendancy && selectedDefinition is not null
+                // Descendancy nodes (Bloodlines / Wildwood) belong to the second ascendancy layer,
+                // not the main ascendancy policy.
+                nodeStats[node] = passive.IsAscendancy && passive.DescendancyKey == 0 && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats) : passive.Stats;
         // A jewel that "Allocates" a node adds that node's own stats while socketed (JewelAllocatedPassives). Radius and
         // timeless jewels below still read only the allocated tree, so these nodes are not transformed again.
@@ -749,7 +751,7 @@ public static partial class Game
                         && tree.Find(granted) is { IsAscendancy: true } grantedPassive)
                         // The granted notable replaces this node's stats, so it goes through the same ascendancy
                         // policy as a normally allocated ascendancy node (per-node choices included).
-                        tattooStats = selectedDefinition is not null
+                        tattooStats = grantedPassive.DescendancyKey == 0 && selectedDefinition is not null
                             ? AscendancyPolicies.NodeStats(player, selectedDefinition, granted, grantedPassive.Stats)
                             : grantedPassive.Stats;
                     if (tattooStats is null) continue;
@@ -809,7 +811,7 @@ public static partial class Game
             && tree.Find(forbidden) is { IsAscendancy: true } forbiddenPassive)
         {
             forbiddenGranted = forbidden;
-            forbiddenStats = selectedDefinition is not null
+            forbiddenStats = forbiddenPassive.DescendancyKey == 0 && selectedDefinition is not null
                 ? AscendancyPolicies.NodeStats(player, selectedDefinition, forbidden, forbiddenPassive.Stats) : forbiddenPassive.Stats;
         }
         // Chieftain Ngamahu, Flame's Advance: non-unique jewels in tree sockets transform non-fire damage types on allocated
@@ -1337,12 +1339,13 @@ public static partial class Game
                 if (allocated.Contains(graphId) || graphId == forbiddenGranted
                     || tree.Find(graphId) is not { } passive)
                     continue;
-                if (passive.IsAscendancy && !ascLoaded)
+                bool mainAscendancy = passive.IsAscendancy && passive.DescendancyKey == 0;
+                if (mainAscendancy && !ascLoaded)
                 {
                     ascLoaded = true;
                     ascDef = player.Character.MainAscendancy.Selection is { } sel ? Ascendancies.Find(sel) : null;
                 }
-                var stats = passive.IsAscendancy && ascDef is not null
+                var stats = mainAscendancy && ascDef is not null
                     ? AscendancyPolicies.NodeStats(player, ascDef, graphId, passive.Stats) : passive.Stats;
                 foreach (var (key, value) in stats)
                     if (AttributeModifiers.IsInput(key))
@@ -1521,7 +1524,7 @@ public static partial class Game
                 if (allocated.Contains(graphId) || graphId == forbiddenGranted
                     || anointedNodes.Contains(graphId) || tree.Find(graphId) is not { } passive)
                     continue;
-                var stats = passive.IsAscendancy && selectedDefinition is not null
+                var stats = passive.IsAscendancy && passive.DescendancyKey == 0 && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, graphId, passive.Stats) : passive.Stats;
                 foreach (var (key, value) in stats)
                     passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
