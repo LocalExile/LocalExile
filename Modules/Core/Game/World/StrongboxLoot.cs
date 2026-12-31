@@ -378,9 +378,15 @@ public static class StrongboxLoot
         result.AddRange(copies.Select(c => mirrored && c.Type.MaxStack <= 1 ? c with { Item = c.Item with { Mirrored = true } } : c));
         return result;
 
-        ItemDrops.Drop? RollAreaCard() =>
-            drops.Card(rng, level, player.Layout.Id, mapTier, factors: null, context: boxContext)
-            ?? drops.Card(rng, level, factors: null, context: boxContext);
+        // Area cards use the pool monster kills use: a Scrying Orb puts its source map's in place of the map's own.
+        ItemDrops.Drop? RollAreaCard()
+        {
+            var map = MapRunOf(player);
+            var cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, stats, rng);
+            return drops.Card(rng, level, cardArea, mapTier, factors: null, context: boxContext,
+                    secondaryArea: map?.Area.SecondaryDivinationCardArea)
+                ?? drops.Card(rng, level, factors: null, context: boxContext);
+        }
 
         ItemDrops.Drop? One()
         {

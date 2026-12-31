@@ -110,7 +110,7 @@ internal static class MemoryAltarPetals
                 var other = itemClass switch
                 {
                     "StackableCurrency" => from.CurrencyDrop(monster.Level, rng),
-                    "DivinationCard" => from.Card(rng, monster.Level, player.Layout.Id, global::Game.MapRunOf(player)?.Area.Tier ?? 0),
+                    "DivinationCard" => AreaCard(from, player, monster.Level, rng),
                     "Active Skill Gem" or "Support Skill Gem" => from.GemDrop(monster.Level, rng, supportsOnly: itemClass == "Support Skill Gem"),
                     _ => bases is { Count: > 0 }
                         ? from.RollBase(ItemDrops.PickLevelWeighted(bases, monster.Level, rng), monster.Level, monster.Rarity, rng)
@@ -125,6 +125,16 @@ internal static class MemoryAltarPetals
                     drops[i] = replacements[--count];
             return;
         }
+    }
+
+    // The area's card pool is the one monster kills use: a Scrying Orb puts its source map's in place of the map's own.
+    static ItemDrops.Drop? AreaCard(ItemDrops from, Player player, int level, Random rng)
+    {
+        var map = global::Game.MapRunOf(player);
+        var mods = global::Game.MapModsOf(player);
+        var cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
+        return from.Card(rng, level, cardArea, map?.Area.Tier ?? 0, factors: null, context: null,
+            secondaryArea: map?.Area.SecondaryDivinationCardArea);
     }
 
     static void EquipmentToGold(Player player, List<ItemDrops.Drop> drops, MonsterInfo monster, Random rng)
