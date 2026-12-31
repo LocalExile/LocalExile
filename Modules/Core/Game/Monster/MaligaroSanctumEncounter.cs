@@ -165,23 +165,36 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             hideAt = double.PositiveInfinity;
             subBossReady = false;
             pendingVanishTargetId = 0;
-            if (maligaroId != 0 && area.Monsters.TryGetValue(maligaroId, out var m))
+            uint savedMaligaro = maligaroId, savedBlackDeath = blackDeathId, savedFidelitas = fidelitasId;
+            uint[] effectIds = effects.Count > 0 ? [.. effects.Select(f => f.Id)] : [];
+
+            effects.Clear();
+            hits.Clear();
+            pools.Clear();
+
+            void Retire(GameArea current)
             {
-                ClearInvulnerableOnUnload(area, maligaroId, m, CannotBeDamagedBuff);
-                Game.SetWorldHiddenField(m, false);
+                if (savedMaligaro != 0 && current.Monsters.TryGetValue(savedMaligaro, out var m))
+                {
+                    ClearInvulnerableOnUnload(current, savedMaligaro, m, CannotBeDamagedBuff);
+                    Game.SetWorldHiddenField(m, false);
+                }
+                if (savedBlackDeath != 0 && current.Monsters.TryGetValue(savedBlackDeath, out var bd))
+                {
+                    ClearInvulnerableOnUnload(current, savedBlackDeath, bd, CannotBeDamagedBuff);
+                    Game.SetWorldHiddenField(bd, false);
+                }
+                if (savedFidelitas != 0 && current.Monsters.TryGetValue(savedFidelitas, out var fid))
+                {
+                    ClearInvulnerableOnUnload(current, savedFidelitas, fid, CannotBeDamagedBuff);
+                    Combat.SetEncounterProximityShield(current, fid, 0);
+                    current.Buffs.Clear(savedFidelitas, ProximityShieldAuraBuff, savedFidelitas);
+                    Game.SetWorldHiddenField(fid, false);
+                }
+                if (effectIds.Length > 0) ArenaHazards.RetireObjects(current, effectIds);
             }
-            if (blackDeathId != 0 && area.Monsters.TryGetValue(blackDeathId, out var bd))
-            {
-                ClearInvulnerableOnUnload(area, blackDeathId, bd, CannotBeDamagedBuff);
-                Game.SetWorldHiddenField(bd, false);
-            }
-            if (fidelitasId != 0 && area.Monsters.TryGetValue(fidelitasId, out var fid))
-            {
-                ClearInvulnerableOnUnload(area, fidelitasId, fid, CannotBeDamagedBuff);
-                Combat.SetEncounterProximityShield(area, fid, 0);
-                area.Buffs.Clear(fidelitasId, ProximityShieldAuraBuff, fidelitasId);
-                Game.SetWorldHiddenField(fid, false);
-            }
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
         }
 
         public async Task Step(Player runner, double now)
@@ -227,28 +240,6 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                         doors.Add(g);
             }
 
-            LifePhaseGate? phases = null;
-            if (maligaro is not null)
-            {
-                SyncSavedPhases(runner.Instance, maligaro, PhaseKey, PhaseThresholds);
-                phases = maligaro.LifePhases!;
-                // Restore an in-progress sub-boss intermission after portal re-entry / encounter recreation so
-                // Maligaro stays invulnerable & hidden and the active sub-boss is not hidden back away.
-                if (!vanished && activeSubBoss == 0 && phases.Completed < 2)
-                {
-                    int expectedSub = phases.Completed + 1;
-                    if (runner.Instance.HasState(VanishFlag(expectedSub)))
-                    {
-                        vanished = true;
-                        activeSubBoss = expectedSub;
-                        subBossReady = true;
-                        if (!phases.Active) phases.Begin(0, 1);
-                        SetInvulnerable(runner, maligaroId, maligaro, true, CannotBeDamagedBuff);
-                        RememberVisibleState(runner, maligaro, 3);
-                        await Combat.SetWorldHidden(runner, maligaroId, maligaro, true);
-                    }
-                }
-            }
             // Read each sub-boss by its remembered id first; scan the area only when that lookup is gone.
             SpawnedMonster? bdHold = null;
             if (blackDeathId != 0 && runner.Area.Monsters.TryGetValue(blackDeathId, out var cachedBd) && cachedBd.Hostile && cachedBd.Variety?.Id == BlackDeath)
@@ -272,6 +263,49 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                 {
                     fidelitasId = fidEntry.Key;
                     fidHold = foundFid;
+                }
+            }
+
+            LifePhaseGate? phases = null;
+            if (maligaro is not null)
+            {
+                SyncSavedPhases(runner.Instance, maligaro, PhaseKey, PhaseThresholds);
+                phases = maligaro.LifePhases!;
+                // Restore an in-progress sub-boss intermission after portal re-entry / encounter recreation so
+                // Maligaro stays invulnerable & hidden and the active sub-boss is not hidden back away.
+                if (!vanished && activeSubBoss == 0 && phases.Completed < 2)
+                {
+                    int expectedSub = phases.Completed + 1;
+                    if (runner.Instance.HasState(VanishFlag(expectedSub)))
+                    {
+                        vanished = true;
+                        activeSubBoss = expectedSub;
+                        if (!phases.Active) phases.Begin(0, 1);
+                        SetInvulnerable(runner, maligaroId, maligaro, true, CannotBeDamagedBuff);
+                        RememberVisibleState(runner, maligaro, 3);
+                        await Combat.SetWorldHidden(runner, maligaroId, maligaro, true);
+
+                        // If hot-reloaded during the pre-Emerge state-1 handoff, finish Emerge + Transitionable -> 2
+                        // instead of releasing the un-emerged sub-boss directly into combat AI.
+                        uint activeId = expectedSub == 1 ? blackDeathId : fidelitasId;
+                        var activeActor = expectedSub == 1 ? bdHold : fidHold;
+                        bool stillState1 = activeId != 0 && activeActor is not null && Alive(activeActor)
+                            && runner.Instance.World.MonsterOrigins.TryGetValue(activeId, out var subOrigin)
+                            && subOrigin.Object.TransitionState <= 1;
+                        if (stillState1)
+                        {
+                            await PublishSubBossForVanish(runner, activeId, activeActor!);
+                            await BindEffects(runner, activeId, activeActor!, expectedSub == 1 ? BlackDeathEffects : FidelitasEffects);
+                            subBossReady = false;
+                            subBossEmergeAt = runner.Area.Delta.HasCreateFor(activeId, runner) ? now + 0.05 : now;
+                        }
+                        else
+                        {
+                            subBossReady = true;
+                            if (activeId != 0 && activeActor is not null && Alive(activeActor))
+                                await BindEffects(runner, activeId, activeActor, expectedSub == 1 ? BlackDeathEffects : FidelitasEffects);
+                        }
+                    }
                 }
             }
             if (activeSubBoss != 1 && bdHold is { } holdBd && Alive(holdBd))
@@ -711,10 +745,10 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             byte returnState = phases.Completed == 0 ? (byte)2 : (byte)4;
             maligaro.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
             // Update MonsterOrigins BEFORE unhiding so AddMonsterCreate creates Maligaro in returnState (2 or 4)
-            // rather than create_state_3 (which executes DisableRendering/RemoveCollidability with no on_transition_to_2).
-            // If the sub-boss died after state 3 but before the hide elapsed, force remove+recreate for returnState 2
-            // so rendering and collidability are restored cleanly instead of leaving Maligaro stuck in state 3.
-            if (returnState == 2 && enteredState3 && !maligaro.WorldHidden)
+            // rather than create_state_3 (which executes DisableRendering/RemoveCollidability, while state 4 only
+            // runs EnableRendering). If a sub-boss died after state 3 but before the hide elapsed, force remove+recreate
+            // for both returnState 2 and returnState 4 so rendering and collidability are restored cleanly.
+            if (enteredState3 && !maligaro.WorldHidden)
                 await Combat.SetWorldHidden(runner, maligaroId, maligaro, true);
             bool recreate = maligaro.WorldHidden;
             if (recreate)
