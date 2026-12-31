@@ -199,6 +199,30 @@ public static class InstanceEntities
         return w.ToArray();
     }
 
+    /// <summary>
+    /// One buff of a create's Buffs component (reader 0x141e14b30: u16 count, then per buff u16 instance, u8 display state
+    /// (0x1c1's bit5 field, default 2), then the record 0x141e0a210, every field present): u16 BuffDefinitions row, u16
+    /// BuffVisuals row (past the table: none), u32 duration (+inf: no countdown), f32 countdown rate, u16 stacks, u32
+    /// source, u16 source skill, u16 ActionTypes HASH16 then u16 active skill id (0x1c1's bit3 order: the first lands on
+    /// +0x46, which 0x141e0a880 fills from 0x1c1's +0x74), u32 aura filter, u8 aura radius (0: not an aura
+    /// source), a u16 when the row's +0xff bool is set, one u32 per GrantedStats on IsRecovery rows, u32 count + list.
+    /// <para>A buff whose client class hooks the entity's activation (MavenBossStasisVisual, factory 0x1415d2e00, queues
+    /// its look on entity+0x1c8, run once by 0x141ec76b0) shows only when it is in the create: a 0x1c1 after it is too late.</para>
+    /// </summary>
+    public static void CreateBuff(BlobWriter w, ushort instance, byte displayState, ushort row, ushort visual, uint duration,
+        float rate, ushort stacks, uint source, ushort sourceSkill, (ushort Id, ushort Action)? activeSkill, uint auraFilter,
+        byte auraRadius, ushort? u82, IReadOnlyList<uint>? values, IReadOnlyList<uint>? list)
+    {
+        w.U16(instance).U8(displayState).U16(row).U16(visual).U32(duration).F32(rate).U16(stacks).U32(source).U16(sourceSkill)
+            .U16(activeSkill?.Action ?? 0).U16(activeSkill?.Id ?? 0).U32(auraFilter).U8(auraRadius);
+        if (u82 is { } extra) w.U16(extra);
+        if (values is not null)
+            for (int i = 0; i < values.Count; i++) w.U32(values[i]);
+        w.U32((uint)(list?.Count ?? 0));
+        if (list is not null)
+            for (int i = 0; i < list.Count; i++) w.U32(list[i]);
+    }
+
     /// <summary>S→C 0x1c2 (class 0x1435e8418, read 0x141fe65f0): object header, u16 buff instance: the buff ends.</summary>
     public static byte[] RemoveBuff(uint objectId, ushort buffInstance) =>
         new LoginWriter().U16(RemoveBuffId).U32(objectId).U32(0).U16(0).U16(buffInstance).ToArray();
@@ -1333,6 +1357,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
 
     /// <summary>Resolved source flags; absent metadata conservatively writes zero.</summary>
     public MonsterLifeData? LifeData { get; init; }
+    /// <summary>The Buffs component's bytes (count first, <see cref="InstanceEntities.CreateBuff"/>); null writes none.</summary>
+    public byte[]? CreateBuffs { get; init; }
     /// <summary>The current Energy Shield wire snapshot; the authoritative owned-minion value remains its server double.</summary>
     public uint EnergyShield { get; init; }
     /// <summary>The monster's mana pool value written into the Life component (0 by default for existing Core tests;
@@ -1570,7 +1596,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                     MagicProperties.Write(w, (byte)Rarity, identified: true, Mods, NameWords, Name);
                     w.U8(0);
                     break;
-                case "Buffs": w.U16(0); break;
+                // The buffs it is made with (AreaBuffs.TakeForCreate), else none.
+                case "Buffs": if (CreateBuffs is { } buffs) w.Bytes(buffs); else w.U16(0); break;
                 // life, mana, energy shield pools (current, reserved, i16, u32, u32), then the flags byte.
                 case "Life": Pool(w, Life); Pool(w, Mana); Pool(w, EnergyShield); w.U8(LifeData?.Flags ?? 0); break;
                 case "Animated":

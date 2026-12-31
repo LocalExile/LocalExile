@@ -26,6 +26,10 @@ public sealed record Buff(ushort Row, uint Source = 0, ushort SourceSkill = 0, I
     public byte AuraExtra8 { get; init; }
     /// <summary>Additional auraSource u16 written when <see cref="AuraSource"/> is set.</summary>
     public ushort AuraExtra16 { get; init; }
+    /// <summary>The server's alone: an untimed buff that also goes in its entity's creates
+    /// (<see cref="AreaBuffs.TakeForCreate"/>, <see cref="AreaBuffs.ForCreate"/>), for a client buff class that acts
+    /// only at the entity's activation, as the Maven's stasis look does (a timed or aura buff is left out of creates).</summary>
+    public bool InCreate { get; init; }
 
     public bool Same(Buff other) => U68 == other.U68 && SameBesidesDuration(other);
 
@@ -35,7 +39,7 @@ public sealed record Buff(ushort Row, uint Source = 0, ushort SourceSkill = 0, I
         && AuraSource == other.AuraSource && DisplayState == other.DisplayState && Stacks == other.Stacks && U82 == other.U82
         && Tag == other.Tag && AuraRadius == other.AuraRadius && AuraFilter == other.AuraFilter
         && AuraExtra8 == other.AuraExtra8 && AuraExtra16 == other.AuraExtra16
-        && KeepInstance == other.KeepInstance && ReplaceOnRefresh == other.ReplaceOnRefresh
+        && KeepInstance == other.KeepInstance && ReplaceOnRefresh == other.ReplaceOnRefresh && InCreate == other.InCreate
         && (Values ?? []).SequenceEqual(other.Values ?? []) && (List ?? []).SequenceEqual(other.List ?? []);
 
     /// <summary>The client's u68: a countdown of this many seconds from the instance's creation.</summary>
@@ -57,6 +61,17 @@ public sealed record Buff(ushort Row, uint Source = 0, ushort SourceSkill = 0, I
             BuffRows.WireValues(info, Values), U68, F6c, Visual, ActiveSkill, AuraSource, DisplayState, Stacks,
             BuffRows.WireU82(info, U82), BuffRows.WireList(info, List),
             replace: replace, auraRadius: radius, auraFilter: AuraFilter, auraExtra8: AuraExtra8, auraExtra16: AuraExtra16);
+    }
+
+    /// <summary>This untimed, non-aura buff as one record of an entity's create (InstanceEntities.CreateBuff): every
+    /// field it sets, else what 0x1c1 leaves it when not sent: display state 2, the row's own visual, no countdown, rate 1, 1 stack.</summary>
+    internal void CreateRecord(BlobWriter w, ushort instance)
+    {
+        var info = BuffRows.Of(Row);
+        ushort visual = Visual ?? (info?.BuffVisualsKey is int key and >= 0 and < ushort.MaxValue ? (ushort)key : ushort.MaxValue);
+        InstanceEntities.CreateBuff(w, instance, DisplayState ?? 2, Row, visual, 0x7f800000u, F6c ?? 1f, Stacks ?? 1,
+            Source, SourceSkill, ActiveSkill, 0, 0, BuffRows.WireU82(info, U82), BuffRows.WireValues(info, Values),
+            BuffRows.WireList(info, List));
     }
 }
 
@@ -598,6 +613,63 @@ public sealed class AreaBuffs(GameArea area)
             }
             CompactExpiriesLocked();
         }
+    }
+
+    /// <summary>The <see cref="Buff.InCreate"/> buffs set on <paramref name="entity"/> before its create went out (an owned
+    /// spawn's callback) go in the create's Buffs component (<see cref="MonsterObject.CreateBuffs"/>) instead of a 0x1c1
+    /// after it: written here, on their instances, as if published. Untimed, non-aura, non-player buffs only; null when
+    /// there are none.</summary>
+    public byte[]? TakeForCreate(uint entity)
+    {
+        lock (gate)
+        {
+            if (!pendingByEntity.TryGetValue(entity, out var keys)) return null;
+            List<(ushort Instance, Buff Buff)> taken = [];
+            foreach (var key in keys.ToArray())
+            {
+                if (Pending(key) is not { } entry || entry.Deadline is not null || entry.PlayerOwner is not null
+                    || written.ContainsKey(key)) continue;
+                var buff = entry.Snapshot;
+                if (!InCreate(buff)) continue;
+                ushort instance = Take(entity);
+                SetWrittenLocked(key, (instance, entry, double.PositiveInfinity));
+                pending.Remove(key);
+                keys.Remove(key);
+                taken.Add((instance, buff));
+            }
+            if (keys.Count == 0) pendingByEntity.Remove(entity);
+            return CreateRecords(taken);
+        }
+    }
+
+    /// <summary>The <see cref="Buff.InCreate"/> buffs <paramref name="entity"/> has, for a create of it sent again (a client
+    /// joining, the entity shown again): on their instances, so the 0x1c1s <see cref="Join"/> sends after it update them
+    /// in place. A buff whose clear waits for the frame's end is left out; null when there are none.</summary>
+    public byte[]? ForCreate(uint entity)
+    {
+        lock (gate)
+        {
+            if (!writtenByEntity.TryGetValue(entity, out var keys)) return null;
+            double now = area.Time;
+            List<(ushort Instance, Buff Buff)> records = [];
+            foreach (var key in keys)
+            {
+                if (!written.TryGetValue(key, out var row) || row.Ends <= now || row.Entry.PlayerOwner is not null
+                    || pending.TryGetValue(key, out var staged) && Live(staged) is null) continue;
+                if (InCreate(row.Entry.Snapshot)) records.Add((row.Instance, row.Entry.Snapshot));
+            }
+            return CreateRecords(records);
+        }
+    }
+
+    static bool InCreate(Buff buff) => buff.InCreate && buff.U68 is null && !buff.AuraSource && BuffRows.Of(buff.Row) is not null;
+
+    static byte[]? CreateRecords(List<(ushort Instance, Buff Buff)> records)
+    {
+        if (records.Count == 0) return null;
+        var w = new BlobWriter().U16((ushort)records.Count);
+        foreach (var (instance, buff) in records) buff.CreateRecord(w, instance);
+        return w.ToArray();
     }
 
     /// <summary>A client that joins the area is written every buff the area's entities have, with their instances.</summary>
