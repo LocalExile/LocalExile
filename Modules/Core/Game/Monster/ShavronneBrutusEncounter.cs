@@ -70,13 +70,14 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         try
         {
             var objects = TileObjectFile.Parse(raw);
-            var trans = objects.FirstOrDefault(o =>
-                string.Equals(o.Type, "Metadata/MiscellaneousObjects/AreaTransition", StringComparison.OrdinalIgnoreCase));
+            var trans = objects.FirstOrDefault(o => string.Equals(
+                o.Type, "Metadata/MiscellaneousObjects/AreaTransition", StringComparison.OrdinalIgnoreCase));
             var claw = objects.FirstOrDefault(o =>
                 string.Equals(o.Type, ClawGateType, StringComparison.OrdinalIgnoreCase));
             if (trans is null || claw is null) return fallback;
             string model = string.IsNullOrEmpty(claw.Animation) ? ClawGateModel : claw.Animation;
-            return new(trans.CellX, trans.CellY, trans.Z, claw.CellX, claw.CellY, claw.Z, claw.Angle, claw.Mirror, model);
+            return new(trans.CellX, trans.CellY, trans.Z,
+                claw.CellX, claw.CellY, claw.Z, claw.Angle, claw.Mirror, model);
         }
         catch (InvalidDataException) { return fallback; }
     }
@@ -226,7 +227,8 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         static void ReplaceGateCreate(GameArea area, ArenaGate gate)
         {
             byte state = gate.Locked ? gate.LockedState : gate.UnlockedState;
-            var blob = LabyrinthTrials.Blob(gate.Components, gate.Model ?? "", gate.X, gate.Y, gate.Rotation, gate.Scale,
+            var blob = LabyrinthTrials.Blob(
+                gate.Components, gate.Model ?? "", gate.X, gate.Y, gate.Rotation, gate.Scale,
                 state, gate.Z, blockage: true, blocked: gate.Locked, states: null, flipped: gate.Flipped);
             area.Objects.ReplaceCreate(gate.Id,
                 InstanceEntities.CreateObject(gate.Id, InstanceEntities.ObjectTypeHash(gate.Type), blob));
@@ -250,7 +252,8 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             }
             if (blockerGate is null && blockerPlacement is { } bp)
             {
-                bool blockerLocked = !fightDone && phase is Phase.Reassembled or Phase.ShavronneActive or Phase.Possessing;
+                bool blockerLocked = !fightDone
+                    && phase is Phase.Reassembled or Phase.ShavronneActive or Phase.Possessing;
                 blockerGate = await CreateOrAdoptGate(runner, BlockerGateType, bp,
                     startLocked: blockerLocked, lockedState: 1, unlockedState: 2,
                     fallbackModel: BubbleArt, oneWay: true);
@@ -282,9 +285,9 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 ReplaceGateCreate(area, blockerGate);
         }
 
-        async Task SyncManifestoForViewer(Player viewer, bool unlocked)
+        async Task<bool> SyncManifestoForViewer(Player viewer, bool unlocked)
         {
-            if (viewer.Closed || viewer.LeavingArea || !viewer.Connection.PlayerSent) return;
+            if (viewer.Closed || viewer.LeavingArea || !viewer.Connection.PlayerSent) return false;
             uint existingId = 0;
             SpawnedNpc? existing = null;
             lock (viewer.Npcs)
@@ -301,20 +304,23 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             {
                 if (existing is not null)
                 {
-                    if (existing.State == 1) return;
+                    if (existing.State == 1) return true;
                     lock (viewer.Npcs) viewer.Npcs.Remove(existingId);
                     viewer.RemoveBlocker(existingId);
                     await Game.Private(viewer, async () =>
                     {
                         if (existing.Npc.Components?.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
-                            await Game.SendWorldRecord(viewer, existingId, InstanceEntities.HideMinimapIcon(existingId, (byte)miIdx), null);
+                        {
+                            var hideIcon = InstanceEntities.HideMinimapIcon(existingId, (byte)miIdx);
+                            await Game.SendWorldRecord(viewer, existingId, hideIcon, null);
+                        }
                         await Game.SendWorldRemoval(viewer, existingId,
                             $"0x02bd hide ShavronneManifesto 0x{existingId:x} during boss fight");
                     });
-                    if (viewer.Closed || viewer.LeavingArea) return;
+                    if (viewer.Closed || viewer.LeavingArea) return false;
                     await Game.SpawnNpc(viewer, existing.Npc with { TransitionState = 1 },
                         existing.X, existing.Y, manifestoPlacement?.Rotation ?? 0f);
-                    return;
+                    return true;
                 }
                 if (manifestoPlacement is { } mp && Game.Npcs.Find(ManifestoType) is { Supported: true } baseNpc)
                 {
@@ -326,26 +332,36 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                     };
                     await Game.SpawnNpc(viewer, hiddenNpc, mp.X, mp.Y, mp.Rotation);
                 }
-                return;
+                return true;
             }
-            if (existing is null || existingId == 0) return;
+            if (existing is null || existingId == 0) return true;
             byte last = Game.NpcTransitionStates(existing.Npc);
             lock (viewer.Npcs)
             {
-                if (existing.State >= last) return;
-                existing.State = last;
+                if (existing.State >= last) return true;
             }
             int ia = existing.Npc.Components?.ToList().IndexOf("InteractionAction") ?? -1;
             int tr = existing.Npc.Components?.ToList().IndexOf("Transitionable") ?? -1;
+            bool ok = true;
             await Game.Private(viewer, async () =>
             {
                 if (ia >= 0)
-                    await Game.SendWorldRecord(viewer, existingId, InstanceEntities.ComponentUpdate(existingId, (byte)ia, [1]),
+                {
+                    var iaPacket = InstanceEntities.ComponentUpdate(existingId, (byte)ia, [1]);
+                    ok &= await Game.SendWorldRecord(viewer, existingId, () => iaPacket,
                         $"0x02bc ShavronneManifesto 0x{existingId:x} InteractionAction → 1");
-                if (tr >= 0)
-                    await Game.SendWorldRecord(viewer, existingId, InstanceEntities.TransitionableUpdate(existingId, (byte)tr, last),
+                }
+                if (ok && tr >= 0)
+                {
+                    var trPacket = InstanceEntities.TransitionableUpdate(existingId, (byte)tr, last);
+                    ok &= await Game.SendWorldRecord(viewer, existingId, () => trPacket,
                         $"0x02bc ShavronneManifesto 0x{existingId:x} unlocked");
+                }
             });
+            if (ok)
+                lock (viewer.Npcs)
+                    if (existing.State < last) existing.State = last;
+            return ok;
         }
 
         public async Task Bind(Player viewer)
@@ -357,8 +373,10 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 await PresentGatesForPlayer(viewer, activeGates);
                 if (!stopped && Current(viewer)) gatesPresented.Add(viewer);
             }
-            if (boundPlayers.Add(viewer))
-                await SyncManifestoForViewer(viewer, cleaned || viewer.Instance.HasState(ManifestoUnlockedFlag));
+            if (!boundPlayers.Contains(viewer)
+                && await SyncManifestoForViewer(
+                    viewer, cleaned || viewer.Instance.HasState(ManifestoUnlockedFlag)))
+                boundPlayers.Add(viewer);
         }
 
         public void Leaving(Player player)
@@ -422,9 +440,15 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await EnsureGates(runner);
             foreach (var p in runner.Instance.PlayersSnapshot)
-                if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent && ReferenceEquals(p.Instance, runner.Instance)
+                if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent
+                    && ReferenceEquals(p.Instance, runner.Instance)
                     && (!boundPlayers.Contains(p) || (activeGates.Length > 0 && !gatesPresented.Contains(p))))
-                    await Bind(p);
+                {
+                    try { await Bind(p); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                        or InvalidOperationException or System.Net.Sockets.SocketException
+                        or OperationCanceledException) { }
+                }
             await ExpireEffects(runner, effects, now);
 
             var shavEntry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Shavronne);
@@ -647,7 +671,8 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 circleSpot = runner.Instance.World.MonsterOrigins.TryGetValue(shavId, out var origin)
                     ? (origin.Object.GridX, origin.Object.GridY) : shav.Walk.Position(now);
                 if (blockerGate is null)
-                    bubbleId = await SpawnTimedEffect(runner, effects, circleSpot, BubbleArt, double.PositiveInfinity, scale: 0.7f);
+                    bubbleId = await SpawnTimedEffect(
+                        runner, effects, circleSpot, BubbleArt, double.PositiveInfinity, scale: 0.7f);
                 // This stationary pose overlaps the table hull. Snapping to a walkable cell
                 // puts her hand pulses out of reach. She warps to the shield before combat.
                 var beside = (X: foot.X + (body.X - foot.X) * 2 / 5 + (circleSpot.X - foot.X) / 10,
@@ -674,8 +699,18 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                     ushort npcRow = VoiceLines.NpcRow(ShavronneSpeakerNpc) ?? ShavronneSpeakerRowFallback;
                     ushort audioRow = VoiceLines.Row("ShavronneTwoIntro") ?? ShavronneTwoIntroAudioFallback;
                     foreach (var p in ActivePlayers(runner))
-                        await Send(p, InstanceNpcs.TextAudio(shavId, npcRow, audioRow, ShavronneIntroDelayMs, mode: 2),
-                            $"0x01c7 ShavronneTwoIntro 0x{shavId:x} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+                    {
+                        try
+                        {
+                            var speech = InstanceNpcs.TextAudio(
+                                shavId, npcRow, audioRow, ShavronneIntroDelayMs, mode: 2);
+                            await Send(p, speech,
+                                $"0x01c7 ShavronneTwoIntro 0x{shavId:x} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                            or InvalidOperationException or System.Net.Sockets.SocketException
+                            or OperationCanceledException) { }
+                    }
                 }
                 await Output.SendWorldRecord(runner, shavId, InstanceProtocol.AnimationUpdate(shavId, 0, 13),
                     "[Shavronne] Channel by cradle");
@@ -1014,7 +1049,12 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 ReplaceGateCreate(area, cradleGate);
             await UnlockBlockerGate(runner);
             foreach (var p in ActivePlayers(runner))
-                await SyncManifestoForViewer(p, unlocked: true);
+            {
+                try { await SyncManifestoForViewer(p, unlocked: true); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                    or InvalidOperationException or System.Net.Sockets.SocketException
+                    or OperationCanceledException) { }
+            }
             Console.WriteLine("[gateway] Shavronne & Brutus defeated; tomes, arena gates and hazards cleared");
         }
     }

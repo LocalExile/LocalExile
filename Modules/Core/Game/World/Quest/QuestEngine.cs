@@ -643,7 +643,8 @@ public static partial class Game
         string? model = at.VirtualModel ? at.Model : info.Model ?? (info.OwnModel ? null : roomModel);
         return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done)
         {
-            InteractionFlags = !done && rule.ObjectType == "Metadata/QuestObjects/Sewers/SewersGrate" ? (byte)1 : (byte)0,
+            InteractionFlags = !done && rule.ObjectType == "Metadata/QuestObjects/Sewers/SewersGrate"
+                ? (byte)1 : (byte)0,
             Scale = at.Scale,
             Flipped = at.Flipped,
         }.Blob();

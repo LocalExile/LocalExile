@@ -98,11 +98,28 @@ public static class DoedreSewers
         c.Area.Buffs.Set(c.Id, new(EffluentRow(index), Stacks: (ushort)count));
         await Refresh(c);
     }
+    static async Task RefreshObserved(Player c, GameArea expectedArea)
+    {
+        try
+        {
+            if (!c.Closed && !c.LeavingArea && ReferenceEquals(c.Area, expectedArea))
+                await Refresh(c);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+            or InvalidOperationException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+    }
+
+    static void ScheduleRefreshOffDispose(Player c, GameArea expectedArea)
+    {
+        using var flow = ExecutionContext.SuppressFlow();
+        _ = Task.Run(() => RefreshObserved(c, expectedArea));
+    }
+
     static void ClearOnUnload(Player c)
     {
         if (!Exposures.TryGetValue(c, out var e)) return;
         var area = c.Area;
-        void ClearInFrame(GameArea current)
+        void ClearInFrame(GameArea current, bool fromDispose)
         {
             bool changed = e.Red != 0 || e.Green != 0 || e.Purple != 0 || e.Dps != 0;
             c.Degens[e] = 0;
@@ -115,10 +132,13 @@ public static class DoedreSewers
                     current.Buffs.Clear(c.Id, EffluentRow(i));
                 }
             if (changed && !c.Closed && !c.LeavingArea && ReferenceEquals(c.Area, current))
-                _ = Refresh(c);
+            {
+                if (fromDispose) ScheduleRefreshOffDispose(c, current);
+                else _ = RefreshObserved(c, current);
+            }
         }
-        if (area.Driven && !area.Owned) area.Defer(ClearInFrame);
-        else ClearInFrame(area);
+        if (area.Driven && !area.Owned) area.Defer(current => ClearInFrame(current, fromDispose: false));
+        else ClearInFrame(area, fromDispose: true);
     }
     public static IDisposable CleanupOnUnload() => new Cleanup();
     sealed class Cleanup : IDisposable
@@ -147,17 +167,22 @@ public static class DoedreSewers
             foreach (var at in placements.Of(Objects + name))
             {
                 var info = QuestObjectTypes.Find(at.Type) ?? (name == "DoedreSewerFaceDoor"
-                    ? new QuestObjectTypes.Info(at.Type, ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"], 3, 3, false, null) { OwnModel = false } : null);
+                    ? new QuestObjectTypes.Info(at.Type,
+                        ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"],
+                        3, 3, false, null) { OwnModel = false }
+                    : null);
                 if (info is null || !QuestObject.CanSerialize(info.Components)) continue;
                 var placed = at;
                 if (name == "DoedreCauldronValve" && ServerLevels.For(Area, c.Seed)?.RoomObjects
                     .FirstOrDefault(o => o.Type == at.Type && o.X == at.X && o.Y == at.Y) is { } roomValve)
                     placed = at with { Z = roomValve.Z };
+                uint typeHash = InstanceEntities.ObjectTypeHash(placed.Type);
                 if (name == "DoedreSewerFaceDoor")
                 {
-                    // DoedreSewerFaceDoor is absent from object_types, so build directly with the fallback info (matching Fight).
+                    // DoedreSewerFaceDoor is absent from object_types; build with fallback info (matching Fight).
                     string gateKey = $"ArenaGate/{placed.Type}:{placed.X},{placed.Y}";
-                    string? doorModel = info.OwnModel ? null : (string.IsNullOrEmpty(placed.Model) ? info.Model : placed.Model);
+                    string? doorModel = info.OwnModel
+                        ? null : (string.IsNullOrEmpty(placed.Model) ? info.Model : placed.Model);
                     var openDoor = new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z,
                         doorModel, TransitionState: 3, Blocked: false);
                     if (instance.World.SceneObjects.TryGetValue(gateKey, out var existingGate)
@@ -173,7 +198,8 @@ public static class DoedreSewers
                             {
                                 if (trIdx >= 0 && existingGate.Object.TransitionState != 3)
                                 {
-                                    var trBytes = InstanceEntities.TransitionableUpdate(existingGate.Id, (byte)trIdx, 3);
+                                    var trBytes = InstanceEntities.TransitionableUpdate(
+                                        existingGate.Id, (byte)trIdx, 3);
                                     doorOk &= await SendWorldRecord(c, existingGate.Id, () => trBytes,
                                         "[Doedre] restore FaceDoor open");
                                 }
@@ -189,7 +215,7 @@ public static class DoedreSewers
                             {
                                 instance.World.SceneObjects[gateKey] = (existingGate.Id, placed.Type, openDoor);
                                 c.Area.Objects.ReplaceCreate(existingGate.Id,
-                                    InstanceEntities.CreateObject(existingGate.Id, InstanceEntities.ObjectTypeHash(placed.Type), openDoor.Blob()));
+                                    InstanceEntities.CreateObject(existingGate.Id, typeHash, openDoor.Blob()));
                             }
                             else allRestored = false;
                         }
@@ -202,7 +228,7 @@ public static class DoedreSewers
                     try
                     {
                         doorCreated = await SendWorldCreate(c, doorId,
-                            () => InstanceEntities.CreateObject(doorId, InstanceEntities.ObjectTypeHash(placed.Type), openDoor.Blob()),
+                            () => InstanceEntities.CreateObject(doorId, typeHash, openDoor.Blob()),
                             "[Doedre] restore completed FaceDoor", wake: true, awaitBirth: false);
                     }
                     finally { Program.ViewOf.Value = previousViewCreate; }
@@ -213,7 +239,8 @@ public static class DoedreSewers
                 string key = SceneObjectKey(placed.Type, placed.X, placed.Y);
                 byte targetState = name == "DoedreCauldronValve" ? (byte)3 : (byte)1;
                 string? model = info.OwnModel ? null : placed.Model ?? info.Model;
-                var qo = new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z, model, targetState);
+                var qo = new QuestObject(
+                    placed.X, placed.Y, info.Components, placed.Rotation, placed.Z, model, targetState);
                 if (instance.World.SceneObjects.TryGetValue(key, out var existing)
                     && existing.Id != 0 && c.Area.Objects.Has(existing.Id))
                 {
@@ -227,7 +254,8 @@ public static class DoedreSewers
                             Program.ViewOf.Value = null;
                             try
                             {
-                                var trBytes = InstanceEntities.TransitionableUpdate(existing.Id, (byte)trIdx, targetState);
+                                var trBytes = InstanceEntities.TransitionableUpdate(
+                                    existing.Id, (byte)trIdx, targetState);
                                 updated = await SendWorldRecord(c, existing.Id, () => trBytes,
                                     $"[Doedre] restore completed {name} state {targetState}");
                             }
@@ -237,7 +265,7 @@ public static class DoedreSewers
                         {
                             instance.World.SceneObjects[key] = (existing.Id, placed.Type, qo);
                             c.Area.Objects.ReplaceCreate(existing.Id,
-                                InstanceEntities.CreateObject(existing.Id, InstanceEntities.ObjectTypeHash(placed.Type), qo.Blob()));
+                                InstanceEntities.CreateObject(existing.Id, typeHash, qo.Blob()));
                         }
                         else allRestored = false;
                     }
@@ -250,7 +278,7 @@ public static class DoedreSewers
                 try
                 {
                     created = await SendWorldCreate(c, objId,
-                        () => InstanceEntities.CreateObject(objId, InstanceEntities.ObjectTypeHash(placed.Type), qo.Blob()),
+                        () => InstanceEntities.CreateObject(objId, typeHash, qo.Blob()),
                         $"[Doedre] restore completed {name}", wake: true, awaitBirth: false);
                 }
                 finally { Program.ViewOf.Value = previousView; }
@@ -396,8 +424,10 @@ public static class DoedreSewers
                         {
                             string? model = info.OwnModel ? null : placed.Model ?? info.Model;
                             byte initState = name == "DoedreCauldronValve" ? (byte)(finished ? 3 : 2) : (byte)1;
+                            var initObj = new QuestObject(
+                                placed.X, placed.Y, info.Components, placed.Rotation, placed.Z, model, initState);
                             c.Instance.World.SceneObjects[SceneObjectKey(at.Type, placed.X, placed.Y)] =
-                                (obj, at.Type, new QuestObject(placed.X, placed.Y, info.Components, placed.Rotation, placed.Z, model, initState));
+                                (obj, at.Type, initObj);
                         }
                         if (name == "DoedreSewerFaceDoor")
                         {
@@ -479,7 +509,8 @@ public static class DoedreSewers
         async Task<bool> AllRecord(uint targetId, byte[] packet, bool actor = false)
         {
             if (Present.FirstOrDefault(p => !actor || Awake(p)) is { } p)
-                return await SendWorldRecord(p, targetId, () => !stopped && !p.Closed && !p.LeavingArea ? [.. packet] : null, null);
+                return await SendWorldRecord(p, targetId,
+                    () => !stopped && !p.Closed && !p.LeavingArea ? [.. packet] : null, null);
             return false;
         }
         async Task AllRemove(uint targetId)
@@ -491,11 +522,13 @@ public static class DoedreSewers
         async Task<bool> States(Player runner)
         {
             bool allOk = true;
-            foreach (var s in scene.Where(s => !s.Type.EndsWith("FaceDoor") && s.Info.Components.Contains("Transitionable")))
+            foreach (var s in scene.Where(
+                s => !s.Type.EndsWith("FaceDoor") && s.Info.Components.Contains("Transitionable")))
             {
                 if (finished && finishSceneDone.Contains(s.Id)) continue;
                 byte state = State(s);
-                bool ok = await AllRecord(s.Id, InstanceEntities.TransitionableUpdate(s.Id, (byte)QuestObject.TransitionableIndex(s.Info.Components), state));
+                int trIdx = QuestObject.TransitionableIndex(s.Info.Components);
+                bool ok = await AllRecord(s.Id, InstanceEntities.TransitionableUpdate(s.Id, (byte)trIdx, state));
                 bool hasBlockage = s.Info.Components.Contains("TriggerableBlockage");
                 if (ok && hasBlockage)
                     ok = await AllRecord(s.Id, InstanceEntities.BlockageUpdate(s.Id, !finished));
@@ -505,7 +538,8 @@ public static class DoedreSewers
                     var qo = new QuestObject(s.At.X, s.At.Y, s.Info.Components, s.At.Rotation, s.At.Z, model, state,
                         Blocked: hasBlockage && !finished);
                     instance.World.SceneObjects[SceneObjectKey(s.Type, s.At.X, s.At.Y)] = (s.Id, s.Type, qo);
-                    area.Objects.ReplaceCreate(s.Id, InstanceEntities.CreateObject(s.Id, InstanceEntities.ObjectTypeHash(s.Type), qo.Blob()));
+                    uint typeHash = InstanceEntities.ObjectTypeHash(s.Type);
+                    area.Objects.ReplaceCreate(s.Id, InstanceEntities.CreateObject(s.Id, typeHash, qo.Blob()));
                     if (finished) finishSceneDone.Add(s.Id);
                 }
                 else

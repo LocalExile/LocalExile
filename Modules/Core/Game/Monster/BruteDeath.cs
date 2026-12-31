@@ -11,7 +11,8 @@ using static Game;
 /// - The Act 6–8 Unholy Trio spectral death hovers (<c>ShavronneTowerDeath</c>, <c>Maligaro2Death</c>,
 ///   <c>DoedreSewerDeath</c>): created untransitioned (state 1) and transitioned to state 2 so <c>on_transition</c>
 ///   plays <c>death_boss_hover_01</c> + <c>spectral_death_hover/rig.ao</c>, while <c>Area.Objects</c> retains state 2
-///   so late joiners and re-entrants instantiate directly in <c>create_transitioned</c> (<c>death_boss_hover_idle_01</c>).
+///   so late joiners and re-entrants instantiate directly in <c>create_transitioned</c>
+///   (<c>death_boss_hover_idle_01</c>).
 /// </summary>
 static class BruteDeath
 {
@@ -169,7 +170,8 @@ static class BruteDeath
     }
 
     static async Task SpawnSpectralScene(Player player, GameArea area, InstanceState instance, AreaFrames frames,
-        SpawnedMonster? monster, (int X, int Y) at, float facing, string type, QuestObjectTypes.Info info, bool removeBody)
+        SpawnedMonster? monster, (int X, int Y) at, float facing, string type, QuestObjectTypes.Info info,
+        bool removeBody)
     {
         if (!CurrentGameWork || !QuestObject.CanSerialize(info.Components)) return;
         string claimFlag = SpectralDeathClaimFlag(type);
@@ -195,7 +197,8 @@ static class BruteDeath
 
             uint id = instance.World.TakeObjectId();
             uint typeHash = InstanceEntities.ObjectTypeHash(type);
-            var state2 = new QuestObject(at.X, at.Y, info.Components, Rotation: facing, TransitionState: 2) { Awake = true };
+            var state2 = new QuestObject(
+                at.X, at.Y, info.Components, Rotation: facing, TransitionState: 2) { Awake = true };
             byte[] state2Create = InstanceEntities.CreateObject(id, typeHash, state2.Blob());
             string label = monster?.Label ?? type.Split('/')[^1];
             if (LiveViewer(player, area, instance) is { } viewer)
@@ -204,7 +207,8 @@ static class BruteDeath
                 Program.ViewOf.Value = null;
                 try
                 {
-                    var state1 = new QuestObject(at.X, at.Y, info.Components, Rotation: facing, TransitionState: 1) { Awake = true };
+                    var state1 = new QuestObject(
+                        at.X, at.Y, info.Components, Rotation: facing, TransitionState: 1) { Awake = true };
                     bool created = await SendWorldCreate(viewer, id,
                         () => InstanceEntities.CreateObject(id, typeHash, state1.Blob()),
                         $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) ({label} died)", wake: true);
@@ -215,10 +219,11 @@ static class BruteDeath
                         $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) (spectral hover idle)");
                     ClearPendingSpectral(instance, type);
                     int transitionable = QuestObject.TransitionableIndex(info.Components);
-                    if (transitionable >= 0 && CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
-                        && ReferenceEquals(viewer.Area, area))
+                    if (transitionable >= 0 && CurrentGameWork
+                        && LiveViewer(viewer, area, instance) is { } transitionViewer)
                     {
-                        await SendWorldRecord(viewer, id, InstanceEntities.TransitionableUpdate(id, (byte)transitionable, 2),
+                        var trPacket = InstanceEntities.TransitionableUpdate(id, (byte)transitionable, 2);
+                        await SendWorldRecord(transitionViewer, id, trPacket,
                             $"0x02bc {type} 0x{id:x} spectral hover");
                     }
                 }
@@ -235,13 +240,38 @@ static class BruteDeath
         finally { ExitInFlight(instance, type); }
     }
 
+    static async Task<Player?> WaitForSpectralDue(Player preferred, GameArea area, InstanceState instance,
+        long dueUtcMs)
+    {
+        while (CurrentGameWork)
+        {
+            var viewer = LiveViewer(preferred, area, instance);
+            if (viewer is null) return null;
+            double remaining = (dueUtcMs - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000.0;
+            if (remaining <= 0) return viewer;
+            try
+            {
+                await AreaDelay(viewer, remaining);
+                return LiveViewer(viewer, area, instance);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                or InvalidOperationException or SocketException or OperationCanceledException)
+            {
+                if (LiveViewer(preferred, area, instance) is null) return null;
+            }
+        }
+        return null;
+    }
+
     /// <summary>Spawns any delayed spectral death hover whose <see cref="AreaDelay"/> or <c>kill.Later</c> was dropped
     /// by a module hot-reload or output rejection, using the deadline, cell, and facing persisted in
     /// <see cref="InstanceState.ContentState"/>.</summary>
     internal static async Task ReconcilePendingSpectralDeaths(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Paused) return;
-        if (player.Instance is not { } instance || !instance.HasState(PendingSpectralFlag) || !IsMonsterRunner(player)) return;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea
+            || !player.Connection.PlayerSent || player.Paused) return;
+        if (player.Instance is not { } instance || !instance.HasState(PendingSpectralFlag)
+            || !IsMonsterRunner(player)) return;
         List<(string Type, string Raw)> pending = [];
         foreach (var (key, raw) in instance.ContentState)
             if (key.StartsWith(PendingSpectralPrefix, StringComparison.Ordinal))
@@ -279,8 +309,9 @@ static class BruteDeath
     }
 
     /// <summary>GameEvents.Kill: spawns the Brute gore burst and/or the Unholy Trio spectral death hover where the boss
-    /// fell. Each object is created in state 1 and stepped to state 2 (S→C 0x2bc) so the client runs <c>on_transition</c>,
-    /// while spectral death hovers also replace their retained create packet with state 2 for re-entrants.</summary>
+    /// fell. Each object is created in state 1 and stepped to state 2 (S→C 0x2bc) so the client runs
+    /// <c>on_transition</c>, while spectral death hovers also replace their retained create packet with state 2 for
+    /// re-entrants.</summary>
     public static void Killed(KillContext kill)
     {
         var player = kill.Player;
@@ -291,7 +322,8 @@ static class BruteDeath
             {
                 if (player.Closed || player.LeavingArea) return;
                 uint id = player.TakeObjectId();
-                var obj = new QuestObject(at.X, at.Y, burstInfo.Components, Rotation: 0, TransitionState: 1) { Awake = true };
+                var obj = new QuestObject(
+                    at.X, at.Y, burstInfo.Components, Rotation: 0, TransitionState: 1) { Awake = true };
                 bool created = await SendWorldCreate(player, id,
                     () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(burstType), obj.Blob()),
                     $"0x02bb create {burstType} 0x{id:x} at ({at.X}, {at.Y}) ({kill.Monster.Label} died)", wake: true);
@@ -315,8 +347,9 @@ static class BruteDeath
             // kill.Later runs (e.g. projectile kills) still reconciles the spectral hover and Doedre defeat evidence.
             long dueUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                 + (long)Math.Round(spectral.DelaySeconds * 1000);
+            int removeFlag = spectral.RemoveBody ? 1 : 0;
             instance.ContentState.TryAdd(PendingSpectralKey(spectralType),
-                string.Create(CultureInfo.InvariantCulture, $"{dueUtcMs}|{at.X}|{at.Y}|{facing:R}|{(spectral.RemoveBody ? 1 : 0)}"));
+                string.Create(CultureInfo.InvariantCulture, $"{dueUtcMs}|{at.X}|{at.Y}|{facing:R}|{removeFlag}"));
             instance.SetState(PendingSpectralFlag);
             kill.Later(async () =>
             {
@@ -331,12 +364,13 @@ static class BruteDeath
                         lock (active) active.Add(spectralType);
                         try
                         {
-                            await AreaDelay(player, remaining);
-                            await SpawnSpectralScene(player, area, instance, frames, monster, at, facing,
+                            var anchor = await WaitForSpectralDue(player, area, instance, dueUtcMs);
+                            if (anchor is null) return;
+                            await SpawnSpectralScene(anchor, area, instance, frames, monster, at, facing,
                                 spectralType, spectralInfo, spectral.RemoveBody);
                         }
-                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
-                            or SocketException or OperationCanceledException) { }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                            or InvalidOperationException or SocketException or OperationCanceledException) { }
                         finally
                         {
                             lock (active) active.Remove(spectralType);

@@ -185,7 +185,8 @@ public static partial class Game
             $"0x01c7 SilkSins intro 0x{silkId:x} (NPCs {npcRow}, NPCTextAudio {audioRow})");
     }
 
-    sealed class CompositeCampaignTransitionRegistration(IDisposable hooks, IDisposable tick, IDisposable silkSins) : IDisposable
+    sealed class CompositeCampaignTransitionRegistration(
+        IDisposable hooks, IDisposable tick, IDisposable silkSins) : IDisposable
     {
         int disposed;
         public void Dispose()

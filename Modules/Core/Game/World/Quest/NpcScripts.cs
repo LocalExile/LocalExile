@@ -686,13 +686,16 @@ public static partial class Game
         {
             byte target = (byte)info.States;
             // Skip script-driven transitions when the flag pass already transitioned the object to its final state
-            // (e.g. NPCTalk 1042 setting a7q7-DeliveredItems before running ArakaaliTempleEntranceBlock DirtyTransition).
+            // (e.g. NPCTalk 1042 setting a7q7-DeliveredItems before ArakaaliTempleEntranceBlock DirtyTransition).
             if (QuestObjectTransitioned(player, rule)
                 && (rule.TransitionedTo is null || rule.TransitionedTo >= target || rule.ThenFinalState))
                 continue;
             if (GameServer.Core.Protocol.Instance.QuestObject.TransitionableIndex(info.Components) is int index and >= 0)
-                await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, target),
+            {
+                var trPacket = InstanceEntities.TransitionableUpdate(id, (byte)index, target);
+                await Private(player, () => SendWorldRecord(player, id, trPacket,
                     $"0x02bc quest object 0x{id:x} {type.Split('/')[^1]} Transitionable → {target} ({why})"));
+            }
         }
     }
 }

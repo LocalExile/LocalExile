@@ -44,7 +44,7 @@ static class Act8Objects
         GoddessFightStarter = "Metadata/QuestObjects/Act8/GoddessFightStarter", ClarissaQuay = "Metadata/NPC/Act8/ClarissaQuay",
         SewersGrate = "Metadata/QuestObjects/Sewers/SewersGrate",
         SinDoedre = "Metadata/NPC/Act8/SinDoedre", SinYugul = "Metadata/NPC/Act8/SinYugul", SinSolarisLunaris = "Metadata/NPC/Act8/SinSolarisLunaris";
-    /// <summary>Instance-scoped state for Doedre's Cesspool's Loose Grate (opens both SewersGrate and SewersGrateTransition).</summary>
+    /// <summary>Instance-scoped state for Doedre's Cesspool's Loose Grate (opens SewersGrate + transition).</summary>
     public static readonly string SewersGrateOpened = Quests.InstanceFlag("SewersGrateOpened");
 }
 
