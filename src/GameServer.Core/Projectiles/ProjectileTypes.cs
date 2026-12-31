@@ -323,6 +323,10 @@ public sealed record ProjectileProfile(string Id)
     public bool CannotReturn { get; init; }
     public bool StopOnEnemy { get; init; }
     public int TerrainBounces { get; init; }
+    /// <summary>When true, a mirror terrain bounce resets remaining leg distance to <see cref="Range"/>.</summary>
+    public bool RefreshRangeOnTerrainBounce { get; init; }
+    /// <summary>When true, a mirror terrain bounce increments the bounce hit phase and clears contact memory so rebounds can re-hit enemies.</summary>
+    public bool ResetHitsOnTerrainBounce { get; init; }
     /// <summary>Chance (0-100) that a terrain collision redirects the projectile to a nearby enemy instead of ending,
     /// from "Projectiles have X% chance to be able to Chain when colliding with terrain"; one terrain chain per
     /// projectile.</summary>
@@ -494,6 +498,7 @@ public sealed class ProjectileEntity
     public int SuccessfulHits { get; internal set; }
     public double DamageMultiplier { get; internal set; } = 1;
     internal int Pierce, Fork, Chain, Split, TerrainBounces;
+    internal int BouncePhase;
     internal bool BounceRandomly;
     internal ulong BounceKey;
     // Flights spawned from this one, so each gets its own BounceKey.

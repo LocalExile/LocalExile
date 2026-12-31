@@ -270,7 +270,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.CompletedChains = previous.CompletedChains; p.EnemiesPierced = previous.EnemiesPierced;
             p.SuccessfulHits = previous.SuccessfulHits;
             p.OutboundContacts = previous.OutboundContacts;
-            p.Phase = previous.Phase; p.ReturnContacts = previous.ReturnContacts;
+            p.Phase = previous.Phase; p.BouncePhase = previous.BouncePhase; p.ReturnContacts = previous.ReturnContacts;
             p.TurnaroundTarget = previous.TurnaroundTarget;
             p.Pierce = fork && p.Profile.PierceAllAfterFork && !p.Profile.CannotPierce ? -1 : previous.Pierce;
             p.Fork = previous.Fork; p.Chain = previous.Chain; p.Split = 0;
@@ -627,7 +627,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     // This emission has already hit the actor. A Once rule cannot reopen while the
                     // flight lives, even when many sibling arrows still overlap the same target.
                     if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
-                        p.Phase, "direct", actor.Key, Now, p.CreatedAt, directRule)) return;
+                        HitPhase(p), "direct", actor.Key, Now, p.CreatedAt, directRule)) return;
                     earliest = entry;
                 }
             }
@@ -659,7 +659,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 return;
             }
             if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
-                p.Phase, "direct", actor.Key, at, p.CreatedAt, directRule)) return;
+                HitPhase(p), "direct", actor.Key, at, p.CreatedAt, directRule)) return;
             if (hit is null || at < hit.Value.At || at == hit.Value.At && hit.Value.Target is { } previous
                 && world.ContactScanOrder(actor, at).CompareTo(world.ContactScanOrder(previous, at)) < 0)
             {
@@ -890,8 +890,20 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     Publish(ProjectileEventKind.Redirect, p);
                     return;
                 }
-                p.Direction = (p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal))).Unit;
-                p.Position += c.Normal * .001;
+                var reflected = p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal));
+                if (!double.IsFinite(reflected.X) || !double.IsFinite(reflected.Y) || reflected.Length <= 0)
+                    reflected = double.IsFinite(c.Normal.X) && double.IsFinite(c.Normal.Y) && c.Normal.Length > 0
+                        ? c.Normal
+                        : p.Direction * -1;
+                p.Direction = reflected.Unit;
+                if (double.IsFinite(c.Normal.X) && double.IsFinite(c.Normal.Y))
+                    p.Position += c.Normal * .001;
+                if (p.Profile.RefreshRangeOnTerrainBounce) p.Remaining = p.Profile.Range;
+                if (p.Profile.ResetHitsOnTerrainBounce)
+                {
+                    p.BouncePhase++;
+                    p.Contacts.Clear();
+                }
                 Publish(ProjectileEventKind.Redirect, p);
             }
             else End(p, c.End.Value, terrainNormal: c.Normal);
@@ -976,7 +988,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
         contactEpoch++;
         var result = ProjectileHitResult.Blocked;
-        ledger.TryHit(g, admissionPhase ?? p.Phase, admissionStage ?? stage, target.Key, Now, p.CreatedAt, rule, () =>
+        ledger.TryHit(g, admissionPhase ?? HitPhase(p), admissionStage ?? stage, target.Key, Now, p.CreatedAt, rule, () =>
         {
             if (p.Profile.LifetimeDamageGainPercent != 0)
             {
@@ -995,6 +1007,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         return result;
     }
+
+    static int HitPhase(ProjectileEntity p) => p.BouncePhase * 2 + (p.Phase > 0 ? 1 : 0);
 
     static ProjectileHitRule DirectHitRule(ProjectileEntity p) =>
         p.Phase > 0 ? p.Profile.ReturnHitRule ?? p.Profile.HitRule : p.Profile.HitRule;
