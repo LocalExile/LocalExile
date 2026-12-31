@@ -321,11 +321,10 @@ public static class MavenWitnessing
             return;
         }
         bool owed = f[1] == "1";
-        if (f[6] != "-" && MapBossFights.Current?.InvitationById(f[6]) is { } fight)
-        {
-            state.Fight = fight;
-            state.AreaLevel = CrucibleAreaLevel(fight);
-        }
+        // The fight that was fought, not the one the set-up worked out from whoever came first after the reload: a
+        // fight saved as none stays none, so the claim marks no fight a party member happens to stand at.
+        state.Fight = f[6] == "-" ? null : MapBossFights.Current?.InvitationById(f[6]);
+        state.AreaLevel = CrucibleAreaLevel(state.Fight);
         state.PendingBosses = [];
         state.LootAt = (x, y);
         Volatile.Write(ref state.LootPutDown, Math.Max(0, putDown));
