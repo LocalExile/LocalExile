@@ -417,18 +417,27 @@ public sealed partial class AbyssEncounter
         if (AllOf(player).LastOrDefault() is { } final)
         {
             final.Final = true;
+            bool hardMode = LeagueFor(player).HardMode;
             // The last pit actually placed keeps its guaranteed outcome.
             if (map)
                 foreach (var pit in AllOf(player))
                     PlanPitReward(pit, stats);
+            else
+                foreach (var pit in AllOf(player))
+                    PlanCampaignPitReward(pit, stats, hardMode);
             final.Consort = stats.GetValueOrDefault(Stat.MapFinalAbyssPitSpawnAbyssMiniboss) > 0;
             final.Spire = stats.GetValueOrDefault(Stat.MapAbyssLeadsToStygianSpire) > 0;
             if (final.Plan.Chest is not null && AbyssTables.HasScarabChest
                 && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
                 && RollSkitterlock(stats, rng))
                 final.Plan = final.Plan with { Chest = AbyssTables.ScarabChest };
-            else if (map && final.Plan.Chest != null && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0)
-                final.Plan = final.Plan with { Chest = AbyssTables.RollFinalChest(rng, final.Plan.Family, LeagueFor(player).HardMode) };
+            else if (final.Plan.Chest != null && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0)
+                final.Plan = final.Plan with
+                {
+                    Chest = map
+                        ? AbyssTables.RollFinalChest(rng, final.Plan.Family, hardMode)
+                        : AbyssTables.RollCampaignFinalChest(rng, final.Plan.Family, hardMode),
+                };
         }
         Save(player);
         return AllOf(player).Count == wanted ? null : $"{layout.Id}: placed {AllOf(player).Count}/{wanted} Abyss pits";
@@ -871,7 +880,11 @@ public sealed partial class AbyssEncounter
         bool elite = rng.NextDouble() < AbyssTables.EliteChance;
         for (int i = 0; i < count; i++)
             wave.Add(i == 0 && elite ? (family.Elite, true) : (family.Regular[rng.Next(family.Regular.Length)], false));
-        string? chest = AbyssTables.HasRewardChest ? AbyssTables.RewardChestFor(family.Name) : null;
+        string? chest = AbyssTables.HasRewardChest
+            ? (mapStats is null && AbyssTables.HasLesserChest
+                ? AbyssTables.LesserChestFor(family.Name)
+                : AbyssTables.RewardChestFor(family.Name))
+            : null;
         return new Plan(site, shape, rotation, family.Name, chosen, slots, wave, chest);
     }
 
@@ -1241,10 +1254,22 @@ public sealed partial class AbyssEncounter
         state.Plan = state.Plan with { Chest = chest };
     }
 
+    static void PlanCampaignPitReward(State state, IReadOnlyDictionary<uint, int> stats, bool hardMode)
+    {
+        if (state.Final || state.Plan.Chest is null) return;
+        long chance = Math.Clamp(100L - 2L * stats.GetValueOrDefault(Stat.MapAbyssNoRewardChancePlusPct), 0, 300);
+        var rng = new Random(state.Seed ^ 0x54726f76);
+        string? chest = AbyssTables.HasLesserChest && rng.Next(300) < chance
+            ? AbyssTables.RollCampaignPitChest(rng, state.Plan.Family, hardMode)
+            : null;
+        state.Plan = state.Plan with { Chest = chest };
+    }
+
     // Older plans have a greater chest on every pit, but only their final pit rewarded one.
     static bool HasTrove(State state) => state.Plan.Chest is not null
         && (state.Final || state.Plan.Chest == AbyssTables.LesserScarabChest
-            || state.Plan.Chest == AbyssTables.LesserChestFor(state.Plan.Family));
+            || state.Plan.Chest == AbyssTables.LesserChestFor(state.Plan.Family)
+            || AbyssTables.IsMagicPitChest(state.Plan.Chest));
 
     async Task ShatterCrystal(Player player, State pit)
     {
@@ -1438,7 +1463,8 @@ public sealed partial class AbyssEncounter
     static List<ItemDrops.Drop> TroveDrops(Player player, State state, int want, int areaIir)
     {
         // Soft diminishing returns on the 15,000% and 25,000% raw chest rarity modifiers.
-        int chestRarity = state.Final ? AbyssTables.ChestRarityPct : AbyssTables.LesserChestRarityPct;
+        int chestRarity = AbyssTables.FinalRow(state.Plan.Chest)?.Rarity
+            ?? (state.Final ? AbyssTables.ChestRarityPct : AbyssTables.LesserChestRarityPct);
         int effectiveChestIir = (int)Math.Round(chestRarity / (1.0 + chestRarity / 450.0)) + areaIir;
         var drops = new List<ItemDrops.Drop>(want + 1);
         var catalog = ItemsFor(player);

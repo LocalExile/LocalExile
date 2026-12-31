@@ -25,6 +25,7 @@ public static class AbyssTables
     /// components, the same list the captured create has.</summary>
     public const string RewardChest = "Metadata/Chests/LeagueAbyss/FinalChestRareJewellery";
     public const string ChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestTrove";
+    public const string PitChestParentType = "Metadata/Chests/Abyss/AbyssPitChestBase";
     public const string ScarabChest = "Metadata/Chests/LeagueAbyss/FinalChestRareScarabs";
     public const string LesserScarabChest = "Metadata/Chests/LeagueAbyss/FinalChestMagicScarabs";
     public const string ScarabChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestBase";
@@ -35,10 +36,15 @@ public static class AbyssTables
     public static int ScarabChestQuantityPct { get; private set; }
     public static bool HasLesserScarabChest { get; private set; }
     public static int LesserScarabChestQuantityPct { get; private set; }
-    internal sealed record FinalReward(string Path, string Parent, int Weight, int Quantity, bool HardMode);
+    internal sealed record FinalReward(string Path, string Parent, int Weight, int Quantity, int Rarity, bool HardMode);
     static FinalReward[] finalRewards = [];
     const string CurrencyChestPath = "Metadata/Chests/LeagueAbyss/FinalChestRareCurrency";
     const string CurrencyChestHardModePath = "Metadata/Chests/LeagueAbyss/FinalChestRareCurrencyHardMode";
+    const string MagicCurrencyChestPath = "Metadata/Chests/LeagueAbyss/FinalChestMagicCurrency";
+    const string MagicCurrencyChestHardModePath = "Metadata/Chests/LeagueAbyss/FinalChestMagicCurrencyHardMode";
+    const string PitMagicChestPath = "Metadata/Chests/LeagueAbyss/ChestMagic";
+    const string PitMagicCurrencyChestPath = "Metadata/Chests/LeagueAbyss/ChestMagicCurrency";
+    const string PitMagicCurrencyChestHardModePath = "Metadata/Chests/LeagueAbyss/ChestMagicCurrencyHardMode";
 
     internal static FinalReward? FinalRow(string? path) => finalRewards.FirstOrDefault(r => r.Path == path);
 
@@ -46,20 +52,49 @@ public static class AbyssTables
     internal static bool IsCurrencyChest(string? path) =>
         path is not null && (path.EndsWith("Currency", StringComparison.Ordinal) || path.EndsWith("CurrencyHardMode", StringComparison.Ordinal));
 
+    /// <summary>Whether a chest path is a Magic-tier non-final pit chest (<c>LeagueAbyss/ChestMagic*</c>).</summary>
+    internal static bool IsMagicPitChest(string? path) =>
+        path is not null && path.StartsWith("Metadata/Chests/LeagueAbyss/ChestMagic", StringComparison.Ordinal);
+
     /// <summary>Rolls the final pit's Greater Abyssal Trove reward row. The final pit uses the Rare tier (non-final pits
     /// use the Magic-tier <see cref="LesserChestFor"/> rows): the family's Rare Trove row (<c>__col7</c> weight 12) and
     /// the Greater Abyssal Coffer row (weight 18; HardMode replaces it with <c>FinalChestRareCurrencyHardMode</c>,
     /// weight 12, as the client's HardMode chest variant rows do). The generic FinalChestRare/Magic rows are not
     /// family-specific reward pools, and Abyssal Skitterlocks stay on the separate Skittering Darkness replacement
     /// (<c>RollSkitterlock</c>, 25% ESTIMATED) so scarabs cannot roll without that Atlas passive.</summary>
-    internal static string RollFinalChest(Random rng, string family, bool hardMode)
+    internal static string RollFinalChest(Random rng, string family, bool hardMode) =>
+        RollWeighted(rng, RewardChestFor(family), hardMode ? CurrencyChestHardModePath : CurrencyChestPath, CurrencyChestPath, hardMode);
+
+    /// <summary>Rolls a campaign final pit's Magic-tier Abyssal Trove or Abyssal Coffer (<c>FinalChestMagic*</c>,
+    /// HardMode currency variant when <paramref name="hardMode"/> is set).</summary>
+    internal static string RollCampaignFinalChest(Random rng, string family, bool hardMode) =>
+        RollWeighted(rng, LesserChestFor(family), hardMode ? MagicCurrencyChestHardModePath : MagicCurrencyChestPath, MagicCurrencyChestPath, hardMode);
+
+    /// <summary>Rolls a campaign non-final pit's Magic-tier <c>AbyssPitChestBase</c> reward (<c>ChestMagic</c>,
+    /// <c>ChestMagic&lt;Family&gt;</c>, or <c>ChestMagicCurrency[HardMode]</c>).</summary>
+    internal static string RollCampaignPitChest(Random rng, string family, bool hardMode)
     {
-        var familyChest = RewardChestFor(family);
+        var familyChest = PitMagicChestFor(family);
+        var candidates = new List<FinalReward>(3);
+        if (FinalRow(PitMagicChestPath) is { } genericRow) candidates.Add(genericRow);
+        if (FinalRow(familyChest) is { } familyRow) candidates.Add(familyRow);
+        string currencyPath = hardMode ? PitMagicCurrencyChestHardModePath : PitMagicCurrencyChestPath;
+        if (FinalRow(currencyPath) is { } currencyRow) candidates.Add(currencyRow);
+        else if (hardMode && FinalRow(PitMagicCurrencyChestPath) is { } normalCurrency) candidates.Add(normalCurrency);
+        int total = candidates.Sum(r => r.Weight);
+        if (total <= 0) return FinalRow(familyChest) is not null ? familyChest : LesserChestFor(family);
+        int pick = rng.Next(total);
+        foreach (var row in candidates)
+            if ((pick -= row.Weight) < 0) return row.Path;
+        return familyChest;
+    }
+
+    static string RollWeighted(Random rng, string familyChest, string currencyPath, string normalCurrencyPath, bool hardMode)
+    {
         var candidates = new List<FinalReward>(2);
         if (FinalRow(familyChest) is { } familyRow) candidates.Add(familyRow);
-        string currencyPath = hardMode ? CurrencyChestHardModePath : CurrencyChestPath;
         if (FinalRow(currencyPath) is { } currencyRow) candidates.Add(currencyRow);
-        else if (hardMode && FinalRow(CurrencyChestPath) is { } normalCurrency) candidates.Add(normalCurrency);
+        else if (hardMode && FinalRow(normalCurrencyPath) is { } normalCurrency) candidates.Add(normalCurrency);
         int total = candidates.Sum(r => r.Weight);
         if (total <= 0) return familyChest;
         int pick = rng.Next(total);
@@ -74,6 +109,8 @@ public static class AbyssTables
     // provides both tiers, with shared quantity and rarity mods within each tier.
     public static string RewardChestFor(string family) => Trove(family, "Rare");
     public static string LesserChestFor(string family) => Trove(family, "Magic");
+    public static string PitMagicChestFor(string family) => "Metadata/Chests/LeagueAbyss/ChestMagic"
+        + (family switch { "Lightless" => "Armour", "Blackblooded" => "Weapon", _ => "Jewellery" });
     static string Trove(string family, string tier) => "Metadata/Chests/LeagueAbyss/FinalChest" + tier
         + (family switch { "Lightless" => "Armour", "Blackblooded" => "Weapon", _ => "Jewellery" });
 
@@ -216,14 +253,18 @@ public static class AbyssTables
             ? (ushort)env.Index : (ushort)363;
         var chests = ClientTables.TableOrEmpty("Chests");
         // The client's IsHardmode column is true on all 14 FinalChest rows in 3.29.3d, so the Ruthless variant rows are
-        // identified by their HardMode Id suffix (the Deepwater/Strongbox/Expedition chest convention).
-        finalRewards = [.. chests.Where(row => row.TextOrNull("Id")?.StartsWith("Metadata/Chests/LeagueAbyss/FinalChest", StringComparison.Ordinal) == true
+        // identified by their HardMode Id suffix (the Deepwater/Strongbox/Expedition chest convention). Load both
+        // FinalChest* (final pit troves/coffers) and ChestMagic* (campaign non-final pit chests on AbyssPitChestBase).
+        finalRewards = [.. chests.Where(row => row.TextOrNull("Id") is { } cid
+                && (cid.StartsWith("Metadata/Chests/LeagueAbyss/FinalChest", StringComparison.Ordinal)
+                    || cid.StartsWith("Metadata/Chests/LeagueAbyss/ChestMagic", StringComparison.Ordinal))
                 && row.TextOrNull("InheritsFrom") is { Length: > 0 })
             .Select(row =>
             {
                 string path = row.Text("Id")!;
                 return new FinalReward(path, row.Text("InheritsFrom")!, Math.Max(0, row.IntOrNull("__col7") ?? 0),
-                    StatOf(row, "chest_item_quantity_+%"), path.EndsWith("HardMode", StringComparison.Ordinal));
+                    StatOf(row, "chest_item_quantity_+%"), StatOf(row, "chest_item_rarity_+%"),
+                    path.EndsWith("HardMode", StringComparison.Ordinal));
             })];
         var chest = chests.FirstOrDefault(r => r.TextOrNull("Id") == RewardChest);
         HasRewardChest = chest.Table is not null;
