@@ -30,6 +30,8 @@ public sealed partial class RyslathaEncounter : IEncounter
     const int MaxLivingParasites = 6;
     const string CausticMarkerType = "Metadata/MiscellaneousObjects/CausticGroundTargetCooldownSerialized";
     const string CausticMarkerPrefix = "RyslathaCaustic/";
+    const string ArenaMiddleType = "Metadata/MiscellaneousObjects/ArenaMiddle";
+    const string ArenaMiddlePrefix = "RyslathaArena/";
 
     const string SlideArt = "Metadata/Effects/Spells/monsters_effects/act7/ryslatha/powerslide/rig.ao";
     const string SlideGroundArt = "Metadata/Effects/Spells/monsters_effects/act7/ryslatha/powerslide/ground_rig.ao";
@@ -109,6 +111,12 @@ public sealed partial class RyslathaEncounter : IEncounter
 
     sealed record ChaosPool((int X, int Y) At, double Ends, double Radius);
     sealed record VolatileEgg(uint Id, (int X, int Y) At, double DetonateAt);
+    sealed class CausticDaemonState(uint id, (int X, int Y) spot, double nextCastAt)
+    {
+        public readonly uint Id = id;
+        public readonly (int X, int Y) Spot = spot;
+        public double NextCastAt = nextCastAt;
+    }
 
     sealed class Fight
     {
@@ -117,21 +125,22 @@ public sealed partial class RyslathaEncounter : IEncounter
         readonly InstanceWorld world;
         readonly List<(int X, int Y)> causticDaemonSpots;
         readonly List<ArenaMarker> causticMarkers;
+        readonly List<ArenaMarker> arenaMiddleMarkers;
         readonly (int X, int Y)? cachedMiddle;
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<ChaosPool> pools = [];
         readonly List<VolatileEgg> eggs = [];
         readonly HashSet<uint> parasites = [];
-        readonly HashSet<uint> causticDaemons = [];
+        readonly List<CausticDaemonState> causticDaemons = [];
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
         uint bossId, layEggsDaemonId;
-        bool initialized, emerged, cleaned, bossSeen, daemonsSpawned, causticMarkersBound;
+        bool initialized, emerged, cleaned, bossSeen, daemonsSpawned, arenaMarkersBound;
         bool Stopped;
         int parasiteCursor, eggDaemonCastCursor;
-        double nextChaseAt, nextSlideAt, nextEggAt, nextBreathAt, nextNestParasiteAt, nextCausticDaemonAt, nextDaemonEggAt;
+        double nextChaseAt, nextSlideAt, nextEggAt, nextBreathAt, nextNestParasiteAt, nextDaemonEggAt;
 
         public Fight(RyslathaEncounter encounter, Player owner)
         {
@@ -139,7 +148,9 @@ public sealed partial class RyslathaEncounter : IEncounter
             area = owner.Area;
             world = owner.Instance.World;
             var placed = AreaPlacements(owner);
-            cachedMiddle = placed.Of("Metadata/MiscellaneousObjects/ArenaMiddle").FirstOrDefault() is { } m ? (m.X, m.Y) : null;
+            var middlePlaced = placed.Of(ArenaMiddleType);
+            cachedMiddle = middlePlaced.FirstOrDefault() is { } m ? (m.X, m.Y) : null;
+            arenaMiddleMarkers = RegisterSceneMarkers(owner.Instance, ArenaMiddlePrefix, middlePlaced);
             causticDaemonSpots = [.. placed.Of(CausticDaemon).Select(p => (p.X, p.Y)).Distinct()];
             causticMarkers = RegisterSceneMarkers(owner.Instance, CausticMarkerPrefix, placed.Of(CausticMarkerType));
         }
@@ -152,13 +163,19 @@ public sealed partial class RyslathaEncounter : IEncounter
                 if (!emerged) boss.EntranceGrace = false;
                 ClearInvulnerableOnUnload(area, bossId, boss, CannotBeDamagedBuff);
             }
-            List<uint> retiring = [.. eggs.Select(e => e.Id), .. parasites, .. causticDaemons];
-            if (layEggsDaemonId != 0) retiring.Add(layEggsDaemonId);
-            foreach (uint did in causticDaemons)
-                if (area.Monsters.TryGetValue(did, out var dm))
-                    ClearInvulnerableOnUnload(area, did, dm, CannotBeDamagedBuff);
-            if (layEggsDaemonId != 0 && area.Monsters.TryGetValue(layEggsDaemonId, out var ldm))
-                ClearInvulnerableOnUnload(area, layEggsDaemonId, ldm, CannotBeDamagedBuff);
+            List<uint> retiring = [.. eggs.Select(e => e.Id), .. parasites];
+            foreach (var d in causticDaemons)
+            {
+                retiring.Add(d.Id);
+                if (area.Monsters.TryGetValue(d.Id, out var dm))
+                    ClearInvulnerableOnUnload(area, d.Id, dm, CannotBeDamagedBuff);
+            }
+            if (layEggsDaemonId != 0)
+            {
+                retiring.Add(layEggsDaemonId);
+                if (area.Monsters.TryGetValue(layEggsDaemonId, out var ldm))
+                    ClearInvulnerableOnUnload(area, layEggsDaemonId, ldm, CannotBeDamagedBuff);
+            }
             RetireMonsters(area, world, retiring);
             eggs.Clear();
             parasites.Clear();
@@ -195,33 +212,35 @@ public sealed partial class RyslathaEncounter : IEncounter
             }
 
             var pos = boss.Walk.Position(now);
-            bool alreadyEmerged = runner.Instance.HasState(PhaseFlag(PhaseKey, 0));
-            var livingNests = runner.Area.Monsters
-                .Where(p => p.Value.Hostile && p.Value.Variety?.Id == Nest && Alive(p.Value))
-                .ToList();
 
             // Submerged phase: keep Ryslatha dormant and invulnerable until all three nests die.
             if (!emerged)
             {
+                bool alreadyEmerged = runner.Instance.HasState(PhaseFlag(PhaseKey, 0));
                 if (alreadyEmerged)
                 {
                     await RestoreEmerged(runner, boss);
                 }
-                else if (livingNests.Count > 0)
-                {
-                    HoldSubmerged(runner, boss);
-                    await StepChaosGround(runner, boss, now);
-                    var nearArena = NearestLivingTarget(runner, cachedMiddle ?? pos, now, maxRange: 145);
-                    if (nearArena is not null)
-                    {
-                        await EnsureCausticDaemons(runner, boss, now);
-                        await StepCausticDaemons(runner, nearArena, now);
-                        await StepNestParasites(runner, boss, livingNests, now);
-                    }
-                    return;
-                }
                 else
                 {
+                    List<KeyValuePair<uint, SpawnedMonster>> livingNests = [];
+                    foreach (var pair in runner.Area.Monsters)
+                        if (pair.Value.Hostile && pair.Value.Variety?.Id == Nest && Alive(pair.Value))
+                            livingNests.Add(pair);
+
+                    if (livingNests.Count > 0)
+                    {
+                        HoldSubmerged(runner, boss);
+                        await StepChaosGround(runner, boss, now);
+                        var nearArena = NearestLivingTarget(runner, cachedMiddle ?? pos, now, maxRange: 145);
+                        if (nearArena is not null)
+                        {
+                            await EnsureArenaDaemons(runner, boss, pos, now);
+                            await StepCausticDaemons(runner, nearArena, now);
+                            await StepNestParasites(runner, boss, livingNests, now);
+                        }
+                        return;
+                    }
                     await EmergeRyslatha(runner, boss, pos, now);
                 }
             }
@@ -251,9 +270,9 @@ public sealed partial class RyslathaEncounter : IEncounter
             if (target is null) return;
             boss.Target = target;
 
-            await EnsureCausticDaemons(runner, boss, now);
+            await EnsureArenaDaemons(runner, boss, pos, now);
             await StepCausticDaemons(runner, target, now);
-            await StepLayEggsDaemon(runner, boss, target, now);
+            await StepLayEggsDaemon(runner, boss, now);
 
             if (!CanAct(boss, now)) return;
 
@@ -291,7 +310,7 @@ public sealed partial class RyslathaEncounter : IEncounter
                 nextEggAt = now + 8.5;
                 if (eggs.Count < 6 && await CastAction(runner, bossId, boss, 3432, aim, 1.0, now, "[Ryslatha] Spawn Eggs") is not null)
                 {
-                    await SpawnEggCluster(runner, boss, aim, 3, now);
+                    await SpawnEggCluster(runner, boss, aim, 3, now, bossId);
                     return;
                 }
             }
@@ -409,92 +428,131 @@ public sealed partial class RyslathaEncounter : IEncounter
             }
         }
 
-        async Task EnsureCausticDaemons(Player runner, SpawnedMonster boss, double now)
+        async Task EnsureArenaDaemons(Player runner, SpawnedMonster boss, (int X, int Y) bossPos, double now)
         {
-            if (!causticMarkersBound && causticMarkers.Count > 0)
+            if (!arenaMarkersBound)
             {
-                causticMarkersBound = true;
-                await BindSceneMarkers(runner, causticMarkers, "[Ryslatha] caustic marker");
+                bool middleBound = arenaMiddleMarkers.Count == 0
+                    || await BindSceneMarkers(runner, arenaMiddleMarkers, "[Ryslatha] arena middle");
+                bool causticBound = causticMarkers.Count == 0
+                    || await BindSceneMarkers(runner, causticMarkers, "[Ryslatha] caustic marker");
+                arenaMarkersBound = middleBound && causticBound;
             }
-            if (daemonsSpawned || causticDaemonSpots.Count == 0) return;
-            daemonsSpawned = true;
-            foreach (var spot in causticDaemonSpots)
+            if (!daemonsSpawned)
             {
-                if (Stopped || cleaned || !Alive(boss)) break;
-                uint did = await SpawnAdd(runner, CausticDaemon, boss.Level, spot, bossId, causticDaemons,
+                daemonsSpawned = true;
+                // Rediscover surviving daemons on hot-reload/re-entry instead of spawning duplicates.
+                foreach (var (id, m) in area.Monsters)
+                {
+                    if (!m.Hostile || !Alive(m)) continue;
+                    if (m.Variety?.Id == CausticDaemon)
+                        causticDaemons.Add(new(id, m.Walk.Position(now), now + 1.4 + causticDaemons.Count * 0.4));
+                    else if (m.Variety?.Id == LayEggsDaemon && layEggsDaemonId == 0)
+                        layEggsDaemonId = id;
+                }
+                if (causticDaemons.Count == 0)
+                {
+                    for (int i = 0; i < causticDaemonSpots.Count; i++)
+                    {
+                        if (Stopped || cleaned || !Alive(boss)) break;
+                        var spot = causticDaemonSpots[i];
+                        uint did = await SpawnAdd(runner, CausticDaemon, boss.Level, spot, bossId, track: null,
+                            friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
+                            ownedCurrent: () => !Stopped && !cleaned && Alive(boss), unrisen: null, scripted: true, onAdmitted: null);
+                        if (did == 0 || !area.Monsters.TryGetValue(did, out var dm)) continue;
+                        dm.ExcludedFromRemaining = true;
+                        SetInvulnerable(runner, did, dm, true, CannotBeDamagedBuff);
+                        await BindEffects(runner, did, dm, [CausticGroundEffect]);
+                        causticDaemons.Add(new(did, spot, now + 1.4 + i * 0.5 + Rng.NextDouble() * 0.4));
+                    }
+                }
+            }
+            if (layEggsDaemonId == 0 || !area.Monsters.TryGetValue(layEggsDaemonId, out var existingEggDaemon) || !Alive(existingEggDaemon))
+            {
+                var spot = cachedMiddle ?? bossPos;
+                uint lid = await SpawnAdd(runner, LayEggsDaemon, boss.Level, spot, bossId, track: null,
                     friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
                     ownedCurrent: () => !Stopped && !cleaned && Alive(boss), unrisen: null, scripted: true, onAdmitted: null);
-                if (did == 0 || !area.Monsters.TryGetValue(did, out var dm)) continue;
-                dm.ExcludedFromRemaining = true;
-                SetInvulnerable(runner, did, dm, true, CannotBeDamagedBuff);
-                await BindEffects(runner, did, dm, [CausticGroundEffect]);
+                if (lid != 0 && area.Monsters.TryGetValue(lid, out var ldm))
+                {
+                    layEggsDaemonId = lid;
+                    ldm.ExcludedFromRemaining = true;
+                    SetInvulnerable(runner, lid, ldm, true, CannotBeDamagedBuff);
+                    await BindEffects(runner, lid, ldm, [LayEggsEffect1, LayEggsEffect2]);
+                }
             }
-            nextCausticDaemonAt = now + 2.5;
         }
 
         async Task StepCausticDaemons(Player runner, Player target, double now)
         {
-            if (now < nextCausticDaemonAt || causticDaemons.Count == 0) return;
-            nextCausticDaemonAt = now + 3.6;
+            if (causticDaemons.Count == 0) return;
             var aim = target.Walk.Position(now);
+            var scenes = Game.Scenes(runner);
 
-            (int X, int Y) drop;
-            var marker = causticMarkers
-                .Where(m => !pools.Any(p => Distance((m.X, m.Y), p.At) < 9))
-                .OrderBy(m => Distance((m.X, m.Y), aim))
-                .FirstOrDefault();
-            if (marker is not null)
-                drop = (marker.X, marker.Y);
-            else
-                drop = RingSpot(runner, aim, Rng.NextDouble() * Math.Tau, 6);
-
-            uint chosenId = 0;
-            SpawnedMonster? chosen = null;
-            double bestDist = double.PositiveInfinity;
-            foreach (uint did in causticDaemons)
+            for (int i = 0; i < causticDaemons.Count; i++)
             {
-                if (!area.Monsters.TryGetValue(did, out var dm) || !Alive(dm)) continue;
-                double d = Distance(dm.Walk.Position(now), drop);
-                if (d < bestDist) { bestDist = d; chosenId = did; chosen = dm; }
-            }
-            if (chosen is null) return;
+                var daemon = causticDaemons[i];
+                if (now < daemon.NextCastAt) continue;
+                if (!area.Monsters.TryGetValue(daemon.Id, out var dm) || !Alive(dm) || !CanAct(dm, now)) continue;
+                daemon.NextCastAt = now + 3.2 + Rng.NextDouble() * 1.2;
 
-            await CastAction(runner, chosenId, chosen, CausticGroundEffect, drop, 1.0, now,
-                "[Ryslatha] Caustic Daemon pool");
-            await SpawnTimedEffect(runner, effects, drop, SlideGroundArt, now + 4.5, scale: 1.0f);
-            pools.Add(new(drop, now + 4.5, 8.5));
+                ArenaMarker? chosenMarker = null;
+                double bestScore = double.PositiveInfinity;
+                for (int m = 0; m < causticMarkers.Count; m++)
+                {
+                    var candidate = causticMarkers[m];
+                    if (!scenes.Contains(candidate.Id) || runner.Area.Delta.HasCreateFor(candidate.Id, runner)) continue;
+                    bool covered = false;
+                    for (int p = 0; p < pools.Count; p++)
+                    {
+                        if (Distance((candidate.X, candidate.Y), pools[p].At) < 9) { covered = true; break; }
+                    }
+                    if (covered) continue;
+                    double daemonDist = Distance((candidate.X, candidate.Y), daemon.Spot);
+                    double playerDist = Distance((candidate.X, candidate.Y), aim);
+                    double score = daemonDist <= 85 ? playerDist + daemonDist * 0.25 : 1000 + daemonDist;
+                    if (score < bestScore) { bestScore = score; chosenMarker = candidate; }
+                }
+
+                var drop = chosenMarker is not null
+                    ? (chosenMarker.X, chosenMarker.Y)
+                    : RingSpot(runner, daemon.Spot, Rng.NextDouble() * Math.Tau, 10);
+
+                if (await CastAction(runner, daemon.Id, dm, CausticGroundEffect, drop, 1.0, now,
+                    "[Ryslatha] Caustic Daemon pool", targetObjectId: chosenMarker?.Id) is not null)
+                {
+                    await SpawnTimedEffect(runner, effects, drop, SlideGroundArt, now + 4.5, scale: 1.0f);
+                    pools.Add(new(drop, now + 4.5, 8.5));
+                }
+            }
         }
 
-        async Task StepLayEggsDaemon(Player runner, SpawnedMonster boss, Player target, double now)
+        async Task StepLayEggsDaemon(Player runner, SpawnedMonster boss, double now)
         {
             if (layEggsDaemonId == 0 || !area.Monsters.TryGetValue(layEggsDaemonId, out var daemon) || !Alive(daemon))
-            {
-                var spot = cachedMiddle ?? boss.Walk.Position(now);
-                uint did = await SpawnAdd(runner, LayEggsDaemon, boss.Level, spot, bossId, track: null,
-                    friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
-                    ownedCurrent: () => !Stopped && !cleaned && Alive(boss), unrisen: null, scripted: true, onAdmitted: null);
-                if (did == 0 || !area.Monsters.TryGetValue(did, out daemon)) return;
-                layEggsDaemonId = did;
-                daemon.ExcludedFromRemaining = true;
-                SetInvulnerable(runner, did, daemon, true, CannotBeDamagedBuff);
-                await BindEffects(runner, did, daemon, [LayEggsEffect1, LayEggsEffect2]);
-            }
+                return;
+            if (now < nextDaemonEggAt || eggs.Count >= 6 || !CanAct(daemon, now)) return;
 
-            if (now < nextDaemonEggAt || eggs.Count >= 6) return;
+            var middleMarker = arenaMiddleMarkers.FirstOrDefault(m =>
+                Game.Scenes(runner).Contains(m.Id) && !runner.Area.Delta.HasCreateFor(m.Id, runner));
+            var targetSpot = middleMarker is not null
+                ? (middleMarker.X, middleMarker.Y)
+                : cachedMiddle ?? boss.Walk.Position(now);
+
             nextDaemonEggAt = now + 10.5;
-            var aim = target.Walk.Position(now);
             int effect = (eggDaemonCastCursor++ & 1) == 0 ? LayEggsEffect1 : LayEggsEffect2;
-            if (await CastAction(runner, layEggsDaemonId, daemon, effect, aim, 1.5, now, "[Ryslatha] Lay Eggs Daemon") is not null)
-                await SpawnEggCluster(runner, boss, aim, 3, now);
+            if (await CastAction(runner, layEggsDaemonId, daemon, effect, targetSpot, 1.5, now,
+                "[Ryslatha] Lay Eggs Daemon", targetObjectId: middleMarker?.Id) is not null)
+                await SpawnEggCluster(runner, boss, targetSpot, 3, now, layEggsDaemonId);
         }
 
-        async Task SpawnEggCluster(Player runner, SpawnedMonster boss, (int X, int Y) aim, int count, double now)
+        async Task SpawnEggCluster(Player runner, SpawnedMonster boss, (int X, int Y) aim, int count, double now, uint summonerId)
         {
             var rng = Rng;
             for (int i = 0; i < count && eggs.Count < 6; i++)
             {
                 var eSpot = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 6 + i * 5);
-                uint eid = await SpawnAdd(runner, Egg, boss.Level, eSpot, bossId,
+                uint eid = await SpawnAdd(runner, Egg, boss.Level, eSpot, summonerId,
                     ownedCurrent: () => !Stopped && !cleaned && Alive(boss));
                 if (eid != 0)
                     eggs.Add(new(eid, eSpot, now + 3.2 + i * 0.35));
@@ -558,13 +616,19 @@ public sealed partial class RyslathaEncounter : IEncounter
             hits.Clear();
             pools.Clear();
             encounter.ResetExposures();
-            List<uint> retiring = [.. eggs.Select(e => e.Id), .. parasites, .. causticDaemons];
-            if (layEggsDaemonId != 0) retiring.Add(layEggsDaemonId);
-            foreach (uint did in causticDaemons)
-                if (area.Monsters.TryGetValue(did, out var dm))
-                    SetInvulnerable(runner, did, dm, false, CannotBeDamagedBuff);
-            if (layEggsDaemonId != 0 && area.Monsters.TryGetValue(layEggsDaemonId, out var ldm))
-                SetInvulnerable(runner, layEggsDaemonId, ldm, false, CannotBeDamagedBuff);
+            List<uint> retiring = [.. eggs.Select(e => e.Id), .. parasites];
+            foreach (var d in causticDaemons)
+            {
+                retiring.Add(d.Id);
+                if (area.Monsters.TryGetValue(d.Id, out var dm))
+                    SetInvulnerable(runner, d.Id, dm, false, CannotBeDamagedBuff);
+            }
+            if (layEggsDaemonId != 0)
+            {
+                retiring.Add(layEggsDaemonId);
+                if (area.Monsters.TryGetValue(layEggsDaemonId, out var ldm))
+                    SetInvulnerable(runner, layEggsDaemonId, ldm, false, CannotBeDamagedBuff);
+            }
             await RetireMonsters(runner, retiring);
             eggs.Clear();
             parasites.Clear();
