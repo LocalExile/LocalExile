@@ -82,8 +82,9 @@ public static partial class Game
                         current: () => CurrentGameWork && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m));
                 if (minionHit) await PublishMinionOutcomes(peer);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                or InvalidOperationException or OperationCanceledException) { }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            catch (Exception ex) when ((ex is InvalidOperationException or OperationCanceledException)
+                && Program.OutputEnded(peer)) { }
             catch (Exception ex) { Console.WriteLine($"[gateway] {peer.Connection.Remote} monster splash hit failed: "
                 + GameServer.Core.Diagnostics.ServerLog.Describe(ex)); }
         }
