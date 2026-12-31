@@ -18,8 +18,9 @@ using static Program;
 /// <c>TukohamaSunderTotem[5792]</c>, and grouped 4× <c>TukohamaSlamTotem[5795]</c> with <c>Transitionable</c> 2 → 3
 /// telegraph/slam sequences.</item>
 /// <item><b>50% HP Invulnerability Phase</b>: <c>CampaignBossHelpers.SetInvulnerable</c> + <c>tukohama_shield</c> (848),
-/// summoning 4× tethered <c>TukohamaShieldTotem[5793]</c> (<i>Tukohama's Protection</i>) at <c>ShieldingTotemSpawner</c>
-/// markers that must be destroyed to drop Tukohama's shield and resume damage (persisted via <c>SyncSavedPhases</c>).</item>
+/// summoning 4× tethered <c>TukohamaShieldTotem[5793]</c> (<i>Tukohama's Protection</i>) at
+/// <c>ShieldingTotemSpawner</c> markers that must be destroyed to drop Tukohama's shield and resume damage
+/// (persisted via <c>SyncSavedPhases</c>).</item>
 /// </list>
 /// </summary>
 internal sealed class TukohamaEncounter : IEncounter
@@ -63,11 +64,13 @@ internal sealed class TukohamaEncounter : IEncounter
 
     EncounterRng Rng => context.Rng;
 
+    public bool NeedsBind => fight is { HasGates: true };
+
     public async Task Bind(Player viewer)
     {
-        if (viewer.Paused) return;
-        if (fight is not null)
-            await PresentGatesForPlayer(viewer, fight.AllGates);
+        if (viewer.Paused || fight is null) return;
+        try { await PresentGatesForPlayer(viewer, fight.AllGates); }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { }
     }
 
     public async Task Step(Player runner, double now)
@@ -98,8 +101,25 @@ internal sealed class TukohamaEncounter : IEncounter
         player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    static bool HasBoss(Player player) =>
-        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Boss);
+    static bool HasBoss(Player player)
+    {
+        foreach (var m in player.Area.Monsters.Values)
+            if (m.Hostile && m.Variety?.Id == Boss)
+                return true;
+        return false;
+    }
+
+    static Player? LiveViewer(Player preferred, GameArea area)
+    {
+        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
+            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
+            return preferred;
+        foreach (var p in preferred.Instance.PlayersSnapshot)
+            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
+                && p.Connection.PlayerSent && !Program.OutputEnded(p))
+                return p;
+        return null;
+    }
 
     sealed record PendingWaveSpawn(double At, bool IsSlam, (int X, int Y) Spot);
     sealed class SunderTotemState(uint id, double nextFireAt, double expireAt)
@@ -113,7 +133,8 @@ internal sealed class TukohamaEncounter : IEncounter
         public readonly uint Id = id;
         public double SlamAt = slamAt;
         public readonly double ExpireAt = expireAt;
-        public int Stage = stage; // 0 = awaiting ShavronnePossess + state 2, 1 = awaiting melee 406 + state 3, 2 = slammed
+        // 0 = awaiting ShavronnePossess + state 2, 1 = awaiting melee 406 + state 3, 2 = slammed
+        public int Stage = stage;
     }
     sealed record TimedRetire(uint Id, double At);
 
@@ -144,10 +165,12 @@ internal sealed class TukohamaEncounter : IEncounter
         readonly Dictionary<uint, double> rageExpiries = [];
 
         public IEnumerable<ArenaGate> AllGates => doors;
+        public bool HasGates => doors.Count > 0;
 
         uint bossId;
         (int X, int Y) center;
         bool doorsInit, initialized, cleaned, stopped, shieldPhaseActive, totemsDiscovered;
+        bool targetMarkersBound, introTransitionPending, doorsUnlocked;
         double nextChaseAt, nextSunderAt, nextSlamAt, nextRageWaveAt, nextSunderWaveAt, nextSlamWaveAt, nextRagePulseAt;
         uint rayTotem, ray;
         double rayStarted, nextRayUpdate, nextRayHit;
@@ -216,19 +239,37 @@ internal sealed class TukohamaEncounter : IEncounter
         public async Task Step(Player runner, double now)
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
-            if (targetMarkers.Count > 0)
-                await BindSceneMarkers(runner, targetMarkers, "[Tukohama] target marker");
+            if (!targetMarkersBound && targetMarkers.Count > 0)
+                targetMarkersBound = await BindSceneMarkers(runner, targetMarkers, "[Tukohama] target marker");
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             await ProcessPendingRetires(runner, now);
+            if (cleaned && !doorsUnlocked)
+                doorsUnlocked = await UnlockDoors(runner);
 
-            var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Boss);
-            if (entry.Value is not { } boss)
+            SpawnedMonster? boss = null;
+            if (bossId != 0 && runner.Area.Monsters.TryGetValue(bossId, out var cached)
+                && cached.Hostile && cached.Variety?.Id == Boss)
+            {
+                boss = cached;
+            }
+            else
+            {
+                foreach (var pair in runner.Area.Monsters)
+                {
+                    if (pair.Value.Hostile && pair.Value.Variety?.Id == Boss)
+                    {
+                        bossId = pair.Key;
+                        boss = pair.Value;
+                        break;
+                    }
+                }
+            }
+            if (boss is null)
             {
                 if (bossId != 0 && !cleaned) await Cleanup(runner, null);
                 return;
             }
-            bossId = entry.Key;
 
             if (!doorsInit)
             {
@@ -236,7 +277,8 @@ internal sealed class TukohamaEncounter : IEncounter
                 bool started = IsStarted(runner.Instance, PhaseKey);
                 bool victory = runner.Instance.HasState(PhaseFlag(PhaseKey, 1)) || !Alive(boss);
                 foreach (var dp in doorPlacements)
-                    if (await CreateOrAdoptGate(runner, DoorType, dp, startLocked: started && !victory, lockedState: 2, unlockedState: 1) is { } g)
+                    if (await CreateOrAdoptGate(runner, DoorType, dp,
+                        startLocked: started && !victory, lockedState: 2, unlockedState: 1) is { } g)
                         doors.Add(g);
             }
 
@@ -266,9 +308,9 @@ internal sealed class TukohamaEncounter : IEncounter
                 center = cachedMiddle ?? pos;
                 boss.Aggro = true;
                 MarkStarted(runner.Instance, PhaseKey);
-                if (!wasStarted)
-                    await SetMonsterTransition(runner, bossId, boss, 2,
-                        $"0x02bc Tukohama 0x{bossId:x} arena activated (Transitionable -> 2)");
+                if (!wasStarted && !await SetMonsterTransition(runner, bossId, boss, 2,
+                    $"0x02bc Tukohama 0x{bossId:x} arena activated (Transitionable -> 2)"))
+                    introTransitionPending = true;
                 foreach (var g in doors) await SetGateLocked(runner, g, true);
                 await BindEffects(runner, bossId, boss, BossEffects);
                 await EnsureBossBar(runner, bossId, boss);
@@ -284,6 +326,9 @@ internal sealed class TukohamaEncounter : IEncounter
             }
             else
             {
+                if (introTransitionPending && await SetMonsterTransition(runner, bossId, boss, 2,
+                    $"0x02bc Tukohama 0x{bossId:x} arena activated (Transitionable -> 2)"))
+                    introTransitionPending = false;
                 await EnsureBossBar(runner, bossId, boss);
             }
 
@@ -291,11 +336,17 @@ internal sealed class TukohamaEncounter : IEncounter
             // Protection prevents damage while Tukohama continues to chase and attack.
             if (shieldPhaseActive)
             {
-                foreach (uint id in shieldTotems.ToArray())
+                List<uint>? deadShields = null;
+                foreach (uint id in shieldTotems)
+                    if (!area.Monsters.TryGetValue(id, out var totem) || !Alive(totem))
+                        (deadShields ??= []).Add(id);
+                if (deadShields is not null)
                 {
-                    if (area.Monsters.TryGetValue(id, out var totem) && Alive(totem)) continue;
-                    shieldTotems.Remove(id);
-                    if (links.Remove(id, out uint link)) await Game.SendWorldRemoval(runner, link, null);
+                    foreach (uint id in deadShields)
+                    {
+                        shieldTotems.Remove(id);
+                        if (links.Remove(id, out uint link)) await Game.SendWorldRemoval(runner, link, null);
+                    }
                 }
                 if (shieldTotems.Count == 0)
                 {
@@ -314,7 +365,10 @@ internal sealed class TukohamaEncounter : IEncounter
                 shieldPhaseActive = true;
                 SetInvulnerable(runner, bossId, boss, true, ShieldBuffRow);
                 PublishBossBarProtection(area, bossId, boss, true);
-                if (!shieldTotems.Any(id => area.Monsters.TryGetValue(id, out var t) && Alive(t)))
+                bool anyLivingShield = false;
+                foreach (uint id in shieldTotems)
+                    if (area.Monsters.TryGetValue(id, out var t) && Alive(t)) { anyLivingShield = true; break; }
+                if (!anyLivingShield)
                     await SpawnShieldTotems(runner, boss, now);
                 Console.WriteLine($"[gateway] Tukohama 0x{bossId:x}: 50% HP invulnerability phase -> {shieldTotems.Count} Protection totem(s)");
                 return;
@@ -336,7 +390,8 @@ internal sealed class TukohamaEncounter : IEncounter
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
 
-            // Rage wave: cast GE 5373 targeting a serialized BossTargetMarkerSerialized -> PuiTotemTukohamaMinionMarker -> 3x PuiTotemTukohamaMinion
+            // Rage wave: cast GE 5373 targeting a serialized BossTargetMarkerSerialized ->
+            // PuiTotemTukohamaMinionMarker -> 3x PuiTotemTukohamaMinion.
             if (now >= nextRageWaveAt)
             {
                 rageTotems.RemoveWhere(id => !area.Monsters.TryGetValue(id, out var m) || !Alive(m));
@@ -352,14 +407,14 @@ internal sealed class TukohamaEncounter : IEncounter
             }
 
             // Grouped Sunder wave: 4x TukohamaSunderTotem staggered ~150ms across markers
-            if (now >= nextSunderWaveAt && activeSunders.Count == 0 && !pendingWaves.Any(w => !w.IsSlam))
+            if (now >= nextSunderWaveAt && activeSunders.Count == 0 && !HasPendingWave(isSlam: false))
             {
                 nextSunderWaveAt = now + (phases.Completed > 0 ? 12.0 : 15.0);
                 QueueMarkerWave(runner, aim, isSlam: false, count: 4, now);
             }
 
             // Grouped Slam wave: 4x TukohamaSlamTotem staggered ~150ms across markers with Transitionable 2 -> 3
-            if (now >= nextSlamWaveAt && activeSlams.Count == 0 && !pendingWaves.Any(w => w.IsSlam))
+            if (now >= nextSlamWaveAt && activeSlams.Count == 0 && !HasPendingWave(isSlam: true))
             {
                 nextSlamWaveAt = now + (phases.Completed > 0 ? 13.5 : 16.5);
                 QueueMarkerWave(runner, aim, isSlam: true, count: 4, now);
@@ -526,7 +581,8 @@ internal sealed class TukohamaEncounter : IEncounter
                 var tSpot = RingSpot(runner, spot, baseAngle + i * (Math.Tau / 3.0), 8);
                 uint rid = await SpawnAdd(runner, RageTotem, boss.Level, tSpot, mid, rageTotems,
                     friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
-                    ownedCurrent: () => !stopped && !cleaned && Alive(boss), unrisen: null, scripted: true, onAdmitted: null);
+                    ownedCurrent: () => !stopped && !cleaned && Alive(boss), unrisen: null, scripted: true,
+                    onAdmitted: null);
                 if (rid != 0 && area.Monsters.TryGetValue(rid, out var rm))
                 {
                     await BindEffects(runner, rid, rm, [RageTotemMortar]);
@@ -534,6 +590,14 @@ internal sealed class TukohamaEncounter : IEncounter
                 }
             }
             return true;
+        }
+
+        bool HasPendingWave(bool isSlam)
+        {
+            for (int i = 0; i < pendingWaves.Count; i++)
+                if (pendingWaves[i].IsSlam == isSlam)
+                    return true;
+            return false;
         }
 
         void QueueMarkerWave(Player runner, (int X, int Y) aim, bool isSlam, int count, double now)
@@ -551,7 +615,8 @@ internal sealed class TukohamaEncounter : IEncounter
             while (spots.Count < count)
             {
                 int idx = spots.Count;
-                spots.Add(RingSpot(runner, isSlam ? aim : center, baseAngle + idx * (Math.Tau / count), isSlam ? 16 : 24));
+                spots.Add(RingSpot(runner, isSlam ? aim : center,
+                    baseAngle + idx * (Math.Tau / count), isSlam ? 16 : 24));
             }
             for (int i = 0; i < spots.Count; i++)
                 pendingWaves.Add(new(now + i * 0.15, isSlam, spots[i]));
@@ -560,8 +625,11 @@ internal sealed class TukohamaEncounter : IEncounter
         async Task StepPendingWaves(Player runner, SpawnedMonster boss, double now)
         {
             if (pendingWaves.Count == 0) return;
+            bool anyDue = false;
+            for (int i = 0; i < pendingWaves.Count; i++)
+                if (pendingWaves[i].At <= now) { anyDue = true; break; }
+            if (!anyDue) return;
             var due = pendingWaves.Where(w => w.At <= now).OrderBy(w => w.At).ToArray();
-            if (due.Length == 0) return;
             pendingWaves.RemoveAll(w => w.At <= now);
 
             foreach (var w in due)
@@ -599,10 +667,11 @@ internal sealed class TukohamaEncounter : IEncounter
 
         async Task<uint> SpawnSlamTotem(Player runner, SpawnedMonster boss, (int X, int Y) at)
         {
-            if (Game.Monsters.Find(SlamTotem) is not { Supported: true } v || !v.Id.Equals(SlamTotem, StringComparison.OrdinalIgnoreCase))
+            if (Game.Monsters.Find(SlamTotem) is not { Supported: true } v
+                || !v.Id.Equals(SlamTotem, StringComparison.OrdinalIgnoreCase))
                 return 0;
             var spot = WalkableNear(runner, at);
-            // TukohamaAncestorTotem has num_states = 3; start in state 1 so Transitionable 2 -> 3 drives telegraph & slam.
+            // TukohamaAncestorTotem has num_states = 3; start in state 1 so states 2 -> 3 drive telegraph and slam.
             return await Game.SpawnMonster(runner, v, boss.Level, MonsterRarity.Normal, spot.X, spot.Y,
                 scripted: true, instanceOwned: true,
                 shape: o => o with { TransitionState = 1 },
@@ -620,20 +689,20 @@ internal sealed class TukohamaEncounter : IEncounter
         async Task ProcessPendingRetires(Player runner, double now)
         {
             if (pendingRetires.Count == 0) return;
-            var due = pendingRetires.Where(r => r.At <= now).ToArray();
-            if (due.Length == 0) return;
-            pendingRetires.RemoveAll(r => r.At <= now);
-            List<uint> ids = [];
-            foreach (var r in due)
+            List<uint>? ids = null;
+            for (int i = pendingRetires.Count - 1; i >= 0; i--)
             {
-                rageMarkers.Remove(r.Id);
-                if (area.Monsters.TryGetValue(r.Id, out var m))
+                if (pendingRetires[i].At > now) continue;
+                uint id = pendingRetires[i].Id;
+                pendingRetires.RemoveAt(i);
+                rageMarkers.Remove(id);
+                if (area.Monsters.TryGetValue(id, out var m))
                 {
-                    SetInvulnerable(runner, r.Id, m, false, CannotBeDamagedBuff);
-                    ids.Add(r.Id);
+                    SetInvulnerable(runner, id, m, false, CannotBeDamagedBuff);
+                    (ids ??= []).Add(id);
                 }
             }
-            if (ids.Count > 0) await RetireMonsters(runner, ids);
+            if (ids is { Count: > 0 }) await RetireMonsters(runner, ids);
         }
 
         async Task SpawnShieldTotems(Player runner, SpawnedMonster boss, double now)
@@ -655,7 +724,8 @@ internal sealed class TukohamaEncounter : IEncounter
 
         async Task StepBeamTotem(Player runner, SpawnedMonster boss, double now)
         {
-            if (now >= nextRayUpdate && rayTotem != 0 && area.Monsters.TryGetValue(rayTotem, out var source) && Alive(source))
+            if (now >= nextRayUpdate && rayTotem != 0
+                && area.Monsters.TryGetValue(rayTotem, out var source) && Alive(source))
             {
                 const int length = 90;
                 nextRayUpdate = now + 0.1;
@@ -679,19 +749,26 @@ internal sealed class TukohamaEncounter : IEncounter
             List<uint>? expired = null;
             if (rageTotems.Count > 0)
             {
-                foreach (uint tid in rageTotems.ToArray())
+                List<uint>? deadRage = null;
+                foreach (uint tid in rageTotems)
                 {
                     if (!area.Monsters.TryGetValue(tid, out var tm) || !Alive(tm))
                     {
-                        rageTotems.Remove(tid);
-                        rageExpiries.Remove(tid);
+                        (deadRage ??= []).Add(tid);
                         continue;
                     }
                     if (rageExpiries.TryGetValue(tid, out double exp) && now >= exp)
                     {
+                        (deadRage ??= []).Add(tid);
+                        (expired ??= []).Add(tid);
+                    }
+                }
+                if (deadRage is not null)
+                {
+                    foreach (uint tid in deadRage)
+                    {
                         rageTotems.Remove(tid);
                         rageExpiries.Remove(tid);
-                        (expired ??= []).Add(tid);
                     }
                 }
             }
@@ -810,37 +887,51 @@ internal sealed class TukohamaEncounter : IEncounter
                 {
                     // Stage 1: wait for the 0x02bb create to land, then emit self-targeted ShavronnePossess + state 2.
                     if (runner.Area.Delta.HasCreateFor(st.Id, runner)) continue;
-                    st.Stage = 1;
-                    st.SlamAt = now + 0.85;
-                    var actor = ActionActor(runner);
+                    var viewer = LiveViewer(runner, area);
+                    if (viewer is null) continue;
+                    var actor = ActionActor(viewer);
                     ushort possessSkill = ShavronnePossessSkill(actor);
                     ushort seq = tm.NextSequence();
-                    ++tm.ActionGeneration;
-                    tm.BusyUntil = now + 0.75;
-                    int trIdx = tm.Variety?.ComponentsOrBase.ToList().IndexOf("Transitionable") ?? -1;
+                    int prevGen = tm.ActionGeneration;
+                    int nextGen = ++tm.ActionGeneration;
+                    int trIdx = tm.Variety is { } v ? QuestObject.TransitionableIndex(v.ComponentsOrBase) : -1;
                     byte[]? trBytes = trIdx >= 0 ? InstanceEntities.TransitionableUpdate(st.Id, (byte)trIdx, 2) : null;
                     byte[] actStart = InstanceProtocol.ActionStarted(st.Id, tpos.X, tpos.Y, tpos.X, tpos.Y,
                         possessSkill, seq, actor.MonsterOrderFlags, targetObjectId: st.Id);
                     byte[] actEnd = InstanceProtocol.ActionEnded(st.Id);
-                    await Game.SendWorldRecords(actor, st.Id, () =>
+                    bool sent = await Game.SendWorldRecordsResult(actor, st.Id, () =>
                         trBytes is not null ? [trBytes, actStart, actEnd] : [actStart, actEnd],
-                        $"0x01ab Tukohama Slam Totem 0x{st.Id:x} ShavronnePossess (0x{possessSkill:x4}, Transitionable -> 2)",
+                        $"0x01ab Tukohama Slam Totem 0x{st.Id:x} ShavronnePossess (0x{possessSkill:x4}, state 2)",
                         still: () => !stopped && Alive(tm));
-                    if (runner.Instance.World.MonsterOrigins.TryGetValue(st.Id, out var origin))
-                        runner.Instance.World.MonsterOrigins[st.Id] = origin with { Object = origin.Object with { TransitionState = 2 } };
-                    await SpawnTimedEffect(runner, effects, tpos, SlamMarkerArt, now + 0.95, scale: 1.05f);
+                    if (!sent)
+                    {
+                        if (tm.ActionGeneration == nextGen) tm.ActionGeneration = prevGen;
+                        continue;
+                    }
+                    st.Stage = 1;
+                    st.SlamAt = now + 0.85;
+                    tm.BusyUntil = now + 0.75;
+                    if (world.MonsterOrigins.TryGetValue(st.Id, out var origin))
+                        world.MonsterOrigins[st.Id] = origin with
+                        {
+                            Object = origin.Object with { TransitionState = 2 },
+                        };
+                    await SpawnTimedEffect(viewer, effects, tpos, SlamMarkerArt, now + 0.95, scale: 1.05f);
                 }
                 else if (st.Stage == 1 && now >= st.SlamAt)
                 {
                     // Stage 2: Transitionable -> 3 and player-targeted melee slam (406).
+                    var viewer = LiveViewer(runner, area);
+                    if (viewer is null) continue;
+                    if (!await SetMonsterTransition(viewer, st.Id, tm, 3,
+                        $"0x02bc Tukohama Slam Totem 0x{st.Id:x} slam (Transitionable -> 3)"))
+                        continue;
                     st.Stage = 2;
                     var aimPos = target.Walk.Position(now);
-                    await SetMonsterTransition(runner, st.Id, tm, 3,
-                        $"0x02bc Tukohama Slam Totem 0x{st.Id:x} slam (Transitionable -> 3)");
-                    if (await CastAction(runner, st.Id, tm, 406, aimPos, 0.9, now, "[Tukohama] Slam Totem",
+                    if (await CastAction(viewer, st.Id, tm, 406, aimPos, 0.9, now, "[Tukohama] Slam Totem",
                         targetObjectId: target.Id, attackInPlace: true) is { } gen)
                     {
-                        await SpawnTimedEffect(runner, effects, tpos, TotemSlamArt, now + 1.0, scale: 1.05f);
+                        await SpawnTimedEffect(viewer, effects, tpos, TotemSlamArt, now + 1.0, scale: 1.05f);
                         hits.Add(new(now + 0.45, st.Id, tm, tpos, 14,
                             PhysicalAttack(tm, 1.05, 14), gen, CircleSlamArt, 1.0f));
                     }
@@ -849,12 +940,23 @@ internal sealed class TukohamaEncounter : IEncounter
             if (expired is { Count: > 0 }) await RetireMonsters(runner, expired);
         }
 
+        async Task<bool> UnlockDoors(Player runner)
+        {
+            var viewer = LiveViewer(runner, area);
+            if (viewer is null) return false;
+            bool ok = true;
+            foreach (var g in doors)
+                if (!await TrySetGateLocked(viewer, g, false))
+                    ok = false;
+            return ok;
+        }
+
         async Task Cleanup(Player runner, SpawnedMonster? boss)
         {
             cleaned = true;
             shieldPhaseActive = false;
             MarkPhaseCompleted(runner.Instance, PhaseKey, 1);
-            foreach (var g in doors) await SetGateLocked(runner, g, false);
+            doorsUnlocked = await UnlockDoors(runner);
             if (boss is null && bossId != 0) area.Monsters.TryGetValue(bossId, out boss);
             if (boss is not null)
             {
@@ -871,7 +973,7 @@ internal sealed class TukohamaEncounter : IEncounter
             ray = 0;
             foreach (uint link in links.Values) await Game.SendWorldRemoval(runner, link, null);
             links.Clear();
-            var toRetire = rageMarkers.Concat(rageTotems).Concat(sunderTotems).Concat(slamTotems).Concat(shieldTotems).ToList();
+            List<uint> toRetire = [.. rageMarkers, .. rageTotems, .. sunderTotems, .. slamTotems, .. shieldTotems];
             if (rayTotem != 0) toRetire.Add(rayTotem);
             foreach (uint id in toRetire)
                 if (area.Monsters.TryGetValue(id, out var m))

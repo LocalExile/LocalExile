@@ -114,12 +114,33 @@ static partial class QuestobjectsRules
         public readonly List<uint> CartIds = [];
         public readonly List<(uint Id, string SceneKey, int CartIndex, int TrIdx)> TimerGears = [];
         public readonly List<WeakReference<Player>> Players = [];
+        public readonly List<Player> ActivePlayers = [];
+        public readonly List<(int X, int Y)> Escorts = [];
+        public readonly List<(uint Id, string Type)> ObjectBuffer = [];
         public readonly Dictionary<uint, ((int X, int Y) Target, bool Moving, bool RollingBack)> ShownMoves = [];
         public readonly Dictionary<uint, byte> ShownStates = [];
         public readonly HashSet<uint> EscortAdds = [];
-        public List<GlyphQuest.Placement> Controllers = [], Spawners = [];
+        public List<GlyphQuest.Placement> GearPlacements = [], Controllers = [], Spawners = [];
         public double LastAt, NextEscortWave;
         public bool Loaded;
+    }
+
+    static bool IsBeaconOutputFailure(Player player, Exception ex) =>
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || ((ex is OperationCanceledException or InvalidOperationException) && Program.OutputEnded(player));
+
+    static Player? LiveBeaconViewer(Player preferred, List<Player> activePlayers)
+    {
+        if (!preferred.Closed && !preferred.LeavingArea && preferred.Connection.PlayerSent
+            && !Program.OutputEnded(preferred))
+            return preferred;
+        for (int i = 0; i < activePlayers.Count; i++)
+        {
+            var peer = activePlayers[i];
+            if (!peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent && !Program.OutputEnded(peer))
+                return peer;
+        }
+        return null;
     }
     sealed class BeaconView
     {
@@ -147,17 +168,33 @@ static partial class QuestobjectsRules
             double now = AreaTime(player);
             double seconds = Math.Max(0, now - run.LastAt);
             run.LastAt = now;
-            var players = run.Players.Select(w => w.TryGetTarget(out var c) ? c : null)
-                .Where(c => c is { Closed: false, LeavingArea: false }).Cast<Player>().ToArray();
-            var escorts = players.Where(c => c.PlayerLife > 0 && !c.Paused).Select(c => c.Walk.Position(now)).ToArray();
-            (double X, double Y)? movingAt = null;
-            foreach (var cart in run.Carts)
+            run.ActivePlayers.Clear();
+            run.Escorts.Clear();
+            for (int i = run.Players.Count - 1; i >= 0; i--)
             {
-                cart.Update(seconds, escorts);
+                if (!run.Players[i].TryGetTarget(out var c) || c.Closed || c.LeavingArea)
+                {
+                    run.Players.RemoveAt(i);
+                    continue;
+                }
+                run.ActivePlayers.Add(c);
+                if (c.PlayerLife > 0 && !c.Paused)
+                    run.Escorts.Add(c.Walk.Position(now));
+            }
+            (double X, double Y)? movingAt = null;
+            bool refueled = true;
+            for (int i = 0; i < run.Carts.Count; i++)
+            {
+                var cart = run.Carts[i];
+                cart.Update(seconds, run.Escorts);
                 if (cart.Walk.Complete)
                 {
                     player.Instance.Transition(Act6Objects.BeaconPayload, cart.Start.X, cart.Start.Y);
                     player.Instance.SetState(BeaconCartFlag(cart.Start));
+                }
+                else
+                {
+                    refueled = false;
                 }
                 if (cart.Moving)
                 {
@@ -170,11 +207,18 @@ static partial class QuestobjectsRules
                 run.NextEscortWave = now + 12;
                 await SpawnEscortWave(player, run, at);
             }
-            bool refueled = run.Carts.All(c => c.Walk.Complete);
-            foreach (var peer in players)
-                if (refueled && !ClientHasQuestFlag(peer, BeaconRefueled))
-                    await SetQuestFlags(peer, [BeaconRefueled]);
-            await ShowBeacon(player, run, players);
+            if (refueled)
+            {
+                for (int i = 0; i < run.ActivePlayers.Count; i++)
+                {
+                    var peer = run.ActivePlayers[i];
+                    if (peer.Closed || peer.LeavingArea || ClientHasQuestFlag(peer, BeaconRefueled)) continue;
+                    try { await SetQuestFlags(peer, [BeaconRefueled]); }
+                    catch (Exception ex) when (IsBeaconOutputFailure(peer, ex)) { }
+                }
+            }
+            if (LiveBeaconViewer(player, run.ActivePlayers) is { } viewer)
+                await ShowBeacon(viewer, run, run.ActivePlayers);
         }
         finally { run.Gate.Release(); }
     }
@@ -240,14 +284,17 @@ static partial class QuestobjectsRules
                 else if (old is { } at) walk.Restore(at);
                 run.Carts.Add(new(start, walk) { End = points[^1] });
             }
-            await CreateBeaconTimerGears(player, run, placed.Of(BeaconTimerGears));
+            run.GearPlacements = placed.Of(BeaconTimerGears);
+            await CreateBeaconTimerGears(player, run, run.GearPlacements);
             run.Controllers = placed.Of("Metadata/QuestObjects/Act6/BeaconPayload_SpawnController");
             foreach (string suffix in new[] { "GhostPirateSpawner", "GhostPirateSpawnerMagic", "GhostPirateSpawnerRare", "GhostTotemSpawner" })
                 run.Spawners.AddRange(placed.Of("Metadata/QuestObjects/Act6/BeaconPayload_" + suffix));
             run.LastAt = AreaTime(player);
             run.NextEscortWave = run.LastAt + 6;
             run.Loaded = true;
-            Console.WriteLine($"[gateway] Beacon: {run.Carts.Count}/2 fuel carts, {run.TimerGears.Count} timer gears, {run.Controllers.Count} encounter triggers");
+            Console.WriteLine(
+                $"[gateway] Beacon: {run.Carts.Count}/2 fuel carts, {run.TimerGears.Count} timer gears, " +
+                $"{run.Controllers.Count} encounter triggers");
         }
         var info = QuestObjectTypes.Find(Act6Objects.BeaconPayload) ?? throw new InvalidOperationException("BeaconPayload metadata missing");
         for (int i = 0; i < run.Carts.Count; i++)
@@ -263,18 +310,23 @@ static partial class QuestobjectsRules
                 if (id == 0)
                 {
                     id = player.Instance.World.TakeObjectId();
-                    lock (player.QuestObjects)
-                        player.QuestObjects[id] = (new Quests.ObjectRule(Act6Areas.Beacon, Act6Objects.BeaconPayload, BeaconCartFlag(cart.Start)), position, info);
+                    bool created;
                     var prevCartView = Program.ViewOf.Value;
                     Program.ViewOf.Value = null;
                     try
                     {
-                        await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(Act6Objects.BeaconPayload),
-                            new QuestObject(position.X, position.Y, info.Components, position.Rotation, position.Z,
-                                TransitionState: (byte)(cart.Walk.Complete ? 2 : 1), Team: 4).Blob()),
-                                    $"[Beacon] fuel cart at ({position.X}, {position.Y})", wake: true, awaitBirth: false);
+                        created = await global::Game.SendWorldCreate(player, id, () =>
+                            InstanceEntities.CreateObject(id,
+                                InstanceEntities.ObjectTypeHash(Act6Objects.BeaconPayload),
+                                new QuestObject(position.X, position.Y, info.Components, position.Rotation,
+                                    position.Z, TransitionState: (byte)(cart.Walk.Complete ? 2 : 1), Team: 4).Blob()),
+                            $"[Beacon] fuel cart at ({position.X}, {position.Y})", wake: true, awaitBirth: false);
                     }
                     finally { Program.ViewOf.Value = prevCartView; }
+                    if (!created) return;
+                    lock (player.QuestObjects)
+                        player.QuestObjects[id] = (new Quests.ObjectRule(Act6Areas.Beacon,
+                            Act6Objects.BeaconPayload, BeaconCartFlag(cart.Start)), position, info);
                 }
                 run.CartIds.Add(id);
             }
@@ -282,12 +334,13 @@ static partial class QuestobjectsRules
             {
                 // SendWorldCreate already recorded this cart in Area.Objects for late joiners; just register locally.
                 lock (player.QuestObjects)
-                    player.QuestObjects.TryAdd(id, (new Quests.ObjectRule(Act6Areas.Beacon, Act6Objects.BeaconPayload, BeaconCartFlag(cart.Start)), position, info));
+                    player.QuestObjects.TryAdd(id, (new Quests.ObjectRule(Act6Areas.Beacon,
+                        Act6Objects.BeaconPayload, BeaconCartFlag(cart.Start)), position, info));
             }
             lock (player.QuestObjects)
                 if (player.QuestObjects.TryGetValue(id, out var shown))
                     player.QuestObjects[id] = (shown.Rule with { TransitionedBy = BeaconCartFlag(cart.Start) }, shown.At, shown.Info);
-            view.Carts.Add(id);
+            if (!view.Carts.Contains(id)) view.Carts.Add(id);
         }
         if (ClientHasQuestFlag(player, BeaconDelivered)) player.Instance.SetState(Act6Objects.BeaconIgnited);
         if (!run.Players.Any(w => w.TryGetTarget(out var peer) && !peer.Closed && !peer.LeavingArea))
@@ -301,10 +354,16 @@ static partial class QuestobjectsRules
         view.Loaded = true;
     }
 
-    static async Task ShowBeacon(Player runner, BeaconRun run, Player[] players)
+    static async Task ShowBeacon(Player runner, BeaconRun run, List<Player> players)
     {
-        int delivered = run.Carts.Count(c => c.Walk.Complete);
-        bool flag = players.Any(p => ClientHasQuestFlag(p, BeaconDelivered));
+        if (run.TimerGears.Count < run.GearPlacements.Count)
+            await CreateBeaconTimerGears(runner, run, run.GearPlacements);
+        int delivered = 0;
+        for (int i = 0; i < run.Carts.Count; i++)
+            if (run.Carts[i].Walk.Complete) delivered++;
+        bool flag = false;
+        for (int i = 0; i < players.Count; i++)
+            if (ClientHasQuestFlag(players[i], BeaconDelivered)) { flag = true; break; }
         bool lit = flag || runner.Instance.HasState(Act6Objects.BeaconIgnited);
         for (int i = 0; i < Math.Min(run.Carts.Count, run.CartIds.Count); i++)
         {
@@ -312,14 +371,16 @@ static partial class QuestobjectsRules
             uint id = run.CartIds[i];
             var at = cart.Walk.Position;
             var cell = ((int)Math.Round(at.X), (int)Math.Round(at.Y));
-            foreach (var peer in players)
+            for (int pi = 0; pi < players.Count; pi++)
+            {
+                var peer = players[pi];
                 lock (peer.QuestObjects)
                     if (peer.QuestObjects.TryGetValue(id, out var o))
                         peer.QuestObjects[id] = (o.Rule, o.At with { X = cell.Item1, Y = cell.Item2 }, o.Info);
+            }
             var movement = (cart.CommandTarget, cart.Moving, cart.RollingBack);
             if (!run.ShownMoves.TryGetValue(id, out var shown) || shown != movement)
             {
-                run.ShownMoves[id] = movement;
                 var target = cart.CommandTarget;
                 bool inMotion = cart.InMotion;
                 float seconds = inMotion ? (float)Math.Max(0.05, cart.CommandSeconds) : 0.05f;
@@ -329,17 +390,21 @@ static partial class QuestobjectsRules
                     ? (float)Math.Atan2(at.X - target.Item1, target.Item2 - at.Y)
                     : (float)Math.Atan2(target.Item1 - at.X, at.Y - target.Item2);
                 string verb = cart.Moving ? "moving" : cart.RollingBack ? "rolling back" : "stopped";
-                await global::Game.SendWorldRecords(runner, id, () => inMotion
+                if (await global::Game.SendWorldRecordsResult(runner, id, () => inMotion
                     ? [InstanceProtocol.Orientation(id, heading), move]
                     : [move],
-                    $"[Beacon] cart {i + 1} {verb} at {cell}, target {target}");
+                    $"[Beacon] cart {i + 1} {verb} at {cell}, target {target}"))
+                    run.ShownMoves[id] = movement;
             }
             await BeaconState(runner, run, id, (byte)(cart.Walk.Complete ? 2 : 1));
         }
-        (uint Id, string Type)[] objects;
-        lock (runner.QuestObjects) objects = [.. runner.QuestObjects.Select(p => (p.Key, p.Value.Rule.ObjectType))];
-        foreach (var (id, type) in objects)
+        run.ObjectBuffer.Clear();
+        lock (runner.QuestObjects)
+            foreach (var p in runner.QuestObjects)
+                run.ObjectBuffer.Add((p.Key, p.Value.Rule.ObjectType));
+        for (int i = 0; i < run.ObjectBuffer.Count; i++)
         {
+            var (id, type) = run.ObjectBuffer[i];
             byte state = type switch
             {
                 Act6Objects.BeaconFuelTank => (byte)(1 + delivered),
@@ -350,29 +415,46 @@ static partial class QuestobjectsRules
             };
             if (state > 0) await BeaconState(runner, run, id, state);
         }
-        foreach (var (gearId, sceneKey, cartIndex, trIdx) in run.TimerGears)
+        var area = runner.Area;
+        var world = runner.Instance.World;
+        for (int i = 0; i < run.TimerGears.Count; i++)
         {
-            byte state = (byte)(cartIndex >= 0 && cartIndex < run.Carts.Count && run.Carts[cartIndex].Walk.Complete ? 2 : 1);
+            var (gearId, sceneKey, cartIndex, trIdx) = run.TimerGears[i];
+            bool cartDone = cartIndex >= 0 && cartIndex < run.Carts.Count && run.Carts[cartIndex].Walk.Complete;
+            byte state = (byte)(cartDone ? 2 : 1);
             if (run.ShownStates.TryGetValue(gearId, out var prev) && prev == state) continue;
+            var bytes = InstanceEntities.TransitionableUpdate(gearId, (byte)trIdx, state);
+            bool sent;
             var prevGearView = Program.ViewOf.Value;
             Program.ViewOf.Value = null;
             try
             {
-                if (runner.Instance.World.SceneObjects.TryGetValue(sceneKey, out var entry))
-                {
-                    var updated = entry.Object with { TransitionState = state };
-                    runner.Instance.World.SceneObjects[sceneKey] = (entry.Id, entry.Type, updated);
-                    runner.Area.Objects.ReplaceCreate(gearId,
-                        InstanceEntities.CreateObject(gearId, InstanceEntities.ObjectTypeHash(BeaconTimerGears), updated.Blob()),
-                        $"[Beacon] TimerGears 0x{gearId:x} create state {state}");
-                }
-                await global::Game.SendWorldRecord(runner, gearId,
-                    InstanceEntities.TransitionableUpdate(gearId, (byte)trIdx, state),
+                sent = await global::Game.SendWorldRecord(runner, gearId, () => bytes,
                     $"[Beacon] TimerGears 0x{gearId:x} state {state}");
             }
             finally { Program.ViewOf.Value = prevGearView; }
+            if (!sent) continue;
+            if (world.SceneObjects.TryGetValue(sceneKey, out var entry))
+            {
+                var updated = entry.Object.TransitionState == state
+                    ? entry.Object
+                    : entry.Object with { TransitionState = state };
+                world.SceneObjects[sceneKey] = (entry.Id, entry.Type, updated);
+                area.Objects.ReplaceCreate(gearId,
+                    InstanceEntities.CreateObject(gearId,
+                        InstanceEntities.ObjectTypeHash(BeaconTimerGears), updated.Blob()),
+                    $"[Beacon] TimerGears 0x{gearId:x} create state {state}");
+            }
             run.ShownStates[gearId] = state;
         }
+    }
+
+    static bool HasBeaconTimerGear(BeaconRun run, string sceneKey)
+    {
+        for (int i = 0; i < run.TimerGears.Count; i++)
+            if (string.Equals(run.TimerGears[i].SceneKey, sceneKey, StringComparison.Ordinal))
+                return true;
+        return false;
     }
 
     static async Task CreateBeaconTimerGears(Player player, BeaconRun run, List<GlyphQuest.Placement> gears)
@@ -385,38 +467,47 @@ static partial class QuestobjectsRules
         if (trIdx < 0) return;
 
         var usedCarts = new HashSet<int>();
+        for (int i = 0; i < run.TimerGears.Count; i++)
+            if (run.TimerGears[i].CartIndex >= 0)
+                usedCarts.Add(run.TimerGears[i].CartIndex);
+        var world = player.Instance.World;
+        var area = player.Area;
         var prevView = Program.ViewOf.Value;
         Program.ViewOf.Value = null;
         try
         {
             foreach (var gear in gears)
             {
+                string sceneKey = BeaconTimerGearSceneKey(gear);
+                if (HasBeaconTimerGear(run, sceneKey)) continue;
                 int cartIndex = -1;
                 double bestDist = double.PositiveInfinity;
                 for (int i = 0; i < run.Carts.Count; i++)
                 {
                     if (usedCarts.Contains(i)) continue;
-                    var anchor = run.Carts[i].End != default ? run.Carts[i].End : (run.Carts[i].Start.X, run.Carts[i].Start.Y);
+                    var cart = run.Carts[i];
+                    var anchor = cart.End != default ? cart.End : (cart.Start.X, cart.Start.Y);
                     double dx = anchor.X - gear.X, dy = anchor.Y - gear.Y;
                     double d2 = dx * dx + dy * dy;
                     if (d2 < bestDist) { bestDist = d2; cartIndex = i; }
                 }
-                if (cartIndex >= 0) usedCarts.Add(cartIndex);
 
                 byte state = (byte)(cartIndex >= 0 && run.Carts[cartIndex].Walk.Complete ? 2 : 1);
-                string sceneKey = BeaconTimerGearSceneKey(gear);
-                if (player.Instance.World.SceneObjects.TryGetValue(sceneKey, out var existing))
+                if (world.SceneObjects.TryGetValue(sceneKey, out var existing))
                 {
-                    if (!player.Area.Objects.Has(existing.Id))
+                    if (!area.Objects.Has(existing.Id))
                     {
                         var objToUse = existing.Object.TransitionState == state
                             ? existing.Object
                             : existing.Object with { TransitionState = state };
+                        if (!await global::Game.SendWorldCreate(player, existing.Id,
+                            () => InstanceEntities.CreateObject(existing.Id,
+                                InstanceEntities.ObjectTypeHash(BeaconTimerGears), objToUse.Blob()),
+                            $"[Beacon] TimerGears at ({gear.X}, {gear.Y})", wake: true, awaitBirth: false))
+                            continue;
                         if (!ReferenceEquals(objToUse, existing.Object))
-                            player.Instance.World.SceneObjects[sceneKey] = (existing.Id, existing.Type, objToUse);
-                        await global::Game.SendWorldCreate(player, existing.Id,
-                            () => InstanceEntities.CreateObject(existing.Id, InstanceEntities.ObjectTypeHash(BeaconTimerGears), objToUse.Blob()),
-                            $"[Beacon] TimerGears at ({gear.X}, {gear.Y})", wake: true, awaitBirth: false);
+                            world.SceneObjects[sceneKey] = (existing.Id, existing.Type, objToUse);
+                        if (cartIndex >= 0) usedCarts.Add(cartIndex);
                         run.TimerGears.Add((existing.Id, sceneKey, cartIndex, trIdx));
                         run.ShownStates[existing.Id] = objToUse.TransitionState;
                     }
@@ -424,6 +515,7 @@ static partial class QuestobjectsRules
                     {
                         // Keep the retained TransitionState in ShownStates so ShowBeacon detects any mismatch
                         // with the cart's restored state and performs both ReplaceCreate and TransitionableUpdate.
+                        if (cartIndex >= 0) usedCarts.Add(cartIndex);
                         run.TimerGears.Add((existing.Id, sceneKey, cartIndex, trIdx));
                         run.ShownStates[existing.Id] = existing.Object.TransitionState;
                     }
@@ -431,16 +523,20 @@ static partial class QuestobjectsRules
                 }
 
                 string? model = info.OwnModel ? null : (string.IsNullOrEmpty(gear.Model) ? info.Model : gear.Model);
-                uint id = player.Instance.World.TakeObjectId();
-                var obj = new QuestObject(gear.X, gear.Y, info.Components, gear.Rotation, gear.Z, model, TransitionState: state)
+                uint id = world.TakeObjectId();
+                var obj = new QuestObject(gear.X, gear.Y, info.Components, gear.Rotation, gear.Z, model,
+                    TransitionState: state)
                 {
                     Flipped = gear.Flipped,
                     Scale = gear.Scale > 0 && float.IsFinite(gear.Scale) ? gear.Scale : 1f,
                 };
-                player.Instance.World.SceneObjects[sceneKey] = (id, BeaconTimerGears, obj);
-                await global::Game.SendWorldCreate(player, id,
-                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BeaconTimerGears), obj.Blob()),
-                    $"[Beacon] TimerGears at ({gear.X}, {gear.Y})", wake: true, awaitBirth: false);
+                if (!await global::Game.SendWorldCreate(player, id,
+                    () => InstanceEntities.CreateObject(id,
+                        InstanceEntities.ObjectTypeHash(BeaconTimerGears), obj.Blob()),
+                    $"[Beacon] TimerGears at ({gear.X}, {gear.Y})", wake: true, awaitBirth: false))
+                    continue;
+                world.SceneObjects[sceneKey] = (id, BeaconTimerGears, obj);
+                if (cartIndex >= 0) usedCarts.Add(cartIndex);
                 run.TimerGears.Add((id, sceneKey, cartIndex, trIdx));
                 run.ShownStates[id] = state;
             }
@@ -461,7 +557,9 @@ static partial class QuestobjectsRules
         int component;
         lock (runner.QuestObjects) component = runner.QuestObjects.TryGetValue(id, out var o) ? QuestObject.TransitionableIndex(o.Info.Components) : -1;
         if (component < 0) return;
-        await global::Game.SendWorldRecord(runner, id, InstanceEntities.TransitionableUpdate(id, (byte)component, state), $"[Beacon] 0x{id:x} state {state}");
+        var bytes = InstanceEntities.TransitionableUpdate(id, (byte)component, state);
+        if (!await global::Game.SendWorldRecord(runner, id, () => bytes, $"[Beacon] 0x{id:x} state {state}"))
+            return;
         run.ShownStates[id] = state;
     }
 

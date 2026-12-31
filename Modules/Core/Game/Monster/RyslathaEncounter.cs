@@ -66,6 +66,8 @@ public sealed partial class RyslathaEncounter : IEncounter
         return arena;
     }
 
+    public bool NeedsBind => false;
+
     public Task Bind(Player viewer) => Task.CompletedTask;
 
     public async Task Step(Player runner, double now)
@@ -95,8 +97,25 @@ public sealed partial class RyslathaEncounter : IEncounter
         player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    static bool HasBoss(Player player) =>
-        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Boss or Nest);
+    static bool HasBoss(Player player)
+    {
+        foreach (var m in player.Area.Monsters.Values)
+            if (m.Hostile && m.Variety?.Id is Boss or Nest)
+                return true;
+        return false;
+    }
+
+    static Player? LiveViewer(Player preferred, GameArea area)
+    {
+        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
+            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
+            return preferred;
+        foreach (var p in preferred.Instance.PlayersSnapshot)
+            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
+                && p.Connection.PlayerSent && !Program.OutputEnded(p))
+                return p;
+        return null;
+    }
 
     ArenaHazards.Exposure ExposureFor(Player player) =>
         chaosExposures.TryGetValue(player, out var exposure) ? exposure : chaosExposures[player] = new();
@@ -133,6 +152,8 @@ public sealed partial class RyslathaEncounter : IEncounter
         readonly List<VolatileEgg> eggs = [];
         readonly HashSet<uint> parasites = [];
         readonly List<CausticDaemonState> causticDaemons = [];
+        readonly List<KeyValuePair<uint, SpawnedMonster>> livingNests = [];
+        readonly List<Player> livingPlayers = [];
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
@@ -141,6 +162,7 @@ public sealed partial class RyslathaEncounter : IEncounter
         bool Stopped;
         int parasiteCursor, eggDaemonCastCursor;
         double nextChaseAt, nextSlideAt, nextEggAt, nextBreathAt, nextNestParasiteAt, nextDaemonEggAt;
+        double nextEggDaemonRetryAt;
 
         public Fight(RyslathaEncounter encounter, Player owner)
         {
@@ -196,18 +218,35 @@ public sealed partial class RyslathaEncounter : IEncounter
             if (Stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !Stopped);
-            pools.RemoveAll(p => now >= p.Ends);
+            for (int i = pools.Count - 1; i >= 0; i--)
+                if (now >= pools[i].Ends)
+                    pools.RemoveAt(i);
 
-            var bossEntry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Boss);
-            if (bossEntry.Value is null)
+            SpawnedMonster? boss = null;
+            if (bossId != 0 && runner.Area.Monsters.TryGetValue(bossId, out var cached)
+                && cached.Hostile && cached.Variety?.Id == Boss)
+            {
+                boss = cached;
+            }
+            else
+            {
+                foreach (var pair in runner.Area.Monsters)
+                {
+                    if (pair.Value.Hostile && pair.Value.Variety?.Id == Boss)
+                    {
+                        bossId = pair.Key;
+                        boss = pair.Value;
+                        break;
+                    }
+                }
+            }
+            if (boss is null)
             {
                 // The boss body can be shattered/removed before Cleanup runs.
                 if (bossSeen && !cleaned) await Cleanup(runner);
                 return;
             }
             bossSeen = true;
-            var boss = bossEntry.Value;
-            bossId = bossEntry.Key;
 
             if (!Alive(boss))
             {
@@ -223,11 +262,11 @@ public sealed partial class RyslathaEncounter : IEncounter
                 bool alreadyEmerged = runner.Instance.HasState(PhaseFlag(PhaseKey, 0));
                 if (alreadyEmerged)
                 {
-                    await RestoreEmerged(runner, boss);
+                    if (!await RestoreEmerged(runner, boss)) return;
                 }
                 else
                 {
-                    List<KeyValuePair<uint, SpawnedMonster>> livingNests = [];
+                    livingNests.Clear();
                     foreach (var pair in runner.Area.Monsters)
                         if (pair.Value.Hostile && pair.Value.Variety?.Id == Nest && Alive(pair.Value))
                             livingNests.Add(pair);
@@ -245,7 +284,7 @@ public sealed partial class RyslathaEncounter : IEncounter
                         }
                         return;
                     }
-                    await EmergeRyslatha(runner, boss, pos, now);
+                    if (!await EmergeRyslatha(runner, boss, pos, now)) return;
                 }
             }
 
@@ -360,32 +399,33 @@ public sealed partial class RyslathaEncounter : IEncounter
                 SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
         }
 
-        async Task RestoreEmerged(Player runner, SpawnedMonster boss)
+        async Task<bool> RestoreEmerged(Player runner, SpawnedMonster boss)
         {
+            var viewer = LiveViewer(runner, area);
+            if (viewer is null) return false;
+            if (world.MonsterOrigins.TryGetValue(bossId, out var origin)
+                && origin.Object.TransitionState != 2
+                && !await SetMonsterTransition(viewer, bossId, boss, 2,
+                    $"0x02bc Ryslatha 0x{bossId:x} restored emerged (Transitionable -> 2)"))
+                return false;
             emerged = true;
             boss.EntranceGrace = false;
             boss.Aggro = true;
             boss.NonTargetable = boss.ProjectileUntargetable = false;
             if (boss.DamageImmune || boss.Effects[Stat.BaseCannotBeDamaged] != 0)
-                SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
-            if (runner.Instance.World.MonsterOrigins.TryGetValue(bossId, out var origin)
-                && origin.Object.TransitionState != 2)
-                await SetMonsterTransition(runner, bossId, boss, 2,
-                    $"0x02bc Ryslatha 0x{bossId:x} restored emerged (Transitionable -> 2)");
+                SetInvulnerable(viewer, bossId, boss, false, CannotBeDamagedBuff);
+            return true;
         }
 
-        async Task EmergeRyslatha(Player runner, SpawnedMonster boss, (int X, int Y) pos, double now)
+        async Task<bool> EmergeRyslatha(Player runner, SpawnedMonster boss, (int X, int Y) pos, double now)
         {
-            emerged = true;
-            MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
-            boss.EntranceGrace = false;
-            boss.Aggro = true;
-            boss.NonTargetable = boss.ProjectileUntargetable = false;
-            SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
+            var viewer = LiveViewer(runner, area);
+            if (viewer is null) return false;
+            var instance = viewer.Instance;
             var variety = boss.Variety;
             if (variety is not null)
             {
-                int trIdx = variety.ComponentsOrBase.ToList().IndexOf("Transitionable");
+                int trIdx = QuestObject.TransitionableIndex(variety.ComponentsOrBase);
                 if (trIdx >= 0 && Game.Emerges.SkillId is ushort emergeSkill)
                 {
                     ushort seq = boss.NextSequence();
@@ -394,21 +434,33 @@ public sealed partial class RyslathaEncounter : IEncounter
                         emergeSkill, seq, 0x0800, bossId);
                     byte[] emergeEnd = InstanceProtocol.ActionEnded(bossId);
                     double emergeSeconds = Game.Emerges.Seconds(variety);
+                    bool sent = await Game.SendWorldRecordsResult(viewer, bossId,
+                        () => [transition, emergeStart, emergeEnd],
+                        $"0x01ab Ryslatha 0x{bossId:x} emerges at ({pos.X}, {pos.Y}): Transitionable -> 2",
+                        still: () => !Stopped && Alive(boss));
+                    if (!sent) return false;
                     boss.BusyUntil = Math.Max(boss.BusyUntil, now + emergeSeconds);
-                    await Game.SendWorldRecords(runner, bossId, () => [transition, emergeStart, emergeEnd],
-                        $"0x01ab Ryslatha 0x{bossId:x} emerges at ({pos.X}, {pos.Y}): Transitionable -> 2");
-                    var origins = runner.Instance.World.MonsterOrigins;
-                    if (origins.TryGetValue(bossId, out var origin))
-                        origins[bossId] = origin with { Object = origin.Object with { TransitionState = 2 } };
+                    if (world.MonsterOrigins.TryGetValue(bossId, out var origin))
+                        world.MonsterOrigins[bossId] = origin with
+                        {
+                            Object = origin.Object with { TransitionState = 2 },
+                        };
                 }
-                else
+                else if (!await SetMonsterTransition(viewer, bossId, boss, 2,
+                    $"0x02bc Ryslatha 0x{bossId:x} emerges (Transitionable -> 2)"))
                 {
-                    await SetMonsterTransition(runner, bossId, boss, 2,
-                        $"0x02bc Ryslatha 0x{bossId:x} emerges (Transitionable -> 2)");
+                    return false;
                 }
             }
-            await EnsureBossBar(runner, bossId, boss);
+            emerged = true;
+            MarkPhaseCompleted(instance, PhaseKey, 0);
+            boss.EntranceGrace = false;
+            boss.Aggro = true;
+            boss.NonTargetable = boss.ProjectileUntargetable = false;
+            SetInvulnerable(viewer, bossId, boss, false, CannotBeDamagedBuff);
+            await EnsureBossBar(viewer, bossId, boss);
             Console.WriteLine($"[gateway] Ryslatha 0x{bossId:x}: all 3 nests destroyed; emerging from submerged state");
+            return true;
         }
 
         async Task StepNestParasites(Player runner, SpawnedMonster boss,
@@ -495,8 +547,12 @@ public sealed partial class RyslathaEncounter : IEncounter
                     }
                 }
             }
-            if (layEggsDaemonId == 0 || !area.Monsters.TryGetValue(layEggsDaemonId, out var existingEggDaemon) || !Alive(existingEggDaemon))
+            bool needEggDaemon = layEggsDaemonId == 0
+                || !area.Monsters.TryGetValue(layEggsDaemonId, out var existingEggDaemon)
+                || !Alive(existingEggDaemon);
+            if (needEggDaemon && now >= nextEggDaemonRetryAt)
             {
+                nextEggDaemonRetryAt = now + 2.0;
                 var spot = cachedMiddle ?? bossPos;
                 uint lid = await SpawnAdd(runner, LayEggsDaemon, boss.Level, spot, bossId, track: null,
                     friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
@@ -512,6 +568,7 @@ public sealed partial class RyslathaEncounter : IEncounter
                 if (lid != 0 && area.Monsters.TryGetValue(lid, out var ldm))
                 {
                     layEggsDaemonId = lid;
+                    nextEggDaemonRetryAt = 0;
                     ldm.ExcludedFromRemaining = true;
                     ldm.NonTargetable = ldm.ProjectileUntargetable = true;
                     SetInvulnerable(runner, lid, ldm, true, CannotBeDamagedBuff);
@@ -538,7 +595,9 @@ public sealed partial class RyslathaEncounter : IEncounter
                 for (int m = 0; m < causticMarkers.Count; m++)
                 {
                     var candidate = causticMarkers[m];
-                    if (!scenes.Contains(candidate.Id) || runner.Area.Delta.HasCreateFor(candidate.Id, runner)) continue;
+                    if (!scenes.Contains(candidate.Id)
+                        || runner.Area.Delta.HasCreateFor(candidate.Id, runner))
+                        continue;
                     bool covered = false;
                     for (int p = 0; p < pools.Count; p++)
                     {
@@ -583,7 +642,8 @@ public sealed partial class RyslathaEncounter : IEncounter
                 await SpawnEggCluster(runner, boss, targetSpot, 3, now, layEggsDaemonId);
         }
 
-        async Task SpawnEggCluster(Player runner, SpawnedMonster boss, (int X, int Y) aim, int count, double now, uint summonerId)
+        async Task SpawnEggCluster(Player runner, SpawnedMonster boss, (int X, int Y) aim,
+            int count, double now, uint summonerId)
         {
             var rng = Rng;
             for (int i = 0; i < count && eggs.Count < 6; i++)
@@ -599,7 +659,15 @@ public sealed partial class RyslathaEncounter : IEncounter
         async Task StepEggs(Player runner, SpawnedMonster boss, double now)
         {
             if (eggs.Count == 0) return;
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)).ToArray();
+            livingPlayers.Clear();
+            foreach (var p in runner.Frames.Players())
+            {
+                if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
+                    || !ReferenceEquals(p.Instance, runner.Instance))
+                    continue;
+                if (p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p))
+                    livingPlayers.Add(p);
+            }
             for (int i = eggs.Count - 1; i >= 0; i--)
             {
                 var egg = eggs[i];
@@ -608,15 +676,31 @@ public sealed partial class RyslathaEncounter : IEncounter
                     eggs.RemoveAt(i);
                     continue;
                 }
-                bool close = players.Any(p => Distance(p.Walk.Position(now), egg.At) <= 7);
+                bool close = false;
+                for (int pi = 0; pi < livingPlayers.Count; pi++)
+                {
+                    if (Distance(livingPlayers[pi].Walk.Position(now), egg.At) <= 7)
+                    {
+                        close = true;
+                        break;
+                    }
+                }
                 if (!close && now < egg.DetonateAt) continue;
                 eggs.RemoveAt(i);
                 await RetireMonsters(runner, [egg.Id]);
                 await SpawnTimedEffect(runner, effects, egg.At, EggExplodeArt, now + 1.2, scale: 1.2f);
                 pools.Add(new(egg.At, now + 5.5, 8.0));
                 var atk = Infesting(runner, boss, 6894, ElementalSpellAttack(boss, DamageType.Chaos, 1.15, 11));
-                foreach (var p in players)
-                    await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, egg.At) <= 11, () => !Stopped && Alive(boss));
+                for (int pi = 0; pi < livingPlayers.Count; pi++)
+                {
+                    var p = livingPlayers[pi];
+                    try
+                    {
+                        await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, egg.At) <= 11,
+                            () => !Stopped && Alive(boss));
+                    }
+                    catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+                }
             }
         }
 
@@ -636,14 +720,24 @@ public sealed partial class RyslathaEncounter : IEncounter
             }
             var (min, max) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (22, 32);
             double chaosDps = (min + max) * 0.42;
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)))
+            foreach (var p in runner.Frames.Players())
             {
+                if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
+                    || !ReferenceEquals(p.Instance, runner.Instance))
+                    continue;
+                if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p)) continue;
                 var exp = encounter.ExposureFor(p);
-                await ArenaHazards.Ground(p, exp, now, (at, _) =>
-                    pools.Any(z => Distance(at, z.At) <= z.Radius)
-                        ? DamagePacket.Of(DamageType.Chaos, chaosDps, chaosDps)
-                        : DamagePacket.Empty,
-                    () => !Stopped && Alive(boss));
+                try
+                {
+                    await ArenaHazards.Ground(p, exp, now, (at, _) =>
+                    {
+                        for (int i = 0; i < pools.Count; i++)
+                            if (Distance(at, pools[i].At) <= pools[i].Radius)
+                                return DamagePacket.Of(DamageType.Chaos, chaosDps, chaosDps);
+                        return DamagePacket.Empty;
+                    }, () => !Stopped && Alive(boss));
+                }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
             }
         }
 

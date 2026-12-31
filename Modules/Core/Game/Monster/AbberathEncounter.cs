@@ -83,13 +83,15 @@ internal sealed class AbberathEncounter : IEncounter
     EncounterMath Formulas => context.Formulas;
     EncounterRng Rng => context.Rng;
 
+    public bool NeedsBind => fight is { HasGates: true };
+
     /// <summary>Per-viewer state only: the arena gates are genuinely per-player blockers. The bar and scene markers
     /// are area broadcasts and stay in <see cref="Fight.Step"/>.</summary>
     public async Task Bind(Player viewer)
     {
-        if (viewer.Paused) return;
-        if (fight is not null)
-            await PresentGatesForPlayer(viewer, fight.AllGates);
+        if (viewer.Paused || fight is null) return;
+        try { await PresentGatesForPlayer(viewer, fight.AllGates); }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { }
     }
 
     public async Task Step(Player runner, double now)
@@ -124,9 +126,26 @@ internal sealed class AbberathEncounter : IEncounter
         player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
-    static bool HasBoss(Player player) =>
-        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Phase1 or Phase2)
-        || (player.Instance.HasState(PhaseFlag(PhaseKey, 0)) && !player.Instance.HasState(PhaseFlag(PhaseKey, 1)));
+    static bool HasBoss(Player player)
+    {
+        foreach (var m in player.Area.Monsters.Values)
+            if (m.Hostile && m.Variety?.Id is Phase1 or Phase2)
+                return true;
+        return player.Instance.HasState(PhaseFlag(PhaseKey, 0))
+            && !player.Instance.HasState(PhaseFlag(PhaseKey, 1));
+    }
+
+    static Player? LiveViewer(Player preferred, GameArea area)
+    {
+        if (ReferenceEquals(preferred.Area, area) && !preferred.Closed && !preferred.LeavingArea
+            && preferred.Connection.PlayerSent && !Program.OutputEnded(preferred))
+            return preferred;
+        foreach (var p in preferred.Instance.PlayersSnapshot)
+            if (ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea
+                && p.Connection.PlayerSent && !Program.OutputEnded(p))
+                return p;
+        return null;
+    }
 
     ArenaHazards.Exposure ExposureFor(Player player) =>
         burnExposures.TryGetValue(player, out var exposure) ? exposure : burnExposures[player] = new();
@@ -184,11 +203,13 @@ internal sealed class AbberathEncounter : IEncounter
         readonly List<(int X, int Y)> livingPlayerPositions = [];
 
         public IEnumerable<ArenaGate> AllGates => allGates;
+        public bool HasGates => allGates.Count > 0;
 
         uint p1Id, p2Id, p1RetiringId, hellfireDaemonId;
         (int X, int Y) lastBossPos, lastP1Pos;
         byte p1Level;
         bool gatesInit, p1Init, p1Retreated, p2Init, cleaned, stopped, p1Seen, p2Seen;
+        bool jumpOutMarkersBound, meteorAiMarkersBound, doorsUnlocked;
         double nextChaseAt, nextHoofAt, nextUpheavalAt, nextLeapAt, nextHellfireAt, nextAddAt, nextP2SpawnAt;
         double nextGauntletWaveAt, nextGauntletScanAt;
         double p1DoorUnlockAt = double.PositiveInfinity;
@@ -278,13 +299,15 @@ internal sealed class AbberathEncounter : IEncounter
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             // Base order: the old per-player Tick bound the jump-out markers before Step created the gates. Keep the
             // area broadcast once per frame and ahead of gatesInit, so a first engagement sends marker creates first.
-            if (jumpOutMarkers.Count > 0)
-                await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
-            if (meteorAiMarkers.Count > 0)
-                await BindSceneMarkers(runner, meteorAiMarkers, "[Abberath] meteor AI target");
+            if (!jumpOutMarkersBound && jumpOutMarkers.Count > 0)
+                jumpOutMarkersBound = await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
+            if (!meteorAiMarkersBound && meteorAiMarkers.Count > 0)
+                meteorAiMarkersBound = await BindSceneMarkers(runner, meteorAiMarkers, "[Abberath] meteor AI target");
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
-            hoofBurns.RemoveAll(b => now >= b.Ends);
+            for (int i = hoofBurns.Count - 1; i >= 0; i--)
+                if (now >= hoofBurns[i].Ends)
+                    hoofBurns.RemoveAt(i);
 
             if (!gatesInit)
             {
@@ -295,31 +318,40 @@ internal sealed class AbberathEncounter : IEncounter
                 // Keep DoorAbberathExterior unlocked until a living player engages inside the arena so a player who
                 // dies and respawns outside can always re-enter.
                 foreach (var gp in exteriorDoors)
-                    if (await CreateOrAdoptGate(runner, DoorExteriorType, gp, startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
+                    if (await CreateOrAdoptGate(runner, DoorExteriorType, gp,
+                        startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
                     {
                         exteriorGates.Add(g);
                         allGates.Add(g);
                     }
                 foreach (var gp in phase1Doors)
-                    if (await CreateOrAdoptGate(runner, DoorPhase1Type, gp, startLocked: !alreadyRetreated && !p2Defeated, lockedState: 1, unlockedState: 2) is { } g)
+                    if (await CreateOrAdoptGate(runner, DoorPhase1Type, gp,
+                        startLocked: !alreadyRetreated && !p2Defeated, lockedState: 1, unlockedState: 2) is { } g)
                     {
                         p1Gates.Add(g);
                         allGates.Add(g);
                     }
                 foreach (var gp in phase2Doors)
-                    if (await CreateOrAdoptGate(runner, DoorPhase2Type, gp, startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
+                    if (await CreateOrAdoptGate(runner, DoorPhase2Type, gp,
+                        startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
                     {
                         p2Gates.Add(g);
                         allGates.Add(g);
                     }
             }
 
+            if (cleaned && !doorsUnlocked)
+                doorsUnlocked = await UnlockAllGates(runner);
+
             await StepRetreatSequence(runner, now);
 
             // Look up Phase 1 by remembered id first; scan only when missing.
             SpawnedMonster? p1 = null;
-            if (p1Id != 0 && runner.Area.Monsters.TryGetValue(p1Id, out var cachedP1) && cachedP1.Hostile && cachedP1.Variety?.Id == Phase1)
+            if (p1Id != 0 && runner.Area.Monsters.TryGetValue(p1Id, out var cachedP1)
+                && cachedP1.Hostile && cachedP1.Variety?.Id == Phase1)
+            {
                 p1 = cachedP1;
+            }
             else
             {
                 foreach (var pair in runner.Area.Monsters)
@@ -368,8 +400,11 @@ internal sealed class AbberathEncounter : IEncounter
             // Look up Phase 2 AFTER Phase 1 retreat processing so a freshly spawned Phase 2 is seen immediately
             // and never mistaken for a defeated/missing Phase 2 body.
             SpawnedMonster? p2 = null;
-            if (p2Id != 0 && runner.Area.Monsters.TryGetValue(p2Id, out var cachedP2) && cachedP2.Hostile && cachedP2.Variety?.Id == Phase2)
+            if (p2Id != 0 && runner.Area.Monsters.TryGetValue(p2Id, out var cachedP2)
+                && cachedP2.Hostile && cachedP2.Variety?.Id == Phase2)
+            {
                 p2 = cachedP2;
+            }
             else
             {
                 foreach (var pair in runner.Area.Monsters)
@@ -412,31 +447,44 @@ internal sealed class AbberathEncounter : IEncounter
         {
             if (now >= p1DoorUnlockAt)
             {
-                p1DoorUnlockAt = double.PositiveInfinity;
-                foreach (var g in p1Gates) await SetGateLocked(runner, g, false);
+                if (LiveViewer(runner, area) is { } viewer)
+                {
+                    bool allUnlocked = true;
+                    foreach (var g in p1Gates)
+                        if (!await TrySetGateLocked(viewer, g, false))
+                            allUnlocked = false;
+                    if (allUnlocked)
+                        p1DoorUnlockAt = double.PositiveInfinity;
+                }
             }
             if (now >= p1RetireAt)
             {
-                p1RetireAt = double.PositiveInfinity;
-                uint retiring = p1RetiringId;
-                p1RetiringId = 0;
-                if (retiring != 0)
+                if (LiveViewer(runner, area) is { } viewer)
                 {
-                    if (area.Monsters.TryGetValue(retiring, out var m))
-                        SetInvulnerable(runner, retiring, m, false, CannotBeDamagedBuff);
-                    await RetireMonsters(runner, [retiring]);
+                    p1RetireAt = double.PositiveInfinity;
+                    uint retiring = p1RetiringId;
+                    p1RetiringId = 0;
+                    if (retiring != 0)
+                    {
+                        if (area.Monsters.TryGetValue(retiring, out var m))
+                            SetInvulnerable(viewer, retiring, m, false, CannotBeDamagedBuff);
+                        await RetireMonsters(viewer, [retiring]);
+                    }
                 }
             }
             if (now >= hellfireDaemonRetireAt)
             {
-                hellfireDaemonRetireAt = double.PositiveInfinity;
-                uint hid = hellfireDaemonId;
-                hellfireDaemonId = 0;
-                if (hid != 0)
+                if (LiveViewer(runner, area) is { } viewer)
                 {
-                    if (area.Monsters.TryGetValue(hid, out var dm))
-                        SetInvulnerable(runner, hid, dm, false, CannotBeDamagedBuff);
-                    await RetireMonsters(runner, [hid]);
+                    hellfireDaemonRetireAt = double.PositiveInfinity;
+                    uint hid = hellfireDaemonId;
+                    hellfireDaemonId = 0;
+                    if (hid != 0)
+                    {
+                        if (area.Monsters.TryGetValue(hid, out var dm))
+                            SetInvulnerable(viewer, hid, dm, false, CannotBeDamagedBuff);
+                        await RetireMonsters(viewer, [hid]);
+                    }
                 }
             }
         }
@@ -622,7 +670,8 @@ internal sealed class AbberathEncounter : IEncounter
             // Spawn Abberath2 in bossphase2.arm if not already present.
             await EnsurePhase2Spawned(runner, pos, resolvedLevel, now);
 
-            Console.WriteLine($"[gateway] Abberath Phase 1 retreated at {lifePct}% HP; retreat daemon & canyon gauntlet armed");
+            Console.WriteLine(
+                $"[gateway] Abberath Phase 1 retreated at {lifePct}% HP; retreat daemon & canyon gauntlet armed");
         }
 
         async Task StepCanyonGauntlet(Player runner, byte level, double now)
@@ -633,7 +682,8 @@ internal sealed class AbberathEncounter : IEncounter
             livingPlayerPositions.Clear();
             foreach (var p in runner.Frames.Players())
             {
-                if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent || !ReferenceEquals(p.Instance, runner.Instance))
+                if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
+                    || !ReferenceEquals(p.Instance, runner.Instance))
                     continue;
                 if (p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p))
                     livingPlayerPositions.Add(p.Walk.Position(now));
@@ -744,7 +794,8 @@ internal sealed class AbberathEncounter : IEncounter
         async Task CastHideRetreat(Player runner, SpawnedMonster boss, (int X, int Y) pos, double now)
         {
             if (jumpOutMarkers.Count == 0) return;
-            await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
+            if (!jumpOutMarkersBound)
+                jumpOutMarkersBound = await BindSceneMarkers(runner, jumpOutMarkers, "[Abberath] jump-out marker");
             // Do not emit 0x01ab (WorldOrder.First) targeting a marker created in the same lockstep frame (0x02bb WorldOrder.Last).
             var marker = jumpOutMarkers
                 .Where(m => Game.Scenes(runner).Contains(m.Id) && !runner.Area.Delta.HasCreateFor(m.Id, runner))
@@ -822,7 +873,8 @@ internal sealed class AbberathEncounter : IEncounter
                                 : WalkableNear(runner, (
                                     (int)Math.Round(aim.X + perpX * ((i - 2) * 9)),
                                     (int)Math.Round(aim.Y + perpY * ((i - 2) * 9))));
-                        await SpawnTimedEffect(runner, effects, drop, FireballSmallArt, now + 0.9 + i * 0.18, scale: 1.15f);
+                        await SpawnTimedEffect(runner, effects, drop, FireballSmallArt,
+                            now + 0.9 + i * 0.18, scale: 1.15f);
                         hits.Add(new(now + 0.85 + i * 0.18, p2Id, boss, drop, 10.5, atk, gen, CliffBombArt, 1.15f));
                     }
                     return;
@@ -892,8 +944,19 @@ internal sealed class AbberathEncounter : IEncounter
             hoofBurns.Add(new(pos, now + 4.5, 7.5));
             // Abberath's Fury fiery step explosion
             var atk = ElementalSpellAttack(boss, DamageType.Fire, 0.55, 8);
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)))
-                await ArenaHazards.Hit(p, id, boss, atk, at => Distance(at, pos) <= 8, () => !stopped && Alive(boss));
+            foreach (var p in runner.Frames.Players())
+            {
+                if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
+                    || !ReferenceEquals(p.Instance, runner.Instance))
+                    continue;
+                if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p)) continue;
+                try
+                {
+                    await ArenaHazards.Hit(p, id, boss, atk, at => Distance(at, pos) <= 8,
+                        () => !stopped && Alive(boss));
+                }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+            }
         }
 
         async Task StepBurnGround(Player runner, SpawnedMonster? source, double now)
@@ -901,7 +964,8 @@ internal sealed class AbberathEncounter : IEncounter
             if (hoofBurns.Count == 0 || source is null)
             {
                 foreach (var p in runner.Frames.Players())
-                    if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent && ReferenceEquals(p.Instance, runner.Instance)
+                    if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent
+                        && ReferenceEquals(p.Instance, runner.Instance)
                         && encounter.TryExposure(p, out var e))
                         e.Last = double.NaN;
                 return;
@@ -910,17 +974,22 @@ internal sealed class AbberathEncounter : IEncounter
             double burnDps = (min + max) * 0.45;
             foreach (var p in runner.Frames.Players())
             {
-                if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent || !ReferenceEquals(p.Instance, runner.Instance))
+                if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
+                    || !ReferenceEquals(p.Instance, runner.Instance))
                     continue;
                 if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p)) continue;
                 var exp = encounter.ExposureFor(p);
-                await ArenaHazards.Ground(p, exp, now, (at, _) =>
+                try
                 {
-                    for (int i = 0; i < hoofBurns.Count; i++)
-                        if (Distance(at, hoofBurns[i].At) <= hoofBurns[i].Radius)
-                            return DamagePacket.Of(DamageType.Fire, burnDps, burnDps);
-                    return DamagePacket.Empty;
-                }, () => !stopped);
+                    await ArenaHazards.Ground(p, exp, now, (at, _) =>
+                    {
+                        for (int i = 0; i < hoofBurns.Count; i++)
+                            if (Distance(at, hoofBurns[i].At) <= hoofBurns[i].Radius)
+                                return DamagePacket.Of(DamageType.Fire, burnDps, burnDps);
+                        return DamagePacket.Empty;
+                    }, () => !stopped);
+                }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
             }
         }
 
@@ -949,6 +1018,20 @@ internal sealed class AbberathEncounter : IEncounter
             }
         }
 
+        async Task<bool> UnlockAllGates(Player runner)
+        {
+            var viewer = LiveViewer(runner, area);
+            if (viewer is null) return false;
+            bool ok = true;
+            foreach (var g in exteriorGates)
+                if (!await TrySetGateLocked(viewer, g, false)) ok = false;
+            foreach (var g in p1Gates)
+                if (!await TrySetGateLocked(viewer, g, false)) ok = false;
+            foreach (var g in p2Gates)
+                if (!await TrySetGateLocked(viewer, g, false)) ok = false;
+            return ok;
+        }
+
         async Task Cleanup(Player runner)
         {
             cleaned = true;
@@ -958,9 +1041,7 @@ internal sealed class AbberathEncounter : IEncounter
             MarkPhaseCompleted(runner.Instance, PhaseKey, 1);
             hits.Clear();
             hoofBurns.Clear();
-            foreach (var g in exteriorGates) await SetGateLocked(runner, g, false);
-            foreach (var g in p1Gates) await SetGateLocked(runner, g, false);
-            foreach (var g in p2Gates) await SetGateLocked(runner, g, false);
+            doorsUnlocked = await UnlockAllGates(runner);
             List<uint> toRetire = [.. adds, .. gauntletAdds, .. gauntletDaemons];
             foreach (uint did in gauntletDaemons)
                 if (runner.Area.Monsters.TryGetValue(did, out var dm))
@@ -997,8 +1078,11 @@ internal sealed class AbberathEncounter : IEncounter
             gauntletDaemons.Clear();
             cliffDaemons.Clear();
             await ClearAllEffects(runner, effects);
-            foreach (var p in ActivePlayers(runner))
-                if (encounter.TryExposure(p, out var e)) e.Last = double.NaN;
+            foreach (var p in runner.Frames.Players())
+                if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent
+                    && ReferenceEquals(p.Instance, runner.Instance)
+                    && encounter.TryExposure(p, out var e))
+                    e.Last = double.NaN;
             Console.WriteLine("[gateway] Abberath defeated; canyon doors unlocked and hazards cleared");
         }
     }
