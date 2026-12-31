@@ -71,6 +71,8 @@ public sealed class BreachModule : IModule
         GameEvents.PlayerEntered.Add(id, player => BreachHub.OnPlayerEnteredAsync(module, player));
         // "Fertilising the Genesis Tree"'s counter (0x02d4) from the start of every area, not only after a Wombgift.
         GameEvents.PlayerEntered.Add(id, player => BreachHiveblood.SyncTreeFedAsync(player));
+        module.Lifetime.Own(GameEvents.PlayerLeaving.Add(id, BreachHub.OnPlayerLeavingAsync));
+        module.Lifetime.Own(GameEvents.TransferResolved.Add(id, BreachHub.OnTransferResolvedAsync));
         GameEvents.AreaTick.Add(id, _ => (player, _) => BreachHub.TickAsync(player));
 
         // Monastery of the Keepers World panel pin (0x0182) and /monastery (command 69).

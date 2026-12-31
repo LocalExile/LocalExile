@@ -193,14 +193,13 @@ public static class BreachHub
     static readonly ConditionalWeakTable<InstanceState, PortalState> MonasteryPortals = new();
     static readonly ConditionalWeakTable<GameArea, CoastIntroState> CoastIntros = new();
     static readonly ConditionalWeakTable<Player, SemaphoreSlim> CoastNpcGates = new();
+    const int MaxBrazierLineEntries = 1024;
     static readonly ConcurrentDictionary<string, int> BrazierLineByCharacter =
         new(StringComparer.OrdinalIgnoreCase);
 
     static StateMachineData? TreeStates, LockerStates, HideoutLockerStates, MudFlatsBlockerStates;
     static StateMachineData? MudFlatsBlockerExtrasNoBurnStates, MudFlatsBlockerExtrasStates, OutdoorBrazierOffStates;
     static StateMachineData?[] AcolyteMeditateStates = new StateMachineData?[3];
-    static IDisposable? TransferResolvedSubscription;
-    static IDisposable? PlayerLeavingSubscription;
     const string AcolyteStateKeyPrefix = "Breach.Acolytes.";
 
     /// <summary>Registers a <c>MonasteryPortal</c> spawned after a completed Breach Hive so clicking it enters
@@ -276,33 +275,48 @@ public static class BreachHub
         for (int i = 0; i < AcolyteMeditateSpecs.Length; i++)
             acolytes[i] = LoadStateMachine(AcolyteMeditateSpecs[i].Type);
         AcolyteMeditateStates = acolytes;
-        Interlocked.Exchange(ref TransferResolvedSubscription,
-            GameEvents.TransferResolved.Add("Breach", OnTransferResolvedAsync))?.Dispose();
-        Interlocked.Exchange(ref PlayerLeavingSubscription,
-            GameEvents.PlayerLeaving.Add("Breach", OnPlayerLeavingAsync))?.Dispose();
     }
 
-    static Task OnTransferResolvedAsync(Player player, PendingTransfer transfer, ControlResponse result)
+    internal static Task OnTransferResolvedAsync(Player player, PendingTransfer transfer, ControlResponse result)
     {
         _ = transfer;
         if (result.Ok || player.Closed)
+        {
             player.Instance?.ContentState.TryRemove(AcolyteStateKeyPrefix + player.Id, out _);
+            if (CoastIntros.TryGetValue(player.Area, out var coastState))
+            {
+                lock (coastState.Gate)
+                {
+                    coastState.BlockerSentTo.Remove(player.Id);
+                    coastState.NpcByPlayer.Remove(player.Id);
+                }
+            }
+        }
         return Task.CompletedTask;
     }
 
-    static Task OnPlayerLeavingAsync(Player player, string why)
+    internal static Task OnPlayerLeavingAsync(Player player, string why)
     {
         _ = why;
+        if (CoastIntros.TryGetValue(player.Area, out var coastState))
+        {
+            lock (coastState.Gate)
+            {
+                coastState.BlockerSentTo.Remove(player.Id);
+                if (player.Closed) coastState.NpcByPlayer.Remove(player.Id);
+            }
+        }
         if (player.Closed)
+        {
             player.Instance?.ContentState.TryRemove(AcolyteStateKeyPrefix + player.Id, out _);
+            BrazierLineByCharacter.TryRemove(CharacterName(player), out _);
+        }
         return Task.CompletedTask;
     }
 
     /// <summary>Clears cached weak-table state on hot-reload.</summary>
     public static void Clear()
     {
-        Interlocked.Exchange(ref TransferResolvedSubscription, null)?.Dispose();
-        Interlocked.Exchange(ref PlayerLeavingSubscription, null)?.Dispose();
         HubAreas.Clear();
         States.Clear();
         HideoutLockers.Clear();
@@ -584,13 +598,14 @@ public static class BreachHub
     static void PersistAcolytes(Player player, HubState state)
     {
         if (player.Instance is not { } instance) return;
-        if (state.Acolytes.Count == 0)
+        var live = state.Acolytes.Where(a => a.Id != 0).ToArray();
+        if (live.Length == 0)
         {
             instance.ContentState.TryRemove(AcolyteStateKeyPrefix + player.Id, out _);
             return;
         }
         instance.ContentState[AcolyteStateKeyPrefix + player.Id] =
-            string.Join(";", state.Acolytes.Select(a => $"{a.Type},{a.Id},{a.Exists}"));
+            string.Join(";", live.Select(a => $"{a.Type},{a.Id},{a.Exists}"));
     }
 
     static void RecoverAcolytes(Player player, HubState state)
@@ -663,11 +678,18 @@ public static class BreachHub
         }
     }
 
+    static bool IsOutputFailure(Player player, Exception ex) =>
+        ex is IOException or SocketException or ObjectDisposedException
+        || ((ex is OperationCanceledException or InvalidOperationException)
+            && (player.Closed || player.LeavingArea || Program.OutputEnded(player)
+                || player.Connection.Ended.Task.IsCompleted));
+
     static async Task EnsureBrazierCollisionAsync(Player player, HubAreaState areaState)
     {
         if (player.Closed || player.LeavingArea || areaState.BrazierId == 0
             || Interlocked.Exchange(ref areaState.BrazierCollisionRegistered, 1) != 0)
             return;
+        bool registered = false;
         var prevView = Program.ViewOf.Value;
         Program.ViewOf.Value = null;
         try
@@ -680,13 +702,14 @@ public static class BreachHub
                 : BrazierPlacement;
             await RegisterStationaryCollision(player, areaState.BrazierId, OutdoorBrazierOffType, brx, bry, brrot,
                 model: string.IsNullOrEmpty(brmodel) ? null : brmodel);
+            registered = true;
         }
-        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
-            or InvalidOperationException or OperationCanceledException)
+        catch (Exception ex) when (IsOutputFailure(player, ex)) { }
+        finally
         {
-            Interlocked.Exchange(ref areaState.BrazierCollisionRegistered, 0);
+            if (!registered) Interlocked.Exchange(ref areaState.BrazierCollisionRegistered, 0);
+            Program.ViewOf.Value = prevView;
         }
-        finally { Program.ViewOf.Value = prevView; }
     }
 
     static HubState? ResolveHubState(Player player)
@@ -701,8 +724,6 @@ public static class BreachHub
         if (areaState.TreeId == 0 && areaState.LockerId == 0 && areaState.BrazierId == 0)
             AdoptSharedHubObjects(player, areaState);
         if (areaState.TreeId == 0 && areaState.LockerId == 0 && areaState.BrazierId == 0) return null;
-        if (areaState.BrazierId != 0 && Volatile.Read(ref areaState.BrazierCollisionRegistered) == 0)
-            _ = EnsureBrazierCollisionAsync(player, areaState);
         var state = States.GetOrCreateValue(player);
         state.TreeId = areaState.TreeId;
         state.TreeAt = areaState.TreeAt;
@@ -718,9 +739,20 @@ public static class BreachHub
         return state;
     }
 
+    static async Task<HubState?> ResolveHubStateAsync(Player player)
+    {
+        var state = ResolveHubState(player);
+        if (state is { BrazierId: not 0 }
+            && HubAreas.TryGetValue(player.Area, out var areaState)
+            && Volatile.Read(ref areaState.BrazierCollisionRegistered) == 0)
+            await EnsureBrazierCollisionAsync(player, areaState);
+        return state;
+    }
+
     static async Task EnsureCoastIntroAsync(IModuleContext module, Player player)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        var startArea = player.Area;
         // Resolve persisted Coast intro state before allocating fresh IDs so late entrants after a hot-reload reuse
         // the existing blocker IDs and full room transforms.
         var areaState = ResolveCoastIntro(player) ?? CoastIntros.GetOrCreateValue(player.Area);
@@ -797,6 +829,7 @@ public static class BreachHub
             bool sentAll = true;
             foreach (var b in blockers)
             {
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, startArea)) return;
                 if (needSendCreate)
                 {
                     var comps = BlockerComponents(b.Type);
@@ -821,6 +854,7 @@ public static class BreachHub
                                 wake: true, awaitBirth: false);
                         }
                         finally { Program.ViewOf.Value = prevView; }
+                        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, startArea)) return;
                         if (sent) sentAny = true;
                         else sentAll = false;
                     }
@@ -829,7 +863,8 @@ public static class BreachHub
                     player.SetObjectBlocker(b.Id, b.X, b.Y, 4, false, collisionRadius: null,
                         blocks: () => !player.Character.HasQuestFlag(QfBarrierBurned), phased: false);
             }
-            if (needSendCreate && sentAny && sentAll)
+            if (needSendCreate && sentAny && sentAll
+                && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, startArea))
                 lock (areaState.Gate) areaState.BlockerSentTo.Add(player.Id);
         }
         PersistCoastIntro(player, areaState);
@@ -990,7 +1025,7 @@ public static class BreachHub
     static async Task SyncAcolytesAsync(Player player)
     {
         if (player.Closed || player.LeavingArea || PlayerOf(player).AreaId != HubAreaId) return;
-        if (ResolveHubState(player) is not { } state || state.Acolytes.Count == 0) return;
+        if (await ResolveHubStateAsync(player) is not { } state || state.Acolytes.Count == 0) return;
         if (state.AcolyteArea is null || !state.AcolyteArea.TryGetTarget(out var area)
             || !ReferenceEquals(area, player.Area))
             return;
@@ -1000,26 +1035,38 @@ public static class BreachHub
             if (player.Closed || player.LeavingArea) break;
             var a = state.Acolytes[i];
             int want = HasLeagueFlag(player, a.Lqf) ? 1 : 0;
-            if (want == a.Exists) continue;
+            if (a.Id != 0 && want == a.Exists) continue;
             // AcolyteMeditateGather01..03 only run DisableRendering() in create_state_exists_0 (no on_state_exists_1),
             // so recreate privately under a fresh id to reveal the meditating acolyte immediately.
-            var prevView = Program.ViewOf.Value;
-            Program.ViewOf.Value = player;
-            try
+            if (a.Id != 0)
             {
-                await global::Game.TrySendWorldRemoval(player, a.Id,
-                    $"0x02bd remove {a.Type.Split('/')[^1]} 0x{a.Id:x}");
+                var prevView = Program.ViewOf.Value;
+                Program.ViewOf.Value = player;
+                try
+                {
+                    await global::Game.TrySendWorldRemoval(player, a.Id,
+                        $"0x02bd remove {a.Type.Split('/')[^1]} 0x{a.Id:x}");
+                }
+                finally { Program.ViewOf.Value = prevView; }
+                player.RemoveBlocker(a.Id);
             }
-            finally { Program.ViewOf.Value = prevView; }
-            if (player.Closed || player.LeavingArea) break;
-            player.RemoveBlocker(a.Id);
+            if (player.Closed || player.LeavingArea)
+            {
+                state.Acolytes[i] = a with { Id = 0, Exists = 0 };
+                changed = true;
+                break;
+            }
             uint freshId = player.TakeObjectId();
             if (await SpawnPrivateAcolyteAsync(player, freshId, a.Type, a.Lqf, a.X, a.Y,
                     a.Rotation, a.Z, a.Model, want))
             {
-                state.Acolytes[i] = new(freshId, a.Type, a.Lqf, a.X, a.Y, a.Rotation, a.Z, a.Model, want);
-                changed = true;
+                state.Acolytes[i] = a with { Id = freshId, Exists = want };
             }
+            else
+            {
+                state.Acolytes[i] = a with { Id = 0, Exists = 0 };
+            }
+            changed = true;
         }
         if (changed) PersistAcolytes(player, state);
     }
@@ -1132,7 +1179,7 @@ public static class BreachHub
             return true;
         }
 
-        if (modPlayer.AreaId != HubAreaId || ResolveHubState(player) is not { } state) return false;
+        if (modPlayer.AreaId != HubAreaId || await ResolveHubStateAsync(player) is not { } state) return false;
 
         // 2. Monastery Wombgift Locker.
         if (state.LockerId != 0 && use.TargetId == state.LockerId)
@@ -1200,6 +1247,9 @@ public static class BreachHub
                         BrazierEasterEggLines[line], FunctionArg.Objects(player.Id));
                     if (sent)
                     {
+                        if (!BrazierLineByCharacter.ContainsKey(modPlayer.Character)
+                            && BrazierLineByCharacter.Count >= MaxBrazierLineEntries)
+                            BrazierLineByCharacter.Clear();
                         BrazierLineByCharacter[modPlayer.Character] = line;
                         await CallPrivateFunctionAsync(player, state.BrazierId, "disable");
                     }
@@ -1227,7 +1277,7 @@ public static class BreachHub
     public static async Task NotifyFruitGrownAsync(Player player, int totalHarvested)
     {
         if (player.Closed || player.LeavingArea || PlayerOf(player).AreaId != HubAreaId) return;
-        if (ResolveHubState(player) is not { TreeId: not 0 } state) return;
+        if (await ResolveHubStateAsync(player) is not { TreeId: not 0 } state) return;
         int maxFruit = Math.Clamp((CountTurnedInBodyParts(player) + 1) / 2, 1, FruitGrownFunctions.Length);
         int slot = ((Math.Max(1, totalHarvested) - 1) % maxFruit);
         string fn = FruitGrownFunctions[slot];
@@ -1467,7 +1517,7 @@ public static class BreachHub
         if (talk.Npc == NpcDreamer && !HasLeagueFlag(player, LqfBackroomTreeSeen))
         {
             await SetLeagueQuestFlags(player, [LqfBackroomTreeSeen]);
-            if (ResolveHubState(player) is { BrazierId: not 0 } hubState)
+            if (await ResolveHubStateAsync(player) is { BrazierId: not 0 } hubState)
                 await CallPrivateFunctionAsync(player, hubState.BrazierId, "PerClientActivation",
                     FunctionArg.Objects(player.Id));
             return true;

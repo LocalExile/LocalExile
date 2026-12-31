@@ -158,8 +158,10 @@ public sealed class ExpeditionModule : IModule
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, TownStashInteractionRange, out var walk,
                 centreRange: true, tolerance: tolerance))
             return false;
+        var startArea = player.Area;
         if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || !ReferenceEquals(player.Area, startArea)
             || !PlayerActionCurrent(player, walk.Action))
             return false;
         var pos = player.Walk.Position(AreaTime(player));
@@ -172,9 +174,10 @@ public sealed class ExpeditionModule : IModule
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
             || !IsExpeditionTown(player.Layout.Hash))
             return;
+        var startArea = player.Area;
         // PlayerEntered fires once per fresh client area load (private objects are not replayed when returning to the
         // same town GameArea), so create fresh private TownStash and TownDoodad* objects for this visit.
-        var state = new TownPropState { Area = new WeakReference<GameArea>(player.Area) };
+        var state = new TownPropState { Area = new WeakReference<GameArea>(startArea) };
         _townProps.AddOrUpdate(player, state);
         player.Instance?.ContentState.TryRemove(TownStashStateKeyPrefix + player.Id, out _);
 
@@ -190,7 +193,9 @@ public sealed class ExpeditionModule : IModule
 
         foreach (var o in roomObjects)
         {
-            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                || !ReferenceEquals(player.Area, startArea))
+                return;
 
             if (o.Type == ExpeditionLocker.TownLockerType)
             {
@@ -220,6 +225,7 @@ public sealed class ExpeditionModule : IModule
                         wake: true, awaitBirth: false);
                 }
                 finally { Program.ViewOf.Value = prevView; }
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, startArea)) return;
                 if (sent)
                 {
                     int size = Math.Max(0, stashInfo.Size);

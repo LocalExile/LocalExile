@@ -30,6 +30,15 @@ static class QuestObjectsFeature
         new("Metadata/Terrain/Act8/Area1/Objects/HiddenDoor_Switch",
             ["Positioned", "Transitionable", "BaseEvents", "Animated", "InteractionAction"],
             TransitionStates: 2, ObjectSize: 8, Blocking: false),
+        // Act 7 Vaal Causeway dart trap base type (absent from 3.29 client.db object_types; static=true stamps its
+        // statueturret_circlevine.ao Hull into the walk grid via BarStaticHull).
+        new("Metadata/Terrain/Act7/Area10/Traps/CausewayArrowTrap",
+            [
+                "Positioned", "Transitionable", "Animated", "Pathfinding",
+                "BaseEvents", "Stats", "Buffs", "Life", "Actor",
+            ],
+            TransitionStates: 2, ObjectSize: 4, Blocking: false,
+            Model: "Metadata/Terrain/Labyrinth/Traps/statueturret_circlevine.ao", Static: true),
     ];
 
     internal static void RegisterExtraOverlays(GameServer.Modding.IModuleContext module)
