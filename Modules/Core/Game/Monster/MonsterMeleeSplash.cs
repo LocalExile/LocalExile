@@ -79,7 +79,9 @@ public static partial class Game
                 if (ReferenceEquals(peer, player) && !player.Closed && !player.LeavingArea)
                 {
                     await MonsterDetachedAreaHit(player, id, m, attack, centre, radius, sequence,
-                        () => Still() && !player.Closed && !player.LeavingArea,
+                        () => Still() && !player.Closed && !player.LeavingArea
+                            && ReferenceEquals(player.Instance, instance)
+                            && ReferenceEquals(player.Area, area),
                         pathFrom: null, reaveFrom: null, hitOnce: [struck], covers: Covers, onTargetHit: Struck);
                     if (minionHit) await PublishMinionOutcomes(player);
                 }

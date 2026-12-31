@@ -6316,48 +6316,55 @@ public static partial class Game
         MeleeSplashStrike? splash = null;
         int release = 0;
         (int X, int Y)? doubleAt = null;
-        bool sent = await SendMonsterAction(player, id, m, action, () =>
-        {
-            // A monster removed and reattached under the same id no longer owns the original contact.
-            if (binding is not null && !ReferenceEquals(binding, m.Binding)) return null;
-            if (InGracePeriod(player)) return null;
-            // The contact time is the later of the projectile runtime's committed time (a buffered input cannot rewrite
-            // that history) and the connection clock: the runtime is not advanced at this gate, so its time can lag a
-            // clock read the life tick or a mortar landing already made, and the fortification and recent-hit trackers
-            // refuse to go backwards (review 2026-10-30: the refusal faulted the swing's task and the hit was lost).
-            double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
-            // A freeze that landed during the swing interrupts it.
-            if (MonsterActionFactor(m, now) == 0)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) frozen: its swing is cancelled");
-                return null;
-            }
-            // Yorishi's area-owned wall is armed on a landed hit (including a minion), never at the cast aim as well.
-            if (hammerAim is { } centre && a.Effect is int hammer && hammer != MercenaryVaalGlacialHammerEffect && !IsYorishiIcePrison(m, a))
-                SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
-            contact = player.Walk.Position(now);
-            if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);
-            var here = contact;
-            var from = m.Walk.Position(now);
-            if (arcMinion is uint relay)
-            {
-                if (!player.Area.Monsters.TryGetValue(relay, out var minion)
-                    || !IsArcMinion(minion, id, a.ArcMinionVarietyHash)) return null;
-                from = minion.Walk.Position(now);
-                if (Dist(here, from) > a.ArcMinionChainRange) return null;
-            }
-            outcome = arcMinion is null
-                ? CommitMonsterMeleeContact(player, id, m, a, now, contact, strikeAim, sequence, out splash)
-                : CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange: false, sequence: sequence);
-            if (hammerAim is not null && a.Effect == MercenaryVaalGlacialHammerEffect && outcome is not null)
-                SpawnVaalGlacialHammerRing(player, id, m, MercenaryVaalGlacialHammerEffect, contact);
-            if (outcome is { Blocked: false } && a.Effect == MercenaryDoubleStrike && a.Summon is not null
-                && !MonsterDamageSuppressed(m, now))
-                doubleAt = m.Walk.Position(now);
-            return outcome?.HitPacket;
-        }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null);
+        bool sent = false;
         try
         {
+            sent = await SendMonsterAction(player, id, m, action, () =>
+            {
+                // A monster removed and reattached under the same id no longer owns the original contact.
+                if (binding is not null && !ReferenceEquals(binding, m.Binding)) return null;
+                if (InGracePeriod(player)) return null;
+                // The contact time is the later of the projectile runtime's committed time (a buffered input cannot
+                // rewrite that history) and the connection clock: the runtime is not advanced at this gate, so its
+                // time can lag a clock read the life tick or a mortar landing already made, and the fortification
+                // and recent-hit trackers refuse to go backwards (review 2026-10-30: the refusal faulted the
+                // swing's task and the hit was lost).
+                double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
+                // A freeze that landed during the swing interrupts it.
+                if (MonsterActionFactor(m, now) == 0)
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) "
+                        + $"frozen: its swing is cancelled");
+                    return null;
+                }
+                // Yorishi's area-owned wall is armed on a landed hit (including a minion), never at the cast
+                // aim as well.
+                if (hammerAim is { } centre && a.Effect is int hammer
+                    && hammer != MercenaryVaalGlacialHammerEffect && !IsYorishiIcePrison(m, a))
+                    SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
+                contact = player.Walk.Position(now);
+                if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);
+                var here = contact;
+                var from = m.Walk.Position(now);
+                if (arcMinion is uint relay)
+                {
+                    if (!player.Area.Monsters.TryGetValue(relay, out var minion)
+                        || !IsArcMinion(minion, id, a.ArcMinionVarietyHash)) return null;
+                    from = minion.Walk.Position(now);
+                    if (Dist(here, from) > a.ArcMinionChainRange) return null;
+                }
+                outcome = arcMinion is null
+                    ? CommitMonsterMeleeContact(player, id, m, a, now, contact, strikeAim, sequence, out splash)
+                    : CommitMonsterHitLocked(player, id, m, a, now, here, from,
+                        checkRange: false, sequence: sequence);
+                if (hammerAim is not null && a.Effect == MercenaryVaalGlacialHammerEffect && outcome is not null)
+                    SpawnVaalGlacialHammerRing(player, id, m, MercenaryVaalGlacialHammerEffect, contact);
+                if (outcome is { Blocked: false } && a.Effect == MercenaryDoubleStrike && a.Summon is not null
+                    && !MonsterDamageSuppressed(m, now))
+                    doubleAt = m.Walk.Position(now);
+                return outcome?.HitPacket;
+            }, ServerTrace.Combat
+                ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null);
             if (sent && outcome is not null) await PresentMonsterHit(player, id, outcome);
             if (outcome is { Blocked: false, StunSeconds: > 0 } && a.Effect == MercenaryBoneshatter
                 && !MonsterDamageSuppressed(m, AreaTime(player)))
@@ -6369,7 +6376,9 @@ public static partial class Game
         }
         finally
         {
-            if (sent && outcome is not null) await MonsterMeleeSplash(player, splash);
+            // The splash follows the committed hit, not the send: a socket write that throws after the commit
+            // must still splash the other players and minions.
+            if (outcome is not null) await MonsterMeleeSplash(player, splash);
         }
         if (a.Effect == PietyArcEffect) await ChainPietyArc(player, id, m, release, sequence, a, contact);
     }

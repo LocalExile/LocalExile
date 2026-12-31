@@ -664,7 +664,7 @@ public static partial class MapTorment
         if (global::Game.MonsterSoulEaterSize(m) is not null || m.Mods.HeldBack)
         {
             // Drive reaches Show in its own area and QueueDerivedStats guards with ReferenceEquals, so the
-            // monster is in player.Area there; RefreshMark only checks the world is unchanged, taking the
+            // monster is in player.Area there; RefreshMark's caller only checks the world is unchanged, taking the
             // player as still being in the monster's area.
             var world = player.Area;
             world.Stats.Set(id, Stat.ActorScalePlusPct, global::Game.BerserkingScale(world, m, effects));
