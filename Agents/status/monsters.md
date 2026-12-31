@@ -295,7 +295,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Primal Viper's (Harvest devourer snake) spit trails chilled ground along its flight and leaves it where it
   ends, at an assumed 10% chill. On 3.29.3d the ground where a shot ended chilled the player; the trail along a
   shot's flight was not checked in the client.
-- Necromancers revive fallen monsters that they can raise (3.29.3d: five revived seen).
+- Necromancers revive fallen monsters that they can raise (3.29.3d: four revived seen).
   Docs: [11](../docs/protocol/11-skills.md) §6.
 - Monster Melee Splash hits the players and minions around the struck target (not checked in the client).
 - Berserking monsters grow faster, tougher, bigger and stronger as they lose Life

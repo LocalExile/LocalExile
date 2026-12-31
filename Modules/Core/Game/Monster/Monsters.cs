@@ -665,9 +665,10 @@ public static partial class Game
         var area = player.Area;
         var (kit, rejoin) = await MapEssences.Restored(player, variety, saved);
         if (!ReferenceEquals(player.Instance, instance) || !ReferenceEquals(player.Area, area)) return 0;
+        Task? link = null;
         Action<uint, SpawnedMonster>? admission = marks is null && rejoin is null ? null
-            : (id, m) => { marks?.Invoke(id, m); rejoin?.Invoke(id, m); };
-        return await (saved.Planned
+            : (id, m) => { marks?.Invoke(id, m); link = rejoin?.Invoke(id, m); };
+        uint monster = await (saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
                 extraMods: saved.Mods.Mods.Count == 0 && saved.Mods.Effects.Ids.Count > 0 ? saved.Mods : null,
@@ -693,6 +694,8 @@ public static partial class Game
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects
                     ? OwnedKit(player, variety, saved.Level, effects, saved.Mods.Effects) : null,
                 extraKit: kit));
+        if (link is not null) await link;
+        return monster;
     }
 
     // A saved own kit, rebuilt in its saved order: each entry keeps the actor skill id the client was told

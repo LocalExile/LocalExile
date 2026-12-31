@@ -328,10 +328,11 @@ public static partial class MapEssences
     }
 
     /// <summary>The essence spells of a saved released monster, for its re-creation, and the callback that links
-    /// the re-created monster, which has a new id, to its monolith again as it enters the area. The link is
-    /// written only when the area gate is released, so a save taken before then does not keep it: the essence
-    /// casts, buffs and drops find it by that id. <c>default</c> for any other monster.</summary>
-    internal static async Task<(IReadOnlyList<MonsterKitSkill>? Kit, Action<uint, SpawnedMonster>? Rejoin)>
+    /// the re-created monster, which has a new id, to its monolith again as it enters the area. RestoreMonster
+    /// awaits the link after the monster is admitted; the link is written only when the area gate is released and
+    /// the game rules are still current, so a save taken before then does not keep it: the essence casts, buffs
+    /// and drops find it by that id. <c>default</c> for any other monster.</summary>
+    internal static async Task<(IReadOnlyList<MonsterKitSkill>? Kit, Func<uint, SpawnedMonster, Task>? Rejoin)>
         Restored(Player player, MonsterCatalog.Variety variety, SavedMonster saved)
     {
         if (player.Instance is not { } instance || saved.ReleasedFromMonolith is not { } index) return default;
@@ -342,7 +343,7 @@ public static partial class MapEssences
         return (kit, (id, monster) =>
         {
             monster.ReleasedFromMonolith = index;
-            _ = LinkRestored(instance, area, index, id);
+            return LinkRestored(instance, area, index, id);
         });
     }
 
@@ -351,6 +352,8 @@ public static partial class MapEssences
         await area.Gate.WaitAsync();
         try
         {
+            // A module reload replaces the rules; a link the old rules write lands after the reload's own write.
+            if (!CurrentGameRules) return;
             var monoliths = area.Monoliths;
             if (monoliths is null || index < 0 || index >= monoliths.Count) return;
             // A copy, not an in-place index write: the essence ticks enumerate area.Monoliths without the
