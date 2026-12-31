@@ -28,6 +28,36 @@ public sealed class SanctumHub
     public static readonly (int X, int Y, float Angle) EntranceDoorSpot = (151, 161, 2 * MathF.PI - 1.5708f);
     const string AirlockDoorType = "Metadata/Terrain/Leagues/Sanctum/Objects/SanctumAirlockBlocker";
     const string AirlockDoorModel = "Metadata/Terrain/Theopolis/Reliquary/Feature/Shaper_thickwall_open_door_v01_01_shaperdoor.ao";
+    public const string FellshrineAreaId = "2_7_3";
+    const int LqfDiviniaIntro = 410;
+    const int LqfDiviniaSanctumUnlocked = 414;
+    public const string FellshrineBlockerType = "Metadata/Terrain/Leagues/Sanctum/Objects/SanctumFellshrineBlocker";
+    public const string FellshrineMarkerType = "Metadata/Terrain/Leagues/Sanctum/Objects/SanctumFellshrineMarker";
+    public const string FellshrineMarker2Type = "Metadata/Terrain/Leagues/Sanctum/Objects/SanctumFellshrineMarker2";
+    const string FellshrineBlockerKeyPrefix = "Sanctum.FellshrineBlocker.";
+    static readonly StateMachineData FellshrineBlockerStates = new([0], 0, ["open"]);
+    static readonly ObjectTypes.TypeOverlay[] FellshrineOverlays =
+    [
+        new(FellshrineBlockerType, ["Positioned", "BaseEvents", "Animated", "StateMachine"],
+            StateMachine: FellshrineBlockerStates, ObjectSize: 0, Blocking: false),
+        new(FellshrineMarkerType, ["Positioned", "BaseEvents"], ObjectSize: 0, Blocking: false),
+        new(FellshrineMarker2Type, ["Positioned", "BaseEvents"], ObjectSize: 0, Blocking: false),
+    ];
+
+    /// <summary>Registers <c>ObjectTypes</c> overlays for Act 7 Fellshrine Ruins Sanctum entrance objects
+    /// (<c>sanctum_entrance.arm</c>), owned by <paramref name="module"/> for clean hot-reload.</summary>
+    public static void RegisterFellshrineOverlays(IModuleContext module)
+    {
+        foreach (var overlay in FellshrineOverlays)
+            module.Lifetime.Own(ObjectTypes.RegisterOverlay(module.Manifest.Id, overlay));
+    }
+
+    sealed class FellshrineState
+    {
+        public WeakReference<GameArea>? Area;
+        public uint BlockerId;
+        public int Open;
+    }
     /// <summary>Grid distance from the door at which walking through it enters the Sanctum.</summary>
     const int DoorEnterRadius = 6;
 
@@ -56,9 +86,32 @@ public sealed class SanctumHub
     }
 
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<InstanceState, HubObjects> _hubs = new();
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, FellshrineState> _fellshrine = new();
 
     /// <summary>Module unload: the hubs' object records go (a reload clears the objects it finds, see EnsureHubObjects).</summary>
-    public void Clear() => _hubs.Clear();
+    public void Clear()
+    {
+        _hubs.Clear();
+        _fellshrine.Clear();
+    }
+
+    public void OnPlayerLeaving(Player player)
+    {
+        if (player.Closed)
+        {
+            _fellshrine.Remove(player);
+            player.Instance?.ContentState.TryRemove(FellshrineBlockerKeyPrefix + player.Id, out _);
+        }
+    }
+
+    public void OnTransferResolved(Player player, bool accepted)
+    {
+        if (accepted || player.Closed)
+        {
+            _fellshrine.Remove(player);
+            player.Instance?.ContentState.TryRemove(FellshrineBlockerKeyPrefix + player.Id, out _);
+        }
+    }
     readonly SanctumEncounter _encounter;
 
     public SanctumHub(SanctumEncounter encounter) => _encounter = encounter;
@@ -169,9 +222,15 @@ public sealed class SanctumHub
 
     public Task OnAreaPopulated(AreaPopulated area) => EnsureHubObjects(area.Player);
 
-    /// <summary>Spawns hub objects and sends the hub's target airlock for an active run (never opens the map in the Foyer).</summary>
+    /// <summary>Spawns hub objects and sends the hub's target airlock for an active run (never opens the map in the Foyer).
+    /// In Act 7 Fellshrine Ruins (<c>2_7_3</c>), spawns the authored <c>sanctum_entrance.arm</c> blocker and markers.</summary>
     public async Task OnPlayerEntered(Player player)
     {
+        if (player.Layout.Id == FellshrineAreaId)
+        {
+            await EnsureFellshrineEntranceAsync(player);
+            return;
+        }
         if (!SanctumTables.IsSanctumFoyerArea(player.Layout.Hash)) return;
         await EnsureHubObjects(player);
         // The Relic Locker and the Altar's first slots need SanctumIntroSeenRelicDevice (the client re-checks it).
@@ -180,6 +239,104 @@ public sealed class SanctumHub
         var run = _encounter.LoadRun(player);
         if (run is { Active: true } && SanctumWire.TargetAirlockHash(run) is { } airlock)
             await SanctumWire.SendHubAirlock(player, airlock);
+    }
+
+    static bool IsFellshrineSanctumOpen(Player player)
+    {
+        var lqfs = player.Character.LeagueQuestFlagsSnapshot();
+        return lqfs.Contains(LqfDiviniaIntro)
+            || lqfs.Contains(LqfDiviniaSanctumUnlocked)
+            || lqfs.Contains(SanctumRelicSlots.IntroComplete)
+            || lqfs.Contains(SanctumRelicSlots.SeenRelicDevice);
+    }
+
+    async Task EnsureFellshrineEntranceAsync(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        int open = IsFellshrineSanctumOpen(player) ? 1 : 0;
+        var state = new FellshrineState { Area = new WeakReference<GameArea>(player.Area), Open = open };
+        _fellshrine.AddOrUpdate(player, state);
+
+        var roomObjects = player.Layout.Level?.RoomObjects;
+        if (roomObjects is null || roomObjects.Count == 0) return;
+
+        foreach (var o in roomObjects)
+        {
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+            bool isBlocker = o.Type == FellshrineBlockerType;
+            if (!isBlocker && o.Type is not (FellshrineMarkerType or FellshrineMarker2Type)) continue;
+            if (QuestObjectTypes.Find(o.Type) is not { } info
+                || !QuestObject.CanSerialize(info.Components, isBlocker))
+                continue;
+
+            uint id = player.TakeObjectId();
+            string? model = isBlocker && !string.IsNullOrEmpty(o.Model) && o.Model != info.AnimatedModel ? o.Model : null;
+            var obj = new QuestObject(o.X, o.Y, info.Components, o.Rotation,
+                float.IsNaN(o.Z) ? null : o.Z, model)
+            {
+                StateMachine = isBlocker ? FellshrineBlockerStates.Set("open", open) : null,
+                Scale = float.IsFinite(o.Scale) && o.Scale > 0f ? o.Scale : 1f,
+                Flipped = o.Mirrored,
+            };
+            byte[] packet = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type), obj.Blob());
+            string label = isBlocker
+                ? $"0x02bb SanctumFellshrineBlocker 0x{id:x} at ({o.X}, {o.Y}), open={open}"
+                : $"0x02bb {o.Type.Split('/')[^1]} 0x{id:x} at ({o.X}, {o.Y})";
+            bool sent;
+            var prevView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try
+            {
+                sent = await SendWorldCreate(player, id, () => packet, label, wake: true, awaitBirth: false);
+            }
+            finally { Program.ViewOf.Value = prevView; }
+            if (sent && isBlocker)
+            {
+                state.BlockerId = id;
+                state.Open = open;
+                player.Instance.ContentState[FellshrineBlockerKeyPrefix + player.Id] = $"{id},{open}";
+            }
+        }
+    }
+
+    /// <summary>Live-transitions Act 7 Fellshrine Ruins <c>SanctumFellshrineBlocker</c> (<c>open: 0 -> 1</c>) as soon as
+    /// Divinia / Sanctum unlock flags are granted while the player is in <c>2_7_3</c>.</summary>
+    public async Task SyncFellshrineEntranceAsync(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || player.Layout.Id != FellshrineAreaId)
+            return;
+        if (!_fellshrine.TryGetValue(player, out var state) || state.BlockerId == 0
+            || state.Area is null || !state.Area.TryGetTarget(out var area) || !ReferenceEquals(area, player.Area))
+        {
+            if (player.Instance is not { } instance
+                || !instance.ContentState.TryGetValue(FellshrineBlockerKeyPrefix + player.Id, out var saved))
+                return;
+            var f = saved.Split(',');
+            if (f.Length != 2 || !uint.TryParse(f[0], out uint savedId) || !int.TryParse(f[1], out int savedOpen)
+                || !ReferenceEquals(player.Area.Delta.ViewerOf(savedId, player), player))
+                return;
+            state = new FellshrineState { Area = new WeakReference<GameArea>(player.Area), BlockerId = savedId, Open = savedOpen };
+            _fellshrine.AddOrUpdate(player, state);
+        }
+
+        int want = IsFellshrineSanctumOpen(player) ? 1 : 0;
+        if (want == state.Open) return;
+        state.Open = want;
+        player.Instance.ContentState[FellshrineBlockerKeyPrefix + player.Id] = $"{state.BlockerId},{want}";
+
+        var info = QuestObjectTypes.Find(FellshrineBlockerType);
+        int smIndex = info is null ? 3 : info.Components.ToList().IndexOf("StateMachine");
+        var prevView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            await SendWorldRecord(PlayerOf(player), state.BlockerId,
+                InstanceEntities.StateMachineUpdate(state.BlockerId, (byte)Math.Max(0, smIndex),
+                    FellshrineBlockerStates.Set("open", want)),
+                $"0x02bc SanctumFellshrineBlocker 0x{state.BlockerId:x} open={want}");
+        }
+        finally { Program.ViewOf.Value = prevView; }
     }
 
     /// <summary>Handles clicking the Relic Altar, Relic Locker, or Sanctum Entrance Door in the Foyer.</summary>
@@ -504,6 +661,11 @@ public sealed class SanctumHub
     public async Task<bool> OnNpcOption(NpcOption talk)
     {
         var player = talk.Player;
+        if (player.Layout.Id == FellshrineAreaId)
+        {
+            await SyncFellshrineEntranceAsync(player);
+            return false;
+        }
         if (!SanctumTables.IsSanctumFoyerArea(player.Layout.Hash)) return false;
 
         string opt = talk.Option ?? "";
