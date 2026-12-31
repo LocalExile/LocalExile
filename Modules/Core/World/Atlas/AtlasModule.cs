@@ -1677,6 +1677,8 @@ public static class AtlasFeature
             if (!stale) totalCost += perNode;
         }
         uint goldLeft = 0;
+        // Read before the clear: with no saved active preset, the first preset with nodes is the active one.
+        int activeBefore = ActivePresetOr(player, preset);
         var nextPresets = player.Character.AtlasPassives.Select((p, i) => i == preset ? new List<ushort>() : p).ToArray();
         string? error = Saves.Atomically(() =>
         {
@@ -1698,7 +1700,6 @@ public static class AtlasFeature
         int refunded = nodes.Count;
         nodes.Clear();
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0040 Atlas refund all preset {preset}: {refunded} node(s), {totalCost} gold paid");
-        int activeBefore = ActivePresetOr(player, preset);
         await SyncTreeFlags(player);
         if (totalCost > 0)
             await Send(player, InstanceEntities.Gold(goldLeft), $"0x02aa gold: {goldLeft} (Atlas refund all, {totalCost} paid)");
@@ -1733,6 +1734,8 @@ public static class AtlasFeature
             await SendAtlasSlots(player, "Atlas free reset refused: remove socketed jewels first");
             return;
         }
+        // Read before the clear: with no saved active preset, the first preset with nodes is the active one.
+        int activeBefore = ActivePresetOr(player, preset);
         var nextPresets = player.Character.AtlasPassives.Select((p, i) => i == preset ? new List<ushort>() : p).ToArray();
         Saves.Atomically(() =>
         {
@@ -1742,7 +1745,6 @@ public static class AtlasFeature
         int refunded = nodes.Count;
         nodes.Clear();
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0041 Atlas free reset preset {preset}: {refunded} node(s) cleared");
-        int activeBefore = ActivePresetOr(player, preset);
         await SyncTreeFlags(player);
         await SendAtlasSlots(player, "Atlas free reset");
         RunPresetChanged(player, preset, activeBefore);
