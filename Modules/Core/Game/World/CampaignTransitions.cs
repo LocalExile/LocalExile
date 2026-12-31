@@ -18,7 +18,8 @@ public static partial class Game
         byte OpenState = 2,
         byte FlagSyncState = 2,
         bool ScriptedOnEntry = true,
-        bool CustomComponentOrder = false);
+        bool CustomComponentOrder = false,
+        double OpenDelaySeconds = 0);
 
     static readonly CampaignTransitionSpec[] CampaignTransitionSpecs =
     [
@@ -32,6 +33,8 @@ public static partial class Game
         new("Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition", "1_4_7", "a5q1-UsedResonator"),
         new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_4_3", "a4q3-KilledKaom"),
         new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_5_2", "a4q4-KilledDaresso"),
+        new("Metadata/QuestObjects/Act7/TempleOfDecayEntrance", "2_7_11", "a7q7-DeliveredItems", OpenDelaySeconds: 9.3),
+        new("Metadata/QuestObjects/Sewers/SewersGrateTransition", "2_8_2_2", Quests.InstanceFlag("SewersGrateOpened")),
     ];
 
     static CampaignTransitionSpec? FindCampaignTransitionSpec(string? type, string? areaId)
@@ -183,6 +186,7 @@ public static partial class Game
         public string Area = "";
         public readonly Dictionary<uint, byte> DeliveredStates = [];
         public readonly Dictionary<uint, (byte State, string Why)> PendingStates = [];
+        public readonly Dictionary<uint, double> UnlockAfter = [];
     }
 
     static readonly RuleTable<Player, CampaignTransitionRuntime> CampaignTransitionRuntimes = new();
@@ -195,6 +199,7 @@ public static partial class Game
             state.Area = player.Layout.Id;
             state.DeliveredStates.Clear();
             state.PendingStates.Clear();
+            state.UnlockAfter.Clear();
         }
         return state;
     }
@@ -309,6 +314,7 @@ public static partial class Game
                 : AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, withComponents));
             runtime.DeliveredStates[id] = state;
             runtime.PendingStates.Remove(id);
+            runtime.UnlockAfter.Remove(id);
             var updated = ApplyCampaignTransitionState(withComponents, state);
             if (!ReferenceEquals(updated, transition) || !Equals(updated.TransitionState, transition.TransitionState)
                 || updated.Components is null && transition.Components is null)
@@ -338,6 +344,7 @@ public static partial class Game
         {
             runtime.DeliveredStates[id] = state;
             runtime.PendingStates.Remove(id);
+            runtime.UnlockAfter.Remove(id);
             player.ReplaceAreaTransition(id, updated);
             return true;
         }
@@ -347,6 +354,7 @@ public static partial class Game
         {
             runtime.DeliveredStates[id] = state;
             runtime.PendingStates.Remove(id);
+            runtime.UnlockAfter.Remove(id);
             player.ReplaceAreaTransition(id, updated);
             return true;
         }
@@ -408,6 +416,11 @@ public static partial class Game
         }
         runtime.DeliveredStates[id] = state;
         runtime.PendingStates.Remove(id);
+        var deliveredSpec = FindCampaignTransitionSpec(CampaignTransitionType(updated), player.Layout.Id);
+        if (deliveredSpec is { OpenDelaySeconds: > 0 } && before < deliveredSpec.OpenState && state >= deliveredSpec.OpenState)
+            runtime.UnlockAfter[id] = AreaTime(player) + deliveredSpec.OpenDelaySeconds;
+        else if (deliveredSpec is not null && state < deliveredSpec.OpenState)
+            runtime.UnlockAfter.Remove(id);
         player.ReplaceAreaTransition(id, updated);
         return true;
     }
@@ -440,7 +453,12 @@ public static partial class Game
             : transition.TransitionState is byte layoutState
                 ? AreaTransitionObject.NormalizeTransitionState(layoutState)
                 : (byte)1;
-        return CampaignTransitionIsOpen(transition, state, player.Layout.Id);
+        if (!CampaignTransitionIsOpen(transition, state, player.Layout.Id)) return false;
+        if (id != 0 && CampaignTransitionRuntimes.TryGetValue(player, out var runtime)
+            && runtime.Area == player.Layout.Id && runtime.UnlockAfter.TryGetValue(id, out double unlockAt)
+            && AreaTime(player) < unlockAt)
+            return false;
+        return true;
     }
 
     static bool IsFlagDeferredByTalk534(Player player, string flag)

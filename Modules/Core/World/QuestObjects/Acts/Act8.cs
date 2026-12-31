@@ -42,7 +42,10 @@ static class Act8Objects
 {
     public const string TituciusChest = "Metadata/Chests/QuestChests/Titucius/TituciusChest", AnkhChest = "Metadata/Chests/QuestChests/AnkhChest",
         GoddessFightStarter = "Metadata/QuestObjects/Act8/GoddessFightStarter", ClarissaQuay = "Metadata/NPC/Act8/ClarissaQuay",
+        SewersGrate = "Metadata/QuestObjects/Sewers/SewersGrate",
         SinDoedre = "Metadata/NPC/Act8/SinDoedre", SinYugul = "Metadata/NPC/Act8/SinYugul", SinSolarisLunaris = "Metadata/NPC/Act8/SinSolarisLunaris";
+    /// <summary>Instance-scoped state for Doedre's Cesspool's Loose Grate (opens both SewersGrate and SewersGrateTransition).</summary>
+    public static readonly string SewersGrateOpened = Quests.InstanceFlag("SewersGrateOpened");
 }
 
 /// <summary>
@@ -75,6 +78,8 @@ sealed class Act8 : Act
                 On.Seen(DoedresCesspool, Act8Monsters.Doedre, "a8q1-SeenBoss"),
                 On.Killed(DoedresCesspool, Act8Monsters.Doedre, "a8q1-KilledBoss"),
                 On.Appears(DoedresCesspool, Act8Monsters.Doedre, Act8Objects.SinDoedre, "SinDoedreReward"),
+                On.Object(DoedresCesspool, Act8Objects.SewersGrate, Act8Objects.SewersGrateOpened),
+                On.Used(DoedresCesspool, Act8Objects.SewersGrate, Act8Objects.SewersGrateOpened),
             },
             // a8q2 "Lunar Eclipse" (act8.md a8q2/a8q3): Dusk in The Lunaris Temple Level 2 (pietyfight_2_1.arm mapboss1) drops
             // the Moon Orb (wiki; the client's orb objects have spawners in no room); LunarisOrb.it: grant a8q2-HaveItem, remove
