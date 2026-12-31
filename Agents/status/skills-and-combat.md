@@ -284,13 +284,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
   end behind a walking target.
+- Vaal Power Siphon and Lightning Arrow totems fire once.
+  Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
+  [Doc](../docs/game/projectile-skills.md)
 - Not checked on the client: Vaal skill duration on Vaal Cleave's buffs, Vaal Lightning Warp's delay and a
   Mercenary's Vaal Lightning Trap ground. [11](../docs/protocol/11-skills.md)
 - Not checked on the client: area of effect widening Vaal Glacial Hammer's ice ring and Consecrated Path's ground,
   and Vaal Ice Shot's Mirage Sharpshooters standing in a half circle. [11](../docs/protocol/11-skills.md)
-- Vaal Power Siphon and Lightning Arrow totems fire once.
-  Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
-  [Doc](../docs/game/projectile-skills.md)
 - Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
   have server timing, repath and deadzone tiers, buff refresh and beam chaining.
   Held aim reaches release skills before the next frame.
@@ -361,7 +361,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dex evasion ceiling, RT/PT crit bans, dual-wield crit/reach, post-hit Melee Splash, and 33 ms cooldowns apply.
   Weapon swaps guard 250 ms cooldown, keep Vaal souls/min charges, and clear curses; MoM bleed and EB align.
   Hexproof hexes use zero effect with shared curse slots; SkillDotMore, exposure, blockable reflect, and totems run.
-  Blocked reflected or Thorns hits count as recent attack or spell blocks; the not-blocked chance is attack-only.
+  Blocked reflected or Thorns hits count as recent attack or spell blocks.
 - Server checks cover incoming debuffs, timed effects, impale retention, equipment conversions and tagged skill bonuses.
   Life costs include flat changes after conversion in both admission and skill updates. Live coverage is partial.
 - Opt-in compiled quantity formulas (`Formula`, `Quantities`, `CoreQuantities`, `fx_quantities`) preserve retail C#
@@ -1254,7 +1254,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Damage model: packets, conversion, ailments, penetration and player ES. Player ailments from ordinary hits,
   boss skills, ground and reflection share recent-freeze, automatic-flask and movement notifications.
   Native boss ailment chances and modifiers feed the ordinary hit application, with one avoidance roll per kind.
-  Boss-rule and self-inflicted ailments read the built avoidance stats, so shield and buff avoidance apply.
+  Boss-rule and self-inflicted ailments read the built avoidance stats, so buff avoidance applies.
   Docs: [20](../docs/protocol/20-damage.md),
   [Gambler](../docs/game/gambler.md), [Polytheist](../docs/game/polytheist.md).
 - Continuous life and mana recovery.

@@ -70,14 +70,12 @@ public static partial class Game
             vision = Math.Clamp(suppression, 0, int.MaxValue) * pct / 100;
         }
         long all = vision + stormshroud;
-        long shield = WeaponProfileFor(player, activeSet: true).Shield
-            ? stats.GetValueOrDefault(Stat.AvoidAilmentsPctWhileHoldingShield) : 0;
-        if (all == 0 && shield == 0) return;
-        AddTo(stats, Stat.AvoidAllElementalStatusPct, all + shield);
-        AddTo(stats, Stat.AvoidIgnitePct, all + shield);
-        AddTo(stats, Stat.AvoidChillPct, all + shield);
-        AddTo(stats, Stat.AvoidFreezePct, all + shield);
-        AddTo(stats, Stat.AvoidShockPct, vision + shield);
+        if (all == 0) return;
+        AddTo(stats, Stat.AvoidAllElementalStatusPct, all);
+        AddTo(stats, Stat.AvoidIgnitePct, all);
+        AddTo(stats, Stat.AvoidChillPct, all);
+        AddTo(stats, Stat.AvoidFreezePct, all);
+        AddTo(stats, Stat.AvoidShockPct, vision);
     }
 
     public static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,

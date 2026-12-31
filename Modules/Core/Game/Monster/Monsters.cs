@@ -6476,9 +6476,6 @@ public static partial class Game
                 bonus += cursedBlock;
             if (StatOf(Stat.BlockChancePctVsTauntedEnemies) is not 0 and var tauntedBlock && TauntedForHit(player, m, now))
                 bonus += tauntedBlock;
-            if (StatOf(Stat.ChanceToBlockAttackDamageIfNotBlockedRecentlyPct) is not 0 and var notBlockedBlock
-                && !player.RecentEvents.Happened(StatConditions.Blocked, now))
-                bonus += notBlockedBlock;
             if (bonus != 0)
                 blockChance = (int)Math.Clamp(blockChance + bonus, 0, Math.Max(0, player.Pools.BlockChanceMax));
         }
