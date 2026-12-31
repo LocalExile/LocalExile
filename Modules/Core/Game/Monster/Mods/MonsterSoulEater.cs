@@ -61,7 +61,7 @@ public static partial class Game
             area.Buffs.Clear(deadId, SoulEaterAuraRow, deadId, auraSource: true);
             area.Buffs.Clear(deadId, MinionSoulEaterBuffRow, deadId);
             if (MonsterSoulEaters.TryGetValue(dead, out var own)) own.Aura = false;
-            carriers?.RemoveAll(id => id == deadId);
+            carriers?.Remove(deadId);
         }
         if (!dead.Hostile || dead.SoulCounted) return;
         dead.SoulCounted = true;
@@ -117,6 +117,16 @@ public static partial class Game
             state.NextSummonAt = now + SkillsFor(players[0]).CooldownMs(SoulEaterPhantasmEffect, 1) / 1000d;
             SoulEaterSummons.GetValue(area, static _ => []).Add(new(id, new WeakReference<SpawnedMonster>(m), now));
         }
+    }
+
+    // At admission, under the admission lock: a carrier admitted after SeedSoulEaterCarriersLocked
+    // ran is listed with its state, so a death right after counts. The seed stays for a module reload.
+    public static void AdmitSoulEaterCarrierLocked(GameArea area, uint id, SpawnedMonster m)
+    {
+        if (Items?.Mods.ById(MonsterSoulEaterMod) is not { } mod || m.Dead || m.Life == 0
+            || !IsMonsterSoulEater(m, mod.Hash)) return;
+        MonsterSoulEaters.GetValue(m, static _ => new());
+        ListSoulEaterCarrierLocked(area, id, m);
     }
 
     static void ListSoulEaterCarrierLocked(GameArea area, uint id, SpawnedMonster m)

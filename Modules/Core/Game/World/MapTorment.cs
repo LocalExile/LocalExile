@@ -663,7 +663,9 @@ public static partial class MapTorment
         // replace the one the souls or Berserking growth gave.
         if (global::Game.MonsterSoulEaterSize(m) is not null || m.Mods.HeldBack)
         {
-            player.Area.Stats.Set(id, Stat.ActorScalePlusPct, global::Game.BerserkingScale(player.Area, m, effects));
+            // The GameArea the monster is in, not the player's current one.
+            var world = player.Area;
+            world.Stats.Set(id, Stat.ActorScalePlusPct, global::Game.BerserkingScale(world, m, effects));
             client.RemoveAll(c => c.Key == Stat.ActorScalePlusPct);
         }
         // The record a client that comes later is created from (SyncInstanceMonsters).

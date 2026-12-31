@@ -661,7 +661,10 @@ public static partial class Game
             m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
             m.RestoreAtEntry = saved.RestoreAtEntry;
         } : null;
+        var instance = player.Instance;
+        var area = player.Area;
         var (kit, rejoin) = await MapEssences.Restored(player, variety, saved);
+        if (!ReferenceEquals(player.Instance, instance) || !ReferenceEquals(player.Area, area)) return 0;
         Action<uint, SpawnedMonster>? admission = marks is null && rejoin is null ? null
             : (id, m) => { marks?.Invoke(id, m); rejoin?.Invoke(id, m); };
         return await (saved.Planned
@@ -1849,6 +1852,7 @@ public static partial class Game
             // Set revival rules before the monster enters either the active or the buried roster.
             if (hidden is not null) made.ProjectileUntargetable = made.EntranceGrace = true;
             onAdmission?.Invoke(id, made);
+            AdmitSoulEaterCarrierLocked(player.Area, id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             ShowHybridWidow(player.Area, id, variety);
             if (made.Binding is not null) player.MonsterAdmitted(id, made);

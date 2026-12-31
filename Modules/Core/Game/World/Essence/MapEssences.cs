@@ -328,9 +328,9 @@ public static partial class MapEssences
     }
 
     /// <summary>The essence spells of a saved released monster, for its re-creation, and the callback that links
-    /// the re-created monster, which has a new id, to its monolith again as it enters the area, so a save taken
-    /// from then on keeps the link: the essence casts, buffs and drops find it by that id. <c>default</c> for
-    /// any other monster.</summary>
+    /// the re-created monster, which has a new id, to its monolith again as it enters the area. The link is
+    /// written only when the area gate is released, so a save taken before then does not keep it: the essence
+    /// casts, buffs and drops find it by that id. <c>default</c> for any other monster.</summary>
     internal static async Task<(IReadOnlyList<MonsterKitSkill>? Kit, Action<uint, SpawnedMonster>? Rejoin)>
         Restored(Player player, MonsterCatalog.Variety variety, SavedMonster saved)
     {

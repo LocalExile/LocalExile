@@ -47,7 +47,7 @@ public static partial class Game
     }
 
     static void QueueMonsterMeleeSplashFor(Player player, MeleeSplashStrike strike) =>
-        ProjectilesFor(player).Enqueue(() => SendMonsterMeleeSplash(player, strike));
+        MonsterAreaAfter(player, strike.Area, 0, () => SendMonsterMeleeSplash(player, strike));
 
     // The null strike is taken out here, capturing nothing; the lambdas live in the inner method.
     static async Task MonsterMeleeSplash(Player player, MeleeSplashStrike? strike)
@@ -65,6 +65,9 @@ public static partial class Game
         if (!Still() || instance is null) return;
         foreach (var peer in AreaPlayersIn(instance, area))
         {
+            // Re-checked inside the loop: an earlier peer's await may have moved this one.
+            if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance)
+                || !ReferenceEquals(peer.Area, area)) continue;
             bool Covers(object target, (int X, int Y) at) =>
                 MeleeSplash.InRange(radius, Dist(at, centre),
                     target is SpawnedMonster body ? LivingCollision.Size(body) : LivingCollision.PlayerSize)
