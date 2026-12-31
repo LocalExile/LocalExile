@@ -104,25 +104,38 @@ public static class AncientSculptorStatues
     static async Task Place(Player player, InstanceState instance, ServerLevels.Level level,
         Watch watch, string spawner)
     {
-        if (watch.Missing.Contains(spawner))
-            return;
-        if (level.TileMonsterObjects.FirstOrDefault(o => o.Type == spawner) is not { } at)
+        // One Place per spawner at a time, as Step brackets the statue create: the send writes
+        // SceneObjects only after it returns, so a runner that changes mid-send must not create
+        // a second spawner. Cleared in finally, so a refused or thrown send leaves the next
+        // tick free to try again.
+        var placing = $"AncientSculptor.Placing.{spawner}";
+        if (!instance.SetState(placing)) return;
+        try
         {
-            watch.Missing.Add(spawner);
-            if (watch.Reported.Add(spawner))
-                Console.WriteLine($"[gateway] Ancient Sculptor: no {spawner} in {player.Layout.Id}");
-            return;
+            if (watch.Missing.Contains(spawner))
+                return;
+            if (level.TileMonsterObjects.FirstOrDefault(o => o.Type == spawner) is not { } at)
+            {
+                watch.Missing.Add(spawner);
+                if (watch.Reported.Add(spawner))
+                    Console.WriteLine($"[gateway] Ancient Sculptor: no {spawner} in {player.Layout.Id}");
+                return;
+            }
+            uint id = player.TakeObjectId();
+            float scale = at.Scale > 0 && float.IsFinite(at.Scale) ? at.Scale : 1f;
+            float? height = float.IsFinite(at.Z) && at.Z != 0 ? at.Z : null;
+            byte[] blob = LabyrinthTrials.Blob(Components, at.Model, at.X, at.Y, at.Rotation, scale,
+                LabyrinthTrials.Closed, height, blockage: true, blocked: false);
+            if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(spawner), blob),
+                    $"0x02bb statue spawner 0x{id:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
+                instance.World.SceneObjects[spawner] = (id, spawner,
+                    new(at.X, at.Y, [], at.Rotation, height, TransitionState: LabyrinthTrials.Closed));
         }
-        uint id = player.TakeObjectId();
-        float scale = at.Scale > 0 && float.IsFinite(at.Scale) ? at.Scale : 1f;
-        float? height = float.IsFinite(at.Z) && at.Z != 0 ? at.Z : null;
-        byte[] blob = LabyrinthTrials.Blob(Components, at.Model, at.X, at.Y, at.Rotation, scale,
-            LabyrinthTrials.Closed, height, blockage: true, blocked: false);
-        if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
-                InstanceEntities.ObjectTypeHash(spawner), blob),
-                $"0x02bb statue spawner 0x{id:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
-            instance.World.SceneObjects[spawner] = (id, spawner,
-                new(at.X, at.Y, [], at.Rotation, height, TransitionState: LabyrinthTrials.Closed));
+        finally
+        {
+            instance.ClearState(placing);
+        }
     }
 
     // With two map bosses, either one at half life wakes them.
