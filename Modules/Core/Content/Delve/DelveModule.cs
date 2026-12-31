@@ -1396,6 +1396,11 @@ public sealed partial class DelveModule : IModule
                 .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
                 .Where(o => o.X >= cell.X && o.X < cell.X + 575 && o.Y >= cell.Y && o.Y < cell.Y + 575)
                 .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
+        if (node is null)
+            // The ??= below picks the first DelveNode anywhere, not one in the Anchor
+            // cell: startBiome then describes a cell the gate does not stand next to,
+            // so the caller must place the hub model, not the biome-0 mine tileset.
+            startBiome = byte.MaxValue;
         node ??= level.RoomObjects.Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
             .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
         if (node is not { } n) return null;
