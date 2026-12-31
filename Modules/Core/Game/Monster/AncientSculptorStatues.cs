@@ -47,7 +47,7 @@ public static class AncientSculptorStatues
         public uint[] Bosses = [];
         public bool Searched;
         public readonly HashSet<string> Reported = [];
-        // Spawner types the layout does not place, so Place need not search for them again.
+        // Spawner types the layout does not place, or whose statue cannot be created.
         public readonly HashSet<string> Missing = [];
     }
 
@@ -88,7 +88,7 @@ public static class AncientSculptorStatues
     static bool StillRuns(Player player, InstanceState instance) => CurrentGameWork && !player.Closed
         && !player.LeavingArea && ReferenceEquals(player.Instance, instance) && IsMonsterRunner(player);
 
-    // Done when each spawner is Open, or Missing (Place has looked for both types).
+    // Done when each spawner is Open, or Missing: layout does not place it or its statue cannot be created.
     static bool Settled(Player player, Watch watch)
     {
         foreach (var statue in Statues)
@@ -158,6 +158,7 @@ public static class AncientSculptorStatues
         (int Effect, int Row, string Spawning, string Spawner, string Statue) statue, string level)
     {
         var instance = player.Instance;
+        if (watch.Missing.Contains(statue.Spawner)) return;
         var scenes = instance.World.SceneObjects;
         if (!scenes.TryGetValue(statue.Spawner, out var pedestal)) return;
         var at = pedestal.Object;
@@ -169,6 +170,7 @@ public static class AncientSculptorStatues
             {
                 if (watch.Reported.Add(statue.Statue))
                     Console.WriteLine($"[gateway] Ancient Sculptor: {statue.Statue} cannot be created");
+                watch.Missing.Add(statue.Spawner);
                 return;
             }
             // Two states: being created (here, one runner at a time) and standing (the spawner's
