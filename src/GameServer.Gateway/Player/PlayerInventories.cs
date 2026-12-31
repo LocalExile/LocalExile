@@ -163,6 +163,8 @@ public sealed partial class PlayerInventories
     long _mutations;
     (byte Row, InventoryItem Item)[]? _equipmentSnapshot;
     long _equipmentSnapshotMutation = -1;
+    (byte Row, uint ItemId, int Socket, Item Gem)[]? _socketedGemPlaces;
+    long _socketedGemPlacesMutation = -1;
 
     /// <summary>How many times the items' content changed: a reader that saw the count sees whether they changed. A charge
     /// count changed by <see cref="ChangeUnsaved"/> is not counted, not even when <see cref="SaveUnsaved()"/> writes it:
@@ -1011,9 +1013,34 @@ public sealed partial class PlayerInventories
     public IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> SocketedGemPlaces()
     {
         lock (_lock)
-            return [.. SocketedGemRows.SelectMany(r => (_items.TryGetValue(r, out var l) ? l : []).Select(i => (Row: r, Item: i)))
-                .SelectMany(x => x.Item.Item.Sockets.Select((s, socket) => (x.Row, x.Item.Id, socket, s.Gem, s.Colour)).Where(g => g.Colour is not (SocketColour.Abyss or SocketColour.Delve) && g.Gem is not null)
-                    .Select(g => (g.Row, g.Id, g.socket, g.Gem!)))];
+        {
+            long version = Interlocked.Read(ref _mutations);
+            if (_socketedGemPlaces is not null && _socketedGemPlacesMutation == version) return _socketedGemPlaces;
+            int count = 0;
+            foreach (byte row in SocketedGemRows)
+                if (_items.TryGetValue(row, out var list))
+                    foreach (var entry in list)
+                        foreach (var s in entry.Item.Sockets)
+                            if (s.Colour is not (SocketColour.Abyss or SocketColour.Delve) && s.Gem is not null)
+                                count++;
+            _socketedGemPlacesMutation = version;
+            if (count == 0) return _socketedGemPlaces = [];
+            var result = new (byte Row, uint ItemId, int Socket, Item Gem)[count];
+            int at = 0;
+            foreach (byte row in SocketedGemRows)
+                if (_items.TryGetValue(row, out var list))
+                    foreach (var entry in list)
+                    {
+                        var sockets = entry.Item.Sockets;
+                        for (int socket = 0; socket < sockets.Count; socket++)
+                        {
+                            var s = sockets[socket];
+                            if (s.Colour is not (SocketColour.Abyss or SocketColour.Delve) && s.Gem is not null)
+                                result[at++] = (row, entry.Id, socket, s.Gem);
+                        }
+                    }
+            return _socketedGemPlaces = result;
+        }
     }
 
     /// <summary>Whether any gem socketed in <see cref="GemExperienceRows"/> matches <paramref name="predicate"/>, without allocating.</summary>

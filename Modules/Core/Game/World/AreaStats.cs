@@ -30,7 +30,7 @@ public static partial class Game
     // here and only a skill's own base (gem quality) goes in when the skill's stats are laid over. SkillArea.Increased
     // sums both forms; with the player's base still in, every area skill counted it twice.
     public static Dictionary<uint, int> AreaPlayerStats(Player player) =>
-        SkillArea.WithoutPlayerBase(FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2), SkillArea.BaseIncreased);
+        SkillArea.WithoutPlayerBase(new(CharacterPlayerStats(player)), SkillArea.BaseIncreased);
 
     // The stats every player skill's area reads: the player's stats without their base increased area (AreaPlayerStats,
     // or the snapshot a caller already holds with that base taken out the same way), the skill's own stats laid over, and
@@ -40,11 +40,62 @@ public static partial class Game
     public static Dictionary<uint, int> SkillAreaStats(Player player, IReadOnlyDictionary<uint, int> own, int effect,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        var stats = MergeSkillStats(playerStats is null ? AreaPlayerStats(player)
-            : SkillArea.WithoutPlayerBase(new(playerStats), SkillArea.BaseIncreased), own);
+        var stats = playerStats is null ? AreaPlayerStats(player)
+            : SkillArea.WithoutPlayerBase(new(playerStats), SkillArea.BaseIncreased);
+        MergeSkillStatsInto(stats.GetValueOrDefault, (key, value) => stats[key] = value, own);
         ResolveSkillAreaStats(player, own, effect, stats, stats.GetValueOrDefault,
             (key, value) => stats[key] = value, key => stats.Remove(key));
         return stats;
+    }
+
+    // Read-only overlay for callers that only query area stats (SkillRadius) without copying the full player stat map.
+    static AreaStatOverlay SkillAreaStatOverlay(Player player, IReadOnlyDictionary<uint, int> own, int effect,
+        IReadOnlyDictionary<uint, int>? playerStats = null)
+    {
+        var overlay = new AreaStatOverlay(playerStats ?? CharacterPlayerStats(player), own.Count + 8);
+        MergeSkillStatsInto(overlay.GetValueOrDefault, overlay.Set, own);
+        ResolveSkillAreaStats(player, own, effect, overlay, overlay.GetValueOrDefault, overlay.Set, overlay.Remove);
+        return overlay;
+    }
+
+    sealed class AreaStatOverlay(IReadOnlyDictionary<uint, int> baseStats, int capacity)
+        : IReadOnlyDictionary<uint, int>
+    {
+        readonly Dictionary<uint, int> written = new(capacity);
+        HashSet<uint>? removed;
+
+        public void Set(uint key, int value) { removed?.Remove(key); written[key] = value; }
+        public void Remove(uint key) { written.Remove(key); (removed ??= []).Add(key); }
+
+        public int GetValueOrDefault(uint key) => TryGetValue(key, out int value) ? value : 0;
+        public bool TryGetValue(uint key, out int value)
+        {
+            if (written.TryGetValue(key, out value)) return true;
+            if (key == SkillArea.BaseIncreased || (removed is not null && removed.Contains(key)))
+            {
+                value = 0;
+                return false;
+            }
+            return baseStats.TryGetValue(key, out value);
+        }
+
+        public bool ContainsKey(uint key) => TryGetValue(key, out _);
+        public int this[uint key] => TryGetValue(key, out int value) ? value : throw new KeyNotFoundException();
+
+        IEnumerable<KeyValuePair<uint, int>> Entries()
+        {
+            foreach (var kv in written) yield return kv;
+            foreach (var kv in baseStats)
+                if (kv.Key != SkillArea.BaseIncreased && !written.ContainsKey(kv.Key)
+                    && (removed is null || !removed.Contains(kv.Key)))
+                    yield return kv;
+        }
+
+        public IEnumerable<uint> Keys => Entries().Select(kv => kv.Key);
+        public IEnumerable<int> Values => Entries().Select(kv => kv.Value);
+        public int Count => Entries().Count();
+        public IEnumerator<KeyValuePair<uint, int>> GetEnumerator() => Entries().GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     // The same area projection over a skill's dependency-tracked stat map, reading the player's base stats without
@@ -166,11 +217,8 @@ public static partial class Game
 
     // A player skill's radius in cells from baseRadius (its own active_skill_base_radius_+ added), through SkillAreaStats.
     public static int SkillRadius(Player player, int baseRadius, IReadOnlyDictionary<uint, int> own, bool spell, int effect,
-        IReadOnlyDictionary<uint, int>? playerStats = null)
-    {
-        var stats = SkillAreaStats(player, own, effect, playerStats);
-        return SkillArea.Radius(baseRadius, key => stats.GetValueOrDefault(key), spell);
-    }
+        IReadOnlyDictionary<uint, int>? playerStats = null) =>
+        SkillArea.Radius(baseRadius, SkillAreaStatOverlay(player, own, effect, playerStats).GetValueOrDefault, spell);
 
     // Non-player actors (mercenaries, minions) keep base_skill_area_of_effect_+% directly in caster stats and must not
     // inherit the player's weapons, stationary walk timer, death bonuses, or light radius.

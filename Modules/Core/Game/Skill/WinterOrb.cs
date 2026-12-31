@@ -482,25 +482,33 @@ static partial class Game
     /// </summary>
     internal static async Task WinterOrbVolley(Player player, WinterOrbRuntime runtime)
     {
+        if (runtime.Stages <= 0) return;
         ushort skillId = runtime.SkillId;
         ushort sequence = runtime.Sequence;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         if (gem.Name is null || gem.Effect != runtime.Gem.Effect) return;
-        var source = SupportedSkill(player, skillId);
         int epoch = player.ProjectileEpoch;
-        (int X, int Y) from;
-        List<(uint Id, (int X, int Y) At)> targets;
         double now = ProjectileWorldTime(player);
-        from = player.Walk.Position(now);
-        targets = [.. player.Area.Monsters
-            .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null)
-            .Select(e => (e.Key, At: e.Value.Walk.Position(now)))
-            .Select(e => (e.Key, e.At, Distance: Dist(e.At, from)))
-            .Where(e => e.Distance <= SystemSettings.Default.ProjectileMaximumRangeCells)
-            .OrderBy(e => e.Distance)
-            .Select(e => (e.Key, e.At))];
-        if (targets.Count == 0) return;
-        if (runtime.Stages <= 0) return;
+        var from = player.Walk.Position(now);
+        double maxRange = SystemSettings.Default.ProjectileMaximumRangeCells;
+        List<((int X, int Y) At, double Distance, int Order)>? targets = null;
+        int order = 0;
+        foreach (var e in player.Area.Monsters)
+        {
+            var m = e.Value;
+            if (!m.Hostile || m.Dead || m.Life <= 0 || m.OwnerId is not null) continue;
+            var at = m.Walk.Position(now);
+            double distance = Dist(at, from);
+            if (!double.IsFinite(distance) || distance > maxRange) continue;
+            (targets ??= []).Add((at, distance, order++));
+        }
+        if (targets is null) return;
+        if (targets.Count > 1)
+            targets.Sort(static (a, b) =>
+            {
+                int cmp = a.Distance.CompareTo(b.Distance);
+                return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
+            });
         var session = ProjectilesFor(player);
         (int X, int Y)? anchor = null;
         foreach (var target in targets)
@@ -510,6 +518,7 @@ static partial class Game
                 break;
             }
         if (anchor is not { } aim) return;
+        var source = SupportedSkill(player, skillId);
         // Counted once per volley through the general projectile path, on the player's sheet laid over the skill's own,
         // so additional projectiles, the count gate and the single-projectile cap apply as they do for other skills.
         // One SupportedSkill per volley: the count lambda used to call it once per key the general path queries.
