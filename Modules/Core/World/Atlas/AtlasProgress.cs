@@ -27,6 +27,9 @@ public static class AtlasProgress
         public bool IsUniqueMap { get; init; }
         public bool RequiresSpecificItem { get; init; }
         public bool IsNightmareMap { get; init; }
+        /// <summary>The node has a bonus objective (<c>AtlasNode.__col29</c>, the 100 regular maps). The client counts
+        /// every node in its bonus set as an Atlas Objective (0x1409938b0), so only these are sent as bonus-completed.</summary>
+        public bool HasBonusObjective { get; init; }
         /// <summary>True when Maven can witness this Atlas node for Atlas1..5 invitations (<c>AtlasNode.__col28</c>).</summary>
         public bool IsWitnessable { get; init; }
         public int Region { get; init; } = -1;
@@ -365,7 +368,7 @@ public static class AtlasProgress
         foreach (var node in Maps)
         {
             if (completed.Contains(node.Id)) SetBit(revealed, node.Row);
-            if (bonusCompleted.Contains(node.Id)) SetBit(done, node.Row);
+            if (node.HasBonusObjective && bonusCompleted.Contains(node.Id)) SetBit(done, node.Row);
         }
         // The client draws each quadrant extension only when its Voidstone socket is in the first mask.
         foreach (var corner in Loaded.VoidstoneCorners)
@@ -486,10 +489,10 @@ public static class AtlasProgress
     public const byte NodePointFlag = 0x01;
 
     /// <summary>S→C 0x1a4: u16 BE AtlasNode HASH16, u8 tangleCount (+0xc408), u8 cleansingCount (+0xc409),
-    /// u8 flags (bit 0: <see cref="NodePointFlag"/>, bit 1: bonus completed, bit 2: Maven witnessed).</summary>
+    /// u8 flags (bit 0: <see cref="NodePointFlag"/>, bit 1: bonus completed, only on a <see cref="Node.HasBonusObjective"/> node, bit 2: Maven witnessed).</summary>
     public static byte[] NodeMessage(Node node, bool bonus = true, bool witnessed = false, byte tangleCount = 0, byte cleansingCount = 0) =>
         [0x01, 0xa4, (byte)(node.Hash16 >> 8), (byte)node.Hash16, tangleCount, cleansingCount,
-            (byte)((bonus ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
+            (byte)((bonus && node.HasBonusObjective ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
 
     static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea,
         IReadOnlyList<(int Row, int Region, int[] Connections)> VoidstoneCorners) Load(string folder)
@@ -609,6 +612,7 @@ public static class AtlasProgress
                 IsUniqueMap = isUnique,
                 RequiresSpecificItem = requiresSpecific,
                 IsNightmareMap = isNightmare,
+                HasBonusObjective = isNormalBonus,
                 IsWitnessable = isWitnessable,
                 Region = atlasRow.IntOrNull("Region") ?? -1,
                 ConnectionRows = [.. atlasRow.Ints("Connections")],

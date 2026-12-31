@@ -82,7 +82,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Atlas progress (2026-11-29): killing the map's final WorldAreas boss completes its AtlasNode, shared per
   account and league (migrated from legacy saves); S→C 0x1a4 and one chat line mark it the first time only. Area entry
   sends one 0x1a3 carrying saved completed
-  maps in the revealed mask and bonus-completed maps in the bonus mask so uncompleted maps stay fogged and uncounted,
+  maps in the revealed mask and bonus-completed maps in the bonus mask so uncompleted maps stay fogged and uncounted
+  (only the 100 nodes with a bonus objective, `AtlasNode.__col29`: the client counts every bonus-mask node as an Atlas
+  Objective, so unique and Nightmare maps there showed "107/100"; not checked live),
   with each Voidstone corner revealed by an adjacent completion or a socketed stone (Eater and Exarch verified live),
   along with the 0x3d presets and 0x3c tree names before 0x21, so login does not announce every saved map. First map
   completion also grants league quest flag 295 (`CompletedMap`) so the Atlas opens zoomed out to scale 0.5. A completion

@@ -963,7 +963,7 @@ public static class AtlasFeature
         foreach (int slot in slots.Order())
             yield return ($"0x01a5 Atlas voidstone entry: slot {slot} (region bit {AtlasProgress.RegionBit(slot)}) = 1",
                 AtlasProgress.VoidstoneDeltaMessage(slot, socketed: true));
-        yield return ($"0x01a3 Atlas progress, {completed.Count} map(s) completed, {bonusCompleted.Count} bonus, {witnessed.Count} Maven witnessed, voidstones 0x{stones:X2} ({slots.Count}), tangle {tangle}, cleansing {cleansing}, lines {memoryLines.Count}, shaped {shapedRegions.Count}",
+        yield return ($"0x01a3 Atlas progress, {completed.Count} map(s) completed, {AtlasProgress.BonusObjectives(data)} bonus objective(s), {witnessed.Count} Maven witnessed, voidstones 0x{stones:X2} ({slots.Count}), tangle {tangle}, cleansing {cleansing}, lines {memoryLines.Count}, shaped {shapedRegions.Count}",
             AtlasProgress.FullMessage(completed, bonusCompleted, stones, tangle, cleansing, AtlasProgress.ScryPairs(data),
                 witnessedAreas: witnessed,
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
@@ -2138,7 +2138,7 @@ public static class AtlasFeature
                 witnessedAreas: witnessed,
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
                 shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null),
-            $"0x01a3 Atlas voidstones 0x{stones:X2} ({slots.Count} socketed), tangle {tangle}, cleansing {cleansing}, {completed.Count} completed, {bonusCompleted.Count} bonus, {witnessed.Count} witnessed, lines {memoryLines.Count}, shaped {shapedRegions.Count}");
+            $"0x01a3 Atlas voidstones 0x{stones:X2} ({slots.Count} socketed), tangle {tangle}, cleansing {cleansing}, {completed.Count} completed, {AtlasProgress.BonusObjectives(data)} bonus objective(s), {witnessed.Count} witnessed, lines {memoryLines.Count}, shaped {shapedRegions.Count}");
         foreach (var (log, message) in ReplayCompletions(completed, bonusCompleted, tangle, cleansing, excludeReplay))
             await Send(player, message, log);
     }
