@@ -190,7 +190,6 @@ public static class StrongboxLoot
         var chances = ItemDrops.WithIncreasedRarity(baseChances, increasedRarity, rules.EquipmentRarityMultiplier);
         double uniqueDropScale = SystemSettings.Default.DropUniqueChanceMultiplier * SystemSettings.Default.DropMultiplier("unique_rarity");
         var result = new List<ItemDrops.Drop>();
-        int mapTier = Stat("map_tier");
         bool supportsOnly = boxStat("chest_drops_only_support_gems") != 0;
         ItemCatalog.BaseType[] bases = box.Kind switch
         {
@@ -383,7 +382,7 @@ public static class StrongboxLoot
         {
             var map = MapRunOf(player);
             var cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, stats, rng);
-            return drops.Card(rng, level, cardArea, mapTier, factors: null, context: boxContext,
+            return drops.Card(rng, level, cardArea, map?.Area.Tier ?? 0, factors: null, context: boxContext,
                     secondaryArea: map?.Area.SecondaryDivinationCardArea)
                 ?? drops.Card(rng, level, factors: null, context: boxContext);
         }
