@@ -135,7 +135,20 @@ public static partial class MapEssences
     static IEnumerable<Player> Members(Player player) => player.Instance.PlayersExcept(player.Id)
         .Prepend(player)
         .Where(c => !c.Closed && !c.LeavingArea && c.Instance == player.Instance).Distinct();
-    static void Keep(Player player, Area area) => player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(area.Monoliths);
+    // Serialize under area.Gate, unless the caller already holds it (Use -> ReleaseBoss, sync owned
+    // callbacks): SemaphoreSlim.CurrentCount == 0 means held, so re-Waiting there would deadlock.
+    static void Keep(Player player, Area area)
+    {
+        if (player.Instance is null) return;
+        if (area.Gate.CurrentCount == 0)
+        {
+            player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(area.Monoliths);
+            return;
+        }
+        area.Gate.Wait();
+        try { player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(area.Monoliths); }
+        finally { area.Gate.Release(); }
+    }
 
     /// <summary>The level the encounter's monsters and spells are built at: the map's own, else the area's.</summary>
     static int AreaLevel(Player conn) =>
@@ -314,15 +327,28 @@ public static partial class MapEssences
     }
 
     // The area's monoliths as they are now; after a module reload they are only in the instance's state until Enter.
-    static List<Monolith>? MonolithsOf(Player player, Area area) => area.Monoliths ??=
-        player.Instance.ContentState.TryGetValue(SaveKey, out string? saved) ?
-            JsonSerializer.Deserialize<List<Monolith>>(saved) : null;
+    // The lazy ??= runs under area.Gate (sync Wait, skipping it when already held, as in Keep).
+    static List<Monolith>? MonolithsOf(Player player, Area area)
+    {
+        if (player.Instance is null) return null;
+        if (area.Gate.CurrentCount == 0)
+            return area.Monoliths ??= player.Instance.ContentState.TryGetValue(SaveKey, out string? saved)
+                ? JsonSerializer.Deserialize<List<Monolith>>(saved) : null;
+        area.Gate.Wait();
+        try
+        {
+            return area.Monoliths ??= player.Instance.ContentState.TryGetValue(SaveKey, out string? saved)
+                ? JsonSerializer.Deserialize<List<Monolith>>(saved) : null;
+        }
+        finally { area.Gate.Release(); }
+    }
 
     /// <summary>The essence spells of a saved released monster, for its re-creation; null for any other
     /// monster.</summary>
     internal static IReadOnlyList<MonsterKitSkill>? RestoredKit(Player player, MonsterCatalog.Variety variety,
         SavedMonster saved) =>
-        saved.ReleasedFromMonolith is { } index && MonolithsOf(player, Areas.GetValue(player.Instance, _ => new()))
+        player.Instance is not null && saved.ReleasedFromMonolith is { } index
+            && MonolithsOf(player, Areas.GetValue(player.Instance, _ => new()))
             is { } monoliths
             && index >= 0 && index < monoliths.Count
             ? EssenceKit(player, variety, saved.Level, monoliths[index].Essences, saved.Mods) : null;
@@ -332,14 +358,15 @@ public static partial class MapEssences
     /// other monster.</summary>
     internal static Action<uint, SpawnedMonster>? Rejoin(Player player, SavedMonster saved)
     {
-        if (saved.ReleasedFromMonolith is not { } index) return null;
+        if (player.Instance is null || saved.ReleasedFromMonolith is not { } index) return null;
         var area = Areas.GetValue(player.Instance, _ => new());
         if (MonolithsOf(player, area) is not { } monoliths || index < 0 || index >= monoliths.Count) return null;
         return (id, monster) =>
         {
-            monster.ReleasedFromMonolith = index;
-            monoliths[index] = monoliths[index] with { Monster = id };
-            Keep(player, area);
+            if (area.Gate.CurrentCount == 0) { monster.ReleasedFromMonolith = index; monoliths[index] = monoliths[index] with { Monster = id }; Keep(player, area); return; }
+            area.Gate.Wait();
+            try { monster.ReleasedFromMonolith = index; monoliths[index] = monoliths[index] with { Monster = id }; Keep(player, area); }
+            finally { area.Gate.Release(); }
         };
     }
 
