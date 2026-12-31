@@ -945,7 +945,9 @@ public static class AtlasFeature
     /// Atlas tree unlock/active flags are put on the connection here, before <c>PlayerForCreation</c> reads them.</summary>
     internal static IEnumerable<(string Log, byte[] Message)> Restore(Player player)
     {
+        int activeBefore = AtlasActivePreset(player);
         ApplyTreeFlags(player);
+        bool activeReset = AtlasActivePreset(player) != activeBefore;
         var modPlayer = PlayerOf(player);
         MapBossFights.EnsureVoidstonesMigrated(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player));
         var data = WorldOf(modPlayer).AccountData;
@@ -970,10 +972,10 @@ public static class AtlasFeature
                 shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null));
         foreach (var replay in ReplayCompletions(completed, bonusCompleted, tangle, cleansing))
             yield return replay;
-        // The presets in the player batch were built before the budget above changed: send them again so the tree's
-        // counter follows on this login.
-        if (pointsChanged)
-            foreach (var message in global::Game.AtlasPresetMessages(player, "after the map points"))
+        // The presets in the player batch were built before the budget above changed or a locked active tree fell back
+        // to tree I: send them again so the tree's counter and active tab follow on this login.
+        if (pointsChanged || activeReset)
+            foreach (var message in global::Game.AtlasPresetMessages(player, pointsChanged ? "after the map points" : "after the tree fell back"))
                 yield return message;
     }
 
@@ -1753,6 +1755,7 @@ public static class AtlasFeature
             return;
         }
         var nodes = player.Character.AtlasPassives[preset];
+        int active = preset;
         var activeClusters = AtlasClusterPassives.ActiveJewels(player, nodes);
         var passive = AtlasPassiveNodes.Find((ushort)node) ?? AtlasClusterPassives.FindClusterNode(activeClusters, (ushort)node, ItemsFor(player), LeagueFor(player));
         if (passive is null || passive.Id == "atlas_start_node")
@@ -1867,16 +1870,21 @@ public static class AtlasFeature
                 respec = nextRespec;
             }
             nodes.Remove((ushort)node);
-            if (nodes.Count == 0) await SyncTreeFlags(player);
+            if (nodes.Count == 0)
+            {
+                await SyncTreeFlags(player);
+                // Refunding a locked tree's last node moves the active preset back to tree I.
+                if (Saves.IsOpen) active = AtlasActivePreset(player);
+            }
         }
-        player.Character.AtlasPreset = preset;
+        player.Character.AtlasPreset = active;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas preset {preset} {(allocate ? "allocate" : "refund")} " +
             $"{passive.Name} ({node}), {nodes.Count}/{AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, nodes, hardMode)} " +
             $"points, {(goldCost > 0 ? $"{goldCost} gold paid" : $"{respec} respec")}");
         if (goldCost > 0)
             await Send(player, InstanceEntities.Gold(goldLeft), $"0x02aa gold: {goldLeft} (Atlas respec, {goldCost} paid)");
         await SendAtlasSlots(player, "Atlas changed");
-        GameEvents.RunAtlasPresetChanged(player, preset);
+        GameEvents.RunAtlasPresetChanged(player, active);
     }
 
     static string VoidstoneScopeKey(Player player) =>
