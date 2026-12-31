@@ -394,7 +394,8 @@ public static partial class MapStrongboxes
             if (Runner() is not { } runner) return;
             // Read on the box's area clock, while the runner is still in it (a corpse explosion's record needs it).
             double castEnd = AreaTime(runner);
-            if (!fissure && !thrown && !boxStorm) await EndAction(runner, shown);            // Ending the cast can wait on a send, and a shared daemon's opener may leave meanwhile: its runner is read
+            if (!fissure && !thrown && !boxStorm) await EndAction(runner, shown);
+            // Ending the cast can wait on a send, and a shared daemon's opener may leave meanwhile: its runner is read
             // again. A corpse explosion goes on without one, to register its record for the box's fight.
             if (shared)
             {
@@ -420,7 +421,269 @@ public static partial class MapStrongboxes
                     Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: " +
                         $"{ex.GetType().Name}: {ex.Message}");
                 }
-            }                    }
+            }
+            switch (skill)
+            {
+                case "ChestIceNova":
+                    await HitPlayers(runner, at, radius, DamageType.Cold, Hit("spell"));
+                    // No ground: the chest's nova leaves none (the old ice.ao left a field of ice spikes standing under
+                    // the box, live 2026-11-22), whatever the skill's ice_nova_places_ground_ice says.
+                    break;
+                case "ChestExplode":
+                    // The box's own explosion art: MiscAnimated StrongboxExplosion, its "animate" clip carrying
+                    // NewStrongBoxExplode (the Unstable mod's hit had no visual at all before).
+                    await FallingArt(runner, at, StrongboxExplodeAo, 1.2);
+                    if (Runner() is not { } struck) break;
+                    await HitPlayers(struck, at, radius, DamageType.Fire, Hit("secondary"));
+                    break;
+                case "ChestFirestorm" or "ChestLightningStorm":
+                {
+                    var ending = EndAt(AreaTime(runner) + cast, SourceLive);
+                    // However the strikes stop, the action is still ended.
+                    try
+                    {
+                        bool fire = skill == "ChestFirestorm";
+                        var type = fire ? DamageType.Fire : DamageType.Lightning;
+                        if (MonsterStormOf(catalog, row, AreaLevel(runner)) is not { } storm) break;
+                        // The drop area and the strikes are the client's own (ClientStorm): it draws them from the
+                        // cast, with the map's area as skill_area_of_effect_+% (Show). Each impact takes the area as a
+                        // monster's.
+                        double scale = mapMods?.AreaScaleFactor ?? 1;
+                        storm = storm with { ImpactRadius = storm.ImpactRadius * scale };
+                        int drop = ClientStorm.DropRadius(catalog.BehaviourVariation(row),
+                            Get("additional_base_firestorm_drop_radius_+"), Get("firestorm_base_area_of_effect_+%"),
+                            Get("skill_area_of_effect_+%") + (mapMods?[Stat.BaseSkillAreaOfEffectPlusPct] ?? 0),
+                            Get("skill_area_of_effect_+%_final"), Get("active_skill_area_of_effect_radius_+%_final"));
+                        double ground = Get(fire ? "firestorm_drop_burning_ground_duration_ms"
+                            : "firestorm_drop_ground_shock_duration_ms") / 1000.0;
+                        double burning = OverTime(Get("base_fire_damage_to_deal_per_minute") / 60.0, DamageType.Fire);
+                        int impact = (int)Math.Round(storm.ImpactRadius);
+                        var hit = Hit("spell");
+                        Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {skill}: strikes within {drop} cells");
+                        // From the action's send, as the client times them, not from the end of the cast.
+                        double first = sent + BoxStormStartSeconds
+                            + (fire ? FirestormFallSeconds : LightningStormFallSeconds);
+                        var strikes = ClientStorm.Strikes(storm.DelayMs, storm.DurationMs, drop, at, shown, 0xffff);
+                        foreach (var (after, spot) in strikes)
+                        {
+                            if (Runner() is not { } waiting) break;
+                            double due = first + after;
+                            double remaining = due - AreaTime(waiting);
+                            if (remaining > 0) await Delay(waiting, remaining);
+                            if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
+                            // As for the Vaal storm: a strike more than one delay late is dropped.
+                            if (AreaTime(member) - due > storm.DelayMs / 1000.0) continue;
+                            // The client draws no strike whose line from the box is blocked. The test only reads the
+                            // grid and the member's walls, as for every shot; it throws when this Game work retires,
+                            // which ends the cast for every member.
+                            if (EncounterProjectiles(member).TraceTerrain(
+                                    ProjectileSession.Vector(at), ProjectileSession.Vector(spot)) is not null) continue;
+                            await HitPlayers(member, spot, storm.ImpactRadius, type, hit, only: saw.Holds);
+                            if (ground > 0 && Runner() is { } groundRunner)
+                                AddZone(groundRunner, area, new(spot, impact, AreaTime(groundRunner) + ground, type,
+                                        fire ? burning : 0, fire ? null : "shock", 0),
+                                    fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao"
+                                        : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
+                        }
+                    }
+                    finally { await ending; }
+                    break;
+                }
+                case "ChestVaalFirestorm":
+                {
+                    // The client draws the whole storm from the cast, so the server draws no meteor: it lands each fire
+                    // hit and burning ground on that storm's cell at that storm's time. The damage is the daemon
+                    // skill's own hit.
+                    int count = Math.Clamp(Get("vaal_firestorm_number_of_meteors"), 0, MaxVaalFirestormMeteors);
+                    int delayMs = Get("fire_storm_fireball_delay_ms");
+                    if (count <= 0 || delayMs <= 0) break;
+                    int baseRadius = SkillArea.BaseRadius("VaalFirestorm", GetKey);
+                    int mradius = SkillArea.Radius(baseRadius, GetKey, spell: true,
+                        Math.Max(0, 1 + Get("vaal_firestorm_gem_explosion_area_of_effect_+%_final") / 100.0));
+                    double duration = Get("firestorm_drop_burning_ground_duration_ms") / 1000.0;
+                    double burning = Get("base_fire_damage_to_deal_per_minute") / 60.0;
+                    var hit = Hit("spell");
+                    if (body is null) break;
+                    if (catalog.ActionHash(row) is not ushort hash) break;
+                    ushort skillId = (ushort)(hash & 0x3fff);
+                    var attack = new MonsterAttack(skillId, delayMs / 1000.0, mradius, hit) { Spell = true, Effect = row };
+                    // The percentage Show sent the client, and the sequence of its ActionStarted.
+                    var terrain = ProjectilesFor(runner);
+                    var falls = VaalFirestormFalls(count, delayMs, SkillArea.RadiusPercent(GetKey, true), at, shown, 0xffff,
+                        cell => terrain.TraceTerrain(new(at.X, at.Y), new(cell.X, cell.Y)) is not null);
+                    if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                    {
+                        foreach (var (time, cell) in falls)
+                            Console.WriteLine($"[map-content] vaal firestorm fall t={time:0.000} at ({cell.X},{cell.Y})");
+                        Console.WriteLine($"[map-content] vaal firestorm falls={falls.Length}/{count} span={falls[^1].At:0.000}");
+                    }
+                    foreach (var (time, spot) in falls)
+                    {
+                        if (Runner() is not { } waiting) break;
+                        double due = sent + VaalFirestormStartSeconds + time + VaalFirestormImpactSeconds;
+                        double remaining = due - AreaTime(waiting);
+                        if (remaining > 0) await Delay(waiting, remaining);
+                        if (!SourceLive() || !Watched(saw)) break;
+                        if (Runner() is not { } member) break;
+                        // A meteor more than one delay late was missed (the area's clock ran on without its frames): it
+                        // is dropped, so the overdue ones do not all land at once.
+                        if (AreaTime(member) - due > delayMs / 1000.0) continue;
+                        var inst = member.Instance;
+                        foreach (var p in Members(member).Where(saw.Holds).ToArray())
+                        {
+                            try { await ArenaHazards.Hit(p, shown, body, attack,
+                                pos2 => Distance(pos2, spot) <= mradius,
+                                () => saw.Holds(p) && Runner() is { } r2 && ReferenceEquals(r2.Instance, inst)); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} hit on {p.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
+                        if (duration > 0 && burning > 0 && Runner() is { } groundRunner && SourceLive())
+                            AddZone(groundRunner, area, new(spot, mradius, AreaTime(groundRunner) + duration, DamageType.Fire, burning, null, 0),
+                                "Metadata/Effects/Spells/ground_effects/fire/fire1.ao");
+                    }
+                    break;
+                }
+                case "ChestCausticCloud":
+                    await HitPlayers(runner, at, radius, DamageType.Chaos, Hit("spell"));
+                    if (Runner() is not { } cloud) break;
+                    AddZone(cloud, area, new(at, radius, AreaTime(cloud) + seconds, DamageType.Chaos,
+                        OverTime(Get("base_chaos_damage_to_deal_per_minute") / 60.0, DamageType.Chaos), null, 0),
+                        $"Metadata/Effects/Spells/ground_effects/caustic/caustic_0{Math.Clamp(Get("ground_caustic_art_variation") + 1, 1, 3)}.ao");
+                    break;
+                case "ChestVaalCausticArrow":
+                    {
+                        // The Exquisite Vaal Vessel's Caustic Arrow daemon: Vaal Caustic Arrow's nova (1 +
+                        // number_of_additional_projectiles arrows, one aimed at the player casting it) as the daemon
+                        // monster's own shot, with the flight and ground of a mercenary's Vaal Caustic Arrow. A monster's action draws no
+                        // arrow, so the server's projectiles are the arrows the client shows: they pierce, end at terrain and leave
+                        // caustic ground behind them, and one cast hits a player, golem or companion once. The hit is the
+                        // daemon's attack (stat set 12194 has no spell damage), converted 60% physical to chaos.
+                        if (body is null || catalog.ActionHash(row) is not ushort hash
+                            || catalog.Projectile("Metadata/Projectiles/VaalCausticArrow") is not { } arrow
+                            || Monsters.Find(daemon) is not { } variety) return;
+                        int arrows = 1 + Math.Clamp(Get("number_of_additional_projectiles"), 0, MaxVaalCausticArrows - 1);
+                        var shot = new SkillCatalog.MonsterProjectileInfo(arrow.Id, arrow.Speed, false,
+                            catalog.ProjectileContactCells(arrow.Id) ?? 1) { Count = arrows };
+                        var own = BossKits.AttackFor(runner, variety, (byte)body.Level, row, (ushort)(hash & 0x3fff));
+                        if (own.Damage.IsZero) return;
+                        var attack = own with
+                        {
+                            Damage = MonsterModEffects.ConvertHit(own.Damage, new DamageConversion()
+                                .AddSkill(DamageType.Physical, DamageType.Chaos,
+                                    Get("skill_physical_damage_%_to_convert_to_chaos"))),
+                            Ranged = true, Projectile = shot, Ground = null, ReleaseEffect = row,
+                        };
+                        var aim = runner.Walk.Position(AreaTime(runner));
+                        var toward = new ProjectileVector(aim.X - box.X, aim.Y - box.Y);
+                        toward = toward.Length > 0 ? toward.Unit : new(1, 0);
+                        // Each member's session draws, tests and lays the ground of its own copy of the same arrows, released
+                        // as the mercenaries' follow-up volleys are: one leaving does not end the others' ground, and grounds
+                        // of one type do not stack.
+                        ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
+                            MonsterActionSequence);
+                        // The daemon stays while its arrows fly: their hits name it. The wavy path is longer than the range.
+                        if (Runner() is { } flying) await Delay(flying, 1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
+                            / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(arrow.Speed, _ => 0, GetKey)));
+                        break;
+                    }
+                case "ChestVaalThrownWeapon":
+                {
+                    // The client's action draws the weapons itself once its record carries the projectile count (a server
+                    // ThrownWeapon object has no mesh): two mirrored spirals, each pair leaving the box at its time, the first at
+                    // the action's contact, flying as far as an unscaled Spectral Throw (the skill's +60% speed does not
+                    // lengthen the drawn flight) and back. The hit is the daemon's attack. The weapons of one cast share one
+                    // hit window on each target: Spectral Throw's interval is per attack, not per projectile (poewiki).
+                    if (body is null || catalog.ActionHash(row) is not ushort hash
+                        || catalog.Projectile("Metadata/Projectiles/ThrownWeapon") is not { } weapon
+                        || Monsters.Find(daemon) is not { } variety) return;
+                    var spiral = Game.VaalSpectralThrowMirrored(stats,
+                        Math.Clamp(Get("number_of_additional_projectiles"), 0, MaxVaalThrownWeaponExtras));
+                    if (spiral.Length == 0) return;
+                    var shot = new SkillCatalog.MonsterProjectileInfo(weapon.Id, weapon.Speed, false,
+                        catalog.ProjectileContactCells(weapon.Id) ?? 2) { Count = 1 };
+                    var own = BossKits.AttackFor(runner, variety, (byte)body.Level, row, (ushort)(hash & 0x3fff));
+                    if (own.Damage.IsZero) return;
+                    var attack = own with { Ranged = true, Projectile = shot, Ground = null, ReleaseEffect = row };
+                    int repeatMs = GetKey(Stat.SpectralThrowForgetHitListTimeOverride);
+                    var window = repeatMs > 0 ? new HostileHitWindow(ProjectileRuntime.Time(repeatMs / 1000d)) : null;
+                    var toward = new ProjectileVector(thrownAim.X - box.X, thrownAim.Y - box.Y);
+                    toward = toward.Length > 0 ? toward.Unit : new(1, 0);
+                    double start = AreaTime(runner);
+                    // The delay above was the half of the cast that leads to the contact; the action ends beside the
+                    // releases, not holding back the weapons the client is drawing.
+                    var ending = EndAt(start + cast / 2, SourceLive);
+                    int released = 0;
+                    // However the releases stop, the action is still ended.
+                    try
+                    {
+                        foreach (var (turn, after) in spiral)
+                        {
+                            if (Runner() is not { } waiting) break;
+                            double remaining = start + after - AreaTime(waiting);
+                            if (remaining > 0) await Delay(waiting, remaining);
+                            if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
+                            foreach (var side in (ReadOnlySpan<double>)[turn, -turn])
+                            {
+                                var direction = toward.Rotate(side);
+                                released++;
+                                // It skips those who are not in the area.
+                                ReleaseMercenaryProjectiles(member, [.. saw.Holding()], shown, body, attack, shot,
+                                    null, at, direction, MonsterActionSequence, use =>
+                                    {
+                                        return use with
+                                        {
+                                            Payload = ((HostileProjectileOffense)use.Payload!) with { Window = window },
+                                            Aim = use.Origin + direction * use.Profile.Range,
+                                            ReturnPoint = use.Origin,
+                                            Profile = use.Profile with
+                                            {
+                                                Legs = _ => new SpectralThrowLegs(
+                                                    SpectralThrowLegs.BaseSpeed, 1, returnAtWall: true),
+                                                LegLeash = SpectralThrowLegs.Leash(SpectralThrowLegs.BaseSpeed),
+                                                Pierce = -1,
+                                                HideVisual = true,
+                                                Returns = true,
+                                                ReturnSpeedMultiplier = SpectralThrowLegs.ReturnSpeedMultiplier,
+                                                ReturnOvershoot = 0,
+                                                HitRule = repeatMs > 0
+                                                    ? new(ProjectileHitScope.Projectile, ProjectileRepeat.Window,
+                                                        ProjectileRuntime.Time(repeatMs / 1000d))
+                                                    : new(ProjectileHitScope.Projectile),
+                                            },
+                                        };
+                                    }, logRelease: false);
+                            }
+                        }
+                    }
+                    finally { await ending; }
+                    // One line for the whole spiral: a release line per weapon and player would bury the log.
+                    Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {skill}: queued {released} of {2 * spiral.Length} {weapon.Id} from {at}");
+                    // The daemon stays while its weapons fly: their hits name it.
+                    if (Watched(saw) && Runner() is { } last) await Delay(last, SpectralThrowLegs.UndeceleratedLifetime);
+                    break;
+                }
+                case "ChestVaalSpark":
+                    {
+                        // As the Caustic Arrow daemon's arrows: a monster's action draws no spark, so the server's
+                        // projectiles are the sparks the client shows.
+                        if (body is null || catalog.ActionHash(row) is not ushort hash
+                            || BossKits.ArtShot(catalog, row, (byte)AreaLevel(runner)) is not { } shot
+                            || Monsters.Find(daemon) is not { } variety) return;
+                        var own = BossKits.AttackFor(runner, variety, (byte)body.Level, row, (ushort)(hash & 0x3fff));
+                        if (own.Damage.IsZero) return;
+                        // Effect names the skill whose base critical strike chance the sparks roll.
+                        var attack = own with { Ranged = true, Projectile = shot, ReleaseEffect = row, Effect = row };
+                        var aim = runner.Walk.Position(AreaTime(runner));
+                        var toward = new ProjectileVector(aim.X - box.X, aim.Y - box.Y);
+                        toward = toward.Length > 0 ? toward.Unit : new(1, 0);
+                        // A spark's first heading is read from the cell its aim lies in: an aim one cell out would turn the
+                        // fan by up to 90 degrees, so it is put far out.
+                        ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
+                            MonsterActionSequence, use => use with { Aim = use.Origin + toward * 100 });
+                        // The daemon stays while its sparks fly: their hits name it. The longest life one can draw, from
+                        // the same inputs as the release (a mod may lengthen it).
+                        if (Runner() is { } last) await Delay(last, LongestMonsterSparkLife(runner, body, row));                        break;
+                    }
                 case "ChestVaalBladeVortex":
                 {
                     int vortexRateMs = Get("base_blade_vortex_hit_rate_ms");
@@ -526,7 +789,8 @@ public static partial class MapStrongboxes
                         if (area.Boxes?.ElementAtOrDefault(box.Index) is { } active && active.Cycle == box.Cycle)
                         {
                             if (active.Phase == 1) area.Explosions[box.Index] = (box.Cycle, explosion);
-                            // The corpses are the box's area's: not those of wherever an opener went during the wait.                            if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);                        }
+                            // The corpses are the box's area's: not those of wherever an opener went during the wait.                            if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);
+                        }
                     }
                     finally { area.Gate.Release(); }
                     break;
@@ -620,7 +884,8 @@ public static partial class MapStrongboxes
                     break;
             }
             if (Runner() is { } waiter) await Delay(waiter, 1);
-            // No removal at the normal end: the finally retires the tracked body for both paths            // (the standalone trap and the box), and both would send a removal for the same id.        }
+            // No removal at the normal end: the finally retires the tracked body for both paths            // (the standalone trap and the box), and both would send a removal for the same id.
+        }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (Exception ex)
         {
