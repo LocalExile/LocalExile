@@ -700,8 +700,8 @@ public static partial class Game
         }
         finally
         {
-            // The link takes the area gate, so it runs after the create's send locks. A send that throws after admission
-            // leaves the monster in the area.
+            // The link takes the area gate, so it runs after the create's send locks. A send that throws after
+            // admission leaves the monster in the area.
             if (link is not null && admitted != 0) await link(admitted);
         }
         return monster;

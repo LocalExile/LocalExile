@@ -332,7 +332,8 @@ public static partial class MapEssences
     /// spawn call is over, also when a later send throws; the link is written under the area gate and only
     /// while the game rules are current. The essence casts, buffs and drops find the monster by that id.
     /// <c>default</c> for any other monster.</summary>
-    internal static async Task<(IReadOnlyList<MonsterKitSkill>? Kit, Action<SpawnedMonster>? Mark, Func<uint, Task>? Link)>
+    internal static async Task<(IReadOnlyList<MonsterKitSkill>? Kit, Action<SpawnedMonster>? Mark,
+        Func<uint, Task>? Link)>
         Restored(Player player, MonsterCatalog.Variety variety, SavedMonster saved)
     {
         if (player.Instance is not { } instance || saved.ReleasedFromMonolith is not { } index) return default;
