@@ -4725,8 +4725,8 @@ to the same packet writer. Native icon was confirmed; corrected countdown awaits
   `1748` with `BuffVisuals` `1215` (`mirage_warrior_visual`).
 - **Molten Strike and Zenith balls of Mirage Warriors and Tawhoa's Chosen** (server rule): they launch from the struck
   target only, none if it evades or blocks, even when other enemies are hit. If the sweep does not reach that target,
-  they launch from the enemy hit nearest the aim. The player's extra Strike targets also launch balls; the mirages pick
-  no extra ones.
+  they launch from the enemy hit nearest the aim. The player's extra Strike targets also launch balls, and so do
+  Tawhoa's Chosen's; Mirage Warriors pick no extra ones.
 
 ### Channel release, action updates and combat deltas (3.29.3c client findings)
 

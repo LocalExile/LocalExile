@@ -35,9 +35,9 @@ public static class LivingCollision
         });
     }
 
-    /// <summary>Clears a retiring monster's phasing stats directly on the area's thread, for the module unload path
-    /// where the area's Stats phase is dropped and an AfterStatsRebuild callback would never run. Rebuilds dirty
-    /// stats first so the published value is the monster's current one.</summary>
+    /// <summary>Publishes a retiring monster's current phasing value again, for the module unload path where the area's
+    /// Stats phase is dropped and an AfterStatsRebuild callback would never run. It writes on this thread, or on the
+    /// area's next frame when the area is driven and not owned. Rebuilds dirty stats first.</summary>
     public static void RetirePhasing(GameArea area, uint id, SpawnedMonster monster)
     {
         void Publish(GameArea world)
