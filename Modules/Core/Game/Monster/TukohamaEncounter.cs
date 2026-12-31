@@ -40,7 +40,11 @@ internal sealed class TukohamaEncounter : IEncounter
     static readonly int[] PhaseThresholds = [50];
     const int SummonRageMarker = 5373, Sunder = 6664, Slam = 6665;
     const int RageMarkerSummon = 5374, RageTotemMortar = 5380, SunderTotemSlam = 6667;
+    const ushort DefaultShavronnePossessSkill = 0x12a2; // ActionTypes ShavronnePossess HASH16 (21154) & 0x3fff
     static readonly int[] BossEffects = [406, SummonRageMarker, 5302, Sunder, Slam];
+
+    static ushort ShavronnePossessSkill(Player runner) =>
+        Game.SkillsFor(runner).ActionSkillId("ShavronnePossess") ?? DefaultShavronnePossessSkill;
 
     const ushort ShieldBuffRow = 848; // tukohama_shield
 
@@ -98,20 +102,18 @@ internal sealed class TukohamaEncounter : IEncounter
         player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Boss);
 
     sealed record PendingWaveSpawn(double At, bool IsSlam, (int X, int Y) Spot);
-    sealed class SunderTotemState(uint id, (int X, int Y) spot, double nextFireAt, double expireAt)
+    sealed class SunderTotemState(uint id, double nextFireAt, double expireAt)
     {
         public readonly uint Id = id;
-        public readonly (int X, int Y) Spot = spot;
         public double NextFireAt = nextFireAt;
         public readonly double ExpireAt = expireAt;
     }
-    sealed class SlamTotemState(uint id, (int X, int Y) spot, double slamAt, double expireAt)
+    sealed class SlamTotemState(uint id, double slamAt, double expireAt, int stage = 0)
     {
         public readonly uint Id = id;
-        public readonly (int X, int Y) Spot = spot;
-        public readonly double SlamAt = slamAt;
+        public double SlamAt = slamAt;
         public readonly double ExpireAt = expireAt;
-        public bool Slammed;
+        public int Stage = stage; // 0 = awaiting ShavronnePossess + state 2, 1 = awaiting melee 406 + state 3, 2 = slammed
     }
     sealed record TimedRetire(uint Id, double At);
 
@@ -306,8 +308,8 @@ internal sealed class TukohamaEncounter : IEncounter
             await StepPendingWaves(runner, boss, now);
             await StepBeamTotem(runner, boss, now);
             await StepRageTotems(runner, target, now);
-            await StepSunderTotems(runner, target, now);
-            await StepSlamTotems(runner, now);
+            await StepSunderTotems(runner, now);
+            await StepSlamTotems(runner, target, now);
 
             if (!CanAct(boss, now)) return;
 
@@ -412,11 +414,11 @@ internal sealed class TukohamaEncounter : IEncounter
                         break;
                     case SunderTotem:
                         sunderTotems.Add(id);
-                        activeSunders.Add(new(id, m.Walk.Position(now), now + 1.2, now + 4.5));
+                        activeSunders.Add(new(id, now + 1.2, now + 4.5));
                         break;
                     case SlamTotem:
                         slamTotems.Add(id);
-                        activeSlams.Add(new(id, m.Walk.Position(now), now + 0.85, now + 3.2));
+                        activeSlams.Add(new(id, now + 0.85, now + 3.2, stage: 1));
                         break;
                     case ShieldTotem:
                         shieldTotems.Add(id);
@@ -461,21 +463,24 @@ internal sealed class TukohamaEncounter : IEncounter
             uint mid = await SpawnAdd(runner, RageMarker, boss.Level, spot, bossId, rageMarkers,
                 friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
                 ownedCurrent: () => !stopped && !cleaned && Alive(boss), unrisen: null, scripted: true, onAdmitted: null);
-            if (mid != 0 && area.Monsters.TryGetValue(mid, out var mm))
-            {
-                mm.ExcludedFromRemaining = true;
-                SetInvulnerable(runner, mid, mm, true, CannotBeDamagedBuff);
-                await BindEffects(runner, mid, mm, [RageMarkerSummon]);
-                await CastAction(runner, mid, mm, RageMarkerSummon, spot, 0.5, now, "[Tukohama] Rage Marker Summon");
-                pendingRetires.Add(new(mid, now + 1.2));
-            }
+            if (mid == 0 || !area.Monsters.TryGetValue(mid, out var mm))
+                return true;
+
+            mm.ExcludedFromRemaining = true;
+            SetInvulnerable(runner, mid, mm, true, CannotBeDamagedBuff);
+            await BindEffects(runner, mid, mm, [RageMarkerSummon]);
+            bool markerSummoned = await CastAction(runner, mid, mm, RageMarkerSummon, spot, 0.5, now,
+                "[Tukohama] Rage Marker Summon", targetObjectId: mid, attackInPlace: true) is not null;
+            pendingRetires.Add(new(mid, now + 1.2));
+            if (!markerSummoned)
+                return true;
 
             double baseAngle = Rng.NextDouble() * Math.Tau;
             for (int i = 0; i < 3; i++)
             {
                 if (stopped || cleaned || !Alive(boss)) break;
                 var tSpot = RingSpot(runner, spot, baseAngle + i * (Math.Tau / 3.0), 8);
-                uint rid = await SpawnAdd(runner, RageTotem, boss.Level, tSpot, bossId, rageTotems,
+                uint rid = await SpawnAdd(runner, RageTotem, boss.Level, tSpot, mid, rageTotems,
                     friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
                     ownedCurrent: () => !stopped && !cleaned && Alive(boss), unrisen: null, scripted: true, onAdmitted: null);
                 if (rid != 0 && area.Monsters.TryGetValue(rid, out var rm))
@@ -528,16 +533,13 @@ internal sealed class TukohamaEncounter : IEncounter
                     SetInvulnerable(runner, tid, tm, true, CannotBeDamagedBuff);
                     await BindEffects(runner, tid, tm, [SunderTotemSlam]);
                     await SpawnTimedEffect(runner, effects, w.Spot, SunderSurgeArt, now + 0.9, scale: 1.0f);
-                    activeSunders.Add(new(tid, w.Spot, now + 0.9, now + 4.8));
+                    activeSunders.Add(new(tid, now + 0.9, now + 4.8));
                 }
                 else
                 {
                     uint tid = await SpawnSlamTotem(runner, boss, w.Spot);
-                    if (tid == 0 || !area.Monsters.TryGetValue(tid, out var tm)) continue;
-                    await SetMonsterTransition(runner, tid, tm, 2,
-                        $"0x02bc Tukohama Slam Totem 0x{tid:x} telegraph (Transitionable -> 2)");
-                    await SpawnTimedEffect(runner, effects, w.Spot, SlamMarkerArt, now + 0.95, scale: 1.05f);
-                    activeSlams.Add(new(tid, w.Spot, now + 0.85, now + 3.2));
+                    if (tid == 0 || !area.Monsters.TryGetValue(tid, out _)) continue;
+                    activeSlams.Add(new(tid, now + 0.85, now + 3.2, stage: 0));
                 }
             }
         }
@@ -655,10 +657,9 @@ internal sealed class TukohamaEncounter : IEncounter
             }
         }
 
-        async Task StepSunderTotems(Player runner, Player target, double now)
+        async Task StepSunderTotems(Player runner, double now)
         {
             if (activeSunders.Count == 0) return;
-            var aim = target.Walk.Position(now);
             List<uint>? expired = null;
             for (int i = activeSunders.Count - 1; i >= 0; i--)
             {
@@ -681,20 +682,19 @@ internal sealed class TukohamaEncounter : IEncounter
                 {
                     st.NextFireAt = now + 2.2;
                     var tpos = tm.Walk.Position(now);
-                    await CastAction(runner, st.Id, tm, SunderTotemSlam, aim, 0.95, now, "[Tukohama] Sunder Totem");
-                    await SpawnTimedEffect(runner, effects, tpos, SunderSurgeArt, now + 0.95, scale: 1.0f);
-                    double dist = Distance(tpos, aim);
-                    var hitSpot = dist <= 36 ? aim : WalkableNear(runner, (
-                        (int)Math.Round(tpos.X + (aim.X - tpos.X) * 24 / Math.Max(1, dist)),
-                        (int)Math.Round(tpos.Y + (aim.Y - tpos.Y) * 24 / Math.Max(1, dist))));
-                    hits.Add(new(now + 0.85, st.Id, tm, hitSpot, 11,
-                        HybridAttack(tm, DamageType.Fire, 0.6, 0.6, 11), null, FireQuakeArt, 1.0f));
+                    if (await CastAction(runner, st.Id, tm, SunderTotemSlam, tpos, 0.95, now,
+                        "[Tukohama] Sunder Totem", targetObjectId: st.Id, attackInPlace: true) is { } gen)
+                    {
+                        await SpawnTimedEffect(runner, effects, tpos, SunderSurgeArt, now + 0.95, scale: 1.0f);
+                        hits.Add(new(now + 0.85, st.Id, tm, tpos, 11,
+                            HybridAttack(tm, DamageType.Fire, 0.6, 0.6, 11), gen, FireQuakeArt, 1.0f));
+                    }
                 }
             }
             if (expired is { Count: > 0 }) await RetireMonsters(runner, expired);
         }
 
-        async Task StepSlamTotems(Player runner, double now)
+        async Task StepSlamTotems(Player runner, Player target, double now)
         {
             if (activeSlams.Count == 0) return;
             List<uint>? expired = null;
@@ -707,15 +707,45 @@ internal sealed class TukohamaEncounter : IEncounter
                     slamTotems.Remove(st.Id);
                     continue;
                 }
-                if (!st.Slammed && now >= st.SlamAt)
+                var tpos = tm.Walk.Position(now);
+                if (st.Stage == 0)
                 {
-                    st.Slammed = true;
+                    // Stage 1: wait for the 0x02bb create to land, then emit self-targeted ShavronnePossess + state 2.
+                    if (runner.Area.Delta.HasCreateFor(st.Id, runner)) continue;
+                    st.Stage = 1;
+                    st.SlamAt = now + 0.85;
+                    var actor = ActionActor(runner);
+                    ushort possessSkill = ShavronnePossessSkill(actor);
+                    ushort seq = tm.NextSequence();
+                    ++tm.ActionGeneration;
+                    tm.BusyUntil = now + 0.75;
+                    int trIdx = tm.Variety?.ComponentsOrBase.ToList().IndexOf("Transitionable") ?? -1;
+                    byte[]? trBytes = trIdx >= 0 ? InstanceEntities.TransitionableUpdate(st.Id, (byte)trIdx, 2) : null;
+                    byte[] actStart = InstanceProtocol.ActionStarted(st.Id, tpos.X, tpos.Y, tpos.X, tpos.Y,
+                        possessSkill, seq, actor.MonsterOrderFlags, targetObjectId: st.Id);
+                    byte[] actEnd = InstanceProtocol.ActionEnded(st.Id);
+                    await Game.SendWorldRecords(actor, st.Id, () =>
+                        trBytes is not null ? [trBytes, actStart, actEnd] : [actStart, actEnd],
+                        $"0x01ab Tukohama Slam Totem 0x{st.Id:x} ShavronnePossess (0x{possessSkill:x4}, Transitionable -> 2)",
+                        still: () => !stopped && Alive(tm));
+                    if (runner.Instance.World.MonsterOrigins.TryGetValue(st.Id, out var origin))
+                        runner.Instance.World.MonsterOrigins[st.Id] = origin with { Object = origin.Object with { TransitionState = 2 } };
+                    await SpawnTimedEffect(runner, effects, tpos, SlamMarkerArt, now + 0.95, scale: 1.05f);
+                }
+                else if (st.Stage == 1 && now >= st.SlamAt)
+                {
+                    // Stage 2: Transitionable -> 3 and player-targeted melee slam (406).
+                    st.Stage = 2;
+                    var aimPos = target.Walk.Position(now);
                     await SetMonsterTransition(runner, st.Id, tm, 3,
                         $"0x02bc Tukohama Slam Totem 0x{st.Id:x} slam (Transitionable -> 3)");
-                    await CastAction(runner, st.Id, tm, 406, st.Spot, 0.9, now, "[Tukohama] Slam Totem");
-                    await SpawnTimedEffect(runner, effects, st.Spot, TotemSlamArt, now + 1.0, scale: 1.05f);
-                    hits.Add(new(now + 0.45, st.Id, tm, st.Spot, 14,
-                        PhysicalAttack(tm, 1.05, 14), null, CircleSlamArt, 1.0f));
+                    if (await CastAction(runner, st.Id, tm, 406, aimPos, 0.9, now, "[Tukohama] Slam Totem",
+                        targetObjectId: target.Id, attackInPlace: true) is { } gen)
+                    {
+                        await SpawnTimedEffect(runner, effects, tpos, TotemSlamArt, now + 1.0, scale: 1.05f);
+                        hits.Add(new(now + 0.45, st.Id, tm, tpos, 14,
+                            PhysicalAttack(tm, 1.05, 14), gen, CircleSlamArt, 1.0f));
+                    }
                 }
                 if (now >= st.ExpireAt)
                 {
