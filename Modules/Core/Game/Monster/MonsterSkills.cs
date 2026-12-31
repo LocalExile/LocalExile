@@ -133,7 +133,6 @@ public static partial class MonsterSkills
         if (effect is MercenarySpiderAspect or MercenaryFrostShield) return MonsterSkillShape.Self;
         if (MercenaryHeraldRow(effect) != 0) return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
-        if (effect == AtlasSpiderWebEffect) return MonsterSkillShape.Self; // A web on the floor, no hit.
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
         if (TargetsMonsterAlly(effect)) return MonsterSkillShape.Self;
         if (SkillCatalog.ActionTypeId(effect) == "CastGroundEffect") return null;
@@ -657,7 +656,7 @@ public static partial class MonsterSkills
         if (flameLink && HasFlameLink(player, caster, now, outgoing: true)) return null;
         // shortcut: it heals itself before an ally; the client's files hold no AI script that picks the target.
         if (effect == MinerLanternHeal && caster.Life < caster.MaxLife) return (casterId, caster);
-        int radius = flameLink ? LinkSkills.Range(caster.Effects[Stat.LinkSkillRangePlusPct]) : 45;
+        int radius = flameLink ? LinkSkills.Range(caster.Effects[Stat.LinkSkillRangePlusPct]) : MonsterAllyBuffRange;
         var from = caster.Walk.Position(now);
         (uint Id, SpawnedMonster Monster)? best = null;
         double bestDistance = radius;

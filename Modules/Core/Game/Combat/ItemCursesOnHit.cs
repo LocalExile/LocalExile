@@ -178,7 +178,7 @@ public static partial class Game
             double rate = TriggerRecoveryRate(player, caster,
                 (long)own.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct) +
                 own.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct));
-            player.SkillReadyAt[row] = rate > 0 ? now + cooldown / 1000d / rate : double.PositiveInfinity;
+            player.SkillReadyAt[row] = now + cooldown / 1000d / rate;
         }
         if (lifePaid > 0)
         {

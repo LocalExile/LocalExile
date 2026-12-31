@@ -156,7 +156,7 @@ public static class LesserShrines
         if (grant is null) return 0;
         var stats = PlayerStatValues(player);
         double rate = TriggerRecoveryRate(player, stats);
-        return rate > 0 ? SkillsFor(player).CooldownMs(grant.Effect, grant.Level) / 1000.0 / rate : double.PositiveInfinity;
+        return SkillsFor(player).CooldownMs(grant.Effect, grant.Level) / 1000.0 / rate;
     }
 
     static void Observe(State state, Player player, Grant? grant, double cooldown)
