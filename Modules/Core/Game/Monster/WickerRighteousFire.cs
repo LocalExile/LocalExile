@@ -58,7 +58,8 @@ public static partial class Game
             var at = monster.Walk.Position(now);
             if (Dist(playerAt, at) > aura.Radius) continue;
             if (standing.GetValueOrDefault(RighteousFireAuraBuffRow) is not { } best
-                || aura.Stats[Stat.BaseFireDamageTakenPerMinute] > best.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute))
+                || aura.Stats[Stat.BaseFireDamageTakenPerMinute]
+                    > best.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute))
                 standing[RighteousFireAuraBuffRow] = aura;
         }
     }
