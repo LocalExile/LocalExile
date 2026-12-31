@@ -61,13 +61,14 @@ public sealed record EntrancePoint(int Number, bool Enabled, int X, int Y, bool 
 /// whose type has the AreaTransition component) stands in a placed room, and that room's graph node descriptions name its
 /// exits: "entranceN" leads to WorldAreas Connections[N − 1] ("…disabled": an arrival point only), "teleportN[-label]"
 /// within the area to "telepadN", which may be in another room or the same one.
-/// <para>A room places them at its named points ("slots"), in order: the k-th generic "telepad"/"teleport" point holds the
-/// node's "telepadN" of k-th lowest number (the arrival), the k-th "entrance" point its k-th
-/// "entranceN"; a numbered point ("entrance2", "telepad1") holds its own number. So every arrival is next to the gate
-/// back (The Harvest's boss1: "telepad7" "teleport8" "teleport9" "telepad10", point 0 = the arrival from the core and the
-/// gate back, point 1 = the gate to boss2 and the arrival from it). Each slot takes the nearest object of the room;
-/// an exit without a point of its kind takes a point left over (The Upper Prison's stairs room has an "entrance" point
-/// and the node's only exit "teleport1"), else an object left over.</para>
+/// <para>A room places them at its named points ("slots"), in order: the k-th generic "telepad"/"teleport" point holds
+/// the node's "telepadN" of k-th lowest number (the arrival), the k-th "entrance" point its k-th "entranceN"; a
+/// numbered point ("entrance2", "telepad1") holds its own number. A gate stands beside the arrival from where it leads
+/// (only open gates pair within one room). So every arrival is next to the gate back (The Harvest's boss1: "telepad7"
+/// "teleport8" "teleport9" "telepad10", point 0 = the arrival from the core and the gate back, point 1 = the gate to
+/// boss2 and the arrival from it). Each slot takes the nearest object of the room; an exit without a point of its kind
+/// takes a point left over (The Upper Prison's stairs room has an "entrance" point and the node's only exit
+/// "teleport1"), else an object left over.</para>
 /// <para>The model plays no part, so reskinned tiles (The Cavern of Wrath's corrupted_* records), objects no static file
 /// lists (The Submerged Passage's watery_depth_entrance) and one model used for different exits all resolve.</para>
 /// </summary>
@@ -386,7 +387,8 @@ public static class AreaExits
 
         // Phase 1, the room alone: entrances (numbered points by number, then the k-th generic "entrance" point for the
         // k-th enabled one: a disabled one is only an arrival point, The Control Blocks' "entrance2disabled"
-        // "entrance1") and telepads (by number, then the k-th generic "telepad"/"teleport" point for the k-th lowest number).
+        // "entrance1") and telepads (by number, then the k-th generic "telepad"/"teleport" point for the k-th lowest
+        // number).
         internal void PlaceArrivals()
         {
             void Place(IEnumerable<Description> descriptions, List<RoomPoint> points, Regex name)
@@ -424,8 +426,14 @@ public static class AreaExits
             {
                 if (teleportPoints.FirstOrDefault(p => Number(p, TeleportPointName) == g.Number) is { } numbered) { _slots[g] = numbered; continue; }
                 var target = RoomOf(d => d.IsTelepad && d.Number == g.Number);
+                // Within one room only open gates pair: The Pen's entry ("telepad2" "teleport1disabled" "telepad4"
+                // "teleport2disabled" "telepad1" "teleport3-Arena" "telepad3" "teleport1-%areaname%"): the arena gate
+                // at telepad1, its way back at telepad3; the shut gates take the plain points no gate took.
+                bool sameRoom = ReferenceEquals(target, this);
+                if (sameRoom && !g.Enabled) continue;
                 var arrivals = Descriptions.Where(d => d.IsTelepad && d.Number != g.Number && _slots.ContainsKey(d))
-                    .Where(d => target is not null && ReferenceEquals(RoomOf(t => t.Kind == ExitKind.Teleport && t.Number == d.Number), target))
+                    .Where(d => target is not null && ReferenceEquals(RoomOf(t => t.Kind == ExitKind.Teleport && t.Number == d.Number
+                        && (t.Enabled || !sameRoom)), target))
                     .ToList();
                 // For same-room teleports (target == this), only pair by room when there is a single inverse arrival
                 // (a 2-gate pair such as Grand Promenade's garden2 or Gardens' boss room); multi-gate rooms (Forking
