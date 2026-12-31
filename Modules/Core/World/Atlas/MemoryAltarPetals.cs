@@ -133,7 +133,9 @@ internal static class MemoryAltarPetals
         var map = global::Game.MapRunOf(player);
         var mods = global::Game.MapModsOf(player);
         var cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
-        return from.Card(rng, level, cardArea, map?.Area.Tier ?? 0, factors: null, context: null,
+        // Drop pool overlays match the area the player is in, as for kills, not the card pool's.
+        var context = new DropContext(AreaId: player.Layout.Id);
+        return from.Card(rng, level, cardArea, map?.Area.Tier ?? 0, factors: null, context,
             secondaryArea: map?.Area.SecondaryDivinationCardArea);
     }
 
