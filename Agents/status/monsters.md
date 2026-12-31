@@ -298,12 +298,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Necromancers revive fallen monsters that they can raise (3.29.3d: five revived seen).
   Docs: [11](../docs/protocol/11-skills.md) §6.
 - Monster Melee Splash hits the players and minions around the struck target (headless checks only).
-- Berserking monsters now grow faster, tougher, bigger and stronger as they lose Life (3.29.3d: rare charge and body size seen).
+- Berserking monsters grow faster, tougher, bigger and stronger as they lose Life
+  (3.29.3d: rare charge and body size seen).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
   and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client
   (3.29.3d); the later waves were not run.
-- Soul Eater monsters eat dying allies' souls and summon Shackled Phantasms (3.29.3d: grows and shrinks with souls, phantasm seen):
+- Soul Eater monsters eat dying allies' souls and summon Shackled Phantasms
+  (3.29.3d: grows and shrinks with souls, phantasm seen):
   [14](../docs/protocol/14-monster-packs.md).
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
