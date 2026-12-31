@@ -130,6 +130,8 @@ public static partial class Game
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             // Replica Rumi's petrification holds every action from here (SyncFlaskPetrificationLocked in the recompute).
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
+            if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
+                MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {
@@ -173,7 +175,6 @@ public static partial class Game
             {
                 RefreshVaalSouls(player, onlyWhenChanged: false, freshStats: true);
                 vaalSoulCostChanged = true;
-                MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
             }
             state.StatRevision++;
             state.Enqueue(new(FlaskEnchantments.Trigger.Adjacent, flask.Id, (byte)slot), signal?.Chain);

@@ -20,9 +20,9 @@ public sealed class LegacySoulCatcherRegressionTests(LegacySoulCatcherRegression
         {
             SqlUpdater.Update(ClientTables.DefaultPath, "client", log: _ => { });
             DbPath = Path.Combine(Path.GetTempPath(), $"localexile-soulcatcher-{Guid.NewGuid():N}.db");
-            GameData.Open(DbPath);
             try
             {
+                GameData.Open(DbPath);
                 ClientTables.LoadAll();
                 if (Program.Stats is { Names.Count: 0 }) Program.Stats = new();
                 WorldLoader.Load();
