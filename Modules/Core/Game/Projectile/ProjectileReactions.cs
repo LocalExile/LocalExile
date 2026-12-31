@@ -520,7 +520,7 @@ public static partial class Game
         int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + killIncrease);
         var resolved = stats ??= PlayerStatValues(player);
         int Get(uint key) => resolved.GetValueOrDefault(key);
-        var changed = new List<InventoryItem>(gaining.Count);
+        List<InventoryItem>? changed = null;
         foreach (var (flask, local, charges, amount, alreadyFull) in gaining)
         {
             if (!CanGainFlaskCharges(player, flask, local, resolved)) continue;
@@ -540,10 +540,10 @@ public static partial class Game
                     player.FlaskChargeCarry.ClearPartial(item.Id);
                     QueueFullFlaskIfMatching(player, item, local, ref stats);
                 }
-                changed.Add(item);
+                (changed ??= new List<InventoryItem>(gaining.Count)).Add(item);
             }
         }
-        session.FlaskBarChanged(changed);
+        if (changed is not null) session.FlaskBarChanged(changed);
     }
 
     public static void CommitProjectileCritFlasks(ProjectileSession session, double at, Random random)
