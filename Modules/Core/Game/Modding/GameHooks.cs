@@ -7,6 +7,17 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class GameHooks
 {
+    /// <summary>Dynamic sources that must contribute to charge limits and per-charge effects.
+    /// Ordinary PlayerStatSources subscribers still see the expanded charge stats.</summary>
+    public static readonly GameEvent<Func<Player, Dictionary<uint, int>, Dictionary<uint, int>>> BeforeCharges = new();
+
+    internal static Dictionary<uint, int> ApplyBeforeCharges(Player player, Dictionary<uint, int> sources)
+    {
+        foreach (var (owner, apply) in BeforeCharges.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(BeforeCharges), () => sources = apply(player, sources) ?? sources);
+        return sources;
+    }
+
     /// <summary>Presentation accompanying an ActorOnKill record, including nonlethal releases.</summary>
     public static readonly GameEvent<Action<Game.KillPresentation>> ActorKill = new();
 
