@@ -488,8 +488,10 @@ public static partial class Game
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph || build.Gems is null) return;
         var items = ItemsOf(player);
         var validity = DynamicValidityOf(player, dynamic);
-        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items, items.Changes, items.GemContent, GameHooks.SkillHooksRevision,
-            build.Gems, new(build.Supported), [.. final], dynamic, dynamicRevision, validity));
+        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items,
+            items.Changes, items.GemContent, GameHooks.SkillHooksRevision,
+            build.Gems, build.Supported.Count > 0 ? new(build.Supported) : [], [.. final], dynamic, dynamicRevision,
+            validity));
     }
 
     // A cached skill set whose timed dynamic validity passed is revalidated in the next Stats phase.

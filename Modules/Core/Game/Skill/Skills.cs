@@ -449,7 +449,9 @@ public static partial class Game
         public List<(uint, int)>? Final;
         internal IReadOnlyList<(uint, int)>? FinalReadOnly;
         public readonly Dictionary<ushort, SupportedGem> Supported = [];
-        internal readonly Dictionary<(ushort Id, SkillStatTracker? Tracker), SupportedGem> BuildSupported = [];
+        Dictionary<(ushort Id, SkillStatTracker? Tracker), SupportedGem>? buildSupported;
+        internal Dictionary<(ushort Id, SkillStatTracker? Tracker), SupportedGem> BuildSupported =>
+            buildSupported ??= [];
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
         public bool Building;
         internal SkillSourceSnapshot? SkillSources;
@@ -2808,7 +2810,11 @@ public static partial class Game
             .Select(s => (s.Id, s.Effect, s.Name, s.Level, s.Quality, s.Gem));
     }
 
-    public static double Dist((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+    public static double Dist((int X, int Y) a, (int X, int Y) b)
+    {
+        double dx = (double)a.X - b.X, dy = (double)a.Y - b.Y;
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
 
     // The projection channels from the player's current cell even without the Movement skill type.
     static bool AttackUsesWalkUp(Player player, int effect) =>

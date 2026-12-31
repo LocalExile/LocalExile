@@ -420,6 +420,20 @@ public static partial class Game
             }
         }
 
+        bool IsAdvanceIdle() =>
+            pendingDeathDetonations.IsEmpty
+            && earthshatterDetonations.IsEmpty
+            && (!InfernalBlowDeaths.TryGetValue(this, out var ib) || ib.IsEmpty)
+            && (!InfernalCryDeaths.TryGetValue(this, out var ic) || ic.IsEmpty)
+            && !ChannelTriggers.TryGetValue(Player, out _)
+            && vaalEarthquake is null
+            && bladestorms is null
+            && trarthusLinks is not { Count: > 0 }
+            && !chargePresentationPending
+            && chargeStatsPendingWhy is null
+            && pendingGemXp == 0
+            && Volatile.Read(ref flasksPending) is null;
+
         public void Advance()
         {
             // Match the existing XP -> connection lock order. Kill reactions may gain XP synchronously.
@@ -428,6 +442,8 @@ public static partial class Game
                 if (!Active) { Invalidate(); return; }
                 if (!Player.Paused)
                 {
+                    long at = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player)));
+                    if (IsAdvanceIdle() && Runtime.TryAdvanceIdleTo(at)) return;
                     using var statScope = new PlayerStatScope(Player);
                     BeginOutputBatch();
                     stepping = true;
@@ -438,7 +454,7 @@ public static partial class Game
                         DrainInfernalBlowDeaths();
                         DrainInfernalCryDeaths();
                         TickChannelTriggers(Player, this, AreaTime(Player));
-                        AdvanceFlights(Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))));
+                        AdvanceFlights(at);
                         TickVaalEarthquake(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                         ReconcileBladestorms();
                         ReconcileTrarthus();
