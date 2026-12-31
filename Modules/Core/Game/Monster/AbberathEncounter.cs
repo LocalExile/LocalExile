@@ -654,7 +654,10 @@ internal sealed class AbberathEncounter : IEncounter
             else
             {
                 foreach (var g in exteriorGates) await SetGateLocked(runner, g, false);
-                foreach (var g in p1Gates) await SetGateLocked(runner, g, false);
+                bool allP1Unlocked = true;
+                foreach (var g in p1Gates)
+                    if (!await TrySetGateLocked(runner, g, false)) allP1Unlocked = false;
+                if (!allP1Unlocked) p1DoorUnlockAt = now;
                 if (p1Id != 0)
                 {
                     p1RetiringId = p1Id;

@@ -370,6 +370,8 @@ internal sealed class TukohamaEncounter : IEncounter
                     if (area.Monsters.TryGetValue(id, out var t) && Alive(t)) { anyLivingShield = true; break; }
                 if (!anyLivingShield)
                     await SpawnShieldTotems(runner, boss, now);
+                else
+                    await EnsureShieldLinks(runner, boss, now);
                 Console.WriteLine($"[gateway] Tukohama 0x{bossId:x}: 50% HP invulnerability phase -> {shieldTotems.Count} Protection totem(s)");
                 return;
             }
@@ -720,6 +722,19 @@ internal sealed class TukohamaEncounter : IEncounter
                 if (link != 0) links.Add(tid, link);
             }
             // An empty wave completes through the same phase gate on the next step.
+        }
+
+        async Task EnsureShieldLinks(Player runner, SpawnedMonster boss, double now)
+        {
+            foreach (uint tid in shieldTotems)
+            {
+                if (stopped || !Alive(boss)) break;
+                if (links.ContainsKey(tid) || !area.Monsters.TryGetValue(tid, out var tm) || !Alive(tm))
+                    continue;
+                uint link = await UpdateBeam(runner, 0, tid, tm.Walk.Position(now), bossId,
+                    boss.Walk.Position(now), ShieldBeam, () => !stopped && Alive(boss) && Alive(tm));
+                if (link != 0) links.Add(tid, link);
+            }
         }
 
         async Task StepBeamTotem(Player runner, SpawnedMonster boss, double now)
