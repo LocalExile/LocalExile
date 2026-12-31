@@ -2669,7 +2669,7 @@ public static partial class MonsterSkills
         monster.BuffStats = null;
         MonsterBuffs.Remove(monster);
         if (webbed && id != 0)
-            SyncSpiderWebPhasing(area, id, monster);
+            LivingCollision.PublishPhasing(area, id, monster);
     }
 
     /// <summary>Unload cleanup for self-buffs held in <see cref="MonsterBuffs"/>: removes the rows already sent to
@@ -2682,19 +2682,17 @@ public static partial class MonsterSkills
         {
             if (monster.ActiveArea is { } area && monster.ObjectId is var id && id != 0)
             {
-                void Remove(GameArea world)
-                {
-                    foreach (var buff in buffs.Active)
-                        if (buff.Row > 0) world.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
-                }
-                if (area.Driven && !area.Owned) area.Defer(Remove);
-                else Remove(area);
+                // Copy the rows before the list is cleared below, so the deferred clear still clears what the
+                // monster had; the gateway method defers on a driven, not-owned area (no module delegate stored).
+                var rows = buffs.Active.Where(b => b.Row > 0)
+                    .Select(b => (b.Row, b.Caster, b.Buff)).ToArray();
+                LivingCollision.ClearBuffRows(area, id, rows);
             }
             bool webbed = buffs.Active.Exists(b => b.Effect == AtlasSpiderWebEffect);
             buffs.Active.Clear();
             monster.BuffStats = null;
             if (webbed && monster.ActiveArea is { } webArea && monster.ObjectId != 0)
-                SyncSpiderWebPhasing(webArea, monster.ObjectId, monster);
+                LivingCollision.RetirePhasing(webArea, monster.ObjectId, monster);
         }
         MonsterBuffs.Clear();
         LanternHeals.Clear();
