@@ -30,8 +30,9 @@ public sealed class RuleAilments
     // What was last presented of each kind (Present): its strongest magnitude, truncated.
     readonly Dictionary<int, int> shown = [];
     double expiryRate = 1;
-    // Active and held entries, published for Magnitude's lock-free empty check.
+    // Active and held entries, published for Magnitude's and Idle's lock-free empty checks.
     int count;
+    int shownCount;
 
     // Monster damage can settle after presentation or a replacement retired an instance.
     // Historical entries do not keep the store active or take part in retiming.
@@ -94,7 +95,7 @@ public sealed class RuleAilments
     }
 
     /// <summary>Nothing runs and nothing is shown.</summary>
-    public bool Idle { get { lock (instances) return instances.Count == 0 && held is not { Count: > 0 } && shown.Count == 0; } }
+    public bool Idle => Volatile.Read(ref count) == 0 && Volatile.Read(ref shownCount) == 0;
 
     /// <summary>The strongest running magnitude of <paramref name="kind"/> at <paramref name="now"/> (0 without one, or
     /// without a time).</summary>
@@ -382,6 +383,7 @@ public sealed class RuleAilments
                 else shown.Remove(kind);
                 changes.Add((kind, was, magnitude));
             }
+            Volatile.Write(ref shownCount, shown.Count);
             return changes;
         }
     }

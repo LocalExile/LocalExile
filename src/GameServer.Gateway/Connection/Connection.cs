@@ -328,6 +328,8 @@ public sealed partial class Connection(Player player)
     readonly record struct FrameView(long? Sequence, bool Hidden, long? Retired = null, long Viewer = 0);
     Dictionary<uint, FrameView>? frameViews;
     internal List<AreaDelta.Record>? DeferredAreaRecords;
+    internal List<(byte[], string?, WorldOutput.Packet?)>? FramePacketsScratch;
+    internal List<WorldOutput.Packet>? FrameSharedScratch;
 
     internal long? FrameCreateOf(uint id) =>
         frameViews?.TryGetValue(id, out var view) == true ? view.Sequence : AreaCreateOf(id);

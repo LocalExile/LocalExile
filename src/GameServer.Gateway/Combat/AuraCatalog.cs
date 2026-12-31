@@ -455,65 +455,116 @@ public static class AuraCatalog
         int accuracy = 0, criticalChance = 0, attackSpeed = 0, movementSpeed = 0;
         int armour = 0, evasion = 0, energyShield = 0, armourMore = 0, evasionMore = 0, spellCrit = 0;
         int commanderSpeed = 0, commanderResistance = 0, allyFlatSpeed = 0;
-        foreach (var group in auras.GroupBy(StatFamily))
+        bool hasDet = false, hasGrace = false, hasZeal = false, hasDisc = false, hasPoE = false,
+            hasPoF = false, hasPoI = false, hasPoL = false, hasPrec = false, hasHaste = false;
+        int detArmour = int.MinValue, detArmourMore = int.MinValue;
+        int graceEvasion = int.MinValue, graceEvasionMore = int.MinValue;
+        int zealCrit = int.MinValue, discEs = int.MinValue, poeAll = int.MinValue;
+        int pofRes = int.MinValue, pofMax = int.MinValue;
+        int poiRes = int.MinValue, poiMax = int.MinValue;
+        int polRes = int.MinValue, polMax = int.MinValue;
+        int precAcc = int.MinValue, precCrit = int.MinValue;
+        int hasteAtk = int.MinValue, hasteMove = int.MinValue;
+        // Commander of Darkness: strongest speed per StatFamily, summed across distinct StatFamilies.
+        // Track small inline list (rarely >10 auras) to avoid GroupBy/Dictionary allocations.
+        List<(string Family, int Speed)>? commanderByFamily = null;
+        foreach (var candidate in auras)
         {
-            var aura = group.First();
-            int Strongest(uint name) => group.Max(a => Value(skills, stats, a, name, auraEffectPct + a.SupportEffectPct));
-            int groupCommanderSpeed = 0;
-            foreach (var candidate in group)
-                if (CommanderEligible(candidate, skills))
+            if (CommanderEligible(candidate, skills))
+            {
+                int cSpeed = CommanderSpeed(candidate, auraEffectPct);
+                string statFam = StatFamily(candidate);
+                commanderByFamily ??= [];
+                bool found = false;
+                for (int i = 0; i < commanderByFamily.Count; i++)
                 {
-                    groupCommanderSpeed = Math.Max(groupCommanderSpeed, CommanderSpeed(candidate, auraEffectPct));
-                    commanderResistance = Math.Max(commanderResistance, candidate.CommanderElementalResistancePct);
-                    allyFlatSpeed = Math.Max(allyFlatSpeed, candidate.AllyAuraAttackCastSpeedPct);
+                    if (commanderByFamily[i].Family == statFam)
+                    {
+                        if (cSpeed > commanderByFamily[i].Speed) commanderByFamily[i] = (statFam, cSpeed);
+                        found = true;
+                        break;
+                    }
                 }
-            commanderSpeed += groupCommanderSpeed;
-            switch (Family(aura.EffectId))
+                if (!found) commanderByFamily.Add((statFam, cSpeed));
+                commanderResistance = Math.Max(commanderResistance, candidate.CommanderElementalResistancePct);
+                allyFlatSpeed = Math.Max(allyFlatSpeed, candidate.AllyAuraAttackCastSpeedPct);
+            }
+            int eff = auraEffectPct + candidate.SupportEffectPct;
+            switch (Family(candidate.EffectId))
             {
                 case "Determination":
-                    armour += Strongest(Stat.BasePhysicalDamageReductionRating);
-                    armourMore += Strongest(Stat.DeterminationAuraArmourPlusPctFinal);
+                    hasDet = true;
+                    detArmour = Math.Max(detArmour,
+                        Value(skills, stats, candidate, Stat.BasePhysicalDamageReductionRating, eff));
+                    detArmourMore = Math.Max(detArmourMore,
+                        Value(skills, stats, candidate, Stat.DeterminationAuraArmourPlusPctFinal, eff));
                     break;
                 case "Grace":
-                    evasion += Strongest(Stat.BaseEvasionRating);
-                    evasionMore += Strongest(Stat.GraceAuraEvasionRatingPlusPctFinal);
+                    hasGrace = true;
+                    graceEvasion = Math.Max(graceEvasion, Value(skills, stats, candidate, Stat.BaseEvasionRating, eff));
+                    graceEvasionMore = Math.Max(graceEvasionMore,
+                        Value(skills, stats, candidate, Stat.GraceAuraEvasionRatingPlusPctFinal, eff));
                     break;
                 case "Zealotry":
-                    spellCrit += Strongest(Stat.SpellCriticalStrikeChancePlusPct);
+                    hasZeal = true;
+                    zealCrit = Math.Max(zealCrit,
+                        Value(skills, stats, candidate, Stat.SpellCriticalStrikeChancePlusPct, eff));
                     break;
                 case "Discipline":
-                    // Flat energy shield before the increases (PoB: a BASE mod); RawStats only publishes the raw stat.
-                    energyShield += Strongest(Stat.BaseMaximumEnergyShield);
+                    hasDisc = true;
+                    discEs = Math.Max(discEs, Value(skills, stats, candidate, Stat.BaseMaximumEnergyShield, eff));
                     break;
                 case "PurityOfElements":
-                    int all = Strongest(Stat.BaseResistAllElementsPct);
-                    fire += all;
-                    cold += all;
-                    lightning += all;
+                    hasPoE = true;
+                    poeAll = Math.Max(poeAll, Value(skills, stats, candidate, Stat.BaseResistAllElementsPct, eff));
                     break;
                 case "PurityOfFire":
-                    fire += Strongest(Stat.BaseFireDamageResistancePct);
-                    fireMax += Strongest(Stat.BaseMaximumFireDamageResistancePct);
+                    hasPoF = true;
+                    pofRes = Math.Max(pofRes, Value(skills, stats, candidate, Stat.BaseFireDamageResistancePct, eff));
+                    pofMax = Math.Max(pofMax,
+                        Value(skills, stats, candidate, Stat.BaseMaximumFireDamageResistancePct, eff));
                     break;
                 case "PurityOfIce":
-                    cold += Strongest(Stat.BaseColdDamageResistancePct);
-                    coldMax += Strongest(Stat.BaseMaximumColdDamageResistancePct);
+                    hasPoI = true;
+                    poiRes = Math.Max(poiRes, Value(skills, stats, candidate, Stat.BaseColdDamageResistancePct, eff));
+                    poiMax = Math.Max(poiMax,
+                        Value(skills, stats, candidate, Stat.BaseMaximumColdDamageResistancePct, eff));
                     break;
                 case "PurityOfLightning":
-                    lightning += Strongest(Stat.BaseLightningDamageResistancePct);
-                    lightningMax += Strongest(Stat.BaseMaximumLightningDamageResistancePct);
+                    hasPoL = true;
+                    polRes = Math.Max(polRes,
+                        Value(skills, stats, candidate, Stat.BaseLightningDamageResistancePct, eff));
+                    polMax = Math.Max(polMax,
+                        Value(skills, stats, candidate, Stat.BaseMaximumLightningDamageResistancePct, eff));
                     break;
                 case "Precision":
-                    accuracy += Strongest(Stat.AccuracyRating);
-                    int crit = Strongest(Stat.SkillBuffGrantsCriticalStrikeChancePlusPct);
-                    criticalChance += crit;
+                    hasPrec = true;
+                    precAcc = Math.Max(precAcc, Value(skills, stats, candidate, Stat.AccuracyRating, eff));
+                    precCrit = Math.Max(precCrit,
+                        Value(skills, stats, candidate, Stat.SkillBuffGrantsCriticalStrikeChancePlusPct, eff));
                     break;
                 case "Haste":
-                    attackSpeed += Strongest(Stat.AttackSpeedPlusPctGrantedFromSkill);
-                    movementSpeed += Strongest(Stat.BaseMovementVelocityPlusPct);
+                    hasHaste = true;
+                    hasteAtk = Math.Max(hasteAtk,
+                        Value(skills, stats, candidate, Stat.AttackSpeedPlusPctGrantedFromSkill, eff));
+                    hasteMove = Math.Max(hasteMove,
+                        Value(skills, stats, candidate, Stat.BaseMovementVelocityPlusPct, eff));
                     break;
             }
         }
+        if (hasDet) { armour += detArmour; armourMore += detArmourMore; }
+        if (hasGrace) { evasion += graceEvasion; evasionMore += graceEvasionMore; }
+        if (hasZeal) { spellCrit += zealCrit; }
+        if (hasDisc) { energyShield += discEs; }
+        if (hasPoE) { fire += poeAll; cold += poeAll; lightning += poeAll; }
+        if (hasPoF) { fire += pofRes; fireMax += pofMax; }
+        if (hasPoI) { cold += poiRes; coldMax += poiMax; }
+        if (hasPoL) { lightning += polRes; lightningMax += polMax; }
+        if (hasPrec) { accuracy += precAcc; criticalChance += precCrit; }
+        if (hasHaste) { attackSpeed += hasteAtk; movementSpeed += hasteMove; }
+        if (commanderByFamily is not null)
+            for (int i = 0; i < commanderByFamily.Count; i++)
+                commanderSpeed += commanderByFamily[i].Speed;
         // Commander of Darkness: each eligible aura family grants the caster's speed (scaled by that aura's effect,
         // rounded down per aura), and the resistance once for any aura affecting the recipient.
         attackSpeed += commanderSpeed + allyFlatSpeed;

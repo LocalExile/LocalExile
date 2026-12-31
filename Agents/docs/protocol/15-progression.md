@@ -111,9 +111,10 @@ yet confirmed on screen).
     (`0x1407c6520`) only when more than one tree is unlocked; a 0x2bc league-flag update shows it at once. The selector
     starts on the last tree whose Unlocked and Active flags are both set (`0x1407c7370`, `0x1407ca980`), so the Active
     flags must mirror the active preset. The real rule is "Unlocked at 50 / 100 bonus Atlas objectives"
-    (AtlasTrees.UnlockObjective); the server has no bonus-objective count and uses the completed-map count (50 and 100)
-    per character, a tree holding nodes counting as unlocked so an old save keeps its tree. The flags live on the
-    connection (re-sent with 0x2bc when they change), never in the account's saved league flags.
+    (AtlasTrees.UnlockObjective); the server counts the bonus-completed nodes with `AtlasNode.__col29` (the 100
+    regular maps, the panel's Atlas Objectives line), a tree holding nodes counting as unlocked so an old save keeps
+    its tree. An active preset whose tree is locked falls back to tree I. The flags live on the connection (re-sent
+    with 0x2bc when they change), never in the account's saved league flags.
 - **C→S 0x3e/0x3f** allocate or refund one Atlas node (u8 the active preset, u32 BE node; 0x3f adds u8 the gold
   respec flag).
   Flag 0 spends one respec point (Orb of Unmaking); flag 1 spends `GameConstants.AtlasPassiveRespecCost` (2000 gold,

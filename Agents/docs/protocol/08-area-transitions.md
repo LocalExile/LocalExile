@@ -340,8 +340,10 @@ Underflow). `data/object-types.json` now also lists the atlas's tile-object type
 behind that cave is in [12](12-quests.md). The Core transitionable policy keeps scripted campaign types and types whose
 state 1 is the visible/open state (`HarvestPortalToggleableReverseReturn`, `PortalToggleableReverse*`,
 `AreaTransitionToggleable`, `BellyArenaTransition`, `BossRoomPortal1/3`) as their native types at state 1; other
-Transitionable types collapse to plain `AreaTransition`. A plain fallback keeps a Core-provided `MinimapIcon` override
-(`flags 0x01 + u16 row + 1`) for the map portals whose native icon it would lose: Harvest entry/return (`HarvestPortal`),
+Transitionable types collapse to plain `AreaTransition`. `AreaTransitionToggleableReverse` also stays native, but its
+untransitioned script disables targeting, so The Grand Arena's arena exits are prepared at state 2. A plain fallback
+keeps a Core-provided `MinimapIcon` override (`flags 0x01 + u16 row + 1`) for the map portals whose native icon it would
+lose: Harvest entry/return (`HarvestPortal`),
 map Labyrinth trial return and Caldera/Laboratory `PortalToggleable*` (`28 EntrancePortal`). The map Labyrinth trial
 gate (`LabyrinthTrialPortal`) resolves as its own non-Transitionable type, and `AddMapTrialTransitions` resolves its
 gate types instead of leaving the plain fallback.

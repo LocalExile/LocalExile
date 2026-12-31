@@ -70,7 +70,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   so the client ends on it; the lists are sorted; the budget adds node-granted points (Unwavering Vision). A refund
   spends one respec point (`atlas.respec`, starting at 0) and an Orb of Unmaking (Kirac's shop) grants one
   ([15](../docs/protocol/15-progression.md) §2; not yet tried live). Trees II and III unlock at 50 and 100 completed
-  bonus objectives through league flags 329-332, per character; a locked tab is refused. A map's area stats take the active preset's
+  bonus objectives (the 100 regular maps; not checked live) through league flags 329-332, per character; a locked
+  tab is refused. A map's area stats take the active preset's
   nodes (HardMode vectors in a HardMode league) composed by the tree's own rules (`AtlasStats`: Wandering Path, Grand
   Design, Unfettered Concentration, mod effect per mod and per fragment), with rarity-gated packs and Meticulous
   Appraiser resolved in the list; the vital/deadly keystones' monster life and damage, the map's card and scarab
@@ -81,8 +82,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   maps use their tier as the area level (tier + 67). Layouts marked for a specific item require their designated map key or named map, and special map keys are refused on ordinary layouts.
   Atlas progress (2026-11-29): killing the map's final WorldAreas boss completes its AtlasNode, shared per
   account and league (migrated from legacy saves); S→C 0x1a4 and one chat line mark it the first time only. Area entry
-  sends one 0x1a3 carrying saved completed
-  maps in the revealed mask and bonus-completed maps in the bonus mask so uncompleted maps stay fogged and uncounted,
+  sends one 0x1a3 carrying saved completed maps in the revealed mask and bonus-completed regular maps in the
+  bonus mask so uncompleted maps stay fogged and uncounted,
   with each Voidstone corner revealed by an adjacent completion or a socketed stone (Eater and Exarch verified live),
   along with the 0x3d presets and 0x3c tree names before 0x21, so login does not announce every saved map. First map
   completion also grants league quest flag 295 (`CompletedMap`) so the Atlas opens zoomed out to scale 0.5. A completion

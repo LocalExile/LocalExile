@@ -149,7 +149,7 @@ public static partial class Game
                 && (index == 0 || player.ActionCount == action) && (ticket?.Current(player) ?? true)
                 && SameTriggerSource(source, SupportedSkill(player, id));
             ScheduleMeleeRepeatTarget(session, repeatTargets, index, start, Valid);
-            session.Runtime.Schedule(ProjectileRuntime.Time(start + contact), () =>
+            session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(start + contact)), () =>
             {
                 if (!Valid()) return;
                 var hit = index > 0 && repeatTargets is not null

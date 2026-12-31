@@ -199,11 +199,14 @@ public sealed class ItemCatalog
     /// Kept for the game module's startup warm-up.</summary>
     public void Warm() { }
     private readonly string _folder;
+    readonly Lazy<ItemRolls> _recoveryRolls;
+    internal ItemRolls RecoveryRolls => _recoveryRolls.Value;
     private readonly HashSet<int> _activeGemEffects;
 
     public ItemCatalog(string folder, bool hardMode = false, LimitSettings? limits = null)
     {
         _folder = folder;
+        _recoveryRolls = new(() => new ItemRolls(this, _folder));
         Limits = limits ?? LimitSettings.Default;
         Mods = new ModCatalog(folder, hardMode);
         _rows = Load(folder, Mods);
