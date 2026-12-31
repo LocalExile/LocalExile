@@ -19,7 +19,8 @@ public static partial class Game
             Effect = ExpeditionEgg, Spell = true, Ranged = true, Seconds = catalog.CastTimeMs(ExpeditionEgg) / 1000d,
             Range = Math.Clamp(cast.Range, 28, 55), Projectile = null,
             AreaRadius = geometry.Int("__col6"),
-            Damage = blast.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos, chaos)),
+            Damage = MonsterModEffects.ConvertHit(blast.Damage, new DamageConversion()
+                .AddSkill(DamageType.Physical, DamageType.Chaos, chaos)),
             Release = new("spellcast_aoe_01", 1.10635 / 2, null, false),
             Strike = new(1.18598, egg, ExpeditionGeometryArt(753), .9, StrikesTogether: false),
         };

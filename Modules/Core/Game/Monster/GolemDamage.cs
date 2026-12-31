@@ -365,9 +365,10 @@ public static partial class Game
         hit.Started = true;
         ushort sequence = hit.Monster.NextSequence();
         GolemIncomingSequences.AddOrUpdate(hit, new AllyIncomingSequence(sequence));
-        hit.ContactAt = now + hit.Attack.Seconds
+        double seconds = MonsterBuffedSkillSeconds(hit.Monster, hit.Attack, hit.Attack.Seconds);
+        hit.ContactAt = now + seconds
             * (hit.Attack.Release?.Fraction ?? (IsSuicideAttack(player, hit.Monster, hit.Attack) ? 1 : .5));
-        hit.Monster.BusyUntil = now + hit.Attack.Seconds;
+        hit.Monster.BusyUntil = now + seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
@@ -427,11 +428,16 @@ public static partial class Game
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2) continue;
             if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
                 hit.Target.Monster.Walk.Position(now), now)) continue;
+            var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack,
+                hit.Target.Monster.Walk.Position(now),
+                hit.Target.Id, sequence);
             bool landed = GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,
-                area: false, reflectedPhysical: false, sequence: sequence);
+                area: false, reflectedPhysical: false, sequence: sequence,
+                onBlocked: splash is null ? null : splash.MarkBlocked);
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, hit.Target.Id, hit.Target.Monster.Walk.Position(now), now, sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+            if (landed && splash is { Blocked: false }) QueueMonsterMeleeSplash(player, splash);
         }
     }
 
@@ -825,14 +831,14 @@ public static partial class Game
 
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false,
-        ushort sequence = MonsterActionSequence) =>
+        ushort sequence = MonsterActionSequence, Action? onBlocked = null) =>
         GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical, actorSource, projectileContact,
-            sequence, out _);
+            sequence, out _, onBlocked);
 
     // hitRolled: the minion passed every refusal that comes before its avoidance and hit rolls.
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource, bool projectileContact,
-        ushort sequence, out bool hitRolled)
+        ushort sequence, out bool hitRolled, Action? onBlocked = null)
     {
         hitRolled = false;
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
@@ -898,6 +904,7 @@ public static partial class Game
         if (blocked)
         {
             g.BlockedAt = now;
+            onBlocked?.Invoke();
             if (!partialBlock && !reflectedPhysical)
                 RecordMinionItemDefence(g, now, spellHit, true, false, 0);
             if (HasMinionItemStats(g) || effects[Stat.LoseAllPowerChargesOnBlock] != 0)
@@ -1053,7 +1060,8 @@ public static partial class Game
             {
                 var conversions = new Dictionary<uint, int>();
                 AddAilmentConversions(conversions, fire, cold, lightning);
-                rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+                rolled = MonsterModEffects.ConvertHit(rolled,
+                    DamageStats.Conversion(conversions, Stats, attack: true));
             }
         }
         if (!reflectedPhysical) rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);

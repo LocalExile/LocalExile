@@ -67,7 +67,9 @@ public static partial class Game
                 ? IncomingResourceDefences.AttributeLessTakenPct(e[Stat.Strength], e[Stat.Dexterity], e[Stat.Intelligence], strPer, dexPer, intPer)
                 : 0;
             double lessFactor = Math.Max(0, 1 - less / 100d);
-            double commonFinal = More(e, Stat.DamageTakenPlusPctFinal) * More(e, IncomingResourceDefences.TakenStat) * lessFactor;
+            double commonFinal = More(e, Stat.DamageTakenPlusPctFinal) * More(e, IncomingResourceDefences.TakenStat) *
+                lessFactor
+                * More(e, Stat.DamageTakenPlusPctFinalFromSoulEaterIfNotPlayer);
             double sane = Math.Max(0, 1 + e[IncomingResourceDefences.UnhingedSaneDamageFinal] / 100d);
             for (int i = 0; i < 5; i++)
             {
@@ -496,7 +498,8 @@ public static partial class Game
         int lowLife = MonsterOnLowLife(m) ? e[Stat.DamagePlusPctWhenOnLowLife] : 0;
         if (executioner > 0 || spiderDamage != 0 || lowLife != 0)
         {
-            int increased = e[Stat.DamagePlusPct] + e[Stat.PhysicalDamagePlusPct];
+            int increased = e[Stat.DamagePlusPct] + e[MonsterModEffects.FightDamagePlusPct] +
+                e[Stat.PhysicalDamagePlusPct];
             factor *= 100d + increased > 0 ? Math.Max(0, 100d + increased + executioner + spiderDamage + lowLife) / (100d + increased) : 0;
         }
         return factor == 1 ? rolled : rolled.Scale(factor);

@@ -73,7 +73,9 @@ public static partial class Game
             var own = GolemData.Skill(SkillsFor(Player), MercenaryChaosCascadeEffect, source.Level).Stats;
             int Own(uint key) => own.GetValueOrDefault(key);
             int conversion = Own(Stat.SkillPhysicalDamagePctToConvertToChaos);
-            var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos, conversion));
+            var damage = MonsterModEffects.ConvertHit(attack.Damage,
+                new DamageConversion().AddSkill(DamageType.Physical,
+                DamageType.Chaos, conversion));
             double areaScale = source.Effects.AreaScaleFactor > 0 ? source.Effects.AreaScaleFactor : 1;
             int radius = (int)Math.Round(SkillArea.Radius(SkillArea.BaseRadius(MercenaryChaosCascade, Own), Own, spell: true) * areaScale);
             var area = Player.Area;

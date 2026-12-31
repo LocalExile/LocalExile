@@ -295,10 +295,18 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Primal Viper's (Harvest devourer snake) spit trails chilled ground along its flight and leaves it where it
   ends, at an assumed 10% chill. On 3.29.3d the ground where a shot ended chilled the player; the trail along a
   shot's flight was not checked in the client.
+- Necromancers revive fallen monsters that they can raise (3.29.3d: four revived seen).
+  Docs: [11](../docs/protocol/11-skills.md) §6.
+- Monster Melee Splash hits the players and minions around the struck target (not checked in the client).
+- Berserking monsters grow faster, tougher, bigger and stronger as they lose Life
+  (3.29.3d: rare charge and body size seen; toughness and damage were not observed).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
   and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client
   (3.29.3d); the later waves were not run.
+- Soul Eater monsters eat dying allies' souls and summon Shackled Phantasms
+  (3.29.3d: grows and shrinks with souls, phantasm seen):
+  [14](../docs/protocol/14-monster-packs.md).
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard

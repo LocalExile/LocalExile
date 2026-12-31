@@ -795,8 +795,11 @@ public static partial class Game
             if (ice.ContactArea is { } cone)
                 profile = profile with { ContactArea = cone with { RequiresEnemyHit = true,
                     Radius = cone.Radius * (effects.AreaScaleFactor > 0 ? effects.AreaScaleFactor : 1) } };
-            coneDamage = a.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold, 100));
-            a = a with { Damage = a.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold,
+            coneDamage = MonsterModEffects.ConvertHit(a.Damage, new DamageConversion().AddSkill(DamageType.Physical,
+                DamageType.Cold, 100));
+            a = a with { Damage = MonsterModEffects.ConvertHit(a.Damage,
+                new DamageConversion().AddSkill(DamageType.Physical,
+                DamageType.Cold,
                     Own(Stat.SkillPhysicalDamagePctToConvertToCold))) };
         }
         if (nativeEffect == IncursionWaterVortex)

@@ -36,7 +36,7 @@ public static partial class Game
         {
             // Stand, then act (PlanMonsterAi): an in-place action waits for the walk's end.
             if (StandsToAct(attack) && monster.Walk.Moving(now)) return true;
-            monster.BusyUntil = now + attack.Seconds;
+            monster.BusyUntil = now + MonsterBuffedSkillSeconds(monster, attack, attack.Seconds);
             monster.LastTarget = null;
             monster.Walk.Order(from.X, from.Y, now);
             monster.SwingGeneration = ++monster.ActionGeneration;
@@ -66,19 +66,22 @@ public static partial class Game
         bool TargetCurrent() => CurrentRampageWork && player.OwnedCombatState is RampageWorld world
             && world.Actors.ContainsKey(targetId) && !weapon.Dead && weapon.Life > 0 && weapon.OwnerId == player.Id
             && MonsterAttackCanReach(weapon, attack) && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), weapon);
-        double startedAt = 0;
+        double startedAt = 0, seconds = attack.Seconds;
+        ushort sequence = 0;
         if (!await SendMonsterAction(player, id, attacker, action, () =>
         {
             if (!TargetCurrent()) return null;
             startedAt = AreaTime(player);
             var from = attacker.Walk.Position(startedAt); var to = weapon.Walk.Position(startedAt);
-            attacker.BusyUntil = startedAt + attack.Seconds;
+            seconds = MonsterBuffedSkillSeconds(attacker, attack, attack.Seconds);
+            attacker.BusyUntil = startedAt + seconds;
+            sequence = player.NextActionSequence();
             return attack.InPlace ? InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y,
-                    attack.SkillId, player.NextActionSequence(), player.MonsterOrderFlags, targetObjectId: targetId)
+                    attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: targetId)
                 : InstanceProtocol.ActionStartedNow(id, from.X, from.Y, to.X, to.Y,
-                    attack.SkillId, player.NextActionSequence(), player.MonsterOrderFlags, targetId);
+                    attack.SkillId, sequence, player.MonsterOrderFlags, targetId);
         }, "Monster attacks Rampage weapon")) return;
-        if (!await WaitMonsterActionTime(player, id, attacker, action, startedAt + attack.Seconds / 2)) return;
+        if (!await WaitMonsterActionTime(player, id, attacker, action, startedAt + seconds / 2)) return;
         await SendMonsterAction(player, id, attacker, action, () =>
         {
             double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
@@ -102,11 +105,14 @@ public static partial class Game
             {
                 var conversions = new Dictionary<uint, int>();
                 AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
-                packet = packet.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+                packet = MonsterModEffects.ConvertHit(packet,
+                    DamageStats.Conversion(conversions, Stats, attack: true));
             }
             var (damage, _) = MonsterDamage(weapon, packet, critical, true, default);
             weapon.Life = (uint)Math.Max(0, (long)weapon.Life - damage);
             if (weapon.Life == 0) weapon.Dead = true;
+            QueueMonsterMeleeSplash(player, MonsterSplashStrike(player, id, attacker, attack, weapon.Walk.Position(now),
+                targetId, sequence));
             return [];
         }, "Monster hit on Rampage weapon", recordId: targetId);
     }

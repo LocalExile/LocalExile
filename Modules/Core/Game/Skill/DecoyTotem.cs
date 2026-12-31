@@ -275,15 +275,26 @@ public static partial class Game
             return;
         }
         if (totem.EncounterDecoy) return;
-        await SendMonsterAction(player, id, attacker, action, () =>
+        MeleeSplashStrike? splash = null;
+        try
         {
-            double now = AreaTime(player);
-            var from = attacker.Walk.Position(now);
-            if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
-                || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence)) return null;
-            return InstanceProtocol.ActionHit(id, sequence, totem.Id, flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
-                code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
-        });
+            await SendMonsterAction(player, id, attacker, action, () =>
+            {
+                double now = AreaTime(player);
+                var from = attacker.Walk.Position(now);
+                var pending = MonsterSplashStrike(player, id, attacker, attack, totem.At, totem.Id, sequence);
+                if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
+                    || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence)) return null;
+                splash = pending;
+                return InstanceProtocol.ActionHit(id, sequence, totem.Id,
+                    flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
+                    code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
+            });
+        }
+        finally
+        {
+            await MonsterMeleeSplash(player, splash);
+        }
     }
 
     public static bool DecoyTakeHitLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
@@ -555,7 +566,8 @@ public static partial class Game
         {
             var conversions = new Dictionary<uint, int>();
             AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
-            rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+            rolled = MonsterModEffects.ConvertHit(rolled,
+                DamageStats.Conversion(conversions, Stats, attack: true));
         }
         rolled = LimitMonsterHitTypes(rolled, attack, attacker.Effects);
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances

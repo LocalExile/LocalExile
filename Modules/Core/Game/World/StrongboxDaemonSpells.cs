@@ -559,8 +559,9 @@ public static partial class MapStrongboxes
                         if (own.Damage.IsZero) return;
                         var attack = own with
                         {
-                            Damage = own.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
-                                Get("skill_physical_damage_%_to_convert_to_chaos"))),
+                            Damage = MonsterModEffects.ConvertHit(own.Damage, new DamageConversion()
+                                .AddSkill(DamageType.Physical, DamageType.Chaos,
+                                    Get("skill_physical_damage_%_to_convert_to_chaos"))),
                             Ranged = true, Projectile = shot, Ground = null, ReleaseEffect = row,
                         };
                         var aim = runner.Walk.Position(AreaTime(runner));

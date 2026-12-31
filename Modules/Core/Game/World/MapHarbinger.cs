@@ -793,6 +793,8 @@ public static partial class MapHarbinger
             body.Life = 0;
             body.Dead = true;
             ++body.ActionGeneration;
+            using (ProjectileMutation(player, advance: false))
+                MonsterSoulEaterDeathLocked(player.Area, h.Monster, body, AreaTime(player));
         }
         player.Instance.World.MonsterOrigins.TryRemove(h.Monster, out _);
 

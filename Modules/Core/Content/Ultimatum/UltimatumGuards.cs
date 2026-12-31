@@ -106,7 +106,7 @@ public sealed partial class UltimatumModule
         double factor = MonsterActionFactor(m, now);
         if (factor > 0)
             _ = Tendrils(p, live, id, m, m.ActionGeneration, m.Sequence, step, p.Walk.Position(now),
-                now + attack.Seconds * step.Fraction / factor);
+                now + MonsterBuffedSkillSeconds(m, attack, attack.Seconds) * step.Fraction / factor);
         return true;
     }
 
