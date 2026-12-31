@@ -663,8 +663,9 @@ public static partial class MapTorment
         // replace the one the souls or Berserking growth gave.
         if (global::Game.MonsterSoulEaterSize(m) is not null || m.Mods.HeldBack)
         {
-            // The player's current area is the monster's here: every caller of Show reaches it while the
-            // monster is in player.Area (Drive's own area, QueueDerivedStats' ReferenceEquals guard).
+            // Drive reaches Show in its own area and QueueDerivedStats guards with ReferenceEquals, so the
+            // monster is in player.Area there; RefreshMark only checks the world is unchanged, taking the
+            // player as still being in the monster's area.
             var world = player.Area;
             world.Stats.Set(id, Stat.ActorScalePlusPct, global::Game.BerserkingScale(world, m, effects));
             client.RemoveAll(c => c.Key == Stat.ActorScalePlusPct);

@@ -353,8 +353,12 @@ public static partial class MapEssences
         {
             var monoliths = area.Monoliths;
             if (monoliths is null || index < 0 || index >= monoliths.Count) return;
-            monoliths[index] = monoliths[index] with { Monster = id };
-            instance.ContentState[SaveKey] = JsonSerializer.Serialize(monoliths);
+            // A copy, not an in-place index write: the essence ticks enumerate area.Monoliths without the
+            // gate, and a List<T> index assignment bumps its version mid-enumeration.
+            var linked = new List<Monolith>(monoliths);
+            linked[index] = linked[index] with { Monster = id };
+            area.Monoliths = linked;
+            instance.ContentState[SaveKey] = JsonSerializer.Serialize(linked);
         }
         finally { area.Gate.Release(); }
     }
