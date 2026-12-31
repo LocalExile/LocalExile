@@ -183,7 +183,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `PlayerHitAvoided` reports evaded, dodged, suppressed and blocked hits, and `PlayerRecovered` reports life, mana and
   energy shield recovery by source, raised once the work's pool writes are done (a handler's change is kept; on-kill
   reports may still run under the kill's combat lock); with no subscriber their scopes record nothing and cost nothing.
-  Not tried in the client yet.
+  Played in the live client (3.29.3c) on `fb17dfb27d`: instant and minion leech with a `PlayerRecovered` listener,
+  a listener killing a player (normally and on an area exit), and despawning a `CannotDie` monster; nothing was off.
   League reward chests (Incursion, Heist, Betrayal, Expedition) run `ChestDrops` as other containers do.
   The dev chat commands are the `gm-commands` mod in LocalExile-Mods; `/reload` and `/lastpackets` are the Gateway's.
   Not tried in the client yet.
