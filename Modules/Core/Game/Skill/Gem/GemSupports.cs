@@ -152,7 +152,7 @@ public sealed class GemSupports
                 int socket = source++;
                 foreach (int effect in effects)
                     if (Of(effect) is { Support: true })
-                    (list ??= []).Add(new(effect, level, 0, socket) { ItemModifierId = mod.Id });
+                        (list ??= []).Add(new(effect, level, 0, socket) { ItemModifierId = mod.Id });
             }
         }
         return list is null ? [] : [.. list];
