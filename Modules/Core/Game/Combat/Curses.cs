@@ -808,7 +808,8 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         if (target is not null)
         {
-            ApplyCurseLocked(player, target, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement);
+            ApplyCurseLocked(player, target, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement,
+                endTrigger: curse.Mark ? null : DoomBlastForCastLocked(player, gem));
             return;
         }
         ApplyCurseTargetsLocked(player, skill, gem, curse, aim, targetId, now, playerStats,

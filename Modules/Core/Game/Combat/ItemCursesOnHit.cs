@@ -130,7 +130,8 @@ public static partial class Game
         var hexes = capturedHitHexes ?? SocketedHitHexes(player);
         foreach (var hex in hexes)
             if (RandomRolls.Chance(hex.Chance, 100, random))
-                ApplyCurseLocked(player, target, hex.Skill, now, aura: false, hex.Gem, hitStats);
+                ApplyCurseLocked(player, target, hex.Skill, now, false, hex.Gem, hitStats, 0, 1,
+                    endTrigger: DoomBlastForCastLocked(player, hex.Gem));
     }
 
     internal static void ItemHexesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> stats,

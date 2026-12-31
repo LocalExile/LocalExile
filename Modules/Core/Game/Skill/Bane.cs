@@ -174,7 +174,8 @@ public static partial class Game
 
             int count = 0;
             foreach (var (id, hex, _) in hexes)
-                ApplyCurseLocked(player, monster, id, now, false, hex, playerStats, addedEffect, curseMultiplier);
+                ApplyCurseLocked(player, monster, id, now, false, hex, playerStats, addedEffect, curseMultiplier,
+                    endTrigger: DoomBlastForCastLocked(player, hex));
             foreach (var (id, _, effect) in hexes)
                 if (monster.Curses.FindApplication(player.Id, effect, false) is { } applied
                     && applied.Skill == id && applied.Applied == now && !applied.Aura) count++;

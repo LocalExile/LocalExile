@@ -17,7 +17,8 @@ public static partial class Game
             if (gem.RequirementsMet && gem.Stats.GetValueOrDefault(Stat.HexAppliedWhenTrapTriggers) > 0
                 && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
                 && ActorSkillInstanceDisabled(player, skill.Effect, skill.Id) is null)
-                ApplyCurseLocked(player, enemy, skill.Id, now, aura: false, gem, playerStats, 0, 1, fromPlacement: true);
+                ApplyCurseLocked(player, enemy, skill.Id, now, aura: false, gem, playerStats, 0, 1, fromPlacement: true,
+                    endTrigger: DoomBlastForCastLocked(player, gem));
         }
     }
 
