@@ -778,6 +778,7 @@ static partial class QuestobjectsRules
 
         if (CausewayDartTraps.TryGetValue(player, out var previous))
             Interlocked.Increment(ref previous.LoopVersion);
+        player.Instance.ContentState.TryRemove(CausewayTrapViewKeyPrefix + player.Id, out _);
 
         var trapState = new CausewayTrapState { Area = new WeakReference<GameArea>(startArea) };
         CausewayDartTraps.AddOrUpdate(player, trapState);

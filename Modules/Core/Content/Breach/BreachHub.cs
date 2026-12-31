@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -141,6 +140,7 @@ public static class BreachHub
 
     sealed class HubAreaState
     {
+        public readonly SemaphoreSlim SpawnGate = new(1, 1);
         public uint TreeId;
         public (int X, int Y) TreeAt;
         public int TreeReach;
@@ -498,60 +498,72 @@ public static class BreachHub
 
         var areaState = HubAreas.GetOrCreateValue(startArea);
 
-        // Spawn Monastery world objects once per GameArea instance; after a hot-reload, adopt existing shared objects
-        // from SnapshotCreates() by metadata hash so we never duplicate them.
-        if (areaState.TreeId == 0 && areaState.LockerId == 0 && areaState.BrazierId == 0)
+        // Spawn Monastery world objects once per GameArea instance; serialize concurrent co-op entry via SpawnGate
+        // and check each object individually so a partial departure cannot skip remaining spawns. After a hot-reload,
+        // adopt existing shared objects from SnapshotCreates() by metadata hash so we never duplicate them.
+        if (areaState.TreeId == 0 || areaState.LockerId == 0 || areaState.BrazierId == 0)
         {
-            var roomObjects = player.Layout.Level?.RoomObjects ?? [];
-            AdoptSharedHubObjects(player, areaState);
-
-            // 1. Genesis Tree (TreeTree) at (402, 221).
-            if (areaState.TreeId == 0)
+            await areaState.SpawnGate.WaitAsync();
+            try
             {
-                var treeObj = roomObjects.FirstOrDefault(o => o.Type == TreeTreeType);
-                var (tx, ty, trot, tz, tmodel) = treeObj is not null
-                    ? (treeObj.X, treeObj.Y, treeObj.Rotation, treeObj.Z, treeObj.Model)
-                    : TreePlacement;
-                if (await SpawnObjectAsync(module, player, TreeTreeType, tx, ty, trot, tz, tmodel,
-                        TreeStates, "door_open", backDoorOpen ? 1 : 0) is { } tree)
-                    (areaState.TreeId, areaState.TreeAt, areaState.TreeReach) = (tree.Id, (tx, ty), tree.Reach);
                 if (!StillInArea()) return;
-            }
-
-            // 2. Wombgift Locker (GraftLocker) at (345, 257).
-            if (areaState.LockerId == 0)
-            {
-                var lockerObj = roomObjects.FirstOrDefault(o => o.Type == BreachLocker.GraftLockerType);
-                var (lx, ly, lrot, lz, lmodel) = lockerObj is not null
-                    ? (lockerObj.X, lockerObj.Y, lockerObj.Rotation, lockerObj.Z, lockerObj.Model)
-                    : LockerPlacement;
-                if (await SpawnObjectAsync(module, player, BreachLocker.GraftLockerType, lx, ly, lrot, lz, lmodel,
-                        LockerStates, "open", 0) is { } locker)
+                if (areaState.TreeId == 0 || areaState.LockerId == 0 || areaState.BrazierId == 0)
                 {
-                    areaState.LockerId = locker.Id;
-                    areaState.LockerAt = (lx, ly);
-                    areaState.LockerReach = locker.Reach;
-                }
-                if (!StillInArea()) return;
-            }
+                    var roomObjects = player.Layout.Level?.RoomObjects ?? [];
+                    AdoptSharedHubObjects(player, areaState);
 
-            // 2b. Courtyard Strange Flame brazier (OutdoorBrazierOff, server_only/blocking/static) at (219, 256).
-            var brazierObj = roomObjects.FirstOrDefault(o => o.Type == OutdoorBrazierOffType);
-            var (brx, bry, brrot, brz, brmodel) = brazierObj is not null
-                ? (brazierObj.X, brazierObj.Y, brazierObj.Rotation,
-                    !float.IsFinite(brazierObj.Z) ? (float?)null : brazierObj.Z, brazierObj.Model)
-                : BrazierPlacement;
-            if (areaState.BrazierId == 0)
-            {
-                if (await SpawnObjectAsync(module, player, OutdoorBrazierOffType, brx, bry, brrot, brz, brmodel,
-                        OutdoorBrazierOffStates, "", 0) is { } brazier)
-                {
-                    areaState.BrazierId = brazier.Id;
-                    areaState.BrazierAt = (brx, bry);
-                    areaState.BrazierReach = brazier.Reach;
+                    // 1. Genesis Tree (TreeTree) at (402, 221).
+                    if (areaState.TreeId == 0)
+                    {
+                        var treeObj = roomObjects.FirstOrDefault(o => o.Type == TreeTreeType);
+                        var (tx, ty, trot, tz, tmodel) = treeObj is not null
+                            ? (treeObj.X, treeObj.Y, treeObj.Rotation, treeObj.Z, treeObj.Model)
+                            : TreePlacement;
+                        if (await SpawnObjectAsync(module, player, TreeTreeType, tx, ty, trot, tz, tmodel,
+                                TreeStates, "door_open", backDoorOpen ? 1 : 0) is { } tree)
+                            (areaState.TreeId, areaState.TreeAt, areaState.TreeReach) =
+                                (tree.Id, (tx, ty), tree.Reach);
+                        if (!StillInArea()) return;
+                    }
+
+                    // 2. Wombgift Locker (GraftLocker) at (345, 257).
+                    if (areaState.LockerId == 0)
+                    {
+                        var lockerObj = roomObjects.FirstOrDefault(o => o.Type == BreachLocker.GraftLockerType);
+                        var (lx, ly, lrot, lz, lmodel) = lockerObj is not null
+                            ? (lockerObj.X, lockerObj.Y, lockerObj.Rotation, lockerObj.Z, lockerObj.Model)
+                            : LockerPlacement;
+                        if (await SpawnObjectAsync(module, player, BreachLocker.GraftLockerType, lx, ly, lrot, lz,
+                                lmodel, LockerStates, "open", 0) is { } locker)
+                        {
+                            areaState.LockerId = locker.Id;
+                            areaState.LockerAt = (lx, ly);
+                            areaState.LockerReach = locker.Reach;
+                        }
+                        if (!StillInArea()) return;
+                    }
+
+                    // 2b. Courtyard Strange Flame brazier (OutdoorBrazierOff, server_only/blocking/static)
+                    // at (219, 256).
+                    if (areaState.BrazierId == 0)
+                    {
+                        var brazierObj = roomObjects.FirstOrDefault(o => o.Type == OutdoorBrazierOffType);
+                        var (brx, bry, brrot, brz, brmodel) = brazierObj is not null
+                            ? (brazierObj.X, brazierObj.Y, brazierObj.Rotation,
+                                !float.IsFinite(brazierObj.Z) ? (float?)null : brazierObj.Z, brazierObj.Model)
+                            : BrazierPlacement;
+                        if (await SpawnObjectAsync(module, player, OutdoorBrazierOffType, brx, bry, brrot, brz,
+                                brmodel, OutdoorBrazierOffStates, "", 0) is { } brazier)
+                        {
+                            areaState.BrazierId = brazier.Id;
+                            areaState.BrazierAt = (brx, bry);
+                            areaState.BrazierReach = brazier.Reach;
+                        }
+                        if (!StillInArea()) return;
+                    }
                 }
-                if (!StillInArea()) return;
             }
+            finally { areaState.SpawnGate.Release(); }
         }
         if (areaState.BrazierId != 0)
         {

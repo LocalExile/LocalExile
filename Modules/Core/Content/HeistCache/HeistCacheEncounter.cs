@@ -64,7 +64,8 @@ public sealed class HeistCacheEncounter
                     int guard = f.Length >= 6 && int.TryParse(f[5], out int pack) ? pack : 0;
                     string path = f.Length >= 7 && !string.IsNullOrEmpty(f[6]) ? f[6] : HeistCacheTables.Path;
                     var inv = System.Globalization.CultureInfo.InvariantCulture;
-                    float rotation = f.Length >= 8 && float.TryParse(f[7], inv, out float rot) ? rot : 0f;
+                    float rotation = f.Length >= 8 && float.TryParse(f[7], inv, out float rot) && float.IsFinite(rot)
+                        ? rot : 0f;
                     state.Boxes.Add(new Box
                     {
                         Id = id, Cell = (x, y), Level = level, Stage = f[4],
