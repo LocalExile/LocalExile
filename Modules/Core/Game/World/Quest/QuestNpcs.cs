@@ -114,16 +114,21 @@ public static partial class Game
         lock (counts) return counts.GetValueOrDefault(npcType) > 0;
     }
 
-    static void RecordPendingSin(InstanceState instance, string npcType, double arriveDelay, double completeDelay,
-        string varietyId, (int X, int Y) at)
+    static (long ArriveUtcMs, long CompleteUtcMs) RecordPendingSin(InstanceState instance, string npcType,
+        double arriveDelay, double completeDelay, string varietyId, (int X, int Y) at)
     {
+        if (TryGetPendingSin(instance, npcType, out long existingArrive, out long existingComplete, out _, out _))
+            return (existingArrive, existingComplete);
         long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         long arriveUtcMs = nowUtcMs + (long)Math.Round(arriveDelay * 1000);
         long completeUtcMs = arriveUtcMs + (long)Math.Round(completeDelay * 1000);
         string payload = string.Create(CultureInfo.InvariantCulture,
             $"{arriveUtcMs}|{completeUtcMs}|{varietyId}|{at.X}|{at.Y}");
-        instance.ContentState.TryAdd(SinPendingKey(npcType), payload);
+        if (!instance.ContentState.TryAdd(SinPendingKey(npcType), payload)
+            && TryGetPendingSin(instance, npcType, out existingArrive, out existingComplete, out _, out _))
+            return (existingArrive, existingComplete);
         instance.SetState(SinPendingAnyFlag);
+        return (arriveUtcMs, completeUtcMs);
     }
 
     static void ClearPendingSin(InstanceState instance, string npcType)
@@ -547,9 +552,8 @@ public static partial class Game
         return ok;
     }
 
-    static async Task<bool> WaitForSinDeadline(Player fallback, InstanceState instance, string area, double seconds)
+    static async Task<bool> WaitForSinDeadline(Player fallback, InstanceState instance, string area, long dueUtcMs)
     {
-        long dueUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)Math.Round(seconds * 1000);
         HashSet<Player>? failed = null;
         while (CurrentGameWork)
         {
@@ -572,11 +576,11 @@ public static partial class Game
     }
 
     static async Task CompleteSinEntranceAfterDelay(Player anchor, InstanceState instance, string area,
-        string varietyId, string npcType, (int X, int Y) at, double completeDelay, bool ownsTimer)
+        string varietyId, string npcType, (int X, int Y) at, long completeUtcMs, bool ownsTimer)
     {
         try
         {
-            if (!await WaitForSinDeadline(anchor, instance, area, completeDelay)) return;
+            if (!await WaitForSinDeadline(anchor, instance, area, completeUtcMs)) return;
             instance.SetState(SinEntranceCompletedFlag(npcType));
             await EnsureSinAppearedForViewers(instance, area, varietyId, npcType, at,
                 completed: true, $"{npcType.Split('/')[^1]} arrives (entrance complete)");
@@ -606,7 +610,7 @@ public static partial class Game
         async Task Show(Player viewer)
         {
             string area = viewer.Layout.Id;
-            List<(string NpcType, double CompleteDelay)>? pendingSinCompletions = null;
+            List<(string NpcType, long CompleteUtcMs)>? pendingSinCompletions = null;
             foreach (var rule in QuestsOf(viewer).AppearOnKill(area, variety.Id))
             {
                 if (Npcs.Find(rule.NpcType) is not { Supported: true } npc || npc.Id != rule.NpcType)
@@ -657,8 +661,11 @@ public static partial class Game
                     if (arriveDelay > 0)
                     {
                         // Unholy Trio Sins arrive ~1 s after boss death without delaying kill commit or loot.
-                        if (!instance.HasState(SinEntranceCompletedFlag(rule.NpcType)))
-                            RecordPendingSin(instance, rule.NpcType, arriveDelay, completeDelay, variety.Id, at);
+                        bool alreadyCompleted = instance.HasState(SinEntranceCompletedFlag(rule.NpcType));
+                        long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                        var (arriveUtcMs, completeUtcMs) = alreadyCompleted
+                            ? (nowUtcMs + (long)Math.Round(arriveDelay * 1000), nowUtcMs)
+                            : RecordPendingSin(instance, rule.NpcType, arriveDelay, completeDelay, variety.Id, at);
                         if (TryStartSinTimer(instance, rule.NpcType))
                         {
                             _ = StageSinAppearance();
@@ -666,8 +673,10 @@ public static partial class Game
                             {
                                 try
                                 {
-                                    if (!await WaitForSinDeadline(viewer, instance, area, arriveDelay)) return;
-                                    bool completed = instance.HasState(SinEntranceCompletedFlag(rule.NpcType));
+                                    if (!await WaitForSinDeadline(viewer, instance, area, arriveUtcMs)) return;
+                                    bool completed = instance.HasState(SinEntranceCompletedFlag(rule.NpcType))
+                                        || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() >= completeUtcMs;
+                                    if (completed) instance.SetState(SinEntranceCompletedFlag(rule.NpcType));
                                     await EnsureSinAppearedForViewers(instance, area, variety.Id, rule.NpcType, at,
                                         completed, $"{variety.Name} died ({npc.Name} arrives)");
                                     if (completed)
@@ -678,7 +687,7 @@ public static partial class Game
                                         return;
                                     }
                                     await CompleteSinEntranceAfterDelay(viewer, instance, area, variety.Id,
-                                        rule.NpcType, at, completeDelay, ownsTimer: false);
+                                        rule.NpcType, at, completeUtcMs, ownsTimer: false);
                                 }
                                 finally { ReleaseSinTimer(instance, rule.NpcType); }
                             }
@@ -686,8 +695,9 @@ public static partial class Game
                         continue;
                     }
                     bool alreadyDone = instance.HasState(SinEntranceCompletedFlag(rule.NpcType));
-                    if (!alreadyDone)
-                        RecordPendingSin(instance, rule.NpcType, 0.0, completeDelay, variety.Id, at);
+                    long instantCompleteUtcMs = alreadyDone
+                        ? 0
+                        : RecordPendingSin(instance, rule.NpcType, 0.0, completeDelay, variety.Id, at).CompleteUtcMs;
                     byte startState = alreadyDone ? NpcTransitionStates(npc) : (byte)1;
                     lock (viewer.QuestNpcs)
                     {
@@ -696,7 +706,7 @@ public static partial class Game
                         var (x, y) = viewer.Layout.Walkable is { } walks && !walks(at.X, at.Y)
                             ? viewer.Layout.Near(at) : at;
                         viewer.QuestNpcs.Add(AppearingNpc(area, rule, npc with { TransitionState = startState }, x, y));
-                        if (!alreadyDone) (pendingSinCompletions ??= []).Add((rule.NpcType, completeDelay));
+                        if (!alreadyDone) (pendingSinCompletions ??= []).Add((rule.NpcType, instantCompleteUtcMs));
                     }
                     continue;
                 }
@@ -709,10 +719,10 @@ public static partial class Game
             }
             await UpdateQuestNpcs(viewer, $"{variety.Name} died");
             if (pendingSinCompletions is not null)
-                foreach (var (npcType, completeDelay) in pendingSinCompletions)
+                foreach (var (npcType, completeUtcMs) in pendingSinCompletions)
                     if (TryStartSinTimer(instance, npcType))
                         _ = CompleteSinEntranceAfterDelay(
-                            viewer, instance, area, variety.Id, npcType, at, completeDelay, ownsTimer: true);
+                            viewer, instance, area, variety.Id, npcType, at, completeUtcMs, ownsTimer: true);
         }
     }
 }

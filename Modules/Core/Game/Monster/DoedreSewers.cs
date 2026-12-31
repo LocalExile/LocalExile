@@ -400,7 +400,7 @@ public static class DoedreSewers
         int phase = -1;
         bool started, draining, finished, finishStatesDone, stopped, sceneBroadcast;
         readonly HashSet<uint> finishSceneDone = [];
-        double ready, nextHazard, nextWarp, nextBurst, nextGround, nextCloudMove, nextChase;
+        double ready, nextHazard, nextWarp, nextBurst, nextGround, nextCloudMove, nextChase, lastNow;
         public Fight(uint objectId, SpawnedMonster monster, Player c)
         {
             id = objectId; boss = monster; instance = c.Instance; area = c.Area; speed = boss.Walk.Speed;
@@ -409,6 +409,7 @@ public static class DoedreSewers
                 .Where(s => s.Item1 == Stat.BaseChaosDamageToDealPerMinute).Sum(s => s.Item2) / 60d;
             var placements = CampaignBossHelpers.AreaPlacements(c);
             double now = AreaTime(c);
+            lastNow = now;
             centre = boss.Walk.Position(now);
             boss.LifePhases ??= new([]);
 
@@ -646,6 +647,7 @@ public static class DoedreSewers
         public async Task Step(Player c, double now)
         {
             if (stopped) return;
+            lastNow = now;
             if (boss.Dead || boss.Life == 0)
             {
                 if (!finished)
@@ -924,7 +926,8 @@ public static class DoedreSewers
             void Retire(GameArea current)
             {
                 boss.EntranceGrace = false;
-                boss.Walk.SetSpeed(speed, current.Time);
+                double retireNow = current.Driven && current.Frame > 0 ? current.Time : lastNow;
+                boss.Walk.SetSpeed(speed, retireNow);
                 boss.LifePhases!.DamageTakenPercent = 100;
                 CampaignBossHelpers.ClearInvulnerableOnUnload(current, id, boss);
                 if (gatesSnapshot.Length > 0)
