@@ -3,8 +3,8 @@ using GameServer.Core.World;
 public static partial class Game
 {
     // What a landed strike splashes, fixed when it lands: the attack as struck, the radius, the area and the cell.
-    sealed record MeleeSplashStrike(GameArea Area, uint Id, SpawnedMonster Monster, MonsterAttack Attack, int Radius,
-        (int X, int Y) Centre, uint Struck, ushort Sequence)
+    sealed record MeleeSplashStrike(InstanceState? Instance, GameArea Area, uint Id, SpawnedMonster Monster,
+        MonsterAttack Attack, int Radius, (int X, int Y) Centre, uint Struck, ushort Sequence)
     {
         public bool Blocked { get; private set; }
         public void MarkBlocked() => Blocked = true;
@@ -33,8 +33,8 @@ public static partial class Game
     static MeleeSplashStrike? BuildMonsterSplashStrike(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         (int X, int Y) centre, uint struck, ushort sequence) =>
         MeleeSplash.Settings(key => m.Effects[key]) is { } splash
-            ? new(player.Area, id, m, a with { Ground = null, Damage = a.Damage.Scale(splash.More) }, splash.Radius,
-                centre, struck, sequence)
+            ? new(player.Instance, player.Area, id, m, a with { Ground = null, Damage = a.Damage.Scale(splash.More) },
+                splash.Radius, centre, struck, sequence)
             : null;
 
     // A strike on a minion, companion or Rampage weapon lands inside its locked transition; the splash is sent
@@ -58,16 +58,17 @@ public static partial class Game
     // Every player of the strike's area with their minions, but never the struck one again.
     static async Task SendMonsterMeleeSplash(Player player, MeleeSplashStrike strike)
     {
-        var (area, id, m, attack, radius, centre, struck, sequence) = strike;
-        bool Still() => CurrentGameWork && ReferenceEquals(player.Area, area)
+        var (instance, area, id, m, attack, radius, centre, struck, sequence) = strike;
+        // Liveness from the captured instance/area/monster only: the striking player may have left.
+        bool Still() => CurrentGameWork && instance is not null
             && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
-        if (!Still()) return;
-        bool Covers(object target, (int X, int Y) at) =>
-            MeleeSplash.InRange(radius, Dist(at, centre),
-                target is SpawnedMonster body ? LivingCollision.Size(body) : LivingCollision.PlayerSize)
-            && MeleeArcSight(player, centre, at);
-        foreach (var peer in AreaPlayers(player).ToArray())
+        if (!Still() || instance is null) return;
+        foreach (var peer in AreaPlayersIn(instance, area))
         {
+            bool Covers(object target, (int X, int Y) at) =>
+                MeleeSplash.InRange(radius, Dist(at, centre),
+                    target is SpawnedMonster body ? LivingCollision.Size(body) : LivingCollision.PlayerSize)
+                && MeleeArcSight(peer, centre, at);
             bool minionHit = false;
             void Struck(uint target, (int X, int Y) at) => minionHit |= target != peer.Id;
             try
@@ -82,9 +83,7 @@ public static partial class Game
                         current: () => CurrentGameWork && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m));
                 if (minionHit) await PublishMinionOutcomes(peer);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-            catch (Exception ex) when ((ex is InvalidOperationException or OperationCanceledException)
-                && Program.OutputEnded(peer)) { }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(peer, ex)) { }
             catch (Exception ex) { Console.WriteLine($"[gateway] {peer.Connection.Remote} monster splash hit failed: "
                 + GameServer.Core.Diagnostics.ServerLog.Describe(ex)); }
         }
