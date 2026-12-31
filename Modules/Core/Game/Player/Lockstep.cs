@@ -1703,16 +1703,30 @@ public static partial class Game
         int step = 0;
         if (count > 1)
         {
-            var combo = ClipCombos.GetValue(player, static _ => new());
-            bool same = combo.Stance == stance && combo.Row == row;
-            if (same && (sequence == 0 || combo.Sequence == sequence)) step = combo.Step;
-            else if (sequence != 0)
+            if (sequence == 0)
             {
-                // A new area's clock starts again: a combo from before it starts over.
-                double now = AreaTime(player);
-                bool goesOn = same && now >= combo.StartAt && now - combo.EndAt <= ClipComboKeepSeconds;
-                step = goesOn ? (combo.Step + 1) % count : 0;
-                (combo.Stance, combo.Row, combo.Sequence, combo.Step, combo.StartAt, combo.EndAt) = (stance, row, sequence, step, now, now + seconds);
+                if (ClipCombos.TryGetValue(player, out var existing)
+                    && existing.Stance == stance && existing.Row == row)
+                {
+                    double now = AreaTime(player);
+                    if (now >= existing.StartAt && now - existing.EndAt <= ClipComboKeepSeconds)
+                        step = existing.Step;
+                }
+            }
+            else
+            {
+                var combo = ClipCombos.GetValue(player, static _ => new());
+                bool same = combo.Stance == stance && combo.Row == row;
+                if (same && combo.Sequence == sequence) step = combo.Step;
+                else
+                {
+                    // A new area's clock starts again: a combo from before it starts over.
+                    double now = AreaTime(player);
+                    bool goesOn = same && now >= combo.StartAt && now - combo.EndAt <= ClipComboKeepSeconds;
+                    step = goesOn ? (combo.Step + 1) % count : 0;
+                    (combo.Stance, combo.Row, combo.Sequence, combo.Step, combo.StartAt, combo.EndAt) =
+                        (stance, row, sequence, step, now, now + seconds);
+                }
             }
         }
         else if (sequence != 0 && ClipCombos.TryGetValue(player, out var existing) && existing.Stance != stance)

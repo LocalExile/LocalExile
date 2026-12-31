@@ -107,8 +107,11 @@ public static class ProjectileLimits
         bool all = p.Pierce < 0 || p.FormChange?.Pierce < 0 || p.SplitForm?.Pierce < 0 || p.PierceAllAfterFork || p.PierceAllAfterChain
             || p.PierceAllNearbyDistance > 0 || p.ParallelOrigins?.PierceFirst == true;
         bool returns = p.Returns || p.ReturnChancePercent > 0 || p.ParallelOrigins?.ReturnThird == true;
-        return (all ? Count : pierce + Math.Min(Count, p.OutboundHitLimit ?? 0)) + (!returns ? 0 : all || p.PierceAllOnReturn ? Count : 1)
-            + Math.Max(0, p.Chain) + (double)Math.Max(0, p.ParallelOrigins?.ChainFourth ?? 0) + (Forked(p) > 1 || p.Split > 0 ? 1 : 0);
+        double legs = p.ResetHitsOnTerrainBounce ? 1 + Math.Max(0, p.TerrainBounces) : 1;
+        return (all ? Count * legs : pierce + Math.Min(Count, p.OutboundHitLimit ?? 0))
+            + (!returns ? 0 : all || p.PierceAllOnReturn ? Count * legs : 1)
+            + Math.Max(0, p.Chain) + (double)Math.Max(0, p.ParallelOrigins?.ChainFourth ?? 0)
+            + (Forked(p) > 1 || p.Split > 0 ? 1 : 0);
     }
 
     static double Groups(ProjectileProfile p) => p.TravelEmission is { Interval: > 0 } e

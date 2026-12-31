@@ -890,14 +890,21 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     Publish(ProjectileEventKind.Redirect, p);
                     return;
                 }
-                var reflected = p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal));
-                if (!double.IsFinite(reflected.X) || !double.IsFinite(reflected.Y) || reflected.Length <= 0)
-                    reflected = double.IsFinite(c.Normal.X) && double.IsFinite(c.Normal.Y) && c.Normal.Length > 0
-                        ? c.Normal
-                        : p.Direction * -1;
-                p.Direction = reflected.Unit;
-                if (double.IsFinite(c.Normal.X) && double.IsFinite(c.Normal.Y))
-                    p.Position += c.Normal * .001;
+                double maxNormal = Math.Max(Math.Abs(c.Normal.X), Math.Abs(c.Normal.Y));
+                bool validNormal = double.IsFinite(maxNormal) && maxNormal > 0;
+                ProjectileVector unitNormal = validNormal
+                    ? new ProjectileVector(c.Normal.X / maxNormal, c.Normal.Y / maxNormal).Unit
+                    : default;
+                ProjectileVector reflected = validNormal
+                    ? p.Direction - unitNormal * (2 * p.Direction.Dot(unitNormal))
+                    : p.Direction * -1;
+                bool validReflected = double.IsFinite(reflected.X) && double.IsFinite(reflected.Y)
+                    && double.IsFinite(reflected.Length) && reflected.Length > 0;
+                p.Direction = validReflected
+                    ? reflected.Unit
+                    : (validNormal ? unitNormal : (p.Direction * -1).Unit);
+                if (validNormal)
+                    p.Position += unitNormal * .001;
                 if (p.Profile.RefreshRangeOnTerrainBounce) p.Remaining = p.Profile.Range;
                 if (p.Profile.ResetHitsOnTerrainBounce)
                 {
@@ -988,7 +995,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
         contactEpoch++;
         var result = ProjectileHitResult.Blocked;
-        ledger.TryHit(g, admissionPhase ?? HitPhase(p), admissionStage ?? stage, target.Key, Now, p.CreatedAt, rule, () =>
+        int phase = admissionPhase ?? HitPhase(p);
+        ledger.TryHit(g, phase, admissionStage ?? stage, target.Key, Now, p.CreatedAt, rule, () =>
         {
             if (p.Profile.LifetimeDamageGainPercent != 0)
             {

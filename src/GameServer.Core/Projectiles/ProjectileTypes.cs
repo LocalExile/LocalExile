@@ -325,7 +325,8 @@ public sealed record ProjectileProfile(string Id)
     public int TerrainBounces { get; init; }
     /// <summary>When true, a mirror terrain bounce resets remaining leg distance to <see cref="Range"/>.</summary>
     public bool RefreshRangeOnTerrainBounce { get; init; }
-    /// <summary>When true, a mirror terrain bounce increments the bounce hit phase and clears contact memory so rebounds can re-hit enemies.</summary>
+    /// <summary>When true, a mirror terrain bounce increments the bounce hit phase and clears contact memory
+    /// so rebounds can re-hit enemies.</summary>
     public bool ResetHitsOnTerrainBounce { get; init; }
     /// <summary>Chance (0-100) that a terrain collision redirects the projectile to a nearby enemy instead of ending,
     /// from "Projectiles have X% chance to be able to Chain when colliding with terrain"; one terrain chain per

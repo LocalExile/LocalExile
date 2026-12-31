@@ -207,11 +207,18 @@ public static partial class Game
             ? SpectralThrowRelease.Delay(player, PlayerAnimatedObject(player), AnimationWeaponProfileFor(player),
                 attackSeconds)
             : null;
-        double? shieldContact = shieldWeapon is not null
-            && LockstepActionClip(player, SkillsFor(player), PlayerAnimatedObject(player), AnimationWeaponProfileFor(player),
-                gem.Effect, sequence: 0, attackSeconds) is { ContactMs: int contactMs and >= 0, LengthMs: > 0 } shieldClip
-            ? Math.Min(DefaultAttackClip.PlayedAt(contactMs, shieldClip.LengthMs, shieldClip.BudgetSeconds, attackSeconds), attackSeconds)
-            : null;
+        double? shieldContact = null;
+        if (shieldWeapon is not null
+            && LockstepActionClip(player, SkillsFor(player), PlayerAnimatedObject(player),
+                AnimationWeaponProfileFor(player), gem.Effect, sequence: 0, attackSeconds)
+                is { ContactMs: int contactMs and >= 0, LengthMs: > 0 } shieldClip
+            && (shieldClip.BudgetSeconds is not double budget || (double.IsFinite(budget) && budget > 0)))
+        {
+            double played = DefaultAttackClip.PlayedAt(
+                contactMs, shieldClip.LengthMs, shieldClip.BudgetSeconds, attackSeconds);
+            if (double.IsFinite(played) && played >= 0)
+                shieldContact = Math.Min(played, attackSeconds);
+        }
         double delay = thrown is { } swing ? swing
             : attack ? AttackReleaseDelay(shieldContact ?? AttackContactDelay(player, attackSeconds, false))
             : cast.Value / 1000d * Animations.SpellRelease(VisualClassFor(player).AnimatedObject);
