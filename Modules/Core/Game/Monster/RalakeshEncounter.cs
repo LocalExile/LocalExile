@@ -25,12 +25,22 @@ internal sealed class RalakeshEncounter : IEncounter
     public const string BoarSpirit = "Metadata/Monsters/Bandits/BoarBandit2";        // MV 93
     public const string StagSpirit = "Metadata/Monsters/Bandits/StagBandit2";        // MV 84
 
+    const string GreustArcher = "Metadata/Monsters/Ralakesh/Greust/GreustArcher";             // MV 5729
+    const string GreustBandit = "Metadata/Monsters/Ralakesh/Greust/GreustMeleeBandit";        // MV 5730
     const string OakArcher = "Metadata/Monsters/Ralakesh/Oak/OakArcher";
     const string OakBandit = "Metadata/Monsters/Ralakesh/Oak/OakMeleeBandit";
     const string AliraArcher = "Metadata/Monsters/Ralakesh/Alira/AliraArcher_";
     const string AliraBandit = "Metadata/Monsters/Ralakesh/Alira/AliraMeleeBandit";
     const string KraitynArcher = "Metadata/Monsters/Bandits/BanditBowKraitynSpecific";
     const string KraitynBandit = "Metadata/Monsters/Bandits/BanditMeleePunctureKraitynSpecific";
+
+    const string RalakeshSceneType = "Metadata/Monsters/Ralakesh/Ralakesh";
+    const string RalakeshSceneKey = "RalakeshScene/Actor";
+    const string RalakeshDeadFlag = "boss-phase:Ralakesh:scene-dead";
+    const string GreustIntroWaveFlag = "boss-phase:Ralakesh:greust-intro-wave";
+    const double RalakeshDeathDelay = 7.5;
+    const int MaxLivingGreustBandits = 6;
+    const int MaxGreustWaves = 4;
 
     const string PhaseKey = "Ralakesh";
     const string BeastPhaseKey = "GreustBeasts";
@@ -89,6 +99,7 @@ internal sealed class RalakeshEncounter : IEncounter
     {
         if (desecrateExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
         desecrateExposures.Remove(player);
+        fight?.OnPlayerLeaving(player);
         return Task.CompletedTask;
     }
 
@@ -105,7 +116,9 @@ internal sealed class RalakeshEncounter : IEncounter
         && !player.Closed && !player.LeavingArea && !player.Paused;
 
     static bool HasBoss(Player player) =>
-        player.Area.Monsters.Values.Any(m => m.Hostile && IsAvatar(m.Variety?.Id));
+        player.Area.Monsters.Values.Any(m => m.Hostile && IsAvatar(m.Variety?.Id))
+        || player.Instance.HasState(RalakeshDeadFlag)
+        || player.Instance.HasState(PhaseFlag(PhaseKey, 1));
 
     static bool IsAvatar(string? id) => id is Greust or Oak or Alira or Kraityn;
 
@@ -128,6 +141,9 @@ internal sealed class RalakeshEncounter : IEncounter
         readonly GameArea area;
         readonly InstanceWorld world;
         readonly (int X, int Y)? eliteSpawn;
+        readonly GlyphQuest.Placement? ralakeshPlacement;
+        readonly List<(int X, int Y)> archerSpawners;
+        readonly List<(int X, int Y)> banditSpawners;
         uint[]? beastIds;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
@@ -143,10 +159,12 @@ internal sealed class RalakeshEncounter : IEncounter
         readonly List<DesecratePatch> desecrates = [];
         readonly HashSet<uint> adds = [];
 
-        uint bossId;
-        bool initialized, transforming, blessed, cleaned, stopped, bossSeen;
+        uint bossId, ralakeshSceneId;
+        int ralakeshTrIdx = -1, greustWavesSpawned;
+        bool initialized, transforming, blessed, cleaned, stopped, bossSeen, ralakeshDead;
         double transformEndsAt, immortalEndsAt, nextChaseAt, nextPrimaryAt, nextSecondaryAt, nextMobilityAt, nextAddAt;
-        double beastsWaitEndsAt;
+        double beastsWaitEndsAt, nextGreustWaveAt;
+        double ralakeshDeathAt = double.PositiveInfinity;
 
         public Fight(RalakeshEncounter encounter, Player owner)
         {
@@ -156,16 +174,38 @@ internal sealed class RalakeshEncounter : IEncounter
             var placed = AreaPlacements(owner);
             var elites = placed.Of("Metadata/Monsters/Ralakesh/EliteSpawnLocator");
             if (elites.FirstOrDefault() is { } elite) eliteSpawn = (elite.X, elite.Y);
-            spawnerSpots = [.. placed.Of("Metadata/Monsters/Ralakesh/BanditSpawnLocator")
-                .Concat(placed.Of("Metadata/Monsters/Ralakesh/ArcherSpawnLocator"))
-                .Concat(elites)
-                .Select(p => (p.X, p.Y))];
+            ralakeshPlacement = placed.Of(RalakeshSceneType).FirstOrDefault();
+            archerSpawners = [.. placed.Of("Metadata/Monsters/Ralakesh/ArcherSpawnLocator").Select(p => (p.X, p.Y))];
+            banditSpawners = [.. placed.Of("Metadata/Monsters/Ralakesh/BanditSpawnLocator").Select(p => (p.X, p.Y))];
+            spawnerSpots = [.. banditSpawners.Concat(archerSpawners).Concat(elites.Select(p => (p.X, p.Y)))];
+        }
+
+        public void OnPlayerLeaving(Player leaving)
+        {
+            if (ralakeshDeathAt < double.PositiveInfinity
+                && !leaving.Instance.PlayersSnapshot.Any(p => !ReferenceEquals(p, leaving)
+                    && ReferenceEquals(p.Instance, leaving.Instance) && !p.Closed && !p.LeavingArea))
+            {
+                // Last viewer leaving while the post-death transition is pending: settle persisted dead state cleanly.
+                ralakeshDeathAt = double.PositiveInfinity;
+                ralakeshDead = true;
+                leaving.Instance.SetState(RalakeshDeadFlag);
+                if (world.SceneObjects.TryGetValue(RalakeshSceneKey, out var entry) && entry.Object.TransitionState != 2)
+                    world.SceneObjects[RalakeshSceneKey] = (entry.Id, entry.Type, entry.Object with { TransitionState = 2 });
+            }
         }
 
         public void StopAndClear()
         {
             stopped = true;
+            ralakeshDeathAt = double.PositiveInfinity;
             if (beastIds is not null) RetireMonsters(area, world, beastIds);
+            RetireMonsters(area, world, adds);
+            adds.Clear();
+            if (effects.Count > 0) ArenaHazards.RetireObjects(area, [.. effects.Select(f => f.Id)]);
+            effects.Clear();
+            hits.Clear();
+            desecrates.Clear();
             if (bossId != 0 && area.Monsters.TryGetValue(bossId, out var b))
             {
                 if (b.Variety?.Id == Greust) b.EntranceGrace = false;
@@ -184,6 +224,11 @@ internal sealed class RalakeshEncounter : IEncounter
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             desecrates.RemoveAll(d => now >= d.Ends);
 
+            bool persistedDead = runner.Instance.HasState(RalakeshDeadFlag)
+                || (runner.Instance.HasState(PhaseFlag(PhaseKey, 1)) && ralakeshDeathAt == double.PositiveInfinity && !cleaned);
+            await EnsureRalakeshScene(runner, dead: persistedDead);
+            await StepRalakeshDeathTimer(runner, now);
+
             // Read the avatar by its remembered id first; scan the area only when that lookup is gone.
             SpawnedMonster? boss = null;
             if (bossId != 0 && runner.Area.Monsters.TryGetValue(bossId, out var cached) && cached.Hostile && IsAvatar(cached.Variety?.Id))
@@ -199,14 +244,14 @@ internal sealed class RalakeshEncounter : IEncounter
             }
             if (boss is null)
             {
-                if (bossSeen && !cleaned) await Cleanup(runner, null);
+                if (bossSeen && !cleaned) await Cleanup(runner, null, now);
                 return;
             }
             bossSeen = true;
 
             if (!Alive(boss))
             {
-                if (!cleaned) await Cleanup(runner, boss);
+                if (!cleaned) await Cleanup(runner, boss, now);
                 return;
             }
 
@@ -281,7 +326,8 @@ internal sealed class RalakeshEncounter : IEncounter
                     transforming = true;
                     transformEndsAt = now + 2.0;
                     SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
-                    await CastAction(runner, bossId, boss, 8450, pos, 2.0, now, "[Ralakesh] Blessing possession");
+                    await CastAction(runner, bossId, boss, 8450, pos, 2.0, now, "[Ralakesh] Blessing possession",
+                        targetObjectId: BoundRalakeshTargetId(runner));
                     await SpawnTimedEffect(runner, effects, pos, BuffActivateArt, now + 2.4, scale: 1.35f);
                     return;
                 }
@@ -303,6 +349,7 @@ internal sealed class RalakeshEncounter : IEncounter
                 nextSecondaryAt = now + 6.5;
                 nextMobilityAt = now + 5.0;
                 nextAddAt = now + 10.0;
+                nextGreustWaveAt = now + 9.0;
                 Console.WriteLine($"[gateway] Ralakesh controller active for {boss.Variety.Name} (0x{bossId:x}, blessed={blessed})");
             }
             else
@@ -313,6 +360,11 @@ internal sealed class RalakeshEncounter : IEncounter
 
             if (avatar == Greust)
             {
+                if (now >= nextGreustWaveAt && greustWavesSpawned < MaxGreustWaves)
+                {
+                    nextGreustWaveAt = now + 14.0;
+                    await SpawnGreustBanditWave(runner, boss, pos, archers: 2, melee: 2);
+                }
                 if (CanAct(boss, now)) await StepGreust(runner, boss, target, now);
                 return;
             }
@@ -363,6 +415,8 @@ internal sealed class RalakeshEncounter : IEncounter
                     if (beastIds[i] == 0)
                         Console.WriteLine($"[gateway] Greust could not spawn {Beasts[i]}, skipping missing beast");
                 }
+                if (runner.Instance.SetState(GreustIntroWaveFlag))
+                    await SpawnGreustBanditWave(runner, boss, pos, archers: 2, melee: 2);
                 if (beastsWaitEndsAt == 0) beastsWaitEndsAt = now + 45.0;
             }
 
@@ -518,7 +572,7 @@ internal sealed class RalakeshEncounter : IEncounter
                 double cast = catalog.CastTimeMs(Blessing) / 1000d;
                 nextBlessingAt = now + catalog.CooldownMs(Blessing, catalog.MaxLevelAt(Blessing, boss.Level)) / 1000d;
                 if (await CastAction(runner, bossId, boss, Blessing, pos, cast + runner.LockstepActionTail,
-                    now, "[Greust] Blessing", useMonsterOrder: true) is { } action)
+                    now, "[Greust] Blessing", targetObjectId: BoundRalakeshTargetId(runner), useMonsterOrder: true) is { } action)
                 {
                     blessingAction = action;
                     // power_up_01 contacts at 1699 ms in the 2466 ms clip.
@@ -741,9 +795,118 @@ internal sealed class RalakeshEncounter : IEncounter
                     () => !stopped && Alive(boss));
             }
         }
-        async Task Cleanup(Player runner, SpawnedMonster? boss)
+        async Task EnsureRalakeshScene(Player runner, bool dead)
+        {
+            if (QuestObjectTypes.Find(RalakeshSceneType) is not { } info || !QuestObject.CanSerialize(info.Components))
+                return;
+            ralakeshTrIdx = QuestObject.TransitionableIndex(info.Components);
+            byte desiredState = (byte)(dead ? 2 : 1);
+
+            if (world.SceneObjects.TryGetValue(RalakeshSceneKey, out var existing))
+            {
+                ralakeshSceneId = existing.Id;
+                if (dead && existing.Object.TransitionState != 2)
+                {
+                    existing = (existing.Id, existing.Type, existing.Object with { TransitionState = 2 });
+                    world.SceneObjects[RalakeshSceneKey] = existing;
+                }
+                if (!Game.Scenes(runner).Contains(existing.Id) && !runner.Area.Objects.Has(existing.Id))
+                {
+                    if (await Game.SendWorldCreate(runner, existing.Id,
+                        () => InstanceEntities.CreateObject(existing.Id, InstanceEntities.ObjectTypeHash(existing.Type), existing.Object.Blob()),
+                        "[Ralakesh] scene actor", wake: true))
+                        Game.Scenes(runner).Add(existing.Id);
+                }
+                else
+                {
+                    Game.Scenes(runner).Add(existing.Id);
+                    if (dead && !ralakeshDead)
+                        await TransitionRalakeshDead(runner);
+                }
+                if (dead) ralakeshDead = true;
+                return;
+            }
+
+            if (ralakeshPlacement is not { } rp) return;
+            string? model = info.OwnModel ? null : (string.IsNullOrEmpty(rp.Model) ? info.Model : rp.Model);
+            uint id = world.TakeObjectId();
+            var obj = new QuestObject(rp.X, rp.Y, info.Components, rp.Rotation, rp.Z, model, TransitionState: desiredState)
+            {
+                Flipped = rp.Flipped,
+                Scale = rp.Scale > 0 && float.IsFinite(rp.Scale) ? rp.Scale : 1f,
+            };
+            world.SceneObjects[RalakeshSceneKey] = (id, RalakeshSceneType, obj);
+            ralakeshSceneId = id;
+            if (dead) ralakeshDead = true;
+            if (await Game.SendWorldCreate(runner, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RalakeshSceneType), obj.Blob()),
+                "[Ralakesh] scene actor", wake: true))
+                Game.Scenes(runner).Add(id);
+        }
+
+        uint? BoundRalakeshTargetId(Player runner) =>
+            ralakeshSceneId != 0 && Game.Scenes(runner).Contains(ralakeshSceneId)
+            && !runner.Area.Delta.HasCreateFor(ralakeshSceneId, runner)
+                ? ralakeshSceneId : null;
+
+        async Task StepRalakeshDeathTimer(Player runner, double now)
+        {
+            if (ralakeshDead || now < ralakeshDeathAt) return;
+            ralakeshDeathAt = double.PositiveInfinity;
+            await TransitionRalakeshDead(runner);
+        }
+
+        async Task TransitionRalakeshDead(Player runner)
+        {
+            ralakeshDead = true;
+            runner.Instance.SetState(RalakeshDeadFlag);
+            if (ralakeshSceneId == 0 || ralakeshTrIdx < 0) return;
+            if (world.SceneObjects.TryGetValue(RalakeshSceneKey, out var entry))
+                world.SceneObjects[RalakeshSceneKey] = (entry.Id, entry.Type, entry.Object with { TransitionState = 2 });
+            var bytes = InstanceEntities.TransitionableUpdate(ralakeshSceneId, (byte)ralakeshTrIdx, 2);
+            await Output.SendWorldRecord(runner, ralakeshSceneId, bytes,
+                $"0x02bc Ralakesh scene 0x{ralakeshSceneId:x} death animation (Transitionable -> 2)");
+        }
+
+        async Task SpawnGreustBanditWave(Player runner, SpawnedMonster boss, (int X, int Y) center, int archers, int melee)
+        {
+            adds.RemoveWhere(id => !area.Monsters.TryGetValue(id, out var m) || !Alive(m));
+            int livingBandits = adds.Count(id => area.Monsters.TryGetValue(id, out var m)
+                && Alive(m) && m.Variety?.Id is GreustArcher or GreustBandit);
+            int budget = MaxLivingGreustBandits - livingBandits;
+            if (budget <= 0) return;
+
+            greustWavesSpawned++;
+            var rng = Rng;
+            int spawned = 0;
+            for (int i = 0; i < archers && spawned < budget; i++)
+            {
+                if (stopped || cleaned || !Alive(boss)) break;
+                var spot = archerSpawners.Count > 0
+                    ? archerSpawners[(greustWavesSpawned * 2 + i) % archerSpawners.Count]
+                    : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 22);
+                uint id = await SpawnAdd(runner, GreustArcher, boss.Level, spot, bossId, adds,
+                    ownedCurrent: () => !stopped && !cleaned && Alive(boss));
+                if (id != 0) spawned++;
+            }
+            for (int i = 0; i < melee && spawned < budget; i++)
+            {
+                if (stopped || cleaned || !Alive(boss)) break;
+                var spot = banditSpawners.Count > 0
+                    ? banditSpawners[(greustWavesSpawned * 2 + i) % banditSpawners.Count]
+                    : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 18);
+                uint id = await SpawnAdd(runner, GreustBandit, boss.Level, spot, bossId, adds,
+                    ownedCurrent: () => !stopped && !cleaned && Alive(boss));
+                if (id != 0) spawned++;
+            }
+        }
+
+        async Task Cleanup(Player runner, SpawnedMonster? boss, double now)
         {
             cleaned = true;
+            MarkPhaseCompleted(runner.Instance, PhaseKey, 1);
+            if (!ralakeshDead)
+                ralakeshDeathAt = now + RalakeshDeathDelay;
             if (boss is null && bossId != 0) area.Monsters.TryGetValue(bossId, out boss);
             if (boss is not null)
             {
