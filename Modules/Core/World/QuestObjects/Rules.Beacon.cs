@@ -5,10 +5,26 @@ static partial class QuestobjectsRules
     const string BeaconRefueled = "a6q1-RefueledBeacon", BeaconDelivered = "a6q1-DeliveredFlag";
     const double BeaconSpeed = 13, BeaconRollbackSpeed = BeaconSpeed * 0.5, BeaconRollbackDelay = 1.0;
     const string BeaconRailsState = "BeaconRailsSpawned";
+    const string BeaconTimerGears = "Metadata/Terrain/Labyrinth/Objects/Puzzle_Parts/TimerGears";
+    const string BeaconTotemVariety = "Metadata/Monsters/Totems/MonsterTotemBeacon";              // MV 219
+    const string BeaconPirateVariety = "Metadata/Monsters/GhostPirates/GhostPirateBeacon";        // MV 209
+    const string BeaconCaptainVariety = "Metadata/Monsters/GhostPirates/GhostPirateBeaconBoss";   // MV 211
+    static readonly string[] BeaconStatues =
+    [
+        "Metadata/Monsters/Statue/BeaconStoneStatueFemaleMaul",       // MV 1942
+        "Metadata/Monsters/Statue/BeaconStoneStatueMaleMaul",         // MV 1943
+        "Metadata/Monsters/Statue/BeaconStoneStatueFemaleBow",        // MV 1944
+        "Metadata/Monsters/Statue/BeaconStoneStatueMaleBow",          // MV 1945
+        "Metadata/Monsters/Statue/BeaconStoneStatueLargeMaleSpear",   // MV 1946
+        "Metadata/Monsters/Statue/BeaconStoneStatueLargeFemaleSpear", // MV 1947
+    ];
+    const int MaxBeaconCaptainsPerInstance = 3;
     const string BeaconCircle = "Metadata/Effects/Spells/monsters_effects/labyrinth/skeleton_king/circles_of_virtue/aoe_circle.ao";
     // BeaconPayload attaches the PedestalBuffZone art. MiscAnimated stores its radius in world units.
     static double BeaconEscortRadius => (global::Game.Art.ArtRadius(BeaconCircle) ?? 250) * 23d / 250;
     static string BeaconCartFlag(GlyphQuest.Placement at) => Quests.InstanceFlag($"BeaconCart:{at.X}:{at.Y}");
+    static string BeaconCaptainFlag(int index) => Quests.InstanceFlag($"BeaconCaptain:{index}");
+    static string BeaconTimerGearSceneKey(GlyphQuest.Placement at) => $"BeaconTimerGears:{at.X}:{at.Y}";
     static readonly RuleTable<Player, BeaconView> BeaconViews = new();
     static readonly RuleTable<InstanceState, BeaconRun> BeaconRuns = new();
 
@@ -16,6 +32,7 @@ static partial class QuestobjectsRules
     {
         public double LastUpdate = lastUpdate;
         public readonly GlyphQuest.Placement Start = start;
+        public (int X, int Y) End { get; init; }
         public readonly RailEscort Walk = walk;
         public bool Moving { get; private set; }
         public bool RollingBack { get; private set; }
@@ -95,6 +112,7 @@ static partial class QuestobjectsRules
         public readonly SemaphoreSlim Gate = new(1);
         public readonly List<BeaconCart> Carts = [];
         public readonly List<uint> CartIds = [];
+        public readonly List<(uint Id, string SceneKey, int CartIndex, int TrIdx)> TimerGears = [];
         public readonly List<WeakReference<Player>> Players = [];
         public readonly Dictionary<uint, ((int X, int Y) Target, bool Moving, bool RollingBack)> ShownMoves = [];
         public readonly Dictionary<uint, byte> ShownStates = [];
@@ -220,15 +238,16 @@ static partial class QuestobjectsRules
                 if (player.Instance.Transitioned(start.Type, start.X, start.Y) || ClientHasQuestFlag(player, BeaconRefueled) || ClientHasQuestFlag(player, BeaconDelivered))
                     walk.Advance(double.MaxValue, true);
                 else if (old is { } at) walk.Restore(at);
-                run.Carts.Add(new(start, walk));
+                run.Carts.Add(new(start, walk) { End = points[^1] });
             }
+            await CreateBeaconTimerGears(player, run, placed.Of(BeaconTimerGears));
             run.Controllers = placed.Of("Metadata/QuestObjects/Act6/BeaconPayload_SpawnController");
             foreach (string suffix in new[] { "GhostPirateSpawner", "GhostPirateSpawnerMagic", "GhostPirateSpawnerRare", "GhostTotemSpawner" })
                 run.Spawners.AddRange(placed.Of("Metadata/QuestObjects/Act6/BeaconPayload_" + suffix));
             run.LastAt = AreaTime(player);
             run.NextEscortWave = run.LastAt + 6;
             run.Loaded = true;
-            Console.WriteLine($"[gateway] Beacon: {run.Carts.Count}/2 fuel carts, {run.Controllers.Count} encounter triggers");
+            Console.WriteLine($"[gateway] Beacon: {run.Carts.Count}/2 fuel carts, {run.TimerGears.Count} timer gears, {run.Controllers.Count} encounter triggers");
         }
         var info = QuestObjectTypes.Find(Act6Objects.BeaconPayload) ?? throw new InvalidOperationException("BeaconPayload metadata missing");
         for (int i = 0; i < run.Carts.Count; i++)
@@ -331,6 +350,79 @@ static partial class QuestobjectsRules
             };
             if (state > 0) await BeaconState(runner, run, id, state);
         }
+        foreach (var (gearId, sceneKey, cartIndex, trIdx) in run.TimerGears)
+        {
+            byte state = (byte)(cartIndex >= 0 && cartIndex < run.Carts.Count && run.Carts[cartIndex].Walk.Complete ? 2 : 1);
+            if (run.ShownStates.TryGetValue(gearId, out var prev) && prev == state) continue;
+            if (runner.Instance.World.SceneObjects.TryGetValue(sceneKey, out var entry))
+                runner.Instance.World.SceneObjects[sceneKey] = (entry.Id, entry.Type, entry.Object with { TransitionState = state });
+            await global::Game.SendWorldRecord(runner, gearId,
+                InstanceEntities.TransitionableUpdate(gearId, (byte)trIdx, state),
+                $"[Beacon] TimerGears 0x{gearId:x} state {state}");
+            run.ShownStates[gearId] = state;
+        }
+    }
+
+    static async Task CreateBeaconTimerGears(Player player, BeaconRun run, List<GlyphQuest.Placement> gears)
+    {
+        if (gears.Count == 0
+            || QuestObjectTypes.Find(BeaconTimerGears) is not { } info
+            || !QuestObject.CanSerialize(info.Components))
+            return;
+        int trIdx = QuestObject.TransitionableIndex(info.Components);
+        if (trIdx < 0) return;
+
+        var usedCarts = new HashSet<int>();
+        var prevView = Program.ViewOf.Value;
+        Program.ViewOf.Value = null;
+        try
+        {
+            foreach (var gear in gears)
+            {
+                int cartIndex = -1;
+                double bestDist = double.PositiveInfinity;
+                for (int i = 0; i < run.Carts.Count; i++)
+                {
+                    if (usedCarts.Contains(i)) continue;
+                    var anchor = run.Carts[i].End != default ? run.Carts[i].End : (run.Carts[i].Start.X, run.Carts[i].Start.Y);
+                    double dx = anchor.X - gear.X, dy = anchor.Y - gear.Y;
+                    double d2 = dx * dx + dy * dy;
+                    if (d2 < bestDist) { bestDist = d2; cartIndex = i; }
+                }
+                if (cartIndex >= 0) usedCarts.Add(cartIndex);
+
+                byte state = (byte)(cartIndex >= 0 && run.Carts[cartIndex].Walk.Complete ? 2 : 1);
+                string sceneKey = BeaconTimerGearSceneKey(gear);
+                if (player.Instance.World.SceneObjects.TryGetValue(sceneKey, out var existing))
+                {
+                    run.TimerGears.Add((existing.Id, sceneKey, cartIndex, trIdx));
+                    run.ShownStates[existing.Id] = existing.Object.TransitionState;
+                    continue;
+                }
+
+                string? model = info.OwnModel ? null : (string.IsNullOrEmpty(gear.Model) ? info.Model : gear.Model);
+                uint id = player.Instance.World.TakeObjectId();
+                var obj = new QuestObject(gear.X, gear.Y, info.Components, gear.Rotation, gear.Z, model, TransitionState: state)
+                {
+                    Flipped = gear.Flipped,
+                    Scale = gear.Scale > 0 && float.IsFinite(gear.Scale) ? gear.Scale : 1f,
+                };
+                player.Instance.World.SceneObjects[sceneKey] = (id, BeaconTimerGears, obj);
+                await global::Game.SendWorldCreate(player, id,
+                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BeaconTimerGears), obj.Blob()),
+                    $"[Beacon] TimerGears at ({gear.X}, {gear.Y})", wake: true, awaitBirth: false);
+                run.TimerGears.Add((id, sceneKey, cartIndex, trIdx));
+                run.ShownStates[id] = state;
+            }
+        }
+        finally { Program.ViewOf.Value = prevView; }
+    }
+
+    static bool TryReserveBeaconCaptain(InstanceState instance)
+    {
+        for (int i = 0; i < MaxBeaconCaptainsPerInstance; i++)
+            if (instance.SetState(BeaconCaptainFlag(i))) return true;
+        return false;
     }
 
     static async Task BeaconState(Player runner, BeaconRun run, uint id, byte state)
@@ -346,16 +438,39 @@ static partial class QuestobjectsRules
     static async Task SpawnBeaconGuards(Player player, BeaconRun run, (double X, double Y) at)
     {
         if (Environment.GetEnvironmentVariable("Game_MONSTERS") == "0") return;
+        var rng = AreaRng(player);
         foreach (var trigger in run.Controllers.Where(p => Math.Pow(p.X - at.X, 2) + Math.Pow(p.Y - at.Y, 2) <= 14 * 14))
         {
             if (!player.Instance.Transition(trigger.Type, trigger.X, trigger.Y)) continue;
+            int spawnIndex = 0;
             foreach (var spawn in run.Spawners.Where(p => ReferenceEquals(run.Controllers.MinBy(t => Math.Pow(t.X - p.X, 2) + Math.Pow(t.Y - p.Y, 2)), trigger)))
             {
                 bool totem = spawn.Type.EndsWith("GhostTotemSpawner", StringComparison.Ordinal);
-                string monster = totem ? "Metadata/Monsters/Totems/GhostPirateTotemTreasureHunter" : "Metadata/Monsters/GhostPirates/GhostPirateBeacon";
-                if (Monsters.Find(monster) is not { Supported: true } variety) continue;
-                var rarity = spawn.Type.EndsWith("Rare", StringComparison.Ordinal) ? MonsterRarity.Rare
-                    : spawn.Type.EndsWith("Magic", StringComparison.Ordinal) ? MonsterRarity.Magic : MonsterRarity.Normal;
+                bool isRare = spawn.Type.EndsWith("Rare", StringComparison.Ordinal);
+                bool isMagic = spawn.Type.EndsWith("Magic", StringComparison.Ordinal);
+                string monster;
+                MonsterRarity rarity;
+                if (totem)
+                {
+                    monster = BeaconTotemVariety;
+                    rarity = MonsterRarity.Normal;
+                }
+                else if (isRare && TryReserveBeaconCaptain(player.Instance))
+                {
+                    monster = BeaconCaptainVariety;
+                    rarity = MonsterRarity.Unique;
+                }
+                else
+                {
+                    monster = (spawnIndex++ % 3) == 1
+                        ? BeaconStatues[rng.Next(BeaconStatues.Length)]
+                        : BeaconPirateVariety;
+                    rarity = isRare ? MonsterRarity.Rare : isMagic ? MonsterRarity.Magic : MonsterRarity.Normal;
+                }
+                var variety = Monsters.Find(monster) is { Supported: true } found
+                    ? found
+                    : Monsters.Find(BeaconPirateVariety);
+                if (variety is not { Supported: true }) continue;
                 var pos = player.Layout.Near((spawn.X, spawn.Y));
                 await SpawnMonster(player, variety, 49, rarity, pos.X, pos.Y,
                     instanceOwned: true,
@@ -370,14 +485,18 @@ static partial class QuestobjectsRules
         if (Environment.GetEnvironmentVariable("Game_MONSTERS") == "0") return;
         run.EscortAdds.RemoveWhere(id => !player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0);
         if (run.EscortAdds.Count >= 12) return;
-        var variety = Monsters.Find("Metadata/Monsters/GhostPirates/GhostPirateBeacon");
-        if (variety is not { Supported: true }) return;
         int count = Math.Min(3, 12 - run.EscortAdds.Count);
         var center = ((int)Math.Round(at.X), (int)Math.Round(at.Y));
+        var rng = AreaRng(player);
         for (int i = 0; i < count; i++)
         {
-            double angle = AreaRng(player).NextDouble() * Math.Tau;
-            var pos = CampaignBossHelpers.RingSpot(player, center, angle, 18 + AreaRng(player).Next(10));
+            string kind = i == 1 ? BeaconStatues[rng.Next(BeaconStatues.Length)] : BeaconPirateVariety;
+            var variety = Monsters.Find(kind) is { Supported: true } found
+                ? found
+                : Monsters.Find(BeaconPirateVariety);
+            if (variety is not { Supported: true }) continue;
+            double angle = rng.NextDouble() * Math.Tau;
+            var pos = CampaignBossHelpers.RingSpot(player, center, angle, 18 + rng.Next(10));
             await SpawnMonster(player, variety, 49, MonsterRarity.Normal, pos.X, pos.Y,
                 instanceOwned: true,
                 owned: (mid, m) => { m.NoRewards = true; m.Aggro = true; run.EscortAdds.Add(mid); });
