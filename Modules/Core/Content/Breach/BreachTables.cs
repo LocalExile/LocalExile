@@ -145,9 +145,10 @@ public static class BreachTables
     /// of 151.5 (the stabilising lines took 2.3-5.6 s for 25-63) [capture]. The enraged line goes out when it gets there.</summary>
     public const double StabiliseSpeed = 11 / 151.5;
 
-    /// <summary>How long state 2 (enraged) lasts at least before state 3 (closing_enraged): 1.0 s. ESTIMATED. A stabilised
-    /// Breach stays enraged (open at its full radius) until its final group is dead.</summary>
-    public const double EnragedSeconds = 1.0;
+    /// <summary>How long state 2 (enraged) lasts at least before state 3 (closing_enraged): 3.6 s [capture:
+    /// capture-20261210-153705 Dunes #1 no-boss st=2 to st=3]. A stabilised Breach stays enraged until its
+    /// final group is dead.</summary>
+    public const double EnragedSeconds = 3.6;
 
     /// <summary>The environment override's blend time (seconds): 2.0, a fade in. ESTIMATED (Delirium's pattern).</summary>
     public const double EnvSeconds = 2.0;
@@ -182,8 +183,8 @@ public static class BreachTables
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double WaveMaxDistance = 110;
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double RulesetGap = 0.2;
 
-    /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn. ESTIMATED from
-    /// the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
+    /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn.
+    /// ESTIMATED from the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
     public const int LootPerTurn = 36;
     public const double LootRadius = 16, LootTurnStep = 6;
 
@@ -753,13 +754,21 @@ public static class BreachTables
         return true;
     }
 
-    public static async Task SetObjectStates(Player runner, uint id, string type, params (string Name, int Value)[] states)
+    public static Task SetObjectStates(Player runner, uint id, string type, params (string Name, int Value)[] states) =>
+        SetObjectStates(runner.Instance, runner.Area, Members(runner), id, type, states);
+
+    internal static async Task SetObjectStates(
+        InstanceState instance, GameArea area, IReadOnlyList<Player> members,
+        uint id, string type, params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { StateMachineIndex: >= 0, States: { } sm } spec) return;
         foreach (var (name, value) in states)
             if (sm.IndexOf(name) >= 0) sm = sm.Set(name, value);
         var bytes = InstanceEntities.StateMachineUpdate(id, (byte)spec.StateMachineIndex, sm);
-        await global::Game.SendToAreaMembers(Members(runner), member => SendWorldRecord(member, id, bytes.ToArray(), null));
+        var live = members
+            .Where(m => Current(m) && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area))
+            .ToList();
+        await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, bytes.ToArray(), null));
     }
 
     public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked, (int X, int Y)? at = null)
@@ -825,18 +834,26 @@ public static class BreachTables
         finally { Program.ViewOf.Value = previous; }
     }
 
-    public static async Task SetMonsterStates(Player runner, uint id, params (string Name, int Value)[] changes)
+    public static Task SetMonsterStates(Player runner, uint id, params (string Name, int Value)[] changes) =>
+        SetMonsterStates(runner.Instance, runner.Area, id, changes);
+
+    internal static async Task SetMonsterStates(
+        InstanceState instance, GameArea area, uint id, params (string Name, int Value)[] changes)
     {
-        if (!runner.Area.Monsters.TryGetValue(id, out var monster) || monster.States is not { } current || monster.Variety is not { } variety) return;
+        if (!area.Monsters.TryGetValue(id, out var monster)
+            || monster.States is not { } current || monster.Variety is not { } variety) return;
         foreach (var (name, value) in changes)
             if (current.IndexOf(name) >= 0) current = current.Set(name, value);
         var states = monster.States = current;
-        if (runner.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-            runner.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
+        if (instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+            instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
         int comp = variety.ComponentsOrBase.ToList().IndexOf("StateMachine");
         if (comp < 0) return;
         var update = InstanceEntities.StateMachineUpdate(id, (byte)comp, states);
-        var live = Members(runner).Where(member => member.Area.Monsters.TryGetValue(id, out var m) && !m.Asleep);
+        var live = instance.PlayersExcept(0)
+            .Where(m => Current(m) && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area)
+                && m.Area.Monsters.TryGetValue(id, out var cur) && !cur.Asleep)
+            .ToList();
         await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, update.ToArray(), null));
     }
 
