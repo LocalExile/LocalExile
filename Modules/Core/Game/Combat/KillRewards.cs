@@ -519,7 +519,8 @@ public static partial class Game
             // The Atlas "map boss drops ..." stats belong to the map's own boss, not to every unique in the map (rogue
             // exiles, league uniques).
             if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
-                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights, equity));
+                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights,
+                    killContext, equity));
             // A map's own boss and Synthesised drops: only in a map, so other kills build no iterator for them.
             if (mapMods is not null)
             {

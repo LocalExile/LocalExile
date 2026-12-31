@@ -64,7 +64,7 @@ internal static class MemoryAltarPetals
             int held = OriginatorPetals.Of(player);
             var rng = global::Game.AreaRng(player);
             if (Pays(noRarity)) drops.RemoveAll(drop => CanHaveRarity(drop.Type));
-            if (Pays(sameType)) MakeOneType(player, drops, roll.Monster, rng);
+            if (Pays(sameType)) MakeOneType(player, drops, roll.Monster, roll.Context, rng);
             if (Pays(toGold)) EquipmentToGold(player, drops, roll.Monster, rng);
 
             bool Pays(int petals)
@@ -90,7 +90,8 @@ internal static class MemoryAltarPetals
     static bool HasType(ItemDrops.Drop drop) =>
         IsEquipment(drop.Type.Class) || IsGem(drop.Type.Class) || drop.Type.Class is "StackableCurrency" or "DivinationCard";
 
-    static void MakeOneType(Player player, List<ItemDrops.Drop> drops, MonsterInfo monster, Random rng)
+    static void MakeOneType(Player player, List<ItemDrops.Drop> drops, MonsterInfo monster, DropContext? kill,
+        Random rng)
     {
         var natural = drops.Where(HasType).ToArray();
         if (natural.Length < 2) return;
@@ -110,7 +111,7 @@ internal static class MemoryAltarPetals
                 var other = itemClass switch
                 {
                     "StackableCurrency" => from.CurrencyDrop(monster.Level, rng),
-                    "DivinationCard" => AreaCard(from, player, monster.Level, rng),
+                    "DivinationCard" => AreaCard(from, player, monster.Level, kill, rng),
                     "Active Skill Gem" or "Support Skill Gem" => from.GemDrop(monster.Level, rng, supportsOnly: itemClass == "Support Skill Gem"),
                     _ => bases is { Count: > 0 }
                         ? from.RollBase(ItemDrops.PickLevelWeighted(bases, monster.Level, rng), monster.Level, monster.Rarity, rng)
@@ -128,13 +129,13 @@ internal static class MemoryAltarPetals
     }
 
     // The area's card pool is the one monster kills use: a Scrying Orb puts its source map's in place of the map's own.
-    static ItemDrops.Drop? AreaCard(ItemDrops from, Player player, int level, Random rng)
+    static ItemDrops.Drop? AreaCard(ItemDrops from, Player player, int level, DropContext? kill, Random rng)
     {
         var map = global::Game.MapRunOf(player);
         var mods = global::Game.MapModsOf(player);
         var cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
-        // Drop pool overlays match the area the player is in, as for kills, not the card pool's.
-        var context = new DropContext(AreaId: player.Layout.Id);
+        // The kill's own context: drop pools match its monster and the area the player is in, not the card pool's.
+        var context = kill ?? new DropContext(AreaId: player.Layout.Id);
         return from.Card(rng, level, cardArea, map?.Area.Tier ?? 0, factors: null, context,
             secondaryArea: map?.Area.SecondaryDivinationCardArea);
     }

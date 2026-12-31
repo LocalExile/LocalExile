@@ -293,7 +293,8 @@ public static partial class MapBeyond
                 && DropsFor(player).Card(rng, level,
                     AtlasKeystoneMechanics.ResolveDivinationCardArea(player, mapRun, MapModsOf(player), rng),
                     mapRun?.Area.Tier ?? 0,
-                    factors: null, context: null, secondaryArea: mapRun?.Area.SecondaryDivinationCardArea) is { } card)
+                    factors: null, context: drop.Context ?? new DropContext(AreaId: player.Layout.Id),
+                    secondaryArea: mapRun?.Area.SecondaryDivinationCardArea) is { } card)
                 drop.Made.Add(card.Item);
         }
         else if (faction == 1 && AreaStat(player, Stat.MapBeyondUniqueItemQuantityPlusPctFinalFromFleshFaction) is int uniquePct and > 0)
