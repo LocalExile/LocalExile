@@ -184,27 +184,37 @@ internal sealed class GruthkulEncounter : IEncounter
         public void StopAndClear()
         {
             stopped = true;
-            if (bossId != 0 && area.Monsters.TryGetValue(bossId, out var b))
-            {
-                b.RemoveTemporaryStats(EnrageStatsKey);
-                b.RebuildStats();
-                area.Buffs.Clear(bossId, EnrageBuffRow, bossId);
-            }
+            uint savedBoss = bossId;
+            uint[] daemonIds = orbDaemons.Count > 0 ? [.. orbDaemons] : [];
+            uint[] effectIds = effects.Count > 0 ? [.. effects.Select(f => f.Id)] : [];
+
             hits.Clear();
             orbs.Clear();
             pendingOrbs.Clear();
             fissures.Clear();
-            if (orbDaemons.Count > 0)
-            {
-                foreach (uint id in orbDaemons)
-                    if (area.Monsters.TryGetValue(id, out var dm))
-                        ClearInvulnerableOnUnload(area, id, dm, CannotBeDamagedBuff);
-                RetireMonsters(area, world, orbDaemons);
-                orbDaemons.Clear();
-            }
+            orbDaemons.Clear();
             pendingDaemonRetires.Clear();
-            if (effects.Count > 0) ArenaHazards.RetireObjects(area, [.. effects.Select(f => f.Id)]);
             effects.Clear();
+
+            void Retire(GameArea current)
+            {
+                if (savedBoss != 0 && current.Monsters.TryGetValue(savedBoss, out var b))
+                {
+                    b.RemoveTemporaryStats(EnrageStatsKey);
+                    b.RebuildStats();
+                    current.Buffs.Clear(savedBoss, EnrageBuffRow, savedBoss);
+                }
+                if (daemonIds.Length > 0)
+                {
+                    foreach (uint id in daemonIds)
+                        if (current.Monsters.TryGetValue(id, out var dm))
+                            ClearInvulnerableOnUnload(current, id, dm, CannotBeDamagedBuff);
+                    RetireMonsters(current, world, daemonIds);
+                }
+                if (effectIds.Length > 0) ArenaHazards.RetireObjects(current, effectIds);
+            }
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
         }
 
         public async Task Step(Player runner, double now)
@@ -515,10 +525,19 @@ internal sealed class GruthkulEncounter : IEncounter
                     // hit resolution stays solely on the tracked ShadowOrb below so damage is never duplicated.
                     uint did = await SpawnAdd(runner, ProjectileDaemon, boss.Level, release.From, bossId, orbDaemons,
                         friendly: false, entranceGrace: false, rarity: MonsterRarity.Normal,
-                        ownedCurrent: () => !stopped && !cleaned && Alive(boss), unrisen: null, scripted: true, onAdmitted: null);
+                        ownedCurrent: () => !stopped && !cleaned && Alive(boss), unrisen: null, scripted: true,
+                        onAdmitted: mid =>
+                        {
+                            if (area.Monsters.TryGetValue(mid, out var admitted))
+                            {
+                                admitted.ExcludedFromRemaining = true;
+                                admitted.NonTargetable = admitted.ProjectileUntargetable = true;
+                            }
+                        });
                     if (did != 0 && area.Monsters.TryGetValue(did, out var dm))
                     {
                         dm.ExcludedFromRemaining = true;
+                        dm.NonTargetable = dm.ProjectileUntargetable = true;
                         SetInvulnerable(runner, did, dm, true, CannotBeDamagedBuff);
                         await BindEffects(runner, did, dm, [DaemonOrbSpell]);
                         await CastAction(runner, did, dm, DaemonOrbSpell, release.To, 0.65, now,
