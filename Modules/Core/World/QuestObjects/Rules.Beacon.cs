@@ -407,19 +407,26 @@ static partial class QuestobjectsRules
                 string sceneKey = BeaconTimerGearSceneKey(gear);
                 if (player.Instance.World.SceneObjects.TryGetValue(sceneKey, out var existing))
                 {
-                    var objToUse = existing.Object.TransitionState == state
-                        ? existing.Object
-                        : existing.Object with { TransitionState = state };
-                    if (!ReferenceEquals(objToUse, existing.Object))
-                        player.Instance.World.SceneObjects[sceneKey] = (existing.Id, existing.Type, objToUse);
                     if (!player.Area.Objects.Has(existing.Id))
                     {
+                        var objToUse = existing.Object.TransitionState == state
+                            ? existing.Object
+                            : existing.Object with { TransitionState = state };
+                        if (!ReferenceEquals(objToUse, existing.Object))
+                            player.Instance.World.SceneObjects[sceneKey] = (existing.Id, existing.Type, objToUse);
                         await global::Game.SendWorldCreate(player, existing.Id,
                             () => InstanceEntities.CreateObject(existing.Id, InstanceEntities.ObjectTypeHash(BeaconTimerGears), objToUse.Blob()),
                             $"[Beacon] TimerGears at ({gear.X}, {gear.Y})", wake: true, awaitBirth: false);
+                        run.TimerGears.Add((existing.Id, sceneKey, cartIndex, trIdx));
+                        run.ShownStates[existing.Id] = objToUse.TransitionState;
                     }
-                    run.TimerGears.Add((existing.Id, sceneKey, cartIndex, trIdx));
-                    run.ShownStates[existing.Id] = objToUse.TransitionState;
+                    else
+                    {
+                        // Keep the retained TransitionState in ShownStates so ShowBeacon detects any mismatch
+                        // with the cart's restored state and performs both ReplaceCreate and TransitionableUpdate.
+                        run.TimerGears.Add((existing.Id, sceneKey, cartIndex, trIdx));
+                        run.ShownStates[existing.Id] = existing.Object.TransitionState;
+                    }
                     continue;
                 }
 
