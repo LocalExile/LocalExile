@@ -5,6 +5,7 @@ internal static class SanctuaryMap
 {
     internal const string Area = "MapWorldsSanctuary";
     internal const int Lycia = 9782, Beidat = 9414;
+    internal const int Blast = 10459, SmallBlast = 10460;
 
     internal static LifePhaseGate? Phases(string area, MonsterCatalog.Variety variety) =>
         area == Area && variety.Row == Lycia && Monsters.Find(Beidat) is { Supported: true } ? new([50]) : null;
