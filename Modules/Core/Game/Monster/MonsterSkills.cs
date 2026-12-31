@@ -2239,11 +2239,15 @@ public static partial class MonsterSkills
     {
         public double Baseline { get; set; }
 
+        // Berserking can grow the movement percent between admission and the gate, so Charge
+        // refreshes this there; SetSpeed below reads it instead of the admission-time value.
+        public double Scale { get; set; } = scale;
+
         // Hinder can make the product fractional. Apply the same rounded modifier as
         // the packet without folding the charge bonus into the ordinary walk factor.
         public int SetSpeed(int pct, double walk, double now)
         {
-            int shown = (int)Math.Round((100 + pct) * scale) - 100;
+            int shown = (int)Math.Round((100 + pct) * Scale) - 100;
             if (walk > 0) m.Walk.SetSpeed(Baseline * walk * MonsterMovementRatio(m, pct, shown), now);
             else m.WalkSpeedAtZeroFactor = Baseline;
             return shown;
@@ -2341,9 +2345,9 @@ public static partial class MonsterSkills
         int OwnPct() => m.Mods.Effects.MovementPct
             + global::Game.MonsterBerserkingStat(m, Stat.BaseMovementVelocityPlusPct);
         int ownPct = OwnPct();
+        double ChargeScale() => Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct);
         var motion = new ChargeMotion(m, action, binding, player.Frames,
-            Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct),
-                player.LockstepActionTail, OwnPct);
+            ChargeScale(), player.LockstepActionTail, OwnPct);
         double startedAt = 0, arrives = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
@@ -2365,6 +2369,8 @@ public static partial class MonsterSkills
                 if (player.Barrier.Contains(cell) || (cell != from && !m.Walk.Floor(cell.X, cell.Y))) return null;
             // Only apply the charge movement bonus once the charge is actually admitted at the gate.
             ownPct = OwnPct();
+            // Berserking may have grown the percent since admission; rebuild the ratio from the fresh value.
+            motion.Scale = ChargeScale();
             // Sample the unmodified speed at admission so a slow that changes during the run
             // is applied to the original walking speed when this action releases it.
             double walkSpeed = m.Walk.Speed;
@@ -2395,6 +2401,7 @@ public static partial class MonsterSkills
             NotifyEnemyTravelLocked(player, m, from, startedAt + delay);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }
+
         try
         {
             if (!await SendMonsterAction(player, id, m, action, Order,
