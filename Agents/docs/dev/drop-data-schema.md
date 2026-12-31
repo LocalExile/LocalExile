@@ -18,15 +18,17 @@ one immutable in-memory snapshot. No drop roll queries SQLite.
 
 The base schema is `sql/base/world/` (`drop_currency_weights`, `drop_currency_sources`, `drop_bosses`,
 `drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_item_weights`), extended by world updates in
-`sql/updates/pending_world/` (`drop_boss_pools`, `drop_reward_pools`, `unique_drop_levels`); each row keeps its
+`sql/updates/world/` (`drop_boss_pools`, `drop_reward_pools`, `unique_drop_levels`); each row keeps its
 `source`, `confidence` (`verified`, `estimated`, `unknown`) and notes beside the value.
 
 Every loot data row has `source` and `confidence` (`unique_weights`, `unique_weight_overrides`, `valdo_box_outcomes` and
 `drop_bosses` got both, `drop_card_areas`, `drop_reward_pools` and `unique_drop_levels` got `confidence`, in
-`pending_world/7_loot_row_metadata.sql`). `verified` needs a source anyone can check; weights derived from the client's
+`*_loot_row_metadata.sql`). `verified` needs a source anyone can check; weights derived from the client's
 disenchant values or calibrated by tier are `estimated`; a row with no recorded origin is `unknown`.
 
-`drop_reward_pools.entry_kind` (`pending_world/9_u_reward_pool_entry_kind.sql`) says how a pool's `entry_id` resolves: `item` (an item id, the default), `unique` (a unique name) or `opaque` (the reader's own key, such as a category or tier label; the start-up audit skips it).
+`drop_reward_pools.entry_kind` (`*_u_reward_pool_entry_kind.sql`) says how a pool's `entry_id` resolves:
+`item` (an item id, the default), `unique` (a unique name) or `opaque`
+(the reader's own key, such as a category or tier label; the start-up audit skips it).
 
 Retired content stays as `enabled = 0` (`drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_boss_pools`,
 `drop_reward_pools`, the currency and item-weight tables; the loaders skip those rows) and is not deleted, so the row and
@@ -43,10 +45,11 @@ drop_penalty_character_level_cap = 68
 ## Content
 
 The initial rows live in `sql/updates/world/*_drop_tables.sql`, extended by the loot parity updates in
-`sql/updates/world/` and `sql/updates/pending_world/1_drop_pool_placement_fixes.sql` (drop-restricted uniques, card
-sources, Ziggurat Catarina's Nook's Crown boss-pool row, retired Delirium Orbs and a loot constant)
-and by `sql/updates/pending_world/drop_pools_329_audit.sql` (switches off what 3.29 cannot give); this PR's three pending scripts (`1_volatile_vaal_orb_sources.sql`,
-`3_heist_marker_map_drops.sql`, `4_unique_drop_source_audit.sql`) and their stock/opt-in custom-policy split (owner-directed
+`sql/updates/world/`: `*_drop_pool_placement_fixes.sql` (drop-restricted uniques, card
+sources, Ziggurat Catarina's Nook's Crown boss-pool row, retired Delirium Orbs and a loot constant),
+`*_drop_pools_329_audit.sql` (switches off what 3.29 cannot give), and `*_volatile_vaal_orb_sources.sql`,
+`*_heist_marker_map_drops.sql` and `*_unique_drop_source_audit.sql`. Their stock/opt-in custom-policy split
+(owner-directed
 legacy drops live in the opt-in LocalExile-Mods `legacydrops` mod, not world.db) are documented in the
 [loot parity checklist](../game/loot-parity-checklist.md#pending-world-sql-scope-and-checks);
 nothing is read from the docs.
@@ -112,7 +115,9 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   `drop_currency_weights.drop_level` mirrors the source for boss/league layers.
 - `ItemDrops.Card` excludes disabled cards (`enabled = 0`) and boss-only cards
   (`source_kind = 'boss'`) from both map and unscoped rolls, and filters map and
-  campaign pools by area, map tier and `DropLevel`. `ItemDrops.Scarab` and
+  campaign pools by area, map tier and `DropLevel`. Campaign rows (`min_map_tier = 0`) are keyed by `WorldAreas.Id`;
+  map rows and `area` card sources name a `WorldAreas.Id` or an area name and apply from their `min_map_tier` up.
+  `ItemDrops.Scarab` and
   `ItemDrops.ScarabByFilter` pick by active MLE `ItemWeights` (115 of the 130
   3.29 scarabs, never retired tiers or retired scarabs), and `ItemDrops.RewardPoolDrop` rolls
   weighted league pools (`ritual_omens`, `beyond_tainted_currency`, `blight_oils`,
@@ -203,8 +208,6 @@ when the drop data revision changes). A missing key returns the fallback and log
 
 ## Future mapping work
 
-- `drop_card_areas.area_id` currently carries the PoEDB area name; map them to
-  `WorldAreas.Id` (`Maps`/`UniqueMaps` names) before the card roll uses them.
 - `drop_boss_items.item_id` uses a unique's name for uniques and a
   BaseItemTypes Id for currency/gems/cards; the loader must resolve both.
 - Two of the 111 poedata scarab weights name scarabs the 3.29 client no longer
