@@ -2189,9 +2189,8 @@ public static partial class Game
     {
         if (PlayerInventories.Row(use.SourceInventoryId) is byte row)
         {
-            // A backpack cell, whatever stash is open: refused only by the guild/trade panels and by
-            // the out-of-bounds / non-granted-expanded guards.
-            if (player.GuildStashOpen || player.TradeStashOpen) return false;
+            // A backpack cell, whatever stash is open: refused only by the out-of-bounds / non-granted-expanded guards.
+            // Guild/trade panels now allow roll-over to the next stack.
             if (row != PlayerInventories.MainInventory
                 && (row != PlayerInventories.ExpandedInventory || !ExpandedInventoryGranted(player))) return false;
             var slot = PlayerInventories.SlotFor(row);
