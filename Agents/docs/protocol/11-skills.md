@@ -221,7 +221,8 @@ Open: when `0x141b725a0` is called and what `+0x120` holds then (Multistrike rep
 
 Server rule for on-hit weapon values: a hit reads `local_stun_threshold_reduction_+%` from the weapon that swings,
 also in Dual Strike's off-hand-only splash. A Mirage Warrior's hit takes that weapon's class for stun and critical
-multiplier. Shield hits take no weapon value, and both-hand hits use the main hand's.
+multiplier. Shield hits take no weapon value, and both-hand hits use the main hand's, unless only the off
+hand landed.
 
 `CharacterStats`/`PassiveBonus` compute the final attack speed from the player's passives: generic
 `attack_speed_+%`, `melee_attack_speed_+%`, one-/two-handed melee, all one-handed, `axe_` / `sword_` / `mace_` /

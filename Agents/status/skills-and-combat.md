@@ -10,8 +10,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
   Generalized to other fresh non-arrival summons with an emerge clip, excluding falling zombies, clones,
   Misty Reflection, Holy Armament, and instant/animated families.
-- Summon Skeletons' cooldown modifier also applies to both transfigured Summon Skeletons gems.
-  Not checked live.
 - Kinetic Rain uses the orb's idle animation for each live anomaly.
 - Flame Wall displays fire across its damage segment and removes the patches together.
 - Direct Firestorm casts show the initial meteor and its larger impact.
@@ -280,15 +278,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- An off-hand ordinary strike or Molten Strike takes the off hand's local stun reduction. An off-hand mirage warrior
-  hit resolved by the mirage's own per-target loop takes the off hand's local stun reduction and weapon class (the
-  main hand's without an off-hand weapon); a both-hands one takes the main hand's, unless the dual strike landed
-  only with the off hand, which takes the off hand's. Skills that strike through the
-  shared area path take the swinging weapon's reduction (Boneshatter, Earthshatter, VolcanicFissureAltX,
-  TrarthusChainHook, HolyHammers, TectonicFissures, GroundSlamWave, SunderWave, IceCrashUse,
-  Perforate, Smite) -- for a dual-strike hit that lands only with the off hand, the off hand's; shield attacks take
-  neither hand's. Not checked with a real client.
-
+- Summon Skeletons' cooldown modifier also applies to both transfigured Summon Skeletons gems.
+  Not checked live.
 - Direct-cast Raging Spirits walk toward the aim point; combat and defensive follow take over (takeover not run live).
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
@@ -629,7 +620,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   weapon's time, damage, critical chance, accuracy and local mods; a hand the skill's weapon list excludes never
   swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once.
   Local stun threshold reduction, and a Mirage Warrior hit's stun and critical multiplier, follow the swinging weapon.
-  Shield hits take no weapon value, and both-hand hits still use the main hand's.
+  Shield hits take no weapon value, and both-hand hits still use the main hand's, unless only the off hand
+  landed. Details: [Juggernaut](../docs/game/juggernaut.md).
   Not checked live.
   Docs: [11](../docs/protocol/11-skills.md) Â§4.
 - Holy Sweep's hammers hit, with the client's draws: Hammerfalls' waves fall where the client draws them and follow
