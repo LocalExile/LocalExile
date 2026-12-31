@@ -123,7 +123,7 @@ public static class MapWisps
             var baseMods = StripWisps(monster.Mods);
             monster.Mods = ApplyAmounts(baseMods, combined, WildwoodSource);
             monster.RebuildStats();
-            double modsSpeed = monster.Mods.Effects.MovementSpeed(variety.MovementSpeed)
+            double modsSpeed = WithBerserking(monster, monster.Mods.Effects).MovementSpeed(variety.MovementSpeed)
                 * MonsterSpeedRoll.Factor(monster.SpeedRoll) * monster.Movement.SpeedFactor;
             if (monster.Ailments.WalkFactor <= 0) monster.WalkSpeedAtZeroFactor = modsSpeed;
             else monster.Walk.SetSpeed(modsSpeed * monster.Ailments.WalkFactor, now);
