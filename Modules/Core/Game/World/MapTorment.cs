@@ -572,6 +572,7 @@ public static partial class MapTorment
     static void Apply(Player player, Area area, uint id, SpawnedMonster m, TormentCatalog.Spirit spirit, bool grip, double now)
     {
         var (mods, stats) = grip ? RollGrip(player, spirit, Random.Shared) : TormentCatalog.Roll(spirit.Touch, Random.Shared);
+        if (grip) LoseSoulsOnPossession(player.Area, id, m, now);
         var before = m.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
         InvalidateRemnantAuraRoster(player.Area);

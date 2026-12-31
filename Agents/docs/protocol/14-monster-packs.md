@@ -433,7 +433,7 @@ summon Shackled Phantasms (headless checks only). A monster skill's summon remov
 for a newer one gives no soul. A summon still buried when its parent ends gives no soul.
 Catarina's Volatile Skeleton is not such a summon: it gives one both when it detonates
 and when it expires. Their size stops growing at 25 souls (+50%); speed and damage reduction go on to 45 souls
-(at most 90% less).
+(at most 90% less). A possession by a Tormented Spirit takes the eaten souls.
 
 **Dev:** `/mob_mods [id]` lists a monster's affixes and name; `/mob_mods [id] <mod …>` creates it again with those
 affixes (a Mods.dat Id, the Id without `MonsterMod`, or the name with `_` for spaces: `/mob_mods Quick of_Flames`);

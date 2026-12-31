@@ -160,6 +160,15 @@ public static partial class Game
             m.Effects[Stat.MetamorphosisBossActorScalePlusPctPermyriad], limit: m.Effects[Stat.ActorScalePlusPctLimit]);
     }
 
+    // A possession by a Tormented Spirit takes the eaten souls (MapTorment.Apply, grip only): the
+    // temporary stats, the buff row and the size go back, then the grip's own stats are built on them.
+    internal static void LoseSoulsOnPossession(GameArea area, uint id, SpawnedMonster m, double now)
+    {
+        if (!MonsterSoulEaters.TryGetValue(m, out var state)) return;
+        state.Souls.LoseSouls();
+        ApplyMonsterSoulsLocked(area, id, m, state, now);
+    }
+
     // The size of a monster with the mod, for a writer that sends its own stats record (MapTorment.Show): a size
     // in such
     // a record is not seen by the area's stats, which would then take the client to hold the size it last published.
