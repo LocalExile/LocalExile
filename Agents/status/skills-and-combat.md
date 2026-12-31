@@ -1344,7 +1344,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Both mirages' area-tagged Strikes also hit the approached target beyond the sweep radius
   but within the approach's start reach.
   Not applied: Molten Strike's fifth attack (both), Reave stages (Mirage Warriors), and extra Strike targets for
-  Mirage Warriors (Smite aside) or for Tawhoa's Chosen's area-tagged Strikes.
+  Mirage Warriors (Smite aside) or for Tawhoa's Chosen's area-tagged Strikes (Smite, Wild Strike,
+  Elemental Hit aside).
   On 3.29.3d a General's Cry Mirage Warrior launched the Molten Strike of the Zenith balls; nothing else here was
   checked live. Docs: [11](../docs/protocol/11-skills.md), "Brands, Snipe and General's Cry".
 
