@@ -718,12 +718,39 @@ public static partial class Game
             // on reload: a departing player may never run the replacement combat worker.
             if (visual.Registration is null || !Player.UntrackProjectileObject(visual.Id, visual.Registration)
                 || !made || !visual.ClaimRemoval()) return;
-            if (RemoveFromArea(visual, log) && !visual.Area.Driven && !Player.Closed && !Player.LeavingArea)
-                Player.RetiredCombatObjects.Add(visual.Id);
+            if (RemoveFromArea(visual, log) && !visual.Area.Driven)
+            {
+                var target = visual.Viewer ?? Player;
+                if (!target.Closed && !target.LeavingArea)
+                    target.RetiredCombatObjects.Add(visual.Id);
+            }
         }
 
-        static bool RemoveFromArea(Visual visual, string? log = null) =>
-            visual.Registration?.TryRetire(visual.Area, visual.Area.DriverGeneration, log) == true;
+        static bool RemoveFromArea(Visual visual, string? log = null)
+        {
+            if (visual.Viewer is { } viewer && visual.Registration is { PublishedThrough: not null } reg)
+            {
+                var area = visual.Area;
+                void RetirePrivate(GameArea a)
+                {
+                    if (!reg.MatchesOutput(viewer)) return;
+                    a.Delta.Add(new AreaDelta.Record(visual.Id, InstanceProtocol.RemoveObject(visual.Id, uint.MaxValue, 0),
+                        log, WorldOrder.Last, AreaDelta.Kind.Remove, Only: viewer));
+                }
+                if (area.Driven && !area.Owned)
+                {
+                    area.Defer(RetirePrivate);
+                    return false;
+                }
+                if (area.Owned)
+                {
+                    RetirePrivate(area);
+                    return false;
+                }
+                return true;
+            }
+            return visual.Registration?.TryRetire(visual.Area, visual.Area.DriverGeneration, log) == true;
+        }
 
         async Task SendOwnCreate(uint id, Player.ProjectileRegistration? registration, Func<byte[]?> create,
             string? log, bool wake, Func<IReadOnlyList<byte[]>?>? afterCreation = null)

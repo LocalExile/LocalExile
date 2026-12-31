@@ -137,6 +137,7 @@ public static class BreachHub
         public uint BrazierId;
         public (int X, int Y) BrazierAt;
         public int BrazierReach;
+        public int BrazierCollisionRegistered;
         public volatile (uint Id, int X, int Y)[]? BackDoorBlockers;
         public volatile (uint Id, string Type, int Lqf, int X, int Y, float Rotation, float? Z, string? Model)[]? Acolytes;
     }
@@ -185,6 +186,7 @@ public static class BreachHub
     static StateMachineData? MudFlatsBlockerExtrasNoBurnStates, MudFlatsBlockerExtrasStates, OutdoorBrazierOffStates;
     static StateMachineData?[] AcolyteMeditateStates = new StateMachineData?[3];
     static IDisposable? TransferResolvedSubscription;
+    static IDisposable? PlayerLeavingSubscription;
     const string AcolyteStateKeyPrefix = "Breach.Acolytes.";
 
     /// <summary>Registers a <c>MonasteryPortal</c> spawned after a completed Breach Hive so clicking it enters
@@ -262,6 +264,8 @@ public static class BreachHub
         AcolyteMeditateStates = acolytes;
         Interlocked.Exchange(ref TransferResolvedSubscription,
             GameEvents.TransferResolved.Add("Breach", OnTransferResolvedAsync))?.Dispose();
+        Interlocked.Exchange(ref PlayerLeavingSubscription,
+            GameEvents.PlayerLeaving.Add("Breach", OnPlayerLeavingAsync))?.Dispose();
     }
 
     static Task OnTransferResolvedAsync(Player player, PendingTransfer transfer, ControlResponse result)
@@ -272,10 +276,19 @@ public static class BreachHub
         return Task.CompletedTask;
     }
 
+    static Task OnPlayerLeavingAsync(Player player, string why)
+    {
+        _ = why;
+        if (player.Closed)
+            player.Instance?.ContentState.TryRemove(AcolyteStateKeyPrefix + player.Id, out _);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Clears cached weak-table state on hot-reload.</summary>
     public static void Clear()
     {
         Interlocked.Exchange(ref TransferResolvedSubscription, null)?.Dispose();
+        Interlocked.Exchange(ref PlayerLeavingSubscription, null)?.Dispose();
         HubAreas.Clear();
         States.Clear();
         HideoutLockers.Clear();
@@ -443,16 +456,12 @@ public static class BreachHub
                 if (await SpawnObjectAsync(module, player, OutdoorBrazierOffType, brx, bry, brrot, brz, brmodel, OutdoorBrazierOffStates, "", 0) is { } brazier)
                 {
                     (areaState.BrazierId, areaState.BrazierAt, areaState.BrazierReach) = (brazier.Id, (brx, bry), brazier.Reach);
-                    await RegisterStationaryCollision(player, brazier.Id, OutdoorBrazierOffType, brx, bry, brrot,
-                        model: string.IsNullOrEmpty(brmodel) ? null : brmodel);
                 }
             }
-            else if (adoptedBrazier)
-            {
-                await RegisterStationaryCollision(player, areaState.BrazierId, OutdoorBrazierOffType, brx, bry, brrot,
-                    model: string.IsNullOrEmpty(brmodel) ? null : brmodel);
-            }
+            _ = adoptedBrazier;
         }
+        if (areaState.BrazierId != 0)
+            await EnsureBrazierCollisionAsync(player, areaState);
 
         // 3. HubBackDoorBlocker (6 cells along y=279) & AcolyteMeditateGather01..03 (per-player exists from ChayulaTreeJuiced1/3/7).
         var backDoorBlockers = areaState.BackDoorBlockers;
@@ -626,6 +635,26 @@ public static class BreachHub
         return adoptedBrazier;
     }
 
+    static async Task EnsureBrazierCollisionAsync(Player player, HubAreaState areaState)
+    {
+        if (areaState.BrazierId == 0 || Interlocked.Exchange(ref areaState.BrazierCollisionRegistered, 1) != 0)
+            return;
+        try
+        {
+            var roomObjects = player.Layout.Level?.RoomObjects ?? [];
+            var brazierObj = roomObjects.FirstOrDefault(o => o.Type == OutdoorBrazierOffType);
+            var (brx, bry, brrot, _, brmodel) = brazierObj is not null
+                ? (brazierObj.X, brazierObj.Y, brazierObj.Rotation, float.IsNaN(brazierObj.Z) ? (float?)null : brazierObj.Z, brazierObj.Model)
+                : BrazierPlacement;
+            await RegisterStationaryCollision(player, areaState.BrazierId, OutdoorBrazierOffType, brx, bry, brrot,
+                model: string.IsNullOrEmpty(brmodel) ? null : brmodel);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            Interlocked.Exchange(ref areaState.BrazierCollisionRegistered, 0);
+        }
+    }
+
     static HubState? ResolveHubState(Player player)
     {
         if (States.TryGetValue(player, out var existing))
@@ -638,6 +667,8 @@ public static class BreachHub
         if (areaState.TreeId == 0 && areaState.LockerId == 0 && areaState.BrazierId == 0)
             AdoptSharedHubObjects(player, areaState);
         if (areaState.TreeId == 0 && areaState.LockerId == 0 && areaState.BrazierId == 0) return null;
+        if (areaState.BrazierId != 0 && Volatile.Read(ref areaState.BrazierCollisionRegistered) == 0)
+            _ = EnsureBrazierCollisionAsync(player, areaState);
         var state = States.GetOrCreateValue(player);
         state.TreeId = areaState.TreeId;
         state.TreeAt = areaState.TreeAt;
@@ -936,7 +967,7 @@ public static class BreachHub
             Program.ViewOf.Value = player;
             try
             {
-                await SendWorldRecord(PlayerOf(player), a.Id, InstanceProtocol.RemoveObject(a.Id),
+                await global::Game.TrySendWorldRemoval(player, a.Id,
                     $"0x02bd remove {a.Type.Split('/')[^1]} 0x{a.Id:x}");
             }
             finally { Program.ViewOf.Value = prevView; }
