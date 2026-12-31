@@ -13,7 +13,7 @@ public sealed class LegacySoulCatcherRegressionTests(LegacySoulCatcherRegression
     public sealed class Fixture : IDisposable
     {
         public readonly string DbPath;
-        public readonly ModHost ModuleHost;
+        public readonly ModHost? ModuleHost;
         public readonly Type GameType;
 
         public Fixture()
@@ -21,31 +21,48 @@ public sealed class LegacySoulCatcherRegressionTests(LegacySoulCatcherRegression
             SqlUpdater.Update(ClientTables.DefaultPath, "client", log: _ => { });
             DbPath = Path.Combine(Path.GetTempPath(), $"localexile-soulcatcher-{Guid.NewGuid():N}.db");
             GameData.Open(DbPath);
-            ClientTables.LoadAll();
-            if (Program.Stats is { Names.Count: 0 }) Program.Stats = new();
-            WorldLoader.Load();
-            ModuleHost = new ModHost("Modules", _ => { }, modules: true)
+            try
             {
-                Wanted = () => new HashSet<string>(["Game"])
-            };
-            ModuleHost.Start(watch: false);
-            var status = Assert.Single(ModuleHost.Mods(), m => m.Id == "Game");
-            Assert.True(status.Error is null, $"Game module failed to load: {status.Error}");
-            GameType = AppDomain.CurrentDomain.GetAssemblies()
-                .Select(a => a.GetType("Game", throwOnError: false))
-                .LastOrDefault(t => t is not null
-                    && t.GetMethod("RefreshVaalSouls", BindingFlags.Public | BindingFlags.Static) is not null)
-                ?? throw new InvalidOperationException("Loaded Game module type not found.");
+                ClientTables.LoadAll();
+                if (Program.Stats is { Names.Count: 0 }) Program.Stats = new();
+                WorldLoader.Load();
+                ModuleHost = new ModHost("Modules", _ => { }, modules: true)
+                {
+                    Wanted = () => new HashSet<string>(["Game"])
+                };
+                ModuleHost.Start(watch: false);
+                var status = Assert.Single(ModuleHost.Mods(), m => m.Id == "Game");
+                Assert.True(status.Error is null, $"Game module failed to load: {status.Error}");
+                GameType = AppDomain.CurrentDomain.GetAssemblies()
+                    .Select(a => a.GetType("Game", throwOnError: false))
+                    .LastOrDefault(t => t is not null
+                        && t.GetMethod("RefreshVaalSouls", BindingFlags.Public | BindingFlags.Static) is not null)
+                    ?? throw new InvalidOperationException("Loaded Game module type not found.");
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         public void Dispose()
         {
-            ModuleHost.Dispose();
-            GameData.Close();
-            foreach (string suffix in new[] { "", "-wal", "-shm" })
+            try
             {
-                string path = DbPath + suffix;
-                if (File.Exists(path)) File.Delete(path);
+                ModuleHost?.Dispose();
+            }
+            finally
+            {
+                GameData.Close();
+                foreach (string suffix in new[] { "", "-wal", "-shm" })
+                {
+                    string path = DbPath + suffix;
+                    if (!File.Exists(path)) continue;
+                    try { File.Delete(path); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
             }
         }
     }
