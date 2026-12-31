@@ -432,7 +432,7 @@ public static partial class Game
             && !chargePresentationPending
             && chargeStatsPendingWhy is null
             && pendingGemXp == 0
-            && flasksPending is null;
+            && Volatile.Read(ref flasksPending) is null;
 
         public void Advance()
         {

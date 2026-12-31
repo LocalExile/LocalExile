@@ -30,7 +30,11 @@ public static partial class Game
     // here and only a skill's own base (gem quality) goes in when the skill's stats are laid over. SkillArea.Increased
     // sums both forms; with the player's base still in, every area skill counted it twice.
     public static Dictionary<uint, int> AreaPlayerStats(Player player) =>
-        SkillArea.WithoutPlayerBase(new(CharacterPlayerStats(player)), SkillArea.BaseIncreased);
+        SkillArea.WithoutPlayerBase(
+            GameEvents.FinalStatsBuilding.Any
+                ? FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2)
+                : new(CharacterPlayerStats(player)),
+            SkillArea.BaseIncreased);
 
     // The stats every player skill's area reads: the player's stats without their base increased area (AreaPlayerStats,
     // or the snapshot a caller already holds with that base taken out the same way), the skill's own stats laid over, and
@@ -52,7 +56,9 @@ public static partial class Game
     static AreaStatOverlay SkillAreaStatOverlay(Player player, IReadOnlyDictionary<uint, int> own, int effect,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        var overlay = new AreaStatOverlay(playerStats ?? CharacterPlayerStats(player), own.Count + 8);
+        IReadOnlyDictionary<uint, int> baseStats = playerStats
+            ?? (GameEvents.FinalStatsBuilding.Any ? AreaPlayerStats(player) : CharacterPlayerStats(player));
+        var overlay = new AreaStatOverlay(baseStats, own.Count + 8);
         MergeSkillStatsInto(overlay.GetValueOrDefault, overlay.Set, own);
         ResolveSkillAreaStats(player, own, effect, overlay, overlay.GetValueOrDefault, overlay.Set, overlay.Remove);
         return overlay;

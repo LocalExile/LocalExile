@@ -307,7 +307,7 @@ public static partial class Game
             tracker.Read(OwnAuraRestriction.Disabled);
             tracker.Read(Stat.CurrentMomentum);
             tracker.Read(Stat.BaseCurrentMomentum);
-            build.TryGetSupported(info.Id, out var supported);
+            build.Supported.TryGetValue(info.Id, out var supported);
             return new GemSkillResult(info, record, tracker, stats!.Log, stats.LocalKeys, overlay, supported);
         }
         finally
@@ -448,18 +448,10 @@ public static partial class Game
         }
         public List<(uint, int)>? Final;
         internal IReadOnlyList<(uint, int)>? FinalReadOnly;
-        Dictionary<ushort, SupportedGem>? supported;
+        public readonly Dictionary<ushort, SupportedGem> Supported = [];
         Dictionary<(ushort Id, SkillStatTracker? Tracker), SupportedGem>? buildSupported;
-        public Dictionary<ushort, SupportedGem> Supported => supported ??= [];
         internal Dictionary<(ushort Id, SkillStatTracker? Tracker), SupportedGem> BuildSupported =>
             buildSupported ??= [];
-        internal bool HasSupported => supported is { Count: > 0 };
-        internal bool TryGetSupported(ushort id, out SupportedGem? value)
-        {
-            if (supported is not null) return supported.TryGetValue(id, out value);
-            value = null;
-            return false;
-        }
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
         public bool Building;
         internal SkillSourceSnapshot? SkillSources;
@@ -499,7 +491,7 @@ public static partial class Game
                 GemSources = null;
                 RawSources = null;
                 SkillSources = null;
-                supported?.Clear();
+                Supported.Clear();
                 ScopedHitHexes.Remove(this);
             }
             GemsItems = items;
@@ -1001,7 +993,7 @@ public static partial class Game
                 tracker.Read(Stat.CurrentMomentum);
                 tracker.Read(Stat.BaseCurrentMomentum);
                 SupportedGem? supported = null;
-                build!.TryGetSupported(info.Id, out supported);
+                build!.Supported.TryGetValue(info.Id, out supported);
                 capture.Add(new GemSkillResult(info, record, tracker, stats!.Log, stats.LocalKeys, overlay, supported));
             }
             yield return record;

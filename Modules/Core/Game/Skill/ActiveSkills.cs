@@ -490,7 +490,7 @@ public static partial class Game
         var validity = DynamicValidityOf(player, dynamic);
         ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items,
             items.Changes, items.GemContent, GameHooks.SkillHooksRevision,
-            build.Gems, build.HasSupported ? new(build.Supported) : [], [.. final], dynamic, dynamicRevision,
+            build.Gems, build.Supported.Count > 0 ? new(build.Supported) : [], [.. final], dynamic, dynamicRevision,
             validity));
     }
 

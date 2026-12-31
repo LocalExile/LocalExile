@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
@@ -163,7 +164,7 @@ public sealed partial class PlayerInventories
     long _mutations;
     (byte Row, InventoryItem Item)[]? _equipmentSnapshot;
     long _equipmentSnapshotMutation = -1;
-    (byte Row, uint ItemId, int Socket, Item Gem)[]? _socketedGemPlaces;
+    IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)>? _socketedGemPlaces;
     long _socketedGemPlacesMutation = -1;
 
     /// <summary>How many times the items' content changed: a reader that saw the count sees whether they changed. A charge
@@ -1024,7 +1025,8 @@ public sealed partial class PlayerInventories
                             if (s.Colour is not (SocketColour.Abyss or SocketColour.Delve) && s.Gem is not null)
                                 count++;
             _socketedGemPlacesMutation = version;
-            if (count == 0) return _socketedGemPlaces = [];
+            if (count == 0)
+                return _socketedGemPlaces = ReadOnlyCollection<(byte Row, uint ItemId, int Socket, Item Gem)>.Empty;
             var result = new (byte Row, uint ItemId, int Socket, Item Gem)[count];
             int at = 0;
             foreach (byte row in SocketedGemRows)
@@ -1039,7 +1041,7 @@ public sealed partial class PlayerInventories
                                 result[at++] = (row, entry.Id, socket, s.Gem);
                         }
                     }
-            return _socketedGemPlaces = result;
+            return _socketedGemPlaces = Array.AsReadOnly(result);
         }
     }
 
