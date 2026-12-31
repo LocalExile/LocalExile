@@ -199,13 +199,21 @@ public static partial class Game
         // From the swing's start when it began before now (a lockstep walk-up's goal frame, CastGemSkill's swingAt).
         double acceptedAt = swingAt ?? AreaTime(player);
         // A Spectral Throw's own weapon leaves on the client's swing (SpectralThrowRelease), without the server-object lead.
-        double attackSeconds = attack ? SupportedAttackSeconds(player, skillId, sequence) : 0;
+        var shieldWeapon = attack ? ShieldWeapon(player, skillId) : null;
+        double attackSeconds = !attack ? 0
+            : shieldWeapon is not null ? SupportedOffHandAttackSeconds(player, skillId, shieldWeapon)
+            : SupportedAttackSeconds(player, skillId, sequence);
         double? thrown = attack && (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect) || IsSpectralHelix(effect))
             ? SpectralThrowRelease.Delay(player, PlayerAnimatedObject(player), AnimationWeaponProfileFor(player),
                 attackSeconds)
             : null;
+        double? shieldContact = shieldWeapon is not null
+            && LockstepActionClip(player, SkillsFor(player), PlayerAnimatedObject(player), AnimationWeaponProfileFor(player),
+                gem.Effect, sequence: 0, attackSeconds) is { ContactMs: int contactMs and >= 0, LengthMs: > 0 } shieldClip
+            ? Math.Min(DefaultAttackClip.PlayedAt(contactMs, shieldClip.LengthMs, shieldClip.BudgetSeconds, attackSeconds), attackSeconds)
+            : null;
         double delay = thrown is { } swing ? swing
-            : attack ? AttackReleaseDelay(AttackContactDelay(player, attackSeconds, false))
+            : attack ? AttackReleaseDelay(shieldContact ?? AttackContactDelay(player, attackSeconds, false))
             : cast.Value / 1000d * Animations.SpellRelease(VisualClassFor(player).AnimatedObject);
         int epoch = player.ProjectileEpoch;
         VaalUseReservation? payment = null;
