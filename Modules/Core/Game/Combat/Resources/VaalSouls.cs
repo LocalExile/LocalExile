@@ -37,27 +37,50 @@ public static partial class Game
         }
     }
 
+    static long VaalSoulMultiplier(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> own, uint key)
+    {
+        bool aura = key == VaalSoulCost.AuraMultiplier;
+        long value = (long)playerStats.GetValueOrDefault(key) + own.GetValueOrDefault(key)
+            + playerStats.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct)
+            + own.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct);
+        if (!aura)
+        {
+            value += (long)playerStats.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct)
+                + own.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct);
+            if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
+                value += 100L * SkillDynamic.RecordInt(SkillDynamicKey.RecentVaalUses, RecentVaalUseCount(player));
+        }
+        return value;
+    }
+
     // Only the proved native getter inputs are projected. Explicit development values win, including zero.
     public static int VaalSoulInput(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> own, uint key)
     {
         // The selector describes this skill, not the caster. Only an explicit developer replacement is global.
         if (key == VaalSoulCost.Aura) return own.GetValueOrDefault(key);
-        long value = (long)playerStats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
         if (key is VaalSoulCost.AuraMultiplier or VaalSoulCost.NonAuraMultiplier)
-            value += (long)playerStats.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct)
-                + own.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct);
-        if (key == VaalSoulCost.NonAuraMultiplier)
-            value += (long)playerStats.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct)
-                + own.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct);
+            return (int)Math.Clamp(VaalSoulMultiplier(player, playerStats, own, key), int.MinValue, int.MaxValue);
+        long value = (long)playerStats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
         // Priest of Yaomac: "Vaal Skills require 30% less Souls per Use", a multiplier of its own.
         if (key == VaalSoulCost.FinalPercent)
-            value = (100 + value) * (100 + (long)playerStats.GetValueOrDefault(Stat.AlternateAscendancyVaalSkillSoulRequirementPlusPctFinal)) / 100 - 100;
-        if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
         {
-            int recentUses = SkillDynamic.RecordInt(SkillDynamicKey.RecentVaalUses, RecentVaalUseCount(player));
-            if (key == VaalSoulCost.NonAuraMultiplier) value += 100L * recentUses;
-            if (key == VaalSoulCost.FinalPercent) value = (100 + value) / 5 - 100;
+            value = (100 + value) * (100 + (long)playerStats.GetValueOrDefault(Stat.AlternateAscendancyVaalSkillSoulRequirementPlusPctFinal)) / 100 - 100;
+            if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
+            {
+                _ = SkillDynamic.RecordInt(SkillDynamicKey.RecentVaalUses, RecentVaalUseCount(player));
+                value = (100 + value) / 5 - 100;
+            }
+        }
+        // Native 0x141eeef80 checks virtual_vaal_skill_require_no_souls_per_use (14270) dynamically from [this+0x138],
+        // whereas 0x14219df86..0x14219dfa9 reads 19748/19749 from [rbp+0xb8] into skill+0xf0 at construction
+        // (0x141eeddd0); project 14270 = 1 when mult <= -100% so 0-cost Vaal skills stay castable live (#2792).
+        if (key == VaalSoulCost.NoSouls && value == 0)
+        {
+            uint multKey = own.GetValueOrDefault(VaalSoulCost.Aura) != 0
+                ? VaalSoulCost.AuraMultiplier : VaalSoulCost.NonAuraMultiplier;
+            if (VaalSoulMultiplier(player, playerStats, own, multKey) <= -100) return 1;
         }
         return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
     }

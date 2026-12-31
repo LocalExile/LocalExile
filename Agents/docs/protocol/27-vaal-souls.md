@@ -81,8 +81,13 @@ This flag remains set at zero effective cost, zero capacity and zero current sou
 Removing or explicitly zeroing an override does not change the flag or refill the resource.
 The property defaults false; ordinary Fireball, default attacks and support records retain their existing bytes.
 No extraction dependency or generated file changes, so the extraction manifest needs no version bump.
-Native construction `0x141eeddf2..0x141eede14` sets base cost, raw stored uses and the selected multiplier.
-Getter `0x141eeef80` reads the following keys, whose names come from the Stats table:
+Native construction `0x141eeddf2..0x141eede14` sets base cost (`+0xe8`), raw stored uses (`+0xec`), and caches the
+selected multiplier (`+0xf0`, read from `[rbp+0xb8]` at `0x14219df86..0x14219dfa9`). Getter `0x141eeef80` reads `+0xf0`
+rather than re-reading keys 19748/19749 from the stat map; only 14270 (`NoSouls`) and 14089 (`FinalPercent`) are read
+dynamically from `[this+0x138]`. When the effective multiplier is `<= -100` (e.g. legacy Soul Catcher), the server
+projects `14270 = 1` so 0-cost Vaal skills stay castable live, and `SkillStatDeltasAtGate` forces a `0x20` replacement
+whenever keys 19748, 19749, or 15801 change (#2792).
+Keys involved (names from the Stats table):
 
 - 14270: `virtual_vaal_skill_require_no_souls_per_use`.
 - 19748: `virtual_non_aura_vaal_skill_soul_requirement_multipler`.

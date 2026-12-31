@@ -42,6 +42,10 @@ public static partial class Game
                     if (ReferenceEquals(was, then)) continue;
                     var changed = ChangedStatPairs(was, then);                                // 6
                     if (changed is null) continue;
+                    // Native 0x141eeddd0 caches the selected soul multiplier (19748/19749, picked by 15801) at
+                    // skill+0xf0; getter 0x141eeef80 reads that cached field instead of the stat map, so a 0x1b4
+                    // delta leaves it stale and blocks casts when required drops to 0 (issue #2792). Force 0x20.
+                    if (set == 0 && now.VaalResourcesEnabled && HasVaalSoulMultiplierChange(changed)) return null;
                     (records ??= []).Add(InstanceEntities.SkillStatsUpdate(player.Id, now.Id, (byte)set, changed));
                 }
             }
@@ -78,6 +82,14 @@ public static partial class Game
                 || x.Source != y.Source || !x.ExtraStatSets.SequenceEqual(y.ExtraStatSets)) return false;
         }
         return true;
+    }
+
+    static bool HasVaalSoulMultiplierChange(List<(uint Stat, int Value)> changed)
+    {
+        for (int i = 0; i < changed.Count; i++)
+            if (changed[i].Stat is VaalSoulCost.NonAuraMultiplier or VaalSoulCost.AuraMultiplier or VaalSoulCost.Aura)
+                return true;
+        return false;
     }
 
     // The pairs of one stat list whose value changed, ordered by key (null: none). A stat that left the list is cleared
