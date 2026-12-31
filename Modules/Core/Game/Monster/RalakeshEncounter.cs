@@ -38,7 +38,7 @@ internal sealed class RalakeshEncounter : IEncounter
     const string RalakeshSceneKey = "RalakeshScene/Actor";
     const string RalakeshDeadFlag = "boss-phase:Ralakesh:scene-dead";
     const double RalakeshDeathDelay = 7.5;
-    const int MaxLivingGreustBandits = 12;
+    const int MaxLivingGreustBandits = 18;
     static readonly (int Archers, int Melee)[] GreustIntroWaves = [(2, 3), (2, 3), (2, 2)]; // 5, 5, 4 before Greust releases
     static readonly (int Archers, int Melee) GreustCombatWave = (2, 2);                       // 4th group of 4 during fight
     static string GreustWaveFlag(int index) => $"boss-phase:Ralakesh:greust-wave-{index}";
@@ -105,8 +105,12 @@ internal sealed class RalakeshEncounter : IEncounter
     public async Task Step(Player runner, double now)
     {
         if (!Current(runner)) return;
-        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
-        if (fight is null) return;
+        if (fight is null)
+        {
+            if (deadSceneBound) return;
+            if (!HasBoss(runner)) return;
+            fight = new Fight(this, runner);
+        }
         await fight.Step(runner, now);
         if (fight is not null && fight.IsFinished)
         {
@@ -289,21 +293,35 @@ internal sealed class RalakeshEncounter : IEncounter
         {
             stopped = true;
             ralakeshDeathAt = double.PositiveInfinity;
-            if (beastIds is not null) RetireMonsters(area, world, beastIds);
-            RetireMonsters(area, world, adds);
+            uint savedBoss = bossId;
+            List<uint> retireMonsters = [.. adds];
+            if (beastIds is not null)
+                foreach (uint bid in beastIds)
+                    if (bid != 0) retireMonsters.Add(bid);
+            uint[] effectIds = effects.Count > 0 ? [.. effects.Select(f => f.Id)] : [];
+
+            beastIds = null;
             adds.Clear();
-            if (effects.Count > 0) ArenaHazards.RetireObjects(area, [.. effects.Select(f => f.Id)]);
             effects.Clear();
             hits.Clear();
             desecrates.Clear();
-            if (bossId != 0 && area.Monsters.TryGetValue(bossId, out var b))
+            greustCharge = null;
+
+            void Retire(GameArea current)
             {
-                if (b.Variety?.Id == Greust) b.EntranceGrace = false;
-                ClearInvulnerableOnUnload(area, bossId, b, CannotBeDamagedBuff);
-                b.RemoveTemporaryStats(BlessingStatsKey);
-                b.RebuildStats();
-                area.Buffs.Clear(bossId, RalakeshBuffRow, bossId);
+                if (retireMonsters.Count > 0) RetireMonsters(current, world, retireMonsters);
+                if (effectIds.Length > 0) ArenaHazards.RetireObjects(current, effectIds);
+                if (savedBoss != 0 && current.Monsters.TryGetValue(savedBoss, out var b))
+                {
+                    if (b.Variety?.Id == Greust) b.EntranceGrace = false;
+                    ClearInvulnerableOnUnload(current, savedBoss, b, CannotBeDamagedBuff);
+                    b.RemoveTemporaryStats(BlessingStatsKey);
+                    b.RebuildStats();
+                    current.Buffs.Clear(savedBoss, RalakeshBuffRow, savedBoss);
+                }
             }
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
         }
 
         public async Task Step(Player runner, double now)
@@ -409,9 +427,9 @@ internal sealed class RalakeshEncounter : IEncounter
                     return;
                 }
 
-                // Trigger 50% HP RalakeshBlessing[8450]
+                // Trigger or resume 50% HP RalakeshBlessing[8450] (including after hot-reload mid-possession)
                 var phases = boss.LifePhases!;
-                if (!blessed && !phases.Active && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
+                if (!blessed && phases.Completed < 1 && (phases.Active || phases.Begin(boss.Life, boss.MaxLife)))
                 {
                     transforming = true;
                     transformEndsAt = now + 2.0;
@@ -1043,33 +1061,30 @@ internal sealed class RalakeshEncounter : IEncounter
         {
             string flag = GreustWaveFlag(waveIndex);
             if (runner.Instance.HasState(flag)) return true;
+            int needed = archers + melee;
             int livingBandits = CountLivingGreustBandits();
-            int budget = MaxLivingGreustBandits - livingBandits;
-            if (budget <= 0) return false;
-            if (!runner.Instance.SetState(flag)) return true;
+            if (MaxLivingGreustBandits - livingBandits < needed) return false;
 
             var rng = Rng;
-            int spawned = 0;
-            for (int i = 0; i < archers && spawned < budget; i++)
+            for (int i = 0; i < archers; i++)
             {
-                if (stopped || cleaned || !Alive(boss)) break;
+                if (stopped || cleaned || !Alive(boss)) return false;
                 var spot = archerSpawners.Count > 0
                     ? archerSpawners[(waveIndex * 3 + i) % archerSpawners.Count]
                     : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 22);
-                uint id = await SpawnAdd(runner, GreustArcher, boss.Level, spot, bossId, adds,
+                await SpawnAdd(runner, GreustArcher, boss.Level, spot, bossId, adds,
                     ownedCurrent: () => !stopped && !cleaned && Alive(boss));
-                if (id != 0) spawned++;
             }
-            for (int i = 0; i < melee && spawned < budget; i++)
+            for (int i = 0; i < melee; i++)
             {
-                if (stopped || cleaned || !Alive(boss)) break;
+                if (stopped || cleaned || !Alive(boss)) return false;
                 var spot = banditSpawners.Count > 0
                     ? banditSpawners[(waveIndex * 3 + i) % banditSpawners.Count]
                     : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 18);
-                uint id = await SpawnAdd(runner, GreustBandit, boss.Level, spot, bossId, adds,
+                await SpawnAdd(runner, GreustBandit, boss.Level, spot, bossId, adds,
                     ownedCurrent: () => !stopped && !cleaned && Alive(boss));
-                if (id != 0) spawned++;
             }
+            runner.Instance.SetState(flag);
             return true;
         }
 
